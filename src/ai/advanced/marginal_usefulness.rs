@@ -94,7 +94,7 @@ impl AdvancedAi {
         // The sweep assigns no job inside a hostile's reach. Without the same
         // bar here a Builder left good work for a job the sweep refused a turn
         // later, and walked back.
-        if self.builder_reach_safety_on() {
+        if self.builder_reach_safety_on_for(g) {
             let reach = self.builder_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS);
             ranked.retain(|pos| {
                 *pos == current || self.builder_job_out_of_reach(g, pid, uid, *pos, &reach)

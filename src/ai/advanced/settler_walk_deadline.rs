@@ -150,7 +150,7 @@
 //! byte-identical.
 
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
-use super::{AdvancedAi, SiteForecast, VictoryTarget};
+use super::{AdvancedAi, SiteForecast};
 use crate::game::{Action, Game};
 use crate::think;
 use crate::Pos;
@@ -274,7 +274,7 @@ impl AdvancedAi {
     ) -> Vec<Pos> {
         let here = g.units[&uid].pos;
         let avoid = self.settler_avoid.get(&uid).map(|(pos, _)| *pos);
-        let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
+        let science_targeted = self.science_judges_loyalty(g);
         let loyalty_rate = science_targeted;
         candidates
             .into_iter()
@@ -290,7 +290,13 @@ impl AdvancedAi {
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     && (*pos == here || g.route_step(uid, *pos, 0).is_some())
                     && self.exhaustion_site_unpriceable(g, pid, *pos).is_none()
-                    && !(science_targeted && Self::inside_rival_sphere(g, pid, *pos))
+                    && !(science_targeted
+                        && if self.plays_planning_rules() {
+                            g.native_settlement_pressure(pid, *pos).is_none()
+                                && Self::deep_inside_rival_sphere(g, pid, *pos)
+                        } else {
+                            Self::inside_rival_sphere(g, pid, *pos)
+                        })
                     && if loyalty_rate {
                         self.settle_site_loyalty_verdict_with(g, pid, *pos, &forecast)
                             .is_none()

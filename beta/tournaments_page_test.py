@@ -52,7 +52,7 @@ def elo_record() -> dict:
     def reading(holy, jack, deity, king, dev):
         return {
             "strategies": {"rows": [
-                {"kind": "agent", "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(holy, 30, 400, 250)},
+                {"kind": "agent", "id": "holy", "name": "LeapOfFaith", "tilt": "Religion", **rated(holy, 30, 400, 250)},
                 {"kind": "agent", "id": "jack", "name": "JackOfAllTrades", "tilt": "Balanced", **rated(jack, 29, 400, 200)},
                 {"kind": "rung", "name": "Deity", "elo": 1955},
             ], "tables": 900, "players": 4, "turns": 250, "runs": 3, "latest_run": "2026-11-27"},
@@ -68,7 +68,7 @@ def elo_record() -> dict:
     # Two of the named setups' fits (`strategy_elo --setup`): the agents
     # alone, no Firaxis level or person read beside them.
     def agents_only(holy, jack):
-        rows = [{"kind": "agent", "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(holy, 40, 100, 40)}]
+        rows = [{"kind": "agent", "id": "holy", "name": "LeapOfFaith", "tilt": "Religion", **rated(holy, 40, 100, 40)}]
         if jack is not None:
             rows.append({"kind": "agent", "id": "jack", "name": "JackOfAllTrades", "tilt": "Balanced", **rated(jack, 40, 100, 50)})
         return {"strategies": {"rows": rows, "tables": 120, "players": 6, "turns": 250, "runs": 1}, "firaxis": None, "people": []}
@@ -77,13 +77,13 @@ def elo_record() -> dict:
     def verified(holy, moonshot, deity):
         return {"days": 30, "games": 120, "rated": 120, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
                 "levels": [{"level": 8, "name": "Deity", **rated(deity, 170, 90, 12, bound="")}, prince],
-                "agents": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(holy, 175, 70, 20, bound=""), "levels": [[8, 60, 10], [4, 10, 10]]},
+                "agents": [{"id": "holy", "name": "LeapOfFaith", "tilt": "Religion", **rated(holy, 175, 70, 20, bound=""), "levels": [[8, 60, 10], [4, 10, 10]]},
                            {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(moonshot, 240, 50, 11, bound=""), "levels": [[8, 50, 11]]}]}
     none = {"days": 30, "games": 0, "rated": 0, "rivals": 5, "to": None, "baseline": 4, "levels": [], "agents": []}
     on["verified"] = {"continents6": verified(1570, 1590, 1470), "continents6_no_diplo": verified(1710, 1540, 1720),
                       "continents6_no_diplo_religion": none, "pangaea2_domination": dict(none, rivals=1)}
     roster = {"jack": {"name": "JackOfAllTrades", "tilt": "Balanced"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"},
-              "holy": {"name": "HolyRoller", "tilt": "Religion"}}
+              "holy": {"name": "LeapOfFaith", "tilt": "Religion"}}
     on["scoreboard"] = elo_page.scoreboard(on["verified"], roster, on["setups"])
     return on
 
@@ -619,9 +619,9 @@ class TournamentsPage(unittest.TestCase):
             return {"players": players, "winner": winner}
         said = {
             "civvis-t13-20261208T010000Z": seated("HolyRoller", "TouristTrap", "Firaxis AI", winner="TouristTrap"),
-            "civvis-t13-20261208T020000Z": seated("HolyRoller", "SiegeTheDay", "Real Strategy", winner="Real Strategy"),
-            "civvis-t13-20261208T030000Z": seated("SiegeTheDay", "HolyRoller", "Real Strategy", winner="Real Strategy"),
-            "civvis-t13-20261208T040000Z": seated("HolyRoller", "TouristTrap", "AI+", winner=None),
+            "civvis-t13-20261208T020000Z": seated("LeapOfFaith", "SiegeTheDay", "Real Strategy", winner="Real Strategy"),
+            "civvis-t13-20261208T030000Z": seated("SiegeTheDay", "LeapOfFaith", "Real Strategy", winner="Real Strategy"),
+            "civvis-t13-20261208T040000Z": seated("LeapOfFaith", "CultureShock", "AI+", winner=None),
         }
         asked = []
         record = tournaments_page.record(rows, [spec], ["Rome"],
@@ -631,8 +631,8 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual([(p["name"], p["kind"], p["wins"], p["games"], p["seats"], p["share"])
                           for p in view["players"]["players"]], [
             ("Lv 4 (Prince) Real Strategy", "ai", 2, 2, 8, 25.0),
-            ("Lv 4 (Prince) CIVVIS TouristTrap 20261208", "civvis", 1, 1, 1, 100.0),
-            ("Lv 4 (Prince) CIVVIS HolyRoller 20261208", "civvis", 0, 3, 3, 0.0),
+            ("Lv 4 (Prince) CIVVIS CultureShock 20261208", "civvis", 1, 1, 1, 100.0),
+            ("Lv 4 (Prince) CIVVIS LeapOfFaith 20261208", "civvis", 0, 3, 3, 0.0),
             ("Lv 4 (Prince) CIVVIS SiegeTheDay 20261208", "civvis", 0, 2, 2, 0.0),
             ("Lv 4 (Prince) Firaxis", "ai", 0, 1, 4, 0.0),
         ])
@@ -957,7 +957,8 @@ class TournamentsPage(unittest.TestCase):
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
             '      <a class="site-link" href="../../debugger" '
             'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
-            '      <a class="site-link" href="../../home/">Home</a>\n'
+            '      <a class="site-link" href="../../home/" '
+            'title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
             'title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>\n'
@@ -1019,16 +1020,16 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
                      r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
-                     r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
-                     r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
-                     r'<a class="home-link" id="homelink" href="/home" target="_top">Home</a>\s*'
+                     r'<a class="home-link" id="watchlink" href="\./" target="_top"[^>]*>CIVVIS</a>\s*'
+                     r'<a class="home-link" id="playlink" href="debugger" target="_top"[^>]*>AI Debugger</a>\s*'
+                     r'<a class="home-link" id="homelink" href="/home" target="_top"[^>]*>Home</a>\s*'
                      r'<div class="home-folder" id="otherfolder">\s*'
                      r'<a class="home-link" id="otherlink" href="/charts/general" target="_top"[^>]*>Other</a>\s*'
-                     r'<div class="home-menu">[\s\S]*?<a class="home-link" href="/charts/tournaments" target="_top">Tournaments</a>'
+                     r'<div class="home-menu">[\s\S]*?<a class="home-link" href="/charts/tournaments" target="_top"[^>]*>Tournaments</a>'
                      r'[\s\S]*?<span class="home-group">Thought exercises</span>\s*'
-                     r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top"[^>]*>[^<]*</a>\s*'
+                     r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top"[^>]*>[^<]*</a>\s*'
+                     r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top"[^>]*>[^<]*</a>\s*'
                      r'</div>\s*</div>\s*</nav>'),
         ):
             self.assertRegex(page, pattern)
@@ -1284,7 +1285,7 @@ class TournamentsPage(unittest.TestCase):
         for piece in (
             "    const series = (t, over) => {",
             "body.append(head, strip(t, !over), counts(t));",
-            'body.append(el("p", "tour-meta", [t.conditions, "started " + t.start, over && t.end ? "ended " + t.end : "",',
+            'body.append(el("p", "tour-meta", [t.conditions, "started " + fmtStamp(t.start), over && t.end ? "ended " + fmtStamp(t.end) : "",',
             "const results = over ? [] : list(t.results);",
             "    const playing = (t) => series(t, false);",
         ):
@@ -1367,6 +1368,9 @@ class TournamentsPage(unittest.TestCase):
         self.assertIn("""    "tournaments": "charts/tournaments",\n""", verify)
         self.assertIn("""    "auto-tourneys": "tournaments",\n""", verify)
         self.assertIn("""    "experiments": "tournaments",\n""", verify)
+        self.assertIn("ten-player CPL (Civilization Players League) free-for-alls", PAGE)
+        self.assertIn("RomanHoliday&#8217;s AI Rework", PAGE)
+        self.assertIn('button.title = "Expand or hide the exact AI rules turned on, turned off, or upgraded in this tournament";', PAGE)
 
 
 #: Open every kind of game under the benchmark, whose card is drawn then,
@@ -1596,7 +1600,7 @@ class Drawn(unittest.TestCase):
             self.assertGreaterEqual(last["left"], 0, where)
             self.assertEqual((drawn["at"], drawn["steps"], drawn["more"]), ("7 of 7", [False, True], True), where)
             self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. "
-                             "The agents are playing Tournament 6 and Tournament 7 now. Last game finished 2026-11-21 10:55.", where)
+                             "The agents are playing Tournament 6 and Tournament 7 now. Last game finished Nov 21, 2026, 10:55 UTC.", where)
             # The row scrolls; the page does not scroll sideways for it.
             self.assertLessEqual(drawn["page"][0], drawn["page"][1], where)
             self.assertEqual(self.dev.console, [], where)
@@ -1615,7 +1619,7 @@ class Drawn(unittest.TestCase):
         # Every game it played and none still to play; the day it ended;
         # and no list of its latest games, which its row of squares is.
         self.assertEqual((over["squares"], over["open"], over["latest"]), (2, 0, 0))
-        self.assertEqual(over["meta"], "Lv 8 6P Continents Online · started 2026-11-21 10:00 · ended 2026-11-21 10:15"
+        self.assertEqual(over["meta"], "Lv 8 6P Continents Online · started Nov 21, 2026, 10:00 UTC · ended Nov 21, 2026, 10:15 UTC"
                          " · wall time 15m · run time 10m · Kept.")
         # One being played: the games still to play, outlined, and its latest.
         self.assertEqual((live["squares"], live["open"], live["latest"]), (5, 2, 3))
@@ -1721,10 +1725,13 @@ class Drawn(unittest.TestCase):
         # on the Scale of Cheating, and a margin over 200 marked.
         self.assertEqual((drawn["title"], drawn["scale"], drawn["sorted"]),
                          ("ELO Leaderboard: Civ 6 no-cheat AI", "Firaxis play · Scale of Cheating: no stars", ["continents6_no_diplo"]))
-        self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS HolyRoller Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
+        self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS LeapOfFaith Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
-        self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/#elo-over-time"]])
+        self.assertEqual(drawn["more"], [
+            ["Elo over time", "../elo-rankings/#elo-over-time"],
+            ["Play in Civ VI →", "../../battle-civvis-ai-in-civ-6/"],
+        ])
         # One table: every row runs from the player and the scale through
         # the four kinds of game, a column each, and in this column's width
         # the four stand side by side: nothing scrolls, and nothing spills
@@ -1811,7 +1818,7 @@ class Drawn(unittest.TestCase):
             opens: line.tagName === 'SUMMARY', bar: part('bar'), range: part('range')}; }))()""")
         want = [period for kind in self.record["kinds"]["kinds"] for period in kind["periods"]]
         scale = max(10, 10 * math.ceil(max(period["range"][1] for period in want) / 10))
-        self.assertEqual([line["name"] for line in lines], ["2026-11-21 to 2026-11-23 Benchmark", "2026-11-24 Benchmark"])
+        self.assertEqual([line["name"] for line in lines], ["Nov 21 to Nov 23, 2026 Benchmark", "Nov 24, 2026 Benchmark"])
         self.assertEqual([line["opens"] for line in lines], [False, True])   # the benchmark's own card is over them
         for line, period in zip(lines, want):
             low, high = period["range"]
@@ -1883,9 +1890,9 @@ class Drawn(unittest.TestCase):
         page.write_text(elo_page.fill(tournaments_page.fill(PAGE, many), elo_record()), encoding="utf-8")
         self.rows(1500, page.as_uri())
         drawn = self.dev.evaluate(REEL)
-        self.assertEqual([slide["state"] for slide in drawn["slides"]][-2:], ["Paused since 2026-12-16"] * 2)
-        self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. Last game finished 2026-12-16 12:33; "
-                         "2 games outside the tournaments since, through 2026-12-22 17:55.")
+        self.assertEqual([slide["state"] for slide in drawn["slides"]][-2:], ["Paused since Dec 16, 2026"] * 2)
+        self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. Last game finished Dec 16, 2026, 12:33 UTC; "
+                         "2 games outside the tournaments since, through Dec 22, 2026, 17:55 UTC.")
 
     def test_our_mod_s_games_lead_the_page_until_the_agents_leave_them(self):
         if not self.chrome:
@@ -1900,7 +1907,7 @@ class Drawn(unittest.TestCase):
                 drawn = self.dev.evaluate("""(() => { const box = document.getElementById('tour-mod'), top = (id) => document.getElementById(id).getBoundingClientRect().top;
                   return {title: box.querySelector('.tour-title').textContent, sub: box.querySelector('[data-sub]').textContent, first: top('tour-mod') < Math.min(top('tour-elo'), top('tour-scheduled')),
                     last: top('tour-mod') > top('tour-tournaments'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth}; })()""")
-                said = "Paused; the last game finished 2026-12-24 03:17" if resting else "The newest games the agents have played; the last finished 2026-12-24 03:17"
+                said = "Paused; the last game finished Dec 24, 2026, 03:17 UTC" if resting else "The newest games the agents have played; the last finished Dec 24, 2026, 03:17 UTC"
                 self.assertEqual(drawn, {"title": "Our mod", "sub": said + ". They count in no tournament, rating or benchmark on this page.",
                                          "first": not resting, "last": resting, "over": 0}, (resting, width))
         # A record without one draws none.
@@ -2015,7 +2022,29 @@ class Drawn(unittest.TestCase):
             heads = self.dev.evaluate("""[...document.querySelectorAll("#bench table.res-rates")].flatMap((table) =>
               [...table.tHead.rows[1].cells].map((th) => getComputedStyle(th).textAlign))""")
             self.assertEqual(heads, ["right"] * 16, width)
+            deity_tip = self.dev.evaluate("document.querySelector('#res-rates-on tbody tr td').title")
+            self.assertIn("+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP", deity_tip, width)
         self.assertEqual(self.dev.console, [])
+
+    def test_player_standings_and_self_play_lanes_have_playbook_and_bonus_tooltips(self):
+        page = (ROOT / "beta" / "tournaments.html").read_text(encoding="utf-8")
+        for key in ("LeapOfFaith", "CultureShock", "MoonshotMaven", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime"):
+            self.assertIn(f"{key}: ", page)
+        self.assertIn("const playerTip = (p) =>", page)
+        self.assertIn("if (tip) playerCell.title = tip;", page)
+        self.assertIn("if (LANE_TIPS[lane]) th.title = LANE_TIPS[lane];", page)
+        self.assertIn("RomanHoliday\\u2019s AI Rework (RHAI) v3.2.8 gives its AI extra Amenities", page)
+        self.assertIn("standard RomanHoliday\\u2019s AI Rework (RHAI) builds also add +1\\u2605 extra AI-only bonuses", page)
+        lane_tips = self.dev.evaluate(
+            "[...document.querySelectorAll('[data-lanes] tbody th')].map((th) => [th.textContent, th.title])"
+        )
+        if lane_tips:
+            for label, tip in lane_tips:
+                self.assertTrue(tip, f"missing tooltip on lane {label!r}")
+        for col in ("Tournament", "Games", "Rules", "On by default", "Rules changed", "Setup", "Wall time"):
+            self.assertRegex(page, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
+        self.assertRegex(page, r'<summary title="[^"]+">Earlier changes</summary>')
+        self.assertEqual(len(re.findall(r'<th scope="col" rowspan="2" title="[^"]+">AI level</th>', page)), 4)
 
 
 if __name__ == "__main__":

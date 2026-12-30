@@ -30,6 +30,7 @@ import time
 import unittest
 from unittest import mock
 
+import elo_page
 import general_page
 import home_rankings
 import self_play_page
@@ -245,7 +246,10 @@ class Counted(unittest.TestCase):
             (None, 5),
             (datetime.datetime(2026, 12, 13, tzinfo=UTC), 1000),
         ])
-        part = general_page.kind(games, TO)
+        # Two tournaments share a date. Include the undated one, but skip
+        # the future report and any report that contributed no games.
+        part = general_page.record(None, found + [("empty.json", report(0))], TO)["self_play"]
+        self.assertEqual(part["tournaments"], 5)
         self.assertEqual((part["from"], part["daily"]), ("2026-12-03", [110, 0, 7, 0, 0, 0, 0, 0, 0, 3]))
         # The 5th's games ended a second before the 6th: under seven days
         # of 24 hours before 04:50 on the 12th, so the week's.
@@ -268,7 +272,7 @@ class Counted(unittest.TestCase):
                                                    "videos": general_page.YOUTUBE_VIDEOS["hotseat_testing"]})
         # Tournaments that say no day are counted and set on none.
         undated = general_page.record(None, [("a-probe.json", report(4))], TO)["self_play"]
-        self.assertEqual(undated, {"week": 0, "prior": 0, "total": 4, "undated": 4, "from": None, "daily": [],
+        self.assertEqual(undated, {"tournaments": 1, "week": 0, "prior": 0, "total": 4, "undated": 4, "from": None, "daily": [],
                                    "videos": general_page.YOUTUBE_VIDEOS["self_play"]})
 
     def test_the_tree_is_read_and_what_cannot_be_is_left_out(self):
@@ -436,6 +440,8 @@ class Pages(unittest.TestCase):
         self.assertEqual(sections, ["elo", "games", "watch"])
         games = main[main.index('<section class="home-games"'):main.index("</section>", main.index('<section class="home-games"'))]
         self.assertIn('<section class="home-games" id="games" aria-label="Games played" hidden>', games)
+        self.assertIn('<h2 class="res-side-title">Games played</h2>', games)
+        self.assertIn('href="../charts/general/"', games)
         tiles = re.findall(
             r'<a class="games-tile ([a-z -]+)" id="([a-z-]+)" href="([^"]+)" title="[^"]*" hidden>\s*'
             r'<span class="games-tile-copy">\s*'
@@ -444,6 +450,7 @@ class Pages(unittest.TestCase):
             r'</span>\s*'
             r'<span class="games-tile-stats">\s*'
             r'<span class="games-tile-value" data-games-total></span>\s*'
+            r'(?:<span class="games-tile-tournaments" data-games-tournaments hidden></span>\s*)?'
             r'(<span class="games-tile-max" data-games-max hidden></span>\s*)?'
             r'</span>\s*'
             r'<svg class="games-tile-spark"[^>]*></svg>\s*'
@@ -503,20 +510,24 @@ class Pages(unittest.TestCase):
             self.assertGreater(len(desc.split()), 8, name)
         self.assertIn('const THOUGHT_KEY = "civvis-thought-exercises-v1";', HOME)
         self.assertGreater(games.index('id="games-thought-exercises"'), games.index('id="games-centaur-games"'))
-        self.assertLess(games.index('id="games-moneyball"'), games.index('<div class="games-visuals"'))
-        # Vertically stacked rows, plus the Firaxis Civ 6 (left margin) and
-        # CIVVIS (right side) screenshots illustrating the simulator's
-        # zoomed-out abstraction.
         self.assertIn("  .home-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 26px; }\n", HOME)
         self.assertIn("  .home-games[hidden], .games-tile[hidden] { display: none; }\n", HOME)
         self.assertIn("  .games-tile-max[hidden] { display: none; }\n", HOME)
-        self.assertIn('<figure class="games-visual is-firaxis-view" id="games-visual-firaxis">', games)
-        self.assertIn('<figure class="games-visual is-civvis-view" id="games-visual-civvis">', games)
-        self.assertIn('src="assets/firaxis-civ6.webp"', games)
-        self.assertIn('src="assets/civvis-sim.webp"', games)
-        self.assertIn('<a class="games-visual-frame" href="../"', games)
-        self.assertIn('<div class="games-visual-bridge" aria-hidden="true">', games)
+
+    def test_home_compares_both_play_modes_between_the_leaderboard_and_game_counts(self):
+        start = HOME.index("</section>", HOME.index('id="elo"'))
+        comparison = HOME[start:HOME.index('<section class="home-games"')]
+        self.assertEqual(re.findall(r'<div class="games-visual-name">([^<]+)</div>', comparison),
+                         ["Firaxis play", "CIVVIS self-play"])
+        self.assertIn('<a class="games-visual-frame" href="../battle-civvis-ai-in-civ-6/"', comparison)
+        self.assertIn('<a class="games-visual-frame" href="../"', comparison)
+        self.assertEqual(
+            re.findall(r'<a class="games-visual-cta" href="([^"]+)">', comparison),
+            ["../battle-civvis-ai-in-civ-6/", "../"],
+        )
         for asset in ("firaxis-civ6.webp", "civvis-sim.webp"):
+            self.assertIn(f'src="assets/{asset}"', comparison)
+            self.assertEqual(HOME.count(f'src="assets/{asset}"'), 1)
             self.assertTrue((BETA / "assets" / asset).is_file(), f"missing beta/assets/{asset}")
 
     def test_general_is_the_first_page_under_charts_and_ringed(self):
@@ -591,6 +602,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(re.findall(r'data-range="([a-z0-9]+)" aria-pressed="(true|false)"', PAGE), [("30", "false"), ("90", "false"), ("all", "true")])
         self.assertEqual(PAGE.count('class="gen-table-toggle" aria-pressed="false"'), 6)
         self.assertLess(PAGE.index('<div class="gen-filters">'), PAGE.index('<section class="gen-card'))
+        self.assertIn('<a class="gen-play-cta" href="../../battle-civvis-ai-in-civ-6/"', PAGE)
 
     def test_a_kind_has_one_colour_on_both_pages(self):
         self.assertIn(
@@ -629,6 +641,7 @@ class Pages(unittest.TestCase):
         shown = self_play_page.self_play(ROOT)
         counted = general_page.record(None, found, datetime.datetime.now(UTC))["self_play"]
         self.assertEqual(counted["total"], shown["totals"]["games"])
+        self.assertEqual(counted["tournaments"], shown["totals"]["tournaments"])
         self.assertEqual(counted["undated"], sum(row["games"] for row in shown["tournaments"] if not row["started"] and not row["date"]))
         self.assertEqual(sum(counted["daily"]), counted["total"] - counted["undated"])
         self.assertEqual(counted["from"], min(row["date"] for row in shown["tournaments"] if row["date"]))
@@ -690,12 +703,10 @@ HOME_READ = """(() => {
       imgSize: img ? [img.naturalWidth, img.naturalHeight] : null,
     } : null;
   };
-  const bridge = section.querySelector(".games-visual-bridge");
   return {
     hidden: section.hidden,
     sectionBox: rect(section),
-    eloBottom: Math.round(document.getElementById("elo").getBoundingClientRect().bottom),
-    watchTop: Math.round(document.getElementById("watch").getBoundingClientRect().top),
+    elo: rect(document.getElementById("elo")),
     tiles: [...section.querySelectorAll(".games-tile")].map((tile) => {
       const maxNode = tile.querySelector("[data-games-max]");
       const stats = tile.querySelector(".games-tile-stats");
@@ -711,6 +722,7 @@ HOME_READ = """(() => {
         labelSize: parseFloat(getComputedStyle(tile.querySelector(".games-tile-label")).fontSize),
         desc: text(tile.querySelector(".games-tile-desc")),
         total: text(tile.querySelector("[data-games-total]")),
+        tournaments: tile.querySelector("[data-games-tournaments]")?.innerText ?? null,
         unit: text(tile.querySelector("[data-games-unit]")),
         max: maxNode ? text(maxNode) : null,
         maxHidden: maxNode ? maxNode.hidden : null,
@@ -736,7 +748,6 @@ HOME_READ = """(() => {
     }),
     firaxisVisual: visual("games-visual-firaxis"),
     civvisVisual: visual("games-visual-civvis"),
-    bridgeVisible: !!(bridge && getComputedStyle(bridge).display !== "none"),
     page: [root.scrollWidth, root.clientWidth],
   }; })()"""
 
@@ -789,6 +800,7 @@ class Drawn(unittest.TestCase):
         }
         single = {
             **cls.record,
+            "self_play": {**edge["self_play"], "tournaments": 1},
             "firaxis": {"week": 1, "prior": 0, "total": 1, "undated": 0, "from": "2026-12-12", "daily": [1]},
         }
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -799,7 +811,7 @@ class Drawn(unittest.TestCase):
             ("127.0.0.1", http_port), functools.partial(QuietHandler, directory=str(cls.stage)))
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         for name, page, data in (
-            ("home", HOME, cls.record),
+            ("home", elo_page.fill(HOME, {"scoreboard": elo_page.scoreboard({})}), cls.record),
             ("general", PAGE, cls.record),
             ("home-bare", HOME, None),
             ("general-bare", PAGE, None),
@@ -884,6 +896,8 @@ class Drawn(unittest.TestCase):
         for tile, (tid, label, part, has_max, is_sub, dur) in zip(seen["tiles"][:6], expected):
             self.assertEqual((tile["id"], tile["hidden"], tile["sub"], tile["label"], tile["total"], tile["time"]),
                              (tid, False, is_sub, label, number(part["total"]), dur))
+            expected_count = f'{number(part["tournaments"])} tournaments' if tid == "games-self-play" else None
+            self.assertEqual(tile["tournaments"], expected_count)
             self.assertEqual(tile["videos"], number(part["videos"]))
             self.assertEqual(tile["videosLbl"], "video" if part["videos"] == 1 else "videos")
             self.assertEqual(tile["videosEmpty"], part["videos"] == 0)
@@ -937,17 +951,6 @@ class Drawn(unittest.TestCase):
         self.assertEqual({tile["ctaRight"] for tile in seen["tiles"][6:]}, {seen["tiles"][0]["videosRight"]})
         # YouTube video count is the farthest-right column.
         self.assertGreater(seen["tiles"][0]["videosRight"], seen["tiles"][0]["timeRight"])
-        # At 1280px, the Firaxis Civ 6 and CIVVIS screenshots sit side by side
-        # under the stacked rows with the zoom-out bridge between them.
-        fr, cv = seen["firaxisVisual"], seen["civvisVisual"]
-        self.assertTrue(fr["imgLoaded"] and cv["imgLoaded"])
-        self.assertEqual(fr["imgSize"], [900, 630])
-        self.assertEqual(cv["imgSize"], [900, 630])
-        self.assertTrue(seen["bridgeVisible"])
-        self.assertGreater(fr["box"]["top"], seen["tiles"][-1]["rect"]["bottom"])
-        self.assertEqual(fr["box"]["top"], cv["box"]["top"])
-        self.assertEqual(fr["box"]["height"], cv["box"]["height"])
-        self.assertLess(fr["box"]["right"], cv["box"]["left"])
         self.assertEqual(seen["page"][0], seen["page"][1])
         self.assertEqual(self.dev.console, [])
 
@@ -1020,57 +1023,43 @@ class Drawn(unittest.TestCase):
         finally:
             self.dev.evaluate("localStorage.removeItem('civvis-thought-exercises-v1'), true")
 
-    def test_home_flanks_game_rows_in_margins_on_wide_screens_and_adapts_to_subrows(self):
-        for width in (1920, 1728, 1512):
-            seen = self.opened("home", width, HOME_READ)
-            fr, cv = seen["firaxisVisual"], seen["civvisVisual"]
-            tile_left = seen["tiles"][0]["rect"]["left"]
-            tile_right = seen["tiles"][0]["rect"]["right"]
-            self.assertTrue(fr["imgLoaded"] and cv["imgLoaded"], width)
-            self.assertFalse(seen["bridgeVisible"], width)
-            # Firaxis Civ 6 in the left margin, CIVVIS in the right margin.
-            self.assertGreaterEqual(fr["box"]["left"], 0, (width, fr))
-            self.assertLess(fr["box"]["right"], tile_left, (width, fr, tile_left))
-            self.assertGreater(cv["box"]["left"], tile_right, (width, cv, tile_right))
-            self.assertLessEqual(cv["box"]["right"], width, (width, cv))
-            # Balanced card heights and clear of ELO above and videos below.
-            self.assertLessEqual(abs(fr["box"]["height"] - cv["box"]["height"]), 20, (width, fr, cv))
-            self.assertGreaterEqual(fr["box"]["top"], seen["eloBottom"], (width, fr, seen["eloBottom"]))
-            self.assertLessEqual(fr["box"]["bottom"], seen["watchTop"], (width, fr, seen["watchTop"]))
-            self.assertEqual(seen["page"][0], seen["page"][1], width)
-        # Adding extra subrows inside #games keeps both margin cards vertically
-        # centered beside the section with no overlap against #elo or #watch.
-        self.opened("home", 1728, HOME_READ)
-        self.dev.evaluate("""(() => {
-          const g = document.getElementById("games");
-          const visuals = g.querySelector(".games-visuals");
-          for (let i = 0; i < 2; i++) {
-            const sub = document.createElement("div");
-            sub.style.height = "64px";
-            g.insertBefore(sub, visuals);
-          }
-          return true; })()""")
-        taller = self.dev.evaluate(HOME_READ)
-        self.assertGreater(taller["sectionBox"]["height"], 500)
-        mid_section = (taller["sectionBox"]["top"] + taller["sectionBox"]["bottom"]) / 2
-        for side in (taller["firaxisVisual"]["box"], taller["civvisVisual"]["box"]):
-            mid_side = (side["top"] + side["bottom"]) / 2
-            self.assertLessEqual(abs(mid_side - mid_section), 2)
-            self.assertGreater(side["top"], taller["eloBottom"])
-            self.assertLess(side["bottom"], taller["watchTop"])
-        self.assertEqual(taller["page"][0], taller["page"][1])
+    def test_home_compares_the_two_views_in_the_center_column_below_elo(self):
+        for width in (1920, 1512, 1280, 640, 639, 390, 320):
+            with self.subTest(width=width):
+                seen = self.opened("home", width, HOME_READ)
+                elo, games = seen["elo"], seen["sectionBox"]
+                self.assertGreater(elo["height"], 0)
+                for visual in (seen["firaxisVisual"], seen["civvisVisual"]):
+                    self.assertTrue(visual["imgLoaded"])
+                    self.assertEqual(visual["imgSize"], [900, 630])
+                    self.assertGreater(visual["box"]["top"], elo["bottom"])
+                    self.assertLess(visual["box"]["bottom"], games["top"])
+                left, right = seen["firaxisVisual"]["box"], seen["civvisVisual"]["box"]
+                self.assertEqual(left["left"], elo["left"])
+                self.assertEqual(right["right"], elo["right"])
+                if width >= 640:
+                    self.assertEqual(left["top"], right["top"])
+                    self.assertEqual(left["height"], right["height"])
+                    self.assertLess(left["right"], right["left"])
+                else:
+                    self.assertLess(left["bottom"], right["top"])
+                    self.assertEqual(left["width"], elo["width"])
+                    self.assertEqual(right["width"], elo["width"])
+                self.assertEqual(seen["page"][0], seen["page"][1])
         self.assertEqual(self.dev.console, [])
 
     def test_home_one_day_max_handles_undated_ties_and_singular(self):
         edge = self.opened("home-edge", 1280, HOME_READ)
         by_id = {tile["id"]: tile for tile in edge["tiles"]}
         self.assertEqual(by_id["games-self-play"]["total"], "120")
+        self.assertEqual(by_id["games-self-play"]["tournaments"], "")  # Older record.
         self.assertTrue(by_id["games-self-play"]["maxHidden"])
         self.assertEqual(by_id["games-self-play"]["max"], "")
         self.assertEqual(by_id["games-firaxis"]["max"], "24 hr peak: 10")
         self.assertFalse(by_id["games-firaxis"]["maxHidden"])
         self.assertEqual(by_id["games-firaxis"]["maxTitle"], "Peak single UTC day: 10 games on Dec 12, 2026")
         single = self.opened("home-single", 1280, HOME_READ)
+        self.assertEqual(next(tile for tile in single["tiles"] if tile["id"] == "games-self-play")["tournaments"], "1 tournament")
         firaxis_single = next(tile for tile in single["tiles"] if tile["id"] == "games-firaxis")
         self.assertEqual(firaxis_single["max"], "24 hr peak: 1")
         self.assertEqual(firaxis_single["maxTitle"], "Peak single UTC day: 1 game on Dec 12, 2026")
@@ -1083,8 +1072,6 @@ class Drawn(unittest.TestCase):
             self.assertEqual(tops, sorted(tops), width)
             self.assertEqual(len(set(tops)), 10, width)
             self.assertGreater(seen["tiles"][7]["box"][0], seen["tiles"][6]["box"][0], width)
-            self.assertTrue(seen["bridgeVisible"], width)
-            self.assertLess(seen["firaxisVisual"]["box"]["bottom"], seen["civvisVisual"]["box"]["top"], width)
             self.assertEqual(seen["page"][0], seen["page"][1], width)
 
     def test_home_without_a_record_or_a_kind_hides_what_it_cannot_count(self):
@@ -1108,10 +1095,11 @@ class Drawn(unittest.TestCase):
         for card, part in zip(seen["cards"], parts):
             self.assertFalse(card["hidden"])
             first = datetime.date.fromisoformat(part["from"])
+            prefix = f'{number(part["tournaments"])} tournaments ' if card["id"] == "self-play" else ""
             tiles = [
                 ["Last 7 days", number(part["week"]), self.moved(part)],
                 ["The 7 days before", number(part["prior"]), ""],
-                ["All time", number(part["total"]), f"since {first:%b} {first.day}, {first.year}"],
+                ["All time", number(part["total"]), f"{prefix}since {first:%b} {first.day}, {first.year}"],
             ]
             # It opens on the seven-day total, a line, over every day there
             # is, with the week the newest is to be read against.
@@ -1119,7 +1107,7 @@ class Drawn(unittest.TestCase):
                 weeks = [sum(part["daily"][max(0, at - 6):at + 1]) for at in range(len(part["daily"]) - 1)] + [part["week"]]
                 at = max(at for at, games in enumerate(weeks) if games == max(weeks))
                 to = first + datetime.timedelta(days=at)
-                tiles.append(["Busiest 7 days", number(max(weeks)), "these" if at == len(weeks) - 1 else f"to {to:%b} {to.day}, {to.year}"])
+                tiles.append(["Busiest 7 days", number(max(weeks)), "these 7 days" if at == len(weeks) - 1 else f"to {to:%b} {to.day}, {to.year}"])
                 self.assertEqual((card["lines"], card["bars"]), (1, 0))
             else:
                 # A handful of games is a bar a day: summed over seven days
@@ -1303,6 +1291,10 @@ class Drawn(unittest.TestCase):
         for card in seen["cards"]:
             self.assertEqual(card["svg"][0], card["svg"][1])
             self.assertLessEqual(card["svg"][0], 390)
+        general_src = (BETA / "general.html").read_text(encoding="utf-8")
+        for control in ('data-view="week"', 'data-view="day"', 'data-view="total"', 'data-range="30"', 'data-range="90"', 'data-range="all"'):
+            self.assertRegex(general_src, rf'{re.escape(control)}[^>]+title="[^"]+"')
+        self.assertGreaterEqual(general_src.count('href="../elo-rankings/">ELO Rankings</a>'), 4)
 
     def test_a_page_without_a_record_says_so_and_draws_nothing(self):
         seen = self.opened("general-bare", 1280, PAGE_READ)
@@ -1334,6 +1326,11 @@ class Drawn(unittest.TestCase):
         self.assertEqual((seen_960["navRows"], seen_960["utilRows"]), (1, 1), seen_960)
         self.assertTrue(seen_960["flushLeft"], seen_960)
         self.assertEqual(seen_960["page"][0], seen_960["page"][1])
+
+    def test_daily_table_headers_have_tooltips(self):
+        for col in ("Day (UTC)", "Games that day", "Games in the 7 days to it"):
+            matches = re.findall(rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>', PAGE)
+            self.assertEqual(len(matches), 6, col)
 
 
 if __name__ == "__main__":

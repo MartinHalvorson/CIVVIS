@@ -103,91 +103,118 @@ impl CachedCityStateTypes {
     }
 }
 
-/// The share of the living majors that must know a technology or a civic
-/// before the city-states are taught it. The shipped rule is compiled; this is
-/// the share `BARBARIAN_TECH_PERCENT` names, and the one live games fit (see
-/// `Game::city_state_learns`).
-const CITY_STATE_LEARNS_PERCENT: usize = 50;
+fn knows(player: &Player, technology: bool, node: Name) -> bool {
+    if technology {
+        player.techs.contains(&node)
+    } else {
+        player.civics.contains(&node)
+    }
+}
+
+/// `BARBARIAN_TECH_PERCENT`: the share of the living majors, and one of them more,
+/// that must know a technology or a civic before the others are helped to it.
+const HELPED_WHEN_PERCENT_KNOW: usize = 50;
+/// What the help leaves to study.
+const LEFT_TO_STUDY: f64 = 1.0;
 
 impl Game {
-    /// A city-state keeps up with the majors: each turn it learns one
-    /// technology and one civic that at least half of the living majors know,
-    /// the cheapest first, unless its own research finished one this turn.
-    ///
-    /// Read off the score of live city-states (2 a technology, 3 a civic), all
-    /// 6-player Online games of 2026-12: at turn 60 they knew 17.8 technologies
-    /// and 13.6 civics, at turn 100 32.8 and 24.1, where this engine's, on
-    /// their own few Science, knew 8 technologies and 12. On 1,538 city-state
-    /// turns with every rival's trees in the log their count is that of the
-    /// nodes known to three of the six majors, 1.8 to 2.6 technologies apart
-    /// on average; two majors or four miss by twice that. Two technologies on
-    /// one turn is 1% of turns, and a run of them comes on consecutive turns.
-    pub(super) fn city_state_learns(
-        &mut self,
-        pid: usize,
-        tech_finished: bool,
-        civic_finished: bool,
-    ) {
-        if !tech_finished {
-            if let Some(tech) = self.next_common_node(pid, true) {
-                self.grant_free_technology(pid, tech);
-                for city in self.player_city_ids(pid) {
-                    self.modernize_unit_queue(pid, city);
-                }
-                self.drop_obsolete_production(pid);
-            }
+    /// `discoverer` learned `node`. Once half of the living majors know it, every
+    /// city-state and the Free Cities are one point short of it, whatever they had
+    /// studied and whether or not they know what it needs (`31bc80` for a technology
+    /// and `26d2d0` for a civic in the Windows library). They finish it themselves,
+    /// so the help comes with a discovery and never by the fall of a major.
+    pub(super) fn others_are_helped_to(&mut self, discoverer: usize, technology: bool, node: Name) {
+        if !self.players[discoverer].is_major() || !self.half_of_the_majors_know(technology, node) {
+            return;
         }
-        if !civic_finished {
-            if let Some(civic) = self.next_common_node(pid, false) {
-                let player = &mut self.players[pid];
-                player.civics.insert(civic);
-                player.boosted_civics.remove(&civic);
-                if player.civic.as_deref() == Some(civic.as_str()) {
-                    player.civic = None;
-                    player.civic_progress = 0.0;
+        for pid in 0..self.players.len() {
+            self.help_to_study(pid, technology, node);
+        }
+    }
+
+    /// The Free Cities' seat is there from the first turn in Civ VI and from the first
+    /// revolt here, so it is helped to everything at once.
+    pub(super) fn free_cities_catch_up(&mut self, pid: usize) {
+        let techs: Vec<Name> = self.rules.techs.keys().copied().collect();
+        let civics: Vec<Name> = self.rules.civics.keys().copied().collect();
+        for (technology, nodes) in [(true, techs), (false, civics)] {
+            for node in nodes {
+                if self.half_of_the_majors_know(technology, node) {
+                    self.help_to_study(pid, technology, node);
                 }
-                self.apply_tree_completion(pid, false, &civic, true);
             }
         }
     }
 
-    /// The cheapest technology (or civic) `pid` could study now that at least
-    /// `CITY_STATE_LEARNS_PERCENT` of the living majors already know.
-    fn next_common_node(&self, pid: usize, technologies: bool) -> Option<Name> {
-        fn known(player: &Player, technologies: bool) -> &NameSet {
-            if technologies {
-                &player.techs
-            } else {
-                &player.civics
-            }
+    fn half_of_the_majors_know(&self, technology: bool, node: Name) -> bool {
+        let majors = || (self.players.iter()).filter(|player| player.alive && player.is_major());
+        let knowers = majors()
+            .filter(|player| knows(player, technology, node))
+            .count();
+        knowers >= ((majors().count() + 1) * HELPED_WHEN_PERCENT_KNOW / 100).max(1)
+    }
+
+    fn help_to_study(&mut self, pid: usize, technology: bool, node: Name) {
+        let player = &self.players[pid];
+        let helped = player.is_minor && (!player.is_barbarian || player.is_free_city);
+        if !helped || knows(player, technology, node) {
+            return;
         }
-        let majors: Vec<&NameSet> = self
-            .players
-            .iter()
-            .filter(|player| player.alive && player.is_major())
-            .map(|player| known(player, technologies))
-            .collect();
-        let own = known(&self.players[pid], technologies);
-        let nodes = if technologies {
-            &self.rules.techs
+        let cost = if technology {
+            self.tech_cost(&node)
         } else {
-            &self.rules.civics
+            self.civic_cost(&node)
         };
-        nodes
-            .iter()
-            .filter(|(node, spec)| {
-                !own.contains(*node)
-                    && spec
-                        .requires
-                        .iter()
-                        .all(|need| own.contains(&Name::new(need)))
+        let progress = (cost - LEFT_TO_STUDY).max(0.0);
+        let player = &mut self.players[pid];
+        if technology && player.research.as_deref() == Some(node.as_str()) {
+            player.research_progress = progress;
+        } else if technology {
+            player.banked_eurekas.insert(node, progress);
+        } else if player.civic.as_deref() == Some(node.as_str()) {
+            player.civic_progress = progress;
+        } else {
+            player.banked_inspirations.insert(node, progress);
+        }
+    }
+
+    /// The technology (or civic) put aside that `pid` could finish sooner than the one
+    /// under study, the cheapest of equals first.
+    pub(crate) fn nearest_study(&self, pid: usize, technology: bool) -> Option<Name> {
+        let player = &self.players[pid];
+        let (aside, under_study, progress) = if technology {
+            let current = player.research.as_deref();
+            (&player.banked_eurekas, current, player.research_progress)
+        } else {
+            let current = player.civic.as_deref();
+            (&player.banked_inspirations, current, player.civic_progress)
+        };
+        if aside.is_empty() {
+            return None;
+        }
+        let cost = |node: &str| {
+            if technology {
+                self.tech_cost(node)
+            } else {
+                self.civic_cost(node)
+            }
+        };
+        let open = if technology {
+            self.available_techs(pid)
+        } else {
+            self.available_civics(pid)
+        };
+        let left = under_study.map_or(f64::INFINITY, |node| cost(node) - progress);
+        open.into_iter()
+            .filter(|node| !knows(player, technology, *node))
+            .filter_map(|node| Some((cost(&node) - aside.get(&node)?, cost(&node), node)))
+            .filter(|(remaining, _, _)| *remaining < left)
+            .min_by(|a, b| {
+                (a.0.total_cmp(&b.0))
+                    .then(a.1.total_cmp(&b.1))
+                    .then_with(|| a.2.cmp(&b.2))
             })
-            .filter(|(node, _)| {
-                let knowers = majors.iter().filter(|set| set.contains(*node)).count();
-                knowers > 0 && knowers * 100 >= majors.len() * CITY_STATE_LEARNS_PERCENT
-            })
-            .min_by(|(a, x), (b, y)| x.cost.total_cmp(&y.cost).then_with(|| a.cmp(b)))
-            .map(|(node, _)| *node)
+            .map(|(_, _, node)| node)
     }
 
     /// The shipped `MinorCivBonuses` type a city-state pays its 1/3/6 Envoy
@@ -909,6 +936,7 @@ impl Game {
         }
         envoys.retain(|(_, held)| *held > 0);
         self.papal_primacy_presses(pid, minor, 1);
+        self.end_broken_levies();
     }
 
     /// Papal Primacy: 200 Pressure for the religion `pid` founded on the
@@ -971,6 +999,7 @@ impl Game {
                 );
             }
         }
+        self.end_broken_levies();
     }
 
     /// Whether a levy takes `unit` along: whatever can fight, and the support
@@ -1069,11 +1098,17 @@ impl Game {
         Some((base * left).floor())
     }
 
+    /// The treasury has to hold more than the price: exactly 100 Gold does not pay for a
+    /// levy of 100 (`2d21b0` in the Windows library).
+    pub(crate) fn can_pay_a_levy(&self, pid: usize, cost: f64) -> bool {
+        self.players[pid].gold > cost
+    }
+
     pub(super) fn do_levy_military(&mut self, pid: usize, minor: usize) -> Result<(), String> {
         let cost = self
             .levy_cost(pid, minor)
             .ok_or_else(|| "city-state military cannot be levied".to_string())?;
-        if self.players[pid].gold + f64::EPSILON < cost {
+        if !self.can_pay_a_levy(pid, cost) {
             return Err("not enough gold to levy this military".into());
         }
         let units: Vec<u32> = self.units.with_owner_ids(minor, |uids| {
@@ -1117,6 +1152,23 @@ impl Game {
             },
         );
         Ok(())
+    }
+
+    /// An army on loan goes home in the change that costs its holder the city-state, and
+    /// not when the holder's turn comes round (`2d6bb0`, which works out the Suzerain,
+    /// calls `2d5e70` in the Windows library).
+    pub(super) fn end_broken_levies(&mut self) {
+        let holder = |minor: &Player| Some((minor.id, minor.levy_contract?.0));
+        let broken: Vec<usize> = (self.players.iter())
+            .filter_map(holder)
+            .filter(|&(minor, holder)| {
+                self.suzerain_of(minor) != Some(holder) || self.is_at_war(holder, minor)
+            })
+            .map(|(_, holder)| holder)
+            .collect();
+        for holder in broken {
+            self.process_levies(holder);
+        }
     }
 
     pub(super) fn process_levies(&mut self, pid: usize) {

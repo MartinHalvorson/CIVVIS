@@ -1,5 +1,7 @@
 # Writing a mod
 
+> **Looking for the Civilization VI Steam Workshop mod (`CIVVIS AI fix`)?** See [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md). This document is about JSON ruleset overlays for the standalone CIVVIS simulator.
+
 A Civ VIS mod is a folder of JSON. There is no code, no build step, and no
 plugin API: you write the same files the engine ships in `data/`, and the
 engine merges yours onto them at load.
@@ -104,7 +106,7 @@ effect. Lifting that ceiling is what
 ## Example
 
 `mods/swift-legions/` in this repository is a complete mod — `mod.json` plus
-its `units.json` and `speeds.json` overlays — and the tests in `src/mods.rs`
+its `units.json` and `speeds.json` overlays — and the tests in `crates/civvis-rules/src/mods.rs`
 are the specification for everything above.
 
 `mods/better-balanced-game/` is the largest one: the numbers of the rules mod

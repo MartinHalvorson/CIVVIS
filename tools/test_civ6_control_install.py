@@ -10,12 +10,14 @@ import shutil
 import stat
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from civ6_control import install, solo  # noqa: E402
+
+LUA = shutil.which("lua5.1")
 
 
 class InstalledScriptSizeTest(unittest.TestCase):
@@ -84,9 +86,13 @@ class InstalledScriptSizeTest(unittest.TestCase):
         inner functions and the reach of each local variable, and then the names of the
         local variables, in order."""
         kept, names, at = [], [], 12
+        # Lua 5.1 stores string lengths as size_t. A 32-bit Lua can run on 64-bit Windows.
+        size_t = chunk[8]
+        assert size_t in (4, 8)
 
         def take(size: int) -> bytes:
             nonlocal at
+            assert at + size <= len(chunk), "truncated Lua 5.1 chunk"
             at += size
             return chunk[at - size:at]
 
@@ -94,7 +100,7 @@ class InstalledScriptSizeTest(unittest.TestCase):
             return int.from_bytes(take(4), "little")
 
         def text() -> bytes:
-            return take(int.from_bytes(take(8), "little"))
+            return take(int.from_bytes(take(size_t), "little"))
 
         def function() -> None:
             text(), take(8)  # the source's name, the first and the last line
@@ -116,14 +122,37 @@ class InstalledScriptSizeTest(unittest.TestCase):
         assert at == len(chunk), "read a Lua 5.1 chunk wrongly"
         return kept, names
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_chunk_string_sizes_follow_the_lua_build(self):
+        # A single RETURN, no constants or nested functions and one named local.
+        instruction = b"\x1e\x00\x80\x00"
+        zero, one = bytes(4), (1).to_bytes(4, "little")
+        for width in (4, 8):
+            with self.subTest(size_t=width):
+                header = b"\x1bLua\x51\x00\x01\x04" + bytes([width, 4, 8, 0])
+                prefix = bytes(width) + zero * 2 + bytes([0, 0, 2, 2])
+                code = one + instruction + zero * 3
+                debug = one + (2).to_bytes(width, "little") + b"x\0" + zero + one + zero
+                kept, names = self._without_lines(header + prefix + code + debug)
+                self.assertEqual(kept, [prefix[-4:], instruction, zero + one])
+                self.assertEqual(names, [b"x\0"])
+
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_single_player_body_compiles_identically(self) -> None:
         import subprocess
 
         def compile_body(text):
-            return subprocess.check_output(
-                ["lua5.1", "-e", 'io.write(string.dump(assert(loadstring(io.read("*a"),"@CivvisSoloBody.lua"))))'],
-                input=text.encode("utf-8"))
+            # stdout in text mode adds a carriage return before 0x0a on Windows.
+            # A single added byte can corrupt every subsequent size in the chunk.
+            program = '''
+local code = assert(loadstring(io.read("*a"), "@CivvisSoloBody.lua"))
+local out = assert(io.open("body.luac", "wb"))
+assert(out:write(string.dump(code)))
+assert(out:close())
+'''
+            with tempfile.TemporaryDirectory() as folder:
+                subprocess.run([os.path.abspath(LUA), "-e", program], cwd=folder,
+                               input=text.encode("utf-8"), check=True)
+                return (Path(folder) / "body.luac").read_bytes()
 
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
         (whole, long), (packed, short) = (self._without_lines(compile_body(text))
@@ -292,14 +321,14 @@ class ProtectedInstallTest(unittest.TestCase):
         their_units = rivals.split("local theirUnits = {};", 1)[1].split(
             "rivals[#rivals + 1] = {", 1
         )[0]
-        gate = 'if name ~= "UNIT_SPY" and CivvisUnitVisible(pid, unit) then'
+        gate = 'if name == "UNIT_SPY" or name == "?" then return; end'
 
         self.assertIn("local name = unitTypeName(unit);", their_units)
-        self.assertIn(gate, their_units)
-        self.assertLess(
-            their_units.index(gate),
-            their_units.index("theirUnits[#theirUnits + 1]"),
-        )
+        sight = "local seen, ux, uy = CivvisUnitVisible(pid, unit);"
+        self.assertLess(their_units.index(gate), their_units.index(sight))
+        self.assertLess(their_units.index(sight), their_units.index("if seen then"))
+        self.assertLess(their_units.index("if seen then"), their_units.index("theirUnits[#theirUnits + 1]"))
+        self.assertIn("x = ux, y = uy, kind = name", their_units)
 
     def test_state_export_keeps_completed_strategic_projects_out_of_city_queues(self) -> None:
         """A fresh mirror needs player history, not just the current queue.
@@ -2015,6 +2044,7 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertNotIn("CIVVIS_DEFAULT_", rendered)
         self.assertNotIn("RulesetSupportedValues", rendered)
 
+    @patch.object(install.env, "on_windows", lambda: False)
     def test_a_refused_install_leaves_no_empty_mod_folder_behind(self) -> None:
         """Live 2026-12-01 (CIVVIS.app opened from Finder, App Management off):
         macOS let the folder be made and refused its first file; the empty
@@ -2074,6 +2104,7 @@ class ProtectedInstallTest(unittest.TestCase):
             self.assertNotIn("tell application", said)
             self.assertNotIn("\n", said)
 
+    @patch.object(install.env, "on_windows", lambda: False)
     def test_a_blocked_install_says_why_inside_what_the_ladder_keeps(self) -> None:
         import civ6_civvis_climb as climb
         scratch = Path(tempfile.mkdtemp(prefix="civvis-install-test-"))
@@ -2116,6 +2147,7 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertIn("on error number -15267", script)
         self.assertIn('set targetFolder to folder "CivvisControl" of dlcFolder', script)
 
+    @patch.object(install.env, "on_windows", lambda: False)
     def test_permission_denied_deploys_a_staged_copy_through_finder(self) -> None:
         target = Path("/protected/DLC/CivvisControl")
         staging = Path(tempfile.mkdtemp(prefix="civvis-install-test-"))
@@ -2162,6 +2194,7 @@ class ProtectedInstallTest(unittest.TestCase):
             self.assertIsNone(data["RunTag"])
             self.assertEqual(data["Difficulty"], "DIFFICULTY_SETTLER")
 
+    @patch.object(install.env, "on_windows", lambda: False)
     def test_clear_run_tag_lands_through_finder_when_the_bundle_is_protected(self) -> None:
         """The end of both 2026-08-07 games: read allowed, write refused."""
         with tempfile.TemporaryDirectory() as temporary:
@@ -2369,7 +2402,8 @@ class SealAttributionTest(unittest.TestCase):
     seal, while anyone else's are a problem teardown cannot fix.
     """
 
-    MOD = Path(
+    # These paths come from macOS codesign even on a Windows test host.
+    MOD = PurePosixPath(
         "/Users/x/Library/Application Support/Steam/steamapps/common/"
         "Sid Meier's Civilization VI/Civ6.app/Contents/Assets/DLC/CivvisControl"
     )
@@ -2441,10 +2475,10 @@ class SealAttributionTest(unittest.TestCase):
 
     def test_bundle_dir_is_the_enclosing_app_not_a_second_hardcoded_path(self) -> None:
         with patch.object(install, "install_dir", return_value=self.MOD):
-            self.assertEqual(install.bundle_dir(), Path(str(self.MOD).split("/Contents/")[0]))
+            self.assertEqual(install.bundle_dir(), PurePosixPath(str(self.MOD).split("/Contents/")[0]))
 
     def test_an_install_outside_a_bundle_breaks_no_signature(self) -> None:
-        outside = Path("/Users/x/Library/Application Support/Sid Meier's Civ VI/Mods/CivvisControl")
+        outside = PurePosixPath("/Users/x/Library/Application Support/Sid Meier's Civ VI/Mods/CivvisControl")
         with patch.object(install, "install_dir", return_value=outside):
             self.assertIsNone(install.bundle_dir())
             self.assertEqual(install.signature_report()["state"], "no-bundle")
@@ -3564,11 +3598,11 @@ class HotseatPersonBoardInstallTest(unittest.TestCase):
         self.assertEqual(xml, (install.MOD_SOURCE / "CivvisPersonBoard.xml").read_text())
         self.assertEqual(ET.fromstring(xml).tag, "Context")
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_dev_playtesting_shares_empire_totals_but_keeps_the_persons_map(self) -> None:
         import subprocess
 
-        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        asked = dict(self.TABLE, HotseatPersonBoard=True, HotseatSeatLanes={"1": "science", "2": "culture"})
         other = self.install(dict(asked, HotseatPersonName="guest"))
         self.assertNotIn("function CivvisK.mirrorStandings", (other / self.FILES[0]).read_text())
         out = self.install(dict(asked, HotseatPersonName="Dev"))
@@ -3602,6 +3636,7 @@ local function check(frame)
     assert(report[1] == "mirror_standings" and board[1] == "state")
     assert(report[2].frame == frame and board[2].frame == frame and report[2].turn == 12)
     assert(report[2].rows[2].production == 2 * production and report[2].rows[2].cities == 2)
+    assert(report[2].rows[2].hotseat_lane == "science" and not report[2].rows[1].hotseat_lane)
     assert(#board[2].rivals == 0 and board[2].rows == nil)
     assert(not p.publish(0, "unchanged"))
 end
@@ -3609,8 +3644,8 @@ check(0)
 production = 31.5
 check(1)
 """
-        subprocess.run(["lua5.1", "-"], input=(out / self.FILES[0]).read_text() + "\n" + probe,
-                       text=True, check=True)
+        code = (out / self.FILES[0]).read_text(encoding="utf-8") + "\n" + probe
+        subprocess.run([LUA, "-"], input=code.encode("utf-8"), check=True)
 
     def test_the_script_holds_no_call_that_plays(self) -> None:
         # What it may call is in mod/person_board_test.lua (it is handed
@@ -3688,6 +3723,20 @@ class WindowsNonAdminFallbackTest(unittest.TestCase):
             (target / "CivvisControl.modinfo").write_text("<Mod/>")
             (target / "config.json").write_text(json.dumps(config))
         return writer
+
+    def test_windows_refused_tag_clear_preserves_the_config_without_finder(self) -> None:
+        self.dlc.mkdir()
+        config = self.dlc / "config.json"
+        original = json.dumps({"RunTag": "win-p", "Play": True})
+        config.write_text(original)
+        with patch.object(install.env, "on_windows", return_value=True), \
+             patch.object(install, "install_dir", return_value=self.dlc), \
+             patch.object(Path, "write_text", side_effect=PermissionError("Access denied")), \
+             patch.object(install, "_finder_put_file") as finder:
+            with self.assertRaisesRegex(PermissionError, "Access denied"):
+                install.clear_run_tag()
+        finder.assert_not_called()
+        self.assertEqual(config.read_text(), original)
 
     def test_non_admin_windows_falls_back_to_user_mods_without_finder(self) -> None:
         with patch.object(install.env, "on_windows", return_value=True), \

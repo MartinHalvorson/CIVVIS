@@ -335,16 +335,22 @@ impl AdvancedAi {
 
     /// Either independently-screened implementation can maintain the common
     /// drive state. The version-two flag replaces, rather than patches, v1.
-    fn science_drive_enabled(&self) -> bool {
-        self.science_victory_drive || self.science_victory_drive_2
+    /// On large No-Barbarians planning boards, the proven v1 hybrid drive is
+    /// auto-armed so adaptive and tech-parity seats stay in the Space Race.
+    pub(super) fn science_drive_enabled_for(&self, g: &Game) -> bool {
+        self.science_victory_drive
+            || self.science_victory_drive_2
+            || self.large_no_barbarians_planning_game(g)
     }
 
     /// Victory-planning seats running `science-victory-drive` combine v2's
     /// viable Spaceport launch-city check, rival Exoplanet deadline horizon,
     /// v2 adaptive lead/hold discipline, and launch-city research funnel with
     /// v1's assigned-Science economy pricing while preserving `AdvancedAi::legacy()`.
-    fn science_drive_uses_hybrid(&self) -> bool {
-        self.science_victory_drive && self.plays_planning_rules() && !self.science_victory_drive_2
+    fn science_drive_uses_hybrid_for(&self, g: &Game) -> bool {
+        (self.science_victory_drive || self.large_no_barbarians_planning_game(g))
+            && self.plays_planning_rules()
+            && !self.science_victory_drive_2
     }
 
     /// Whether an adaptive seat has a queued or completed launch of its own:
@@ -430,13 +436,15 @@ impl AdvancedAi {
     /// no-op while the gene is off (the state is cleared). Called once a
     /// turn from `take_turn_inner`, before the plan is assessed.
     pub(super) fn maintain_science_drive(&mut self, g: &Game, pid: usize) {
-        if !self.science_drive_enabled() || !g.victory_conditions.science {
+        if !self.science_drive_enabled_for(g) || !g.victory_conditions.science {
             self.science_drive = None;
             return;
         }
         // `science-drive-answers-the-launch`: another lane's seat may drive
         // once a rival has landed a space project.
-        let answering = self.science_drive_answers_the_launch
+        let answers_the_launch =
+            self.science_drive_answers_the_launch || self.large_no_barbarians_planning_game(g);
+        let answering = answers_the_launch
             && self
                 .victory_target
                 .is_some_and(|target| target != VictoryTarget::Science)
@@ -479,7 +487,7 @@ impl AdvancedAi {
         // holds, while our own landed projects are level with the leading
         // racer's (within one under `-2`), whatever the science reading.
         let from_the_pad = answering && self.answer_holds_the_pad(g, pid);
-        let use_v2_rules = self.science_victory_drive_2 || self.science_drive_uses_hybrid();
+        let use_v2_rules = self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g);
         let driving = assigned
             || adaptive_science_plan
             || from_the_pad
@@ -487,7 +495,7 @@ impl AdvancedAi {
                 Some(_) if use_v2_rules => standing.holds_v2(),
                 Some(_) => standing.holds(),
                 None if answering => {
-                    standing.leads_outright() || self.domination_answers_at_parity(&standing)
+                    standing.leads_outright() || self.domination_answers_at_parity_for(g, &standing)
                 }
                 None if leading_open => Self::science_lead_is_meaningful(&standing),
                 None if use_v2_rules => g.turn >= start && standing.leads_v2(),
@@ -517,7 +525,7 @@ impl AdvancedAi {
                    if assigned {
                        "the assigned lane"
                    } else if answering {
-                       if self.domination_answers_at_parity(&standing)
+                       if self.domination_answers_at_parity_for(g, &standing)
                            && !standing.leads_outright()
                            && !from_the_pad
                        {
@@ -612,10 +620,12 @@ impl AdvancedAi {
     /// station could start before 231, and Gran Colombia won at 233.
     /// `false` with both genes off.
     pub(super) fn answer_holds_the_pad(&self, g: &Game, pid: usize) -> bool {
-        if !self.science_drive_answers_from_the_pad_2 {
+        let answers_from_pad =
+            self.science_drive_answers_from_the_pad_2 || self.large_no_barbarians_planning_game(g);
+        if !answers_from_pad {
             return false;
         }
-        let slack = usize::from(self.science_drive_answers_from_the_pad_2);
+        let slack = usize::from(answers_from_pad);
         let ours = Self::science_denial_stages(g, pid);
         ours >= 1
             && g.players
@@ -707,7 +717,7 @@ impl AdvancedAi {
     /// is still ours, else re-picked.
     pub(super) fn science_drive_launch_city(&self, g: &Game, pid: usize) -> Option<u32> {
         let drive = self.science_drive?;
-        if self.science_victory_drive_2 || self.science_drive_uses_hybrid() {
+        if self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g) {
             return drive
                 .launch_city
                 .filter(|cid| {
@@ -761,7 +771,8 @@ impl AdvancedAi {
         if techs.contains(&crate::name!("rocketry")) || g.world_era < SCIENCE_DRIVE_PRODUCTION_ERA {
             return 0.0;
         }
-        if self.victory_target == Some(VictoryTarget::Science)
+        if (self.victory_target == Some(VictoryTarget::Science)
+            || (self.plays_planning_rules() && self.victory_target.is_none()))
             && techs.contains(&crate::name!("industrialization"))
             && !techs.contains(&crate::name!("chemistry"))
             && Self::science_drive_universities(g, pid) >= SCIENCE_DRIVE_CHEMISTRY_MIN_UNIVERSITIES
@@ -813,13 +824,23 @@ impl AdvancedAi {
         let Some(drive) = self.science_drive else {
             return 0.0;
         };
-        let is_hybrid = self.science_drive_uses_hybrid();
+        let is_hybrid = self.science_drive_uses_hybrid_for(g);
         let launch_city = if is_hybrid {
             self.science_drive_launch_city(g, pid)
         } else {
             drive.launch_city
         };
-        let assigned_bonus = if drive.assigned {
+        let economy_driver = drive.assigned
+            || (drive.answering
+                && self.large_no_barbarians_planning_game(g)
+                && g.players[pid].techs.contains(&crate::name!("rocketry")))
+            || (self.plays_planning_rules()
+                && self.victory_target.is_none()
+                && !drive.answering
+                && (g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA
+                    || g.players[pid].techs.contains(&crate::name!("chemistry")))
+                && g.cities.values().filter(|city| city.owner == pid).count() >= 5);
+        let assigned_bonus = if economy_driver {
             self.science_drive_assigned_economy_bonus(g, pid, cid, launch_city, item)
         } else {
             0.0
@@ -839,7 +860,7 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         let econ_bonus = if is_hybrid {
             let research_bonus = Self::science_drive_research_bonus(g, pid, city, item);
-            if !drive.assigned {
+            if !economy_driver {
                 research_bonus
             } else if assigned_bonus >= 0.0 {
                 assigned_bonus.max(research_bonus)
@@ -924,6 +945,16 @@ impl AdvancedAi {
         };
         let player = &g.players[pid];
         let solvent = player.gold_per_turn >= 0.0 || player.gold >= 100.0;
+        let city_count = g.cities.values().filter(|c| c.owner == pid).count();
+        // On large No-Barbarians planning boards, align assigned Science's
+        // 1-4 city opening with adaptive `civvis` so Monument/Library/University
+        // scoring overrides do not outbid Settlers, Builders, and early defense
+        // before five cities stand. Research Labs keep full priority at any count.
+        let early_building_min_cities = if self.large_no_barbarians_planning_game(g) {
+            5
+        } else {
+            0
+        };
         match item {
             Item::District { district, pos } => {
                 let campus_open = player.techs.contains(&crate::name!("education"))
@@ -931,7 +962,7 @@ impl AdvancedAi {
                 if g.district_family(*district) != "campus"
                     || !campus_open
                     || g.city_has_district_family(city, crate::name!("campus"))
-                    || g.cities.values().filter(|c| c.owner == pid).count() < 5
+                    || city_count < 5
                 {
                     return 0.0;
                 }
@@ -950,15 +981,37 @@ impl AdvancedAi {
             }
             Item::Building { building } => {
                 let base = Self::base_building(g, building);
+                if base == "monument"
+                    && self.plays_planning_rules()
+                    && g.world_era < SCIENCE_DRIVE_PRODUCTION_ERA
+                    && city_count >= 3.max(early_building_min_cities)
+                    && !city
+                        .buildings
+                        .iter()
+                        .any(|held| Self::base_building(g, held) == "monument")
+                {
+                    return 220.0;
+                }
+                if base == "royal_society"
+                    && self.plays_planning_rules()
+                    && player.techs.contains(&crate::name!("rocketry"))
+                    && g.city_has_district_family(city, crate::name!("government_plaza"))
+                    && !g.cities.values().any(|c| {
+                        c.owner == pid && c.buildings.contains(&crate::name!("royal_society"))
+                    })
+                {
+                    return 1_200.0;
+                }
                 if g.city_has_district_family(city, crate::name!("campus")) {
                     if let Some((_, bonus)) = SCIENCE_DRIVE_ASSIGNED_BUILDING_BONUS
                         .iter()
                         .find(|(name, _)| *name == base)
                     {
-                        if !city
-                            .buildings
-                            .iter()
-                            .any(|held| Self::base_building(g, held) == base)
+                        if (base == "research_lab" || city_count >= early_building_min_cities)
+                            && !city
+                                .buildings
+                                .iter()
+                                .any(|held| Self::base_building(g, held) == base)
                         {
                             return *bonus;
                         }
@@ -1276,7 +1329,7 @@ impl AdvancedAi {
         let Some(pid) = g.cities.get(&cid).map(|city| city.owner) else {
             return 0.0;
         };
-        if self.science_victory_drive_2 || self.science_drive_uses_hybrid() {
+        if self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g) {
             let Some(_) = self.science_drive else {
                 return 0.0;
             };

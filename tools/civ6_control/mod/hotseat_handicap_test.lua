@@ -303,4 +303,27 @@ do
 	UnitManager.InitUnitValidAdjacentHex = origInit;
 	GameInfo.Modifiers = origMods;
 end
+-- Modded non-standard difficulties (e.g. Deity++) are refused instead of
+-- being silently misclassified as Prince (level 0).
+do
+	ExposedMembers = {};
+	Players = { [0] = human(true), human(true) };
+	PlayerConfigurations = { [1] = { GetHandicapTypeID = function() return 999; end } };
+	local origDiffs = GameInfo.Difficulties;
+	local custom = { { DifficultyType = "DIFFICULTY_DEITY_PLUS", Hash = 999 } };
+	GameInfo.Difficulties = setmetatable({ [999] = custom[1] }, {
+		__call = function() local i = 0; return function() i = i + 1; return custom[i]; end; end,
+	});
+	CivvisControlConfig = { HotseatAgentCheatLevels = { ["1"] = "row" }, HotseatAgentCheatNewGame = true };
+	turn, era = 1, "ERA_ANCIENT";
+	activate = nil;
+	dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+	activate(1);
+	eq(#Players[1].mods, 0);
+	local last = ExposedMembers.CivvisHandicapReports[#ExposedMembers.CivvisHandicapReports];
+	eq(last.seat, 1);
+	eq(last.status, "refused");
+	assert(last.why:find("not a standard difficulty"), tostring(last.why));
+	GameInfo.Difficulties = origDiffs;
+end
 print("hotseat_handicap_test: ok");

@@ -6,15 +6,24 @@ The steps a player follows are on the site, at
 the canonical setup; this guide is the reference behind it. A change to what
 a player does is made there.
 
-One thing you download and open, and a Hot Seat game of the real Sid Meier's
-Civilization VI in which you play the first seat and CIVVIS plays every other
-human seat. No checkout, no Rust, no Python install, and no terminal: it opens
+> **Just want Single Player in Civilization VI?** You do **not** need this
+> desktop download. Subscribe to
+> [CIVVIS AI fix on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> — from version 13 onward, the full CIVVIS AI engine (cities, research, fair
+> deals, and unit movement/combat) runs offline inside Civ VI with no external
+> app required. Use the desktop app described below for **Hot Seat** play or
+> **faster native late-game turns** in Gathering Storm.
+
+One thing you download and open, and a Hot Seat or Gathering Storm Single Player game of the real Sid Meier's
+Civilization VI in which you play the first seat and CIVVIS plays the other
+seats (computer opponents in Single Player, or additional slots in Hot Seat). No checkout, no Rust, no Python install, and no terminal: it opens
 a window with one **Play** button.
 
 | | what you download | what you open |
 |---|---|---|
 | macOS (Apple silicon) | `civvis-hotseat-macos-arm64.zip` | `CIVVIS.app` |
 | Windows (x86-64) | `civvis-hotseat-windows-x86_64.zip` | `civvis-hotseat\CIVVIS.exe` |
+| Windows (ARM / Snapdragon) | `civvis-hotseat-windows-arm64.zip` | `civvis-hotseat\CIVVIS.exe` |
 
 Inside is the same harness the project plays with (`tools/civ6_hotseat.py`, its
 decision workers `tools/civ6_brain.py` and the `civvis_orders` decider), the
@@ -27,9 +36,12 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI, and self-checked (11 of 11) on a Windows on ARM laptop under emulation, without the game (2026-12-05); section 2 |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
-Steam installs only. Epic Games installs and Linux (native or Proton) are out
-of scope: nothing resolves them and nothing has been tried on them. The macOS
-download is arm64 only.
+**Optional desktop app only:** Steam installs on Windows or Apple silicon macOS
+only — Epic Games installs and Linux (native or Proton) are out of scope for
+the desktop app. **Playing on Linux or Steam Deck?** Subscribe to
+[CIVVIS AI fix on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+instead: the built-in Single Player AI engine runs natively inside Civ VI on
+Windows, macOS, and Linux / Steam Deck with no desktop app required.
 
 The download plays `--manual-lobby`: you set the Hot Seat game up in Civ VI's
 own menus and nothing of CIVVIS's touches the screen. The harness's other mode,
@@ -39,27 +51,44 @@ copy does not have.
 
 ## Choosing between CIVVIS AI fix and the desktop controller
 
-1. [Subscribe to CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-   with Civ VI closed. For [standalone play](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop),
-   start **Single Player → Create Game** with **Computer** opponents. Leave
-   **Choose AI** on its default, **CIVVIS - civvis.ai lineup** in version 12
-   or **CIVVIS - Mixed AI Strategies** in earlier releases. The mod adapts
-   the strategies inside Civ VI. The game handles combat.
-2. To use the [full engine in Gathering Storm](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine),
-   open the free CIVVIS app, choose **Single Player** and press **Play**
-   before starting or loading your game. With version 12 and the current app,
-   the civvis.ai lineup and named strategies use the same planners as the site.
-   A saved game keeps each rival's strategy. Network games default to Firaxis.
+1. **Recommended for Single Player (no app required):**
+   [Subscribe to CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+   with Civ VI closed, then open **Single Player → Create Game** with
+   **Computer** opponents. Leave **Choose AI** on its default
+   (**CIVVIS - civvis.ai lineup**; see
+   [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop)).
+   From **version 13 onward**, the Steam Workshop mod runs the full CIVVIS AI
+   engine — cities, research, fair deals, and every unit move and battle under
+   full fog of war — completely offline inside Civ VI. Browse the
+   [8 named playbooks](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies),
+   [CIVVIS bonus tiers](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels),
+   or [Single Player FAQ](https://civvis.ai/battle-civvis-ai-in-civ-6/#faq). (On
+   version 12 or earlier, the mod sets strategy priorities and Civ VI moves
+   units.)
+2. **Optional desktop app (faster turns in Gathering Storm, or Hot Seat):**
+   For faster native late-game planning in Gathering Storm Single Player — or
+   to play **Hot Seat** against CIVVIS opponents — open the free CIVVIS desktop
+   app, choose **Single Player** (or a Hot Seat preset), and press **Play**
+   before starting or loading your game (see
+   [Use the desktop app for faster AI turns](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine)).
+   With the Steam mod enabled, the desktop app honors **Choose AI** and
+   **CIVVIS bonuses** and keeps each opponent's strategy on reload. Network games
+   default to Firaxis.
 
-With AI fix enabled, check **Reports → Global → CIVVIS AI fix** after a
-computer turn. Look for **Connected** when playing with the mod alone or
-**CIVVIS app** when the engine is playing.
+With CIVVIS AI fix enabled, open **Reports → Global** after a computer opponent
+takes a turn and check the CIVVIS button label:
+- **`CIVVIS ready`** — built-in Single Player engine is loaded and waiting for the first AI opponent turn (reopen after turn 1).
+- **`CIVVIS active`** — the built-in Single Player CIVVIS engine is issuing orders (v13+, no desktop app needed).
+- **`CIVVIS partial`** — one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine (retries automatically).
+- **`CIVVIS app`** — the optional desktop app is running the CIVVIS engine natively.
+- **`Connected`** — priority scripts only (Hot Seat, experimental network play, fallback, or version 12 and earlier), with Civ VI moving units.
+- **`CIVVIS stopped`** — the built-in Single Player engine stopped and Civ VI safely resumed unit moves with CIVVIS priorities; reload your save to retry (or let Steam finish updating and restart Civ VI).
 
-The app can also play human Hot Seat slots or all computer opponents in
+The desktop app can also play human Hot Seat slots or all computer opponents in
 Single Player without a Workshop subscription. It includes the controller,
-its mod and the launcher. [Civ VI scripts cannot start the engine](https://civvis.ai/github/blob/main/docs/CIV6_COMPUTER_CONTROL.md).
-The app runs beside the game and exchanges orders through the game log and
-a small database.
+its mod and the launcher. [Civ VI scripts cannot start an external program](https://civvis.ai/github/blob/main/docs/CIV6_COMPUTER_CONTROL.md),
+so when you use the optional desktop app it runs beside the game and exchanges
+orders through the game log and a small database.
 
 The Mac build's `Logs/Modding.log` recorded nine subscriptions on 2026-11-29.
 For example, it loaded `steamapps/workshop/content/289070/871712879/MoreLenses.modinfo`
@@ -76,10 +105,10 @@ Each new item still needs a subscribed play test of its own.
 
 ### Download and first run
 
-1. Download `civvis-hotseat-macos-arm64.zip` or `civvis-hotseat-windows-x86_64.zip`
+1. Download `civvis-hotseat-macos-arm64.zip`, `civvis-hotseat-windows-x86_64.zip`, or `civvis-hotseat-windows-arm64.zip`
    from the `hotseat` release:
    `https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip`
-   (and `...-windows-x86_64.zip`).
+   (and `...-windows-x86_64.zip` or `...-windows-arm64.zip`).
 2. Unzip it (macOS does when you double-click the zip). On macOS move
    `CIVVIS.app` to your Applications folder.
 3. Open it. It is not signed (section 3), so the system stops a copy that a
@@ -261,7 +290,7 @@ Each new item still needs a subscribed play test of its own.
    - Choose the map, speed and anything else you like, then **Confirm Settings**.
    - In the staging room the **first row is you**, and the rows the game had
      filled with its own AI (up to five) are already Human and named CIVVIS 1
-     to 5, or after the agents you chose ("CIVVIS HolyRoller", numbered when
+     to 5, or after the agents you chose ("CIVVIS LeapOfFaith", numbered when
      two rows share one). To have Civ VI's own AI in a row, switch that row
      back to AI; a row can be closed as well. **Start Game.** A row keeps its
      name in the game (#6384); in a download older than 2026-12-04 every
@@ -324,7 +353,7 @@ option, named in brackets):
 - **CIVVIS plays as** (the last two since #6273): the all-rounder in every
   seat; a mix of specialists (`--agents jack,holy,tourist,moonshot,siege`, in
   row order); the highest rated agent in every seat (`--agents strongest`, by
-  the ELO Rankings page's ratings; on 2026-12-04 that was HolyRoller); or
+  the ELO Rankings page's ratings; on 2026-12-04 that was LeapOfFaith); or
   **Choose each seat**, which opens a line for each of the five rows, a click
   stepping a row through the agents, highest rated first, and then to Civ
   VI's own AI. Each of the last three played a real game on 2026-12-04
@@ -825,14 +854,14 @@ by the unpacked download, not a checkout, opened as in section 1.
   log and its lobby record:
   - **The highest rated agent in every seat**
     (`picker-strongest-20261204T0017Z`): five seats of `holy`, named CIVVIS
-    HolyRoller 1 to 5 in the staging room and the game, 8 turns each.
+    LeapOfFaith 1 to 5 in the staging room and the game, 8 turns each.
   - **A mix of specialists** (`picker-mix-20261204T0028Z`): `jack`, `holy`,
     `tourist`, `moonshot`, `siege` in row order, named CIVVIS
-    JackOfAllTrades, HolyRoller, TouristTrap, MoonshotMaven and SiegeTheDay,
+    JackOfAllTrades, LeapOfFaith, CultureShock, MoonshotMaven and SiegeTheDay,
     8 turns each.
   - **Choose each seat** (`picker-each-20261204T0033Z`; stored as holy, holy,
     Civ VI's AI, siege, Civ VI's AI): the game was made with 4 human and 2 AI
-    players; rows 2, 3 and 5 were CIVVIS HolyRoller 1, CIVVIS HolyRoller 2
+    players; rows 2, 3 and 5 were CIVVIS LeapOfFaith 1, CIVVIS LeapOfFaith 2
     and CIVVIS SiegeTheDay and took 8 turns each as Hot Seat humans; rows 4
     and 6 were Civ VI's own AI (`computer` in the lobby record). This game
     ran behind Finder throughout with the notice in the window's trace; the

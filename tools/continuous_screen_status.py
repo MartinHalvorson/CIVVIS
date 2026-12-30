@@ -4,7 +4,9 @@
 The JSONL is deliberately *not* a one-line-per-game log.  Every segment has
 one ``kind: header`` record and every completed game has one ``kind: game``
 record for each major seat.  Counting nonblank lines as games therefore turns a
-six-player run into an approximately sixfold overstatement.  This tool is the
+six-player run into an approximately sixfold overstatement.  A segment that
+deals two tables (``table_mix``) has six rows for one game and ten for another,
+as its header's ``tables`` say.  This tool is the
 only supported live-status reader: it groups rows by the durable game key
 (``seed``, ``arm``), proves that every group has exactly one row for every
 seat and exactly one winner, then reports games and seats separately.
@@ -22,7 +24,7 @@ import json
 import os
 import sys
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +42,24 @@ class Segment:
     seed_last: int
     target_games: int
     target_seats: int
+    # The mix a segment deals its games' tables by (`gene_screen --table-mix`),
+    # and each table's seats; empty for standard games alone.
+    table_mix: str = ""
+    tables: tuple[tuple[str, int], ...] = ()
+
+    def seats_at(self, table: str) -> int | None:
+        """The seats of a game at ``table``, or None for one never declared."""
+        return dict(self.tables or ((STANDARD_TABLE, self.players),)).get(table)
+
+
+# A row dealt another table names it in ``table``; one at the standard table,
+# like every row from before 2026-12-29, says nothing.
+STANDARD_TABLE = "standard"
+
+
+def table_of(row: dict[str, Any]) -> str:
+    """The table a seat row was played at."""
+    return str(row.get("table") or STANDARD_TABLE)
 
 
 def _integer(value: Any, *, name: str, line: int) -> int:
@@ -71,6 +91,10 @@ def _segment(record: dict[str, Any], line: int) -> Segment:
         raise LedgerError(
             f"line {line}: seed window {seed_first}..{seed_last} does not reserve "
             f"target_games={target_games}")
+    mix = record.get("table_mix") or ""
+    if mix:
+        return _mixed_segment(record, line, Segment(
+            players, seed_first, seed_last, target_games, target_seats, str(mix)))
     if target_seats != target_games * players:
         raise LedgerError(
             f"line {line}: target_seats={target_seats} is not "
@@ -78,11 +102,35 @@ def _segment(record: dict[str, Any], line: int) -> Segment:
     return Segment(players, seed_first, seed_last, target_games, target_seats)
 
 
+def _mixed_segment(record: dict[str, Any], line: int, segment: Segment) -> Segment:
+    """``segment`` with its tables, whose games and seats must add up to it."""
+    tables = record.get("tables")
+    if not isinstance(tables, dict) or not tables:
+        raise LedgerError(f"line {line}: a header with a table_mix declares no tables")
+    games = seats = 0
+    found = []
+    for table, terms in sorted(tables.items()):
+        if not isinstance(terms, dict):
+            raise LedgerError(f"line {line}: table {table!r} is not an object")
+        at_table = _integer(terms.get("players"), name=f"{table} players", line=line)
+        dealt = _integer(terms.get("games"), name=f"{table} games", line=line)
+        if at_table < 2 or dealt < 1:
+            raise LedgerError(f"line {line}: table {table!r} declares {dealt} games of {at_table}")
+        games += dealt
+        seats += dealt * at_table
+        found.append((table, at_table))
+    if (games, seats) != (segment.target_games, segment.target_seats):
+        raise LedgerError(
+            f"line {line}: the tables hold {games} games and {seats} seats, not "
+            f"target_games={segment.target_games} and target_seats={segment.target_seats}")
+    return replace(segment, tables=tuple(found))
+
+
 # The keys `summarize` reads from a seat row. A reader keeps these and drops
 # the rest: a standard-screen seat row is about 14.6 KB of census the count
 # never reads (2026-12-10), so keeping whole rows held 4.1 GB to count a
 # 10,000-game batch.
-_COUNTED_KEYS = ("seed", "arm", "game", "seat", "winner", "win")
+_COUNTED_KEYS = ("seed", "arm", "game", "seat", "winner", "win", "table")
 
 
 class _Lines:
@@ -265,15 +313,21 @@ def _summarize(segments: list[Segment], rows: list[tuple[int, dict[str, Any]]],
 
     for (seed, arm), group in games.items():
         segment = _segment_for(seed, segments, group[0][0])
-        if len(group) != segment.players:
+        tables = {table_of(row) for _, row in group}
+        players = segment.seats_at(min(tables)) if len(tables) == 1 else None
+        if players is None:
+            raise LedgerError(
+                f"game seed={seed} arm={arm} was played at {sorted(tables)!r}, which its "
+                "header does not declare as one table")
+        if len(group) != players:
             raise LedgerError(
                 f"game seed={seed} arm={arm} has {len(group)} seat rows; "
-                f"expected exactly {segment.players}. The ledger may be mid-write.")
+                f"expected exactly {players}. The ledger may be mid-write.")
         seats = [_integer(row.get("seat"), name="seat", line=line) for line, row in group]
-        if sorted(seats) != list(range(segment.players)):
+        if sorted(seats) != list(range(players)):
             raise LedgerError(
                 f"game seed={seed} arm={arm} has seats {sorted(seats)!r}; "
-                f"expected {list(range(segment.players))!r}")
+                f"expected {list(range(players))!r}")
         game_ids = {_integer(row.get("game"), name="game", line=line) for line, row in group}
         if len(game_ids) != 1:
             raise LedgerError(
@@ -310,6 +364,7 @@ def _summarize(segments: list[Segment], rows: list[tuple[int, dict[str, Any]]],
                 "target_games": segment.target_games,
                 "target_seats": segment.target_seats,
                 "players": segment.players,
+                **({"table_mix": segment.table_mix} if segment.table_mix else {}),
             }
             for segment in segments
         ],

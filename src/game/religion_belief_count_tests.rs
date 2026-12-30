@@ -127,6 +127,7 @@ fn a_religion_may_be_founded_with_an_enhancer_and_an_apostle_adds_the_founder_be
     let found = |founder: Name| Action::FoundReligion {
         follower: crate::name!("work_ethic"),
         founder,
+        third: None,
         city: None,
     };
     let legal = game.legal_actions(0);
@@ -151,4 +152,102 @@ fn a_religion_may_be_founded_with_an_enhancer_and_an_apostle_adds_the_founder_be
     assert!(game.apply(0, &add(crate::name!("holy_order"))).is_err());
     game.apply(0, &add(crate::name!("pilgrimage"))).unwrap();
     assert_eq!(game.religion_belief_count(0), 3);
+}
+
+fn ready_gandhi(base: BaseRuleset) -> Game {
+    let (mut game, _) = founder();
+    game.rules = crate::rules::Rules::base(base);
+    game.base_ruleset = base;
+    let city = game.player_city_ids(0)[0];
+    install_test_district(&mut game, city, "holy_site");
+    game.players[0].civ = "India".into();
+    game.players[0].prophet_pending = true;
+    game.players[0].religion = None;
+    game.players[0].religion_beliefs.clear();
+    game
+}
+
+fn choice(second: &str, third: Option<&str>) -> Action {
+    Action::FoundReligion {
+        follower: crate::name!("work_ethic"),
+        founder: Name::new(second),
+        third: third.map(Name::new),
+        city: None,
+    }
+}
+
+#[test]
+fn gandhi_founds_with_any_two_open_classes_in_the_league() {
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let game = ready_gandhi(base);
+        let legal = game.legal_actions(0);
+        for (second, third) in [
+            ("pilgrimage", "holy_order"),
+            ("mosque", "tithe"),
+            ("scripture", "wat"),
+        ] {
+            let action = choice(second, Some(third));
+            assert!(legal.contains(&action));
+            let mut with = game.clone();
+            with.apply(0, &action).unwrap();
+            assert_eq!(with.religion_belief_count(0), 3);
+            assert_eq!(with.players[0].religion_beliefs[2], third);
+        }
+        for refused in ["divine_spark", "choral_music", "tithe", "pilgrimage"] {
+            let action = choice("tithe", Some(refused));
+            assert!(!legal.contains(&action));
+            assert!(game.clone().apply(0, &action).is_err());
+        }
+    }
+}
+
+#[test]
+fn a_competing_seat_claiming_only_the_bonus_preserves_gandhis_prophet() {
+    let mut game = ready_gandhi(BaseRuleset::CplPractice);
+    let contested = choice("tithe", Some("holy_order"));
+    assert!(game.legal_actions(0).contains(&contested));
+    game.players[1]
+        .religion_beliefs
+        .push(crate::name!("holy_order"));
+    assert!(game.apply(0, &contested).is_err());
+    assert!(!game.legal_actions(0).contains(&contested));
+    let player = &game.players[0];
+    assert!(
+        player.prophet_pending && player.religion.is_none() && player.religion_beliefs.is_empty()
+    );
+    game.apply(0, &choice("tithe", Some("pagoda"))).unwrap();
+    let pos = game.cities[&game.player_city_ids(0)[0]].pos;
+    let uid = apostle(&mut game, pos);
+    game.units.get_mut(&uid).unwrap().religion = game.players[0].religion.clone();
+    game.apply(
+        0,
+        &Action::EvangelizeBelief {
+            unit: uid,
+            belief: crate::name!("scripture"),
+        },
+    )
+    .unwrap();
+    assert_eq!(game.religion_belief_count(0), 4);
+}
+
+#[test]
+fn stock_gandhi_chandragupta_and_mirrored_positions_keep_the_two_belief_command() {
+    let mut chandra = ready_gandhi(BaseRuleset::CplPractice);
+    Arc::make_mut(&mut Arc::make_mut(&mut chandra.host).observed_leader_types)
+        .insert(0, "LEADER_CHANDRAGUPTA".to_string());
+    let mut host = ready_gandhi(BaseRuleset::Bbg);
+    Arc::make_mut(&mut host.host_observed).insert((1, 1));
+    let pair = choice("tithe", None);
+    let wire = serde_json::to_value(&pair).unwrap();
+    assert!(wire.get("third").is_none());
+    assert_eq!(serde_json::from_value::<Action>(wire).unwrap(), pair);
+    for mut game in [ready_gandhi(BaseRuleset::Civ6), chandra, host] {
+        let bonus = choice("tithe", Some("holy_order"));
+        let legal = game.legal_actions(0);
+        assert!(!legal.contains(&bonus));
+        assert!(game.apply(0, &bonus).is_err());
+        assert!(legal.contains(&pair));
+        game.apply(0, &pair).unwrap();
+        assert_eq!(game.religion_belief_count(0), 2);
+    }
 }

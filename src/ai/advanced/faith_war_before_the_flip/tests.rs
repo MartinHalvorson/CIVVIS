@@ -751,3 +751,61 @@ fn our_soldiers_condemn_the_spreaders_in_the_war_it_opened() {
     assert!(hunters.contains(&warrior));
     assert!(!g.units.contains_key(&missionary), "hunted and condemned");
 }
+
+#[test]
+fn planning_faith_war_yields_under_second_major_war_or_stale_spreaders_with_frozen_parity() {
+    let (mut g, mut ai, plan, _, _) = the_genes_war_outmatched();
+    // Second major war opened against player 2 while player 1 is NOT at match point.
+    g.at_war.insert((0, 2));
+    g.at_war.insert((2, 0));
+    assert!(
+        !ai.faith_war_keeps_the_war(&g, 0, 1),
+        "planning seat drops non-match-point faith war hold when fighting a second major war"
+    );
+    assert!(
+        ai.faith_war_exit_peace(&g, 0, 1, &plan),
+        "planning seat exits non-match-point faith war under multi-front major war"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.faith_war_keeps_the_war(&g, 0, 1),
+        "frozen rival preserves legacy multi-front faith war hold"
+    );
+
+    // Single-front faith war whose last enemy spreader was 20 turns ago (stale passive pressure).
+    g.at_war.remove(&(0, 2));
+    g.at_war.remove(&(2, 0));
+    ai.faith_war_before_the_flip_war = Some(FaithWar {
+        rival: 1,
+        opened: 60,
+        spreader_seen: 65,
+    });
+    g.turn = 95;
+    assert!(
+        !ai.faith_war_keeps_the_war(&g, 0, 1),
+        "planning seat stops holding faith war after 15+ standard turns with no enemy spreader"
+    );
+}
+
+/// Seat 0 sits with three more of ours, one of whom plays for Religion. The
+/// person has `person`'s seat; seat 1 founded the religion.
+fn seat_at_our_table(g: &mut Game, ai: &mut AdvancedAi, person: usize) {
+    g.human_seats = [person].into_iter().collect();
+    ai.table_has_one_faith = true;
+    crate::strategies::sit_at(ai, "siege:me,holy,jack").unwrap();
+    assert_eq!(ai.is_our_tables_faith(g, 1), person != 1);
+}
+
+#[test]
+fn version_two_spares_the_crusade_of_our_own_table() {
+    for (person, war) in [(3, false), (1, true)] {
+        let (mut g, mut ai, _, _, _) = before_the_flip();
+        ai.enable_faith_war_before_the_flip_2();
+        seat_at_our_table(&mut g, &mut ai, person);
+        assert_eq!(ai.faith_war_trigger(&g, 0, 1).is_some(), war);
+        assert_eq!(ai.faith_war_before_the_flip_opening(&mut g, 0), war);
+        assert_eq!(g.is_at_war(0, 1), war, "the person has seat {person}");
+    }
+}

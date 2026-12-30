@@ -42,6 +42,20 @@ def game(seed: int, ordinal: int = 0, players: int = 6) -> list[dict]:
     ]
 
 
+def mixed_header(first: int = 100, cpl: int = 1, standard: int = 1) -> dict:
+    """A segment that deals ``cpl`` games of ten seats beside its standard ones."""
+    record = header(first, cpl + standard)
+    record["table_mix"] = "cpl:1,standard:1"
+    record["tables"] = {"cpl": {"players": 10, "games": cpl},
+                        "standard": {"players": 6, "games": standard}}
+    record["batch"]["target_seats"] = cpl * 10 + standard * 6
+    return record
+
+
+def cpl_game(seed: int, ordinal: int = 0) -> list[dict]:
+    return [{**row, "table": "cpl"} for row in game(seed, ordinal, players=10)]
+
+
 def write(path: Path, records: list[dict]) -> None:
     path.write_text("\n".join(json.dumps(record) for record in records) + "\n",
                     encoding="utf-8")
@@ -75,6 +89,31 @@ class ContinuousScreenStatus(unittest.TestCase):
         self.assertEqual(summary["target_games"], 2)
         self.assertEqual(summary["target_seats"], 12)
         self.assertEqual(summary["played_seed_window"], [100, 200])
+
+    def test_a_mixed_segment_counts_ten_seats_at_one_table_and_six_at_the_other(self):
+        summary = self.status([mixed_header(), *cpl_game(100), *game(101, 1)])
+        self.assertEqual((summary["complete_games"], summary["complete_seats"]), (2, 16))
+        self.assertEqual((summary["target_games"], summary["target_seats"]), (2, 16))
+        self.assertFalse(summary["partial"])
+        self.assertEqual(summary["reserved_seed_windows"][0]["table_mix"], "cpl:1,standard:1")
+        self.assertNotIn("table_mix", self.status([header(), *game(100)])["reserved_seed_windows"][0])
+
+    def test_a_mixed_segment_refuses_a_game_that_is_not_one_of_its_tables(self):
+        short, stray, torn = cpl_game(100)[:-1], cpl_game(100), cpl_game(100)
+        for row in stray:
+            row["table"] = "duel"
+        del torn[3]["table"]
+        for rows in (short, stray, torn, game(100, players=10)):
+            with self.assertRaises(status.LedgerError):
+                self.status([mixed_header(), *rows])
+        # Nor may a standard segment hold a CPL game.
+        with self.assertRaisesRegex(status.LedgerError, "does not declare"):
+            self.status([header(), *cpl_game(100)])
+
+    def test_a_mixed_header_must_add_up(self):
+        for change in ({"tables": None}, {"tables": {"cpl": {"players": 10, "games": 2}}}):
+            with self.assertRaises(status.LedgerError):
+                self.status([{**mixed_header(), **change}])
 
     def test_incomplete_game_fails_instead_of_becoming_a_smaller_count(self):
         records = [header(), *game(100)[:-1]]

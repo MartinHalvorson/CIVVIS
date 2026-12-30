@@ -18,12 +18,43 @@
 <!-- What a shared link shows, and a search engine: neither runs a script. -->
 <meta property="og:site_name" content="CIVVIS.ai">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://civvis.ai/home/">
 <meta property="og:title" content="CIVVIS.ai">
 <meta property="og:description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
 <meta property="og:image" content="https://civvis.ai/home/assets/civvis-sim.webp">
 <meta property="og:image:width" content="900">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "name": "CIVVIS.ai",
+      "url": "https://civvis.ai/home/",
+      "description": "An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free)."
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "CIVVIS",
+      "alternateName": "CIVVIS AI fix",
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Windows, macOS, Linux, Web",
+      "url": "https://civvis.ai/home/",
+      "downloadUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201",
+      "softwareRequirements": "Browser for live simulation, or Sid Meier's Civilization VI for the free Steam Workshop AI mod",
+      "license": "https://opensource.org/licenses/MIT",
+      "description": "Open-source Civilization VI simulator and free offline Steam Workshop AI mod featuring deterministic, no-cheat AI opponents with 8 distinct strategies and live Elo benchmarks.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    }
+  ]
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -54,6 +85,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
   body {
@@ -86,9 +118,39 @@
   .shell { width: min(1120px, 100%); margin: 0 auto; padding: 0 clamp(16px, 3vw, 32px); }
   main { padding-bottom: 48px; }
   /* The non-affiliation notice, at footer weight under everything else
-     (README.md, "Licence and trademarks"). */
+     (README.md, "Licence and trademarks"), preceded by a compact closing
+     action bar so readers who finish scrolling do not have to climb back up
+     to jump into Civ VI, the live simulator, or the charts. */
   .site-foot { margin-top: 48px; }
-  .site-foot p { margin: 0; padding: 16px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.14); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  .site-foot p a { color: var(--muted); }
+  .site-foot p a:hover, .site-foot p a:focus-visible { color: #fff; }
+  .site-foot p a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
   .site-header {
     position: relative;
@@ -376,6 +438,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -405,6 +468,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   /* The report dialog: a visitor's bug or feature request, headed for the
@@ -413,6 +483,9 @@
      wants their account name on it. */
   .report-dialog {
     width: min(560px, calc(100vw - 32px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0;
     border: 1px solid var(--border-strong);
     border-radius: 12px;
@@ -422,11 +495,11 @@
   }
   .report-dialog::backdrop { background: rgba(7, 10, 16, 0.78); }
   .report-form { display: grid; gap: 14px; padding: 20px; }
-  .report-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  /* The title yields width instead of forcing Close to wrap under it. */
-  .report-heading > div:first-child { flex: 1 1 320px; min-width: 0; }
-  .report-heading h3 { margin: 0; color: #fff; font-size: 20px; }
-  .eyebrow { margin: 0 0 4px; color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .report-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: nowrap; }
+  /* The title yields width instead of forcing Close to wrap under it, including on narrow phones. */
+  .report-heading > div:first-child { flex: 1 1 0; min-width: 0; }
+  .report-heading h2 { margin: 0; color: #fff; font-size: 20px; }
+  .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .report-close,
   .report-choice {
     min-height: 34px;
@@ -448,7 +521,7 @@
   /* `display: grid` above outranks the hidden attribute's own display rule,
      so the pen-name field needs this to stay shut until it is chosen. */
   .report-field[hidden] { display: none; }
-  .report-field span { color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .report-field span { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .report-field input,
   .report-field textarea {
     width: 100%;
@@ -460,10 +533,15 @@
     font: 400 14px/1.5 var(--sans);
     transition: border-color 140ms ease, box-shadow 140ms ease;
   }
-  .report-field textarea { min-height: 110px; resize: vertical; }
+  .report-field textarea { min-height: 132px; resize: vertical; }
   .report-field input:focus-visible,
   .report-field textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(102, 192, 244, 0.16); outline: none; }
-  .report-hint { margin: 0; color: var(--faint); font-size: 12px; line-height: 1.5; }
+  .report-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  @media (max-height: 520px) {
+    .report-form { gap: 10px; padding: 14px 16px; }
+    .report-heading h2 { font-size: 18px; }
+    .report-field textarea { min-height: 84px; }
+  }
   /* The consent line: a checkbox, not a form field — device details ride
      along only when the reporter ticks it, and only a bug report asks. */
   .report-consent { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 12.5px; line-height: 1.45; cursor: pointer; }
@@ -485,6 +563,7 @@
   .report-submit:disabled { cursor: default; opacity: 0.6; }
   .report-status { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
   .report-status a { color: var(--accent); }
+  .report-status a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .report-close:focus-visible,
   .report-choice:focus-visible,
   .report-submit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -503,6 +582,9 @@
   }
   .start-here svg { grid-row: span 2; width: 24px; height: 24px; color: var(--accent); }
   .start-here a:first-child svg { color: var(--gold); }
+  .start-here a:last-child { border-color: rgba(207, 47, 54, 0.55); background: linear-gradient(125deg, rgba(124, 13, 20, 0.24), var(--panel) 64%); }
+  .start-here a:last-child svg { color: #ff7c80; }
+  .start-here a:last-child:hover, .start-here a:last-child:focus-visible { border-color: #e8454b; background: linear-gradient(125deg, rgba(154, 18, 27, 0.34), var(--panel-raised) 64%); }
   .start-here span { font-size: 13px; color: #b6c6d9; }
   .start-here a:hover, .start-here a:focus-visible { border-color: var(--accent); background: var(--panel-raised); }
   .start-here a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -526,6 +608,7 @@
      `web/assets/app_debugger.js`. */
   .home-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 26px; }
   .home-games[hidden], .games-tile[hidden] { display: none; }
+
   .games-head {
     display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px 86px 76px; align-items: end; gap: 0 16px;
     padding: 0 17px 2px; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
@@ -582,7 +665,7 @@
   .games-tile-value { color: #fff; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; text-align: right; white-space: nowrap; }
   .games-tile.is-sub .games-tile-value { font-size: 21px; }
   .games-tile-unit { color: var(--muted); font-size: 11.5px; font-weight: 500; }
-  .games-tile-max { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; white-space: nowrap; }
+  .games-tile-tournaments, .games-tile-max { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; white-space: nowrap; }
   .games-tile-max[hidden] { display: none; }
   .games-tile-max b { color: var(--text); font-weight: 700; }
   .games-tile-spark { display: block; width: 104px; height: 36px; overflow: visible; }
@@ -635,41 +718,24 @@
     .games-tile-videos { justify-items: end; text-align: right; }
     .games-tile-cta { grid-column: 2; justify-self: end; }
   }
-  /* Flanking visual pair for `#games`: Firaxis Civilization VI on the left
-     (ground-level 3D world) and CIVVIS on the right (zoomed-out strategic
-     globe abstraction). On wide viewports (`>= 1500px`) the two cards sit in
-     the left and right margins outside the 1120px `.shell` so the stacked rows
-     keep their exact alignment with `#elo` and `#watch` regardless of how many
-     rows or subrows `#games` carries; on narrower viewports they settle into a
-     side-by-side comparison strip inside `#games` (stacking cleanly on phones). */
-  .home-games { position: relative; }
+  /* These two views match the Elo table's play modes. */
   .games-visuals {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: stretch; gap: 12px; margin-top: 4px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px; margin-bottom: 26px;
   }
   .games-visual {
-    position: relative; display: flex; flex-direction: column; min-width: 0; margin: 0;
+    display: flex; flex-direction: column; min-width: 0; margin: 0;
     border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel);
     overflow: hidden; box-shadow: var(--shadow-card);
   }
   .games-visual::before { content: ""; display: block; height: 2px; border-radius: 9px 9px 0 0; background: var(--vis-bar, var(--border-strong)); }
   .games-visual.is-firaxis-view { --vis-c: #3987e5; --vis-bar: linear-gradient(90deg, #3987e5, #66c0f4); }
   .games-visual.is-civvis-view { --vis-c: #d95926; --vis-bar: linear-gradient(90deg, #d95926, var(--gold)); }
-  .games-visual-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 7px 10px; border-bottom: 1px solid var(--border);
-  }
   .games-visual-name {
-    display: inline-flex; align-items: center; gap: 6px; min-width: 0;
-    color: #fff; font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap;
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+    color: #fff; font-size: 16px; font-weight: 700; line-height: 1.3;
   }
-  .games-visual-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--vis-c); }
-  .games-visual-tag {
-    padding: 2px 5px; border: 1px solid color-mix(in srgb, var(--vis-c) 45%, var(--border));
-    border-radius: 3px; background: color-mix(in srgb, var(--vis-c) 14%, var(--bg));
-    color: var(--text); font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em;
-    line-height: 1.1; text-transform: uppercase; white-space: nowrap;
-  }
+  .games-visual-name::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--vis-c); }
   .games-visual-frame {
     position: relative; display: block; aspect-ratio: 10 / 7; overflow: hidden;
     background: #050607; text-decoration: none;
@@ -678,47 +744,22 @@
   a.games-visual-frame:hover img,
   a.games-visual-frame:focus-visible img { transform: scale(1.025); transition: transform 180ms ease; }
   a.games-visual-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .games-visual.is-civvis-view:has(a.games-visual-frame:hover),
-  .games-visual.is-civvis-view:has(a.games-visual-frame:focus-visible) { border-color: var(--accent); }
-  .games-visual figcaption { display: grid; gap: 2px; padding: 8px 10px 9px; border-top: 1px solid var(--border); }
-  .games-visual figcaption b { color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1.25; }
-  .games-visual figcaption span { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
-  .games-visual-bridge {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    padding: 0 2px; color: var(--faint); font-size: 10px; font-weight: 700;
-    letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; user-select: none;
+  .games-visual:has(a.games-visual-frame:hover),
+  .games-visual:has(a.games-visual-frame:focus-visible),
+  .games-visual:has(.games-visual-cta:hover),
+  .games-visual:has(.games-visual-cta:focus-visible) { border-color: var(--accent); }
+  .games-visual figcaption {
+    flex: 1; display: flex; flex-direction: column; gap: 7px;
+    padding: 11px 14px 13px; color: var(--text); font-size: 14px; line-height: 1.48;
   }
-  .games-visual-bridge svg { width: 22px; height: 22px; color: var(--accent); }
-  @media (min-width: 1500px) {
-    .home-games { --games-aside-gap: 16px; --games-aside-w: min(296px, calc((100vw - 1056px) / 2 - 40px)); }
-    .games-visuals { display: contents; }
-    .games-visual-bridge { display: none; }
-    .games-visual {
-      position: absolute; top: 50%; transform: translateY(-50%);
-      width: var(--games-aside-w); overflow: visible;
-    }
-    .games-visual > .games-visual-head { border-radius: 4px 4px 0 0; }
-    .games-visual.is-firaxis-view { right: calc(100% + var(--games-aside-gap)); }
-    .games-visual.is-civvis-view { left: calc(100% + var(--games-aside-gap)); }
-    .games-visual.is-firaxis-view::after,
-    .games-visual.is-civvis-view::after {
-      content: ""; position: absolute; top: 50%; width: var(--games-aside-gap); height: 2px;
-      margin-top: -1px; pointer-events: none;
-    }
-    .games-visual.is-firaxis-view::after {
-      left: 100%; background: linear-gradient(90deg, color-mix(in srgb, #3987e5 70%, transparent), color-mix(in srgb, var(--border-strong) 45%, transparent));
-    }
-    .games-visual.is-civvis-view::after {
-      right: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--border-strong) 45%, transparent), color-mix(in srgb, #d95926 75%, transparent));
-    }
+  .games-visual-cta {
+    margin-top: auto; width: fit-content; color: var(--accent);
+    font-size: 13px; font-weight: 700; text-decoration: none;
   }
-  @media (min-width: 1680px) {
-    .home-games { --games-aside-gap: 20px; --games-aside-w: min(328px, calc((100vw - 1056px) / 2 - 44px)); }
-  }
+  .games-visual-cta:hover, .games-visual-cta:focus-visible { color: #fff; text-decoration: underline; }
+  .games-visual-cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (max-width: 639px) {
-    .games-visuals { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-    .games-visual-bridge { flex-direction: row; padding: 2px 0; }
-    .games-visual-bridge svg { transform: rotate(90deg); width: 18px; height: 18px; }
+    .games-visuals { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   }
 
   /* Shared section head and card rules used by the ELO Leaderboard (`#elo`). */
@@ -730,7 +771,8 @@
   .res-section { min-width: 0; padding: 12px 14px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .home-bench-more { margin: 0; font-size: 13px; }
   .home-bench-more a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
-  .home-bench-more a:hover { text-decoration: underline; }
+  .home-bench-more a:hover, .home-bench-more a:focus-visible { text-decoration: underline; }
+  .home-bench-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
   /* Over the benchmark, the ELO Leaderboard (operator, 2026-11-27: "put
      the elo chart at the top of home/ too, above the benchmarks"): Home's
@@ -739,15 +781,7 @@
   .home-elo { margin: 0 0 28px; }
   /* scoreboard: rules */
 
-  /* Under it the page is six videos, two by two by two (operator,
-     2026-11-22, four of them; 2026-11-24, six): a single player's view of a game upper
-     left, the fastest game upper right (they changed places 2026-12-10), two Lv 8 victories
-     under them, science at the left and culture at the right, and under
-     those the AI Debugger and Doctor Strange's Civ 6. They are
-     YouTube's and stay there: a tile is the video's picture until the tile
-     is on screen, and then its player, in the picture's place, playing
-     without sound. A window too narrow for two columns stacks the tiles in
-     reading order. */
+  /* The six videos use two columns and stack on phones. */
   .watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; }
   @media (max-width: 639px) { .watch-grid { grid-template-columns: minmax(0, 1fr); } }
   /* A tile is its title and then its video (operator, 2026-11-22: "Make
@@ -787,13 +821,10 @@
   .watch-tile figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 11px; }
   .watch-tile figcaption b { color: #fff; font-size: 20px; font-weight: 700; line-height: 1.3; }
   .watch-tile figcaption span { order: 3; flex-basis: 100%; min-width: 0; color: var(--text); font-size: 15px; line-height: 1.4; }
-  /* The fastest game's time is part of its title, in the title's type.
-     A title too long for its row beside the link (that one, since it has
-     its time) wraps there, and the link keeps its place on the right. */
-  .watch-tile figcaption b [data-watch-time] { color: inherit; font-size: inherit; line-height: inherit; }
   .watch-tile figcaption b { flex: 1 1 0; }
   .watch-tile figcaption a { flex: none; margin-left: auto; color: var(--accent); font-size: 13px; text-decoration: none; white-space: nowrap; }
-  .watch-tile figcaption a:hover { text-decoration: underline; }
+  .watch-tile figcaption a:hover, .watch-tile figcaption a:focus-visible { text-decoration: underline; }
+  .watch-tile figcaption a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .watch-tile figcaption a svg { width: 14px; height: 14px; margin-right: 5px; color: var(--yt-mark); vertical-align: -2px; }
   /* A tool's video opens the tool (operator, 2026-11-27). Its player
      takes clicks for itself, so a link lies over it once it plays: the
@@ -801,6 +832,12 @@
   .watch-go { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
   .watch-go:hover, .watch-go:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
   .watch-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (pointer: coarse) {
+    .home-bench-more a, .games-visual-cta, .watch-tile figcaption a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; }
+    .foot-link, .report-close, .report-choice { min-height: 36px; }
+    .report-consent { padding: 4px 0; }
+    .report-consent input { width: 20px; height: 20px; }
+  }
 </style>
 </head>
 <body>
@@ -851,12 +888,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -865,6 +910,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -895,7 +945,7 @@
           <li><a class="utility-list" href="https://www.youtube.com/playlist?list=PLecirlzIUSSo" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm10 0v6l5-3z"/></svg>Lv 1 - 7 Archive</a></li>
         </ul>
       </div>
-      <button class="utility-link" type="button" id="report-open">
+      <button class="utility-link" type="button" id="report-open" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </button>
@@ -904,25 +954,25 @@
 
   <main class="shell">
     <p class="intro">
-      We’re building stronger AI opponents for <cite>Civilization VI</cite>. We try strategies in the CIVVIS simulator, then test them against the game’s built-in AI.
+      We’re building smarter, no-cheat AI opponents for <cite>Civilization VI</cite> — built and tested across millions of fast simulator games, verified in real Civ VI matches, and playable via Steam Workshop.
     </p>
     <span id="intro-read" hidden></span>
 
     <nav class="start-here" aria-label="Try CIVVIS">
-      <a href="../">
+      <a href="../" title="Open the live CIVVIS browser simulator and watch AI civilizations play in real time">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8v8l6-4z" fill="currentColor" stroke-linejoin="round"/></svg>
-        <b>Watch a simulation</b>
-        <span>AI plays every side in your browser.</span>
+        <b>Watch a live simulation</b>
+        <span>AI plays every civ in your browser — nothing to install.</span>
       </a>
-      <a href="../debugger">
+      <a href="../debugger" title="Play a turn, rewind to any era, swap AI strategies, and branch parallel timelines in your browser">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5c0 6-12 2-12 9"/></svg>
         <b>Try the AI Debugger</b>
-        <span>Rewind turns and compare strategies.</span>
+        <span>Rewind turns, inspect AI decisions, and branch timelines.</span>
       </a>
-      <a href="../battle-civvis-ai-in-civ-6/">
+      <a href="../battle-civvis-ai-in-civ-6/" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M9 10l2 2 4-4"/></svg>
         <b>Play against CIVVIS in Civ VI</b>
-        <span>Set up a Steam mod or desktop app.</span>
+        <span>Free 1-click Steam Workshop mod — no app needed for Single Player.</span>
       </a>
     </nav>
 
@@ -941,22 +991,36 @@
       <!-- scoreboard: markup -->
     </section>
 
-    <!-- Vertically stacked game-count rows under the ELO Leaderboard and
-         above the six videos: Firaxis self-play (Firaxis's own AI in every
-         seat: what self-play could do before CIVVIS, operator 2026-12-20
-         "Firaxis self-play should represent the previous potential
-         speed/ability of self-play games within firaxis. say like 6 firaxis
-         ais competing in a hotseat game or whatever"), CIVVIS self-play games,
-         Firaxis Single Player Benchmarking, Firaxis Hotseat Testing, and
-         Dev Playtesting (with Centaur Games indented underneath), followed by
-         Thought exercises / Minigames with CIVVIS:
-         Edge of Tomorrow, Doctor Strange's CIVVIS (tracking sets of
-         simulations and total subsimulations), and CIVVIS: Moneyball
-         subindented underneath from browser-local `localStorage`
-         (`civvis-thought-exercises-v1`, written by `web/assets/app_debugger.js`).
-         The Firaxis Civ 6 AI benchmark win-rate tables moved from here to the
-         bottom of Tournaments on 2026-12-13. -->
+    <div class="games-visuals" role="group" aria-label="Where the games behind the Elo ratings are played">
+      <figure class="games-visual is-firaxis-view" id="games-visual-firaxis">
+        <div class="games-visual-name">Firaxis play</div>
+        <a class="games-visual-frame" href="../battle-civvis-ai-in-civ-6/" aria-label="Play against CIVVIS AI in Civilization VI">
+          <img src="assets/firaxis-civ6.webp" width="900" height="630" loading="lazy" decoding="async" alt="French cities and the Taj Mahal on the coast in Civilization VI">
+        </a>
+        <figcaption>
+          <span>We test no-cheat CIVVIS AI in real <cite>Civilization VI</cite> against Prince&#8211;Deity Firaxis AI and popular AI mods.</span>
+          <a class="games-visual-cta" href="../battle-civvis-ai-in-civ-6/">Play CIVVIS in Civ VI (free Steam mod) &#8594;</a>
+        </figcaption>
+      </figure>
+      <figure class="games-visual is-civvis-view" id="games-visual-civvis">
+        <div class="games-visual-name">CIVVIS self-play</div>
+        <a class="games-visual-frame" href="../" aria-label="Open the live CIVVIS simulator">
+          <img src="assets/civvis-sim.webp" width="900" height="630" loading="lazy" decoding="async" alt="The CIVVIS simulator showing the world map and standings for six players">
+        </a>
+        <figcaption>
+          <span>CIVVIS AI is built and tested across millions of self-play games in our open-source simulator &#8212; each full match takes just seconds.</span>
+          <a class="games-visual-cta" href="../">Watch live in your browser &#8594;</a>
+        </figcaption>
+      </figure>
+    </div>
+
     <section class="home-games" id="games" aria-label="Games played" hidden>
+      <header class="res-side-head">
+        <div class="res-side-name">
+          <h2 class="res-side-title">Games played</h2>
+        </div>
+        <p class="home-bench-more"><a href="../charts/general/" title="View daily, 7-day rolling, and cumulative game counts for every testing stream">Games over time</a></p>
+      </header>
       <div class="games-head" aria-hidden="true">
         <span>Game mode</span>
         <span>Games</span>
@@ -989,6 +1053,7 @@
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
+          <span class="games-tile-tournaments" data-games-tournaments hidden></span>
           <span class="games-tile-max" data-games-max hidden></span>
         </span>
         <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
@@ -1023,7 +1088,7 @@
       <a class="games-tile is-hotseat-testing" id="games-hotseat-testing" href="../charts/general/#hotseat-testing" title="Total finished automated Hot Seat testing games in Civilization VI. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</span>
-          <span class="games-tile-desc">Unattended Civilization VI Hot Seat games outside tournaments: Firaxis AI, CIVVIS AI and AI mods at one table.</span>
+          <span class="games-tile-desc">Unattended Civilization VI Hot Seat games with CIVVIS AI, Firaxis AI, and other AI mods at one table.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1118,140 +1183,50 @@
         </span>
         <span class="games-tile-cta" aria-hidden="true">Play &#8594;</span>
       </a>
-      <div class="games-visuals" aria-label="Zooming out from Firaxis Civilization VI to CIVVIS">
-        <figure class="games-visual is-firaxis-view" id="games-visual-firaxis">
-          <div class="games-visual-head">
-            <span class="games-visual-name"><span class="games-visual-dot" aria-hidden="true"></span>Firaxis Civ 6</span>
-            <span class="games-visual-tag">Full 3D</span>
-          </div>
-          <div class="games-visual-frame">
-            <img src="assets/firaxis-civ6.webp" width="900" height="630" loading="lazy" decoding="async" alt="Detailed 3D view of French cities, the Taj Mahal, rivers, coastline, and mountains in Sid Meier&#8217;s Civilization VI">
-          </div>
-          <figcaption>
-            <b>Ground-level 3D world</b>
-            <span>The real game, where CIVVIS AI is tested.</span>
-          </figcaption>
-        </figure>
-        <div class="games-visual-bridge" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>
-          <span>Zoom out</span>
-        </div>
-        <figure class="games-visual is-civvis-view" id="games-visual-civvis">
-          <div class="games-visual-head">
-            <span class="games-visual-name"><span class="games-visual-dot" aria-hidden="true"></span>CIVVIS</span>
-            <span class="games-visual-tag">Zoomed out</span>
-          </div>
-          <a class="games-visual-frame" href="../" title="Open the live CIVVIS simulator">
-            <img src="assets/civvis-sim.webp" width="900" height="630" loading="lazy" decoding="async" alt="Zoomed-out CIVVIS simulator view showing the whole-world strategic hex globe, six-player standings, and victory tracker">
-          </a>
-          <figcaption>
-            <b>The whole world on one globe</b>
-            <span>Our simulator, drawn simply so that games run fast.</span>
-          </figcaption>
-        </figure>
-      </div>
     </section>
 
-    <!-- Six videos, two to a row. The fifth is CIVVIS.ai and the sixth
-         the AI Debugger (operator, 2026-11-26: "swap video 5 on home for
-         https://youtu.be/U0iwoVTK5q8. vid 5 (ai debugger) can be vid 6").
-         CIVVIS: Edge of Tomorrow (kcDyO_tOpmQ) and Doctor Strange's CIVVIS
-         (11wYuujdddk), the seventh and eighth from 2026-11-26, are cut
-         (operator, 2026-12-04: "cut edge of tomorrow and doc strange civvis
-         from home/"); both games are still in the site list, under
-         Thought exercises/. Each is titled as YouTube titles it. The two that show
-         the site's own tools, CIVVIS.ai and the AI Debugger, open that
-         tool when the video is pressed, and the link at the upper right of
-         the video goes to it on YouTube (operator, 2026-11-27: "for
-         civvis.ai, ai debugger, edge of tomorrow, doctor strange, can we
-         have clicking on the video link to the right tool and a Youtube
-         link maybe where the existing link is, upper right of the video").
-         The other four lead to where there is more of them. There were six
-         from 2026-11-24 (operator: "on home,
-         first video can be "Fastest recorded CIVVIS self-play game" subtitle
-         4P Tennis Ball, Online. Single Player POV is great as is. Space 3 we
-         can insert a Lv 8 scienec win ... space 4 is culture win. titles can
-         be Lv 8 Deity Win - Culture, Maya. and Lv 8 Deity Win - France,
-         Science for vid 3 (first title for vid 4). vid 5 can be our AI
-         Debugger - Multiverse, Time Travel. vid 6 can be Doctor Strange's
-         Civ 6"). There were four from 2026-11-22 (operator: "On home, we
-         can have our fastest game youtube video embedded to watch in the
-         upper left. in upper right, we can have a single player pov game",
-         and later that day "swap the positions of the bottom 2 videos to
-         the Maya Culture win is lower right"): the culture win is still at
-         the right, of the second row now, with the science win at its
-         left.
-         Each has its title over it, and a title that says everything has
-         no second line under it. The fastest game's title ends with its
-         time, "<6s" (operator, 2026-11-25: "throw a time on fastest recorded
-         civvis game home/.:: <6s"), and the culture win's names the civ
-         first, as the science win's does ("swap culture, maya to Maya,
-         Culture"). The videos
-         are YouTube's: a tile shows the video's picture, and its player
-         takes the picture's place when the tile is on screen, playing
-         without sound (operator: "please have the videos autoplay if
-         possible (no audio)"). The single player's game starts 6 seconds
-         in (operator: "have the home upper right video start at 6 seconds
-         in"), which its `data-start` says. Every video loops for as long
-         as the page is open, the single player's game back to its 6
-         seconds each time round (operator 2026-11-23: "please have the
-         vido on the website all loop indefinitely"). The fastest game is whichever
-         record leads `data/performance/fastest_game_videos.json`:
-         `beta/publish.sh` writes it into the `home-videos` slot below
-         (`beta/home_rankings.py`), and the tile as written here is the
-         record on the day it was written. Its second line is the game
-         that record played (the record's `setup` in that file), and a
-         record that does not say what it played shows its video's title
-         there instead. The time on its title is the record's too: "<6s"
-         for a game played "under 6 seconds", "9s" for one in 9. The section has no heading of
-         its own (operator: "Drop "watch" title or whatever from this
-         section"), and the channel's top playlists are in the header,
-         under YouTube. The two rankings that stood here are on Charts
-         now, under Win Analytics (operator: "move 2 charts on home/ to
-         charts/"). -->
-    <!-- Since 2026-12-10 the single player POV is upper left and the
-         fastest game upper right (operator: "swap single player pov video to
-         the left and fastest game to the right"). -->
+    <!-- The first row pairs a single player's view with real-time self-play.
+         The last two videos open their tools and link to YouTube in the caption. -->
     <section class="watch" id="watch" aria-label="Videos">
       <div class="watch-grid">
         <figure class="watch-tile" id="watch-pov" data-video="9c8m87e3rCg" data-start="6">
           <figcaption><b>Single player POV</b> <span data-watch-title>A full Civ 6 match in 14 seconds</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=9c8m87e3rCg&amp;t=6s" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=9c8m87e3rCg&amp;t=6s" aria-label="Play the video: Single player POV: A full Civ 6 match in 14 seconds" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/9c8m87e3rCg/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
-        <figure class="watch-tile" id="watch-fastest" data-video="iHlUWPIqr5g">
-          <figcaption><b>Fastest recorded CIVVIS self-play game:&#160;<span data-watch-time>&lt;6s</span></b> <span data-watch-title>4P Tennis Ball, Online</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=iHlUWPIqr5g" target="_blank" rel="noreferrer">
-            <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/iHlUWPIqr5g/hq720.webp" loading="lazy">
+        <figure class="watch-tile" id="watch-selfplay" data-video="ukt5GRNiIFs">
+          <figcaption><b>11 games in 90 seconds</b> <span data-watch-title>CIVVIS self-play, shown in real time</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=ukt5GRNiIFs" aria-label="Play the video: 11 games in 90 seconds: CIVVIS self-play, shown in real time" target="_blank" rel="noreferrer">
+            <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/ukt5GRNiIFs/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-science" data-video="rVDor7Xb4Mg">
           <figcaption><b>Lv 8 Deity Win - France, Science</b> <a href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer">Lv 8 Deity Wins</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=rVDor7Xb4Mg" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=rVDor7Xb4Mg" aria-label="Play the video: Lv 8 Deity Win - France, Science" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/rVDor7Xb4Mg/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-culture" data-video="6PCd4R08UPM">
           <figcaption><b>Lv 8 Deity Win - Maya, Culture</b> <a href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer">Lv 8 Deity Wins</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=6PCd4R08UPM" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=6PCd4R08UPM" aria-label="Play the video: Lv 8 Deity Win - Maya, Culture" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/6PCd4R08UPM/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-civvis" data-video="U0iwoVTK5q8" data-tool="../">
           <figcaption><b>CIVVIS.ai</b> <a href="https://www.youtube.com/watch?v=U0iwoVTK5q8" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>YouTube</a></figcaption>
-          <a class="watch-poster" href="../">
+          <a class="watch-poster" href="../" aria-label="Open CIVVIS.ai">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/U0iwoVTK5q8/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-debugger" data-video="6W5t0hcR_N4" data-tool="../debugger">
           <figcaption><b>AI Debugger</b> <span data-watch-title>Multiverse, Time Travel</span> <a href="https://www.youtube.com/watch?v=6W5t0hcR_N4" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>YouTube</a></figcaption>
-          <a class="watch-poster" href="../debugger">
+          <a class="watch-poster" href="../debugger" aria-label="Open AI Debugger">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/6W5t0hcR_N4/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
@@ -1261,7 +1236,15 @@
   </main>
 
   <footer class="shell site-foot">
-    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../">Watch live simulator</a>
+      <a class="foot-link" href="../debugger">Open AI Debugger</a>
+      <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../download/">Download offline CLI</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements">Thanks to the people whose reports improved CIVVIS.</a></p>
   </footer>
 
   <!-- The six game-count rows (four primary rows and two indented subrows):
@@ -1322,6 +1305,11 @@
       const week = Number.isFinite(part.week) ? count(part.week) : null;
       tile.querySelector("[data-games-total]").textContent = fmt(total);
       const spark = tile.querySelector("[data-games-spark]"), daily = Array.isArray(part.daily) ? part.daily.map(count) : [];
+      const tournaments = tile.querySelector("[data-games-tournaments]");
+      if (tournaments && count(part.tournaments)) {
+        tournaments.textContent = fmt(part.tournaments) + (part.tournaments === 1 ? " tournament" : " tournaments");
+        tournaments.hidden = false;
+      }
       const maxEl = tile.querySelector("[data-games-max]");
       if (maxEl) {
         let peak = 0, peakAt = -1;
@@ -1352,7 +1340,7 @@
         timeEl.querySelector(".games-tile-time-val").textContent = under ? "~" + range(middle, middle) : range(low, high);
         if (under) under.textContent = range(low, high);
         timeEl.title = "Half of the games take under " + clock(middle) + ", and " + (nine ? "nine" : "eight") + " in ten take " + clock(low) + " to " + clock(high)
-          + ": " + fmt(took.games) + " games timed, " + (took.from === took.to ? "" : date(took.from) + "–") + date(took.to);
+          + ": " + fmt(took.games) + (took.games === 1 ? " game timed, " : " games timed, ") + (took.from === took.to ? "" : date(took.from) + "–") + date(took.to);
       }
       const videosEl = tile.querySelector("[data-games-videos]");
       if (videosEl) {
@@ -1480,7 +1468,6 @@
     }
   })();
   </script>
-  <script type="application/json" id="home-videos">null</script>
   <!-- The ELO Leaderboard's figures: `beta/publish.sh` fills this slot
        with the ELO Rankings page's own record (`beta/elo_page.py`), whose
        `scoreboard` the script below draws. -->
@@ -1489,32 +1476,10 @@
   // scoreboard: script
   </script>
   <script>
-  // The video tiles. A tile's video is its `data-video`, and the fastest
-  // game's is the record the slot names, when the page was published with
-  // one, with the game that record played as the tile's second line (the
-  // record's `setup`; its video's title when it does not say) and the time
-  // it played it in at the end of its title ("<6s"). A tile on
-  // screen gives its picture's place to the video's player, which plays
-  // without sound: a browser lets a video start by itself only muted. A picture pressed before that plays with its sound, and a press
-  // that asks for a new tab or window is the link it is, to YouTube. A
-  // tile with a `data-start` begins that many seconds in, either way.
-  // Every video loops for as long as the page is open (operator
-  // 2026-11-23: "please have the vido on the website all loop
-  // indefinitely"): YouTube loops a video that is its own playlist.
+  // Play the video named by each tile on screen, muted unless the visitor
+  // presses the poster. A tile with data-start begins that many seconds in.
   (() => {
     const VIDEO_ID = /^[\w-]{11}$/;
-    let data = null;
-    try { data = JSON.parse(document.getElementById("home-videos").textContent); } catch (_) {}
-    const fastest = data && data.fastest;
-    if (fastest && VIDEO_ID.test(fastest.id)) {
-      const tile = document.getElementById("watch-fastest");
-      if (tile.dataset.video !== fastest.id) {
-        tile.dataset.video = fastest.id;
-        tile.querySelector("img").src = "https://i.ytimg.com/vi_webp/" + fastest.id + "/hq720.webp";
-      }
-      if (fastest.setup || fastest.title) tile.querySelector("[data-watch-title]").textContent = fastest.setup || fastest.title;
-      if (fastest.short) tile.querySelector("[data-watch-time]").textContent = fastest.short;
-    }
     // Whoever asked their system for less motion keeps the pictures, and
     // plays a video by pressing it.
     const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1697,13 +1662,13 @@
       <div class="report-heading">
         <div>
           <p class="eyebrow">Feedback</p>
-          <h3 id="report-dialog-title">Suggest a feature or report an issue</h3>
+          <h2 id="report-dialog-title">Suggest a feature or report an issue</h2>
         </div>
-        <button class="report-close" type="button" id="report-close" aria-label="Close">✕ Close</button>
+        <button class="report-close" type="button" id="report-close" aria-label="Close" title="Close this feedback form">✕ Close</button>
       </div>
       <div class="report-choices" role="group" aria-label="What kind of report">
-        <button class="report-choice" type="button" data-kind="feature" aria-pressed="true">Suggest a feature</button>
-        <button class="report-choice" type="button" data-kind="issue" aria-pressed="false">Report an issue</button>
+        <button class="report-choice" type="button" title="Propose a new feature or improvement for CIVVIS AI or the website" data-kind="feature" aria-pressed="true">Suggest a feature</button>
+        <button class="report-choice" type="button" title="Report a bug in the Steam Workshop mod, desktop app, simulator, or website" data-kind="issue" aria-pressed="false">Report an issue</button>
       </div>
       <label class="report-field">
         <span>Title</span>
@@ -1711,7 +1676,7 @@
       </label>
       <label class="report-field">
         <span>Details</span>
-        <textarea id="report-details" maxlength="5000" placeholder="What should it do, and when would you use it? For an issue: what did you do, what did you expect, and what happened instead?"></textarea>
+        <textarea id="report-details" maxlength="5000" placeholder="What should it do, and when would you use it? For an issue: what happened vs. what you expected (for Civ VI mod issues, include your mod version, ruleset, and Reports status)."></textarea>
       </label>
       <!-- Device details are recorded only with permission: filing an issue
            offers this box, and only a tick sends the browser's own
@@ -1723,9 +1688,9 @@
         <span>Include my browser details (its user-agent line) on the issue — often the difference between a reproducible bug and a mystery</span>
       </label>
       <div class="report-choices" role="group" aria-label="Sign it as">
-        <button class="report-choice" type="button" data-identity="anonymous" aria-pressed="true">Anonymous</button>
-        <button class="report-choice" type="button" data-identity="random" aria-pressed="false">Pick a name</button>
-        <button class="report-choice" type="button" data-identity="github" aria-pressed="false">My GitHub account</button>
+        <button class="report-choice" type="button" title="Submit directly from this page signed “anonymous” — no account needed" data-identity="anonymous" aria-pressed="true">Anonymous</button>
+        <button class="report-choice" type="button" title="Submit directly from this page with your chosen name or handle — no account needed" data-identity="random" aria-pressed="false">Pick a name</button>
+        <button class="report-choice" type="button" title="Open GitHub’s prefilled new-issue form in a new tab under your own GitHub account" data-identity="github" aria-pressed="false">My GitHub account</button>
       </div>
       <!-- Choosing a name opens this with one already rolled, so a visitor
            who only wanted "not anonymous" is done, and one who wanted to be
@@ -1737,7 +1702,7 @@
       <p class="report-hint" id="report-hint">The site files this as a GitHub issue, signed &#8220;anonymous&#8221; — no account needed.</p>
       <label class="report-nectar" aria-hidden="true">Website<input id="report-website" tabindex="-1" autocomplete="off"></label>
       <div class="report-footer">
-        <button class="report-submit" type="submit" id="report-submit">Submit report</button>
+        <button class="report-submit" type="submit" id="report-submit" title="File your feature request or bug report (no account required unless using GitHub)">Submit report</button>
         <p class="report-status" id="report-status" role="status"></p>
       </div>
     </form>
@@ -1852,7 +1817,7 @@
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const title = field("report-title").value.trim();
-      if (title.length < 3) { say("A title of at least three characters, please."); return; }
+      if (title.length < 3) { say("A title of at least three characters, please."); field("report-title").focus(); return; }
       if (identity === "github") {
         window.open(prefilled(), "_blank", "noopener");
         say("GitHub’s new-issue form is open in another tab — press Create there.");
@@ -1878,7 +1843,7 @@
         });
         const filed = await answer.json().catch(() => ({}));
         if (answer.ok) {
-          say("Filed — thank you.", filed.url ? { href: filed.url, text: `Issue #${Number(filed.number) || ""}`.trim() } : null);
+          say("Filed — thank you.", filed.url ? { href: filed.url, text: Number(filed.number) ? `Issue #${Number(filed.number)}` : "View issue" } : null);
           field("report-title").value = "";
           field("report-details").value = "";
         } else if (answer.status >= 500 || !filed.error) {
@@ -1886,7 +1851,7 @@
           // requests gone, Pages answers a POST with a bare 405.
           say("The site cannot file this itself right now —", { href: prefilled(), text: "open GitHub’s form with it instead" });
         } else {
-          say(`Not filed: ${filed.error}.`);
+          say(`Not filed: ${String(filed.error).replace(/\.+$/, "")}.`);
         }
       } catch {
         say("Not filed — the report could not reach the site.", { href: prefilled(), text: "Open GitHub’s form with it instead" });

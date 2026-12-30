@@ -1388,6 +1388,15 @@ impl SettlerDecisionCache {
 
     /// Cached equivalent of `AdvancedAi::inside_rival_sphere(g, pid, site)`.
     pub(super) fn inside_rival_sphere(&mut self, g: &Game, pid: usize, site: Pos) -> bool {
+        self.rival_sphere_margin(g, pid, site, 0)
+    }
+
+    /// Cached equivalent of `AdvancedAi::deep_inside_rival_sphere(g, pid, site)`.
+    pub(super) fn deep_inside_rival_sphere(&mut self, g: &Game, pid: usize, site: Pos) -> bool {
+        self.rival_sphere_margin(g, pid, site, 2)
+    }
+
+    fn rival_sphere_margin(&mut self, g: &Game, pid: usize, site: Pos, margin: i32) -> bool {
         self.ensure_city_lists(g, pid);
         let nearest_rival = self
             .rival_major_cities
@@ -1410,7 +1419,7 @@ impl SettlerDecisionCache {
             .map(|&(cpos, _)| g.wdist(cpos, site))
             .min();
         match nearest_own {
-            Some(own) => rival <= own,
+            Some(own) => rival + margin <= own,
             None => true,
         }
     }
@@ -2572,6 +2581,7 @@ impl AdvancedAi {
                     && !self.named_site_is_unkeepable(g, pid, uid, *position)
                     // Not worth the walk is not a target.
                     && self.settler_target_clears_floor(g, from, *position, *value)
+                    && g.league_improvements_fit(pid, *position)
             })
             .collect::<Vec<_>>();
         // ★★★★ THE CAPITAL'S WALK IS PRICED IN TURNS, AT THE GAME'S SPEED.
@@ -3623,7 +3633,7 @@ impl AdvancedAi {
         )?;
         // This preference must not discard a speculative voyage in favor of
         // a confirmed plot that would immediately fail the normal forecast.
-        let loyalty = if self.active_victory_target(g) == Some(VictoryTarget::Science) {
+        let loyalty = if self.science_judges_loyalty(g) {
             self.settle_site_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
         } else {
             self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
@@ -4464,9 +4474,14 @@ impl AdvancedAi {
         if let Some(&verdict) = cache.loyalty_verdict_is_some.get(&site) {
             return verdict;
         }
+        let blocked_sphere = if self.plays_planning_rules() {
+            g.native_settlement_pressure(pid, site).is_none()
+                && cache.deep_inside_rival_sphere(g, pid, site)
+        } else {
+            cache.inside_rival_sphere(g, pid, site)
+        };
         let verdict = self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, site, cache)
-            || ((self.active_victory_target(g) == Some(VictoryTarget::Science))
-                && cache.inside_rival_sphere(g, pid, site))
+            || (self.science_judges_loyalty(g) && blocked_sphere)
             || cache.unheld_site_revolt_is_some(&self.base, g, pid, site);
         cache.loyalty_verdict_is_some.insert(site, verdict);
         verdict
@@ -4545,9 +4560,13 @@ impl AdvancedAi {
         // city flipped at t42 in peacetime. The exhaustion search's sieve
         // (`inside_rival_sphere`) already refuses such a plot; the preferred
         // search now asks the same question first.
-        if (self.active_victory_target(g) == Some(VictoryTarget::Science))
-            && Self::inside_rival_sphere(g, pid, site)
-        {
+        let blocked_sphere = if self.plays_planning_rules() {
+            g.native_settlement_pressure(pid, site).is_none()
+                && Self::deep_inside_rival_sphere(g, pid, site)
+        } else {
+            Self::inside_rival_sphere(g, pid, site)
+        };
+        if self.science_judges_loyalty(g) && blocked_sphere {
             return Some(
                 "it stands nearer a visible rival major's city than any of ours, inside that \
                  city's nine-tile Loyalty reach, and the forecast under-reads the rival cities \
@@ -4705,7 +4724,7 @@ impl AdvancedAi {
         // protections as target selection and arrival: the optional rate
         // forecast, plus the always-shipped frontier guard. An explicit
         // Science lane opts into the full verdict as well.
-        let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
+        let science_targeted = self.science_judges_loyalty(g);
         let loyalty_verdict = if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, here)
         } else {

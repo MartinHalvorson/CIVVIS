@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 mod core_probe;
+mod ffa;
 mod scrimmage;
+mod sha256;
 
 use civvis::ai::{run_game, AdvancedAi, Ai};
 use civvis::game::{
@@ -77,14 +79,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0x681a_ad8b_db4c_6418;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x3f3d_e8d9_c219_7a12;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 17_869;
+const ANCHOR_DECISIONS: usize = 17_460;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -468,7 +470,8 @@ fn game_options(
         std::process::exit(2);
     }
     // The barbarian seat's own rung, Emperor by default whatever the majors
-    // play at; see `default_barbarian_difficulty`.
+    // play at; see `default_barbarian_difficulty`. Named here, it holds against
+    // every seat, with that rung's field clock.
     let barbarian_difficulty = arg_text(
         args,
         "--barbarian-difficulty",
@@ -587,6 +590,7 @@ fn game_options(
         world_age: world_age(args),
         difficulty,
         barbarian_difficulty,
+        fixed_barbarian_level: args.iter().any(|arg| arg == "--barbarian-difficulty"),
         speed,
         human_seats,
         seat_cheat_levels,
@@ -832,6 +836,13 @@ fn main() {
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("help");
     // This command accepts a closed set of match settings. In particular,
     // reject --mods before any process-wide rule changes can be installed.
+    if cmd == "ffa" {
+        if let Err(reason) = ffa::run(&args[1..]) {
+            eprintln!("ffa: {reason}");
+            std::process::exit(2);
+        }
+        return;
+    }
     if cmd == "scrimmage" {
         if let Err(reason) = scrimmage::run(&args[1..]) {
             eprintln!("scrimmage: {reason}");
@@ -2318,6 +2329,7 @@ fn print_help() {
   civvis play --spectate                    Watch the AI play every side
   civvis simulate --players 8 --turns 500   Play one whole game and print the result
   civvis scrimmage --side-a siege --side-b jack   Play a duel twice without bonuses
+  civvis ffa --candidate ffa                Compare one seat on the same ten-player map
   civvis soak --games 24                    Play 24 games at once and flag anything odd
   civvis benchmark                          Turns a second on this computer
   civvis pedia archer                       Look up a unit, building or rule
@@ -2331,7 +2343,8 @@ Every command and flag:
 
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
-    "usage: civvis <simulate|scrimmage|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
+    "usage: civvis <simulate|scrimmage|ffa|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
+              [ffa: --candidate NAME --reference NAME --seat N --opponents NAMES --leaders IDS --through N --pairs N --measure-time --audit-builders --order-limit N|--seconds-per-order N --refuse luxuries|pacts|both] \
               [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --draft FILE --history FILE --opening DIR --inspect-starts --require-clear-start --duel-no-religious-victory LIMIT --duel-pacts on|off --duel-trades ppl|royal-rumble --require-distinct-duel --turn-structure sequential|simultaneous (duel only)] \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
@@ -2340,7 +2353,7 @@ fn usage() -> &'static str {
               [--start-position balanced|standard|legendary] [--world-age new|standard|old] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
-              [--speed online|quick|standard|epic|marathon] \
+              [--speed online|quick|standard|epic|marathon|ultramarathon|super_ultramarathon] \
               [--disasters 0|1|2|3|4] [--barbarians on|off] \
               [--chaos N (play: natural disasters N times as often as shipped, 1 by default)] \
               [--frequencies 1,10,30,100,300,1000 (chaos-monkey: every seed is played at each)] \
@@ -2428,6 +2441,7 @@ mod tests {
         let read: BTreeSet<&str> = program
             .lines()
             .chain(include_str!("scrimmage.rs").lines())
+            .chain(include_str!("ffa.rs").lines())
             .filter(|line| !line.trim_start().starts_with("//"))
             .flat_map(|line| line.split('"').skip(1).step_by(2))
             .filter(|word| word.len() > 2 && word.starts_with("--"))

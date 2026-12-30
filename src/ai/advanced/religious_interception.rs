@@ -185,6 +185,9 @@ impl AdvancedAi {
             return false;
         }
         for (rival, pressure) in self.ranked_rival_victory_pressures(g, pid, &BTreeMap::new()) {
+            if self.is_our_tables_faith(g, rival) {
+                continue;
+            }
             // See `match_point_faith`: under the gene the match point is read
             // on the religion lane alone, whatever lane the rival leads.
             // See `last_holdout_interception`

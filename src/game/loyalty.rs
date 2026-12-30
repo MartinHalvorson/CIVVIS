@@ -190,6 +190,7 @@ impl Game {
         player.is_barbarian = true;
         player.is_free_city = true;
         self.players.push(player);
+        self.free_cities_catch_up(pid);
         pid
     }
 
@@ -1117,7 +1118,7 @@ impl Game {
 
     /// Whether a city of `pid`'s at `at` surely has the two Food its first
     /// Citizen eats. A City Center brings them, and no shipped rule takes from
-    /// them but a few leaders' own ([`Game::may_lose_food`]).
+    /// them but a drought and a few leaders' own ([`Game::may_lose_food`]).
     pub(super) fn a_lone_citizen_is_fed(&self, pid: usize, at: Pos) -> bool {
         !self.is_arena()
             && self.observed_city_yield_adjustments.is_empty()
@@ -1840,6 +1841,35 @@ mod speculative_loyalty_tests {
         // The league's Seondeok pays from Feudalism on in every city without a Governor.
         let korea = |civics: &[&str]| rates_with("Korea", Some("LEADER_SEONDEOK"), Some(civics));
         assert_eq!(korea(&["feudalism"]), korea(&[]).map(|rate| rate - 4.0));
+    }
+
+    /// A drought takes one of the City Center's two Food, and the Desert around it
+    /// has none. Fallout leaves the Center its two.
+    #[test]
+    fn a_lone_citizen_goes_hungry_in_a_drought() {
+        let rate = |strike: fn(&mut crate::world::Tile)| {
+            let mut g = Game::new_full(2, 44, 24, 86_941, 200, 0, false);
+            for unit in g.units.keys().copied().collect::<Vec<_>>() {
+                g.remove_unit(unit);
+            }
+            for tile in g.map.tiles.values_mut() {
+                *tile = crate::world::Tile::new(tile.pos);
+                tile.terrain = crate::name!("desert");
+                tile.continent = Some(1);
+            }
+            g.place_city(0, (8, 12), None);
+            g.players[0].civ = "Egypt".to_string();
+            let site = (12, 12);
+            strike(g.map.tiles.get_mut(&site).unwrap());
+            let planned = g.speculative_settlement_loyalty_per_turn(0, site, None);
+            let cid = g.found_city_for(0, site, None);
+            let founded = g.city_loyalty_per_turn(&g.cities[&cid]);
+            assert_eq!(planned.to_bits(), founded.to_bits());
+            founded
+        };
+        let fed = rate(|_| {});
+        assert_eq!(rate(|tile| tile.drought = true), fed - 4.0);
+        assert_eq!(rate(|tile| tile.fallout_until = 999), fed);
     }
 
     #[test]

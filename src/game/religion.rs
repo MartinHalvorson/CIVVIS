@@ -1116,6 +1116,26 @@ impl Game {
             .is_some_and(|class| !held.iter().any(|chosen| class.contains_key(chosen)))
     }
 
+    /// The Follower and one other class are already spoken for. The bonus
+    /// can come from either remaining class and uses the usual global pool.
+    pub(crate) fn third_founding_beliefs(&self, pid: usize, second: Name) -> Vec<Name> {
+        if !self.grants_third_founding_belief(pid) {
+            return Vec::new();
+        }
+        let beliefs = &self.rules.beliefs;
+        [&beliefs.founder, &beliefs.enhancer, &beliefs.worship]
+            .into_iter()
+            .filter(|class| !class.contains_key(second))
+            .flat_map(|class| class.keys().copied())
+            .filter(|name| {
+                !self
+                    .players
+                    .iter()
+                    .any(|p| p.religion_beliefs.contains(name))
+            })
+            .collect()
+    }
+
     /// Cities where `pid`'s Prophet may found: "Activate at a Holy Site
     /// district or Stonehenge." The oldest comes first.
     pub(super) fn founding_cities(&self, pid: usize) -> Vec<u32> {
@@ -1143,6 +1163,7 @@ impl Game {
         follower: &str,
         founder: &str,
         city: Option<u32>,
+        third: Option<Name>,
     ) -> Result<(), String> {
         if !self.players[pid].prophet_pending {
             return Err("no great prophet available".into());
@@ -1165,6 +1186,15 @@ impl Game {
         };
         if taken(follower) || taken(founder) {
             return Err("belief already taken".into());
+        }
+        // Recheck the whole choice before using the Prophet. A preceding
+        // simultaneous seat can have taken only the third belief.
+        if third.is_some_and(|name| {
+            !self.grants_third_founding_belief(pid)
+                || !self.belief_class_open(&[Name::new(founder)], name.as_str())
+                || taken(name.as_str())
+        }) {
+            return Err("third founding belief unavailable".into());
         }
         let holy_site_cities = self.founding_cities(pid);
         let holy = holy_site_cities
@@ -1193,7 +1223,7 @@ impl Game {
             },
         );
         let beliefs = [Name::new(follower), Name::new(founder)];
-        self.players[pid].religion_beliefs = beliefs.to_vec();
+        self.players[pid].religion_beliefs = beliefs.into_iter().chain(third).collect();
         // `RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP` 200. The other faiths'
         // pressure there goes, and that of no faith stays.
         let before = self.religions_of(&holy_site_cities);
@@ -1204,7 +1234,7 @@ impl Game {
                 .insert(name.clone(), 200.0 * f64::from(city.pop));
         }
         self.cities_turned(&before);
-        for belief in beliefs {
+        for belief in beliefs.into_iter().chain(third) {
             self.share_new_belief(pid, belief);
         }
         Ok(())
@@ -1744,12 +1774,19 @@ impl Game {
 
     /// The spreads an Apostle must still hold to launch the Inquisition: a
     /// whole Apostle, or one charge under the Dark Age card of that name.
-    pub(super) fn inquisition_launch_charges(&self, pid: usize) -> i32 {
+    pub(crate) fn inquisition_launch_charges(&self, pid: usize) -> i32 {
         if self.inquisition_costs_one_charge(pid) {
             1
         } else {
             APOSTLE_UNSPENT_CHARGES
         }
+    }
+
+    /// Whether `unit` is of the religion its owner founded. A preacher given to a
+    /// city of no religion has none, and an owner who founded none has none
+    /// either: that is not the same religion.
+    pub(super) fn serves_the_faith_its_owner_founded(&self, unit: &Unit) -> bool {
+        unit.religion.is_some() && unit.religion == self.players[unit.owner].religion
     }
 
     /// Whether `apostle` can launch its owner's Inquisition, wherever it stands: it preaches
@@ -1758,7 +1795,7 @@ impl Game {
         let owner = &self.players[apostle.owner];
         apostle.kind == "apostle"
             && apostle.moves_left > 0.0
-            && apostle.religion == owner.religion
+            && self.serves_the_faith_its_owner_founded(apostle)
             && apostle.charges >= self.inquisition_launch_charges(apostle.owner)
             && owner.counters.get("inquisition").copied().unwrap_or(0) == 0
     }
@@ -1819,7 +1856,7 @@ impl Game {
         let apostle = self.own_unit(pid, uid)?;
         if apostle.kind != "apostle"
             || apostle.moves_left <= 0.0
-            || apostle.religion != self.players[pid].religion
+            || !self.serves_the_faith_its_owner_founded(&apostle)
             || apostle.charges < APOSTLE_UNSPENT_CHARGES
             || self.religion_belief_count(pid) >= 4
         {

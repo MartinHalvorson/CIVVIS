@@ -92,6 +92,7 @@ pub use native_builder_denials::BuilderWorkVerb;
 pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
+mod foreign_nodes;
 pub mod input_capture;
 #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
 mod json_tape;
@@ -2816,19 +2817,35 @@ fn live_open_great_work_slots(
                 if !seen.insert(work.slot) {
                     continue;
                 }
+                // Heroic Relics (Babylon_Heroes_MODE.xml:643-649) and Corporation Products
+                // (KublaiKhan_Vietnam_Monopolies_MODE.xml) exclusively occupy dedicated
+                // mode slots (`GREATWORKSLOT_HERO`, `GREATWORKSLOT_PRODUCT`) and never
+                // consume vanilla writing/art/music/relic/any slots.
+                if matches!(
+                    work.object.as_str(),
+                    "GREATWORKOBJECT_HERO" | "GREATWORKOBJECT_PRODUCT"
+                ) {
+                    continue;
+                }
                 let Some(kind) = great_work_kind(&work.object) else {
                     slots.clear();
                     break;
                 };
                 let compatible = slots
-                    .keys()
-                    .find(|slot| {
-                        slot.as_str() == kind
-                            || (matches!(kind, "art" | "religious_art")
-                                && matches!(slot.as_str(), "art" | "religious_art"))
+                    .iter()
+                    .find(|(slot, count)| {
+                        **count > 0
+                            && (slot.as_str() == kind
+                                || (matches!(kind, "art" | "religious_art")
+                                    && matches!(slot.as_str(), "art" | "religious_art")))
                     })
-                    .cloned()
-                    .or_else(|| slots.contains_key("any").then(|| "any".to_string()));
+                    .map(|(slot, _)| slot.clone())
+                    .or_else(|| {
+                        slots
+                            .get("any")
+                            .is_some_and(|&count| count > 0)
+                            .then(|| "any".to_string())
+                    });
                 if let Some(slot) = compatible {
                     *slots.get_mut(&slot).unwrap() -= 1;
                 } else {
@@ -3643,6 +3660,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // Keep them out of the gap stream so a real state-schema addition is
         // not buried under `schema:state.t` and `schema:state.utc` noise.
         "kind", "event", "run", "ctx", "turn", "frame", "t", "utc", "techs", "civics", "research",
+        "production_recheck",
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
         "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
         "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "civic_tree", "government", "used_governments",
@@ -4073,7 +4091,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     // Identity rides in the `seat` event, which is emitted once at startup rather
     // than every turn, so it is collected separately and merged into whichever
     // state wins. Newest-wins here too: a run that reloads re-emits it.
-    if let Some(seat) = line_ranges_containing_rc(&raw, "\"seat\"")
+    let seats: Vec<Seat> = line_ranges_containing_rc(&raw, "\"seat\"")
         .iter()
         .rev()
         .filter_map(|&(start, end)| {
@@ -4082,7 +4100,12 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
                 .ok()
                 .or_else(|| Some(odd_rows::read(line, "seat")?.0))
         })
+        .collect();
+    if let Some(seat) = seats
+        .iter()
         .find(|seat| !seat.civ.is_empty())
+        .or_else(|| seats.first())
+        .cloned()
     {
         state.seat = seat;
     }
@@ -4712,6 +4735,35 @@ fn resolved_civvis_unit_name(rules: &crate::rules::Rules, civ6: &str) -> Option<
     // answer is refused, because a wrong unit on the board is worse than a
     // missing one — it would carry the wrong strength, movement and abilities.
     let bare = bare?;
+    let qualifier = civ6
+        .strip_prefix("UNIT_")
+        .and_then(|s| s.split('_').next())
+        .map(str::to_ascii_lowercase)?;
+    let civ_qualifier_matches = |q: &str, civ: &str| {
+        let civ = civ.to_ascii_lowercase();
+        q == civ
+            || q.starts_with(civ.as_str())
+            || civ.starts_with(q)
+            || matches!(
+                (q, civ.as_str()),
+                ("polish", "poland")
+                    | ("norwegian", "norway")
+                    | ("english", "england")
+                    | ("french", "france")
+                    | ("greek", "greece")
+                    | ("spanish", "spain")
+                    | ("dutch", "netherlands")
+                    | ("chinese", "china")
+                    | ("german", "germany")
+                    | ("hungarian", "hungary")
+                    | ("scottish", "scotland")
+                    | ("swedish", "sweden")
+                    | ("byzantine", "byzantium")
+                    | ("colombian", "gran_colombia")
+                    | ("portuguese", "portugal")
+                    | ("ottoman" | "suleiman", "ottomans")
+            )
+    };
     let suffix = format!("_{bare}");
     let mut matches = rules
         .units
@@ -4721,10 +4773,64 @@ fn resolved_civvis_unit_name(rules: &crate::rules::Rules, civ6: &str) -> Option<
             rules
                 .units
                 .get(name.as_str())
-                .is_some_and(|unit| unit.unique_to.is_some())
+                .and_then(|unit| unit.unique_to.as_deref())
+                .is_some_and(|civ| civ_qualifier_matches(&qualifier, civ))
         });
     let only = matches.next()?;
     matches.next().is_none().then(|| only.to_string())
+}
+
+/// Resolve an observed unit to a ruleset unit name using exact lookup, base
+/// replacement, promotion-class stand-in, or combat-strength stand-in.
+/// Shared by both `rebuild_from_state` and `LiveMirror::sync`.
+fn resolve_mirrored_unit_name(
+    rules: &crate::rules::Rules,
+    u: &StateUnit,
+    dropped: &mut Vec<String>,
+) -> Option<String> {
+    if is_great_person(&u.kind) {
+        return None;
+    }
+    if let Some(name) = resolved_civvis_unit_name(rules, &u.kind) {
+        return Some(name);
+    }
+    let direct = civvis_unit_name(&u.kind);
+    if rules.units.contains_key(&direct) {
+        return Some(direct);
+    }
+    if let Some(base) = u.base.as_ref().filter(|b| !b.is_empty()) {
+        let from_base = civvis_unit_name(base);
+        if rules.units.contains_key(&from_base) {
+            dropped.push(format!(
+                "{}@{},{}:approximated_as_{from_base}",
+                u.kind, u.x, u.y
+            ));
+            return Some(from_base);
+        }
+    }
+    if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
+        let rep = stand_ins::of_class(rules, class, u.combat, u.ranged)
+            .or_else(|| class_representative(class, rules));
+        if let Some(rep) = rep {
+            let label = class
+                .strip_prefix("PROMOTION_CLASS_")
+                .unwrap_or(class)
+                .to_ascii_lowercase();
+            dropped.push(format!(
+                "{}@{},{}:approximated_as_{rep}_from_{label}",
+                u.kind, u.x, u.y
+            ));
+            return Some(rep.to_string());
+        }
+    }
+    if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged) {
+        dropped.push(format!(
+            "{}@{},{}:approximated_as_{rep}_by_strength",
+            u.kind, u.x, u.y
+        ));
+        return Some(rep.to_string());
+    }
+    None
 }
 
 /// The one qualifier measured being mistaken for a civilization.
@@ -8770,6 +8876,7 @@ pub fn rebuild_from_state(
 
     // Land only, and revealed only. `place_city` on water or on an unseen tile
     // would put CIVVIS's empire somewhere the seat cannot act.
+    let host_sight = snapshot.revealed.values().any(|plot| plot.vis);
     let plant_city = |game: &mut crate::game::Game, owner: usize, c: &StateCity| -> Option<u32> {
         if !snapshot.is_revealed((c.x, c.y)) {
             return None;
@@ -8783,7 +8890,7 @@ pub fn rebuild_from_state(
         if water || game.city_at(pos).is_some() {
             return None;
         }
-        Some(game.place_city(owner, pos, banner(c)))
+        Some(game.place_host_piece(owner, host_sight, |g| g.place_city(owner, pos, banner(c))))
     };
 
     // The seat's memory of the ground and the cities is written whole in the board
@@ -9130,71 +9237,20 @@ pub fn rebuild_from_state(
         // that, because the settler danger rule reads exactly this list. The tile is
         // still checked for EXISTENCE below; that is the honest gate.
         let _ = &snapshot;
-        let mut name = resolved_civvis_unit_name(&game.rules, &u.kind)
-            .unwrap_or_else(|| civvis_unit_name(&u.kind));
-        if foreign_spy_is_hidden(owner, &name) {
+        let great_person = is_great_person(&u.kind);
+        let name = if great_person {
+            None
+        } else {
+            resolve_mirrored_unit_name(&game.rules, u, dropped)
+        };
+        if let Some(ref resolved) = name {
+            if foreign_spy_is_hidden(owner, resolved) {
+                return None;
+            }
+        } else if foreign_spy_is_hidden(owner, &civvis_unit_name(&u.kind)) {
             return None;
         }
-        let great_person = is_great_person(&u.kind);
-        if !great_person && !game.rules.units.contains_key(&name) {
-            // ★★★★ WHAT IT REPLACES, rather than nothing at all.
-            //
-            // A rival's unique unit is untranslatable and was therefore DISCARDED.
-            // Live run `civvis-20260801T145302Z` dropped `UNIT_NORWEGIAN_LONGSHIP`
-            // on every turn it was visible — CIVVIS models no Norwegian uniques at
-            // all — so an enemy WARSHIP was simply not on the board. That is not one
-            // unit; it is every civilization's uniques, for every civilization met.
-            //
-            // A Longship replaces a Galley and CIVVIS models `galley`, so the base
-            // type is a true statement about the unit where the exact name is not.
-            //
-            // ⚠ Recorded as `approximated`, never silently. Collapsing a distinction
-            // without saying so is the failure this project's mapping rule names
-            // explicitly, and a reader must be able to see that the board holds a
-            // Galley where Civilization VI has a Longship.
-            if let Some(base) = u.base.as_ref().filter(|b| !b.is_empty()) {
-                let from_base = civvis_unit_name(base);
-                if game.rules.units.contains_key(&from_base) {
-                    dropped.push(format!(
-                        "{}@{},{}:approximated_as_{from_base}",
-                        u.kind, u.x, u.y
-                    ));
-                    name = from_base;
-                }
-            }
-            // A STANDALONE unique replaces nothing, so `base` never fires for it.
-            // Its promotion class is the last honest rung before the board loses
-            // the unit: a Malón Raider lands as a horseman, visibly approximated,
-            // instead of leaving an invisible army at the gates.
-            if !game.rules.units.contains_key(&name) {
-                if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-                    let rep = stand_ins::of_class(&game.rules, class, u.combat, u.ranged)
-                        .or_else(|| class_representative(class, &game.rules));
-                    if let Some(rep) = rep {
-                        let label = class
-                            .strip_prefix("PROMOTION_CLASS_")
-                            .unwrap_or(class)
-                            .to_ascii_lowercase();
-                        dropped.push(format!(
-                            "{}@{},{}:approximated_as_{rep}_from_{label}",
-                            u.kind, u.x, u.y
-                        ));
-                        name = rep.to_string();
-                    }
-                }
-            }
-            // Neither, but it fights: a zombie, a vampire. See `stand_ins`.
-            if !game.rules.units.contains_key(&name) {
-                if let Some(rep) = stand_ins::by_strength(&game.rules, u.combat, u.ranged) {
-                    dropped.push(format!(
-                        "{}@{},{}:approximated_as_{rep}_by_strength",
-                        u.kind, u.x, u.y
-                    ));
-                    name = rep.to_string();
-                }
-            }
-        }
-        if great_person || !game.rules.units.contains_key(&name) {
+        let Some(name) = name else {
             // A Great Person is not a unit CIVVIS failed to name, it is one the host
             // keeps — see `is_great_person`. Reported apart so the translation count
             // stays a translation count.
@@ -9240,7 +9296,7 @@ pub fn rebuild_from_state(
             return None;
         }
         let before = game.units.len();
-        let uid = game.spawn_unit(&name, owner, pos);
+        let uid = game.place_host_piece(owner, host_sight, |g| g.spawn_unit(&name, owner, pos));
         // ⚠ `spawn_unit` returns an id whether or not the unit ended up on the board.
         // Civilization VI stacks civilians with military freely and CIVVIS does not,
         // so a tile that holds three units in the real game can hold fewer here — and
@@ -9782,6 +9838,15 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
         })
         .collect();
     game.players[crate::game::MIRRORED_SEAT].met_at_war = withheld;
+    // Scout and Monument openings consult the tiles seen this turn. Use
+    // the same host evidence as tactical sight, including visible enemies
+    // outside the reconstructed sight radius. Older exports lack plot sight.
+    if sight_exported {
+        let seat = &mut game.players[crate::game::MIRRORED_SEAT];
+        seat.turn_visible = observed.clone();
+        // A different set can have exactly the same length.
+        seat.turn_visible_bits = Default::default();
+    }
     game.host_observed = Arc::new(observed);
 }
 
@@ -10209,6 +10274,12 @@ impl LiveMirror {
     /// silently re-point CIVVIS's memory at a different unit — the failure mode being
     /// a plan that looks continuous and is not.
     pub fn sync(&mut self, snapshot: &Snapshot, state: &StateSnapshot, frontier_depth: u32) {
+        // A replan keeps earlier observations of this turn. Do not fold in
+        // the synthetic views from the pieces planted during reconciliation.
+        let same_turn = self.game.turn == state.turn.max(1);
+        let us = &mut self.game.players[crate::game::MIRRORED_SEAT];
+        let mut earlier = std::mem::take(&mut us.turn_visible);
+        us.turn_visible_bits = Default::default();
         self.observed_gold_income = state.gold_per_turn.filter(|net| net.is_finite());
         // ⚠ Bisect switches. Persistent sync silences CIVVIS completely — 0 actions on
         // every turn after the first, with a FRESH agent, a correct roster and full
@@ -10622,19 +10693,15 @@ impl LiveMirror {
                     }
                 }
                 _ => {
-                    let Some(name) = resolved_civvis_unit_name(&self.game.rules, &unit.kind) else {
-                        if !self.unmapped.contains(&unit.kind) {
+                    let Some(name) =
+                        resolve_mirrored_unit_name(&self.game.rules, unit, &mut self.dropped_units)
+                    else {
+                        if !is_great_person(&unit.kind) && !self.unmapped.contains(&unit.kind) {
                             self.unmapped.push(unit.kind.clone());
                         }
                         continue;
                     };
-                    let water = self
-                        .game
-                        .map
-                        .get(pos)
-                        .map(|tile| self.game.rules.is_water(tile))
-                        .unwrap_or(true);
-                    if water {
+                    if self.game.map.get(pos).is_none() {
                         continue;
                     }
                     // The host pays for its own quests, and its next reading of them
@@ -10932,10 +10999,12 @@ impl LiveMirror {
                 ));
                 continue;
             };
-            let Some(name) = resolved_civvis_unit_name(&self.game.rules, &unit.kind) else {
+            let Some(name) =
+                resolve_mirrored_unit_name(&self.game.rules, unit, &mut self.dropped_units)
+            else {
                 // ⚠ Counted, not swallowed. A barbarian type CIVVIS cannot name is
                 // a threat it cannot see, and that is the whole of this defect.
-                if !self.unmapped.contains(&unit.kind) {
+                if !is_great_person(&unit.kind) && !self.unmapped.contains(&unit.kind) {
                     self.unmapped.push(unit.kind.clone());
                 }
                 continue;
@@ -11087,8 +11156,10 @@ impl LiveMirror {
                 apply_observed_city_infrastructure(&mut self.game, cid, city, &mut self.unmapped);
             }
             for unit in &rival.units {
-                let Some(name) = resolved_civvis_unit_name(&self.game.rules, &unit.kind) else {
-                    if !self.unmapped.contains(&unit.kind) {
+                let Some(name) =
+                    resolve_mirrored_unit_name(&self.game.rules, unit, &mut self.dropped_units)
+                else {
+                    if !is_great_person(&unit.kind) && !self.unmapped.contains(&unit.kind) {
                         self.unmapped.push(unit.kind.clone());
                     }
                     continue;
@@ -11131,8 +11202,27 @@ impl LiveMirror {
             Arc::make_mut(&mut self.game.observed_score).remove(&owner);
             Arc::make_mut(&mut self.game.observed_military_power).remove(&owner);
         }
+        // Barbarian Clans mode can convert a clan into a new city-state mid-game,
+        // exceeding the initial seat.city_states count allocated on rebuild.
+        let needed_cs = state.minors.iter().filter(|m| m.is_city_state()).count();
+        let existing_cs = self
+            .game
+            .players
+            .iter()
+            .filter(|p| p.is_city_state())
+            .count();
+        for _ in existing_cs..needed_cs {
+            self.game.add_mirrored_city_state("city_state");
+        }
         let minor_assignments = minor_actor_assignments(&self.game, state);
         for &(minor, owner) in &minor_assignments {
+            if minor.is_city_state() {
+                if let Some(name) = mirrored_city_state_name(&self.game, minor) {
+                    self.game.players[owner].civ = name;
+                } else if !minor.civ.is_empty() && self.game.players[owner].civ == "city_state" {
+                    self.game.players[owner].civ = minor.civ.clone();
+                }
+            }
             seat_of_host.insert(minor.player, owner);
             if self.game.players[owner].is_free_city {
                 self.game.players[owner].alive = true;
@@ -11195,8 +11285,10 @@ impl LiveMirror {
                 }
             }
             for unit in &minor.units {
-                let Some(name) = resolved_civvis_unit_name(&self.game.rules, &unit.kind) else {
-                    if !self.unmapped.contains(&unit.kind) {
+                let Some(name) =
+                    resolve_mirrored_unit_name(&self.game.rules, unit, &mut self.dropped_units)
+                else {
+                    if !is_great_person(&unit.kind) && !self.unmapped.contains(&unit.kind) {
                         self.unmapped.push(unit.kind.clone());
                     }
                     continue;
@@ -11242,6 +11334,16 @@ impl LiveMirror {
         }
         retire_gone_city_state_seats(&mut self.game, &minor_assignments, state.city_states_gone);
 
+        if state.played_on == Some(true) {
+            self.game.decided = Some(crate::game::Decided {
+                winner: 0,
+                victory_type: String::new(),
+                mercy_lanes: Vec::new(),
+                turn: state.turn,
+                mode: crate::game::PlayOnMode::Indefinite,
+                earlier: Vec::new(),
+            });
+        }
         self.active_trade_route_traders = active_trade_route_traders(state);
         // Every whole-board pass, now that every city and unit — ours, the
         // rivals' and the minors' — has been reconciled against its Civ 6 id.
@@ -11262,6 +11364,11 @@ impl LiveMirror {
         );
         run_host_steps(&mut ctx, HostPhase::Board);
         run_host_steps(&mut ctx, HostPhase::Finish);
+        if same_turn && !earlier.is_empty() {
+            self.game.players[crate::game::MIRRORED_SEAT]
+                .turn_visible
+                .append(&mut earlier);
+        }
         // The posting can name a newly observed foreign city. Resolve it
         // after the same whole-board reconstruction as the district itself.
         seat_live_spies(&mut self.game, state);

@@ -8,13 +8,9 @@
 -- interface can make works for it, attacks included. Marking it once its own
 -- turn has begun is too late, and the mark needs the broadcast to stick.
 --
--- The mark comes off again when the next player's turn has begun. Any sooner, with the
--- turn still open, Civ VI's own AI plays the seat a second time (CivvisSoloMark.lua,
--- `finish`).
---
--- End Turn belongs to the local player. The interface learns about a change
--- later than the game core. Keep the seat until the next turn starts, or the
--- interface asks to end the person's turn and the game plays the rival again.
+-- Until the turn is over the seat must stay marked or Civ VI can
+-- play it again. End Turn belongs to the local player. The interface
+-- can ask for it during a paired change or while holding the seat.
 local cfg = CivvisControlConfig or {};
 local listed = {};
 for _, seat in ipairs(cfg.SoloSeats or {}) do listed[tonumber(seat)] = true; end
@@ -104,9 +100,34 @@ end
 -- sign: from 2 GB on the count is negative, and at 4 GB it begins again. By estimate a Huge
 -- map with eleven rivals holds that much. So take the difference round that circle.
 local CLEAR_KB, kept = 64 * 1024, 0;
-local function clear()
-	local grown = (collectgarbage("count") - kept) % 4194304;
-	if grown < CLEAR_KB or grown > 2097152 then return; end
+local LOAD_KB = 3 * CLEAR_KB;
+local started = {};
+local function growth()
+	return (collectgarbage("count") - kept) % 4194304;
+end
+-- Use idle frames while the built-in planner thinks. A step requests
+-- work proportional to 64 MiB of allocations. Only a completed cycle
+-- sets a new baseline.
+-- Leave the shared collector's settings alone. If the steps are absent
+-- or fall behind, clear() still checks the full limit after every seat.
+local function sweep(minimum)
+	local grown = growth();
+	if grown < (minimum or CLEAR_KB / 4) or grown > 2097152 then return; end
+	if collectgarbage("step", CLEAR_KB) then kept = collectgarbage("count"); end
+end
+-- Loading a Huge save can otherwise put a full collection between
+-- every other pair of rivals. Start at the same limit as clear() so
+-- building an engine below that limit still incurs no extra steps.
+local function loadingSweep() sweep(LOAD_KB); end
+local function clear(seat)
+	local grown = growth();
+	-- Each built-in planner keeps its own engine. On a Huge save the
+	-- first turn of each seat allocated 73-77 MB and a sweep freed just
+	-- 7-12 MB. Batch that one-time growth, still checking after every
+	-- seat. A second turn or the companion uses the usual 64 MB limit.
+	local first = X.CivvisSoloPlanner and not started[seat];
+	started[seat] = true;
+	if grown < (first and LOAD_KB or CLEAR_KB) or grown > 2097152 then return; end
 	collectgarbage("collect");
 	kept = collectgarbage("count");
 end
@@ -117,10 +138,12 @@ X.CivvisSoloRelease = function(expected)
 	if type(open) ~= "table" or (expected ~= nil and expected ~= open) then return; end
 	if open.borrowed then PlayerManager.SetLocalPlayerAndObserver(open.person); end
 	X.CivvisSoloOpen = nil;
-	X.CivvisSoloMark(open.seat, false);
+	-- Confirm the interface release in gameplay. A missed or late
+	-- deactivation still uses the ordinary release on the next turn.
+	if not open.unmarked or Players[open.seat]:IsHuman() then X.CivvisSoloMark(open.seat, false); end
 	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
-		.. " presses=" .. tostring(open.presses or 0));
-	clear();
+		.. " presses=" .. tostring(open.presses or 0) .. (open.quiet == "closed" and " quiet" or ""));
+	clear(open.seat);
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
@@ -157,12 +180,49 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 			end);
 		end
 		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
-			surprises = surprises[pid] };
+			surprises = surprises[pid], sweep = planner and (started[pid] and sweep or loadingSweep) };
 	end
 	surprises[pid] = nil;
 end);
+-- In Clans a camp stays on the map even after somebody enters it.
+-- The Spearman has UNITAI_EXPLORE as well as CLASS_ANTI_CAVALRY
+-- (Units.xml). Keep that defender in place before the tactical wander
+-- pass. Never redirect a field unit, create a replacement or change
+-- the tribe's raid. Check the camp afresh after a raid or conversion.
+local function holdClanSentry(pid)
+	if type(X.CivvisSoloSeats) ~= "table" or not next(X.CivvisSoloSeats)
+			or not Players[pid]:IsBarbarian() or GameConfiguration.IsAnyMultiplayer() then return; end
+	if not GameInfo.UnitCommands.UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE then return; end
+	local camp = GameInfo.Improvements.IMPROVEMENT_BARBARIAN_CAMP;
+	if not camp then return; end
+	local tribes = Game.GetBarbarianManager and Game.GetBarbarianManager();
+	local canQuery = tribes and tribes.GetTribeIndexAtLocation and tribes.GetTribeType;
+	for _, unit in Players[pid]:GetUnits():Members() do
+		local kind = GameInfo.Units[unit:GetType()];
+		if kind and kind.PromotionClass == "PROMOTION_CLASS_ANTI_CAVALRY" and unit:GetMovesRemaining() > 0 then
+			local x, y = unit:GetX(), unit:GetY();
+			local plot = Map.GetPlot(x, y);
+			if plot and plot:GetImprovementType() == camp.Index then
+				-- TreatWithTribePopup.lua:27,239. An anti-cavalry unit
+				-- can be a raider in a tribe with melee defenders.
+				-- On Mac the gameplay script may lack those UI queries.
+				-- Only the camp Spearman gets the fallback. An explicit
+				-- non-defender or invalid tribe always takes precedence.
+				local guard = kind.UnitType == "UNIT_SPEARMAN";
+				if canQuery then
+					local index = tribes:GetTribeIndexAtLocation(x, y);
+					local tribe = index and index >= 0 and GameInfo.BarbarianTribes[tribes:GetTribeType(index)];
+					guard = tribe and tribe.DefenderTag == "CLASS_ANTI_CAVALRY";
+				end
+				if guard then UnitManager.FinishMoves(unit); end
+			end
+		end
+	end
+end
+
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	local mine = ours(pid);
+	if not mine then pcall(holdClanSentry, pid); end
 	if not mine and Players[pid]:IsHuman() then
 		-- The person's own turn lasts as long as they like. The seat after it is
 		-- marked when they end it (CivvisSoloMark.lua, endPerson): until then
@@ -219,6 +279,17 @@ end);
 -- like for any order, `PlayerOperations.EXECUTE_SCRIPT` (BlackDeathScenario_PopupHandler.lua:28),
 -- and the core comes to it once it is done with everything asked before.
 --
+-- DiplomacyStatement is heard by the interface. Remember the request on
+-- the person's own save, once the game core can write player properties.
+GameEvents.CivvisSoloHeard.Add(function(pid, order)
+	if not order or pid ~= person or pid ~= active or GameConfiguration.IsAnyMultiplayer()
+			or not ours(order.Target) or order.Turn ~= Game.GetCurrentGameTurn() then return; end
+	local last = (X.CivvisSoloWooed or {})[order.Target];
+	if last and last.turn == order.Turn and Players[pid].SetProperty then
+		Players[pid]:SetProperty("CivvisSoloFriend1_" .. order.Target, last.turn .. "|" .. last.times);
+	end
+end);
+
 -- A seat declares war, for the reason its agent gave. The shipped scenarios do it this
 -- way (AlexanderScenario.lua:33); the agent has asked the game whether it may.
 GameEvents.CivvisSoloWar.Add(function(pid, order)
@@ -278,16 +349,8 @@ GameEvents.CivvisSoloCheckMark.Add(function(pid, order)
 	end
 end);
 
--- Do the game changes here, in the order they were asked for. When the
--- interface sees this seat as local it can issue the actual End Turn.
-GameEvents.CivvisSoloPressed.Add(function(pid)
-	local open = X.CivvisSoloOpen;
-	if type(open) ~= "table" or open.seat ~= pid or open.asked == nil then return; end
-	if not Players[pid]:IsTurnActive() then X.CivvisSoloRelease(open); return; end
-	-- A session waiting to be shown to the person only needs the core
-	-- to process a message. Keep the person local while they answer.
-	if open.waking then open.waking, open.asked = nil, nil; return; end
-	open.presses = (open.presses or 0) + 1;
+-- What a seat's units need before its turn can end.
+local function settle(open)
 	for _, unit in Players[open.seat]:GetUnits():Members() do
 		-- Recruitment has settled. Save the site on the actual Merchant
 		-- in gameplay, so a rejected claim cannot reserve a future hire.
@@ -305,21 +368,58 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end
+end
+-- A turn that is to end without a switch of the local player (CivvisSoloMark.lua,
+-- `quietly`) needs the same of its units first.
+GameEvents.CivvisSoloSettle.Add(function(pid)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid or open.quiet ~= "asked" or not Players[pid]:IsTurnActive() then return; end
+	settle(open);
+	open.quiet = "settled";
+end);
+
+-- Do the game changes here, in the order they were asked for. When the
+-- interface sees this seat as local it can issue the actual End Turn.
+GameEvents.CivvisSoloPressed.Add(function(pid)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid or open.asked == nil then return; end
+	if not Players[pid]:IsTurnActive() then X.CivvisSoloRelease(open); return; end
+	-- A session waiting to be shown to the person only needs the core
+	-- to process a message. Keep the person local while they answer.
+	if open.waking then open.waking, open.asked = nil, nil; return; end
+	open.presses = (open.presses or 0) + 1;
+	settle(open);
 	local ok, err = pcall(function()
 		if not open.borrowed then
 			PlayerManager.SetLocalPlayerAndObserver(open.seat);
 			open.borrowed = true;
-			-- Keep the map in the person's fog (Debug/Map.ltp:54).
-			PlayerManager.SetLocalObserverTo(open.person);
+			-- The paired return below already restores both in this
+			-- operation. Setting the observer separately made Civ VI
+			-- publish the map twice (14,130 plot changes instead of
+			-- 7,221 after an Earth Satellite on Huge). Only a seat
+			-- held across updates needs the separate observer pin
+			-- (Debug/Map.ltp:54).
+			if not open.paired then PlayerManager.SetLocalObserverTo(open.person); end
 		end
 		-- What it has to say to another rival (CivvisSoloSeat.lua, `act`).
-		local words = open.words or {};
-		open.words = nil;
+		local words, missions = open.words or {}, open.missions or {};
+		open.words, open.missions = nil, nil;
 		for _, send in ipairs(words) do pcall(send); end
+		for _, send in ipairs(missions) do pcall(send); end
 	end);
-	if not ok and open.borrowed then
+	-- Publish both changes together. The interface can end the turn
+	-- inside LocalPlayerChanged, while it still sees the right player.
+	if open.borrowed and (not ok or open.paired) then
 		PlayerManager.SetLocalPlayerAndObserver(open.person);
 		open.borrowed = nil;
+		-- On Mac this also changed the departing player's slot to a
+		-- computer. The core could run its tactics before the interface
+		-- received either change. Restore only the still-active seat,
+		-- with the usual checks for offers and a running controller.
+		if ok and open.paired and X.CivvisSoloOpen == open and Players[pid]:IsTurnActive()
+				and PlayerConfigurations[pid]:GetSlotStatus() == SlotStatus.SS_COMPUTER then
+			open.reclaimed = X.CivvisSoloMark(pid, true);
+		end
 	end
 	open.prepared, open.asked = ok and 0 or nil, nil;
 	if not ok or (open.presses or 1) % 20 == 0 then

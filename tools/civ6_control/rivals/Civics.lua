@@ -68,14 +68,16 @@ local function specialistCivic(player, choice)
     local districts = read(player, "GetDistricts")
     if not (districts and districts.Members) then return end
     if choice.mode == "holy" and choice.job == "TEMPLE" and enacted(player, "CIVIC_FEUDALISM") then
+        replacements()
         for _, district in districts:Members() do
             local row = GameInfo.Districts[district:GetType()]
             if row and districtFields[row.DistrictType] == "sites" and read(district, "IsComplete", true)
                 and not read(district, "IsPillaged", false) then return missing("CIVIC_THEOLOGY") end
         end
     end
-    if choice.lane == "swing" and not enacted(player, "CIVIC_CIVIL_ENGINEERING")
-        and GameInfo.Buildings.BUILDING_STATUE_LIBERTY
+    local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
+    local statueCivic = statue and (statue.PrereqCivic or (not statue.PrereqTech and "CIVIC_CIVIL_ENGINEERING"))
+    if choice.lane == "swing" and statueCivic and not enacted(player, statueCivic)
         and not Game:GetProperty("CivvisRivalsLiberty1") and (enacted(player, "CIVIC_DIVINE_RIGHT")
         or enacted(player, "CIVIC_EXPLORATION") or enacted(player, "CIVIC_REFORMED_CHURCH")) then
         local ports = {DISTRICT_HARBOR = true}
@@ -84,7 +86,7 @@ local function specialistCivic(player, choice)
         end
         for _, district in districts:Members() do
             local row = GameInfo.Districts[district:GetType()]
-            if row and ports[row.DistrictType] then return missing("CIVIC_CIVIL_ENGINEERING") end
+            if row and ports[row.DistrictType] then return missing(statueCivic) end
         end
     end
 end
@@ -128,7 +130,9 @@ end
 local function directCivics(player, choice)
     -- The Tech and Civic Shuffle mode draws a tree of its own, partly hidden.
     local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
-    if shuffled and tonumber(shuffled) ~= 0 then return end
+    if (shuffled and tonumber(shuffled) ~= 0)
+        or (GameCapabilities ~= nil and GameCapabilities.HasCapability ~= nil
+            and GameCapabilities.HasCapability("CAPABILITY_TREE_RANDOMIZER") == true) then return end
     local culture = player and player.GetCulture and player:GetCulture()
     local ideology = GameInfo.Civics and GameInfo.Civics.CIVIC_IDEOLOGY
     if not (culture and culture.HasCivic and culture.GetProgressingCivic and culture.SetProgressingCivic

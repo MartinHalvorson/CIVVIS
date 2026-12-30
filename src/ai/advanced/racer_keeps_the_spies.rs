@@ -176,7 +176,7 @@ impl AdvancedAi {
             return BTreeSet::new();
         }
         let mut racers = self.denial_spy_racers(g, pid);
-        if self.denial_spies_cover_every_racer
+        if self.denial_spies_cover_every_racer_on(g)
             && g.victory_conditions.science
             && !g.host_observed.is_empty()
             && racers
@@ -411,7 +411,11 @@ impl AdvancedAi {
     /// a seen one, and a Spy searching the leader's city (see
     /// [`Self::racer_spy_searching`]) moves to a pad seen or found, else to
     /// the leader's city not searched lately that was searched least recently
-    /// (never first), the nearest on a tie; none left, it stays.
+    /// (never first), prioritizing the capital and highest-population core
+    /// cities (where high-production Spaceports sit) before nearer low-pop
+    /// frontier towns; none left, it stays. When posting from outside with no
+    /// pad seen yet, the capital still goes first, followed by highest-pop
+    /// core cities and nearness to the capital on a tie.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn racer_spy_post(
         g: &Game,
@@ -474,29 +478,30 @@ impl AdvancedAi {
             })
             .min_by_key(|cid| {
                 let city = &g.cities[cid];
-                // A search goes to the city it searched least recently (one
-                // never searched first), the nearest on a tie; a post from
-                // outside goes to the capital and the cities nearest it.
+                // A search goes to the city searched least recently (never
+                // searched first), checking the capital and highest-population
+                // core cities (public city-banner facts where high-production
+                // Spaceports stand) before touring closer low-pop frontier
+                // conquests; distance breaks ties at equal population.
                 // Live 011801Z: "nearest not searched lately" re-picked Rome's
                 // Hispalis and Antium (t179, t189) once the memory lapsed,
                 // while the pad stood in Rome itself (first Disrupt t203).
-                let (searched_at, capital_first, distance) = if searching {
+                let (searched_at, distance) = if searching {
                     (
                         search.and_then(|search| search.searched.get(cid).copied()),
-                        false,
                         from.map_or(0, |from| g.wdist(from, city.pos)),
                     )
                 } else {
                     (
                         None,
-                        city.is_capital,
                         capital.map_or(0, |capital| g.wdist(capital, city.pos)),
                     )
                 };
                 (
                     std::cmp::Reverse(seen_pad(*cid)),
                     searched_at,
-                    std::cmp::Reverse(capital_first),
+                    std::cmp::Reverse(city.is_capital),
+                    std::cmp::Reverse(city.pop),
                     distance,
                     *cid,
                 )

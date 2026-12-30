@@ -7,8 +7,24 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Project Chronology · CIVVIS.ai</title>
-<meta name="description" content="The CIVVIS project's milestones along a timeline, from the first commit in July 2026: how well the AI plays Civilization VI against the game's own AI, how fast the simulator runs, the features added and the rest.">
+<meta name="description" content="Milestone timeline of CIVVIS from its first lines of code in July 2026 to beating Lv 8 Deity in Civ VI and shipping CIVVIS AI fix on Steam Workshop.">
 <link rel="canonical" href="https://civvis.ai/charts/project-chronology/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Project Chronology · CIVVIS.ai",
+  "url": "https://civvis.ai/charts/project-chronology/",
+  "description": "Milestone timeline of CIVVIS from its first lines of code in July 2026 to beating Lv 8 Deity in Civilization VI with zero AI bonuses and shipping CIVVIS AI fix on the Steam Workshop.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "publisher": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -48,6 +64,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -364,6 +381,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -393,6 +411,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -424,22 +449,24 @@
   .chr-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
   .chr-tiles:empty { display: none; }
   @media (max-width: 899px) { .chr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 479px) {
-    .chr-tiles { gap: 8px; }
-    .chr-tile { padding: 10px 11px 9px; }
-    .chr-tile-now { font-size: 21px; }
-  }
   .chr-tile { position: relative; overflow: hidden; min-width: 0; padding: 14px 16px 13px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
-  .chr-tile:hover, .chr-tile:focus-visible { border-color: var(--border-strong); outline: none; }
+  .chr-tile:hover { border-color: var(--border-strong); }
+  .chr-tile:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
   .chr-tile.is-picked { border-color: rgba(108, 179, 240, 0.55); box-shadow: 0 0 0 1px rgba(108, 179, 240, 0.3), var(--shadow-card); }
   .chr-empty-filter { margin: 14px 0 4px; color: var(--muted); font-size: 13.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .chr-empty-filter button { min-height: 30px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px var(--sans); cursor: pointer; }
   .chr-empty-filter button:hover { color: #fff; border-color: var(--accent); }
+  .chr-empty-filter button:focus-visible { color: #fff; border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
   .chr-tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg, rgba(102, 192, 244, 0.4), rgba(215, 182, 106, 0.25), transparent 82%); opacity: 0.85; }
-  .chr-tile-label { display: flex; align-items: baseline; gap: 7px; margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+  .chr-tile-label { display: flex; align-items: baseline; gap: 7px; margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.35; text-wrap: balance; }
   .chr-tile-now { margin: 5px 0 0; color: #fff; font-size: 26px; font-weight: 700; line-height: 1.15; }
   .chr-tile-was { margin: 3px 0 0; color: var(--text); font-size: 13px; }
   .chr-tile-span { margin: 2px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.4; }
+  @media (max-width: 479px) {
+    .chr-tiles { gap: 8px; }
+    .chr-tile { padding: 10px 11px 9px; }
+    .chr-tile-now { font-size: clamp(18px, 5.5vw, 21px); }
+  }
 
   /* One row of switches over everything they scope: the category, the major
      ones and a word. The order is the list's alone, and stands on it. */
@@ -456,7 +483,7 @@
   .chr-seg button:hover { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .chr-seg button[aria-pressed="true"] { border-color: rgba(108, 179, 240, 0.45); background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
   .chr-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .chr-seg .chr-n { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .chr-seg .chr-n { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
   .chr-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .chr-tools button {
     display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 5px 12px;
@@ -478,6 +505,13 @@
   .chr-card { min-width: 0; padding: 18px 20px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .chr-card-title { margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
   .chr-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
+  .chr-cta { margin: 0; font-size: 12.5px; }
+  .chr-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .chr-cta a:hover, .chr-cta a:focus-visible { text-decoration: underline; }
+  .chr-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  @media (pointer: coarse) {
+    .chr-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   .chr-counted { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
   /* The timeline: a row a category, a dot a milestone, time left to right.
@@ -524,6 +558,37 @@
   @media (max-width: 479px) { .chr-item { grid-template-columns: minmax(0, 1fr); } }
   .chr-note { max-width: 860px; margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--border); color: var(--faint); font-size: 12px; line-height: 1.55; }
   .chr-note a { color: var(--accent); }
+
+  .site-foot { margin-top: 8px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .chr-empty-filter button, .foot-link { min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -546,7 +611,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -578,12 +643,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -592,6 +665,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -624,7 +702,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -635,7 +713,7 @@
          "there is too much text on pages ... should be a more visual
          experience. some text ok. just not too much"). -->
     <p class="intro">
-      Follow CIVVIS from its first lines of code to its first wins on Deity, the hardest difficulty in <cite>Civilization VI</cite>. Filter by category or keyword.
+      Follow CIVVIS from its first lines of code to beating Deity with zero AI bonuses and shipping on the Steam Workshop.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -664,8 +742,13 @@
       <!-- "post the important milestones along a timeline": a row a
            category, a dot a milestone. -->
       <section class="chr-card" aria-labelledby="chr-chart-title">
-        <h2 class="chr-card-title" id="chr-chart-title">Milestones along the timeline</h2>
-        <p class="chr-counted" id="chr-counted"></p>
+        <div class="chr-list-head">
+          <div>
+            <h2 class="chr-card-title" id="chr-chart-title">Milestones along the timeline</h2>
+            <p class="chr-counted" id="chr-counted" aria-live="polite"></p>
+          </div>
+          <p class="chr-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play CIVVIS AI fix in Civ VI →</a></p>
+        </div>
         <div class="chr-plot" id="chr-plot">
           <svg id="chr-svg" role="group" aria-labelledby="chr-chart-title"></svg>
           <div class="chr-tip" id="chr-tip" role="presentation" hidden></div>
@@ -676,8 +759,8 @@
         <div class="chr-list-head">
           <h2 class="chr-card-title" id="chr-list-title">Every milestone</h2>
           <div class="chr-seg" id="chr-order" role="group" aria-label="Order of the list">
-            <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
-            <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
+            <button type="button" data-order="oldest" aria-pressed="true" title="List milestones chronologically from project start to today">Oldest first</button>
+            <button type="button" data-order="newest" aria-pressed="false" title="List the most recent milestones first">Newest first</button>
           </div>
         </div>
         <div id="chr-months"></div>
@@ -688,6 +771,17 @@
       </section>
     </div>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../civvis-performance/">CIVVIS Performance</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
   <script type="application/json" id="chronology-data">null</script>
   <script>
@@ -715,6 +809,7 @@
     // A `YYYY-MM-DD` day as UTC milliseconds, and as the list words it.
     const stamp = day => Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10));
     const short = day => `${MONTHS[+day.slice(5, 7) - 1].slice(0, 3)} ${+day.slice(8, 10)}`;
+    const full = day => `${short(day)}, ${day.slice(0, 4)}`;
     const month = day => `${MONTHS[+day.slice(5, 7) - 1]} ${day.slice(0, 4)}`;
 
     const categories = data.categories.filter(category => category && typeof category.key === "string" && /^[a-z]+$/.test(category.key));
@@ -738,6 +833,8 @@
       if (!named.has(figure.category)) continue;
       const tile = el("li", "chr-tile");
       tile.tabIndex = 0;
+      tile.setAttribute("role", "button");
+      tile.setAttribute("aria-pressed", String(state.category === figure.category));
       tile.dataset.category = figure.category;
       const label = el("p", "chr-tile-label");
       label.append(swatch(figure.category), el("span", "", figure.label));
@@ -762,7 +859,11 @@
       for (const other of cats.querySelectorAll("button[data-category]")) {
         other.setAttribute("aria-pressed", String(other.dataset.category === state.category));
       }
-      for (const t of tileNodes) t.classList.toggle("is-picked", state.category === t.dataset.category);
+      for (const t of tileNodes) {
+        const picked = state.category === t.dataset.category;
+        t.classList.toggle("is-picked", picked);
+        t.setAttribute("aria-pressed", String(picked));
+      }
     };
     const pick = (key, name, count) => {
       const button = el("button");
@@ -771,7 +872,7 @@
       button.setAttribute("aria-pressed", String(key === state.category));
       if (key !== "all") button.append(swatch(key));
       button.append(el("span", "", name), el("span", "chr-n", String(count)));
-      if (key !== "all") button.title = named.get(key).says;
+      button.title = key === "all" ? "Show milestones across every category" : named.get(key).says;
       cats.append(button);
     };
     pick("all", "All", milestones.length);
@@ -964,7 +1065,7 @@
       setActiveMark(mark);
       tip.textContent = "";
       const meta = el("p", "chr-tip-meta");
-      meta.append(swatch(category.key), el("span", "", `${dot.milestone.date} · ${category.name}`));
+      meta.append(swatch(category.key), el("span", "", `${full(dot.milestone.date)} · ${category.name}`));
       tip.append(el("p", "chr-tip-title", dot.milestone.title), meta);
       tip.hidden = false;
       const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -1039,8 +1140,9 @@
         head.append(el("h4", "chr-item-title", milestone.title), chip);
         body.append(head, el("p", "chr-item-detail", milestone.detail));
         const sources = el("p", "chr-item-sources");
-        (Array.isArray(milestone.sources) ? milestone.sources : []).forEach((source, at) => {
-          sources.append(at ? " · " : "Source: ");
+        const list = Array.isArray(milestone.sources) ? milestone.sources : [];
+        list.forEach((source, at) => {
+          sources.append(at ? " · " : list.length === 1 ? "Source: " : "Sources: ");
           if (typeof source.href === "string" && source.href.startsWith("https://")) {
             const link = el("a", "", source.label);
             link.href = source.href;
@@ -1060,10 +1162,12 @@
     function said() {
       const rows = shown();
       const counted = document.getElementById("chr-counted");
-      const span = `${data.from} to ${data.to}`;
+      const span = data.from.slice(0, 4) === data.to.slice(0, 4)
+        ? `${short(data.from)} to ${full(data.to)}`
+        : `${full(data.from)} to ${full(data.to)}`;
       const filtered = state.category !== "all" || state.major || !!state.query;
       if (!filtered) {
-        counted.textContent = `${rows.length} milestones in ${data.days} days, ${span}.`;
+        counted.textContent = `${rows.length} ${rows.length === 1 ? "milestone" : "milestones"} in ${data.days} ${data.days === 1 ? "day" : "days"}, ${span}.`;
         return;
       }
       const tags = [];
@@ -1071,7 +1175,7 @@
       if (state.major) tags.push("major only");
       if (state.query) tags.push(`matching “${state.query}”`);
       const extra = state.category !== "all" && !state.major && !state.query ? ` ${named.get(state.category).says}` : "";
-      counted.textContent = `${rows.length} of ${milestones.length} milestones: ${tags.join(" · ")}.${extra}`;
+      counted.textContent = `${rows.length} of ${milestones.length} ${milestones.length === 1 ? "milestone" : "milestones"}: ${tags.join(" · ")}.${extra}`;
     }
     function draw() {
       said();

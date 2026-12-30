@@ -25,8 +25,8 @@ struct Steps {
 }
 
 impl Game {
-    /// The Barbarians' turn for new camps. The first time there are any to
-    /// found, a third of what the world wants comes at once. From there it gets
+    /// The Barbarians' turn for new camps. Until there has been one, a third
+    /// of what the world wants comes at once. From there it gets
     /// one on every turn that finds it short.
     pub(in crate::game) fn found_barbarian_camps(&mut self) {
         if self.barb_camps.len() >= self.barbarian_camp_target() {
@@ -40,9 +40,11 @@ impl Game {
         }
         let first = self.barb_camp_sites.is_empty() && self.barb_camps.is_empty();
         let camps = if first {
-            // A share of less than one is none in the real game, which has no
-            // game for one civilization.
-            (short * OPENING_PERCENT / 100).max(1)
+            // Three short is none at all this turn: the share is rounded down.
+            // A game for one civilization, which the real one does not have,
+            // never wants more than three, so it gets its first camp here.
+            let share = short * OPENING_PERCENT / 100;
+            share.max(usize::from(self.barbarian_camp_target() <= 3))
         } else {
             1
         };

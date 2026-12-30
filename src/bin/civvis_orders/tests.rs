@@ -2542,6 +2542,214 @@ fn carry_out(reply: &serde_json::Value, state: &mut StateSnapshot) {
     }
 }
 
+#[test]
+fn only_defer_a_computer_forecast_while_the_host_can_recheck() {
+    let (snapshot, mut board) = production_board();
+    board.cities[0].production = 8.0;
+    board.cities[0].production_cost = 40.0;
+    board.cities[0].production_progress = 36.0;
+    board.cities[0].production_turns = 1.0;
+    for roster_plan in [true, false] {
+        for (computer, recheck) in [(false, true), (true, false), (true, true)] {
+            let mut state = board.clone();
+            state.seat.computer = computer;
+            state.production_recheck = recheck;
+            let arm = DecisionArm {
+                roster_plan,
+                ..default_decision_arm()
+            };
+            let mut ai = civvis::ai::AdvancedAi::new();
+            ai.enable_live_bridge();
+            let mut memory = DecisionMemory::default();
+            memory.ours.insert(7, "UNIT_WARRIOR".to_string());
+            let mut look = |state: &StateSnapshot| {
+                let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, state, 2, 1, 500, 0);
+                let reply = decide(&mut mirror, &mut ai, &snapshot, state, arm, &mut memory);
+                serde_json::from_str::<serde_json::Value>(&reply).unwrap()
+            };
+            let issued = |reply: &serde_json::Value, kind: &str| {
+                reply["orders"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["kind"] == kind && row["subject"] == 7)
+            };
+            let reply = look(&state);
+            assert!(!issued(&reply, "produce"), "{reply}");
+            assert_eq!(
+                issued(&reply, "produce_next"),
+                !(computer && recheck),
+                "{reply}"
+            );
+            carry_out(&reply, &mut state);
+            // A repair sees the actual vacancy on this same turn.
+            state.frame += 1;
+            state.production_recheck = false;
+            state.cities[0].producing = None;
+            state.cities[0].production_progress = 0.0;
+            let reply = look(&state);
+            assert!(issued(&reply, "produce"), "{reply}");
+            assert!(!issued(&reply, "produce_next"), "{reply}");
+        }
+    }
+}
+
+#[test]
+fn a_finishing_crossbow_advanced_by_the_host_keeps_its_queue() {
+    // Eindhoven, turns 88 and 89. The Crossbow was due in one turn, but
+    // research advanced the head to a Field Cannon with 100 of 165 paid.
+    let (snapshot, mut state) = production_board();
+    state.seat.computer = true;
+    state.production_recheck = true;
+    state.turn = 88;
+    state.cities[0].producing = Some("UNIT_CROSSBOWMAN".into());
+    state.cities[0].production = 50.0;
+    state.cities[0].production_progress = 50.0;
+    state.cities[0].production_cost = 90.0;
+    state.cities[0].production_turns = 1.0;
+    let mut memory = DecisionMemory::default();
+    memory.ours.insert(7, "UNIT_CROSSBOWMAN".into());
+    let mut ai = civvis::ai::AdvancedAi::new();
+    ai.enable_live_bridge();
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+    decide(
+        &mut mirror,
+        &mut ai,
+        &snapshot,
+        &state,
+        default_decision_arm(),
+        &mut memory,
+    );
+    assert_eq!(memory.ours[&7], "UNIT_CROSSBOWMAN");
+
+    state.turn += 1;
+    state.cities[0].producing = Some("UNIT_FIELD_CANNON".into());
+    state.cities[0].production_progress = 100.0;
+    state.cities[0].production_cost = 165.0;
+    state.cities[0].production_turns = 2.0;
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+    assert_eq!(
+        settle_deferred_production_hints(&mut memory.ours, &state),
+        (0, 0)
+    );
+    assert_eq!(
+        release_foreign_production(&mut mirror.game, &mirror.cid_of, &state, &memory.ours),
+        0
+    );
+    assert!(!mirror.game.cities[&mirror.cid_of[&7]].queue.is_empty());
+}
+
+#[test]
+fn same_turn_production_rushes_keep_their_fallback() {
+    let (_, mut state) = production_board();
+    state.seat.computer = true;
+    state.production_recheck = true;
+    let order = |kind, verb: &str| Order {
+        kind,
+        subject: Some(7),
+        verb: Some(verb.to_string()),
+        pos: None,
+    };
+    assert!(decision::can_wait_for_production(
+        &state,
+        &[order("unit", "MOVE_TO")],
+        &[]
+    ));
+    for verb in [
+        "REMOVE_FEATURE",
+        "HARVEST_RESOURCE",
+        "ACTIVATE_GREAT_PERSON",
+        "CONTRIBUTE_WONDER",
+        "CONTRIBUTE_PROJECT",
+        "CONTRIBUTE_DISTRICT",
+        "CONTRIBUTE_BUILDING",
+    ] {
+        assert!(!decision::can_wait_for_production(
+            &state,
+            &[order("unit", verb)],
+            &[]
+        ));
+    }
+    for currency in ["purchase", "purchase_faith"] {
+        assert!(!decision::can_wait_for_production(
+            &state,
+            &[order(currency, "UNIT_WARRIOR")],
+            &[]
+        ));
+        assert!(decision::can_wait_for_production(
+            &state,
+            &[order(currency, "UNIT_SCOUT")],
+            &[]
+        ));
+    }
+    state.units.push(StateUnit {
+        great_person: Some(civvis::mirror::StateGreatPerson {
+            can_activate: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert!(!decision::can_wait_for_production(&state, &[], &[]));
+}
+
+#[test]
+fn a_general_leading_the_army_is_not_about_to_rush_production() {
+    let (_, mut state) = production_board();
+    state.seat.computer = true;
+    state.production_recheck = true;
+    let general = StateUnit {
+        id: 42,
+        kind: "UNIT_GREAT_GENERAL".into(),
+        great_person: Some(civvis::mirror::StateGreatPerson {
+            can_activate: true,
+            class: Some("GREAT_PERSON_CLASS_GENERAL".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    state.units.push(general.clone());
+    let leading = |verb| unit_order(42, verb, None);
+    fn waits(state: &StateSnapshot, people: &[Order]) -> bool {
+        decision::can_wait_for_production(state, &[], people)
+    }
+    assert!(!waits(&state, &great_person_orders(&state).0));
+    assert!(!waits(&state, &[unit_order(41, "MOVE_TO", None)]));
+    assert!(!waits(&state, &[production_order(42, "MOVE_TO")]));
+    for class in [None, Some("GREAT_PERSON_CLASS_ENGINEER".into())] {
+        let unit = state.units.last_mut().unwrap();
+        unit.great_person.as_mut().unwrap().class = class;
+        assert!(!waits(&state, &[leading("MOVE_TO")]));
+    }
+    *state.units.last_mut().unwrap() = general.clone();
+    for verb in ["MOVE_TO", "KEEP_GREAT_PERSON"] {
+        let post = [leading(verb)];
+        assert!(waits(&state, &post));
+        assert!(!decision::can_wait_for_production(
+            &state,
+            &[unit_order(8, "CONTRIBUTE_WONDER", None)],
+            &post
+        ));
+        state.production_recheck = false;
+        assert!(!waits(&state, &post));
+        state.production_recheck = true;
+    }
+    state.units.extend((0..4).map(|n| StateUnit {
+        id: 50 + n,
+        kind: "UNIT_ARCHER".into(),
+        class: Some("PROMOTION_CLASS_RANGED".into()),
+        x: 10 + (n % 2) as i32,
+        y: 10 + (n / 2) as i32,
+        combat: 15.0,
+        ranged: 25.0,
+        ..Default::default()
+    }));
+    let (people, stall) = great_person_orders_led(&state, true);
+    assert_eq!(stall.generals_leading, 1);
+    assert!(waits(&state, &people));
+    state.units.push(StateUnit { id: 43, ..general });
+    assert!(!waits(&state, &[leading("KEEP_GREAT_PERSON")]));
+}
+
 /// A Workshop rival looks at a turn up to three times. A later look keeps the queues and
 /// the hint of the look before, as a simulated seat does. A new turn, another city, an
 /// idle queue or one the rival did not choose has production planned again, and the
@@ -8973,6 +9181,40 @@ fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
 }
 
 #[test]
+fn a_planned_passage_to_a_hunted_rival_is_offered_what_it_is_worth() {
+    let buy = |host: i64, verb: &str| Order {
+        kind: "buy",
+        subject: Some(host),
+        verb: Some(verb.to_string()),
+        pos: Some((28, 0)),
+    };
+    let batch = || {
+        vec![
+            buy(3, "OPEN_BORDERS"),
+            buy(4, "OPEN_BORDERS"),
+            buy(3, "LUXURY"),
+        ]
+    };
+    let hunted = |host: usize| (host == 3).then_some(150.0);
+    let ceilings = |gold: i64| {
+        let mut orders = batch();
+        paid_diplomacy::raise_passage_ceilings(gold, &mut orders, hunted);
+        orders.iter().map(|o| o.pos.unwrap().0).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ceilings(500),
+        [150, 28, 28],
+        "only the hunted rival's passage"
+    );
+    assert_eq!(ceilings(130), [70, 28, 28], "the reserve stays in the bank");
+    assert_eq!(
+        ceilings(40),
+        [28, 28, 28],
+        "never under the planner's own price"
+    );
+}
+
+#[test]
 fn border_buys_rank_usable_seals() {
     // Two peaceful borders are sealed, and the third is at war (which opens
     // its ground by itself). The second peaceful border has more explorer
@@ -13395,6 +13637,7 @@ fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation(
     let action = Action::FoundReligion {
         follower: "work_ethic".into(),
         founder: "tithe".into(),
+        third: None,
         city: None,
     };
 
@@ -13424,6 +13667,11 @@ fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation(
         on_site.verb.as_deref(),
         Some("BELIEF_WORK_ETHIC,BELIEF_TITHE")
     );
+    let mut with_third = action.clone();
+    if let Action::FoundReligion { third, .. } = &mut with_third {
+        *third = Some("holy_order".into());
+    }
+    assert!(translate(&with_third, &mirror, &state).is_none());
 
     // After activation consumes the Prophet, the host keeps `prophet_pending`
     // true until the earned-belief confirmation succeeds.

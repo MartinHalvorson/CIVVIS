@@ -12,8 +12,34 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>ELO Rankings · CIVVIS.ai</title>
-<meta name="description" content="How strong each CIVVIS AI strategy is, beside Civilization VI's own AI at Lv 4–8 and AI mods, on one Elo scale from games in Civilization VI. Also self-play ratings over time.">
+<meta name="description" content="Live Elo leaderboard comparing no-cheat CIVVIS AI strategies against Firaxis AI (Prince to Deity) and AI mods in real Civ VI games and fast self-play.">
 <link rel="canonical" href="https://civvis.ai/charts/elo-rankings/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  "name": "CIVVIS Civilization VI AI Elo Rankings",
+  "url": "https://civvis.ai/charts/elo-rankings/",
+  "description": "Live Elo ratings comparing zero-bonus CIVVIS AI strategies against Civilization VI's built-in Firaxis AI (Prince through Deity) and AI mods including RomanHoliday's AI Rework (RHAI), Real Strategy, and AI+, alongside simulator self-play ratings.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "creator": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  },
+  "keywords": [
+    "Civilization VI AI",
+    "Civ 6 AI mod",
+    "CIVVIS AI fix",
+    "Elo rankings",
+    "no-cheat AI",
+    "Firaxis AI benchmark",
+    "RomanHoliday's AI Rework",
+    "RHAI"
+  ]
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -59,6 +85,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -375,6 +402,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -404,6 +432,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -425,6 +460,7 @@
   .fine { margin-top: 10px; }
   .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .fine > summary:hover, .fine[open] > summary { color: var(--accent); }
+  .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
 
   /* At the top, the ELO Leaderboard: Home's table, from the one source the
@@ -432,7 +468,21 @@
      table on home rather than the elo table under elo rankings"). Its head
      stands over its card, as on Home. */
   .elo-leaderboard { display: grid; gap: 8px; min-width: 0; }
-  .elo-leaderboard-head { padding: 0 2px; }
+  .elo-leaderboard-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 16px; padding: 0 2px; }
+  .elo-leaderboard-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 12.5px; }
+  .elo-leaderboard-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .elo-leaderboard-cta a:hover, .elo-leaderboard-cta a:focus-visible { text-decoration: underline; }
+  .elo-leaderboard-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .elo-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .elo-leaderboard-cta { gap: 6px 8px; }
+    .elo-leaderboard-cta a { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: rgba(32, 43, 59, 0.72); }
+    .elo-leaderboard-cta a:hover, .elo-leaderboard-cta a:focus-visible { border-color: var(--accent); background: var(--panel-raised); text-decoration: none; }
+    .elo-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .elo-leaderboard-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   /* scoreboard: rules */
   .rank-swatch { display: inline-block; width: 12px; height: 0; margin-right: 6px; border-top: 2px solid; vertical-align: 3px; }
   .rank-swatch.is-dotted { border-top-style: dotted; }
@@ -459,10 +509,11 @@
   .res-seg button:hover { background: var(--panel-raised); color: #fff; }
   .res-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  @media (pointer: coarse) { .res-seg button { min-height: 36px; } }
 
   /* The graph: every listed agent's rating from fit to fit over every
      Firaxis level's day by day, each on a scale of its own over the same
-     days. Until 2026-12-24 they shared one axis, and HolyRoller's line stood
+     days. Until 2026-12-24 they shared one axis, and LeapOfFaith's line stood
      50 over Lv 8 Deity's under a sentence that said 14 below: a level is
      placed by its games at our agents' ratings of the day, so the two are
      not one scale. The agents are the ones Civilization
@@ -472,8 +523,13 @@
   .elo-legend li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 0; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
   .elo-legend .rank-swatch { width: 14px; margin-right: 0; }
   .elo-legend li:hover { background: var(--panel-raised); }
+  .elo-legend li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .elo-legend li[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .elo-legend li[data-dim] { opacity: 0.36; }
+  .elo-key-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .elo-key-hint span { display: inline-flex; align-items: center; gap: 6px; }
+  .elo-swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--accent); flex: none; }
+  .elo-swatch.is-dashed { border-top-style: dashed; border-top-color: #b7c3d0; }
   .elo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 2px; }
   .elo-band { fill-opacity: 0.13; pointer-events: none; }
   .elo-band[data-dim] { fill-opacity: 0.02; }
@@ -509,6 +565,7 @@
   .elo-tip span.n { margin-left: auto; padding-left: 8px; color: var(--faint); }
   .elo-details { margin-top: 10px; }
   .elo-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .elo-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .elo-say { margin: 4px 0 8px; color: var(--text); font-size: 13.5px; line-height: 1.5; }
   .elo-say b { color: #fff; }
   .elo-scroll { overflow-x: auto; }
@@ -530,6 +587,38 @@
   }
   .elo-details .rank-table th:first-child,
   .elo-details .rank-table td:first-child { position: sticky; left: 0; background: var(--panel); }
+
+  .site-foot { margin-top: 8px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary, .elo-details summary { padding: 9px 0; }
+    .elo-legend li, .foot-link { min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -550,7 +639,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -582,12 +671,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -596,6 +693,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -628,7 +730,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -655,8 +757,17 @@
     <div class="elo-record" id="elo-record" hidden>
       <section class="elo-leaderboard" id="elo-leaderboard" data-elo-card hidden aria-labelledby="elo-leaderboard-title">
         <header class="elo-leaderboard-head">
-          <h2 class="rank-title" id="elo-leaderboard-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
-          <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
+          <div>
+            <h2 class="rank-title" id="elo-leaderboard-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
+            <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
+          </div>
+          <p class="elo-leaderboard-cta">
+            <a href="../../battle-civvis-ai-in-civ-6/#strategies" title="See how each of the 8 CIVVIS AI strategies plays and how to counter it">Meet the 8 strategies</a>
+            <span class="elo-cta-sep" aria-hidden="true">·</span>
+            <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels" title="Compare independent CIVVIS AI bonus levels from zero-bonus Prince to Deity+2">Bonus tiers</a>
+            <span class="elo-cta-sep" aria-hidden="true">·</span>
+            <a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play in Civ VI →</a>
+          </p>
         </header>
       <!-- scoreboard: markup -->
       </section>
@@ -668,33 +779,50 @@
         <p class="rank-sub" id="elo-over-time-floor" hidden></p>
         <div class="elo-controls">
           <div class="res-seg" id="elo-board" role="group" aria-label="Board setup" hidden>
-            <button type="button" data-board="6p" aria-pressed="true">6P Continents</button>
-            <button type="button" data-board="4p" aria-pressed="false">4P Pangaea</button>
+            <button type="button" title="Six-player Continents games at Online speed" data-board="6p" aria-pressed="true">6P Continents</button>
+            <button type="button" title="Four-player Pangaea games at Online speed" data-board="4p" aria-pressed="false">4P Pangaea</button>
           </div>
           <div class="res-seg" id="elo-diplo" role="group" aria-label="Diplomatic victory" hidden>
-            <button type="button" data-diplo="on" aria-pressed="true">Diplo on</button>
-            <button type="button" data-diplo="off" aria-pressed="false">Diplo off</button>
+            <button type="button" title="Games with all six victory types enabled" data-diplo="on" aria-pressed="true">Diplo on</button>
+            <button type="button" title="Games with Diplomatic victory disabled" data-diplo="off" aria-pressed="false">Diplo off</button>
           </div>
           <div class="res-seg" id="elo-ci-toggle" role="group" aria-label="Confidence intervals">
-            <button type="button" data-ci="off" aria-pressed="true">Lines only</button>
-            <button type="button" data-ci="on" aria-pressed="false">95% CI bands</button>
+            <button type="button" title="Show Elo trend lines without shaded confidence bands" data-ci="off" aria-pressed="true">Lines only</button>
+            <button type="button" title="Show shaded 95% confidence interval bands (wider bands mean more uncertainty)" data-ci="on" aria-pressed="false">95% CI bands</button>
           </div>
         </div>
         <ul class="elo-legend" id="elo-legend" aria-label="Lines"></ul>
         <div class="elo-plot" id="elo-plot"></div>
+        <p class="elo-key-hint" id="elo-key-hint">
+          <span><i class="elo-swatch" aria-hidden="true"></i>CIVVIS strategies (simulator self-play)</span>
+          <span><i class="elo-swatch is-dashed" aria-hidden="true"></i>Firaxis AI levels (Civ VI benchmarks)</span>
+          <span>↑ / ↓ = floor or ceiling (undefeated or winless)</span>
+          <span>Hover or click any name above to pin.</span>
+        </p>
         <details class="elo-details">
-          <summary>Every point as a table</summary>
+          <summary title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>
           <div class="elo-scroll">
             <table class="rank-table" id="elo-points"><thead></thead><tbody></tbody></table>
           </div>
         </details>
-        <details class="fine" id="elo-over-time-fine">
+        <details class="fine" id="elo-over-time-fine" title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">
           <summary>How it is counted</summary>
           <p class="rank-note" id="elo-over-time-note"></p>
         </details>
       </section>
     </div>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../win-analytics/">Win Analytics</a>
+      <a class="foot-link" href="../tournaments/">Tournaments</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
   <div class="elo-tip" id="elo-tip" role="presentation" hidden></div>
 
   <script type="application/json" id="elo-data">null</script>
@@ -747,6 +875,24 @@
     const LEVEL_INK = "#b8c2ce", LEVEL_DASH = "7 4";
     const LEVEL_INKS = { 8: "#f4f7fb", 7: "#ccd4de", 6: "#a6b1be", 5: "#828e9c", 4: "#626e7d" };
     const LEVEL_DASHES = { 8: "11 3", 7: "8 4", 6: "6 4", 5: "4 4", 4: "2 4" };
+    const PLAYBOOKS = {
+      holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+      siege: "Assembles a combined field army and late air power to press directly for capitals.",
+      jack: "Reads the map and pivots toward whichever victory path is most open.",
+      forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
+      foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+    };
+    const LEVEL_TIPS = {
+      8: "Civ VI AI bonuses: +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
+      7: "Civ VI AI bonuses: +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
+      6: "Civ VI AI bonuses: +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
+      5: "Civ VI AI bonuses: +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder.",
+      4: "Base Civ VI Prince AI: +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP.",
+    };
+    const lineNote = (line) => line.agent ? (PLAYBOOKS[line.key] || "") : (LEVEL_TIPS[line.level] || "");
     // Two readings of every figure (operator 2026-11-24: "add a second elo
     // for games with diplo off. we should maintain this because diplo on or
     // off makes a big difference"): the games with every victory on, the
@@ -771,7 +917,7 @@
       }
     }
     // Every player in full, `elo_page.player_name`'s way: "Lv 8 (Deity)
-    // Firaxis", "Lv 4 (Prince) CIVVIS HolyRoller 20261224".
+    // Firaxis", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261224".
     const levelName = (l) => "Lv " + l.level + " (" + l.name + ")";
     // The record is shown first: the graph is drawn at the width its card
     // is given, and a hidden card has none.
@@ -798,7 +944,7 @@
       }
       for (const l of view.levels) {
         const points = (l.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3], games: p[4] })).filter((p) => !isNaN(p.t));
-        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l) + " Firaxis", player: levelName(l) + " Firaxis", short: levelName(l), colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
+        if (points.length) lines.push({ key: "lv" + l.level, level: l.level, name: levelName(l) + " Firaxis", player: levelName(l) + " Firaxis", short: levelName(l), colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
       }
       return lines;
     };
@@ -822,7 +968,7 @@
       // What the lines are read for: whether the best of ours has passed the
       // hardest of theirs. The gap between their lines does not say: a level
       // is placed by its games at our agents' self-play ratings of the day,
-      // and on 2026-12-23 HolyRoller stood "at least 45 above" Deity by it,
+      // and on 2026-12-23 LeapOfFaith stood "at least 45 above" Deity by it,
       // or 23 below with the same games read at that day's ratings. The table
       // above rates both in Civilization VI itself, and its record says how
       // well the distance between them is known (`hardest`): far better than
@@ -839,7 +985,7 @@
         const { hardest, lead } = (table.columns || []).find((c) => c.key === column) || {};
         const real = row("agent", (r) => r.id === ours.key), deity = row("level", (r) => "lv" + r.level === theirs.key);
         const known = hardest && "lv" + hardest.level === theirs.key ? hardest.margins[ours.key] : 0;
-        const who = ours.short + ", our best by self-play, ";
+        const who = "On the leaderboard above, " + ours.short + " (our best by self-play) ";
         if (known && real && deity && !real.bound && !deity.bound) {
           const gap = Math.round(real.elo) - Math.round(deity.elo), margin = known;
           say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself, " + count(Math.round(real.elo)) + " to " + count(Math.round(deity.elo)) + "."),
@@ -871,6 +1017,8 @@
       if (beaten.length) bounds.push("↓ " + beaten.join(" and ") + (beaten.length > 1 ? " are ceilings" : " is a ceiling") + " (“at most”): no win over us.");
       floors.textContent = bounds.join(" ");
       floors.hidden = !bounds.length;
+      const keyHint = document.getElementById("elo-key-hint");
+      if (keyHint) keyHint.hidden = !lines.length;
       document.getElementById("elo-over-time-fine").hidden = !lines.length;
       for (const button of document.querySelectorAll("#elo-board button")) button.setAttribute("aria-pressed", String(button.dataset.board === board));
       for (const button of document.querySelectorAll("#elo-diplo button")) button.setAttribute("aria-pressed", String(button.dataset.diplo === side));
@@ -906,7 +1054,8 @@
         li.tabIndex = 0;
         li.setAttribute("role", "button");
         li.setAttribute("aria-pressed", "false");
-        li.title = "Hover to preview, click to pin " + line.name;
+        const note = lineNote(line);
+        li.title = line.name + (note ? " \u2014 " + note : "") + " Hover to preview, click to pin.";
         const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
         key.style.borderTopColor = line.colour;
         li.append(key, document.createTextNode(line.name));
@@ -959,10 +1108,11 @@
           const hiVal = Math.max(...points.map((p) => showBands ? Math.min(p.elo + 360, bandSpan(p)[1]) : p.elo));
           const ends = (step) => [Math.floor((loVal - 40) / step) * step, Math.ceil((hiVal + 40) / step) * step];
           const step = ends(100)[1] - ends(100)[0] > 1000 ? 200 : 100, [lo, hi] = ends(step);
-          half.top = under;
-          half.end = under + half.tall;
           half.ticks = [];
           for (let v = lo; v <= hi; v += step) half.ticks.push(v);
+          if (half.ticks.length > 10) half.tall = Math.max(half.tall, (half.ticks.length - 1) * 18);
+          half.top = under;
+          half.end = under + half.tall;
           half.y = (v) => half.top + (hi - v) / (hi - lo) * half.tall;
           // Inside the half, for a band wider than it.
           half.held = (v) => Math.max(half.top, Math.min(half.end, half.y(v)));
@@ -1007,18 +1157,30 @@
           }
         }
         // A fit from new games only moves our lines alone.
-        // Its words stand left of its line, and are left out where they would
-        // run over the words of the one before: the note under the graph
-        // names every such day.
+        // Its words stand left of its line, shifting right of the Y-axis on
+        // narrow screens and stepping aside where a second fit would overlap
+        // the one before: the note under the graph names every such day.
         const said = narrow ? "new games only" : "rated from new games only";
-        let clear = -Infinity;
+        const labelW = said.length * 6;
+        let clear = m.left + 4;
         for (const fit of halves[0].ours ? afresh : []) {
-          root.append(svg("line", { class: "elo-afresh", x1: x(fit.t), x2: x(fit.t), y1: top - 3, y2: halves[0].end }));
-          if (x(fit.t) - clear < said.length * 6 + 8) continue;
-          const mark = svg("text", { class: "elo-tick", x: x(fit.t) + 3, y: top - 7, "text-anchor": "end" });
+          const fx = x(fit.t);
+          root.append(svg("line", { class: "elo-afresh", x1: fx, x2: fx, y1: top - 3, y2: halves[0].end }));
+          let anchor = "end", tx = fx + 3, left = tx - labelW, right = tx;
+          if (left < clear) {
+            if (clear === m.left + 4 && clear + labelW <= width - 4) {
+              anchor = "start";
+              tx = Math.max(clear, Math.min(fx - 3, width - 4 - labelW));
+              left = tx;
+              right = tx + labelW;
+            } else {
+              continue;
+            }
+          }
+          const mark = svg("text", { class: "elo-tick", x: tx, y: top - 7, "text-anchor": anchor });
           mark.textContent = said;
           root.append(mark);
-          clear = x(fit.t);
+          clear = right + 8;
         }
         for (const { lines: drawn, y, held, end: foot } of halves) {
           // Lines: an agent's as steps (a rating holds until the next fit),
@@ -1152,8 +1314,16 @@
       // Every point as a table: a row per moment a line has a point, a
       // column per line, so no figure needs a hover.
       const head = el("tr");
-      head.append(el("th", "", "When (UTC)"));
-      for (const line of lines) head.append(el("th", "", line.name));
+      const whenTh = el("th", "", "When (UTC)");
+      whenTh.scope = "col";
+      head.append(whenTh);
+      for (const line of lines) {
+        const th = el("th", "", line.name);
+        th.scope = "col";
+        const note = lineNote(line);
+        if (note) th.title = line.name + " \u2014 " + note;
+        head.append(th);
+      }
       document.querySelector("#elo-points thead").append(head);
       const tbody = document.querySelector("#elo-points tbody");
       for (const t of times) {

@@ -101,16 +101,19 @@ impl AdvancedAi {
     /// Domination aim (or, under `denial-spies-fill-every-slot-3`, a Score
     /// aim too; under `denial-spies-fill-every-slot-3`, any aim).
     pub(super) fn denial_spies_fill_every_slot_on(&self, g: &Game) -> bool {
-        self.denial_spies_fill_every_slot_3
-            && self.science_denial_trains_spies
+        let auto_large_nobarb = self.large_no_barbarians_planning_game(g);
+        (self.denial_spies_fill_every_slot_3 || auto_large_nobarb)
+            && self.science_denial_trains_spies_active(g)
             && g.victory_conditions.science
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Culture | VictoryTarget::Domination) => true,
-                Some(VictoryTarget::Score) => self.denial_spies_fill_every_slot_3,
                 Some(
-                    VictoryTarget::Science | VictoryTarget::Religion | VictoryTarget::Diplomacy,
-                ) => self.denial_spies_fill_every_slot_3,
-                None => false,
+                    VictoryTarget::Score
+                    | VictoryTarget::Science
+                    | VictoryTarget::Religion
+                    | VictoryTarget::Diplomacy,
+                ) => self.denial_spies_fill_every_slot_3 || auto_large_nobarb,
+                None => auto_large_nobarb,
             }
     }
 
@@ -122,11 +125,14 @@ impl AdvancedAi {
     /// version three and on the older versions' aims.
     pub(super) fn denial_fill_keeps_the_launch(&self, g: &Game, cid: u32) -> bool {
         let target = self.active_victory_target(g);
-        if !self.denial_spies_fill_every_slot_3
+        let auto_large_nobarb = self.large_no_barbarians_planning_game(g);
+        if !(self.denial_spies_fill_every_slot_3 || auto_large_nobarb)
             || !matches!(
                 target,
                 Some(VictoryTarget::Science | VictoryTarget::Religion | VictoryTarget::Diplomacy)
+                    | None
             )
+            || (target.is_none() && !auto_large_nobarb)
             || !self.denial_spies_fill_every_slot_on(g)
         {
             return false;
@@ -240,6 +246,62 @@ impl AdvancedAi {
                             || spec.district.is_some_and(|district| {
                                 g.district_family(district) == "theater_square"
                             })
+                    })
+                }
+                _ => false,
+            })
+    }
+
+    /// Whether `denial-spies-fill-every-slot-3` is currently training a
+    /// speculative stand-in Spy (no rival has Rocketry or a Spaceport yet).
+    pub(super) fn denial_is_stand_in(&self, g: &Game, pid: usize) -> bool {
+        self.plays_planning_rules()
+            && self.denial_spies_fill_every_slot_on(g)
+            && self.denial_spy_racers(g, pid).is_empty()
+    }
+
+    /// Whether a speculative stand-in Spy (before any rival reaches Rocketry
+    /// or Spaceports) should spare a core economy/victory district or building
+    /// at the head of `cid`. Real space racers keep full urgent displacement.
+    pub(super) fn denial_stand_in_keeps_core_head(
+        &self,
+        g: &Game,
+        cid: u32,
+        stand_in: bool,
+    ) -> bool {
+        if !stand_in {
+            return false;
+        }
+        g.cities
+            .get(&cid)
+            .and_then(|city| city.queue.first())
+            .is_some_and(|item| match item {
+                Item::District { district, .. } => matches!(
+                    g.district_family(*district).as_str(),
+                    "campus"
+                        | "industrial_zone"
+                        | "commercial_hub"
+                        | "harbor"
+                        | "holy_site"
+                        | "encampment"
+                        | "government_plaza"
+                ),
+                Item::Building { building } => {
+                    g.rules.buildings.get(building).is_some_and(|spec| {
+                        matches!(
+                            spec.replaces.unwrap_or(*building).as_str(),
+                            "library"
+                                | "university"
+                                | "research_lab"
+                                | "workshop"
+                                | "factory"
+                                | "market"
+                                | "bank"
+                                | "lighthouse"
+                                | "shipyard"
+                                | "shrine"
+                                | "temple"
+                        ) || building.as_str().contains("power_plant")
                     })
                 }
                 _ => false,

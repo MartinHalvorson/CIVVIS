@@ -36,6 +36,9 @@ mod great_mountains;
 mod last_best_west;
 mod leader_land;
 mod league_capital;
+mod league_improvements;
+#[cfg(test)]
+mod league_leaders_tests;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
@@ -1760,6 +1763,14 @@ impl City {
     }
 }
 
+/// `CIVVIS_KEPT_YIELDS_AUDIT=1`: see [`Game::audit_rival_yields`].
+pub(super) fn audits_every_game() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("CIVVIS_KEPT_YIELDS_AUDIT").is_some_and(|on| !on.is_empty() && on != "0")
+    })
+}
+
 impl Game {
     // -------------------------------------------------------- city helpers
 
@@ -1820,7 +1831,7 @@ impl Game {
         if !self.terrain_allows_founding(t) {
             return false;
         }
-        if self.within_city_range(u.pos) {
+        if !self.league_improvements_fit(u.owner, u.pos) || self.within_city_range(u.pos) {
             return false;
         }
         // A tile can still name a city that has since been razed or removed
@@ -3787,6 +3798,9 @@ impl Game {
     /// play the same seed with and without and compare the saves.
     pub fn keep_rival_yields(&mut self, on: bool) {
         self.query_memo.keeps_rival_yields.set(on);
+        if on && audits_every_game() {
+            self.audit_rival_yields(true);
+        }
         self.board_written();
     }
 
@@ -3897,9 +3911,17 @@ impl Game {
 
     /// Derive every reused yield again, and every kept one after each action,
     /// and panic if the two differ. An instrument for tests and `civvis site-bench --audit-kept-yields`: it
-    /// costs more than keeping nothing would.
+    /// costs more than keeping nothing would. `CIVVIS_KEPT_YIELDS_AUDIT=1` has it on in
+    /// every game that keeps yields, for `tools/self_checks.py`. There it checks one turn in
+    /// three, which three games in a row share out, and not after a unit's steps, three
+    /// orders in four: the next other order's check finds what they left, and names itself.
     pub fn audit_rival_yields(&mut self, on: bool) {
-        self.query_memo.audits_rival_yields.set(on);
+        (self.query_memo.audits_rival_yields).set(on || audits_every_game());
+    }
+
+    pub(in crate::game) fn audits_kept_yields(&self) -> bool {
+        self.query_memo.audits_rival_yields.get()
+            && (!audits_every_game() || (self.seed.wrapping_add(self.turn.into())) % 3 == 0)
     }
 
     /// How many rival city yields were answered from what was kept, and how
@@ -3983,7 +4005,7 @@ impl Game {
         };
         memo.rival_yields_reused
             .set(memo.rival_yields_reused.get() + 1);
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             self.assert_still_derived(
                 cid,
                 kept,
@@ -4048,7 +4070,7 @@ impl Game {
         let kept = held.borrow().plans.get(&cid).cloned()?;
         let memo = &self.query_memo;
         memo.kept_plans_reused.set(memo.kept_plans_reused.get() + 1);
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4094,7 +4116,7 @@ impl Game {
     ) -> Option<R> {
         let held = self.kept_yields_for(cid)?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             let kept = self.kept_citizen_plan(cid)?;
             return Some(f(&kept));
         }
@@ -4112,7 +4134,7 @@ impl Game {
         let memo = &self.query_memo;
         memo.kept_luxuries_reused
             .set(memo.kept_luxuries_reused.get() + 1);
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4135,7 +4157,7 @@ impl Game {
     pub(in crate::game) fn kept_luxury_for_city(&self, pid: usize, cid: u32) -> Option<i64> {
         let held = self.kept_derivations_for(pid)?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             return self
                 .kept_luxury_split(pid)
                 .map(|kept| kept.get(&cid).copied().unwrap_or(0));
@@ -4160,7 +4182,7 @@ impl Game {
         let held = self.kept_derivations_for(city.owner)?;
         let kept = held.borrow().housing.get(&city.id).copied()?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4193,7 +4215,7 @@ impl Game {
         let held = self.kept_derivations_for(city.owner)?;
         let kept = held.borrow().local_amenities.get(&city.id).copied()?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4239,7 +4261,7 @@ impl Game {
         let held = self.kept_derivations_for(pid)?;
         let kept = held.borrow().luxury_names.get(&pid).cloned()?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4283,7 +4305,7 @@ impl Game {
             .iter()
             .find_map(|&(n, p, ys)| (n == dname && p == dpos).then_some(ys))?;
         let memo = &self.query_memo;
-        if memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
@@ -4504,9 +4526,11 @@ impl Game {
         ys.add(center);
         if self.league_founding_capital(city) {
             ys.production += self.league_capital_production(city.owner, center_tile);
+        } else if self.duel_trades == Some(DuelTrades::CplFfa) {
+            self.ffa_capital_minimum(city, center_tile, &mut ys);
         }
         if is_major {
-            ys.add(self.desert_center_yields(city.owner, city.pos));
+            ys.add(self.leader_center_yields(city.owner, city.pos));
         }
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         // Collectivism's COLLECTIVISM_FARM_FOOD_MODIFIER is a plot yield on
@@ -6883,7 +6907,7 @@ impl Game {
                     || spec.terrain.contains(&t.terrain)
                     || feature_route
                     || resource_route
-                    || (name == farm_name && self.last_best_west_farmland(pid, t));
+                    || (name == farm_name && self.leader_farmland(pid, t));
                 // Firaxis evaluates a featured plot through Improvement_ValidFeatures
                 // (or a compatible resource), not through the terrain hidden below it.
                 // Treating the underlying Hills as sufficient offered Mines on Woods;

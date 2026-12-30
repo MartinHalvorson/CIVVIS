@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="13">
+<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="17">
   <Properties>
     <Name>CIVVIS AI fix</Name>
-    <Teaser>Face CIVVIS opponents that specialize, adapt or build industry first.</Teaser>
-    <Description>In Single Player, open Create Game and leave Choose AI on CIVVIS - civvis.ai lineup. Rivals draw from the site’s ranked strategies and keep their identities across saves. You can also face both CIVVIS and the original Firaxis AI, choose a victory specialist or try ProdMaxxer for an industrial opening. In Advanced Setup, set CIVVIS bonuses to Lv 4 for no bonuses or Lv 8 for Deity. Network hosts can opt in under Choose AI. Network play is experimental. Single Player includes the full CIVVIS planners for cities, deals and unit tactics. No app is needed. For faster turns in Gathering Storm, you can still use the CIVVIS app.</Description>
+    <Teaser>Full custom Single Player AI engine (not an LLM). Runs 100% offline inside Civ VI - no separate app.</Teaser>
+    <Description>CIVVIS replaces Single Player computer opponents with a fast, deterministic game AI (not an LLM) that plans cities, research, fair trades and unit moves under full fog of war. Runs 100% offline inside Civ VI with no separate app.
+
+Quick start: Open Single Player, then Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup and start with Computer opponents. Disable other AI overhauls (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+); UI mods like Quick Deals work.
+
+In Advanced Setup, CIVVIS bonuses defaults to Match game difficulty. For your first game (even if you usually beat Emperor-Deity), try Lv 4 (Prince) - No bonuses for zero AI cheats.
+
+Hover met leader portraits for strategies. After turn 1, open Reports and check Global for CIVVIS active (shows CIVVIS ready on turn 1). Hot Seat and network play set priorities only (experimental).</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>1.2,2.0</CompatibleVersions>
@@ -26,6 +32,9 @@
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>swing</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>siege</Value></ConfigurationValueMatches>
     </Criteria>
+    <Criteria id="CivvisRivalsExpansion2">
+      <RuleSetInUse>RULESET_EXPANSION_2</RuleSetInUse>
+    </Criteria>
   </ActionCriteria>
   <FrontEndActions>
     <UpdateDatabase id="CivvisRivalsOptions">
@@ -34,12 +43,16 @@
   </FrontEndActions>
   <InGameActions>
     <UpdateDatabase id="CivvisRivalsStrategies">
-      <Properties><LoadOrder>900</LoadOrder></Properties>
+      <Properties><LoadOrder>300000100</LoadOrder></Properties>
       <File>CivvisPriorities.sql</File>
     </UpdateDatabase>
     <UpdateDatabase id="CivvisRivalsVotes" criteria="CivvisRivalsOpponents">
-      <Properties><LoadOrder>900</LoadOrder></Properties>
+      <Properties><LoadOrder>300000100</LoadOrder></Properties>
       <File>CivvisVotes.sql</File>
+    </UpdateDatabase>
+    <UpdateDatabase id="CivvisRivalsVotesXP2" criteria="CivvisRivalsExpansion2">
+      <Properties><LoadOrder>300000101</LoadOrder></Properties>
+      <File>CivvisVotesXP2.sql</File>
     </UpdateDatabase>
     <AddGameplayScripts id="CivvisRivalsAI">
       <File>CivvisRivals.lua</File>
@@ -53,6 +66,7 @@
     <File>CivvisSetup.sql</File>
     <File>CivvisPriorities.sql</File>
     <File>CivvisVotes.sql</File>
+    <File>CivvisVotesXP2.sql</File>
     <File>CivvisRivals.lua</File>
     <File>CivvisReport.xml</File>
     <File>CivvisReport.lua</File>

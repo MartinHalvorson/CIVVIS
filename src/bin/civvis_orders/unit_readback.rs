@@ -70,12 +70,7 @@ impl<'a> UnitReadback<'a> {
                 Some(want) => self.walked_to(want),
                 None => Verdict::failed("no_destination"),
             },
-            "FOUND_CITY" => {
-                let site = order.pos.or(self.was.map(hex));
-                let founded = site.is_some_and(|site| self.new_city_at(site))
-                    || (self.now.is_none() && after.cities.len() > before.cities.len());
-                Verdict::of(founded, "no_city")
-            }
+            "FOUND_CITY" => self.founded(),
 
             "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PRIORITY_TARGET" => self.strike(),
             "PARADROP" | "MOVE_JUMP" => match order.pos {
@@ -157,10 +152,7 @@ impl<'a> UnitReadback<'a> {
 
             "FORTIFY" => self.fortify(),
             "UPGRADE" => self.upgrade(),
-            "PROMOTE" => self.still_ours(|unit| {
-                let mut held = unit.promotions.iter().flatten();
-                Verdict::of(held.any(|have| have == self.arg), "not_promoted")
-            }),
+            "PROMOTE" => self.promotion(),
             "DELETE" => Verdict::of(self.now.is_none(), "still_exists"),
             // Corps and Armies are single units, so their tier proves them and the number of
             // members does not. A missing tier proves nothing.
@@ -259,6 +251,47 @@ impl<'a> UnitReadback<'a> {
 
     fn new_city_at(&self, site: Hex) -> bool {
         own_city_at(self.all.after, site).is_some() && own_city_at(self.all.before, site).is_none()
+    }
+
+    fn founded(&self) -> Verdict {
+        let all = self.all;
+        let Some(site) = all.order.pos.or_else(|| self.was.map(hex)) else {
+            return Verdict::Unverifiable;
+        };
+        // The host checks the requested plot even if the walk ends one tile
+        // short. A city elsewhere could be a conquest or another Settler's.
+        if !self.new_city_at(site) {
+            // Older rows omit the destination. The Settler could have
+            // walked before founding, so its starting tile is only a hint.
+            if all.order.pos.is_none()
+                && self.now.is_none()
+                && all.after.cities.len() > all.before.cities.len()
+            {
+                return Verdict::Unverifiable;
+            }
+            return Verdict::failed("no_city");
+        }
+        // A second look can predate the new city. Without a receipt naming
+        // the issuing frame we cannot tell which request founded it.
+        let mut possible = all
+            .later
+            .frames
+            .iter()
+            .filter(|frame| own_city_at(&frame.before, site).is_none())
+            .flat_map(|frame| {
+                frame.orders.iter().filter(move |order| {
+                    order.kind == "unit"
+                        && order.verb == all.order.verb
+                        && order.subject.is_some_and(|id| {
+                            order.pos.or_else(|| own_unit(&frame.before, id).map(hex)) == Some(site)
+                        })
+                })
+            });
+        if possible.nth(1).is_some() {
+            Verdict::Unverifiable
+        } else {
+            Verdict::Verified
+        }
     }
 
     fn improved(&self, site: Hex) -> bool {
@@ -689,6 +722,47 @@ impl<'a> UnitReadback<'a> {
             }
         }
         self.still_ours(|unit| Verdict::of(unit.formation_count <= 1, "still_in_formation"))
+    }
+
+    fn promotion(&self) -> Verdict {
+        let all = self.all;
+        let refused = |frame: u32| {
+            self.events("order_refused").any(|event| {
+                event["ctx"] == "agent"
+                    && event["verb"] == all.verb()
+                    && event["frame"].as_u64() == Some(u64::from(frame))
+            })
+        };
+        if refused(all.before.frame) {
+            return Verdict::failed("promotion_refused");
+        }
+        let held = |unit: &StateUnit| {
+            unit.promotions
+                .iter()
+                .flatten()
+                .any(|name| name == self.arg)
+        };
+        self.still_ours(|unit| {
+            if !held(unit) {
+                return Verdict::failed("not_promoted");
+            }
+            // A promotion can still be available on the next look before the
+            // host applies it. One new badge proves at most one request.
+            let mut possible = all.later.frames.iter().flat_map(|frame| {
+                frame.orders.iter().filter(move |order| {
+                    order.kind == "unit"
+                        && order.subject == all.order.subject
+                        && order.verb == all.order.verb
+                        && !refused(frame.frame)
+                        && !own_unit(&frame.before, self.id).is_some_and(held)
+                })
+            });
+            if self.was.is_some_and(held) || possible.nth(1).is_some() {
+                Verdict::Unverifiable
+            } else {
+                Verdict::Verified
+            }
+        })
     }
 
     fn fortify(&self) -> Verdict {

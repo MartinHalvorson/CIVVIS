@@ -937,7 +937,7 @@ const fit = (cells, rule) => {
   return targets;
 };
 const scaled = size => size * .56;
-const handles = () => ["JackOfAllTrades", "TouristTrap", "SwingVote"].map(name => cell(name, 86, scaled));
+const handles = () => ["JackOfAllTrades", "CultureShock", "SwingVote"].map(name => cell(name, 86, scaled));
 
 // Fitted one by one, a column of handles comes out in as many sizes as it has lengths.
 let column = handles();
@@ -962,7 +962,7 @@ expect(responsiveFitWithColumns([other], targets).length === 1, "a lone cell too
 // ceiling stands wider at the fitted size than the ratio promised. The fit is
 // measured again where it landed, so the name still ends inside its cell.
 const loosening = size => size * (.56 + (13 - size) * .008);
-column = ["JackOfAllTrades", "TouristTrap"].map(name => cell(name, 86, loosening));
+column = ["JackOfAllTrades", "CultureShock"].map(name => cell(name, 86, loosening));
 fit(column, together);
 expect(column[0].run(size(column[0])) <= 86,
   `a ${column[0].run(size(column[0])).toFixed(1)}px name in an 86px cell at ${size(column[0])}px`);
@@ -1368,6 +1368,7 @@ const metPlayer = player => player.met !== false;
 const playerHudEloValue = player => player.ai_elo ?? null;
 const playerEloLabel = player => player.ai_elo === undefined ? "—" : String(player.ai_elo);
 const playerEloTitle = player => `Elo ${player.ai_elo}`;
+const gameEloNote = player => String(player.game_elo?.elo ?? "no reading");
 const playerClosestVictory = player => player.closest || null;
 const closestVictoryTurnsLabel = turns => String(turns);
 const closestVictoryTitle = () => "the planner's estimate";
@@ -1486,6 +1487,12 @@ check(!plain.includes("founded-religion-marker") && !plain.includes("lost-capita
 // An unrated table has no rating column.
 const unrated = {turn:5, players:[{...seat(0, "Rome", 10), ai_elo:undefined}, {...seat(1, "Korea", 20), ai_elo:undefined}], cities:[]};
 check(!finalStandingsMarkup(unrated, [1]).includes(">Elo<") && !finalStandingsMarkup(unrated, [1]).includes("final-stat elo"), "no Elo column without ratings");
+// Game Elo has its column where the game was read, beside the rating it moved from.
+check(!table.includes("game-elo"), "no Game Elo column without a reading");
+const read = {turn:5, players:[{...seat(0, "Rome", 10), game_elo:{elo:1240}}, {...seat(1, "Korea", 20), game_elo:{elo:950}}, seat(2, "Egypt", 5)], cities:[]};
+const readTable = finalStandingsMarkup(read, [0]);
+check(readTable.includes(">Elo</th>") && readTable.indexOf(">Game Elo</th>") > readTable.indexOf(">Elo</th>"), "Game Elo follows Elo");
+check(readTable.includes('<b class="category-leader">1240</b>') && readTable.includes("<b>950</b>") && /game-elo" title="[^"]*"><b>—<\/b>/.test(readTable), "the highest is tiled, and a seat with none reads a dash");
 // A seat nobody has met is no row, and an arena has no table.
 const fogged = {turn:5, players:[seat(0, "Rome", 10), {...seat(1, "Korea", 20), met:false}], cities:[]};
 check(!finalStandingsMarkup(fogged, [0]).includes("Korea"), "an unmet seat is not listed");
@@ -1537,7 +1544,7 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
             self.assertIn(kept, played)
         card = self.app[self.app.index("        ${headline}"):self.app.index("        ${reignSummary(st)}", self.app.index("        ${headline}"))]
         # Under the line the standings, where a played card says its turn.
-        self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
+        self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}${playedGameElo(st)}</span>`}', card)
         # One count on the card, and no line of its own for who played it.
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
@@ -1705,21 +1712,55 @@ console.log(JSON.stringify(out));
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
-        # Fifteen columns of a long game's figures ask for 1,087 px at their
+        # Sixteen columns of a long game's figures ask for 1,148 px at their
         # widest (the steps below), and the card's own sides for 50.
-        self.assertIn("width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+        self.assertIn("width: min(1211px, calc(var(--result-width) - 2 * var(--panel-edge)));", self.page[wide:wide + 200])
+
+    def test_a_result_stands_on_the_map_clear_of_the_standings_and_the_tracker(self):
+        # Operator, 2026-12-29: "have the end game screen cover just part of
+        # the map area, but not the victory tracker or player stats area".
+        room = self.app[self.app.index("const RESULT_ROOM_MIN = 320;"):self.app.index("// Put the canvas where the map area says")]
+        script = """
+const MAP_AREA = {auto:true}, area = {getBoundingClientRect:() => ({left:0, top:0})}, said = {};
+const card = {style:said}, document = {getElementById:id => id === "winner" ? card : null};
+const setCssProp = (style, name, value) => { style[name] = value; };
+let open = null; const uncoveredMapBox = () => open;
+""" + room + """
+const at = (insets, width, height) => { syncResultRoom(insets, width, height); return ["x", "y", "width", "height"].map(k => parseFloat(said["--result-" + k])); };
+const out = [at({left:0, top:216, right:225, bottom:0}, 1181, 900)];
+// Set by hand, the map may run under both; the card still may not.
+MAP_AREA.auto = false; open = {left:0, top:216, right:956, bottom:900};
+out.push(at({left:0, top:0, right:0, bottom:0}, 1181, 900));
+// A narrower map set by hand is all the card gets.
+out.push(at({left:100, top:300, right:400, bottom:50}, 1181, 900));
+// What a short window leaves is no room to read a result in.
+MAP_AREA.auto = true; out.push(at({left:0, top:350, right:0, bottom:0}, 800, 600), at({left:0, top:0, right:0, bottom:0}, 300, 600));
+console.log(JSON.stringify(out));
+"""
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), [[478, 558, 956, 684], [478, 558, 956, 684], [441, 575, 681, 550],
+                                                  [400, 300, 800, 600], [150, 300, 300, 600]])
+        # No rule sizes or places a result by the whole area again.
+        rules = [block for block in re.findall(r"#winner[^{}]*\{[^{}]*\}", self.page) if "winner-content" not in block.split("{")[0].split("#winner", 1)[1].replace(":has(.winner-content > .final-standings)", "")]
+        self.assertGreater(len(rules), 8)
+        for block in rules:
+            self.assertNotRegex(block, r"(?:top: \d+%|(?:width|height): [^;]*100% -)", block)
 
     def test_the_tables_type_and_gaps_are_set_by_the_room_the_card_has(self):
-        # Measured in Chrome, 2026-12-24, at the longest figures: 937 px at 13
-        # px type, which a 1280 px window has with its panel open, then 989,
-        # 1031 and 1087 px in the three steps up. Each step comes after the
-        # rule it widens, and they leave the star's slot in the FPT column
-        # alone (its rule weighs more).
+        # Measured in Chrome, 2026-12-29, at the longest figures: 998 px at 13
+        # px type, then 1050, 1092 and 1148 px in the three steps up. A 1280 px
+        # window has 937 with its panel open, which is enough without the
+        # rating a player came with. Each step comes after the rule it widens,
+        # and they leave the star's slot in the FPT column alone (its rule
+        # weighs more).
+        self.assertIn("  @container final-standings (max-width: 998px) {\n"
+                      "    .final-standings table:has(.game-elo) .elo { display: none; }\n", self.page)
         steps = ["    font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;\n",
                  "  .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }\n",
-                 "  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }\n",
-                 "  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
-                 "  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
+                 "  @container final-standings (min-width: 1051px) { .final-standings table { font-size: 14px; } }\n",
+                 "  @container final-standings (min-width: 1095px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
+                 "  @container final-standings (min-width: 1151px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
         for rule in steps:
             self.assertEqual(self.page.count(rule), 1, rule)
         self.assertEqual(sorted(steps, key=self.page.index), steps)
@@ -6296,6 +6337,21 @@ for (const [w, h] of [[150, 120], [194, 130], [233, 210], [337, 300], [519, 300]
         expect(steps.length >= 2 || h < 200, `${where}: too few rules to read a height from`);
       }
     }
+// Five-character right-edge figures (such as "-1.5k" deficits or decimal
+// yields) widen the right margin so the last digit is never clipped.
+{
+  const st = world(4, 120, false);
+  st.game_stats.players[0].gold[st.game_stats.players[0].gold.length - 1] = -1500;
+  st.game_stats.players[1].science[st.game_stats.players[1].science.length - 1] = 221.3;
+  gameStatsMarkup(st);
+  for (const [w, h] of [[194, 130], [337, 300]]) {
+    const scale = gameStatsScales(gameStatsView, false, w, h), box = scale.box;
+    for (const row of gameStatsView.rows)
+      for (const end of gameStatsEnds(gameStatsView.turns, row, scale))
+        expect(end.x + 6 + end.text.length * box.font * 0.62 <= w + 0.5,
+          `5-char endpoint ${end.text} clipped at ${w}x${h}`);
+  }
+}
 console.log("game stats checks passed");
 """
 
@@ -6343,7 +6399,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
         page = INDEX.read_text(encoding="utf-8")
         start = page.index("#winner:has(.game-stats) {")
         card = page[start:page.index("}", start)]
-        self.assertIn("height: min(1180px, calc(100% - 24px));", card)
+        self.assertIn("height: min(1180px, calc(var(--result-height) - 2 * var(--panel-edge)));", card)
         self.assertIn("overflow: hidden;", card)
         self.assertNotIn("overflow-y", card)
         for rule in (
@@ -6429,3 +6485,234 @@ class AWorldOfDoctorStrangeAsksOnlyForItsTurns(unittest.TestCase):
         # before it is given a state to draw.
         debugger = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
         self.assertIn('if (STRANGE_PANE) {\n  document.documentElement.classList.add("strange-pane");', debugger)
+
+
+class SimulatorOnboardingGuidesTest(unittest.TestCase):
+    def test_sidebar_guides_and_watch_as_tooltip_are_clear(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("train and test", page)
+        watch = page.split('<details class="sim-guide watch">', 1)[1].split("</details>", 1)[0]
+        for phrase in ("build and test", "deterministic, no-cheat AI", "(not an LLM)", "<b>Watch as</b>", "fog of war", "<b>AI strategy</b>"):
+            self.assertIn(phrase, watch)
+        play = page.split('<details class="sim-guide play">', 1)[1].split("</details>", 1)[0]
+        for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war", "<b>Civ AI</b>", "<b>Branch</b>"):
+            self.assertIn(phrase, play)
+        self.assertRegex(page, r'<select id="viewplayer"[^>]+title="[^"]*fog-of-war[^"]*"')
+
+    def test_strategy_playbook_tooltips_in_standings_debugger_and_moneyball(self):
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        debugger = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
+        self.assertIn("Hover any CIVVIS strategy to read its playbook.", standings)
+        self.assertIn('<td class="final-player" title="${escapeAttr(seatPlayerTitle(player))}">${playerNameLines(name)}</td>', standings)
+        self.assertIn("const strategyBlurb = seatStrategyBlurb(p);", app)
+        self.assertIn('`${strategyBlurb ? ` — ${strategyBlurb}` : ""}`', app)
+        self.assertIn('${option.title ? ` title="${escapeAttr(option.title)}"` : ""}', debugger)
+        self.assertIn('title="How many turns each strategy simulates ahead before you choose your next pick">Turns a pick', debugger)
+        self.assertIn('title="How many anonymous AI strategies to compare side by side on each pick">Columns', debugger)
+        self.assertIn('<summary title="Choose which empire stats appear as rows in the comparison table">Stats</summary>', debugger)
+        if NODE:
+            script = (
+                'const assert = require("assert/strict");\n'
+                'const escapeAttr = s => String(s ?? "");\n'
+                + seat_player_name()
+                + '\nassert.equal(seatStrategyBlurb({ai_agent:"holy"}), "");\n'
+                + 'global.RULES = {strategies:[{name:"holy", username:"LeapOfFaith", blurb:"Founds a faith."}]};\n'
+                + 'assert.equal(seatStrategyBlurb({ai_agent:"holy"}), "Founds a faith.");\n'
+                + 'assert.equal(seatStrategyBlurb({ai_username:"LeapOfFaith"}), "Founds a faith.");\n'
+                + 'assert.equal(seatStrategyBlurb({player_username:"You", ai_agent:"holy"}), "");\n'
+                + 'assert.equal(seatPlayerTitle({ai_player:"Lv 4 (Prince) CIVVIS LeapOfFaith", ai_agent:"holy", ai_strat_label:"Religion"}), '
+                  '"Lv 4 (Prince) CIVVIS LeapOfFaith · Religion — Founds a faith.");\n'
+            )
+            done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def test_open_sim_guide_releases_sticky_section_stops_and_deck_tooltips(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn(
+            'html[data-guide="watch"] body:not(.watching-tactics) #side.deck-stops '
+            '.side-scroll:has(> .sim-guide.watch[open]) > .sidebar-section:not([open]),\n'
+            '  html[data-guide="play"] #side.deck-stops '
+            '.side-scroll:has(> .sim-guide.play[open]) > .sidebar-section:not([open]) {\n'
+            '    position: static; box-shadow: none;\n'
+            '  }',
+            page,
+        )
+        self.assertIn(".sim-guide summary { padding: 10px 4px; }", page)
+        self.assertRegex(page, r'<button class="primary" id="specpause" title="[^"]+">')
+        summaries = re.findall(r'<summary class="section-label"([^>]*)>', page)
+        self.assertEqual(len(summaries), 9)
+        for attrs in summaries:
+            self.assertIn('title="', attrs)
+        for guide_cls in ("watch", "play"):
+            block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
+            self.assertRegex(block, r'<summary title="[^"]+">')
+
+    def test_debugger_branch_and_doctor_strange_surface_strategy_playbooks_and_tooltips(self):
+        debugger = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
+        self.assertIn("for (const btn of box.querySelectorAll('[data-dbg-ask=\"seat\"]'))", debugger)
+        self.assertIn("if (tip) btn.title = tip;", debugger)
+        self.assertIn("function strangeStrategyBlurb(strategy, held)", debugger)
+        self.assertIn(
+            'title="Compares each open timeline’s current standing against its simulated finish"><span>Outcome Tracker</span>',
+            debugger,
+        )
+        self.assertIn('title="Where this timeline stands right now: score rank and war status">Current</em>', debugger)
+        self.assertIn('title="How this timeline ends when simulated ahead to completion">Predicted</em>', debugger)
+        self.assertIn('<a href="home" target="_top" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>', debugger)
+        self.assertIn('<a href="charts/general/" target="_top" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>', debugger)
+        self.assertIn('<a class="strange-civvis" href="./" target="_top" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>', debugger)
+        self.assertIn('title="${escapeAttr(`${name} · ${series}: ${held} plays it now${blurb ? ` — ${blurb}` : ""}`)}"', debugger)
+        self.assertIn("Hover any strategy to read its playbook", debugger)
+
+    def test_game_setup_and_ai_strategy_controls_have_newcomer_tooltips(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        for control_id in (
+            "np",
+            "mapshape",
+            "maptype",
+            "startera",
+            "gamespeed",
+            "baseruleset",
+            "leaderpool",
+            "leaderselection",
+            "mappoles",
+            "worldage",
+            "startposition",
+            "disasters",
+            "barbarians",
+            "leader",
+            "difficulty",
+            "setup-start",
+            "strategyplayer",
+            "reasonlevel",
+            "reasontopic",
+        ):
+            with self.subTest(control=control_id):
+                self.assertRegex(page, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
+        for victory in ("science", "culture", "religious", "diplomatic", "domination", "score"):
+            with self.subTest(victory=victory):
+                self.assertRegex(
+                    page,
+                    rf'<label class="victory-option" title="[^"]+"><input type="checkbox" id="victory-{victory}"',
+                )
+        for details_id in ("game-advanced-settings", "game-mod-settings"):
+            block = page.split(f'id="{details_id}"', 1)[1].split("</details>", 1)[0]
+            self.assertRegex(block, r'<summary title="[^"]+">')
+        self.assertRegex(page, r'onclick=\'openPedia\(\)\' title="[^"]+"')
+        self.assertRegex(page, r'onclick=\'openTree\("techs"\)\' title="[^"]+"')
+        self.assertRegex(page, r'onclick=\'openTree\("civics"\)\' title="[^"]+"')
+        for control_id in (
+            "fd-play",
+            "fd-watch",
+            "fd-map",
+            "fd-size",
+            "fd-speed",
+            "fd-advanced",
+            "fd-begin",
+            "warplayer",
+            "warstatus",
+            "eventplayer",
+            "eventkind",
+            "reset-hud-columns",
+            "reset-overlay-layout",
+        ):
+            with self.subTest(control=control_id):
+                self.assertRegex(page, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
+        self.assertIn('<div class="fd-field" title="Choose which CIVVIS AI strategy plays your computer opponents"><label for="fd-rivals">', page)
+        for details_id in (
+            "map-overlays-settings",
+            "map-options-settings",
+            "performance-options-settings",
+            "host-resource-details",
+        ):
+            block = page.split(f'id="{details_id}"', 1)[1].split("</details>", 1)[0]
+            self.assertRegex(block, r'<summary title="[^"]+">')
+        for chk_id in ("gridchk", "reschk", "yieldchk", "artifactchk", "rocketanimchk", "inertiachk"):
+            self.assertRegex(page, rf'<label class="setting-row" title="[^"]+"><span><input type="checkbox" id="{chk_id}"')
+
+    def test_thought_exercises_surface_strategy_playbooks_and_plain_english_tooltips(self):
+        debugger = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
+        # Edge of Tomorrow header & loop counter
+        self.assertIn(
+            '<div class="tmr-name" title="Play one civilization with time-loop checkpoints: '
+            'jump back to turn 1 or your checkpoint whenever a timeline goes wrong"><b>CIVVIS: Edge of Tomorrow</b> '
+            '<span class="tmr-loop" title="How many timelines you have lived through in this game">Loop <i id="tmr-loop">1</i></span></div>',
+            debugger,
+        )
+        # Moneyball board header, table column headers, revealed strategy playbooks, and pick history
+        self.assertIn(
+            '<h2 class="mb-title" title="Draft anonymous CIVVIS AI strategies from their stats alone, '
+            'several turns at a time, to guide your civ to victory">CIVVIS: <i>Moneyball</i></h2>',
+            debugger,
+        )
+        self.assertIn('<span class="mb-turn" id="mb-turn" title="Current game turn and draft pick number"></span>', debugger)
+        self.assertIn(
+            'title="Reveal or hide which CIVVIS AI strategy is behind each column '
+            '(hover a revealed column to read its playbook)">Names</button>',
+            debugger,
+        )
+        self.assertIn('statHead.title = "Click any stat row to sort candidate strategies highest first";', debugger)
+        self.assertIn('nowHead.title = `Your civilization’s current stats on turn ${dealt.turn} before picking the next strategy`;', debugger)
+        self.assertIn('const blurb = strangeStrategyBlurb(column.name, label);', debugger)
+        self.assertIn('pick.title = `Commit to ${group.label}’s simulated path through turn ${dealt.turn + dealt.turns}`;', debugger)
+        self.assertIn(
+            'endsHead.title = "Projected final winner, turn, and victory type if each strategy keeps playing your civ to the end";',
+            debugger,
+        )
+        self.assertIn("if (blurb) item.title = `${label}: ${blurb}`;", debugger)
+        # Three Fronts & At World's End panels
+        self.assertIn('<h2 class="fr-title" title="Track every diplomatic border, active war, military balance, and war event across a four-civilization game">Three Fronts</h2>', debugger)
+        self.assertIn('<button type="button" class="fr-fold" aria-controls="fronts-body" title="Show or hide the Three Fronts panel">Hide</button>', debugger)
+        self.assertIn('<span class="fr-civs-label" title="Click a civilization to follow wars and diplomacy from its point of view">Watching</span>', debugger)
+        self.assertIn('<h3 title="Diplomatic status and war updates between the other civilizations you are not watching">The wire · every other war</h3>', debugger)
+        self.assertIn('<h2 class="we-title" title="Four civilizations on a two-sided Möbius strip world — sail once around to reach the opposite side, twice to come home">At World\'s End</h2>', debugger)
+        self.assertIn('<button type="button" class="we-fold" aria-controls="worldsend-body" title="Show or hide the At World\'s End panel">Hide</button>', debugger)
+
+    @unittest.skipUnless(NODE, "needs node")
+    def test_arena_stats_and_front_door_surface_playbooks_and_hover_previews(self):
+        arena = (ASSETS / "app_arena.js").read_text(encoding="utf-8")
+        frontdoor = (ASSETS / "app_frontdoor.js").read_text(encoding="utf-8")
+        self.assertIn("hover a CIVVIS strategy for its playbook", arena)
+        self.assertIn("const blurbByHandle =", arena)
+        self.assertIn("function fdLeaderTip(entry)", frontdoor)
+        self.assertIn('title="${FD_ESCAPE(option.title)}"', frontdoor)
+        self.assertIn("const tip = fdDifficultyNote(option.value);", frontdoor)
+        script = (
+            'const assert = require("assert/strict");\n'
+            'const localStorage = { getItem: () => null, setItem() {} };\n'
+            'const RULES = { strategies: [{username: "LeapOfFaith", elo: 1680, blurb: "Races for a Great Prophet and sends Apostles."}] };\n'
+            'const isBattlefieldMapScript = () => false, reportedTurn = st => st.turn, victoryVerdict = t => t;\n'
+            'const escapeAttr = s => String(s), hudFoldButton = () => "", drawPlayerHud = () => {};\n'
+            'let state = { server_instance: "x", turn: 120, victory_type: "Religion", map: { script: "continents" },\n'
+            '  players: [{id: 0, civ: "Rome", ai_username: "LeapOfFaith"}, {id: 1, civ: "Greece"}] };\n'
+            + arena
+            + '\nrecordSimulationResult(state, "g1", [0]);\n'
+            + 'rememberSimStatsView("strategies");\n'
+            + 'const html = simulationStatsSection();\n'
+            + 'assert.ok(html.includes("LeapOfFaith (Elo 1680) — 1 win, 0 losses · Races for a Great Prophet and sends Apostles."), html);\n'
+        )
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def test_victory_tracker_and_endgame_charts_surface_plain_english_tooltips(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        for phrase in (
+            "Science Victory: complete Earth Satellite",
+            "Culture Victory: attract more visiting foreign tourists",
+            "Religious Victory: convert over half of the cities",
+            "Diplomatic Victory: reach 20 Diplomatic Victory points",
+            "Domination Victory: control the original capital",
+            "Score Victory: highest empire score",
+        ):
+            self.assertIn(phrase, app)
+        self.assertIn('<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}>', app)
+        self.assertIn("typeof seatStrategyBlurb === \"function\" ? seatStrategyBlurb(player) : \"\"", moments)
+        self.assertIn("el.title = row?.byTitle || el.textContent;", moments)
+        self.assertIn('title="${escapeAttr(`${series.label} per turn over the course of the game`)}"', moments)
+        self.assertIn('title="Total cities owned over the course of the game"', moments)
+        self.assertIn(
+            '<label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read">',
+            moments,
+        )

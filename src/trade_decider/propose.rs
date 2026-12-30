@@ -27,6 +27,7 @@ use super::value::{Position, DEAL_TURNS};
 use super::Item;
 use crate::ai::VictoryTarget;
 use crate::mirror::StateRival;
+use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Turns between two proposals to one seat: the mod's own retry window
@@ -108,6 +109,13 @@ fn open_borders() -> BoardItem {
         duration: i64::from(DEAL_TURNS),
         ..BoardItem::default()
     }
+}
+
+/// DiplomaticActions.xml permits Open Borders even when unfriendly, but
+/// omits it during a denunciation. Use the current state on the deal board.
+/// Old denunciation dates alone do not tell us whether it has expired.
+fn denunciation_blocks_passage(partner: &StateRival) -> bool {
+    partner.diplomatic_state.as_deref() == Some("DIPLO_STATE_DENOUNCED")
 }
 
 /// Whether `terms` are passage for passage and nothing else.
@@ -235,12 +243,18 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
         0
     };
     let mut out = Vec::new();
-    let spares: Vec<&String> = position
+    let mut spares: Vec<&String> = position
         .luxuries
         .iter()
         .filter(|(_, copies)| **copies >= 2)
         .map(|(name, _)| name)
         .collect();
+    // Equal gains keep the first offer. On turn 181 we had three Amber
+    // and three Ivory, but only Ivory could go to the buyer offering Tea.
+    // Keep the other spares too: a pending offer can hide a usable copy.
+    if let Some(menu) = &partner.our_tradeable_resources {
+        spares.sort_by_key_shared(|name| menu.get(*name).copied().unwrap_or(0) < 1);
+    }
     // Their luxuries we lack: swapped for a spare of ours, else bought.
     for name in partner.tradeable_luxuries.iter().flatten() {
         let wanted = luxury(name);
@@ -317,7 +331,10 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
     // anyway, and the host does not let it promise passage: on the seat logs
     // of 2026-12-24, 50 such proposals were refused and none was sent, against
     // 4 refused and 28 sent where the borders were closed.
-    if partner.open_borders != Some(true) && partner.enforces_borders != Some(false) {
+    if partner.open_borders != Some(true)
+        && partner.enforces_borders != Some(false)
+        && !denunciation_blocks_passage(partner)
+    {
         let worth = position.value_of_getting(&Item::OpenBorders, Some(partner));
         if worth > 0.0 {
             // Mutual passage requires both sides to enforce closed borders
@@ -505,7 +522,8 @@ impl EngineOffer {
         match self {
             Self::GrantPassage(floor)
                 if partner.open_borders_granted == Some(false)
-                    && position.enforces_borders != Some(false) =>
+                    && position.enforces_borders != Some(false)
+                    && !denunciation_blocks_passage(partner) =>
             {
                 sell(open_borders(), *floor)
             }

@@ -37,6 +37,7 @@ let open = [];
 const strangeOpen = () => open, strangeBoxes = () => open;
 """,
     function(STRANGE, "strangeGeometry"),
+    function(STRANGE, "strangePlaceLabel"),
 ])
 
 PANE = "\n".join([
@@ -109,6 +110,26 @@ class StrangeBoxes(unittest.TestCase):
         self.assertEqual(got[1], [True, -1, None, []])
         # A map somebody has moved is left as it is.
         self.assertEqual(got[2], [False, 0, True])
+
+    def test_climb_labels_stay_inside_plot_and_never_collide(self):
+        # 10 worlds tied near plot.top (as on turn 1) used to climb upward
+        # out of the plot over the standings table and pile on top of each other.
+        got = run(BOXES + """
+            const plot = {left: 70, right: 1380, top: 280, bottom: 390};
+            const written = [], placed = [];
+            for (let i = 0; i < 10; i++) {
+              const spot = strangePlaceLabel(written, plot, [], 1440, 145, 90, plot.top + 8, 1);
+              if (spot) placed.push(spot);
+            }
+            let overlaps = 0;
+            for (let i = 0; i < written.length; i++)
+              for (let j = i + 1; j < written.length; j++) {
+                const [l1, r1, y1] = written[i], [l2, r2, y2] = written[j];
+                if (l1 < r2 + 6 && r1 > l2 - 6 && Math.abs(y1 - y2) < 13) overlaps++;
+              }
+            const outOfBounds = placed.filter(({y}) => y < plot.top + 20 || y > plot.bottom - 6).length;
+            console.log(JSON.stringify({count: placed.length, overlaps, outOfBounds}));""")
+        self.assertEqual(got, {"count": 10, "overlaps": 0, "outOfBounds": 0})
 
 
 if __name__ == "__main__":

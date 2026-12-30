@@ -7,142 +7,142 @@
   "protocol": 1,
   "ratings": {
     "civ6:deity": {
-      "bound": "lower",
-      "elo": 2114.3,
+      "bound": "",
+      "elo": 2118.3,
       "games": 240,
-      "margin95": 40.0,
-      "sd": 20.4,
-      "wins": 121
+      "margin95": 171.0,
+      "sd": 87.3,
+      "wins": 168
     },
     "civ6:emperor": {
-      "bound": "lower",
-      "elo": 1686.1,
+      "bound": "",
+      "elo": 1755.4,
       "games": 240,
-      "margin95": 77.0,
-      "sd": 39.3,
-      "wins": 19
+      "margin95": 175.0,
+      "sd": 89.3,
+      "wins": 54
     },
     "civ6:immortal": {
-      "bound": "lower",
-      "elo": 1975.7,
+      "bound": "",
+      "elo": 1964.5,
       "games": 240,
-      "margin95": 47.0,
-      "sd": 23.9,
-      "wins": 75
+      "margin95": 183.0,
+      "sd": 93.3,
+      "wins": 117
     },
     "civ6:prince": {
-      "bound": "upper",
+      "bound": "",
       "elo": 1000.0,
-      "games": 707,
+      "games": 705,
       "margin95": 0.0,
       "sd": 0.0,
-      "wins": 0
+      "wins": 1
     },
     "forward": {
-      "bound": "lower",
-      "elo": 1916.4,
-      "games": 712,
-      "margin95": 30.0,
-      "sd": 15.1,
-      "wins": 169
+      "bound": "",
+      "elo": 1731.4,
+      "games": 720,
+      "margin95": 170.0,
+      "sd": 86.8,
+      "wins": 124
     },
     "foundry": {
-      "bound": "lower",
-      "elo": 1828.1,
-      "games": 717,
-      "margin95": 32.0,
-      "sd": 16.4,
-      "wins": 109
+      "bound": "",
+      "elo": 1787.1,
+      "games": 725,
+      "margin95": 167.0,
+      "sd": 85.1,
+      "wins": 165
     },
     "holy": {
-      "bound": "lower",
-      "elo": 1935.0,
-      "games": 705,
-      "margin95": 27.0,
-      "sd": 13.6,
-      "wins": 181
+      "bound": "",
+      "elo": 1740.5,
+      "games": 708,
+      "margin95": 169.0,
+      "sd": 86.0,
+      "wins": 127
     },
     "jack": {
-      "bound": "lower",
-      "elo": 1900.5,
-      "games": 733,
-      "margin95": 27.0,
-      "sd": 13.9,
-      "wins": 163
+      "bound": "",
+      "elo": 1709.2,
+      "games": 717,
+      "margin95": 170.0,
+      "sd": 86.5,
+      "wins": 110
     },
     "moonshot": {
-      "bound": "lower",
-      "elo": 1861.8,
-      "games": 719,
-      "margin95": 33.0,
-      "sd": 16.6,
-      "wins": 130
+      "bound": "",
+      "elo": 1810.3,
+      "games": 711,
+      "margin95": 169.0,
+      "sd": 86.2,
+      "wins": 180
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 992.6,
-      "games": 741,
-      "margin95": 12.0,
-      "sd": 5.9,
+      "elo": 873.0,
+      "games": 740,
+      "margin95": 166.0,
+      "sd": 84.6,
       "wins": 0
     },
     "siege": {
-      "bound": "lower",
-      "elo": 1886.6,
-      "games": 716,
-      "margin95": 29.0,
-      "sd": 14.8,
-      "wins": 144
+      "bound": "",
+      "elo": 1771.5,
+      "games": 711,
+      "margin95": 167.0,
+      "sd": 85.2,
+      "wins": 146
     },
     "stock": {
-      "bound": "upper",
+      "bound": "",
       "elo": 1000.0,
-      "games": 707,
+      "games": 705,
       "margin95": 0.0,
       "sd": 0.0,
-      "wins": 0
+      "wins": 1
     },
     "swing": {
-      "bound": "lower",
-      "elo": 1918.8,
-      "games": 719,
-      "margin95": 29.0,
-      "sd": 14.8,
-      "wins": 174
+      "bound": "",
+      "elo": 1739.1,
+      "games": 718,
+      "margin95": 166.0,
+      "sd": 84.8,
+      "wins": 128
     },
     "tourist": {
-      "bound": "lower",
-      "elo": 1898.8,
-      "games": 722,
-      "margin95": 30.0,
-      "sd": 15.5,
-      "wins": 155
+      "bound": "",
+      "elo": 1725.1,
+      "games": 735,
+      "margin95": 171.0,
+      "sd": 87.2,
+      "wins": 120
     },
     "wheels": {
       "bound": "upper",
-      "elo": 994.9,
-      "games": 729,
-      "margin95": 12.0,
-      "sd": 6.0,
+      "elo": 875.1,
+      "games": 730,
+      "margin95": 166.0,
+      "sd": 84.6,
       "wins": 0
     }
   },
   "reference": "stock",
   "runs": [
     {
-      "run": "2026-12-25-c93012f",
-      "tables": 360
-    },
-    {
-      "run": "2026-12-25-1a55947",
-      "tables": 360
-    },
-    {
       "run": "2026-12-26-b7b4472",
       "tables": 360
     },
     {
       "run": "2026-12-27-2663b94",
+      "tables": 360
+    },
+    {
+      "run": "2026-12-28-9b06239",
+      "tables": 360
+    },
+    {
+      "run": "2026-12-29-55ab8a8",
       "tables": 360
     }
   ],
@@ -151,8 +151,8 @@
   "tables": 1440,
   "turns": 250,
   "victories": {
-    "culture": 1032,
-    "science": 408
+    "culture": 726,
+    "science": 714
   },
   "victory_conditions": [
     "science",

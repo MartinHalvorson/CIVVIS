@@ -2885,9 +2885,10 @@ pub struct DifficultySpec {
     /// in a city they occupy: `LOW_DIFFICULTY_HUMAN_MARTIAL_LAW` +7 below
     /// Warlord, `HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW` -3 from Emperor up.
     pub human_garrison_loyalty: f64,
-    /// Scales the size of barbarian raiding parties. Read from the barbarian
-    /// seat's own rung (`Game::barbarian_spec`, Emperor by default), not the
-    /// majors' — see `Game::default_barbarian_difficulty`.
+    /// Scales the size of barbarian raiding parties. Read at the level of
+    /// whoever owns the city they go for (`Game::barbarian_level_against`); in
+    /// a game nobody sits at, and at a measured table, at the Barbarians' own
+    /// rung (`Game::barbarian_spec`, Emperor by default).
     #[serde(default = "done")]
     pub barb_force_scale: f64,
     /// Scales how long a camp waits between spawns.
@@ -2908,11 +2909,12 @@ pub struct DifficultySpec {
     /// Deity game fight with the Deity AIs' technology whatever our seat
     /// knows. A board whose majors do not play the rung has no such field.
     /// Every self-play tournament is one, six of our seats at Prince, and its
-    /// Barbarians would know only what our own seats do. So the barbarian
-    /// seat's rung (`Game::barbarian_spec`) brings its field's clock with it:
-    /// a technology listed here is the Barbarians' from its turn on, beside
-    /// whatever half the board's own majors know
-    /// (`Game::barbarian_known_techs`).
+    /// Barbarians would know only what our own seats do. So at a measured
+    /// table (`Game::fixed_barbarian_level`) the barbarian seat's rung
+    /// (`Game::barbarian_spec`) brings its field's clock with it: a technology
+    /// listed here is the Barbarians' from its turn on, beside whatever half
+    /// the board's own majors know (`Game::barbarians_learn`). An ordinary
+    /// game's Barbarians learn from its civilizations alone.
     ///
     /// Measured, not shipped: the game has no such table, it has the AIs.
     /// Empty on every rung nobody has measured, and only Deity has been.
@@ -3245,13 +3247,11 @@ impl EffectIndex {
     }
 }
 
-/// Collect the effect keys a family of specs declares.
+/// Collect a whole family before building its lookup tables. Each separate
+/// SpecMap insertion rebuilds both the hash table and the name slots. A
+/// rival loading Standard or Rise and Fall pays for that work in Lua.
 fn effect_key_set<'a>(keys: impl Iterator<Item = &'a String>) -> SpecMap<()> {
-    let mut set = SpecMap::new();
-    for key in keys {
-        set.insert(key.clone(), ());
-    }
-    set
+    keys.map(|key| (Name::new(key), ())).collect()
 }
 
 fn shuffle_strings(values: &mut [Name], rng: &mut Rng) {
@@ -4374,7 +4374,7 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
     fn resolve_one(
         name: &str,
         source: &SpecMap<ModifierSpec>,
-        resolved: &mut SpecMap<ModifierSpec>,
+        resolved: &mut BTreeMap<String, ModifierSpec>,
         stack: &mut Vec<String>,
     ) -> Result<ModifierSpec, String> {
         if let Some(spec) = resolved.get(name) {
@@ -4421,11 +4421,11 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
         Ok(flat)
     }
 
-    let mut resolved = SpecMap::new();
+    let mut resolved = BTreeMap::new();
     for name in source.keys() {
         resolve_one(name, source, &mut resolved, &mut Vec::new())?;
     }
-    Ok(resolved)
+    Ok(resolved.into())
 }
 
 /// Expand `modifiers: [..]` on any rules object into its local effect map.
@@ -5319,8 +5319,7 @@ impl RuleSheet {
         };
         // The union has to include the trees, which are indexed by effect
         // already, even though no caller asks about them on their own.
-        let mut any = SpecMap::new();
-        for family in [
+        let any: SpecMap<()> = [
             &index.policies,
             &index.civs,
             &index.buildings,
@@ -5328,14 +5327,12 @@ impl RuleSheet {
             &index.wonders,
             &index.beliefs,
             &index.governors,
-        ] {
-            for key in family.keys() {
-                any.insert(key.to_string(), ());
-            }
-        }
-        for key in self.tree_effects.keys() {
-            any.insert(key.to_string(), ());
-        }
+        ]
+        .into_iter()
+        .flat_map(|family| family.keys())
+        .chain(self.tree_effects.keys())
+        .map(|&key| (key, ()))
+        .collect();
         // Split the three namespaced families back into the selectors they
         // name. A selector may not itself contain a colon — the modifier
         // compiler rejects that — so the shape of each key is exact.

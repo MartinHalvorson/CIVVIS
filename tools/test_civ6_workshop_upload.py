@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,7 @@ class FakeSteam:
     def __init__(self, live: dict[str, str]) -> None:
         self.live, self.sent, self.downloads = live, [], 0
         self.text, self.copy = "the old page", None
+        self.gallery_count = 0
         self.answer = SimpleNamespace(item=up.ITEM, agreement=False)
         self.row = {"owner": 7, "visibility": 0, "banned": False, "title": rivals.NAME.encode(),
                     "item": up.ITEM, "app": up.APP, "updated": 1,
@@ -60,6 +62,14 @@ class FakeSteam:
     def cover(self, picture):
         self.sent.append(picture)
         self.row["preview"] = 99
+        return self.answer
+
+    def additional_previews(self) -> int:
+        return self.gallery_count
+
+    def add_gallery(self, pictures):
+        self.sent.append(tuple(pictures))
+        self.gallery_count += len(pictures)
         return self.answer
 
     def download(self) -> None:
@@ -165,15 +175,157 @@ class UploadTest(unittest.TestCase):
         self.assertFalse(up.receipt(new).exists())
         self.assertEqual(self.steam.sent, [])
 
+    def write_trial(self, new):
+        hashes = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in new["files"].items()}
+        digest = hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        def game(enabled):
+            return dict(tested=dict(package_sha256=digest), seats=[1], turns=1, reported_applied=2,
+                        handoffs=dict(seats=[1], restored=1, without_switch=0, same_frame=True, yields=enabled))
+        mixer = game(True)
+        mixer["tested"]["mixer_trace"] = True
+        mixer["handoffs"].update(checked_frames=17, mixer_writes=0, production_closes=0, normal_playback=True)
+        data = dict(game(True), resume=game(False), mixer=mixer)
+        path = self.stage / "handoffs.json"
+        path.write_text(json.dumps(data))
+        self.write_saves(new)
+        return path, data
+
+    def write_saves(self, new, **played):
+        """What `workshop.py verify --play --after` prints, for the build that players have here."""
+        found = dict(games=9, older_build=rivals.build_id(self.old), older_saves=4, restored_strategies=7)
+        path = self.stage / "games.json"
+        path.write_text(json.dumps(dict(payload_sha256=up.file_hashes(new), played={**found, **played})))
+        return path
+
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
+    def test_saves_of_the_version_players_have_must_go_on_with_these_files(self):
+        new = self.candidate()
+        self.with_browser(new)
+        self.write_trial(new)
+        path = self.stage / "games.json"
+        good = json.loads(path.read_text())
+        for changed, words in [
+                (None, "need games.json"), ({}, "need games.json"), (dict(good, played=None), "need games.json"),
+                # `verify` without --play, and --play without --after, name no older build.
+                (dict(payload_sha256=good["payload_sha256"]), "need games.json"),
+                (dict(good, played=dict(games=9)), "need games.json"),
+                (dict(good, payload_sha256=dict(good["payload_sha256"], **{rivals.MANIFEST: "0" * 64})), "other files"),
+                (dict(good, played=dict(good["played"], older_build="0" * 12)), "players have"),
+                (dict(good, played=dict(good["played"], older_saves=0)), "no save of the live version"),
+                (dict(good, played=dict(good["played"], restored_strategies=True)), "no save of the live version")]:
+            path.write_text(json.dumps(changed))
+            with self.subTest(words=words):
+                self.refused(words, up.upload, self.steam, new, live_copy=self.copy)
+        path.unlink()
+        self.refused("need games.json", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertFalse(up.receipt(new).exists())
+        self.assertEqual(self.steam.sent, [])
+
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
+    def test_only_live_handoffs_of_this_package_can_ship(self):
+        new = self.candidate()
+        self.with_browser(new)
+        self.refused("handoffs.json", up.upload, self.steam, new, live_copy=self.copy)
+        path, data = self.write_trial(new)
+        probe = data["mixer"]
+        def altered(**fields):
+            return dict(data, mixer=dict(probe, handoffs=dict(probe["handoffs"], **fields)))
+
+        for changed in [None, {}, dict(data, tested={}), dict(data, resume=None), dict(data, mixer=None),
+                        dict(data, mixer=data["resume"]), dict(data, mixer=dict(data["mixer"], tested={})),
+                        dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=1, quiet_switches=0))),
+                        dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=0, quiet_switches=1))),
+                        altered(checked_frames=0), altered(mixer_writes=1), altered(mixer_writes=False),
+                        altered(production_closes=1), altered(production_closes=False), altered(production_closes=None),
+                        altered(normal_playback=False), altered(normal_playback=1), altered(normal_playback=None),
+                        dict(data, turns=2, handoffs=dict(data["handoffs"], restored=2)),
+                        altered(same_frame=False), altered(yields=False), altered(restored=2),
+                        dict(data, turns=2), dict(data, resume=dict(data["resume"], turns=True)),
+                        dict(data, handoffs=dict(data["handoffs"], same_frame=False)),
+                        dict(data, resume=data["mixer"]),
+                        dict(data, seats=[2]), dict(data, resume=dict(data, resume=None)),
+                        altered(without_switch=1), altered(without_switch=None), altered(without_switch=False),
+                        altered(restored=0), altered(restored=2, without_switch=-1),
+                        dict(data, handoffs=dict(seats=[1], restored=0, yields=True))]:
+            path.write_text(json.dumps(changed))
+            self.refused("handoff", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertFalse(up.receipt(new).exists())
+        self.assertEqual(self.steam.sent, [])
+
+    def test_a_missing_panel_or_failed_handoff_cannot_ship(self) -> None:
+        new = self.candidate()
+        self.with_browser(new)
+        self.assertIn("ToolTipLoader_CivvisProduction.lua", up.solo.PANELS)
+        self.assertIn("ToolTipLoader_CivvisMap.lua", up.solo.PANELS)
+        for name in (*up.solo.PANELS, "CivvisSoloAdapter.lua", "CivvisSoloBody.lua"):
+            manifest = new["files"][rivals.MANIFEST].replace(f"<File>{name}</File>", "", 1)
+            with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
+                self.refused("registration", up.check_handoffs, new)
+        lua = str(self.tmp / "Lua runtime" / "lua5.1.exe")
+        script = Path(up.__file__).resolve().parent / "mod" / "solo_seat_test.lua"
+        for outcome in [FileNotFoundError(), subprocess.TimeoutExpired("lua5.1", 30),
+                        subprocess.CalledProcessError(1, "lua5.1", stderr=b"leak"), SimpleNamespace(stdout=b"")]:
+            with (mock.patch.object(shutil, "which", return_value=lua),
+                  mock.patch.object(up.subprocess, "run", side_effect=[outcome]) as run):
+                self.refused("handoff", up.upload, self.steam, new, live_copy=self.copy)
+                self.assertEqual(run.call_args.args[0], [
+                    lua, script.as_posix(), "--handoff", (self.stage / "content").as_posix()])
+        self.assertEqual(self.steam.sent, [])
+        self.assertFalse(up.receipt(new).exists())
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_staged_opponent_regressions_are_detected(self) -> None:
+        # Keep the checkout intact. Only the exact scripts a subscriber
+        # would get have lost their friendship, trade, policy or camp protection.
+        new = self.candidate()
+        for name, broken, reason in (
+            ("CivvisSoloAdapter.lua", lambda s: s + "\nCivvisSolo.befriend = function() return true end\n",
+             "friendship after only four turns"),
+            ("CivvisSoloAdapter.lua", lambda s: s + "\nCivvisSolo.dropAsk = function(to) CivvisSolo.asking[to] = nil end\n",
+             "unsent gift left after close"),
+            ("CivvisSoloBody.lua", lambda s: s + "\nCivvisPolicy.carried = function() return false end\n",
+             "matching hand after an obsolete card"),
+            ("CivvisSolo.lua", lambda s: s.replace("UNIT_SPEARMAN", "UNIT_SCOUT"), "unexpected clan unit stopped"),
+        ):
+            with self.subTest(reason=reason):
+                original = new["files"][name]
+                body = broken(original)
+                self.assertNotEqual(original, body)
+                path = self.stage / "content" / name
+                path.write_bytes(body.encode())
+                try:
+                    with mock.patch.dict(new["files"], {name: body}):
+                        self.refused(reason, up.check_handoffs, new)
+                finally:
+                    path.write_bytes(original.encode())
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_packaged_layer_regression_is_detected(self) -> None:
+        new = self.candidate()
+        self.with_browser(new)
+        up.check_handoffs(new)
+        name = "CivvisSoloMark.lua"
+        body = new["files"][name].replace("Yield_Icons", "Wrong_Layer")
+        self.assertNotEqual(body, new["files"][name])
+        (self.stage / "content" / name).write_bytes(body.encode())
+        new["files"][name] = body
+        self.refused("handoff test failed", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertEqual(self.steam.sent, [])
+        self.assertFalse(up.receipt(new).exists())
+
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
     def test_a_tested_build_goes_up_once(self) -> None:
         new = self.candidate(rivals.build_id(self.build))
         self.with_browser(new)
+        path, _ = self.write_trial(new)
         result = up.upload(self.steam, new, live_copy=self.copy)
         self.assertEqual(self.steam.sent, [f"Version {self.number}. Better."])
         self.assertTrue(result["live"]["size_is_new"] and result["live"]["text_is_new"])
         kept = json.loads(up.receipt(new).read_text())
         self.assertEqual((kept["replaces"], kept["version"]), (rivals.build_id(self.old), self.number))
         self.assertIn("finished", kept)
+        self.assertEqual(kept["handoffs_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(kept["games_sha256"], hashlib.sha256((self.stage / "games.json").read_bytes()).hexdigest())
         self.assertEqual(kept["parity"], new["parity"])
 
         (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
@@ -181,9 +333,11 @@ class UploadTest(unittest.TestCase):
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(len(self.steam.sent), 1)
 
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
     def test_a_session_that_ends_without_an_answer_still_counts_as_sent(self) -> None:
         new = self.candidate()
         self.with_browser(new)
+        self.write_trial(new)
         with mock.patch.object(self.steam, "update", side_effect=up.Refused("no answer")):
             self.refused("no answer", up.upload, self.steam, new, live_copy=self.copy)
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
@@ -206,6 +360,29 @@ class UploadTest(unittest.TestCase):
         self.refused("tested planner", self.candidate, rivals.build_id(up.contents(page.parent)))
         page.unlink()
         self.refused("tested planner", self.candidate)
+
+    def test_check_distinguishes_guide_edits_from_release_notes(self) -> None:
+        new = self.candidate()
+        self.steam.text = ("[b]Start here[/b] → [url=https://civvis.ai/]Guide[/url]\n\n"
+                           "[h2]What changed in version 1[/h2]\nOlder notes.\n\nPublic beta.")
+        new["description"] = self.steam.text.replace("version 1", "version 2")
+        live = up.check(self.steam, new)["live"]
+        self.assertFalse(live["text_is_new"])
+        review = live["page_review"]
+        self.assertEqual((review["live_words"], review["staged_words"]), (12, 12))
+        self.assertFalse(review["guide_changed"])
+        self.assertFalse(review["summary_changed"])
+
+        new["description"] = new["description"].replace("Older notes.", "Rivals defend cities.")
+        review = up.check(self.steam, new)["live"]["page_review"]
+        self.assertFalse(review["guide_changed"])
+        self.assertTrue(review["summary_changed"])
+        self.assertEqual(review["staged_words"], 13)
+        new["description"] = new["description"].replace("Public beta.", "Keep the mod enabled.")
+        self.assertTrue(up.check(self.steam, new)["live"]["page_review"]["guide_changed"])
+        self.steam.text = new["description"]
+        self.assertNotIn("page_review", up.check(self.steam, new)["live"])
+        self.assertEqual(self.steam.sent, [])
 
     def test_the_item_must_be_ours_and_public(self) -> None:
         new = self.candidate()
@@ -287,10 +464,63 @@ class UploadTest(unittest.TestCase):
         self.assertEqual(self.steam.sent, [])
 
     def test_the_cover_command_takes_no_build(self) -> None:
-        for words, args in (("takes no build", ["cover", str(self.stage)]), ("needs OUT", ["check"])):
+        for words, args in (("takes no build", ["cover", str(self.stage)]),
+                            ("takes no build", ["gallery", str(self.stage)]),
+                            ("needs OUT", ["check"])):
             with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
                 up.main(args)
             self.assertIn(words, said.getvalue())
+
+    def test_a_page_without_gallery_cards_gets_all_five_and_nothing_else_changes(self) -> None:
+        expected = up.default_gallery()
+        self.assertEqual([p.name for p in expected], [
+            "01-how-civvis-works.jpg",
+            "02-three-step-setup.jpg",
+            "03-eight-strategies.jpg",
+            "04-real-civ6-and-simulator.jpg",
+            "05-in-game-tools-and-alerts.jpg",
+            "06-independent-ai-bonuses.jpg",
+        ])
+        self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 0)
+        with mock.patch.object(self.steam, "until", lambda done, seconds, message: up.require(done(), message)):
+            result = up.gallery(self.steam)
+        self.assertTrue(result["uploaded"])
+        self.assertEqual(result["gallery_count"], 6)
+        self.assertEqual(result["files"], [p.name for p in expected])
+        self.assertEqual(self.steam.sent, [tuple(p.resolve() for p in expected)])
+        self.assertEqual((self.steam.live, self.steam.text), (self.old, "the old page"))
+        self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 6)
+
+    def test_existing_gallery_cards_are_not_duplicated(self) -> None:
+        self.steam.gallery_count = 6
+        result = up.gallery(self.steam)
+        self.assertFalse(result["uploaded"])
+        self.assertEqual(result["gallery_count"], 6)
+        self.assertEqual(self.steam.sent, [])
+
+    def test_only_valid_gallery_images_go_to_our_own_item(self) -> None:
+        large = self.tmp / "large.jpg"
+        large.write_bytes(b"x" * up.COVER_BYTES)
+        tiny = self.tmp / "ok.jpg"
+        tiny.write_bytes(b"ok")
+        self.refused("no gallery images", up.gallery, self.steam, [])
+        for bad in ([large], [self.tmp / "missing.jpg"]):
+            self.refused("less than 1 MiB", up.gallery, self.steam, bad)
+        self.steam.row["owner"] = 8
+        self.refused("does not own", up.gallery, self.steam, [tiny])
+        self.assertEqual(self.steam.sent, [])
+
+    def test_gallery_refuses_a_link_to_an_image(self) -> None:
+        image, link = self.tmp / "ok.jpg", self.tmp / "link.jpg"
+        image.write_bytes(b"ok")
+        try:
+            link.symlink_to(image)
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1314:
+                raise
+            self.skipTest("Windows has not granted permission to create a symbolic link")
+        self.refused("less than 1 MiB", up.gallery, self.steam, [link])
+        self.assertEqual(self.steam.sent, [])
 
     def test_an_upload_must_name_the_tested_build(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):

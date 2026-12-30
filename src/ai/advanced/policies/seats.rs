@@ -451,7 +451,10 @@ impl AdvancedAi {
         if deck.pantheon && card == "god_king" && current == "urban_planning" {
             return true;
         }
-        if deck.craftsmen_stay && card == "craftsmen" && current == "logistics" {
+        if deck.craftsmen_stay
+            && matches!(card, "craftsmen" | "master_artisans")
+            && current == "logistics"
+        {
             return true;
         }
         if self.religion_orders_may_displace(g, now.pid, &deck.cards, card, current)
@@ -556,6 +559,91 @@ impl AdvancedAi {
         {
             return true;
         }
+        // On large No-Barbarians planning boards under advanced Culture defense
+        // urgency (`>= 0.50` in stock GS, `>= 0.35` in faster BBG 7.5.1), let
+        // `collective_activism`, `grand_opera`, `sports_media`, and
+        // `aesthetics` displace only low-value routine Diplomatic/Economic
+        // filler without ever touching core Science multipliers, high-value
+        // Economic/Diplomatic cards (`ecommerce`, `market_economy`, `new_deal`,
+        // `medina_quarter`, `economic_union`, `town_charters`, `cryptography`,
+        // `merchant_confederation`), loyalty Praetorium, or bankruptcy-drain
+        // cards.
+        let culture_defense_floor = if g.base_ruleset.uses_bbg() {
+            0.35
+        } else {
+            0.50
+        };
+        if self.large_no_barbarians_planning_game(g)
+            && self.culture_defense_urgency(g, now.pid) >= culture_defense_floor
+            && ranks_after
+            && !deck.leads_out_of_the_drain(current)
+            && !deck.answers_an_emergency(current)
+        {
+            if card == "collective_activism"
+                && slot == "diplomatic"
+                && matches!(
+                    current,
+                    "gunboat_diplomacy"
+                        | "communications_office"
+                        | "charismatic_leader"
+                        | "diplomatic_league"
+                        | "containment"
+                )
+            {
+                return true;
+            }
+            if matches!(card, "grand_opera" | "sports_media" | "aesthetics")
+                && slot == "economic"
+                && matches!(
+                    current,
+                    "triangular_trade" | "caravansaries" | "urban_planning"
+                )
+            {
+                return true;
+            }
+        }
+        // Under BBG 7.5.1, Collectivization (+4 Food/+4 Prod domestic routes +
+        // +4 Gold all routes in any government) may displace lower-ranked
+        // trade/economic filler, and Raj (+2 all yields +1 Food/Prod on CS
+        // routes) may displace routine diplomatic filler.
+        if g.base_ruleset.uses_bbg()
+            && self.plays_planning_rules()
+            && ranks_after
+            && !deck.leads_out_of_the_drain(current)
+        {
+            if card == "collectivization"
+                && slot == "economic"
+                && matches!(
+                    current,
+                    "ecommerce"
+                        | "market_economy"
+                        | "triangular_trade"
+                        | "caravansaries"
+                        | "urban_planning"
+                )
+            {
+                return true;
+            }
+            if card == "raj"
+                && slot == "diplomatic"
+                && matches!(
+                    current,
+                    "gunboat_diplomacy"
+                        | "cryptography"
+                        | "charismatic_leader"
+                        | "diplomatic_league"
+                        | "containment"
+                )
+            {
+                return true;
+            }
+            if matches!(card, "resource_management" | "military_command_center")
+                && slot == "military"
+                && matches!(current, "military_research" | "logistics")
+            {
+                return true;
+            }
+        }
         // Late core Science multipliers (`five_year_plan`,
         // `rationalism`) may displace a lower-ranked ordinary
         // Economic filler card (such as Ecommerce, Market
@@ -647,6 +735,7 @@ impl AdvancedAi {
     ) {
         let for_core_science =
             deck.science_core && matches!(card, "five_year_plan" | "rationalism");
+        let for_heritage = deck.heritage == Some(card);
         PolicyRulesTable::with_rules(&g.rules, |tbl| {
             let slot = tbl.slot_of(Name::new(card), &g.rules);
             let key = |current: &Name| {
@@ -674,10 +763,44 @@ impl AdvancedAi {
                         std::cmp::Reverse(rank.unwrap_or(usize::MAX)),
                     )
                 });
+                // `heritage-tourism-takes-the-held-art`: never evict core
+                // Culture/Science yield multipliers (such as Industrial-era
+                // `grand_opera`, which is +200% Theater Culture in BBG) merely
+                // because they belong to an earlier era than Modern/Atomic
+                // filler cards like `ecommerce` or `collectivization`.
+                let heritage = for_heritage.then(|| {
+                    let core_multiplier = matches!(
+                        name,
+                        "grand_opera"
+                            | "symphonies"
+                            | "aesthetics"
+                            | "five_year_plan"
+                            | "rationalism"
+                            | "natural_philosophy"
+                            | "empirical_method"
+                            | "master_artisans"
+                            | "craftsmen"
+                            | "online_communities"
+                            | "satellite_broadcasts"
+                            | "collective_activism"
+                            | "future_victory_culture"
+                            | "conscription"
+                            | "levee_en_masse"
+                            | "new_deal"
+                            | "liberalism"
+                            | "gov_classical_republic"
+                    );
+                    let rank = deck.cards.iter().position(|wanted| *wanted == name);
+                    (
+                        core_multiplier,
+                        std::cmp::Reverse(rank.unwrap_or(usize::MAX)),
+                    )
+                });
                 (
                     tbl.slot_of(*current, &g.rules) != slot,
                     !deck.without_yield.contains(name),
                     science,
+                    heritage,
                     tbl.era_of(*current, &g.rules),
                     *current,
                 )

@@ -69,7 +69,7 @@ class Templates(unittest.TestCase):
         assert(L[23][3]({},r,7)==7 and r[1]==481)
         assert(L[23][0]({},r,8)==8 and r[2]==40)
         """
-        subprocess.run(["lua5.1", "-"], input=lua, text=True, check=True, timeout=10)
+        subprocess.run([bench.LUA, "-"], input=lua, text=True, check=True, timeout=10)
 
     def test_entire_numbers_repeat_only_when_every_copy_agrees(self):
         sources = functions(lambda i: f"v78+{i}*F[{i}](m,v)+1.25e-{i}+{i if i % 2 else 47}")
@@ -99,7 +99,7 @@ class Templates(unittest.TestCase):
         local m={[72]=7}
         assert(F[20](m)==54 and F[60](m)==56 and F[21](m)==66 and F[55](m)==124)
         """
-        subprocess.run(["lua5.1", "-"], input=lua, text=True, check=True, timeout=10)
+        subprocess.run([bench.LUA, "-"], input=lua, text=True, check=True, timeout=10)
 
     def test_keep_data_aliases_and_unsafe_or_unprofitable_functions(self):
         self.assertLessEqual(len(planner._ALIASES) + 10 + CAPTURES, 60)
@@ -128,7 +128,7 @@ class Templates(unittest.TestCase):
                 for n=1,{CAPTURES} do assert(values[{len(bindings)}+n]==i+n-1) end
             end
         """
-        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True, timeout=10)
+        subprocess.run([bench.LUA, "-"], input=program, text=True, check=True, timeout=10)
 
     @bench.TOOLS
     def test_void_fallthrough_preserves_early_returns_and_values(self):
@@ -165,12 +165,13 @@ class Templates(unittest.TestCase):
                     + bench.get(0) + bench.access(0x28, 2) + b"\xad")
             roots.append(module.add(bench.ROOT, bench.I64, [], code))
         binary = bench.finish(module)
-        size = 48000
+        size = 50_000
         inputs = [(i % 2, (i + 1).to_bytes(4, "little") + bench.DATA.to_bytes(4, "little") + bytes(24))
                   for i in roots]
         replies, payload = bench.compare_pages(binary, inputs + [(1, bytes(32)), (0, bytes(32))], page=size)
         pages = list(payload.values())[:-1]
-        self.assertTrue(all(len(page) <= size for page in pages))
+        self.assertLess(len(payload["CivvisPlanner.lua"].encode()), planner.MAX_SOURCE)
+        self.assertTrue(all(len(page.encode()) <= size for page in pages))
         self.assertIn(f"D.make{roots[0]}=function(", pages[0])
         self.assertTrue(any(re.search(rf"F\[{roots[-1]}\]=D.make{roots[0]}\(", page) for page in pages[1:]))
         self.assertNotIn("trap", replies)

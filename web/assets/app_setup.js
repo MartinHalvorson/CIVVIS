@@ -401,6 +401,10 @@ function selectedSimulationSettings() {
           // table's seat-by-seat team assignment and civilization choices.
           teams,
           ...(leaderSelection === "custom" ? {custom_leaders: customLeaders} : {}),
+          // A fresh league draw must clear the last game's named seats.
+          ...(humanPlayers === "ai_sim" && leaderSelection === "automatic"
+              && baseRuleset === "cpl_practice" && readSetting("teams") === "cpl4v4"
+            ? {civs: []} : {}),
           victory_conditions: victoryConditions,
           mercy_rule: mercyRule === "" ? null : Number(mercyRule),
           required_victory_types: requiredVictories,
@@ -833,16 +837,16 @@ function syncScenarioMenu() {
 }
 function scenarioBriefMarkup(scenario) {
   const forces = scenario.forces.map((force, index) =>
-    `<div class="scenario-force"><strong>${escapeAttr(force.label)}</strong>` +
-    `<small>${escapeAttr(scenario.civs[index])} · ${escapeAttr(force.commander)}</small>` +
+    `<div class="scenario-force"><strong>${escapeAttr(force.label)}</strong> ` +
+    `<small>${escapeAttr(scenario.civs[index])} · ${escapeAttr(force.commander)}</small> ` +
     `<small>${force.units.map(titleCase).map(escapeAttr).join(" · ")}</small></div>`).join("");
   const weather = (scenario.disasters || [])
     .map(kind => SCENARIO_WEATHER_LABELS[kind] || titleCase(kind).toLowerCase())
     .join(" · ");
   return `<h4>${escapeAttr(scenario.name)} · ${escapeAttr(scenario.date)}</h4>` +
-    `<div class="scenario-brief-facts"><span>${escapeAttr(scenario.location)}</span><span>${escapeAttr(scenarioTerrainName(scenario.terrain))}</span>` +
-    `<span>${escapeAttr(scenario.turns)} recommended turns</span><span>${escapeAttr(scenario.width)}×${escapeAttr(scenario.height)} chart</span>` +
-    (weather ? `<span title="The weather the real battle is remembered for — the one disaster class this arena still runs">Historical weather: ${escapeAttr(weather)}</span>` : "") +
+    `<div class="scenario-brief-facts"><span>${escapeAttr(scenario.location)}</span> <span>${escapeAttr(scenarioTerrainName(scenario.terrain))}</span> ` +
+    `<span>${escapeAttr(scenario.turns)} recommended turns</span> <span>${escapeAttr(scenario.width)}×${escapeAttr(scenario.height)} chart</span>` +
+    (weather ? ` <span title="The weather the real battle is remembered for — the one disaster class this arena still runs">Historical weather: ${escapeAttr(weather)}</span>` : "") +
     `</div>` +
     `<p class="scenario-brief-objective"><strong>Objective:</strong> ${escapeAttr(scenario.objective)}</p>` +
     `<p class="scenario-brief-lede">${escapeAttr(scenario.summary)}</p>` +
@@ -1546,8 +1550,8 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
   button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);
 // The league's 4v4 lobby (docs/COMPETITIVE.md): each setting the league fixes
 // that this panel has, and a map drawn from those of its pool the engine
-// draws. A match drafts its map; here the roll does. Everything else, such as
-// the seat's leader and the rivals' strategy, stays as it was chosen.
+// draws. With no named seats, the world seed drafts all eight leaders.
+// A person who selected a leader keeps that choice.
 const LEAGUE_MAPS = ["lakes", "pangaea", "rich_highlands", "continents_islands", "east_west", "primordial", "rich_riverlands", "seven_seas", "tilted_axis"];
 const LEAGUE_LOBBY = {
   np: "8", gamespeed: "online", startera: "ancient", teams: "cpl4v4", leaderselection: "automatic",
@@ -7380,7 +7384,7 @@ const NOTE_HELD = {"queue finishes within one turn": "the city finishes this fir
   "early settler floor": "more early Settlers come first", "military queue protected during a major war": "soldiers come first in a major war"};
 const NOTE_PHRASES = [
   [/\bcity: (\d+)\b/, (words, id) => { const city = state?.cities?.find(city => city.id === +id); return city ? `city: ${city.name}` : words; }],
-  [/^the host's rows put (.+) at (\d+) of this unit's charges within the eligible campaigns$/, "cheapest city to convert next: $1, for $2 of this unit's charges"],
+  [/^the host's rows put (.+) at (\d+) of this unit's charges within the eligible campaigns$/, "cheapest city to convert next: $1, for $2 of this unit’s charges"],
   [/^No Settler: the walker would take no free seat from (.+)$/i, "No Settler: no good site is within reach of $1"],
   [/\bno site the walker would accept lies within reach\b/, "no good site lies within reach"],
   [/^(\d+) cities and (\d+) walking against (?:a (?:target|floor) of )?(\d+)(?: planned)?\b/, (_, cities, walking, wanted) => noteSites(cities, walking, wanted)],
@@ -7402,7 +7406,7 @@ const NOTE_PHRASES = [
   [/^Checking the earned launch policy$/, "Could Pingala speed up a launch from another city?"],
   [/^Reviewing Pingala's committed launch post$/, "Should Pingala stay in this city for the launch?"],
   [/^(\w+) \{ \w+: "([^"]+)"(?:, pos: (\([^)]*\)))? \} in (.+) ahead of a floor of [\d.]+ with (\d+) held$/, (_, kind, item, at, city, held) =>
-    `${noteName(item)} in ${city}${at ? ` at ${at}` : ""}: with ${held} military units there are enough for now`],
+    `${noteName(item)} in ${city}${at ? ` at ${at}` : ""}: with ${held} military unit${+held === 1 ? "" : "s"} there ${+held === 1 ? "is" : "are"} enough for now`],
   [/^Early peace gate for (.+)$/, "Checking for an early peace with $1"],
   [/^first (.+); \d+ unit\(s\) of ours on the board$/, "the first order refused: $1"],
   [/ for civic tempo$/, " to reach new civics sooner"],
@@ -7412,9 +7416,9 @@ const NOTE_PHRASES = [
     return `; not yet: ${NOTE_HELD[why] || (first ? `${noteName(first[1])} comes first` : why)}; building now: ${noteName(item)}`;
   }],
   [/^Assault forecast for (.+): (\d+)% by turn \+(\d+), ([\d.]+) units lost, short of: (.+)$/, (_, city, odds, turns, lost, need) =>
-    `Chance to take ${city} within ${turns} turns: ${odds}%, losing ${+lost} unit${+lost === 1 ? "" : "s"}${need === "nothing" ? "" : `; still needed: ${need.replace(/\bbreaker\b/, "a unit that breaks walls").replace(/\btaker\b/, "a unit that can enter the city").replace(/\bbodies\b/, "more units")}`}`],
+    `Chance to take ${city} within ${turns} turn${+turns === 1 ? "" : "s"}: ${odds}%, losing ${+lost} unit${+lost === 1 ? "" : "s"}${need === "nothing" ? "" : `; still needed: ${need.replace(/\bbreaker\b/, "a unit that breaks walls").replace(/\btaker\b/, "a unit that can enter the city").replace(/\bbodies\b/, "more units")}`}`],
   [/; damage ready false with .+? endurance\b/, "; cannot keep up the damage yet"],
-  [/; damage ready true with ([\d.]+) turns \/ [\d.]+ endurance\b/, "; can keep up the damage for $1 turns"],
+  [/; damage ready true with ([\d.]+) turns \/ [\d.]+ endurance\b/, (_, turns) => `; can keep up the damage for ${turns} turn${+turns === 1 ? "" : "s"}`],
   [/; ring (none|\[.*?\]); ready (none|\[.*?\]); marching (none|\[.*?\])$/, (_, ring, ready, marching) =>
     [["around the city", ring], ["ready", ready], ["on the way", marching]].map(([lead, who]) => `; ${lead}: ${who === "[]" ? "none" : who.replace(/^\[|\]$/g, "")}`).join("")],
   [/^no fall within two enemy turns, so no ring posts\b/, "the city cannot fall within two enemy turns, so nobody is posted around it"],
@@ -7426,7 +7430,8 @@ const NOTE_PHRASES = [
   [/(?:\bcity )?\bcaptured (true|false)$/, (_, said) => said === "true" ? "the city was taken" : "the city was not taken"],
   [/\bthe ([a-z]+(?:-[a-z0-9]+)+) and ([a-z]+(?:-[a-z0-9]+)+) genes\b/, (_, one, other) => `the rules ${geneTitle(one)} and ${geneTitle(other)}`],
   [/\bso the pad is elsewhere\b/, "so the Spaceport is elsewhere"],
-  [/^The frame stepped past (\d+) refused order\(s\) and ran the rest$/, "The game refused $1 order(s); the rest went through"],
+  [/^The frame stepped past (\d+) refused order\(s\) and ran the rest$/, (_, count) =>
+    `The game refused ${count} order${+count === 1 ? "" : "s"}; the rest went through`],
   [/ stands down; it is going nowhere$/, " stops here: it was getting nowhere"],
   [/ acts on the decision the unit pass left standing$/, " takes the step it had already decided on"],
   [/ holds its decision for a turn$/, " waits a turn before its next step"],
@@ -7453,10 +7458,10 @@ const NOTE_PHRASES = [
   [/ -> /g, " to "],
   [/\bthe city is below settler_min_pop\b/i, "the city is too small for one"],
   [/\bpast settler_stop_turn\b/i, "it is too late in the game for another"],
-  [/\bafter a host queue release\b/, "after the game cleared the city's build list"],
+  [/\bafter a host queue release\b/, "after the game cleared the city’s build list"],
   [/\bunquoted host turn\(s\) left\b/, "with no word yet on the turns left"],
   [/^the religion lane still needs a religion\b/, "a Religious victory still needs a religion"],
-  [/\bahead of the lane's portfolio\b/, "ahead of the plan's other cards"],
+  [/\bahead of the lane's portfolio\b/, "ahead of the plan’s other cards"],
   [/\bthe assigned lane\b/, "the victory it was told to aim for"],
   [/\bTrade \{ player: (\d+), offer: .*? \} \}/, (_, id) => `a deal with ${state?.players?.[id]?.civ || `player ${id}`}`],
   [/^Settler HELD short of /, "Settler held up short of "],
@@ -7573,11 +7578,11 @@ function emergencyRow(emergency, seat) {
     (member ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
   // Canada's ability doubles what a member earns, not what a target does.
   const words = `Its members win ${emergencyGoal(emergency)}.` + (member
-    ? ` Score 1 a turn for each ${religious ? "religious unit in that city's land"
-      : `military unit in ${target}'s land, 5 for each attack on its cities and 5 for each of its units killed`}.` +
+    ? ` Score 1 a turn for each ${religious ? "religious unit in that city’s land"
+      : `military unit in ${target}’s land, 5 for each attack on its cities and 5 for each of its units killed`}.` +
       ` If they win, any score above 0 earns ${state.players[seat]?.civ === "Canada" ? 200 : 100} Favor.`
     : seat === emergency.target ? ` If they do not, ${SPEC ? `${target} earns` : "you earn"} 200 Favor.` : "");
-  return `<div class="row"><span class="muted">${REQUEST_NAMES[emergency.kind] || titleCase(emergency.kind)}</span>` +
+  return `<div class="row"><span class="muted">${REQUEST_NAMES[emergency.kind] || titleCase(emergency.kind)}</span> ` +
     `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div><div class="action-sub">${escapeAttr(words)}</div>`;
 }
 // What calling a Special Session for a request leads to.
@@ -7592,7 +7597,7 @@ function sessionWords(request) {
 const COMPETITION_SCORES = {
   EMERGENCY_WORLDS_FAIR: ["1 for each Great Person point earned", 1],
   EMERGENCY_WORLD_GAMES: ["50 for each Train Athletes project, and each turn 1 for every Stadium and Aquatics Center", 1],
-  EMERGENCY_CLIMATE_ACCORDS: ["each turn, how far CO₂ output is below the biggest polluter's; 100 for each power plant decommissioned", 2],
+  EMERGENCY_CLIMATE_ACCORDS: ["each turn, how far CO₂ output is below the biggest polluter’s; 100 for each power plant decommissioned", 2],
   EMERGENCY_SPACE_STATION: ["30 for each Train Astronauts project, and each turn 5 for every Spaceport and 1 for every Campus", 1],
   EMERGENCY_SEND_AID: ["200 for each Send Aid project, 1 for each Gold given; war with whoever asked, or more CO₂ than average, costs points", 2],
   EMERGENCY_SEND_MILITARY_AID: ["200 for each Send Aid project, 1 for each Gold given; war with whoever asked costs points", 2],
@@ -7627,7 +7632,7 @@ function competitionRow(running, seat) {
     ? "" : competitionWords(running.kind);
   const asker = Number.isInteger(running.target) && running.target !== seat
     ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
-  return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+  return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span> ` +
     `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>${words ? `<div class="action-sub">${words}</div>` : ""}`;
 }
 

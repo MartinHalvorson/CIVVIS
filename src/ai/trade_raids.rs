@@ -35,7 +35,7 @@ impl BasicAi {
         // with movement to spare.
         let reach = g.units[&uid].moves_left;
         let sight = g.player_vision_frame(pid);
-        let home = (self.minor && !self.barb).then(|| Self::minor_home(g, pid));
+        let home = (self.minor && !self.barb).then(|| Self::minor_home_of(g, uid));
         let under_fire = |g: &Game, pos: Pos| {
             major
                 && g.cities.values().any(|city| {

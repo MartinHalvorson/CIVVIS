@@ -2024,7 +2024,6 @@ fn nuclear_war_fixture() -> (Game, u32, u32, u32, Pos) {
     let city = game.cities.get_mut(&spaceport_city).unwrap();
     city.owned_tiles.push(spaceport);
     city.districts.insert(crate::name!("spaceport"), spaceport);
-    install_ai_test_district(&mut game, launch_city, "industrial_zone");
     game.players[1]
         .science_projects
         .insert("exoplanet_expedition".to_string());
@@ -22401,5 +22400,545 @@ fn scout_is_not_scored_as_a_wartime_or_threatened_defender() {
     assert!(
         frozen.production_value(&g, 0, cid, &scout_item, &war_plan, &counts) > 0.0,
         "frozen rival chair stays bit-identical"
+    );
+}
+
+#[test]
+fn religion_seat_does_not_great_work_veto_temple() {
+    let mut g = Game::new_full(2, 24, 16, 88_101, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    install_ai_test_district(&mut g, cid, "holy_site");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 20.0;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: 10,
+    };
+    let counts = EmpireCounts::default();
+    let temple = Item::Building {
+        building: crate::name!("temple"),
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let score = ai.production_value(&g, 0, cid, &temple, &plan, &counts);
+    assert!(
+        score > 0.0,
+        "Religion seat must not Great-Work-veto Temple at -10000 (got {score})"
+    );
+
+    // Non-Religion seat without a religion still vetoes Theater Square Great Work buildings.
+    let amphitheater = Item::Building {
+        building: crate::name!("amphitheater"),
+    };
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let sci_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        ..plan
+    };
+    assert_eq!(
+        sci.production_value(&g, 0, cid, &amphitheater, &sci_plan, &counts),
+        -10_000.0
+    );
+}
+
+#[test]
+fn besieged_city_under_fire_exempts_defender_from_army_ceiling_veto() {
+    let mut g = Game::new_full(2, 24, 16, 88_102, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 50.0;
+    g.players[0].techs.insert(crate::name!("archery"));
+    // Saturate the army ceiling well above desired_military.
+    let city_pos = g.cities[&cid].pos;
+    for pos in g.nbrs(city_pos).into_iter().take(6) {
+        if !g.rules.is_water(&g.map.tiles[&pos]) {
+            g.spawn_test_unit("warrior", 0, pos);
+        }
+    }
+    let counts = EmpireCounts {
+        military: 6,
+        ..EmpireCounts::default()
+    };
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None, // Not the single plan.threatened_city!
+        desired_cities: 4,
+        assessed_turn: 20,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    // Undamaged city at peace hits the army ceiling veto.
+    assert_eq!(
+        ai.production_value(&g, 0, cid, &archer, &plan, &counts),
+        -2_000.0
+    );
+    // Once damaged under fire, the city must not veto its defender at -2000.
+    g.cities.get_mut(&cid).unwrap().hp = 180;
+    let under_fire_score = ai.production_value(&g, 0, cid, &archer, &plan, &counts);
+    assert!(
+        under_fire_score > 0.0,
+        "besieged city under fire must keep positive defender score (got {under_fire_score})"
+    );
+}
+
+#[test]
+fn science_seat_keeps_idle_faith_for_scientists_and_engineers() {
+    let mut g = Game::new_full(2, 24, 16, 88_103, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    install_ai_test_district(&mut g, cid, "theater_square");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("amphitheater"));
+    g.players[0].faith = 2_000.0;
+    g.players[0].gold = 50.0;
+    // Only leave writers affordable via Faith so we verify Science refuses off-lane Faith patronage.
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_idle_faith_patronage();
+    ai.advanced_great_people(&mut g, 0, GrandStrategy::Science);
+    let bought_cultural = g.log.iter().any(|(seat, action)| {
+        *seat == 0
+            && matches!(
+                action,
+                Action::PatronizeGreatPerson { kind, currency }
+                    if currency == "faith" && matches!(kind.as_str(), "writer" | "artist" | "musician" | "general" | "admiral")
+            )
+    });
+    assert!(
+        !bought_cultural,
+        "Science seat must not spend idle Faith on off-lane Writers/Artists/Musicians/Generals/Admirals"
+    );
+}
+
+#[test]
+fn bbg_culture_spending_buys_rock_band_with_space_race_not_cold_war() {
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 88_104, 200, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut g = Game::new_with(options);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    let city_pos = g.cities[&cid].pos;
+    for uid in g.unit_ids_at(city_pos).to_vec() {
+        g.remove_unit(uid);
+    }
+    g.players[0].faith = 2_000.0;
+    // In BBG, Rock Bands unlock at space_race, not cold_war.
+    g.players[0].civics.insert(crate::name!("space_race"));
+    assert!(!g.players[0].civics.contains(&crate::name!("cold_war")));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_engine_faith_price();
+    // Native Recovery seat with no Chapel soldier purchase may also spend spare Faith.
+    let recovery = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: 120,
+    };
+    assert!(
+        ai.culture_lane_spends(&g, 0, &recovery),
+        "native BBG Culture seat with space_race and no Chapel should spend spare Faith"
+    );
+    ai.culture_spending(&mut g, 0);
+    assert!(
+        g.units
+            .values()
+            .any(|unit| unit.owner == 0 && unit.kind == "rock_band"),
+        "BBG Culture seat must buy Rock Band once space_race is unlocked even without cold_war"
+    );
+}
+
+#[test]
+fn culture_seat_skips_faith_patronage_for_great_general() {
+    let mut g = Game::new_full(2, 24, 16, 44_215, 250, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    g.players[0].faith = 1_500.0;
+    // Offer only a Great General so any Faith patronage would have to buy it.
+    g.players[0].live_great_person_offers = Some(BTreeSet::from(["general".to_string()]));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_idle_faith_patronage();
+    ai.advanced_great_people(&mut g, 0, GrandStrategy::Recovery);
+    assert!(
+        (g.players[0].faith - 1_500.0).abs() < 1e-6,
+        "Culture seat must not spend Faith patronizing a Great General"
+    );
+}
+
+#[test]
+fn planning_spy_scoring_avoids_parallel_flood_and_recovery_displacement_with_frozen_parity() {
+    let mut g = Game::new_full(2, 28, 18, 66_401, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    let c1 = g.found_city_for(0, (6, 6), None);
+    let c2 = g.found_city_for(0, (12, 6), None);
+    g.found_city_for(1, (14, 12), None);
+    g.record_contact(0, 1);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    g.board_written();
+    assert!(g.spy_capacity(0) >= 2, "fixture: at least 2 Spy slots");
+
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let counts = ai.counts(&g, 0);
+    let rec_plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert!(
+        ai.production_value(&g, 0, c1, &spy, &rec_plan, &counts) < -5_000.0,
+        "planning seat vetoes speculative Spy during wartime Recovery when no space racer exists"
+    );
+
+    let sci_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert!(
+        ai.production_value(&g, 0, c1, &spy, &sci_plan, &counts) > 0.0,
+        "planning seat still allows one peacetime speculative Spy"
+    );
+    g.cities.get_mut(&c1).unwrap().queue = vec![spy.clone()];
+    g.board_written();
+    let counts = ai.counts(&g, 0);
+    assert!(
+        ai.production_value(&g, 0, c2, &spy, &sci_plan, &counts) < -5_000.0,
+        "planning seat blocks a second parallel speculative Spy in another city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.production_value(&g, 0, c2, &spy, &rec_plan, &counts) > 0.0,
+        "frozen rival preserves legacy parallel/Recovery Spy valuation"
+    );
+}
+
+#[test]
+fn outgunned_major_war_lifts_land_military_production_ceiling_with_frozen_parity() {
+    let mut g = Game::new_full(2, 28, 18, 66_402, 250, 0, false);
+    g.turn = 130;
+    let cap = g.found_city_for(0, (6, 6), None);
+    let cap_pos = g.cities[&cap].pos;
+    let rival_cap = g.found_city_for(1, (20, 12), None);
+    let rival_pos = g.cities[&rival_cap].pos;
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.players[0].techs.insert(crate::name!("horseback_riding"));
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 40.0);
+    // Give player 0 three weak Warriors (hits base Science ceiling 1 + 2 = 3),
+    // while player 1 fields a much stronger army of Knights.
+    for _ in 0..3 {
+        g.spawn_test_unit("warrior", 0, cap_pos);
+    }
+    for _ in 0..6 {
+        g.spawn_test_unit("knight", 1, rival_pos);
+    }
+    g.board_written();
+
+    let horseman = Item::Unit {
+        unit: crate::name!("horseman"),
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let counts = ai.counts(&g, 0);
+    assert!(
+        ai.production_value(&g, 0, cap, &horseman, &plan, &counts) > 0.0,
+        "planning seat lifts land military ceiling when outgunned >1.25x in an active major war"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.production_value(&g, 0, cap, &horseman, &plan, &counts),
+        -2_000.0,
+        "frozen rival preserves legacy -2000 military ceiling"
+    );
+}
+
+#[test]
+fn culture_seat_with_conservation_holds_faith_from_non_creators_with_frozen_parity() {
+    let mut g = Game::new_full(2, 24, 16, 44_912, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let cap = g.found_city_for(0, (6, 6), None);
+    let hub_pos = g.nbrs(g.cities[&cap].pos)[0];
+    g.map.tiles.get_mut(&hub_pos).unwrap().owner_city = Some(cap);
+    g.map.tiles.get_mut(&hub_pos).unwrap().district = Some(crate::name!("commercial_hub"));
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .districts
+        .insert(crate::name!("commercial_hub"), hub_pos);
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0].faith = 1_500.0;
+    g.players[0].live_great_person_offers = Some(BTreeSet::from(["merchant".to_string()]));
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_idle_faith_patronage();
+    let mut live_g = g.clone();
+    ai.advanced_great_people(&mut live_g, 0, GrandStrategy::Expansion);
+    assert!(
+        (live_g.players[0].faith - 1_500.0).abs() < 1e-6,
+        "planning Culture seat with Conservation keeps Faith for Naturalists/Rock Bands instead of buying a Merchant"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.advanced_great_people(&mut g, 0, GrandStrategy::Expansion);
+    assert!(
+        g.players[0].faith < 1_500.0,
+        "frozen rival preserves legacy Faith patronage for Merchant"
+    );
+}
+
+#[test]
+fn pangaea_planning_seat_skips_pre_cartography_idle_sea_scout_with_frozen_parity() {
+    let mut options = crate::game::GameOptions::new(2, 60, 38, 44_913, 250, 0);
+    options.map_script = crate::setup::MapScript::Pangaea;
+    let mut g = Game::new_with(options);
+    // Find a coastal land tile with an open-water neighbor and a second land
+    // tile far enough away for a second city.
+    let coastal = g
+        .map
+        .tiles
+        .iter()
+        .find(|(&pos, tile)| {
+            !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && g.nbrs(pos)
+                    .iter()
+                    .any(|n| g.map.get(*n).is_some_and(|t| g.rules.is_water(t)))
+        })
+        .map(|(&pos, _)| pos)
+        .expect("fixture: coastal tile");
+    let second = g
+        .map
+        .tiles
+        .iter()
+        .find(|(&pos, tile)| {
+            !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && (5..=10).contains(&g.wdist(pos, coastal))
+        })
+        .map(|(&pos, _)| pos)
+        .expect("fixture: second city tile");
+    let cap = g.found_city_for(0, coastal, None);
+    let c2 = g.found_city_for(0, second, None);
+    g.players[0].techs.insert(crate::name!("sailing"));
+    g.cities.get_mut(&cap).unwrap().queue.clear();
+    g.cities.get_mut(&c2).unwrap().queue.clear();
+    g.turn = 45;
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let mut live_g = g.clone();
+    ai.reserve_idle_naval_recon(&mut live_g, 0, &plan);
+    assert!(
+        live_g.cities[&cap].queue.is_empty(),
+        "planning seat on Pangaea skips pre-Cartography idle Galley sea scout"
+    );
+}
+
+#[test]
+fn culture_spending_blitzes_multiple_rock_bands_across_cities_and_keeps_recovery_reserve() {
+    let mut g = Game::new_full(2, 32, 20, 79_401, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let c1 = g.found_city_for(0, (4, 4), None);
+    let _c2 = g.found_city_for(0, (10, 4), None);
+    let _c3 = g.found_city_for(0, (16, 4), None);
+    let rival_city = g.found_city_for(1, (24, 12), None);
+    g.record_contact(0, 1);
+    g.players[0].explored.insert(g.cities[&rival_city].pos);
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    g.players[0].civics.insert(crate::name!("space_race"));
+    g.turn = 140;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_engine_faith_price();
+
+    let p1 = g.unit_purchase_cost(0, c1, "rock_band", "faith").unwrap();
+    let count_bands = |game: &Game| {
+        game.units
+            .values()
+            .filter(|u| u.owner == 0 && u.kind == "rock_band")
+            .count()
+    };
+
+    // Deep bank across 3 cities buys 3 Rock Bands in a single turn (unpromoted
+    // fresh bands do not falsely block the 3rd buy).
+    let mut blitz = g.clone();
+    blitz.players[0].faith = p1 * 5.0 + 1_000.0;
+    ai.culture_spending_with_reserve(&mut blitz, 0, 0.0);
+    assert_eq!(
+        count_bands(&blitz),
+        3,
+        "multi-city Culture blitz buys up to 3 Rock Bands across distinct cities in one turn"
+    );
+
+    // Passing a Recovery reserve keeps the reserve intact while buying what fits above it.
+    let mut reserved = g.clone();
+    let reserve = 900.0;
+    reserved.players[0].faith = p1 + reserve + 10.0;
+    ai.culture_spending_with_reserve(&mut reserved, 0, reserve);
+    assert_eq!(
+        count_bands(&reserved),
+        1,
+        "only one band fits above the Recovery reserve"
+    );
+    assert!(
+        reserved.players[0].faith + f64::EPSILON >= reserve,
+        "Recovery reserve remains untouched"
+    );
+}
+
+#[test]
+fn planning_culture_values_bounded_campus_beside_theater_until_computers() {
+    let mut g = Game::new_full(2, 30, 18, 88_221, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    let c1 = g.found_city_for(0, (6, 6), None);
+    let _c2 = g.found_city_for(0, (12, 6), None);
+    let _c3 = g.found_city_for(0, (18, 6), None);
+    let _c4 = g.found_city_for(0, (6, 12), None);
+    let _r1 = g.found_city_for(1, (22, 12), None);
+    g.cities.get_mut(&c1).unwrap().pop = 7;
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].civics.insert(crate::name!("drama_poetry"));
+    // Place a Theater Square in c1 and find an adjacent flat tile for Campus.
+    let owned: Vec<Pos> = g.cities[&c1]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|pos| *pos != g.cities[&c1].pos)
+        .collect();
+    let ts_pos = owned[0];
+    let camp_pos = owned[1];
+    g.map.tiles.get_mut(&ts_pos).unwrap().district = Some(crate::name!("theater_square"));
+    g.cities
+        .get_mut(&c1)
+        .unwrap()
+        .districts
+        .insert(crate::name!("theater_square"), ts_pos);
+    g.board_written();
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos: camp_pos,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let counts = ai.counts(&g, 0);
+    let before_computers = ai.production_value(&g, 0, c1, &campus, &plan, &counts);
+
+    g.players[0].techs.insert(crate::name!("flight"));
+    g.players[0].techs.insert(crate::name!("radio"));
+    g.players[0].techs.insert(crate::name!("computers"));
+    g.board_written();
+    let after_computers = ai.production_value(&g, 0, c1, &campus, &plan, &counts);
+    assert!(
+        before_computers > after_computers * 1.5 && before_computers > after_computers + 5.0,
+        "planning Culture seat should value bounded Campus before Flight/Radio/Computers ({before_computers:.1} vs {after_computers:.1})"
     );
 }

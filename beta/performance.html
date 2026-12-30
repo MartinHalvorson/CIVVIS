@@ -7,8 +7,24 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>CIVVIS Performance · CIVVIS.ai</title>
-<meta name="description" content="How fast the CIVVIS simulator plays a whole game, how many times faster that is than Civilization VI itself, how long self-play games take, and how the speed has grown.">
+<meta name="description" content="How fast the CIVVIS simulator plays full Civilization VI games — thousands of times faster than human play — to build and test stronger, no-cheat AI.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  "name": "CIVVIS Simulator Performance & Speedup Benchmarks",
+  "url": "https://civvis.ai/charts/civvis-performance/",
+  "description": "Measured speedup and throughput benchmarks comparing human Civilization VI play, automated Civ VI control, and CIVVIS's open-source simulator — thousands of times faster per game to build and test smarter, no-cheat AI.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "creator": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -54,6 +70,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -370,6 +387,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -399,6 +417,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -420,6 +445,7 @@
   .fine { margin-top: 10px; }
   .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .fine > summary:hover, .fine[open] > summary { color: var(--accent); }
+  .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
 
   /* The fastest game on video: the record's picture, which plays the video
@@ -464,17 +490,17 @@
   .res-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0 4px; }
   .res-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .res-control > span { color: var(--faint); font-size: 12px; }
-  .res-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: rgba(16, 22, 31, 0.55); }
+  .res-seg { display: inline-flex; gap: 1px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--border-strong); }
   .res-seg button {
-    min-height: 28px; padding: 0 10px; border: 0; border-left: 1px solid var(--border-strong); white-space: nowrap;
-    background: transparent; color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
+    min-height: 28px; padding: 0 10px; border: 0; white-space: nowrap;
+    background: #10161f; color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
     transition: background-color 120ms ease, color 120ms ease;
   }
-  .res-seg button:first-child { border-left: 0; }
   .res-seg button[hidden] { display: none; }
   .res-seg button:hover { background: var(--panel-raised); color: #fff; }
   .res-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  @media (pointer: coarse) { .res-seg button { min-height: 36px; } }
   .res-counted { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .res-counted b { color: #fff; font-weight: 700; }
   .res-counted a { color: var(--accent); }
@@ -484,18 +510,21 @@
      time in seconds so the five compare at a glance, the same time in
      minutes where it runs past one, and what the percentile means. Five
      across; three and two on a phone. */
-  /* Four buttons, each with its days: two to a line on a phone. */
-  @media (max-width: 639px) {
+  /* Four buttons, each with its days: two to a line until the row fits. */
+  @media (max-width: 759px) {
     #perf-window { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    #perf-window button { border-left: 0; white-space: normal; }
+    #perf-window button { padding: 6px 8px; line-height: 1.25; white-space: normal; }
   }
   .perf-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
-  @media (max-width: 639px) { .perf-tiles { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); } }
+  @media (max-width: 759px) {
+    .perf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .perf-tiles:not(.speed-gap-facts) > .perf-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
   .perf-tile { min-width: 0; padding: 10px 12px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 50%), var(--panel-raised); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
   .perf-tile-label { display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
   .perf-tile-value { display: block; color: #fff; font-size: clamp(16px, 2.6vw, 26px); font-weight: 700; line-height: 1.25; white-space: nowrap; }
   .perf-tile-clock { display: block; min-height: 1.45em; color: var(--text); font-size: 12px; }
-  .perf-tile-say { display: block; color: var(--faint); font-size: 11.5px; line-height: 1.35; }
+  .perf-tile-say { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
   .perf-facts { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .perf-facts[hidden] { display: none; }
   /* Computer control, the page's first part: four tiles across, two and
@@ -521,7 +550,7 @@
   .perf-speed-tiles { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
   /* A grid set by the page is not hidden by the attribute alone. */
   .perf-speed-tiles[hidden] { display: none; }
-  @media (max-width: 719px) { .perf-speed-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 899px) { .perf-speed-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .perf-speed-tiles .perf-tile-value { font-size: clamp(22px, 3.3vw, 34px); }
   .perf-speed-tiles .perf-tile-clock { min-height: 0; }
   /* The run that was measured is the one in the page's blue. */
@@ -533,6 +562,7 @@
   .perf-sum-table td:first-child { min-width: 240px; max-width: 360px; white-space: normal; }
   .perf-sum-table td small { display: block; color: var(--faint); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
   .perf-sum-table td.perf-times { color: #fff; font-size: 15px; font-weight: 700; }
+  .perf-sum-table td.perf-times small { text-wrap: balance; }
   .perf-sum-table th.perf-sum, .perf-sum-table td.perf-sum { padding-left: 6px; color: var(--muted); text-align: left; }
   .perf-sum-table td.perf-sum { min-width: 170px; white-space: normal; }
   /* What a row of the throughput table is, beside its name: a run, a
@@ -593,13 +623,17 @@
     .perf-sum-table tr.is-measured td:first-child { padding-left: 0; box-shadow: none; }
   }
   @media (max-width: 639px) {
-    .perf-sum-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px 10px; }
+    .perf-sum-table tbody tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(92px, 1.25fr); gap: 7px 10px; }
+    .rank-table.perf-sum-table td.perf-times { font-size: 14px; }
     .rank-table.perf-sum-table td.perf-sum { grid-column: 1 / -1; order: 1; }
   }
-  /* The headless game: its two record tiles are the measured ones, and under
-     them every game is a bar for each figure. A latency bar is a time, so
-     the short one is the fast one; a throughput bar is a rate. */
-  .perf-headless-tiles .perf-tile-value { font-size: clamp(22px, 3.3vw, 34px); }
+  /* The headless game: four tiles across (matching its four figures), two by
+     two on narrower screens; its two record tiles are the measured ones, and
+     under them every game is a bar for each figure. A latency bar is a time,
+     so the short one is the fast one; a throughput bar is a rate. */
+  .perf-headless-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 720px) { .perf-headless-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .perf-headless-tiles .perf-tile-value { font-size: clamp(20px, 2.8vw, 34px); }
   .perf-headless-tiles .perf-tile.is-measured { border-color: var(--series); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(57, 135, 229, 0.25); }
   .perf-headless-tiles .perf-tile.is-measured .perf-tile-value { color: var(--gold); }
   .perf-headless-tiles .perf-tile-unit { margin-left: 4px; font-size: 0.5em; }
@@ -642,6 +676,14 @@
     #perf-control-table td, #perf-path-table td, #perf-turn-table td { padding: 0; border: 0; text-align: left; white-space: normal; }
     #perf-control-table td::before, #perf-path-table td::before, #perf-turn-table td::before { content: attr(data-label); display: block; color: var(--faint); font-size: 10.5px; font-weight: 400; line-height: 1.35; }
   }
+  @media (max-width: 639px) {
+    #perf-headless-table, #perf-headless-table tbody { display: block; }
+    #perf-headless-table thead { display: none; }
+    #perf-headless-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+    #perf-headless-table td { padding: 0; border: 0; text-align: left; max-width: none; }
+    #perf-headless-table td small { max-width: none; margin-left: 0; }
+    #perf-headless-table td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 10.5px; font-weight: 600; line-height: 1.35; }
+  }
   /* The benchmarks processor by processor. A figure worked out from the
      scores has its sum under it, which wraps to a second line and no
      further, so on a phone the table scrolls sideways as the two above it
@@ -649,6 +691,13 @@
      cell wraps too. */
   .rank-sub a { color: var(--accent); }
   .rank-table.perf-proc-table th { vertical-align: bottom; white-space: normal; }
+  .rank-table.perf-proc-table th[tabindex] { cursor: pointer; }
+  .rank-table.perf-proc-table th[tabindex]:hover,
+  .rank-table.perf-proc-table th[aria-sort="ascending"],
+  .rank-table.perf-proc-table th[aria-sort="descending"] { color: #fff; }
+  .rank-table.perf-proc-table th[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 3px; color: #fff; }
+  .rank-table.perf-proc-table th[aria-sort="ascending"]::after { content: "\A0\25B4"; color: var(--accent); }
+  .rank-table.perf-proc-table th[aria-sort="descending"]::after { content: "\A0\25BE"; color: var(--accent); }
   .rank-table.perf-proc-table td:first-child { min-width: 180px; max-width: 230px; }
   .perf-proc-table td small { min-width: 100px; white-space: normal; }
   .perf-proc-table td.perf-age { min-width: 120px; max-width: 170px; white-space: normal; }
@@ -713,6 +762,7 @@
   .rank-table td a:hover { text-decoration: underline; }
   .res-details { margin-top: 10px; }
   .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .res-details .rank-table td:first-child { font-weight: 500; }
 
   /* The speed timeline, the part under the tables of sums: the same
@@ -769,15 +819,20 @@
      games throughput scaleup: answer"), each its name, its figure and a
      small line of what it is. */
   .speed-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; margin: 0 0 10px; }
-  .speed-figures { display: flex; flex-wrap: wrap; gap: 8px 40px; }
+  .speed-figures { display: flex; flex-wrap: wrap; gap: 8px clamp(20px, 2.5vw, 30px); }
   .speed-figure { display: flex; flex-direction: column; min-width: 0; margin: 0; }
   .speed-figure-name { color: var(--muted); font-size: 12px; font-weight: 600; }
   .speed-number { margin: 0; color: var(--gold); font-size: 28px; font-weight: 700; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .speed-figure small { color: var(--muted); font-size: 12px; }
   .speed-claim span { color: var(--faint); }
-  .speed-aim { margin: 0 0 0 auto; font-size: 13px; }
-  .speed-aim a { color: var(--accent); text-decoration: none; white-space: nowrap; }
-  .speed-aim a:hover { text-decoration: underline; }
+  .speed-aim { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; margin: 0 0 0 auto; font-size: 12.5px; line-height: 1.4; }
+  .speed-aim a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .speed-aim a.is-quiet { color: var(--muted); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: rgba(154, 173, 194, 0.5); }
+  .speed-aim a:hover, .speed-aim a:focus-visible { color: #fff; text-decoration: underline; }
+  .speed-aim a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  @media (max-width: 979px) {
+    .speed-aim { flex: 1 0 100%; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 2px 0 0; }
+  }
   .speed-axis, .speed-scale { display: none; }
   /* The rows (2026-11-27): in the narrow layout each is its name over its
      list; the lines, bars and rules are drawn only where the line is. */
@@ -805,6 +860,17 @@
      the first stop: "with subtitle note"). In the list it runs the row's
      whole width, under the name and the figures beside it. */
   .speed-aside { grid-column: 1 / -1; grid-row: 4; margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+  /* On very narrow phones (e.g. 320px), wide right-hand figures such as
+     "56 games/s 1,000,000x" otherwise squeeze the left column below "Theoretical". */
+  @media (max-width: 379px) {
+    .speed-label { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+    .speed-name { grid-column: 1; grid-row: 1; }
+    .speed-read { grid-column: 1; grid-row: 2; text-align: left; white-space: normal; }
+    .speed-second { grid-column: 1; grid-row: 3; text-align: left; white-space: normal; }
+    .speed-goal { grid-column: 1; grid-row: 3; text-align: left; white-space: normal; }
+    .speed-second:not([hidden]) ~ .speed-goal { grid-row: 4; }
+    .speed-aside { grid-row: 5; }
+  }
   /* Under the line: what amortized means, and whose estimate the goals'
      cloud cost is. */
   .speed-note { max-width: 860px; margin: 8px 0 0; color: var(--faint); font-size: 12px; line-height: 1.5; }
@@ -835,7 +901,8 @@
   .speed-gap-part.is-waits { background: var(--series-2); }
   .speed-gap-part.is-outside { background: var(--series-3); }
   .speed-gap-part.is-last { border-radius: 0 4px 4px 0; }
-  .speed-gap-part:hover, .speed-gap-part:focus-visible { filter: brightness(1.15); outline: none; }
+  .speed-gap-part:hover { filter: brightness(1.15); }
+  .speed-gap-part:focus-visible { filter: brightness(1.15); outline: 2px solid var(--accent); outline-offset: 1px; }
   #speed-gap-keys { margin-top: 8px; color: var(--text); }
   #speed-gap-keys b { margin-left: 2px; color: var(--gold); font-weight: 700; font-variant-numeric: tabular-nums; }
   .speed-gap-sign { margin-right: 6px; color: var(--faint); }
@@ -1100,6 +1167,41 @@
   .res-tip b { min-width: 4.2em; color: #fff; font-weight: 700; text-align: right; }
   .res-tip span.n { margin-left: auto; padding-left: 8px; color: var(--faint); }
   .res-tip .res-linekey { width: 12px; }
+
+  .site-foot { margin-top: 8px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary, .res-details summary { padding: 9px 0; }
+    .res-fold > summary { min-height: 36px; box-sizing: border-box; }
+    .perf-earlier a { min-height: 36px; align-items: center; box-sizing: border-box; }
+    .speed-aim a { display: inline-flex; align-items: center; min-height: 36px; }
+    .foot-link { min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -1120,7 +1222,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -1152,12 +1254,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -1166,6 +1276,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -1198,7 +1313,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -1214,7 +1329,7 @@
          is says itself when a pointer is held over it, and what the figures
          count is under "How it is counted", closed until it is pressed. -->
     <p class="intro">
-      Compare how long a game takes when a person plays <cite>Civilization VI</cite>, when CIVVIS controls the game, and when the AI plays in our simulator.
+      Faster simulation lets CIVVIS build and test smarter <cite>Civilization VI</cite> AI across millions of games. Compare human play, Civ VI automation, and our simulator.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -1345,7 +1460,11 @@
                 <small class="speed-claim">as many games as a person playing by hand <span data-speed="was" hidden></span></small>
               </p>
             </div>
-            <p class="speed-aim"><a href="https://civvis.ai/github/blob/main/docs/SPEEDUP_TIMELINE.md" target="_blank" rel="noreferrer">How it is measured</a></p>
+            <p class="speed-aim">
+              <a href="../../battle-civvis-ai-in-civ-6/">Play the AI in Civ VI &#8594;</a>
+              <a href="../../">Watch simulator live &#8594;</a>
+              <a class="is-quiet" href="https://civvis.ai/github/blob/main/docs/SPEEDUP_TIMELINE.md" target="_blank" rel="noreferrer">How it is measured</a>
+            </p>
           </div>
           <div class="speed-scale is-top" data-scale="game" aria-label="Time a game at each tenfold"></div>
           <div class="speed-track">
@@ -1488,7 +1607,7 @@
             <p class="speed-gap-head"><b id="speed-gap-times"></b> <span id="speed-gap-title"></span></p>
             <p class="speed-gap-why">The simulator is the rules and the AI with no application around them: a turn takes it far less work, its one thread never waits on another, and there is nothing to launch or draw.</p>
             <div class="speed-gap-bars" id="speed-gap-bars"></div>
-            <ul class="perf-keys" id="speed-gap-keys" aria-label="What the bars&#8217; colours are"></ul>
+            <ul class="perf-keys" id="speed-gap-keys" aria-label="What the bars&#8217; colors are"></ul>
             <div class="perf-tiles speed-gap-facts" id="speed-gap-facts"></div>
             <details class="fine">
               <summary>How it is counted</summary>
@@ -1511,15 +1630,15 @@
            on it with the next publish (`docs/CONTROL_GAME_TIME.md`). -->
       <section class="res-section" id="perf-control" aria-labelledby="perf-control-title" hidden>
         <h2 class="rank-title" id="perf-control-title">CIVVIS computer control: game speed over time</h2>
-        <p class="rank-sub"><b class="perf-says" id="perf-control-say"></b>One game with CIVVIS at the controls of Civilization VI itself, timed end to end: launch, setup, play to a victory, result. Lower is faster.</p>
+        <p class="rank-sub"><b class="perf-says" id="perf-control-say"></b> One game with CIVVIS at the controls of Civilization VI itself, timed end to end: launch, setup, play to a victory, result. Lower is faster.</p>
         <div class="res-controls">
           <!-- What the chart times: a whole game, or one turn of it, which
                does not move with how long the games happened to run. -->
           <div class="res-control" role="group" aria-label="What the chart times">
             <span>Time of</span>
             <div class="res-seg" id="perf-control-measure">
-              <button type="button" data-measure="game" aria-pressed="true">A game</button>
-              <button type="button" data-measure="turn" aria-pressed="false">A turn</button>
+              <button type="button" data-measure="game" aria-pressed="true" title="Compare total end-to-end time per Civilization VI game">A game</button>
+              <button type="button" data-measure="turn" aria-pressed="false" title="Compare average seconds per turn so shorter and longer games stay comparable">A turn</button>
             </div>
           </div>
         </div>
@@ -1541,13 +1660,13 @@
           <ul class="perf-keys" id="perf-turn-keys"></ul>
           <div class="res-plot" id="perf-turn-plot"></div>
           <details class="res-details">
-            <summary>Every stretch as a table</summary>
+            <summary title="Open the turn-time breakdown table across each game phase">Every stretch as a table</summary>
             <div class="res-scroll">
               <table class="rank-table" id="perf-turn-table">
                 <thead>
                   <tr>
-                    <th scope="col">Turns</th><th scope="col">Games</th><th scope="col">Other seats</th><th scope="col">Orders</th>
-                    <th scope="col">Deciding</th><th scope="col">A turn</th>
+                    <th scope="col" title="Turn range within the game">Turns</th><th scope="col" title="Number of recorded Civ VI games measured in this stretch">Games</th><th scope="col" title="Seconds per turn spent waiting while Firaxis AI opponents take their turns">Other seats</th><th scope="col" title="Seconds per turn spent issuing CIVVIS&#8217;s orders inside Civ VI">Orders</th>
+                    <th scope="col" title="Seconds per turn spent by the CIVVIS planner computing its move decisions">Deciding</th><th scope="col" title="Total wall-clock seconds for one complete turn">A turn</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -1556,13 +1675,13 @@
           </details>
         </div>
         <details class="res-details">
-          <summary>Every day as a table</summary>
+          <summary title="Open the day-by-day Civ VI game timing table">Every day as a table</summary>
           <div class="res-scroll">
             <table class="rank-table" id="perf-control-table">
               <thead>
                 <tr>
-                  <th scope="col">Day</th><th scope="col">Games</th><th scope="col">One in ten faster than</th><th scope="col">Median</th>
-                  <th scope="col">One in ten slower than</th><th scope="col">Turns</th><th scope="col">A turn</th><th scope="col">Level</th>
+                  <th scope="col" title="UTC calendar date of the recorded benchmark games">Day</th><th scope="col" title="Finished Civ VI benchmark games recorded on that day">Games</th><th scope="col" title="10th-percentile time: 10% of games finished faster than this">One in ten faster than</th><th scope="col" title="50th-percentile (typical) end-to-end game duration">Median</th>
+                  <th scope="col" title="90th-percentile time: 10% of games took longer than this">One in ten slower than</th><th scope="col" title="Median number of turns played to reach a victory or defeat">Turns</th><th scope="col" title="Median wall-clock seconds per turn">A turn</th><th scope="col" title="Civ VI opponent difficulty level tested on that day">Level</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1602,10 +1721,10 @@
         <p class="rank-sub">The time one game takes, reading by reading. A steady pace of improvement is a straight line.</p>
         <div class="perf-trends" id="perf-trends"></div>
         <details class="res-details">
-          <summary>Every reading as a table</summary>
+          <summary title="Open the full table of historical game-speed readings">Every reading as a table</summary>
           <div class="res-scroll">
             <table class="rank-table" id="perf-history-table">
-              <thead><tr><th scope="col">Way of playing</th><th scope="col">Reading</th><th scope="col">Day</th><th scope="col">One game takes</th></tr></thead>
+              <thead><tr><th scope="col" title="Game mode or automation tier benchmarked">Way of playing</th><th scope="col" title="Specific build, measurement, or configuration recorded">Reading</th><th scope="col" title="UTC date the reading was recorded">Day</th><th scope="col" title="Measured wall-clock time to complete one full game">One game takes</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -1632,14 +1751,14 @@
         <p class="perf-speed-lede" id="perf-speed-lede"></p>
         <div class="perf-tiles perf-speed-tiles" id="perf-speed-tiles"></div>
         <details class="res-kind res-fold" id="perf-games">
-          <summary><h3 class="res-kind-title">One game at a time</h3><span class="res-fold-say" id="perf-games-say"></span></summary>
+          <summary><h3 class="res-kind-title">One game at a time</h3> <span class="res-fold-say" id="perf-games-say"></span></summary>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-games-table">
               <thead>
                 <tr>
-                  <th scope="col">Way of playing</th><th scope="col">Faster than by hand</th>
-                  <th scope="col">One game takes</th><th scope="col">Games an hour</th>
-                  <th scope="col" class="perf-sum">The calculation</th><th scope="col">Goal</th><th scope="col">Measured</th>
+                  <th scope="col" title="Play mode or simulation tier compared against playing Civilization VI by hand">Way of playing</th><th scope="col" title="Speed multiplier relative to a 5-hour Civilization VI game played by a human">Faster than by hand</th>
+                  <th scope="col" title="Measured or estimated wall-clock duration of one complete game">One game takes</th><th scope="col" title="How many full games finish per hour at this speed">Games an hour</th>
+                  <th scope="col" class="perf-sum">The calculation</th><th scope="col" title="Milestone target speed for this tier">Goal</th><th scope="col" title="UTC date this benchmark figure was measured">Measured</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1647,15 +1766,15 @@
           </div>
         </details>
         <details class="res-kind res-fold" id="perf-throughput" hidden>
-          <summary><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3><span class="res-fold-say" id="perf-throughput-say"></span></summary>
+          <summary><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3> <span class="res-fold-say" id="perf-throughput-say"></span></summary>
           <p class="rank-sub">Experimental is a run. Theoretical is a calculation, not a run.</p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-throughput-table">
               <thead>
                 <tr>
-                  <th scope="col">Simulator and throughput</th>
-                  <th scope="col">Faster than by hand</th><th scope="col">Games a minute</th><th scope="col">Games an hour</th>
-                  <th scope="col" class="perf-sum">The calculation</th><th scope="col">The run reaches</th>
+                  <th scope="col" title="Hardware and simulator build measured or projected across all CPU cores">Simulator and throughput</th>
+                  <th scope="col" title="Combined all-core speedup over one human playing Civilization VI by hand">Faster than by hand</th><th scope="col" title="Full self-play games completed per minute across all CPU cores">Games a minute</th><th scope="col" title="Full self-play games completed per hour across all CPU cores">Games an hour</th>
+                  <th scope="col" class="perf-sum">The calculation</th><th scope="col" title="Milestone scale this throughput run reaches">The run reaches</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1674,7 +1793,7 @@
              of playing, and the age is counted on the day the page is
              read. -->
         <details class="res-kind res-fold" id="perf-processors" hidden>
-          <summary><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3><span class="res-fold-say" id="perf-processors-say"></span></summary>
+          <summary><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3> <span class="res-fold-say" id="perf-processors-say"></span></summary>
           <p class="rank-sub" id="perf-processors-sub">
             Experimental is the processor the benchmarks were run on.
             Theoretical is a calculation from two scores, not a run.
@@ -1685,13 +1804,13 @@
               <tbody></tbody>
             </table>
           </div>
-          <details class="fine">
+          <details class="fine" title="Read how single-core and all-core CPU throughput estimates are scaled">
             <summary>How it is worked out</summary>
             <p class="rank-note">
-              One game on one core is the measured time, times the measured processor&#8217;s single thread score, over the row&#8217;s own.
-              Games a minute on every core are the measured run&#8217;s, times the row&#8217;s multithread score, over the measured processor&#8217;s.
-              A score is not this simulator, so a theoretical row is what the scores predict until the benchmark is run on that processor.
-              The age is how old the readings are that a row&#8217;s figures rest on.
+              Estimated single-core game time scales the measured benchmark by the ratio of single-thread CPU scores (measured CPU ÷ target CPU).
+              Estimated all-core games a minute scales the measured throughput by the ratio of multithread CPU scores (target CPU ÷ measured CPU).
+              Synthetic CPU scores do not capture simulator bottlenecks perfectly, so a theoretical row is only a rough estimate until the benchmark is run on that processor.
+              Age shows how old the underlying measurements are.
             </p>
           </details>
         </details>
@@ -1705,27 +1824,27 @@
              The words over the table are written with them, so that they
              name whose estimate it is. -->
         <details class="res-kind res-fold" id="perf-cloud" hidden>
-          <summary><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3><span class="res-fold-say" id="perf-cloud-say"></span></summary>
+          <summary><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3> <span class="res-fold-say" id="perf-cloud-say"></span></summary>
           <p class="rank-sub perf-cloud-sub" id="perf-cloud-sub"></p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-cloud-table">
               <thead>
                 <tr>
-                  <th scope="col">Rented</th><th scope="col">Speedup it adds</th><th scope="col">Machines</th>
-                  <th scope="col" class="perf-sum">The calculation</th>
-                  <th scope="col">An hour, list price</th><th scope="col">An hour, spot price</th><th scope="col">A year, list price</th>
+                  <th scope="col" title="Target milestone and cloud server class used for the rental estimate">Rented</th><th scope="col" title="Additional speedup factor contributed by renting these cloud machines">Speedup it adds</th><th scope="col" title="Estimated number of rented servers required to reach the target speedup">Machines</th>
+                  <th scope="col" class="perf-sum" title="Formula showing how machine count and hourly/annual rental costs were derived">The calculation</th>
+                  <th scope="col" title="Estimated on-demand cloud rental cost per hour at list rates">An hour, list price</th><th scope="col" title="Estimated interruptible spot-market cloud rental cost per hour">An hour, spot price</th><th scope="col" title="Estimated continuous 1-year cloud rental cost at list rates">A year, list price</th>
                 </tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
-          <details class="fine">
+          <details class="fine" title="Read how cloud machine counts and hourly/annual cost estimates are calculated">
             <summary>How it is worked out</summary>
             <p class="rank-note" id="perf-cloud-how"></p>
           </details>
         </details>
         <details class="res-details">
-          <summary>How each figure was measured</summary>
+          <summary title="Open the measurement notes behind each speed reading">How each figure was measured</summary>
           <dl class="perf-from" id="perf-from"></dl>
         </details>
         <div class="rank-note">
@@ -1765,26 +1884,26 @@
           <div class="perf-hbars" id="perf-headless-throughput-bars"></div>
         </div>
         <details class="res-details">
-          <summary>Every game as a table</summary>
+          <summary title="Open the latency and all-core throughput comparison table">Every game as a table</summary>
           <div class="res-scroll">
             <table class="rank-table perf-headless-table" id="perf-headless-table">
               <thead>
                 <tr>
-                  <th scope="col">Game</th><th scope="col">One game, a seat at a time</th>
-                  <th scope="col">One game, every seat at once</th><th scope="col">Every core</th>
+                  <th scope="col" title="Map, player count, and rules preset benchmarked">Game</th><th scope="col" title="Single-threaded latency: one game finished end to end with one seat deciding at a time">One game, a seat at a time</th>
+                  <th scope="col" title="Parallel-turn latency: one game finished with all civilizations planning each turn concurrently">One game, every seat at once</th><th scope="col" title="All-core throughput: total finished games per second across every CPU core">Every core</th>
                 </tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
         </details>
-        <details class="fine">
+        <details class="fine" title="Read how headless latency and all-core throughput benchmarks are timed">
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p>
-              A latency is timed from the program&#8217;s launch to its exit, over twelve games one after another, each a program of its own. The fastest is also the luckiest: a game won early is a short one.
-              A seat at a time is the game as the tournament plays it, on one thread. Every seat at once is the fast self-play mode: the seats plan a turn together, a thread each, which is another game under the same rules.
-              Throughput is the games-per-minute test: a worker on every core playing one game after another, counted over the minutes after a cold first one. For the standard game it is that or the self-play tournament&#8217;s best full hour, whichever is more.
+              Latency is timed from process launch to exit across twelve consecutive games, each run in its own fresh process. The fastest is also the luckiest: a game won early is a short one.
+              &#8220;A seat at a time&#8221; runs the standard single-threaded tournament engine. &#8220;Every seat at once&#8221; uses parallel self-play, where all seats plan each turn simultaneously on separate threads (yielding different game trajectories under the same rules).
+              Throughput is the games-per-minute benchmark: one worker per core running games back to back, measured after a cold warm-up minute. For the standard game it shows either that run or the self-play tournament&#8217;s best full hour, whichever is higher.
             </p>
             <p id="perf-headless-note"></p>
           </div>
@@ -1807,7 +1926,7 @@
            `performance_page.path` reads it. No figure is written here. -->
       <section class="res-section" id="perf-path" aria-labelledby="perf-path-title" hidden>
         <h2 class="rank-title" id="perf-path-title">The path through one game</h2>
-        <p class="rank-sub"><b class="perf-says" id="perf-path-say"></b>Every action of one self-play game, from the first turn to the last: how many steps it is, and how few it could be.</p>
+        <p class="rank-sub"><b class="perf-says" id="perf-path-say"></b> Every action of one self-play game, from the first turn to the last: how many steps it is, and how few it could be.</p>
         <div class="perf-tiles" id="perf-path-tiles"></div>
         <div class="res-kind perf-path-pair" id="perf-path-kind" hidden>
           <div>
@@ -1822,14 +1941,14 @@
           </div>
         </div>
         <details class="res-details">
-          <summary>Every reading as a table</summary>
+          <summary title="Open the build-by-build game action count and CPU instruction table">Every reading as a table</summary>
           <div class="res-scroll">
             <table class="rank-table" id="perf-path-table">
               <thead>
                 <tr>
-                  <th scope="col">Built</th><th scope="col">Build</th><th scope="col">Games</th><th scope="col">Turns</th>
-                  <th scope="col">Steps</th><th scope="col">A walk as one step</th><th scope="col">Bytes</th>
-                  <th scope="col">Instructions to play</th><th scope="col">Instructions for the path alone</th>
+                  <th scope="col" title="UTC date this build was measured">Built</th><th scope="col" title="Git commit revision benchmarked">Build</th><th scope="col" title="Number of full self-play games sampled">Games</th><th scope="col" title="Average turns played per game">Turns</th>
+                  <th scope="col" title="Total discrete actions executed across one full game">Steps</th><th scope="col" title="Compressed action count when a multi-tile unit walk counts as one move">A walk as one step</th><th scope="col" title="Serialized size of the minimal game action log">Bytes</th>
+                  <th scope="col" title="Total CPU instructions executed to simulate one full game including AI">Instructions to play</th><th scope="col" title="CPU instructions needed to replay the recorded action path without AI search">Instructions for the path alone</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1854,14 +1973,14 @@
       <section class="res-section" id="perf-video" aria-labelledby="perf-video-title" hidden>
         <h2 class="rank-title" id="perf-video-title">The fastest game on video</h2>
         <div class="perf-video">
-          <a class="perf-poster" id="perf-poster" target="_blank" rel="noreferrer">
+          <a class="perf-poster" id="perf-poster" aria-label="Play the fastest game on video" target="_blank" rel="noreferrer">
             <img id="perf-poster-img" alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer">
             <span class="perf-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
           <div class="perf-record">
             <p class="perf-hero" id="perf-hero"></p>
             <p class="perf-hero-title" id="perf-hero-title"></p>
-            <p class="perf-posted"><span id="perf-hero-posted"></span><a id="perf-hero-link" target="_blank" rel="noreferrer">Watch on YouTube</a></p>
+            <p class="perf-posted"><span id="perf-hero-posted"></span><a id="perf-hero-link" target="_blank" rel="noreferrer">Watch on YouTube</a> &#183; <a href="../../">Try live in browser</a></p>
             <h3 class="perf-earlier-title" id="perf-earlier-title">Earlier records</h3>
             <ol class="perf-earlier" id="perf-earlier" aria-labelledby="perf-earlier-title"></ol>
           </div>
@@ -1882,22 +2001,22 @@
           <div class="res-control" role="group" aria-label="Games counted">
             <span>Games</span>
             <div class="res-seg" id="perf-window">
-              <button type="button" data-window="hour" aria-pressed="true">Newest hour</button>
-              <button type="button" data-window="latest" aria-pressed="false">Newest batch</button>
-              <button type="button" data-window="7" aria-pressed="false">7 days of batches</button>
-              <button type="button" data-window="all" aria-pressed="false">Every batch</button>
+              <button type="button" data-window="hour" aria-pressed="true" title="Games from the latest 1-hour self-play speed benchmark on the newest build">Newest hour</button>
+              <button type="button" data-window="latest" aria-pressed="false" title="Games from the most recent completed tournament batch">Newest batch</button>
+              <button type="button" data-window="7" aria-pressed="false" title="Self-play tournament batches completed across the last 7 days">7 days of batches</button>
+              <button type="button" data-window="all" aria-pressed="false" title="Every recorded self-play tournament batch">Every batch</button>
             </div>
           </div>
         </div>
-        <p class="res-counted" id="perf-counted"></p>
+        <p class="res-counted" id="perf-counted" aria-live="polite"></p>
         <div class="perf-tiles" id="perf-tiles"></div>
         <p class="perf-facts" id="perf-facts"></p>
-        <details class="fine">
+        <details class="fine" title="Read how self-play wall-clock game times and batch windows are measured">
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p>
               A time is one game&#8217;s wall-clock seconds, start to victory, in the simulator with nothing drawn.
-              Games are played side by side on one MacBook Pro (M5 Max), seven at once in a batch and one to a worker in the hour, so a time moves with the machine&#8217;s load as well as with the code.
+              Games run concurrently on one MacBook Pro (M5 Max) &#8212; seven at a time in a tournament batch and one per core worker during a benchmark hour &#8212; so wall-clock times reflect both code speed and machine load.
             </p>
             <p id="perf-note"></p>
           </div>
@@ -1912,6 +2031,17 @@
       </section>
     </div>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../../download/">Download offline CLI</a>
+      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
   <div class="res-tip" id="perf-tip" role="presentation" hidden></div>
 
   <script type="application/json" id="performance-data">null</script>
@@ -1955,11 +2085,11 @@
       const [a, b] = [day(from), day(to)];
       return a.split(" ")[0] === b.split(" ")[0] ? a + "–" + b.split(" ")[1] : a + "–" + b;
     };
-    // A batch is named for the moment it began, `20261121T184151Z-b41a`: as
-    // the Tournaments page writes a moment, `2026-11-21 18:41`.
+    // A batch is named for the moment it began, `20261121T184151Z-b41a`:
+    // formatted for readers as `Nov 21, 18:41`.
     const began = (batch) => {
       const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(String(batch.batch));
-      return m ? m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] : String(batch.began);
+      return m ? day(m[1] + "-" + m[2] + "-" + m[3]) + ", " + m[4] + ":" + m[5] : day(batch.began);
     };
     const NAMES = { science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score" };
 
@@ -1980,11 +2110,13 @@
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
       const px = event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX;
       const py = event.pageY != null ? event.pageY : (event.clientY || 0) + window.scrollY;
+      const minX = window.scrollX + 8, maxX = Math.max(minX, window.scrollX + document.documentElement.clientWidth - w - 8);
+      const minY = window.scrollY + 8, maxY = Math.max(minY, window.scrollY + window.innerHeight - h - 8);
       let x = px + pad, y = py + pad;
-      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = px - w - pad;
-      if (y + h > window.scrollY + window.innerHeight - 8) y = py - h - pad;
-      tip.style.left = Math.max(4, x) + "px";
-      tip.style.top = Math.max(4, y) + "px";
+      if (x > maxX) x = px - w - pad;
+      if (y > maxY) y = py - h - pad;
+      tip.style.left = Math.max(minX, Math.min(maxX, x)) + "px";
+      tip.style.top = Math.max(minY, Math.min(maxY, y)) + "px";
     };
     const hideTip = () => { tip.hidden = true; };
 
@@ -2052,7 +2184,7 @@
       for (const row of speedGames) {
         const tr = el("tr");
         const times = el("td", "perf-times", text(row.times));
-        if (row.was) times.append(el("small", "", "was " + text(row.was)));
+        if (row.was) times.append(el("small", "", "was " + text(row.was).replace(/\b([A-Z][a-z]{2}) (\d{1,2})\b/g, "$1\u00a0$2")));
         const name = named(row, (WAYS[row.key] || [])[1]);
         // A reading worked out from other measurements and not timed itself.
         if (row.worked) name.firstChild.after(" ", el("span", "perf-kind is-estimate", "Worked out, not timed"));
@@ -2169,7 +2301,7 @@
           }
           if (row.taken) {
             age.append(el("b", "", old(row.taken)), el("small", "", (ran ? "measured " : "from the readings of ") + day(row.taken)));
-            age.title = ran ? "Measured on " + row.taken : "Age is counted from the oldest reading its figures rest on (" + row.taken + ")";
+            age.title = ran ? "Measured on " + day(row.taken) : "Age is counted from the oldest reading its figures rest on (" + day(row.taken) + ")";
           }
           else age.append("—");
           tr.append(single, multi, age);
@@ -2189,9 +2321,10 @@
         }
         let procSort = -1, procDir = -1;
         Array.from(head.children).forEach((th, idx) => {
-          th.style.cursor = "pointer";
-          th.title = "Click to sort by " + th.textContent;
-          th.addEventListener("click", () => {
+          th.tabIndex = 0;
+          th.setAttribute("aria-sort", "none");
+          th.title = "Sort by " + th.textContent;
+          const sortColumn = () => {
             procDir = procSort === idx ? -procDir : (idx === 0 || (idx >= 3 && idx < 3 + played.length) ? 1 : -1);
             procSort = idx;
             Array.from(head.children).forEach((h, j) => h.setAttribute("aria-sort", j === idx ? (procDir > 0 ? "ascending" : "descending") : "none"));
@@ -2203,6 +2336,13 @@
               return an ? procDir * (av - bv) : 0;
             });
             rows.replaceChildren(...procRows.map((r) => r.tr));
+          };
+          th.addEventListener("click", sortColumn);
+          th.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              sortColumn();
+            }
           });
         });
         if (site.name) {
@@ -3006,7 +3146,7 @@
             showTip(event, day(near.taken), shown.map((point) => ({
               colour: COLOURS[point.kind] || "var(--series)", value: text(point.time),
               name: (LINES[point.kind] || text(point.kind)) + (point.worked ? ", worked out" : "") + (point.taken !== near.taken ? " (" + day(point.taken) + ")" : ""),
-              n: point.games ? fmt(point.games) + " games" : null,
+              n: point.games ? fmt(point.games) + (point.games === 1 ? " game" : " games") : null,
             })));
           });
           hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
@@ -3351,8 +3491,9 @@
         document.getElementById("perf-headless-throughput").hidden = false;
       }
       const table = document.querySelector("#perf-headless-table tbody");
-      const figure = (value, under) => {
+      const figure = (value, under, label) => {
         const td = el("td");
+        if (label) td.dataset.label = label;
         if (value == null) { td.textContent = "—"; return td; }
         td.append(el("b", "", value), el("small", "", under));
         return td;
@@ -3363,16 +3504,16 @@
         const game = el("td");
         game.append(el("b", "", text(r.name)), el("small", "", text(r.about)));
         tr.append(game);
-        for (const [mode] of WAYS) {
+        for (const [mode, , label] of WAYS) {
           const cell = r.latency[mode];
           tr.append(cell && Number(cell.seconds) > 0
-            ? figure(lap(cell.seconds), "median " + lap(cell.median) + " · " + fmt(Math.round(cell.turns)) + " turns · " + (cell.ms_per_turn != null ? fmt(Math.round(cell.ms_per_turn)) + " ms a turn · " : "") + stamp(cell))
-            : figure(null));
+            ? figure(lap(cell.seconds), "median " + lap(cell.median) + " · " + fmt(Math.round(cell.turns)) + " turns · " + (cell.ms_per_turn != null ? fmt(Math.round(cell.ms_per_turn)) + " ms a turn · " : "") + stamp(cell), "One game, " + label)
+            : figure(null, "", "One game, " + label));
         }
         const rate = r.throughput;
         tr.append(rate && Number(rate.games_per_second) > 0
-          ? figure(perSecond(rate.games_per_second), fmt(rate.games_per_minute) + " a minute · " + fmt(rate.workers) + " workers" + (rate.cores != null ? " on " + rate.cores + " cores" : "") + " · " + stamp(rate))
-          : figure(null));
+          ? figure(perSecond(rate.games_per_second), fmt(rate.games_per_minute) + " a minute · " + fmt(rate.workers) + " workers" + (rate.cores != null ? " on " + rate.cores + " cores" : "") + " · " + stamp(rate), "Every core")
+          : figure(null, "", "Every core"));
         table.append(tr);
       }
       // The latencies and the every-core runs need not be of one machine.
@@ -3432,7 +3573,11 @@
       counted.replaceChildren(el("b", "", fmt(w.games) + (w.games === 1 ? " game" : " games")));
       const held = BATCHES.filter((b) => w.batches.includes(b.batch));
       const hour = state.window === "hour";
-      if (hour) counted.append(" finished in " + fmt(HOUR.minutes) + " minutes, " + (HOUR.workers ? fmt(HOUR.workers) + " at once, " : "") + "on one " + HOUR.machine + " · build ", build(HOUR.build));
+      if (hour) {
+        const mins = Math.round(Number(HOUR.minutes) * 10) / 10;
+        const minText = Number.isInteger(mins) ? fmt(mins) : mins.toLocaleString("en-US");
+        counted.append(" finished in " + minText + (mins === 1 ? " minute, " : " minutes, ") + (HOUR.workers ? fmt(HOUR.workers) + " at once, " : "") + "on one " + HOUR.machine + " · build ", build(HOUR.build));
+      }
       else if (held.length === 1) counted.append(" · the batch begun " + began(held[0]) + " · build ", build(held[0].commit));
       else counted.append(" · " + fmt(w.batches.length) + " batches · " + days(w.from, w.to));
       const tiles = document.getElementById("perf-tiles");
@@ -3498,7 +3643,8 @@
       // (`control_times.reading`), so its tiles say how many days it is.
       const held = DAY_ISO.test(String(week.from)) && DAY_ISO.test(String(week.to))
         ? Math.round((Date.parse(week.to + "T00:00:00Z") - Date.parse(week.from + "T00:00:00Z")) / 86400000) + 1 : 0;
-      const lately = held || counted ? "last " + Math.max(held, counted) + " days" : "lately";
+      const spanDays = Math.max(held, counted);
+      const lately = held || counted ? "last " + (spanDays === 1 ? "day" : spanDays + " days") : "lately";
       // The games against AI mods, where they are the ones now played: the
       // tiles would else read as today's (2026-12-24, no game against the
       // game's own AI for two days and few in the ten before).
@@ -3549,7 +3695,7 @@
       if (modded) {
         tile("Against AI mods", span(modded.p[1]), three(modded.a_turn) ? turnTime(modded.a_turn[1]) + " a turn" : "",
           count(modded.games) + " · " + days(modded.from, modded.to) + (levels(modded) ? " · " + levels(modded) : ""));
-      } else tile("Newest day", span(newest.p[1]), day(newest.day), count(newest.games) + (levels(newest) ? " · " + levels(newest) : ""));
+      } else tile("Newest day", span(newest.p[1]), day(newest.day), count(newest.games) + (levels(newest) ? " · " + levels(newest) : "") + (newest.day < week.to && control.min_games ? " · newest " + fmt(control.min_games) + "+ game day" : ""));
       if (first) {
         // The games are shorter now as well, so a turn's own gain is beside it.
         const turned = three(first.a_turn) && three(week.a_turn) ? first.a_turn[1] / week.a_turn[1] : 0;
@@ -3755,9 +3901,11 @@
           // margin and the day's own goes.
           const newest = faced[faced.length - 1];
           if (newest && newest.day > last.day) {
-            const over = y(lately(newest)), spare = Math.max(0, 14 - Math.abs(over - end)) / 2, side = over <= end ? -1 : 1;
+            const over = y(lately(newest)), spare = Math.max(0, 15 - Math.abs(over - end)) / 2, side = over <= end ? -1 : 1;
             const mods = svg("text", { class: "perf-now", x: x(newest) + 9, y: over + 4 + side * spare });
             mods.textContent = measure.words(lately(newest));
+            mods.style.fill = "var(--series-2)";
+            week.style.fill = "var(--series-3)";
             week.setAttribute("x", x(newest) + 9);
             week.setAttribute("y", end + 4 - side * spare);
             now.remove();
@@ -3840,8 +3988,9 @@
           else return;
           event.preventDefault();
           const entry = inspectable[keyIdx], active = drawnOf(entry);
+          const activeY = entry.normal || entry.busy ? measure.p(active)[1] : lately(active);
           const box = root.getBoundingClientRect();
-          inspectControl(keyIdx, { clientX: box.left + x(active), clientY: box.top + y(measure.p(active)[1]) });
+          inspectControl(keyIdx, { clientX: box.left + x(active), clientY: box.top + y(activeY) });
         });
         root.addEventListener("blur", hideControl);
         root.append(hit);
@@ -3899,12 +4048,13 @@
         note.textContent = "Where a turn goes is measured on " + count(goes.games) + " of " + days(goes.from, goes.to) + ", from their recordings: the mean over games of each game’s own mean. "
           + "It leaves out the launch and the ending, which the tile’s turn has in it. CIVVIS decides from the moment it has the board to the moment its orders are back."
           + (plain && slowest ? " Against each AI it is measured over turns 1 to " + fmt(goes.rival_turns) + ", on up to ten games at each of Lv " + plain.levels[0] + " to " + plain.levels[1] + ", the levels counting alike. The other seats took "
-            + rivals.map((r) => turnTime(r.a_turn[0]) + " with " + (r.name || "Civilization VI’s own AI")).join(", ") + "; CIVVIS decided in " + turnTime(Math.min(...rivals.map((r) => r.a_turn[2]))) + " to " + turnTime(Math.max(...rivals.map((r) => r.a_turn[2]))) + "." : "");
+            + rivals.map((r) => turnTime(r.a_turn[0]) + " with " + (r.name || "Civilization VI’s own AI")).join(", ") + "; CIVVIS decided in " + turnTime(Math.min(...rivals.map((r) => r.a_turn[2]))) + " to " + turnTime(Math.max(...rivals.map((r) => r.a_turn[2]))) + "."
+            + (rivals.some((r) => typeof r.name === "string" && r.name.startsWith("RHAI")) ? " (RHAI is RomanHoliday\u2019s AI Rework.)" : "") : "");
         note.hidden = false;
         document.getElementById("perf-turn").hidden = false;
         const plot = document.getElementById("perf-turn-plot");
         watched(plot, (width) => {
-          const rows = goes.stretches, n = rows.length, height = 230, m = { l: 34, r: 8, t: 22, b: 40 };
+          const rows = goes.stretches, n = rows.length, height = 230, m = { l: 34, r: width < 340 ? 16 : 8, t: 22, b: 40 };
           const top = Math.max(...rows.map(whole)), step = top > 4 ? 2 : 1, ceiling = Math.ceil(top / step) * step;
           const slot = (width - m.l - m.r) / n, bar = Math.min(44, slot * 0.62);
           const x = (i) => m.l + (i + 0.5) * slot, y = (v) => m.t + (1 - v / ceiling) * (height - m.t - m.b);

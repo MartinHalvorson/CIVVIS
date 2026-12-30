@@ -1,6 +1,10 @@
 {
   "airport": {
-    "cost": 400
+    "cost": 400,
+    "effects": {
+      "free_aluminum_per_turn": 1,
+      "uranium_per_turn": 1
+    }
   },
   "amphitheater": {
     "cost": 120,
@@ -14,6 +18,9 @@
     }
   },
   "armory": {
+    "effects": {
+      "niter_per_turn": 2
+    },
     "great_person_points": {
       "general": 2
     }
@@ -27,11 +34,17 @@
     }
   },
   "barracks": {
+    "effects": {
+      "iron_per_turn": 2
+    },
     "yields": {
       "production": 2
     }
   },
   "basilikoi_paides": {
+    "effects": {
+      "iron_per_turn": 2
+    },
     "yields": {
       "production": 2
     }
@@ -74,6 +87,9 @@
   },
   "flood_barrier": {
     "cost": 120,
+    "effects": {
+      "cost_per_coastal_lowland": null
+    },
     "tech": "scientific_theory"
   },
   "food_market": {
@@ -101,7 +117,10 @@
     }
   },
   "hangar": {
-    "cost": 320
+    "cost": 320,
+    "effects": {
+      "aluminum_per_turn": 1
+    }
   },
   "lighthouse": {
     "housing": 0
@@ -119,6 +138,9 @@
     }
   },
   "military_academy": {
+    "effects": {
+      "oil_per_turn": 2
+    },
     "great_person_points": {
       "general": 2
     }
@@ -143,6 +165,9 @@
   },
   "ordu": {
     "cost": 90,
+    "effects": {
+      "horses_per_turn": 2
+    },
     "yields": {
       "production": 2
     }
@@ -182,6 +207,10 @@
   },
   "seaport": {
     "cost": 360,
+    "effects": {
+      "coal_per_turn": 1,
+      "oil_per_turn": 1
+    },
     "great_person_points": {
       "admiral": 3
     },
@@ -189,6 +218,11 @@
   },
   "sewer": {
     "amenity": 1
+  },
+  "shipyard": {
+    "effects": {
+      "coal_per_turn": 1
+    }
   },
   "shopping_mall": {
     "effects": {
@@ -201,6 +235,9 @@
   },
   "stable": {
     "cost": 90,
+    "effects": {
+      "horses_per_turn": 2
+    },
     "yields": {
       "production": 2
     }
@@ -260,6 +297,22 @@
       "outer_defense_strength": 1
     },
     "outer_defense": 75
+  },
+  "warlords_throne": {
+    "effects": {
+      "aluminum_per_turn": 2,
+      "capture_city_duration": null,
+      "capture_city_production_pct": null,
+      "coal_per_turn": 2,
+      "horses_per_turn": 2,
+      "iron_per_turn": 2,
+      "military_unit_production_pct": 25,
+      "niter_per_turn": 2,
+      "oil_per_turn": 2,
+      "strategic_stockpile": 30,
+      "unit_maintenance_discount": 1,
+      "uranium_per_turn": 2
+    }
   },
   "wat": {
     "yields": {

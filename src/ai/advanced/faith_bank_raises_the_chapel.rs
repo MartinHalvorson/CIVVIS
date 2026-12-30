@@ -111,6 +111,12 @@ impl AdvancedAi {
         })
     }
 
+    /// Whether `faith-bank-raises-the-chapel` is active on `g`: explicitly
+    /// armed, or auto-armed on large No-Barbarians planning boards.
+    fn faith_bank_raises_chapel_on(&self, g: &Game) -> bool {
+        self.faith_bank_raises_the_chapel || self.large_no_barbarians_planning_game(g)
+    }
+
     /// The Plaza building `faith-bank-raises-the-chapel` would put at the head
     /// of a queue this turn: its city, the item and its turns. `None` with
     /// the gene off.
@@ -120,13 +126,29 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Item, f64)> {
-        if !self.faith_bank_raises_the_chapel || self.base.minor || self.base.barb {
+        if !self.faith_bank_raises_chapel_on(g) || self.base.minor || self.base.barb {
             return None;
         }
         if !matches!(
             plan.strategy,
             GrandStrategy::Conquest | GrandStrategy::Recovery
         ) || g.players[pid].faith < CHAPEL_FAITH_BANK
+        {
+            return None;
+        }
+        // A founded Religion seat (assigned or adaptive racing Religion) whose
+        // cities are not actively threatened keeps its Faith for Apostles and
+        // Missionaries rather than diverting its Plaza city into Warlord's
+        // Throne / Grand Master's Chapel.
+        let religion_campaign_seat = self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            || (self.plays_planning_rules()
+                && self.victory_target.is_none()
+                && g.victory_conditions.religious
+                && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
+        if religion_campaign_seat
+            && g.players[pid].religion.is_some()
+            && !(self.plays_planning_rules() && self.founder_religion_extinct(g, pid))
+            && plan.threatened_city.is_none()
         {
             return None;
         }
@@ -195,7 +217,7 @@ impl AdvancedAi {
         // The production valuation asks this of every item through the upkeep
         // wait, so the item's kind is read before anything else.
         let plaza = crate::name!("government_plaza");
-        if !self.faith_bank_raises_the_chapel
+        if !self.faith_bank_raises_chapel_on(g)
             || !matches!(item, Item::Building { building }
                 if g.rules.buildings.get(building).is_some_and(|spec| spec.district == Some(plaza)))
             || !matches!(

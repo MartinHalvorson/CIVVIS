@@ -48,6 +48,16 @@
 //! In teams and on a live board nothing changes, nor for a bench seat told to
 //! play as a filmed one (`gene_screen --assigned-lanes-stay`).
 //!
+//! **At a table of three a rival of the Workshop mod leaves early too**
+//! (2026-12-29, [`AdvancedAi::conquest_among_several`]), if the other rival is a
+//! CIVVIS one: to Culture on level terms and to Science above them. Never to
+//! Diplomacy: there the mod casts the ballots, not this planner.
+//!
+//! **Beside other CIVVIS rivals a conqueror far from the last capital leaves
+//! too** (2026-12-29, [`AdvancedAi::conquest_is_spent`]). One capital taken used
+//! to keep the seat on conquest to the end, with twelve to twenty-six cities and
+//! four capitals to go.
+//!
 //! **On the live clock the air surge under way finishes** (2026-12-25). The
 //! hand-over comes at turn 119, about when a conquest's first Bombers do, and
 //! since #9919 a seat at peace that turns to Science drops its surge. In game
@@ -76,9 +86,28 @@ pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
 /// under way is left.
 const IDLE_CONQUEST_PERCENT: u32 = 30;
 
+/// The share of the clock, turn 100 Online, from which a conqueror counts the
+/// capitals it still lacks, and how many are too many.
+const SPENT_CONQUEST_PERCENT: u32 = 40;
+const SPENT_CONQUEST_CAPITALS: usize = 3;
+
+/// How many rivals a CIVVIS rival in a live game must have to leave a conquest
+/// early: two, a table of three. With four players the person won more games,
+/// with five and six it gained nothing or the person won more.
+const LIVE_EARLY_RIVALS: usize = 2;
+
 /// How many rivals a seat may have for a race given up to go to Diplomacy. A
 /// duel has a rule of its own, and larger tables were not measured.
 const CONGRESS_RIVALS: std::ops::RangeInclusive<usize> = 2..=5;
+
+/// Minimum total living majors on a large handicapped No-Barbarians table
+/// where an outgunned zero-capture Domination seat pivots early at turn 75.
+const LARGE_TABLE_CONQUEST_PIVOT_PLAYERS: usize = 8;
+
+/// Military power ratio below the strongest met rival at which an active
+/// defensive war still allows an outgunned zero-capture Domination seat on a
+/// large handicapped No-Barbarians board to pivot to Science at turn 75.
+const LARGE_TABLE_CONQUEST_OUTGUNNED_RATIO: f64 = 0.65;
 
 impl AdvancedAi {
     /// Whether this seat plays by the rules of a live Civilization VI seat. A
@@ -93,11 +122,16 @@ impl AdvancedAi {
         self.plays_as_a_live_seat(g, pid)
     }
 
-    /// A free-for-all against two rivals or more, off a live Civilization VI
-    /// board: the tables a conquest is left early at.
+    /// A free-for-all against two rivals or more: the tables a conquest is left
+    /// early at. In a live Civilization VI game only beside another CIVVIS rival
+    /// and against [`LIVE_EARLY_RIVALS`].
     fn conquest_among_several(&self, g: &Game, pid: usize) -> bool {
-        Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && !self.conquest_keeps_the_live_clock(g, pid)
+        Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
+            let three_with_another_of_ours =
+                rivals == LIVE_EARLY_RIVALS && self.table_seats.len() > 1;
+            rivals > 1
+                && (three_with_another_of_ours || !self.conquest_keeps_the_live_clock(g, pid))
+        })
     }
 
     /// Whether a race given up among [`CONGRESS_RIVALS`] goes to Diplomacy: on
@@ -152,6 +186,57 @@ impl AdvancedAi {
             .then_some(VictoryTarget::Diplomacy)
     }
 
+    /// How many rivals a seat may have for a race given up to go to Diplomacy. A
+    /// duel has a rule of its own, and larger tables were not measured.
+    /// (Re-declared below for clarity in `a_race_given_up_goes_to_diplomacy`.)
+    ///
+    /// On an 8+ player No-Barbarians table against rivals with a difficulty
+    /// bonus (e.g. Series 4/5 10p FFA), a Domination seat that reaches turn 75
+    /// Online (`IDLE_CONQUEST_PERCENT`) with zero rival-founded cities, no
+    /// active capital siege or Formal War denouncement, and either at peace or
+    /// heavily outgunned (`< 65%` of the strongest met rival's public military
+    /// power) pivots to Science instead of idling until turn 125.
+    fn hopeless_large_table_conquest_leaves_early(&self, g: &Game, pid: usize) -> bool {
+        if !self.large_no_barbarians_planning_game(g)
+            || Self::on_level_terms(g)
+            || self.forced_target_player.is_some()
+            || !Self::rivals_without_teams(g, pid)
+                .is_some_and(|rivals| rivals + 1 >= LARGE_TABLE_CONQUEST_PIVOT_PLAYERS)
+            || 100 * g.turn < IDLE_CONQUEST_PERCENT * g.game_speed.turn_limit()
+        {
+            return false;
+        }
+        let major = |id: usize| id != pid && g.players.get(id).is_some_and(|p| p.is_major());
+        if g.player_city_ids(pid)
+            .iter()
+            .any(|cid| major(g.cities[cid].original_owner))
+        {
+            return false;
+        }
+        if self.active_capital_siege(g, pid).is_some()
+            || self.active_war_denouncement(g, pid).is_some()
+        {
+            return false;
+        }
+        if !g.at_war_with_a_major(pid) {
+            return true;
+        }
+        let my_power = g.military_power(pid);
+        let strongest_met = g
+            .players
+            .iter()
+            .filter(|other| {
+                other.id != pid
+                    && other.alive
+                    && other.is_major()
+                    && !g.same_team(pid, other.id)
+                    && g.has_met(pid, other.id)
+            })
+            .map(|other| g.military_power(other.id))
+            .fold(0.0, f64::max);
+        strongest_met > 0.0 && my_power < strongest_met * LARGE_TABLE_CONQUEST_OUTGUNNED_RATIO
+    }
+
     /// Whether such a seat leaves conquest before the usual clock: it is at
     /// peace with every major and holds no city one of them founded.
     fn idle_conquest_leaves_early(&self, g: &Game, pid: usize) -> bool {
@@ -171,14 +256,40 @@ impl AdvancedAi {
     /// `original_owner` (the Domination check in `Game::transfer_city` reads
     /// capitals the same way).
     pub(super) fn holds_a_rival_capital(g: &Game, pid: usize) -> bool {
-        g.player_city_ids(pid).into_iter().any(|cid| {
-            let city = &g.cities[&cid];
-            city.is_capital
-                && city.original_owner != pid
-                && g.players
-                    .get(city.original_owner)
-                    .is_some_and(|owner| owner.is_major())
-        })
+        Self::rival_capitals_held(g, pid) > 0
+    }
+
+    fn rival_capitals_held(g: &Game, pid: usize) -> usize {
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| {
+                let city = &g.cities[cid];
+                city.is_capital
+                    && city.original_owner != pid
+                    && g.players
+                        .get(city.original_owner)
+                        .is_some_and(|owner| owner.is_major())
+            })
+            .count()
+    }
+
+    /// Whether a conqueror is better off with another victory: it plays in
+    /// Civilization VI beside other CIVVIS rivals, has taken a capital, and at
+    /// turn 100 of an Online game still lacks three or more. Those games end
+    /// around turn 130 and no such seat came near the last capital.
+    fn conquest_is_spent(&self, g: &Game, pid: usize) -> bool {
+        let Some(rivals) = Self::rivals_without_teams(g, pid) else {
+            return false;
+        };
+        if self.table_seats.len() < 2
+            || !self.conquest_keeps_the_live_clock(g, pid)
+            || self.forced_target_player.is_some()
+            || 100 * g.turn < SPENT_CONQUEST_PERCENT * g.game_speed.turn_limit()
+        {
+            return false;
+        }
+        let held = Self::rival_capitals_held(g, pid);
+        held > 0 && rivals >= held + SPENT_CONQUEST_CAPITALS
     }
 
     /// The lane a stalled conquest takes: a duel's own
@@ -335,6 +446,41 @@ impl AdvancedAi {
         })
     }
 
+    /// Whether a Domination seat at peace has just denounced a clearly weaker,
+    /// reachable rival major to open a Formal War (inside the 5-turn Formal
+    /// War waiting period). Holding Domination through the existing bounded
+    /// handover grace stops `stalled-conquest-takes-science` from aborting a
+    /// war two turns after the seat denounced its target.
+    pub(super) fn active_war_denouncement(&self, g: &Game, pid: usize) -> Option<usize> {
+        if !self.plays_planning_rules() || g.at_war_with_a_major(pid) {
+            return None;
+        }
+        let my_power = g.military_power(pid);
+        if my_power < 100.0 {
+            return None;
+        }
+        g.players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && rival.is_major()
+                    && !g.same_team(pid, rival.id)
+                    && !g.is_at_war(pid, rival.id)
+                    && g.denounced_active(pid, rival.id)
+                    && g.players[pid]
+                        .denounced_since
+                        .get(&rival.id)
+                        .is_some_and(|&since| g.turn.saturating_sub(since) <= 6)
+                    && my_power >= g.military_power(rival.id) * 1.5
+                    && g.player_city_ids(rival.id)
+                        .into_iter()
+                        .any(|cid| Self::city_within_declaration_range(g, pid, g.cities[&cid].pos))
+            })
+            .map(|rival| rival.id)
+            .min()
+    }
+
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
         if !self.stalled_conquest_takes_science
@@ -351,7 +497,10 @@ impl AdvancedAi {
             self.retarget(VictoryTarget::Score);
             return;
         }
-        if !self.idle_conquest_leaves_early(g, pid)
+        let spent = self.conquest_is_spent(g, pid);
+        if !spent
+            && !self.idle_conquest_leaves_early(g, pid)
+            && !self.hopeless_large_table_conquest_leaves_early(g, pid)
             && (g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
                 || !self.phase_specialization_active(g)
                 || Self::holds_a_rival_capital(g, pid))
@@ -370,14 +519,22 @@ impl AdvancedAi {
                        g.turn, grace_until);
                 return;
             }
+            if let Some(rival) = self.active_war_denouncement(g, pid) {
+                think!(self.journal(), Strategy, Strategy,
+                       "Holding Domination through live denouncement on {}",
+                       g.players[rival].civ;
+                       "stalled-conquest-takes-science: turn {} within Formal War opening grace (until turn {})",
+                       g.turn, grace_until);
+                return;
+            }
         }
         let Some(lane) = self.stalled_conquest_lane(g, pid) else {
             return;
         };
         think!(self.journal(), Strategy, Strategy,
                "Handing the Domination lane to {}", lane.as_str();
-               "stalled-conquest-takes-science: turn {} and no rival capital is ours; a Domination victory needs every one",
-               g.turn);
+               "stalled-conquest-takes-science: turn {} and {} rival capital(s) ours; a Domination victory needs every one",
+               g.turn, Self::rival_capitals_held(g, pid));
         self.conquest_surge_appointed = self
             .air_surge_plan
             .as_ref()

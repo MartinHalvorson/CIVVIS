@@ -111,7 +111,7 @@ impl Attacks {
         previous: &mut PendingOrders,
         now: &StateSnapshot,
         events: &Path,
-        canceled: &mut DiscardedStrikes,
+        canceled: &mut DiscardedOrders,
     ) {
         if self.turn != Some(now.turn)
             || previous.turn != now.turn
@@ -200,8 +200,9 @@ impl HostMoveRefusals {
         pending: &mut [PendingOrders],
         now: &StateSnapshot,
         events: &Path,
-        canceled: &mut DiscardedStrikes,
+        canceled: &mut DiscardedOrders,
     ) {
+        self.stalled_shots.retain(|shot| shot.turn == now.turn);
         let Some((previous, earlier)) = pending.split_last_mut() else {
             return;
         };
@@ -245,6 +246,19 @@ impl HostMoveRefusals {
             }) {
                 // A later hit cannot prove the discarded attack fired too.
                 canceled.record(previous, i);
+                if let Some(ship) = own_unit(now, unit).filter(|u| {
+                    u.class
+                        .as_deref()
+                        .is_some_and(|c| c.starts_with("PROMOTION_CLASS_NAVAL_"))
+                }) {
+                    self.stalled_shots.push(StalledShot {
+                        turn: now.turn,
+                        unit,
+                        at: (ship.x, ship.y),
+                        want,
+                        target,
+                    });
+                }
             }
         }
     }

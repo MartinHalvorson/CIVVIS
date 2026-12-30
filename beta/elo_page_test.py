@@ -302,7 +302,7 @@ class Seats(unittest.TestCase):
 
     LEVELS = [{"level": 8, "now": {"elo": 1500.0, "margin": 60}}, {"level": 5, "now": {"elo": 900.0, "margin": 80}},
               {"level": 4, "now": None}]
-    NAMES = {"holy": {"name": "HolyRoller", "tilt": "Religion"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"}}
+    NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"}}
 
     @staticmethod
     def games(twin: str, level: int, wins: int, played: int) -> list[dict]:
@@ -312,7 +312,7 @@ class Seats(unittest.TestCase):
         # A benchmark game is a table of the agent and five AIs at the
         # level's rating: one win in six is the rating of each of them.
         (holy,) = elo_page.seats(self.games("holy", 8, 100, 600), self.LEVELS, self.NAMES)
-        self.assertEqual((holy["id"], holy["name"], holy["tilt"]), ("holy", "HolyRoller", "Religion"))
+        self.assertEqual((holy["id"], holy["name"], holy["tilt"]), ("holy", "LeapOfFaith", "Religion"))
         self.assertAlmostEqual(holy["now"]["elo"], 1500.0, delta=0.05)
         self.assertEqual((holy["now"]["games"], holy["now"]["wins"], holy["now"]["bound"]), (600, 100, ""))
         self.assertEqual(holy["levels"], [[8, 600, 100]])
@@ -374,7 +374,7 @@ class Verified(unittest.TestCase):
     prince firaxis ai baseline at 1000. everything else works off of
     that")."""
 
-    NAMES = {"holy": {"name": "HolyRoller", "tilt": "Religion"}, "siege": {"name": "SiegeTheDay", "tilt": "Domination"}}
+    NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "siege": {"name": "SiegeTheDay", "tilt": "Domination"}}
 
     @staticmethod
     def games(twin: str, level: int, wins: int, played: int, rivals: int = 5, table: str = "off",
@@ -529,14 +529,14 @@ class Verified(unittest.TestCase):
             + self.games("holy", 8, 60, 60, table="off", at_="2026-10-01T00:00:00Z")
             + self.games("holy", 4, 6, 6, table="on") + self.games("siege", 4, 15, 30, rivals=1, table="duel")
             # Never against Prince: counted, not rated.
-            + self.games("holy", 8, 0, 20, table="religion_off"),
+            + self.games("moonshot", 8, 0, 20, table="religion_off"),
             key=lambda g: g["at"])
         out = elo_page.verified(games, self.NAMES)
         self.assertEqual(list(out), ["continents6_no_diplo", "continents6", "continents6_no_diplo_religion", "pangaea2_domination"])
         off = out["continents6_no_diplo"]
         self.assertEqual((off["games"], off["rated"], off["days"], off["rivals"], off["baseline"]), (120, 120, 30, 5, 4))
         self.assertEqual(off["to"], max(g["at"] for g in games).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        self.assertEqual(off["agents"][0]["name"], "HolyRoller")
+        self.assertEqual(off["agents"][0]["name"], "LeapOfFaith")
         self.assertEqual(off["agents"][0]["tilt"], "Religion")
         self.assertEqual(off["agents"][0]["levels"], [[8, 60, 5], [4, 60, 10]])
         self.assertEqual((out["pangaea2_domination"]["rivals"], out["pangaea2_domination"]["agents"][0]["name"]), (1, "SiegeTheDay"))
@@ -547,6 +547,63 @@ class Verified(unittest.TestCase):
         self.assertIsNone(none_on["continents6"])
         # Unnamed by the roster, an agent is its id.
         self.assertEqual(none_on["continents6_no_diplo"]["agents"][0]["name"], "holy")
+
+    def test_disabled_victory_lane_games_drop_before_adapt_and_attribute_to_jack_after(self):
+        # Pre-#7028 (before 2026-12-12T08:37:13Z): single-seat games dealt a
+        # victory lane switched off in that category stayed on a dead target
+        # and are excluded from both verified() and firaxis().
+        pre = "2026-12-01T00:00:00Z"
+        games = sorted(
+            self.games("holy", 4, 10, 20, table="off", at_=pre)
+            + self.games("swing", 4, 20, 20, table="off", at_=pre)
+            + self.games("moonshot", 4, 10, 20, table="religion_off", at_=pre)
+            + self.games("holy", 4, 0, 20, table="religion_off", at_=pre)
+            + self.games("swing", 4, 0, 10, table="religion_off", at_=pre)
+            + self.games("siege", 4, 15, 30, rivals=1, table="duel", at_=pre)
+            + self.games("moonshot", 4, 0, 20, rivals=1, table="duel", at_=pre)
+            + self.games("tourist", 4, 0, 20, rivals=1, table="duel", at_=pre)
+            + self.games("holy", 4, 0, 20, rivals=1, table="duel", at_=pre)
+            + self.games("swing", 4, 0, 20, rivals=1, table="duel", at_=pre),
+            key=lambda g: g["at"])
+        out = elo_page.verified(games, self.NAMES)
+        self.assertEqual(([a["id"] for a in out["continents6_no_diplo"]["agents"]], out["continents6_no_diplo"]["games"]), (["holy"], 20))
+        self.assertEqual(([a["id"] for a in out["continents6_no_diplo_religion"]["agents"]], out["continents6_no_diplo_religion"]["games"]), (["moonshot"], 20))
+        self.assertEqual(([a["id"] for a in out["pangaea2_domination"]["agents"]], out["pangaea2_domination"]["games"]), (["siege"], 30))
+        points = [point("2026-11-01T00:00:00Z", holy=(1000, 0, ""), jack=(1000, 0, ""), swing=(1000, 0, ""))]
+        over_time = elo_page.firaxis([g for g in games if g["table"] == "off"], points)
+        self.assertEqual((over_time["games"], [a["id"] for a in over_time["agents"]]), (20, ["holy"]))
+        # Post-#7028 (at/after 2026-12-12T08:37:13Z): `release_disabled_target`
+        # switches disabled-lane seats to the adaptive planner (`jack`), so
+        # those games count as `jack` without rating the disabled strategy.
+        post = "2026-12-20T00:00:00Z"
+        post_games = sorted(
+            self.games("holy", 4, 10, 20, table="off", at_=post)
+            + self.games("swing", 4, 12, 20, table="off", at_=post)
+            + self.games("moonshot", 4, 10, 20, table="religion_off", at_=post)
+            + self.games("holy", 4, 8, 20, table="religion_off", at_=post)
+            + self.games("siege", 4, 15, 30, rivals=1, table="duel", at_=post)
+            + self.games("tourist", 4, 10, 20, rivals=1, table="duel", at_=post),
+            key=lambda g: g["at"])
+        post_out = elo_page.verified(post_games, self.NAMES)
+        self.assertEqual((sorted(a["id"] for a in post_out["continents6_no_diplo"]["agents"]), post_out["continents6_no_diplo"]["games"]),
+                         (["holy", "jack"], 40))
+        self.assertEqual((sorted(a["id"] for a in post_out["continents6_no_diplo_religion"]["agents"]), post_out["continents6_no_diplo_religion"]["games"]),
+                         (["jack", "moonshot"], 40))
+        self.assertEqual((sorted(a["id"] for a in post_out["pangaea2_domination"]["agents"]), post_out["pangaea2_domination"]["games"]),
+                         (["jack", "siege"], 50))
+        post_firaxis = elo_page.firaxis([g for g in post_games if g["table"] == "off"], points)
+        self.assertEqual((post_firaxis["games"], sorted(a["id"] for a in post_firaxis["agents"])), (40, ["holy", "jack"]))
+        # Exact boundary at DISABLED_ADAPT_AT and non-datetime safety.
+        self.assertIsNone(elo_page.resolve_disabled_lane({"table": "off", "twin": "swing", "at": at("2026-12-12T08:37:12Z")}))
+        self.assertIsNone(elo_page.resolve_disabled_lane({"table": "off", "twin": "swing", "at": None}))
+        exact = elo_page.resolve_disabled_lane({"table": "off", "twin": "swing", "at": at("2026-12-12T08:37:13Z")})
+        self.assertEqual(exact["twin"], "jack")
+        # Multi-seat tables and person games are never filtered by `disabled_lane`.
+        self.assertIs(elo_page.disabled_lane({"table": "off", "twin": "swing", "seats": [(("agent", "swing", 0), 1)]}), False)
+        self.assertIs(elo_page.disabled_lane({"table": "off", "twin": "swing", "person": "dev"}), False)
+        self.assertIs(elo_page.disabled_lane({"table": "off", "twin": "swing"}), True)
+        self.assertEqual(elo_page.rung_name(1), "Settler")
+        self.assertEqual(elo_page.rung_name(10), "Deity+2")
 
 
 class HotSeat(unittest.TestCase):
@@ -636,6 +693,166 @@ class HotSeat(unittest.TestCase):
         with patch.object(general_page, "ledger_jsonl", return_value=None):
             self.assertEqual(elo_page.hotseat_games(ROOT, []), [])
 
+    def test_hotseat_per_seat_cheat_levels_and_lv9_rivals_are_rated_when_mapped(self):
+        # Mapped per-seat CIVVIS bonuses rate each agent on its cheat tier;
+        # mapped Firaxis bonus overrides rate Lv 9 (Deity+1) / Lv 10 (Deity+2).
+        boosted = self.row(
+            seat_cheat_levels={"0": 6, "1": 0, "2": 1},
+            agent_cheat_levels=[6, 0, 1],
+            winner="holy",
+            winner_cheat_level=6,
+        )
+        game = elo_page.hotseat_game(boosted)
+        self.assertIsNotNone(game)
+        self.assertEqual(
+            game["seats"],
+            [(("agent", "holy", 6), 1), (("agent", "siege", 0), 1), (("agent", "tourist", 1), 1), (("mod", "rhai-5", 6), 3)],
+        )
+        self.assertEqual(game["winner"], ("agent", "holy", 6))
+        # Explicit `agent_cheat_levels` works even without `seat_cheat_levels`,
+        # and out-of-range / non-int / mismatched cheat values stay out.
+        only_acl = elo_page.hotseat_game(self.row(agent_cheat_levels=[0, 1, 0], winner="siege"))
+        self.assertEqual(only_acl["winner"], ("agent", "siege", 1))
+        for bad in (
+            self.row(seat_cheat_levels={"0": 2}, agent_cheat_levels=[1, 0, 0]),
+            self.row(seat_cheat_levels={"0": 1}, agent_cheat_levels=[0, 0, 0]),
+            self.row(seat_cheat_levels={"0": True}, agent_cheat_levels=[1, 0, 0]),
+            self.row(seat_cheat_levels=["bad"], agent_cheat_levels=[0, 0, 0]),
+            self.row(seat_cheat_levels={"0": 7}, agent_cheat_levels=[7, 0, 0]),
+            self.row(agent_cheat_levels=[-1, 0, 0]),
+            self.row(agent_cheat_levels=[0, True, 0]),
+            self.row(agent_cheat_levels=[0, 0]),
+            self.row(agent_cheat_levels="bad"),
+            self.row(seat_cheat_levels={"0": 2}, agent_cheat_levels=[2, 0, 0], winner="holy", winner_cheat_level="2"),
+            self.row(seat_cheat_levels={"0": 2}, agent_cheat_levels=[2, 0, 0], winner="holy", winner_cheat_level=1),
+            self.row(agents=["holy", "holy", "tourist"], seat_cheat_levels={"0": 2}, agent_cheat_levels=[2, 0, 0], winner="holy"),
+        ):
+            self.assertIsNone(elo_page.hotseat_game(bad), bad)
+        # Mixed Lv 9 / Lv 10 / Lv 4 Firaxis AI recorded via `firaxis_levels`
+        # requires `winner_firaxis_level` when Firaxis wins.
+        mixed_ai = self.row(
+            rival_mods=[], rival_mods_active=[], rival_mods_in_saves=[],
+            rival_difficulty="DIFFICULTY_PRINCE",
+            firaxis_cheat_levels={"3": 5, "4": 6},
+            firaxis_levels=[9, 10, 4],
+            winner="firaxis",
+            winner_firaxis_level=10,
+        )
+        mixed_game = elo_page.hotseat_game(mixed_ai)
+        self.assertIsNotNone(mixed_game)
+        self.assertEqual((mixed_game["level"], mixed_game["winner"]), (10, ("level", 10)))
+        self.assertEqual(mixed_game["seats"][3:], [(("level", 10), 1), (("level", 9), 1), (("level", 4), 1)])
+        for bad_ai in (
+            {**mixed_ai, "winner_firaxis_level": None},
+            {**mixed_ai, "winner_firaxis_level": "10"},
+            {**mixed_ai, "winner_firaxis_level": 8},
+            {**mixed_ai, "winner": "holy", "firaxis_levels": [11, 9, 4]},
+            {**mixed_ai, "winner": "holy", "firaxis_levels": [3, 9, 4]},
+            {**mixed_ai, "winner": "holy", "firaxis_levels": ["9", 9, 4]},
+            {**mixed_ai, "winner": "holy", "firaxis_levels": [True, 9, 4]},
+        ):
+            self.assertIsNone(elo_page.hotseat_game(bad_ai), bad_ai)
+        anchor = Verified.games("holy", 4, 1, 6, table="on")
+        fitted = elo_page.verified([*anchor, mixed_game])["continents6"]
+        self.assertIn((10, "Deity+2"), [(l["level"], l["name"]) for l in fitted["levels"]])
+        self.assertIn((9, "Deity+1"), [(l["level"], l["name"]) for l in fitted["levels"]])
+        self.assertEqual(elo_page.mod_cheat("rhai-5", 9), 6)
+
+    def test_verified_other_setup_hotseat_series_is_summarized_outside_the_four_columns(self):
+        # Series 4: verified 10P Large Pangaea Online Diplo OFF vs Immortal RHAI v5.
+        series4 = self.row(
+            tag="rhai5-ffa-20261228T102526Z",
+            at="2026-12-28T10:25:27Z",
+            players=10, map="Pangaea.lua", map_size="MAPSIZE_LARGE", speed="GAMESPEED_ONLINE",
+            civvis_seats=5, firaxis_seats=5,
+            agents=["tourist", "jack", "holy", "siege", "moonshot"],
+            free_for_all_teams=list(range(10)),
+            rival_difficulty="DIFFICULTY_IMMORTAL",
+            victories_off=["VICTORY_DIPLOMATIC"],
+            diplomatic=False,
+            victory="VICTORY_CULTURE",
+            winner="firaxis",
+        )
+        # Never enters the 6P Continents Elo fit.
+        self.assertIsNone(elo_page.hotseat_game(series4))
+        other = elo_page.hotseat_other_game(series4)
+        self.assertEqual(other, {
+            "at": at("2026-12-28T10:25:27Z"),
+            "setup": "10P Pangaea (Large), Diplomatic victory off",
+            "opponent": "Lv 7 (Immortal) RHAI v5.222 Beta",
+            "speed": "Online",
+            "ours": 5, "theirs": 5, "won": False,
+        })
+        # Setup label handles all-victories, diplo+religion off, custom off, and mixed AI levels descending.
+        self.assertEqual(elo_page.hotseat_other_game({**series4, "victories_off": [], "diplomatic": True})["setup"],
+                         "10P Pangaea (Large), all victories on")
+        self.assertEqual(elo_page.hotseat_other_game({**series4, "victories_off": ["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"]})["setup"],
+                         "10P Pangaea (Large), Diplomatic and Religious victories off")
+        self.assertEqual(elo_page.hotseat_other_game({**series4, "victories_off": ["VICTORY_TECHNOLOGY"], "diplomatic": True})["setup"],
+                         "10P Pangaea (Large), Technology off")
+        mixed = elo_page.hotseat_other_game({
+            **series4, "rival_mods": [], "rival_mods_active": [], "rival_mods_in_saves": [],
+            "firaxis_cheat_levels": {"5": 5}, "firaxis_levels": [9, 7, 7, 7, 7], "winner_firaxis_level": 9,
+        })
+        self.assertEqual(mixed["opponent"], "Lv 9 (Deity+1) Firaxis + Lv 7 (Immortal) Firaxis")
+        # Standard 6P Continents games and unverified 10P games stay out of other_hotseat.
+        self.assertIsNone(elo_page.hotseat_other_game(self.row()))
+        self.assertIsNone(elo_page.hotseat_other_game({**series4, "rival_mods_match_saves": False}))
+        # Deduplicates tournament rows, void rows, duplicate tags/timestamps, and cutoff boundaries,
+        # without breaking early when skipped entries precede valid Series 4 games.
+        since = at("2026-11-28T07:29:17Z")
+        series4_win = {**series4, "tag": "rhai5-ffa-20261228T143516Z", "at": "2026-12-28T14:35:17Z", "winner": "holy"}
+        seen_in_tourn = {**series4, "tag": "rhai5-ffa-20261228T110000Z", "at": "2026-12-28T11:00:00Z", "winner": "holy"}
+        unfinished_tourn = {**series4, "tag": "rhai5-ffa-20261228T113000Z", "at": "2026-12-28T11:30:00Z"}
+        void_game = {**series4, "tag": "rhai5-ffa-20261228T120000Z", "at": "2026-12-28T12:00:00Z"}
+        same_start = {**series4, "tag": "rhai5-ffa-20261228T102526Z-resume", "at": "2026-12-28T10:25:27Z"}
+        same_tag_new_at = {**series4, "tag": "rhai5-ffa-20261228T102526Z", "at": "2026-12-28T10:26:00Z"}
+        at_cutoff = {**series4, "tag": "rhai5-ffa-20261128T072917Z", "at": "2026-11-28T07:29:17Z"}
+        after_to = {**series4, "tag": "rhai5-ffa-20261229T000000Z", "at": "2026-12-29T00:00:00Z"}
+        tourn_rows = [
+            {"tag": "rhai5-ffa-20261228T110000Z", "game": "rhai5-ffa-20261228T110000Z", "outcome": "win"},
+            {"tag": "rhai5-ffa-20261228T113000Z", "game": "rhai5-ffa-20261228T113000Z", "outcome": "unfinished"},
+        ]
+        feed = [
+            self.row(), seen_in_tourn, void_game, at_cutoff,
+            series4, same_tag_new_at, same_start, unfinished_tourn, series4_win, after_to,
+        ]
+        with patch.object(general_page, "ledger_jsonl", return_value=feed), \
+                patch.object(ranks, "void_games", return_value={"rhai5-ffa-20261228T120000Z"}):
+            unbounded = elo_page.hotseat_other(ROOT, tourn_rows, since)
+            bounded = elo_page.hotseat_other(ROOT, tourn_rows, since, at("2026-12-28T14:35:17Z"))
+        self.assertEqual(unbounded, [{
+            "setup": "10P Pangaea (Large), Diplomatic victory off",
+            "opponent": "Lv 7 (Immortal) RHAI v5.222 Beta",
+            "speed": "Online", "ours": 5, "theirs": 5, "games": 4, "wins": 1,
+        }])
+        self.assertEqual(bounded, [{
+            "setup": "10P Pangaea (Large), Diplomatic victory off",
+            "opponent": "Lv 7 (Immortal) RHAI v5.222 Beta",
+            "speed": "Online", "ours": 5, "theirs": 5, "games": 3, "wins": 1,
+        }])
+        # `scoreboard()` carries `other_hotseat` when supplied and omits it when empty.
+        board = elo_page.scoreboard({}, {}, other_hotseat=bounded)
+        self.assertEqual(board["other_hotseat"], bounded)
+        self.assertNotIn("other_hotseat", elo_page.scoreboard({}, {}))
+        # `record()` surfaces Series 4 even when it was played after the newest rated-column game.
+        root = Readings.tree(1000.0, 1200.0)
+        older = [{**g, "diplo": True} for g in Verified.games("holy", 4, 1, 6, table="on", at_="2026-12-01T00:00:00Z")
+                 + Verified.games("holy", 4, 1, 6, table="on", at_="2026-12-28T08:00:00Z")]
+        with patch.object(elo_page, "benchmark_games", return_value=older), \
+                patch.object(elo_page, "official_games", return_value=[]), \
+                patch.object(elo_page, "hotseat_games", return_value=[]), \
+                patch.object(elo_page, "people_games", return_value=[]), \
+                patch.object(ranks, "results", return_value=[]), \
+                patch.object(ranks, "void_games", return_value=set()), \
+                patch.object(general_page, "ledger_jsonl", return_value=[at_cutoff, series4, series4_win]):
+            rec = elo_page.record(root)
+        self.assertEqual(rec["scoreboard"]["other_hotseat"], [{
+            "setup": "10P Pangaea (Large), Diplomatic victory off",
+            "opponent": "Lv 7 (Immortal) RHAI v5.222 Beta",
+            "speed": "Online", "ours": 5, "theirs": 5, "games": 2, "wins": 1,
+        }])
+
 
 class Scoreboard(unittest.TestCase):
     """Home's scoreboard (operator 2026-12-08: "we should have a noncheating
@@ -649,8 +866,8 @@ class Scoreboard(unittest.TestCase):
     elo in the ranking as well ... dev+<ai strategy> ... something like
     Dev+HolyRoller")."""
 
-    NAMES = {"holy": {"name": "HolyRoller", "tilt": "Religion"}, "siege": {"name": "SiegeTheDay", "tilt": "Domination"},
-             "tourist": {"name": "TouristTrap", "tilt": "Culture"}}
+    NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "siege": {"name": "SiegeTheDay", "tilt": "Domination"},
+             "tourist": {"name": "CultureShock", "tilt": "Culture"}}
     games = staticmethod(Verified.games)
 
     @staticmethod
@@ -756,7 +973,7 @@ class Scoreboard(unittest.TestCase):
         # Each category names them from the roster and the mods' own names.
         out = elo_page.verified(sorted(base + more, key=lambda g: g["at"]), self.NAMES)["continents6_no_diplo"]
         self.assertEqual((out["games"], out["rated"], out["rivals"]), (420, 420, 5))
-        self.assertEqual((out["boosted"][0]["name"], out["mods"][0]["name"], out["centaurs"][0]["name"]), ("HolyRoller", "RHAI v3.2.8", "HolyRoller"))
+        self.assertEqual((out["boosted"][0]["name"], out["mods"][0]["name"], out["centaurs"][0]["name"]), ("LeapOfFaith", "RHAI v3.2.8", "LeapOfFaith"))
 
     def test_the_mods_series_is_read_by_its_tags_each_game_against_the_mod_its_summary_names(self):
         rows = [self.row("20261206T030000Z", "DIFFICULTY_DEITY", "rival_victory"),
@@ -803,7 +1020,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(first["rhai-fair"], first["rhai-5-fair"])
         fair = first["rhai-5-fair"]
         self.assertEqual((fair["games"], fair["wins"], fair["bound"]), (1, 1, "upper"))
-        self.assertEqual(fair["matchup"], "5 seats against CIVVIS HolyRoller")
+        self.assertEqual(fair["matchup"], "5 seats against CIVVIS LeapOfFaith")
         self.assertEqual(first["rhai-5"]["bound"], "lower")
         later = cells(rows)
         self.assertEqual([later[mod]["games"] for mod in mods], [1, 2, 1])
@@ -811,12 +1028,19 @@ class Scoreboard(unittest.TestCase):
         self.assertNotIn("matchup", later["rhai-5-fair"])
         self.assertGreater(later["rhai-5-fair"]["elo"], later["rhai-fair"]["elo"])
 
+    def test_older_tournament_handles_match_the_current_roster(self):
+        roster = elo_page.ranks.roster(ROOT)
+        for old, key in (("ProdMaxxer", "foundry"), ("TouristTrap", "tourist"), ("HolyRoller", "holy")):
+            current = roster[key]["name"]
+            self.assertEqual(elo_page.tournament_handle(old), current)
+            self.assertEqual(elo_page.tournament_handle(current), current)
+
     def test_a_table_of_two_of_ours_and_four_ais_is_read_from_who_sat_and_who_won(self):
         spec = {"start": "civvis-t13-", "prefix": "civvis-t13-", "indefinite": True, "by_player": True,
                 "match": {"difficulty": "DIFFICULTY_PRINCE", "players": 6, "map": "Continents.lua"}}
 
-        def sat(winner, kind, ai="RHAI", second="SiegeTheDay", **more):
-            return {"players": [{"seat": 0, "name": "HolyRoller", "kind": "civvis", "seats": 1},
+        def sat(winner, kind, ai="RHAI", second="SiegeTheDay", first="LeapOfFaith", **more):
+            return {"players": [{"seat": 0, "name": first, "kind": "civvis", "seats": 1},
                                 {"seat": 1, "name": second, "kind": "civvis", "seats": 1, **more},
                                 {"seat": None, "name": ai, "kind": "ai", "seats": 4}], "winner": winner, "winner_kind": kind}
 
@@ -824,10 +1048,10 @@ class Scoreboard(unittest.TestCase):
                          civ="CIVILIZATION_ROME+CIVILIZATION_GAUL") for k in range(1, 7)]
         told = {rows[0]["tag"]: ("off", ["rhai"], sat("SiegeTheDay", "civvis")),
                 rows[1]["tag"]: ("on", [], sat("Firaxis AI", "ai", ai="Firaxis AI")),
-                rows[2]["tag"]: ("religion_off", ["rhai"], sat("HolyRoller", "civvis", cheat=3)),
+                rows[2]["tag"]: ("religion_off", ["rhai"], sat("HolyRoller", "civvis", first="HolyRoller", cheat=3)),
                 rows[3]["tag"]: ("off", ["rhai"], sat(None, None)),                         # nobody won
-                rows[4]["tag"]: ("off", ["rhai"], sat("HolyRoller", "civvis", second="Stranger")),   # not on the roster
-                rows[5]["tag"]: ("off", ["ai-booster"], sat("HolyRoller", "civvis"))}       # a mod with bonuses of its own
+                rows[4]["tag"]: ("off", ["rhai"], sat("LeapOfFaith", "civvis", second="Stranger")),   # not on the roster
+                rows[5]["tag"]: ("off", ["ai-booster"], sat("LeapOfFaith", "civvis"))}       # a mod with bonuses of its own
         games = elo_page.table_games(ROOT, rows, [spec], self.NAMES, said=lambda tags: {tag: told[tag] for tag in tags if tag in told})
         holy, siege = ("agent", "holy", 0), ("agent", "siege", 0)
         self.assertEqual([(g["level"], g["table"], g["seats"], g["winner"]) for g in games], [
@@ -953,7 +1177,7 @@ class Scoreboard(unittest.TestCase):
         # Second to the Prince AI, ahead of JackOfAllTrades alone: the place
         # says nothing (nobody rated was behind them), so their figure is at
         # most what it is. Ahead of a rated player it would be no bound
-        # (above, ahead of HolyRoller and the Prince AI).
+        # (above, ahead of LeapOfFaith and the Prince AI).
         self.assertEqual([(p_["name"], p_["games"], p_["wins"], p_["bound"]) for p_ in read["people"]],
                          [("dev", 1, 0, "upper")])
 
@@ -961,8 +1185,8 @@ class Scoreboard(unittest.TestCase):
         # Operator 2026-12-24: "lets use 20261224 instead of 26-12-24".
         for at, said in (("2026-12-24", "20261224"), ("2027-01-05T03:04:05Z", "20270105"), ("20261224", None), ("", None), (None, None)):
             self.assertEqual(elo_page.version(at), said)
-        self.assertEqual([elo_page.player_name(8, "CIVVIS HolyRoller", "20270105"), elo_page.player_name(6, "Firaxis"), elo_page.level_name(10)],
-                         ["Lv 8 (Deity) CIVVIS HolyRoller 20270105", "Lv 6 (Emperor) Firaxis", "Lv 10 (Deity+2)"])
+        self.assertEqual([elo_page.player_name(8, "CIVVIS LeapOfFaith", "20270105"), elo_page.player_name(6, "Firaxis"), elo_page.level_name(10)],
+                         ["Lv 8 (Deity) CIVVIS LeapOfFaith 20270105", "Lv 6 (Emperor) Firaxis", "Lv 10 (Deity+2)"])
 
     def test_every_player_has_a_row_rated_yet_or_not(self):
         games = sorted(
@@ -1017,16 +1241,16 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual({key: (rows[key]["player"], rows[key]["version"]) for key in (
             ("agent", "holy", 0), ("agent", "siege", 1), ("agent", "tourist", 0), ("mod", "rhai-5", 1), ("person", "dev", 0),
             ("centaur", "dev-54-holy", 0))}, {
-            ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS HolyRoller", {"elo": "20261201"}),
+            ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS LeapOfFaith", {"elo": "20261201"}),
             ("agent", "siege", 1): ("Lv 5 (King) CIVVIS SiegeTheDay", {"elo": "20261201"}),
-            ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS TouristTrap", {}),
+            ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS CultureShock", {}),
             ("mod", "rhai-5", 1): ("Lv 4 (Prince) RHAI v5.222 Beta", {}),
             ("person", "dev", 0): ("Lv 4 (Prince) Human Dev", {}),
-            ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-holyroller", {"elo": "20261201"})})
+            ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-leapoffaith", {"elo": "20261201"})})
         # A figure where the player's games in the category lead to Prince's, and nowhere else.
         holy = rows["agent", "holy", 0]
         self.assertEqual((holy["name"], holy["note"], holy["elo"]["continents6"]["games"], holy["elo"]["continents6"]["wins"]),
-                         ("HolyRoller", "Religion", 180, 50))
+                         ("LeapOfFaith", "Religion", 180, 50))
         self.assertEqual([holy["elo"][key] for key in elo_page.SCOREBOARD[1:]], [None, None, None])
         self.assertEqual(rows["agent", "tourist", 0]["elo"], dict.fromkeys(elo_page.SCOREBOARD))
         self.assertEqual(rows["person", "dev", 0]["elo"], dict.fromkeys(elo_page.SCOREBOARD))
@@ -1046,7 +1270,7 @@ class Scoreboard(unittest.TestCase):
         centaur = rows["centaur", "dev-54-holy", 0]
         self.assertEqual((centaur["name"], centaur["note"], centaur["person"], centaur["turn"], centaur["closer"],
                           centaur["elo"]["continents6_no_diplo"]["games"]),
-                         ("dev-54-holyroller", "Religion", "Dev", 54, "HolyRoller", 30))
+                         ("dev-54-leapoffaith", "Religion", "Dev", 54, "LeapOfFaith", 30))
         # No reading (no run ledger), no scoreboard.
         self.assertIsNone(elo_page.scoreboard(None, self.NAMES))
 
@@ -1072,8 +1296,8 @@ class Scoreboard(unittest.TestCase):
         base = (
             self.games("holy", 4, 40, 60, table="on")
             + self.games("holy", 4, 30, 60, table="off")
-            + self.games("holy", 4, 20, 60, table="religion_off")
-            + self.games("holy", 4, 15, 60, rivals=1, table="duel")
+            + self.games("moonshot", 4, 20, 60, table="religion_off")
+            + self.games("siege", 4, 15, 60, rivals=1, table="duel")
         )
         with_dev = sorted(elo_page.official_games(ROOT, dev_on) + base, key=lambda g: g["at"])
         fits = elo_page.verified(with_dev, self.NAMES)
@@ -1110,7 +1334,7 @@ class Scoreboard(unittest.TestCase):
         denote the turn the switchover happened, adjusted to online speed. so
         dev-54-holyroller could be a game started by dev and played to turn
         54 and handed over then to holyroller"."""
-        self.assertEqual(elo_page.centaur_name("dev", 54, "HolyRoller"), "dev-54-holyroller")
+        self.assertEqual(elo_page.centaur_name("dev", 54, "LeapOfFaith"), "dev-54-leapoffaith")
         self.assertEqual(elo_page.centaur_name("Dev", None, "jack"), "dev-?-jack")
         # Counted at Online speed by the cost ratio: Standard's 108 is Online's 54.
         self.assertEqual([elo_page.online_turn(turn, speed) for turn, speed in (
@@ -1119,12 +1343,15 @@ class Scoreboard(unittest.TestCase):
             (0, "GAMESPEED_STANDARD"), ("54", "gamespeed_online"))], [54, 54, 54, 54, 54, 75, 55, 1, 0, 54])
         for turn, speed in ((None, None), (True, None), (-1, None), ("soon", None), (54, "GAMESPEED_SOMETHING")):
             self.assertIsNone(elo_page.online_turn(turn, speed), (turn, speed))
-        # The table is the engine's own (`GameSpeed::cost_percent`).
+        # The table is the engine's own (`GameSpeed::cost_percent`), which has
+        # two longer speeds besides that Civilization VI does not play.
         setup = (ROOT / "crates/civvis-rules/src/setup.rs").read_text(encoding="utf-8")
         body = setup[setup.index("pub const fn cost_percent"):]
         body = body[:body.index("}")]
         engine = {f"GAMESPEED_{name.upper()}": int(n) for name, n in re.findall(r"Self::(\w+) => (\d+)", body)}
-        self.assertEqual(engine, elo_page.SPEED_COST_PERCENT)
+        self.assertEqual({speed: engine.get(speed) for speed in elo_page.SPEED_COST_PERCENT}, elo_page.SPEED_COST_PERCENT)
+        self.assertEqual(set(engine) - set(elo_page.SPEED_COST_PERCENT),
+                         {"GAMESPEED_ULTRAMARATHON", "GAMESPEED_SUPERULTRAMARATHON"})
         # A line's handover turn is counted at Online speed for its name; a
         # game at another speed stands in none of the four categories, which
         # are Online's (`research_page.rate_table`), so the board holds
@@ -1159,7 +1386,7 @@ class Scoreboard(unittest.TestCase):
         is fitted for, the nearest one (`CONTROL`); a level by its stand-in,
         Prince's the anchor; the players who play no self-play keep dashes."""
         def fit(holy: float, tables: int, players: int) -> dict:
-            rows = [{"kind": "agent", "id": "holy", "name": "HolyRoller", "tilt": "Religion", "elo": holy, "margin": 30.0,
+            rows = [{"kind": "agent", "id": "holy", "name": "LeapOfFaith", "tilt": "Religion", "elo": holy, "margin": 30.0,
                      "games": 400, "wins": 250, "bound": "", "sd": 15.0},
                     {"kind": "rung", "name": "Prince", "levels": [4], "elo": 1000.0, "margin": 0}]
             return {"strategies": {"rows": rows, "tables": tables, "players": players, "turns": 250},
@@ -1217,11 +1444,11 @@ class Testable(unittest.TestCase):
     in the simulator alone, and no Elo table lists one."""
 
     #: The roster on 2026-12-23: the six a Civilization VI seat is rated as,
-    #: and the five of the simulator alone. ProdMaxxer joined after the last
+    #: and the five of the simulator alone. HammerTime joined after the last
     #: rating run, so the published fits do not have to know it yet.
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
     SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
-                 "foundry": "ProdMaxxer"}
+                 "foundry": "HammerTime"}
     UNRATED = set()
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
@@ -1696,6 +1923,9 @@ class Page(unittest.TestCase):
         self.assertEqual(sections, ["elo-leaderboard", "elo-over-time"])
         self.assertNotIn('id="elo-levels"', PAGE)
         self.assertIn('<h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>', PAGE)
+        self.assertIn('<p class="elo-key-hint" id="elo-key-hint">', PAGE)
+        self.assertIn("CIVVIS strategies (simulator self-play)", PAGE)
+        self.assertIn("Firaxis AI levels (Civ VI benchmarks)", PAGE)
 
 
     def test_every_figure_is_shown_with_the_diplomatic_victory_on_and_off(self):
@@ -1739,7 +1969,7 @@ class Page(unittest.TestCase):
             "setups": {"continents6": {}},
             "control": {"pangaea2_domination": {}},
             "verified": {"continents6": {}},
-            "scoreboard": {"rows": [{"name": "HolyRoller"}]},
+            "scoreboard": {"rows": [{"name": "LeapOfFaith"}]},
             "unlisted": ["OldGuard"],
             "strategies": {"rows": []}, "people": [], "fits": 3, "afresh": [],
         }
@@ -1807,6 +2037,25 @@ class TheLevelsAreToldApart(unittest.TestCase):
         # by our agents' self-play ratings, so one player has two figures.
         self.assertEqual(PAGE.count(". The table above has its own."), 1)
         self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
+
+    def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
+        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry"):
+            self.assertIn(f"{key}: ", PAGE)
+        self.assertIn("const lineNote = (line) =>", PAGE)
+        self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)
+        self.assertIn('if (note) th.title = line.name + " \\u2014 " + note;', PAGE)
+        self.assertIn('title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>', PAGE)
+        self.assertIn('<details class="fine" id="elo-over-time-fine" title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">', PAGE)
+
+    def test_structured_search_metadata_is_valid_json_ld(self):
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(block, "ELO Rankings should expose Schema.org Dataset JSON-LD")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "Dataset")
+        self.assertEqual(data.get("url"), "https://civvis.ai/charts/elo-rankings/")
+        self.assertTrue(data.get("isAccessibleForFree"))
+        self.assertIn("RomanHoliday's AI Rework (RHAI)", data.get("description", ""))
 
 
 if __name__ == "__main__":

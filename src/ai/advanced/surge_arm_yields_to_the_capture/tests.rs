@@ -102,3 +102,33 @@ fn without_a_capture_reading_the_arming_surge_keeps_its_hold() {
     );
     assert!(!g.is_at_war(0, 1));
 }
+
+#[test]
+fn large_no_barbarians_board_arms_surge_arm_yields_to_capture_with_parity() {
+    let g = Game::new_full(6, 74, 46, 936_012, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+
+    let dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!dom.surge_arm_yields_to_the_capture);
+    assert!(
+        dom.surge_arm_yield_reads(&g, 0, AirSurgePhase::Arm, || true),
+        "Domination seat auto-arms surge-arm-yields-to-the-capture on large No-Barbarians board"
+    );
+
+    let science = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!science.surge_arm_yield_reads(&g, 0, AirSurgePhase::Arm, || true));
+
+    let mut frozen = dom.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.surge_arm_yield_reads(&g, 0, AirSurgePhase::Arm, || true),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !dom.surge_arm_yield_reads(&with_barbs, 0, AirSurgePhase::Arm, || true),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}

@@ -136,7 +136,9 @@ pub(super) struct ReceiptNeeds {
     pub(super) improvements: bool,
     pub(super) levies: bool,
     pub(super) detours: bool,
+    pub(super) capped_walks: bool,
     pub(super) pillages: bool,
+    pub(super) spreader_escape: bool,
 }
 
 /// Ledger evidence and state frames stamped with one of `turns`.
@@ -177,13 +179,15 @@ pub(super) fn ledger_evidence_and_states(
         .iter()
         .chain(host_move_postconditions::ARRIVAL_KINDS)
         .chain(needs.pillages.then_some(&"tiles"))
+        .chain(needs.spreader_escape.then_some(&"spreader_escaped"))
     {
         // Most turns have no repair request. Do not search the growing log
         // for another event kind unless this settlement can use it.
         if (*kind == "repair_result" && !needs.repairs)
             || (*kind == "queue_follow_up_unlanded" && !needs.improvements)
             || (*kind == "levy" && !needs.levies)
-            || (matches!(*kind, "move_capped" | "escort_cap_synced") && !needs.detours)
+            || (*kind == "move_capped" && !needs.detours && !needs.capped_walks)
+            || (*kind == "escort_cap_synced" && !needs.detours)
         {
             continue;
         }
@@ -698,6 +702,48 @@ pub(super) fn host_refused_fortify(
 /// The rival was asked nothing, so it is no refusal and starts no retry clock.
 pub(super) const PEACE_NOT_ASKED: &str = "peace_not_asked";
 
+/// In Single Player another CIVVIS seat can still be considering the
+/// offer on the next board. The turn 180 treaty was still in the outbox
+/// on 181 and accepted on 182. Nothing has established peace or a refusal
+/// until the other seat acts.
+fn pending_solo_peace(
+    target: i64,
+    turn: u64,
+    after: &civvis::mirror::StateSnapshot,
+    evidence: &[serde_json::Value],
+) -> bool {
+    let Some(board) = &after.deals else {
+        return false;
+    };
+    let treaty = |side: &serde_json::Value| {
+        side.as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                item["type"] == "AGREEMENT" && item["name"] == "MAKE_PEACE" && item["duration"] == 0
+            })
+        })
+    };
+    board["v"] == 1
+        && evidence.iter().any(|e| {
+            e["kind"] == "deal_answer"
+                && e["session"] == "CIVVIS_SOLO_ASK"
+                && e["verb"] == "PEACE"
+                && e["turn"] == turn
+                && e["to"] == target
+                && e["to_kind"] == "civvis"
+                && e["sent"] == true
+                && e["pending_from_us"] == true
+        })
+        && board["outgoing"].as_array().is_some_and(|offers| {
+            offers.iter().any(|offer| {
+                offer["to"] == target
+                    && offer["to_kind"] == "civvis"
+                    && offer["proposed_turn"] == turn
+                    && treaty(&offer["give"])
+                    && treaty(&offer["get"])
+            })
+        })
+}
+
 /// A diplomatic reply proves that an offer was answered, not that war ended.
 pub(super) fn verify_peace(
     subject: Option<i64>,
@@ -745,6 +791,9 @@ pub(super) fn verify_peace(
         }) =>
         {
             failed(PEACE_NOT_ASKED)
+        }
+        None if war_now == Some(true) && pending_solo_peace(target, turn, after, evidence) => {
+            Verdict::Unverifiable
         }
         None => failed("no_peace_response"),
     }

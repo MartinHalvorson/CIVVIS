@@ -528,6 +528,35 @@ fn the_backlog_builder_spares_science_in_progress() {
     assert_eq!(mixed.cities[&second].queue.first(), Some(&unit("builder")));
 }
 
+#[test]
+fn large_no_barbarians_board_arms_science_heads_keep_their_queue_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 51_209, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    let cid = g.found_city_for(0, (10, 10), None);
+    g.cities.get_mut(&cid).unwrap().queue = vec![building("library")];
+
+    let planning = AdvancedAi::new();
+    assert!(!planning.science_heads_keep_their_queue);
+    assert!(
+        planning.science_head_keeps_its_queue(&g, cid),
+        "large No-Barbarians planning seat preserves in-progress Campus buildings"
+    );
+
+    let mut frozen = planning.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.science_head_keeps_its_queue(&g, cid),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !planning.science_head_keeps_its_queue(&with_barbs, cid),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}
+
 /// One pass over the cities takes the empire-wide backlog census once, not
 /// once per city, and both idle-queue passes do.
 ///
@@ -1169,5 +1198,266 @@ fn backlog_builder_routes_past_first_campus_reclaim_and_keeps_frozen_parity() {
         frozen_g.cities[&capital].queue.first(),
         Some(&builder),
         "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn planning_caps_simultaneous_and_wartime_backlog_builders_with_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire_with_majors(2, 30, 20);
+    // Found a 3rd city so cap = ceil(3/2).clamp(2, 4) = 2 < n_cities = 3.
+    let home = game.cities[&capital].pos;
+    let second_pos = game.cities[&second].pos;
+    let sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    let mut third = None;
+    for site in sites {
+        if game.wdist(site, home) < 4 || game.wdist(site, second_pos) < 4 {
+            continue;
+        }
+        let settler = game.spawn_unit("settler", 0, site);
+        if game.apply(0, &Action::FoundCity { unit: settler }).is_ok() {
+            third = game
+                .player_city_ids(0)
+                .into_iter()
+                .find(|cid| game.cities[cid].pos == site);
+            break;
+        }
+        game.remove_unit(settler);
+    }
+    let third = third.expect("fixture: third city founds");
+    let third_center = game.cities[&third].pos;
+    let third_owned: Vec<Pos> = game.cities[&third].owned_tiles.to_vec();
+    for pos in third_owned {
+        if pos == third_center || game.map.tiles[&pos].district.is_some() {
+            continue;
+        }
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = true;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    game.cities.get_mut(&third).unwrap().pop = 4;
+    game.cities.get_mut(&third).unwrap().queue = vec![unit("warrior")];
+
+    let mut ai = armed();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    let plan = ai.assess(&game, 0);
+
+    // 1. All three passes in the same turn queue at most ONE simultaneous
+    // backlog Builder under planning rules.
+    let mut single_pass = game.clone();
+    single_pass.cities.get_mut(&third).unwrap().queue.clear();
+    ai.claim_worked_backlog_builder_first(&mut single_pass, 0, &plan);
+    ai.claim_backlog_builder(&mut single_pass, 0, &plan);
+    ai.claim_idle_queue_for_worked_backlog(&mut single_pass, 0, &plan);
+    assert_eq!(
+        builders_at_head(&single_pass),
+        1,
+        "planning caps simultaneous backlog Builders to one city at a time"
+    );
+
+    // 2. Two Builders already afield reach the 3-city cap (2) under planning,
+    // while a frozen chair still claims up to n_cities (3).
+    let mut capped = game.clone();
+    for _ in 0..2 {
+        let uid = capped.spawn_unit("builder", 0, home);
+        capped.units.get_mut(&uid).unwrap().charges = 1;
+    }
+    let plan_capped = ai.assess(&capped, 0);
+    let mut live_capped = capped.clone();
+    ai.claim_backlog_builder(&mut live_capped, 0, &plan_capped);
+    assert_eq!(
+        builders_at_head(&live_capped),
+        0,
+        "planning respects ceil(n/2).clamp(2, 4) concurrent backlog Builder cap"
+    );
+    let mut frozen = armed();
+    frozen.enable_the_worked_backlog_gets_its_builder_first();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_capped = capped;
+    frozen.claim_backlog_builder(&mut frozen_capped, 0, &plan_capped);
+    assert_eq!(
+        builders_at_head(&frozen_capped),
+        1,
+        "frozen rival chair preserves n_cities cap"
+    );
+
+    // 3. Outgunned in a major war with 1 Builder already afield: planning
+    // leaves queues to military/infrastructure instead of claiming a 2nd.
+    let mut war_g = game;
+    for cid in war_g.player_city_ids(0) {
+        war_g.cities.get_mut(&cid).unwrap().queue = vec![building("monument")];
+    }
+    war_g.at_war.insert((0, 1));
+    let b1 = war_g.spawn_unit("builder", 0, home);
+    war_g.units.get_mut(&b1).unwrap().charges = 1;
+    for _ in 0..3 {
+        war_g.spawn_unit("warrior", 0, home);
+    }
+    let enemy_pos = war_g
+        .player_unit_ids(1)
+        .first()
+        .map(|uid| war_g.units[uid].pos)
+        .unwrap_or(home);
+    for _ in 0..4 {
+        war_g.spawn_unit("knight", 1, enemy_pos);
+    }
+    assert!(war_g.military_power(1) > war_g.military_power(0));
+    let plan_war = ai.assess(&war_g, 0);
+    let mut live_war = war_g.clone();
+    ai.claim_backlog_builder(&mut live_war, 0, &plan_war);
+    assert_eq!(
+        builders_at_head(&live_war),
+        0,
+        "outgunned seat at major war with 1 Builder afield skips a 2nd backlog Builder"
+    );
+    let mut frozen_war = war_g;
+    frozen.claim_backlog_builder(&mut frozen_war, 0, &plan_war);
+    assert_eq!(
+        builders_at_head(&frozen_war),
+        1,
+        "frozen rival chair preserves pre-fix wartime Builder claim"
+    );
+}
+
+#[test]
+fn planning_spares_factory_and_producer_claims_from_backlog_builder() {
+    let (mut game, capital, second) = backlogged_empire();
+    let home = game.cities[&capital].pos;
+    let second_pos = game.cities[&second].pos;
+    // Add a 3rd city so `factory_claim_holds` / `producer_zone_claim_holds` are active.
+    let sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    for site in sites {
+        if game.wdist(site, home) < 4 || game.wdist(site, second_pos) < 4 {
+            continue;
+        }
+        let settler = game.spawn_unit("settler", 0, site);
+        if game.apply(0, &Action::FoundCity { unit: settler }).is_ok() {
+            break;
+        }
+        game.remove_unit(settler);
+    }
+    game.players[0].techs.insert(crate::name!("apprenticeship"));
+    game.players[0]
+        .techs
+        .insert(crate::name!("industrialization"));
+    crate::game::install_test_district(&mut game, capital, "industrial_zone");
+    game.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .push(crate::name!("workshop"));
+    let factory = building("factory");
+    assert!(game.can_produce(0, capital, &factory));
+    game.cities.get_mut(&capital).unwrap().queue = vec![factory.clone()];
+    game.cities.get_mut(&second).unwrap().queue = vec![unit("warrior")];
+    // Make `capital` clearly the fastest city so it would otherwise win the
+    // backlog Builder claim while Factory still takes > 1 turn.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 15.0,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+
+    let mut ai = armed();
+    ai.enable_industrial_zone_claims_the_factory();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.factory_claim_holds(&game, 0, capital, &plan, &factory),
+        "fixture: capital holds a Factory claim"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_backlog_builder(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&factory),
+        "planning spares a held Factory instead of overwriting it with a Builder"
+    );
+    assert_eq!(
+        builders_at_head(&live_g),
+        1,
+        "another city trains the backlog Builder instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn large_no_barbarians_board_arms_science_multiplier_payoff_and_restores_prod_builders_flag() {
+    let mut g = Game::new_full(6, 74, 46, 811_005, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let cid = g.found_city_for(0, (10, 10), None);
+    for pid in 1..6 {
+        g.found_city_for(pid, (10 + ((pid - 1) as i32) * 10, 20), None);
+    }
+    g.current = 0;
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].policies.insert(crate::name!("rationalism"));
+    let campus_pos = (11, 10);
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pop = 15;
+    city.districts.insert(crate::name!("campus"), campus_pos);
+    g.board_written();
+
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let mut ai = AdvancedAi::new();
+    assert!(!ai.science_multiplier_payoff);
+    assert!(!ai.base.prod_tiles_call_the_builders);
+    let counts = ai.counts(&g, 0);
+    let planning_val = ai.production_value(&g, 0, cid, &library, &plan, &counts);
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let frozen_val = frozen.production_value(&g, 0, cid, &library, &plan, &counts);
+    assert!(
+        planning_val > frozen_val,
+        "large No-Barbarians planning seat prices Rationalism Campus multiplier ({planning_val} > {frozen_val})"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    let barb_val = ai.production_value(&with_barbs, 0, cid, &library, &plan, &counts);
+    assert!(
+        (barb_val - frozen_val).abs() < 1e-6,
+        "Barbarian-active board keeps explicit opt-in parity ({barb_val} vs {frozen_val})"
+    );
+
+    ai.take_turn_inner(&mut g, 0);
+    assert!(
+        !ai.base.prod_tiles_call_the_builders,
+        "turn-scoped prod-tiles-call-the-builders override restores caller flag after turn"
     );
 }

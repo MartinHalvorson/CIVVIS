@@ -1,4 +1,4 @@
-//! Balanced capital yields for simultaneous BBG teams.
+//! Balanced capital yields for BBG teams and free-for-alls.
 //!
 //! BBG 7.5.1, scripts/bbg_script.lua:856–986 (OnBCYCityBuiltStandard)
 //! uses Hill_CutOffYieldValues on flats as well as hills. Those six values
@@ -6,6 +6,8 @@
 //! 2 Food and 1 Production. The only possible grant is one Production.
 //! This is a city modifier. A civ bonus or a neighbouring wonder still
 //! stacks, and neither counts as the ground on which the city was founded.
+
+mod ffa;
 
 use super::*;
 use crate::world::Tile;

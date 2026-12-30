@@ -56,7 +56,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.granary_claims_the_bound_queue
+        if !(self.granary_claims_the_bound_queue || self.large_no_barbarians_planning_game(g))
             || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
         {
             return None;
@@ -99,12 +99,24 @@ impl AdvancedAi {
     /// Site, Shrine or Temple, not finishing this turn, and not a military
     /// unit while a major is at war with us or a paid defender close to
     /// completion with barbarians outside an unwalled city.
+    #[cfg(test)]
     fn bound_granary_may_defer(
         g: &Game,
         pid: usize,
         cid: u32,
         item: &Item,
         at_major_war: bool,
+    ) -> bool {
+        Self::bound_granary_may_defer_inner(g, pid, cid, item, at_major_war, false)
+    }
+
+    fn bound_granary_may_defer_inner(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        at_major_war: bool,
+        planning: bool,
     ) -> bool {
         if Self::live_gp_cultural_building_commitment(g, pid, cid, item) {
             return false;
@@ -132,7 +144,25 @@ impl AdvancedAi {
                 }
             }
             Item::Building { building } => {
-                !g.rules.is_wall(*building)
+                let core_district_building = planning
+                    && g.rules.buildings.get(building).is_some_and(|spec| {
+                        matches!(
+                            spec.replaces.unwrap_or(*building).as_str(),
+                            "library"
+                                | "university"
+                                | "research_lab"
+                                | "amphitheater"
+                                | "art_museum"
+                                | "archaeological_museum"
+                                | "broadcast_center"
+                                | "workshop"
+                                | "factory"
+                                | "market"
+                                | "bank"
+                        ) || building.as_str().contains("power_plant")
+                    });
+                !core_district_building
+                    && !g.rules.is_wall(*building)
                     && !matches!(building.as_str(), "shrine" | "temple")
                     && g.rules
                         .buildings
@@ -141,7 +171,19 @@ impl AdvancedAi {
             }
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
-                family != crate::name!("aqueduct")
+                let core_specialty = planning
+                    && matches!(
+                        family.as_str(),
+                        "campus"
+                            | "theater_square"
+                            | "industrial_zone"
+                            | "commercial_hub"
+                            | "harbor"
+                            | "spaceport"
+                            | "encampment"
+                    );
+                !core_specialty
+                    && family != crate::name!("aqueduct")
                     && family != crate::name!("holy_site")
                     && family != crate::name!("government_plaza")
             }
@@ -232,7 +274,7 @@ impl AdvancedAi {
     /// build in time puts it at the head of its queue, idle or over a
     /// deferrable item. Exact no-op with the gene off.
     pub(super) fn claim_bound_granaries(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.granary_claims_the_bound_queue {
+        if !(self.granary_claims_the_bound_queue || self.large_no_barbarians_planning_game(g)) {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
@@ -315,7 +357,14 @@ impl AdvancedAi {
                                 &granary,
                                 g.builder_charges(pid).max(1),
                             ))
-                        || !Self::bound_granary_may_defer(g, pid, cid, item, at_major_war)
+                        || !Self::bound_granary_may_defer_inner(
+                            g,
+                            pid,
+                            cid,
+                            item,
+                            at_major_war,
+                            self.plays_planning_rules(),
+                        )
                     {
                         continue;
                     }

@@ -80,15 +80,15 @@ pub(super) struct PendingOrders {
     pub(super) before: StateSnapshot,
 }
 
-/// A replan can reopen a strike the host dropped from the queue.
-/// Keep that first order out of combat matching and refusal memory,
+/// A replan can reopen a strike or rebase the host dropped from the queue.
+/// Keep that first order out of receipt matching and refusal memory,
 /// but include it once in the turn's issued and unverifiable counts.
 /// In a Single Player save a Submarine's discarded shot and its retry
 /// were both sent on turn 183. Only the retry could have fired.
 #[derive(Default)]
-pub(super) struct DiscardedStrikes(BTreeMap<u32, Vec<IssuedOrder>>);
+pub(super) struct DiscardedOrders(BTreeMap<u32, Vec<IssuedOrder>>);
 
-impl DiscardedStrikes {
+impl DiscardedOrders {
     pub(super) fn record(&mut self, previous: &mut PendingOrders, index: usize) {
         let order = previous.orders.remove(index);
         self.0.entry(previous.turn).or_default().push(order);
@@ -356,7 +356,7 @@ pub(super) fn settle_pending_orders(
         after,
         tiles,
         refusals,
-        &mut DiscardedStrikes::default(),
+        &mut DiscardedOrders::default(),
     )
     .0
 }
@@ -367,7 +367,7 @@ pub(super) fn settle_pending_orders_with_moves(
     after: &StateSnapshot,
     tiles: &Snapshot,
     refusals: &mut HostOrderRefusals,
-    discarded: &mut DiscardedStrikes,
+    discarded: &mut DiscardedOrders,
 ) -> (Vec<Order>, host_move_refusal::Readbacks) {
     let mut rows = Vec::new();
     let mut moves = host_move_refusal::Readbacks::new();
@@ -382,6 +382,15 @@ pub(super) fn settle_pending_orders_with_moves(
     let mut orders = answered.iter().flat_map(|frame| &frame.orders);
     let repairs =
         |order: &IssuedOrder| order.kind == "unit" && order.verb.as_deref() == Some("REPAIR");
+    let spreader_escape = answered.iter().any(|frame| {
+        frame.frame > 0
+            && frame.before.seat.computer
+            && frame
+                .before
+                .units
+                .iter()
+                .any(|unit| matches!(unit.kind.as_str(), "UNIT_MISSIONARY" | "UNIT_APOSTLE"))
+    });
     let needs = ReceiptNeeds {
         repairs: orders.clone().any(repairs),
         improvements: orders.clone().any(|order| {
@@ -397,6 +406,14 @@ pub(super) fn settle_pending_orders_with_moves(
             .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("PILLAGE")),
         levies: orders.any(|order| order.kind == "levy"),
         detours: native_settler_detour::needs_quotes(&answered, after),
+        capped_walks: answered.iter().any(|frame| {
+            frame.before.seat.computer
+                && frame
+                    .orders
+                    .iter()
+                    .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("MOVE_TO"))
+        }),
+        spreader_escape,
     };
     let turns: Vec<u32> = answered.iter().flat_map(|p| [p.turn, p.turn + 1]).collect();
     let (evidence, states, arrivals) = ledger_evidence_and_states(events, &turns, needs);

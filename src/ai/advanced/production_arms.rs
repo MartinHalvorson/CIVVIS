@@ -60,7 +60,9 @@ impl AdvancedAi {
             return 0.0;
         }
         let family = g.district_family(district);
-        if !matches!(family.as_str(), "aqueduct" | "dam" | "canal") {
+        let bbg_neighborhood =
+            self.plays_planning_rules() && g.base_ruleset.uses_bbg() && family == "neighborhood";
+        if !matches!(family.as_str(), "aqueduct" | "dam" | "canal") && !bbg_neighborhood {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {
@@ -268,6 +270,44 @@ impl AdvancedAi {
             && (family == "commercial_hub"
                 || (family == "harbor"
                     && !Self::city_holds_district_family(g, city, "commercial_hub")));
+        // Planning Science seats also keep trade-capacity Hubs/Harbors and a
+        // bounded Theater Square core available beside standing Campuses after
+        // specialization opens (turn 84 on Online via `science-specializes-earlier`),
+        // so assigned Science does not starve Trade Routes or lag 4+ civics
+        // behind adaptive Science (`Enlightenment`, `Space Race`,
+        // `Globalization`, `Synthetic Technocracy`). Spaceport cities and
+        // cities without a standing Campus keep the narrow Campus/IZ contract.
+        let science_trade_support = self.plays_planning_rules()
+            && self.victory_target == Some(VictoryTarget::Science)
+            && city_count >= 3
+            && (g.trade_capacity(pid).max(0) as usize) < city_count
+            && Self::city_holds_district_family(g, city, "campus")
+            && (family == "commercial_hub"
+                || (family == "harbor"
+                    && !Self::city_holds_district_family(g, city, "commercial_hub")));
+        let science_civic_support = self.plays_planning_rules()
+            && self.victory_target == Some(VictoryTarget::Science)
+            && family == "theater_square"
+            && Self::city_holds_district_family(g, city, "campus")
+            && !Self::city_has_spaceport_commitment(g, cid)
+            && (!g.players[pid]
+                .civics
+                .contains(&crate::name!("globalization"))
+                || !g.players[pid]
+                    .civics
+                    .contains(&crate::name!("synthetic_technocracy")))
+            && g.player_city_ids(pid)
+                .into_iter()
+                .filter(|other| {
+                    let other_city = &g.cities[other];
+                    Self::city_holds_district_family(g, other_city, "theater_square")
+                        || other_city.queue.iter().any(|queued| {
+                            matches!(queued, Item::District { district, .. }
+                                if g.district_family(*district) == "theater_square")
+                        })
+                })
+                .count()
+                < (city_count / 2).clamp(2, 4);
         // A named Science seat has a narrower district contract than
         // the adaptive stock lane. Once Campus buildings are caught
         // up, generic Culture/Gold/Faith districts otherwise remain
@@ -286,6 +326,11 @@ impl AdvancedAi {
         if self.adaptive_skips_lost_prophet_holy_site(g, pid, plan, family.as_str()) {
             return -10_000.0;
         }
+        let science_culture_defense = self.large_no_barbarians_planning_game(g)
+            && family == "theater_square"
+            && !Self::city_has_spaceport_commitment(g, cid)
+            && (self.culture_defense_urgency(g, pid) > 0.0
+                || self.culture_floor_shortfall(g, pid) > 0.15);
         if self.victory_target == Some(VictoryTarget::Science)
             && specialization_active
             && matches!(
@@ -293,6 +338,9 @@ impl AdvancedAi {
                 "theater_square" | "commercial_hub" | "preserve"
             )
             && !trade_network_district
+            && !science_trade_support
+            && !science_civic_support
+            && !science_culture_defense
         {
             return -10_000.0;
         }
@@ -301,6 +349,7 @@ impl AdvancedAi {
             && family == "harbor"
             && science_harbor_reserved
             && !trade_network_district
+            && !science_trade_support
         {
             return -10_000.0;
         }
@@ -403,6 +452,11 @@ impl AdvancedAi {
             // defer the fresh Theater, not the other civilian or army options.
             return -10_000.0;
         }
+        let iz_core_base = if self.large_no_barbarians_planning_game(g) {
+            130.0
+        } else {
+            90.0
+        };
         let balanced_core = if theater_yields {
             0.0
         } else if self.first_district_first {
@@ -415,7 +469,8 @@ impl AdvancedAi {
             // and never wired (`campus_keeps_asking` is a literal).
             let base = match family.as_str() {
                 "campus" | "theater_square" | "commercial_hub" => 130.0,
-                "harbor" | "industrial_zone" => 90.0,
+                "industrial_zone" => iz_core_base,
+                "harbor" => 90.0,
                 _ => 0.0,
             };
             if family == "campus" && city.pop >= 4 {
@@ -427,7 +482,8 @@ impl AdvancedAi {
         } else if !core_capped {
             match family.as_str() {
                 "campus" | "theater_square" | "commercial_hub" => 130.0,
-                "harbor" | "industrial_zone" => 90.0,
+                "industrial_zone" => iz_core_base,
+                "harbor" => 90.0,
                 _ => 0.0,
             }
         } else {
@@ -645,11 +701,24 @@ impl AdvancedAi {
             (GrandStrategy::Science, "commercial_hub" | "harbor") if trade_network_district => {
                 TRADE_NETWORK_DISTRICT
             }
+            (GrandStrategy::Science, "commercial_hub" | "harbor")
+                if science_trade_support
+                    && (g.trade_capacity(pid).max(0) as usize) < city_count.max(1) =>
+            {
+                125.0
+            }
             (GrandStrategy::Conquest, "commercial_hub") if self.trade_route_network => {
                 TRADE_NETWORK_CONQUEST_DISTRICT
             }
             // See `tally_culture`: the civic tree pays three a rung.
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
+            (GrandStrategy::Science, "theater_square") if science_civic_support => {
+                if self.large_no_barbarians_planning_game(g) {
+                    240.0
+                } else {
+                    120.0
+                }
+            }
             (GrandStrategy::Science, "industrial_zone") => 150.0,
             (GrandStrategy::Religion, "holy_site") => 210.0,
             // Once a Religion seat has established a core Holy Site base,
@@ -682,7 +751,76 @@ impl AdvancedAi {
                 130.0
             }
             (GrandStrategy::Culture, "theater_square") => 850.0,
+            // Under BBG 7.5.1, Shopping Malls grant +10 Tourism (+10/+20 Gold,
+            // +1 Amenity) and Neighborhoods cost only 40 Production while adding
+            // +1 adjacency to every adjacent specialty district. Give Culture
+            // cities with a Theater Square their first Neighborhood to unlock
+            // Shopping Malls without spamming multiple Neighborhoods.
+            (GrandStrategy::Culture, "neighborhood")
+                if self.plays_planning_rules()
+                    && g.base_ruleset.uses_bbg()
+                    && !threatened
+                    && Self::city_holds_district_family(g, city, "theater_square")
+                    && !Self::city_holds_district_family(g, city, "neighborhood") =>
+            {
+                if g.players[pid].civics.contains(&crate::name!("capitalism")) {
+                    260.0
+                } else {
+                    140.0
+                }
+            }
             (GrandStrategy::Culture, "preserve") => 210.0,
+            (GrandStrategy::Culture, "commercial_hub" | "harbor")
+                if self.plays_planning_rules()
+                    && !Self::city_holds_district_family(g, city, "commercial_hub")
+                    && !Self::city_holds_district_family(g, city, "harbor")
+                    && (g.trade_capacity(pid).max(0) as usize)
+                        < g.players
+                            .iter()
+                            .filter(|p| p.id != pid && p.alive && p.is_major())
+                            .count() =>
+            {
+                190.0
+            }
+            // Culture seats need Flight (Improvement Tourism), Radio (Broadcast
+            // Centers + Seaside Resorts), and Computers (+25% empire Tourism)
+            // before rival domestic bars explode. Keep a bounded Campus core
+            // until those three techs land; on large No-Barbarians empires allow
+            // up to 6 Campuses and permit Campus placement directly once three
+            // Theater Squares already stand.
+            (GrandStrategy::Culture, "campus")
+                if self.plays_planning_rules()
+                    && !self.culture_releases_science_claims(g, pid)
+                    && (Self::city_holds_district_family(g, city, "theater_square")
+                        || (self.large_no_barbarians_planning_game(g)
+                            && g.player_city_ids(pid)
+                                .into_iter()
+                                .filter(|c| {
+                                    g.city_has_district_family(
+                                        &g.cities[c],
+                                        crate::name!("theater_square"),
+                                    )
+                                })
+                                .count()
+                                >= 3))
+                    && g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|c| {
+                            g.city_has_district_family(&g.cities[c], crate::name!("campus"))
+                                || g.cities[c].queue.iter().any(|queued| {
+                                    matches!(queued, Item::District { district, .. }
+                                        if g.district_family(*district) == "campus")
+                                })
+                        })
+                        .count()
+                        < if self.large_no_barbarians_planning_game(g) {
+                            ((city_count * 2) / 3).clamp(3, 6)
+                        } else {
+                            (city_count / 2).clamp(2, 4)
+                        } =>
+            {
+                170.0
+            }
             (GrandStrategy::Diplomacy, "diplomatic_quarter") => 360.0,
             (GrandStrategy::Diplomacy, "commercial_hub") => 150.0,
             (GrandStrategy::Diplomacy, "harbor") => 130.0,
@@ -694,6 +832,9 @@ impl AdvancedAi {
             // the Encampment, so war infrastructure keeps first
             // claim.
             (GrandStrategy::Conquest, "campus") if self.air_surge_2 => 140.0,
+            (GrandStrategy::Conquest, "campus") if self.large_no_barbarians_planning_game(g) => {
+                120.0
+            }
             (GrandStrategy::Conquest, "encampment") => 170.0,
             (GrandStrategy::Conquest, "aerodrome") => 280.0,
             (GrandStrategy::Conquest, "harbor") => 150.0,
@@ -711,6 +852,11 @@ impl AdvancedAi {
                 TRADE_NETWORK_DISTRICT
             }
             (GrandStrategy::Expansion, "commercial_hub" | "harbor") => 90.0,
+            (GrandStrategy::Expansion, "industrial_zone")
+                if self.large_no_barbarians_planning_game(g) && !core_capped =>
+            {
+                110.0
+            }
             (GrandStrategy::Expansion, "aqueduct" | "neighborhood") => 110.0,
             _ => 0.0,
         } + if self.plays_planning_rules()
@@ -812,7 +958,11 @@ impl AdvancedAi {
                     .filter(|src| src.source != "adjacency_bonus")
                     .map(|src| src.yields.science)
                     .sum();
-                let lift = if family == "government_plaza" {
+                let lift = if family == "government_plaza"
+                    || (self.plays_planning_rules()
+                        && g.base_ruleset.uses_bbg()
+                        && family == "neighborhood")
+                {
                     1.0
                 } else {
                     0.5
@@ -940,11 +1090,64 @@ impl AdvancedAi {
         // modded equivalent receives the same protection without moving
         // the frozen controller's historical wonder choices.
         let spent_religion_founding_site = self.live_wonder_race
-            && g.players[pid].religion.is_some()
+            && (g.players[pid].religion.is_some()
+                || (self.plays_planning_rules() && g.religions_founded() >= g.max_religions()))
             && spec
                 .effects
                 .get("religion_founding_site")
                 .is_some_and(|value| *value > 0.0);
+        // When Diplomatic Victory is disabled (e.g. CPL tournament rules), do
+        // not start brand-new Statue of Liberty races for four dead DVP on
+        // non-Score seats; an in-progress wonder still finishes normally.
+        let dead_diplo_wonder = self.plays_planning_rules()
+            && !continuing_wonder
+            && !g.victory_conditions.diplomatic
+            && self.victory_target != Some(VictoryTarget::Score)
+            && *wonder == "statue_of_liberty";
+        // Once a Science seat enters the Industrial+ Science stretch
+        // (Industrialization, Scientific Theory, Rocketry, or a met rival
+        // entering space), do not start brand-new non-Science/non-Production
+        // Wonders (e.g., Broadway, Cristo Redentor, Orszaghaz, Panama Canal,
+        // Torre de Belem) in core cities that should build Research Labs,
+        // Power, Spaceports, Spies, or Space Projects.
+        let rival_in_space = self.plays_planning_rules()
+            && !continuing_wonder
+            && (science_target || plan.strategy == GrandStrategy::Science)
+            && (g.players[pid].techs.contains(&crate::name!("rocketry"))
+                || g.players[pid]
+                    .techs
+                    .contains(&crate::name!("industrialization"))
+                || g.players[pid]
+                    .techs
+                    .contains(&crate::name!("scientific_theory"))
+                || g.players.iter().any(|other| {
+                    other.id != pid
+                        && other.alive
+                        && other.is_major()
+                        && g.has_met(pid, other.id)
+                        && (other.techs.contains(&crate::name!("rocketry"))
+                            || !other.science_projects.is_empty())
+                }));
+        let late_science_off_lane_wonder = rival_in_space
+            && !spec.effects.iter().any(|(k, v)| {
+                *v > 0.0
+                    && matches!(
+                        k.as_str(),
+                        "city_science_pct"
+                            | "empire_science_pct"
+                            | "city_production_pct"
+                            | "empire_production_pct"
+                            | "city_mine_quarry_production"
+                            | "space_race_production"
+                            | "space_race_production_pct"
+                            | "free_random_techs"
+                            | "suzerain_type_city_bonus_pct"
+                            | "suzerain_type_empire_bonus_pct"
+                            | "wildcard_policy_slots"
+                            | "economic_policy_slots"
+                            | "great_engineer_charges"
+                    )
+            });
         // The live seat's race: see `live_wonder_race`. One wonder in
         // production empire-wide, in a city with three buildings, once
         // the empire holds three cities — a race the plan does not
@@ -1084,6 +1287,8 @@ impl AdvancedAi {
         if already_queued
             || threatened
             || spent_religion_founding_site
+            || dead_diplo_wonder
+            || late_science_off_lane_wonder
             || city.buildings.len() < 2
             || turns > remaining_turns * 0.65
             // Lane selection authorizes starting a race; a changed
@@ -1180,7 +1385,20 @@ impl AdvancedAi {
         let space_race = Game::is_space_race_project(project.as_str());
         let repeatable_economic_project =
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
-        let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)
+        // On large No-Barbarians planning boards, Industrial Zone Logistics
+        // powering completed Terrestrial Laser Stations is an active Space
+        // Race accelerator (Projects_XP2 gives full Power while active).
+        // Scoring it at -10,000 under `strategic_land_force_gap` triggered
+        // `recovery_preemption` and ping-ponged it against unpowered lasers.
+        let powers_terrestrial_lasers = self.large_no_barbarians_planning_game(g)
+            && project == "industrial_zone_logistics"
+            && g.laser_power_shortfall(cid)
+            && g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition");
+        let forbidden_project = (!powers_terrestrial_lasers
+            && strategic_land_force_gap
+            && repeatable_economic_project)
             // Never destroy our own Power Plants for a Climate Accords
             // competition score (mirrors `diplo_competition_claim.rs`, which
             // explicitly skips `consumes_buildings` projects; Game 4 p5
@@ -1209,9 +1427,13 @@ impl AdvancedAi {
                         // it: on `--victory diplomatic` every launch project this
                         // arm can offer is refused here, whatever the seat's
                         // science lead. A lost lane does not get to forbid the
-                        // victory that is still open.
-                        && (self.victory_target == Some(VictoryTarget::Domination)
-                            || !self.lane_lost))))
+                        // victory that is still open, and a Domination seat
+                        // answering the space race (`!space_race_unavailable`)
+                        // must not have its launches vetoed here either.
+                        && ((self.victory_target == Some(VictoryTarget::Domination)
+                            && self.space_race_unavailable(g))
+                            || (self.victory_target != Some(VictoryTarget::Domination)
+                                && !self.lane_lost)))))
             || turns > remaining_turns * 0.8;
         if forbidden_project {
             -10_000.0
@@ -1246,8 +1468,19 @@ impl AdvancedAi {
                         "convert_reactor_to_oil" => "oil",
                         _ => "uranium",
                     };
-                    if (target != "uranium"
-                        && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
+                    // Live Series 4 Game 5 (HolyRoller Amsterdam t145, SiegeTheDay
+                    // three cities at once): during an active major war, never start
+                    // a reactor conversion under Recovery survival or convert an
+                    // already-powered plant to Uranium (which burns 200 Prod and
+                    // Uranium income needed for defense).
+                    let wartime_skip = self.plays_planning_rules()
+                        && g.item_invested_production(city.id, frame.item) <= 0.0
+                        && g.at_war_with_a_major(pid)
+                        && (plan.strategy == GrandStrategy::Recovery
+                            || (target == "uranium" && g.city_is_powered(city)));
+                    if wartime_skip
+                        || (target != "uranium"
+                            && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
                         || Self::reactor_switch_gains_nothing(g, pid, city, frame.item, target)
                     {
                         -10_000.0
@@ -1256,8 +1489,12 @@ impl AdvancedAi {
                     }
                 }
                 "carbon_recapture" => {
-                    if g.global_co2_emissions() <= f64::EPSILON
-                        && plan.strategy != GrandStrategy::Diplomacy
+                    if (g.global_co2_emissions() <= f64::EPSILON
+                        && plan.strategy != GrandStrategy::Diplomacy)
+                        || (self.plays_planning_rules()
+                            && (!g.victory_conditions.diplomatic
+                                || (plan.strategy == GrandStrategy::Recovery
+                                    && g.at_war_with_a_major(pid))))
                     {
                         -10_000.0
                     } else {
@@ -1274,14 +1511,55 @@ impl AdvancedAi {
                 "manhattan_project"
                 | "operation_ivy"
                 | "build_nuclear_device"
-                | "build_thermonuclear_device" => self.nuclear_project_value(g, pid, project, plan),
+                | "build_thermonuclear_device" => {
+                    let space_race_nuclear_hold = self.large_no_barbarians_planning_game(g)
+                        && plan.strategy != GrandStrategy::Conquest
+                        && self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                        && (Self::holds_a_spaceport(g, cid)
+                            || g.players[pid]
+                                .science_projects
+                                .contains("launch_mars_colony")
+                            || g.players[pid]
+                                .science_projects
+                                .contains("exoplanet_expedition"));
+                    if space_race_nuclear_hold {
+                        -10_000.0
+                    } else {
+                        self.nuclear_project_value(g, pid, project, plan)
+                    }
+                }
+                "industrial_zone_logistics" if powers_terrestrial_lasers => 1_800.0,
                 _ if spec.requires_host_competition() => {
                     // See `competition_victory_points`: first place in
                     // a scored competition pays one or two of the
                     // twenty a diplomatic victory needs, and only the
                     // competition's own score was ever priced.
+                    //
+                    // When Diplomatic Victory is disabled (e.g. CPL tournament
+                    // rules), pure DVP competitions (`send_aid`, military aid,
+                    // Climate Accords) pay zero victory value, and World Games
+                    // / Space Station only pay for their matching Culture /
+                    // Science lanes. Skip them so core cities stop sinking
+                    // dozens of late-game turns into dead Aid projects.
+                    let racing_culture = plan.strategy == GrandStrategy::Culture
+                        || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+                    let racing_science = plan.strategy == GrandStrategy::Science
+                        || self.active_victory_target(g) == Some(VictoryTarget::Science);
                     let value = spec
                         .host_competition_kinds()
+                        .filter(|kind| {
+                            if !self.plays_planning_rules() || g.victory_conditions.diplomatic {
+                                return true;
+                            }
+                            match *kind {
+                                "EMERGENCY_SEND_AID"
+                                | "EMERGENCY_SEND_MILITARY_AID"
+                                | "EMERGENCY_CLIMATE_ACCORDS" => false,
+                                "EMERGENCY_WORLD_GAMES" => racing_culture,
+                                "EMERGENCY_SPACE_STATION" => racing_science,
+                                _ => true,
+                            }
+                        })
                         .map(|kind| {
                             self.host_competition_score_value(
                                 g,
@@ -1749,5 +2027,606 @@ mod first_campus_theater_credit_tests {
                 "legacy controller preserves pre-fix Recovery competition valuation"
             );
         }
+    }
+
+    #[test]
+    fn diplo_off_forbids_send_aid_and_filters_off_lane_competitions() {
+        let mut g = Game::new_full(2, 20, 14, 9_157, 300, 0, false);
+        g.victory_conditions.diplomatic = false;
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let center = g.units[&settler].pos;
+        let cid = g.found_city_for(0, center, None);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 80.0,
+                ..Default::default()
+            },
+        );
+        g.turn = 140;
+        g.replace_host_competitions(vec![
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_SEND_AID".to_string(),
+                ends: 165,
+                ours: 0.0,
+                leader: 200.0,
+                rival: None,
+            },
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_WORLD_GAMES".to_string(),
+                ends: 165,
+                ours: 0.0,
+                leader: 50.0,
+                rival: None,
+            },
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_SPACE_STATION".to_string(),
+                ends: 165,
+                ours: 0.0,
+                leader: 50.0,
+                rival: None,
+            },
+        ]);
+        g.board_written();
+
+        let send_aid = Item::Project {
+            project: crate::name!("send_aid"),
+        };
+        let athletes = Item::Project {
+            project: crate::name!("train_athletes"),
+        };
+        let astronauts = Item::Project {
+            project: crate::name!("train_astronauts"),
+        };
+
+        let sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let sci_plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let counts = sci_ai.counts(&g, 0);
+        assert!(
+            sci_ai.production_value(&g, 0, cid, &send_aid, &sci_plan, &counts) < -1_000.0,
+            "send_aid is forbidden when Diplomatic Victory is off"
+        );
+        assert!(
+            sci_ai.production_value(&g, 0, cid, &athletes, &sci_plan, &counts) < -1_000.0,
+            "World Games is skipped by Science seats when Diplomatic Victory is off"
+        );
+        assert!(
+            sci_ai.production_value(&g, 0, cid, &astronauts, &sci_plan, &counts) > 0.0,
+            "Space Station stays valuable for Science seats even when Diplomatic Victory is off"
+        );
+
+        let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let cul_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        assert!(
+            cul_ai.production_value(&g, 0, cid, &send_aid, &cul_plan, &counts) < -1_000.0,
+            "send_aid is forbidden for Culture seats when Diplomatic Victory is off"
+        );
+        assert!(
+            cul_ai.production_value(&g, 0, cid, &athletes, &cul_plan, &counts) > 0.0,
+            "World Games stays valuable for Culture seats (Tourism/Amenities) when Diplomatic Victory is off"
+        );
+        assert!(
+            cul_ai.production_value(&g, 0, cid, &astronauts, &cul_plan, &counts) < -1_000.0,
+            "Space Station is skipped by Culture seats when Diplomatic Victory is off"
+        );
+    }
+
+    #[test]
+    fn planning_science_seat_allows_trade_and_civic_support_beside_standing_campus() {
+        let mut g = Game::new_full(2, 24, 16, 77_321, 250, 0, false);
+        g.turn = 100;
+        let cid = g.found_city_for(0, (8, 8), None);
+        g.found_city_for(0, (14, 8), None);
+        g.found_city_for(0, (8, 13), None);
+        let cap_pos = g.cities[&cid].pos;
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.players[0].techs.insert(crate::name!("currency"));
+        g.players[0].civics.insert(crate::name!("drama_poetry"));
+        let nbrs: Vec<Pos> = g.nbrs(cap_pos).to_vec();
+        let campus_pos = nbrs[0];
+        let hub_pos = nbrs[1];
+        let theater_pos = nbrs[2];
+        for p in [campus_pos, hub_pos, theater_pos] {
+            let t = g.map.tiles.get_mut(&p).unwrap();
+            t.terrain = crate::name!("grassland");
+            t.feature = None;
+            t.hills = false;
+            t.resource = None;
+            t.owner_city = Some(cid);
+            let owned = &mut g.cities.get_mut(&cid).unwrap().owned_tiles;
+            if !owned.contains(&p) {
+                owned.push(p);
+            }
+        }
+        g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), campus_pos);
+        g.board_written();
+
+        let hub = Item::District {
+            district: crate::name!("commercial_hub"),
+            pos: hub_pos,
+        };
+        let theater = Item::District {
+            district: crate::name!("theater_square"),
+            pos: theater_pos,
+        };
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.enable_science_specializes_earlier();
+        assert!(ai.phase_specialization_active(&g));
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let counts = ai.counts(&g, 0);
+        assert!(
+            ai.production_value(&g, 0, cid, &hub, &plan, &counts) > 0.0,
+            "planning Science seat does not hard-veto Commercial Hub beside standing Campus"
+        );
+        assert!(
+            ai.production_value(&g, 0, cid, &theater, &plan, &counts) > 0.0,
+            "planning Science seat does not hard-veto Theater Square beside standing Campus before Globalization/Synthetic Technocracy"
+        );
+
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        assert!(
+            frozen.production_value(&g, 0, cid, &hub, &plan, &counts) < -5_000.0,
+            "frozen rival preserves legacy Science hard-veto on Commercial Hub without trade-route-network"
+        );
+        assert!(
+            frozen.production_value(&g, 0, cid, &theater, &plan, &counts) < -5_000.0,
+            "frozen rival preserves legacy Science hard-veto on Theater Square"
+        );
+    }
+
+    #[test]
+    fn industrial_science_skips_off_lane_wonders_and_culture_prices_trade_hub_with_frozen_parity() {
+        let mut g = Game::new_full(4, 28, 18, 77_901, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+        }
+        g.turn = 115;
+        let cid = g.found_city_for(0, (6, 6), None);
+        let pos = g.cities[&cid].pos;
+        let nbrs: Vec<Pos> = g.nbrs(pos).to_vec();
+        let hub_pos = nbrs[0];
+        let wonder_pos = nbrs[1];
+        for p in [hub_pos, wonder_pos] {
+            g.map.tiles.get_mut(&p).unwrap().owner_city = Some(cid);
+            if !g.cities[&cid].owned_tiles.contains(&p) {
+                g.cities.get_mut(&cid).unwrap().owned_tiles.push(p);
+            }
+        }
+        g.players[0].techs.insert(crate::name!("industrialization"));
+        g.players[0].techs.insert(crate::name!("currency"));
+        g.players[0].civics.insert(crate::name!("mass_media"));
+        g.board_written();
+
+        let sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let sci_plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let broadway = Item::Wonder {
+            wonder: crate::name!("broadway"),
+            pos: wonder_pos,
+        };
+        let counts = sci_ai.counts(&g, 0);
+        assert!(
+            sci_ai.production_value(&g, 0, cid, &broadway, &sci_plan, &counts) < -5_000.0,
+            "planning Industrial+ Science seat declines off-lane Broadway wonder"
+        );
+
+        let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let cul_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let hub = Item::District {
+            district: crate::name!("commercial_hub"),
+            pos: hub_pos,
+        };
+        let cul_counts = cul_ai.counts(&g, 0);
+        let live_hub = cul_ai.production_value(&g, 0, cid, &hub, &cul_plan, &cul_counts);
+        let mut frozen_cul = cul_ai;
+        frozen_cul.set_rival_rules_frozen();
+        let frozen_hub = frozen_cul.production_value(&g, 0, cid, &hub, &cul_plan, &cul_counts);
+        assert!(
+            live_hub > frozen_hub + 5.0,
+            "planning Culture seat with trade capacity below rival count boosts Commercial Hub ({live_hub} vs {frozen_hub})"
+        );
+    }
+
+    #[test]
+    fn no_diplo_skips_carbon_recapture_and_wartime_recovery_skips_reactor_switches() {
+        let mut g = Game::new_full(2, 28, 18, 77_902, 250, 0, false);
+        g.turn = 145;
+        let cid = g.found_city_for(0, (6, 6), None);
+        let _rival = g.found_city_for(1, (20, 12), None);
+        crate::game::install_test_district(&mut g, cid, "industrial_zone");
+        g.cities.get_mut(&cid).unwrap().buildings.extend([
+            crate::name!("workshop"),
+            crate::name!("factory"),
+            crate::name!("coal_power_plant"),
+        ]);
+        g.players[0].techs.insert(crate::name!("nuclear_fission"));
+        g.players[0]
+            .civics
+            .insert(crate::name!("global_warming_mitigation"));
+        g.climate_phase = 5;
+        g.players[0].co2_emissions = 500.0;
+        g.players[0].city_power.insert(cid, 5.0);
+        std::sync::Arc::make_mut(&mut g.observed_strategic_income_adjustments)
+            .entry(0)
+            .or_default()
+            .insert(crate::name!("uranium"), 4.0);
+        g.board_written();
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        let carbon = Item::Project {
+            project: crate::name!("carbon_recapture"),
+        };
+        let to_uranium = Item::Project {
+            project: crate::name!("convert_reactor_to_uranium"),
+        };
+        let peace_plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let counts = ai.counts(&g, 0);
+
+        // Diplomatic ON in peacetime: both projects still price positively.
+        g.victory_conditions.diplomatic = true;
+        assert!(ai.production_value(&g, 0, cid, &carbon, &peace_plan, &counts) > 0.0);
+        assert!(ai.production_value(&g, 0, cid, &to_uranium, &peace_plan, &counts) > 0.0);
+
+        // Diplomatic OFF (CPL rules): planning seat refuses carbon_recapture, frozen keeps legacy.
+        g.victory_conditions.diplomatic = false;
+        assert!(ai.production_value(&g, 0, cid, &carbon, &peace_plan, &counts) < -5_000.0);
+        assert!(frozen.production_value(&g, 0, cid, &carbon, &peace_plan, &counts) > 0.0);
+
+        // Active major war: already-powered plant skips Uranium conversion; Recovery skips
+        // both carbon_recapture (even with Diplo ON) and any unstarted reactor conversion.
+        g.victory_conditions.diplomatic = true;
+        g.at_war.insert((0, 1));
+        assert!(ai.production_value(&g, 0, cid, &to_uranium, &peace_plan, &counts) < -5_000.0);
+        let recovery_plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: Some(cid),
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        g.players[0].city_power.insert(cid, 0.0);
+        assert!(ai.production_value(&g, 0, cid, &to_uranium, &recovery_plan, &counts) < -5_000.0);
+        assert!(ai.production_value(&g, 0, cid, &carbon, &recovery_plan, &counts) < -5_000.0);
+        assert!(frozen.production_value(&g, 0, cid, &carbon, &recovery_plan, &counts) > 0.0);
+    }
+
+    #[test]
+    fn large_nobarb_culture_campus_cap_conquest_campus_and_answering_domination_launch() {
+        let mut g = Game::new_full(6, 74, 46, 903_109, 250, 0, false);
+        g.barb_pid = None;
+        g.victory_conditions.science = true;
+        g.victory_conditions.culture = true;
+        g.players[0].techs = g.rules.techs.keys().copied().collect();
+        g.players[0].techs.remove(&crate::name!("computers"));
+
+        let mut cids = Vec::new();
+        for i in 0..8 {
+            let cid = g.found_city_for(0, (4 + i * 7, 8), None);
+            cids.push(cid);
+        }
+        for &cid in &cids[0..4] {
+            let pos = g.cities[&cid].pos;
+            let nbrs = g.nbrs(pos);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("theater_square"), nbrs[0]);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("campus"), nbrs[1]);
+        }
+        // Fifth city has no Theater Square yet; large No-Barbarians Culture
+        // seat with 4 standing Campuses and 4 Theater Squares still values a 5th Campus.
+        let fifth = cids[4];
+        let site = g.nbrs(g.cities[&fifth].pos)[0];
+        g.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("plains");
+        g.map.tiles.get_mut(&site).unwrap().feature = None;
+        g.board_written();
+
+        let campus = Item::District {
+            district: crate::name!("campus"),
+            pos: site,
+        };
+        let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let cul_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 8,
+            assessed_turn: g.turn,
+        };
+        let cul_counts = cul_ai.counts(&g, 0);
+        let cul_val = cul_ai.production_value(&g, 0, fifth, &campus, &cul_plan, &cul_counts);
+        let mut frozen_cul = cul_ai.clone();
+        frozen_cul.set_rival_rules_frozen();
+        let frozen_cul_val =
+            frozen_cul.production_value(&g, 0, fifth, &campus, &cul_plan, &cul_counts);
+        assert!(
+            cul_val > frozen_cul_val + 1.0,
+            "large No-Barbarians Culture seat should still prize a 5th Campus before Computers ({cul_val} vs {frozen_cul_val})"
+        );
+
+        // Answering Domination seat must not have Space Race projects vetoed at -10,000.
+        let pad_city = cids[0];
+        let pad_pos = g.nbrs(g.cities[&pad_city].pos)[2];
+        let iz_pos = g.nbrs(g.cities[&pad_city].pos)[3];
+        {
+            let city = g.cities.get_mut(&pad_city).unwrap();
+            city.pop = 8;
+            city.districts.insert(crate::name!("spaceport"), pad_pos);
+            city.districts
+                .insert(crate::name!("industrial_zone"), iz_pos);
+            city.buildings.push(crate::name!("workshop"));
+            city.buildings.push(crate::name!("factory"));
+        }
+        g.board_written();
+        let mut dom_ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        dom_ai.enable_domination_joins_the_race();
+        let sat = Item::Project {
+            project: crate::name!("launch_earth_satellite"),
+        };
+        let conq_plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 8,
+            assessed_turn: g.turn,
+        };
+        let dom_counts = dom_ai.counts(&g, 0);
+        assert!(
+            dom_ai.production_value(&g, 0, pad_city, &sat, &conq_plan, &dom_counts) < -5_000.0,
+            "non-answering Domination keeps Space Race project veto"
+        );
+        dom_ai.science_drive = Some(super::science_victory_drive::ScienceDrive {
+            since: 120,
+            reviewed: 120,
+            standing: super::science_victory_drive::ScienceStanding::default(),
+            launch_city: Some(pad_city),
+            assigned: false,
+            answering: true,
+        });
+        assert!(
+            dom_ai.production_value(&g, 0, pad_city, &sat, &conq_plan, &dom_counts) > 0.0,
+            "answering Domination must not veto Space Race projects"
+        );
+    }
+
+    #[test]
+    fn large_nobarb_science_lifts_specialization_city_and_trade_district_caps() {
+        let mut g = Game::new_full(6, 74, 46, 914_302, 250, 0, false);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.turn = 130; // past specialization_active
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.players[0].techs.insert(crate::name!("currency"));
+        g.players[0].civics.insert(crate::name!("foreign_trade"));
+        for pos in g.map.tiles.keys().copied().collect::<Vec<_>>() {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+            tile.owner_city = None;
+            g.players[0].explored.insert(pos);
+        }
+        let mut cids = Vec::new();
+        for idx in 0..6 {
+            let pos = (10 + idx * 6, 14);
+            let cid = g.found_city_for(0, pos, None);
+            let nbrs = g.nbrs(pos);
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 7;
+            city.districts.insert(crate::name!("campus"), nbrs[0]);
+            if idx < 4 {
+                city.districts
+                    .insert(crate::name!("commercial_hub"), nbrs[1]);
+                city.buildings.push(crate::name!("market"));
+            }
+            cids.push(cid);
+        }
+        g.board_written();
+
+        let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+        sci.enable_wide_map_capacity();
+        sci.plan_city_target = true;
+        sci.enable_land_grab();
+        sci.enable_good_land_lifts_the_city_target();
+        let mut frozen = sci.clone();
+        frozen.set_rival_rules_frozen();
+
+        // 1. Large No-Barbarians assigned Science seat keeps desired_cities >= 10
+        //    past specialization_active, while frozen rivals clamp to the legacy cap.
+        let sci_plan = sci.assess(&g, 0);
+        let frozen_plan = frozen.assess(&g, 0);
+        assert!(
+            sci_plan.desired_cities >= 10,
+            "large No-Barbarians Science should not clamp below 10 cities: {}",
+            sci_plan.desired_cities
+        );
+        assert!(
+            frozen_plan.desired_cities <= super::SCIENCE_CITY_TARGET_CAP,
+            "frozen Science keeps legacy specialization cap: {}",
+            frozen_plan.desired_cities
+        );
+
+        // 2. With 6 cities and 5 trade capacity (>= 6/2 + 1 = 4, < 6), the 5th
+        //    Campus city still admits Commercial Hub while frozen vetoes it.
+        assert!(g.trade_capacity(0) >= 4 && (g.trade_capacity(0) as usize) < 6);
+        let fifth = cids[4];
+        let hub_pos = g.nbrs(g.cities[&fifth].pos)[1];
+        let hub = Item::District {
+            district: crate::name!("commercial_hub"),
+            pos: hub_pos,
+        };
+        let counts = sci.counts(&g, 0);
+        let live_val = sci.production_value(&g, 0, fifth, &hub, &sci_plan, &counts);
+        let frozen_val = frozen.production_value(&g, 0, fifth, &hub, &frozen_plan, &counts);
+        assert!(
+            live_val > -5_000.0 && frozen_val <= -9_999.0,
+            "planning Science should allow Commercial Hub up to city_count trade capacity (live={live_val}, frozen={frozen_val})"
+        );
+    }
+
+    #[test]
+    fn large_nobarb_preserves_laser_power_logistics_and_blocks_spaceport_manhattan() {
+        let mut g = Game::new_full(6, 74, 46, 914_411, 250, 0, false);
+        g.barb_pid = None;
+        g.turn = 152;
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.victory_conditions.science = true;
+        g.players[0].techs = g.rules.techs.keys().copied().collect();
+        g.players[0]
+            .science_projects
+            .insert("exoplanet_expedition".to_string());
+        for pos in g.map.tiles.keys().copied().collect::<Vec<_>>() {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+            tile.owner_city = None;
+            g.players[0].explored.insert(pos);
+        }
+        let cid = g.found_city_for(0, (12, 12), None);
+        let nbrs = g.nbrs((12, 12));
+        {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 12;
+            city.districts.insert(crate::name!("spaceport"), nbrs[0]);
+            city.districts
+                .insert(crate::name!("industrial_zone"), nbrs[1]);
+            city.buildings.push(crate::name!("workshop"));
+            city.buildings.push(crate::name!("factory"));
+        }
+        g.host_laser_power_shortfalls.insert(cid);
+        // Enemy military gap puts `strategic_land_force_gap = true` and opens
+        // nuclear war demand against rival 1.
+        let rival_city = g.found_city_for(1, (20, 12), None);
+        g.cities.get_mut(&rival_city).unwrap().pop = 12;
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        for idx in 0..8 {
+            g.spawn_test_unit("modern_armor", 1, (20 + (idx % 4), 13 + (idx / 4)));
+        }
+        g.players[0].city_power.insert(cid, 0.0);
+        g.board_written();
+        assert!(g.laser_power_shortfall(cid), "fixture: unpowered laser");
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        let dom_ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: Some(rival_city),
+            threatened_city: None,
+            desired_cities: 8,
+            assessed_turn: g.turn,
+        };
+        let counts = ai.counts(&g, 0);
+        let logistics = Item::Project {
+            project: crate::name!("industrial_zone_logistics"),
+        };
+        let manhattan = Item::Project {
+            project: crate::name!("manhattan_project"),
+        };
+
+        // 1. Laser-powering Industrial Zone Logistics is exempt from
+        //    `strategic_land_force_gap` -10,000 veto on large No-Barbarians
+        //    boards, while frozen rivals and Barbarian games keep parity.
+        let live_log = ai.production_value(&g, 0, cid, &logistics, &plan, &counts);
+        let frozen_log = frozen.production_value(&g, 0, cid, &logistics, &plan, &counts);
+        assert!(
+            live_log > 0.0 && frozen_log <= -9_999.0,
+            "laser-powering logistics must not be vetoed on large No-Barbarians (live={live_log}, frozen={frozen_log})"
+        );
+        let mut barb_g = g.clone();
+        barb_g.barb_pid = Some(99);
+        assert!(
+            ai.production_value(&barb_g, 0, cid, &logistics, &plan, &counts) <= -9_999.0,
+            "Barbarian game keeps historical logistics parity"
+        );
+
+        // 2. Non-Domination Spaceport city refuses Manhattan Project on large
+        //    No-Barbarians boards; Domination, Barbarian, and frozen rivals keep parity.
+        let live_nuke = ai.production_value(&g, 0, cid, &manhattan, &plan, &counts);
+        let frozen_nuke = frozen.production_value(&g, 0, cid, &manhattan, &plan, &counts);
+        let barb_nuke = ai.production_value(&barb_g, 0, cid, &manhattan, &plan, &counts);
+        let dom_nuke = dom_ai.production_value(&g, 0, cid, &manhattan, &plan, &counts);
+        assert!(
+            live_nuke <= -9_999.0,
+            "non-Domination Spaceport city must refuse Manhattan Project ({live_nuke})"
+        );
+        assert_eq!(
+            barb_nuke, frozen_nuke,
+            "Barbarian game preserves exact nuclear scoring parity"
+        );
+        assert_eq!(
+            dom_nuke, frozen_nuke,
+            "Domination seat preserves exact nuclear scoring parity"
+        );
     }
 }

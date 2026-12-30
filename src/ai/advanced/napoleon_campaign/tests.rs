@@ -661,3 +661,96 @@ fn the_ship_must_be_able_to_strike_this_city() {
     g.spawn_test_unit("frigate", 0, lake);
     assert!(ai.napoleon_meets_the_threat(&g, 0, city));
 }
+
+#[test]
+fn domination_xxxi_ratio_and_no_front_wars_do_not_block_declarations() {
+    let (mut g, ours, theirs) = board(8);
+    let (home, away) = (g.cities[&ours].pos, g.cities[&theirs].pos);
+    // Give seat 0 a 1.40x military power advantage (560 vs 400).
+    let observed = std::sync::Arc::make_mut(&mut g.observed_military_power);
+    observed.insert(0, 560.0);
+    observed.insert(1, 400.0);
+    let _ = (home, away);
+
+    // Non-Domination planning seat still waits below 1.5x.
+    let sci = with(AdvancedAi::enable_napoleon_reserves_every_chance);
+    assert!(sci.napoleon_waits_to_declare(&g, 0, 1));
+
+    // Assigned Domination planning seat declares at >= 1.35x.
+    let mut dom = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
+    dom.enable_napoleon_reserves_every_chance();
+    assert!(!dom.napoleon_waits_to_declare(&g, 0, 1));
+
+    // Below 1.35x even Domination still holds.
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 500.0);
+    assert!(dom.napoleon_waits_to_declare(&g, 0, 1));
+
+    // A no-front war (Culture Embargo war) against a third major must not hold
+    // XXXI against our real campaign target, whereas a real front war does.
+    let mut g3 = Game::new_full(3, 40, 26, 79_312, 250, 0, false);
+    for uid in g3.units.keys().copied().collect::<Vec<_>>() {
+        g3.remove_unit(uid);
+    }
+    for tile in g3.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    g3.found_city_for(0, (6, 8), None);
+    g3.found_city_for(1, (14, 8), None);
+    g3.found_city_for(2, (28, 8), None);
+    g3.record_contact(0, 1);
+    g3.record_contact(0, 2);
+    g3.at_war.insert((0, 2));
+    let obs3 = std::sync::Arc::make_mut(&mut g3.observed_military_power);
+    obs3.insert(0, 800.0);
+    obs3.insert(1, 400.0);
+    obs3.insert(2, 400.0);
+    assert!(
+        dom.napoleon_waits_to_declare(&g3, 0, 1),
+        "a real second-front war holds XXXI"
+    );
+    dom.culture_leader_war = Some(2);
+    assert!(
+        !dom.napoleon_waits_to_declare(&g3, 0, 1),
+        "a no-front embargo war must not hold XXXI against our campaign target"
+    );
+
+    // Staged Domination army declares at >= 1.15x (e.g. 1.20x), while an
+    // unstaged Domination seat still holds below 1.35x.
+    let mut g_staged = Game::new_full(2, 32, 20, 79_313, 250, 0, false);
+    for uid in g_staged.units.keys().copied().collect::<Vec<_>>() {
+        g_staged.remove_unit(uid);
+    }
+    for tile in g_staged.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g_staged.found_city_for(0, (4, 8), None);
+    let target_city = g_staged.found_city_for(1, (14, 8), None);
+    g_staged.record_contact(0, 1);
+    for pos in [(10, 8), (11, 8), (11, 9)] {
+        g_staged.spawn_test_unit("man_at_arms", 0, pos);
+    }
+    let obs_s = std::sync::Arc::make_mut(&mut g_staged.observed_military_power);
+    obs_s.insert(0, 480.0);
+    obs_s.insert(1, 400.0);
+    let mut dom_staged = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
+    dom_staged.enable_napoleon_reserves_every_chance();
+    assert!(
+        dom_staged.napoleon_waits_to_declare(&g_staged, 0, 1),
+        "without a staged plan target city, 1.20x still waits for 1.35x"
+    );
+    dom_staged.plan = Some(super::super::StrategicPlan {
+        strategy: super::super::GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(target_city),
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g_staged.turn,
+    });
+    assert!(
+        !dom_staged.napoleon_waits_to_declare(&g_staged, 0, 1),
+        "with a staged army on the target border, 1.20x passes DOMINATION_STAGED_CHANCE_RATIO"
+    );
+}

@@ -2621,9 +2621,12 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "set up the desktop app for Hot Seat.\" ",
         "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
-        "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
-        "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
-        "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
+        "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\" ",
+        "title=\"Every civilization is played by a CIVVIS AI agent.\">CIVVIS</a>\n",
+        "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\" ",
+        "title=\"You play one civilization. CIVVIS AI agents play the rest.\">AI Debugger</a>\n",
+        "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\" ",
+        "title=\"Overview, live ELO Leaderboard, game totals, and showcase videos.\">Home</a>\n",
         // Other opens General, the first page of charts, and has them all,
         // Tournaments among them since 2026-12-20 (operator: "lets move
         // tournaments under charts/").
@@ -2631,19 +2634,31 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "          <a class=\"home-link\" id=\"otherlink\" href=\"/charts/general\" target=\"_top\" ",
         "title=\"Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.\">Other</a>\n",
         "          <div class=\"home-menu\">\n",
-        "            <a class=\"home-link\" href=\"/charts/general\" target=\"_top\">General</a>\n",
-        "            <a class=\"home-link\" href=\"/charts/elo-rankings\" target=\"_top\">ELO Rankings</a>\n",
-        "            <a class=\"home-link\" href=\"/charts/tournaments\" target=\"_top\">Tournaments</a>\n",
-        "            <a class=\"home-link\" href=\"/charts/win-analytics\" target=\"_top\">Win Analytics</a>\n",
-        "            <a class=\"home-link\" href=\"/charts/civ-analytics\" target=\"_top\">Civ Analytics</a>\n",
-        "            <a class=\"home-link\" href=\"/charts/civ-ai-interpretability\" target=\"_top\">Civ AI Interpretability</a>\n",
-        "            <a class=\"home-link\" href=\"/charts/civvis-performance\" target=\"_top\">CIVVIS Performance</a>\n",
-        "            <a class=\"home-link\" href=\"/charts/project-chronology\" target=\"_top\">Project Chronology</a>\n",
-        "            <a class=\"home-link\" href=\"/charts/unreviewed-gen-ai-charts\" target=\"_top\">Unreviewed Gen AI Charts</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/general\" target=\"_top\" ",
+        "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.\">General</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/elo-rankings\" target=\"_top\" ",
+        "title=\"Compare AI ratings by game setup and track changes over time.\">ELO Rankings</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/tournaments\" target=\"_top\" ",
+        "title=\"Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.\">Tournaments</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/win-analytics\" target=\"_top\" ",
+        "title=\"Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.\">Win Analytics</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civ-analytics\" target=\"_top\" ",
+        "title=\"How CIVVIS does as each civ, and the early build orders that win against Deity.\">Civ Analytics</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civ-ai-interpretability\" target=\"_top\" ",
+        "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civvis-performance\" target=\"_top\" ",
+        "title=\"How fast the simulator plays: the fastest game on video and how long a self-play game takes.\">CIVVIS Performance</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/project-chronology\" target=\"_top\" ",
+        "title=\"The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.\">Project Chronology</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/unreviewed-gen-ai-charts\" target=\"_top\" ",
+        "title=\"Charts that AI agents made on their own and the developer has not reviewed yet.\">Unreviewed Gen AI Charts</a>\n",
         "            <span class=\"home-group\">Thought exercises</span>\n",
-        "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
-        "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
-        "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball</a>\n",
+        "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
+        "title=\"Play one civilization, and jump back to a checkpoint when a timeline goes wrong.\">CIVVIS: Edge of Tomorrow</a>\n",
+        "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\" ",
+        "title=\"Branch one world into parallel timelines and simulate rival AI strategies side by side.\">Doctor Strange's CIVVIS</a>\n",
+        "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\" ",
+        "title=\"Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.\">CIVVIS: Moneyball</a>\n",
         "          </div>\n",
         "        </div>\n",
         "      </nav>",
@@ -12990,7 +13005,7 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         .map(|row| row.id)
         .collect();
     let mut seated = std::collections::BTreeSet::new();
-    let mut rated_odds: Vec<(i64, f64)> = Vec::new();
+    let mut opening_odds: Vec<(&str, f64)> = Vec::new();
     let mut shares = 0.0;
     let mut now_shares = 0.0;
     for player in &majors {
@@ -13019,7 +13034,7 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         let start = player["odds_start"]
             .as_f64()
             .expect("every major has start odds");
-        rated_odds.push((elo, start));
+        opening_odds.push((row.id, start));
         shares += start;
         now_shares += player["odds_now"].as_f64().expect("and now odds");
         assert!(player["ai_name"].as_str().is_some_and(|n| !n.is_empty()));
@@ -13037,17 +13052,17 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         (now_shares - 1.0).abs() < 0.02,
         "and so does the live answer: now odds summed to {now_shares}"
     );
-    // A higher rating is a better chance before a tile is drawn.
-    rated_odds.sort_by_key(|(elo, _)| *elo);
+    // Whoever plays better now has a better chance before a tile is drawn. The rating is
+    // the mean of days of games, and the agents change daily (`tools/game_elo/form.py`).
+    let form: Value =
+        serde_json::from_str(include_str!("../../data/strategy_elo_form.json")).unwrap();
+    let form = |id: &str| form["default4"]["elo"][id].as_f64().expect("a strength");
+    opening_odds.sort_by(|one, other| form(one.0).total_cmp(&form(other.0)));
     assert!(
-        rated_odds.windows(2).all(|pair| pair[0].1 <= pair[1].1),
-        "start odds follow the ratings: {rated_odds:?}"
+        opening_odds.windows(2).all(|pair| pair[0].1 <= pair[1].1),
+        "start odds follow how the agents play now: {opening_odds:?}"
     );
-    let (lowest, highest) = (rated_odds[0], rated_odds[rated_odds.len() - 1]);
-    assert!(
-        lowest.0 == highest.0 || lowest.1 < highest.1,
-        "{rated_odds:?}"
-    );
+    assert!(opening_odds[0].1 < opening_odds[opening_odds.len() - 1].1);
 
     // The deal belongs to the world: the same table resumed puts every
     // agent back in the seat it was playing.
@@ -13133,6 +13148,60 @@ fn a_played_table_keeps_the_house_fleet_and_the_flat_prior() {
             assert_eq!(arena.seated_strategy_name(seat), Some("advanced"));
         }
     }
+}
+
+#[test]
+fn player_stats_name_unrated_controllers_only_when_they_hold_the_seat() {
+    let mut params = current();
+    params.num_players = 4;
+    let mut session = Session::new(params);
+    session.game.players[0].met.insert(1);
+    session.game.players[0].met.remove(&2);
+    session.seat_strategy_at(0, "siege").unwrap();
+    let playing = session.state();
+    let seats = &playing["players"];
+    assert!(seats[0].get("ai_controller").is_none());
+    assert_eq!(seats[1]["ai_controller"], "CIVVIS default");
+    assert!(seats[1]["ai_strategy"].is_null());
+    assert_eq!(seats[2]["met"], false);
+    assert!(seats[2].get("ai_controller").is_none());
+
+    // Watch as permanently hands the former human seat to the last auto-play
+    // agent. The house fleet keeps its generated names and the flat prior.
+    session.set_view_player(None).unwrap();
+    let watching = session.state();
+    for seat in 0..4 {
+        let p = &watching["players"][seat];
+        let expected = if seat == 0 {
+            "SiegeTheDay"
+        } else {
+            "CIVVIS default"
+        };
+        assert_eq!(p["ai_controller"], expected);
+        assert!(p["ai_player"].as_str().unwrap().contains(expected));
+        assert_ne!(p["ai_name"], expected);
+        for key in ["player_username", "ai_username", "ai_agent", "ai_elo"] {
+            assert!(p.get(key).is_none(), "{key} on seat {seat}");
+        }
+    }
+    assert!(session.rated_table().is_none());
+    session
+        .seat_strategy_at(0, "jack@science+no-city-limit")
+        .unwrap();
+    let custom = &session.state()["players"][0];
+    assert_eq!(custom["ai_controller"], "JackOfAllTrades*");
+    assert!(custom["ai_player"]
+        .as_str()
+        .unwrap()
+        .contains("JackOfAllTrades*"));
+    assert_eq!(
+        custom["ai_strat_label"],
+        "JackOfAllTrades@science+no-city-limit"
+    );
+    session.seat_rivals("holy").unwrap();
+    let named = session.state();
+    assert_eq!(named["players"][1]["ai_username"], "LeapOfFaith");
+    assert!(named["players"][1].get("ai_controller").is_none());
 }
 
 /// A seated player is told their own odds, and an unmet rival's are withheld

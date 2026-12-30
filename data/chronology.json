@@ -7,16 +7,16 @@
     "A source is one of: `pr` (a pull request number), `commit` (a commit on main, for the first days, before pull requests), `ledger` (a game's tag on the ledger branch, under `runs/`), `data` (a file in this repository), `video` (a YouTube address) or `release` (a release tag). `says` is what the link reads as; without one the page words it from the kind.",
     "Dates are UTC days: a game's is the day its result was recorded (`utc` on its line of `results.jsonl`), a pull request's or commit's the day it reached main. A milestone that sums a stretch of days is dated on the stretch's last day.",
     "`beta/chronology_page_test.py` holds every milestone to this shape and checks the ones that restate a file in this repository against that file (`docs/civ6_ladder.json`, `data/performance/*.json`, `data/tournaments.json`). A figure read off the ledger branch says so in `checked` and names the day it was read: the ledger is not in this tree, so no test here can read it again.",
-    "Where the ledger's figures were read, for whoever reads them again: the ledger figures (first wins, weekly Deity records, game counts) were read off `results.jsonl` on the ledger branch as it stood at 2026-11-28T06:43:27Z, counting a game once by its best run as `tools/live_status.py` does; those of the milestones after 2026-12-10 were read off `results.jsonl`, `hotseat_testing.jsonl` and `benchmarks/self_play_hours.jsonl` at 2026-12-22T19:05:00Z. The commit count is `git rev-list --count main` at 6daa2053 the same day.",
+    "Where the ledger's figures were read, for whoever reads them again: the ledger figures (first wins, weekly Deity records, game counts) were read off `results.jsonl` on the ledger branch as it stood at 2026-11-28T06:43:27Z, counting a game once by its best run as `tools/live_status.py` does; those of the Dec 11–22 milestones were read off `results.jsonl`, `hotseat_testing.jsonl` and `benchmarks/self_play_hours.jsonl` at 2026-12-22T19:05:00Z, and the Dec 23–29 milestones were read from `data/performance/headless_benchmark.json`, `beta/general_page.py`, `data/game_elo.json`, and pull requests #8711, #8978, #10000, #11687, #12607, #12608, #12769, and #12779. The commit count is `git rev-list --count main` at 6daa2053 the same day.",
     "Write for a visitor who knows Civilization VI and nothing of this project: days as `Nov 5` (`11-05` is 11 May to half of them), and no word of ours that the sentence does not explain (ledger, headless, build, lane).",
     "To add a milestone, add a line here in date order. The page needs no other change."
   ],
-  "checked": "First wins, weekly Deity records and game counts were read from those records on Nov 28, 2026, each game counted once. The milestones after Dec 10 were read on Dec 22.",
+  "checked": "First wins, weekly Deity records and game counts were read from those records on Nov 28, 2026, each game counted once. Later milestones were read from those records and pull requests through Dec 29.",
   "categories": [
     {
       "key": "capability",
       "name": "AI capability",
-      "says": "How well the CIVVIS AI agents play, measured in Civilization VI itself against the game's own AI."
+      "says": "How well the CIVVIS AI agents play, measured in Civilization VI itself against the game’s own AI."
     },
     {
       "key": "performance",
@@ -31,7 +31,7 @@
     {
       "key": "other",
       "name": "Other",
-      "says": "The project itself: its start, its licence, how it is built."
+      "says": "The project itself: its start, its license, how it is built."
     }
   ],
   "progress": [
@@ -117,14 +117,14 @@
       "major": true,
       "label": "Plays the real Civ VI",
       "title": "CIVVIS takes a seat in the real Civilization VI",
-      "detail": "A mod, and a program beside the game, let CIVVIS play a seat in Firaxis's own Civilization VI. The first game on record lasts 23 turns.",
+      "detail": "A mod, and a program beside the game, let CIVVIS play a seat in Firaxis’s own Civilization VI. The first game on record lasts 23 turns.",
       "sources": [{"kind": "pr", "ref": 541}, {"kind": "ledger", "ref": "lad-7"}]
     },
     {
       "date": "2026-07-30",
       "category": "performance",
       "title": "One game across many cores, the same game",
-      "detail": "The AI's work in one game is shared between the processor's cores, and the game comes out exactly the same.",
+      "detail": "The AI’s work in one game is shared between the processor’s cores, and the game comes out exactly the same.",
       "sources": [{"kind": "pr", "ref": 654}, {"kind": "pr", "ref": 657}]
     },
     {
@@ -252,14 +252,14 @@
       "date": "2026-11-17",
       "category": "features",
       "title": "First hot seat game against a person",
-      "detail": "CIVVIS's main agent plays three seats of a real Civilization VI Hot Seat game against the project owner.",
+      "detail": "CIVVIS’s main agent plays three seats of a real Civilization VI Hot Seat game against the project owner.",
       "sources": [{"kind": "pr", "ref": 5426}]
     },
     {
       "date": "2026-11-18",
       "category": "performance",
       "title": "A self-play game in under two and a half minutes",
-      "detail": "In a batch of 3,862 games played from Nov 15 to Nov 18 the median game takes 139 s, 0.66 s a turn: 4.5 times faster than October's, after dozens of changes that each play the same games in less time.",
+      "detail": "In a batch of 3,862 games played from Nov 15 to Nov 18 the median game takes 139 s, 0.66 s a turn: 4.5 times faster than October’s, after dozens of changes that each play the same games in less time.",
       "sources": [{"kind": "data", "ref": "data/performance/self_play_times.json"}]
     },
     {
@@ -297,7 +297,7 @@
       "date": "2026-11-22",
       "category": "capability",
       "title": "The official benchmark starts",
-      "detail": "One CIVVIS agent against five of the game's AI at Lv 4 to Lv 8, played whenever no tournament is running. Its win rate at each level is the project's primary benchmark.",
+      "detail": "One CIVVIS agent against five of the game’s AI at Lv 4 to Lv 8, played whenever no tournament is running. Its win rate at each level is the project’s primary benchmark.",
       "sources": [{"kind": "ledger", "ref": "civvis-t7-20261122T064905Z"}, {"kind": "data", "ref": "data/tournaments.json"}]
     },
     {
@@ -318,7 +318,7 @@
       "date": "2026-11-23",
       "category": "features",
       "title": "Autosearch",
-      "detail": "The AI Debugger searches for a line of play that meets conditions you set: what you need, must avoid, want and don't want.",
+      "detail": "The AI Debugger searches for a line of play that meets conditions you set: what you need, must avoid, want and don’t want.",
       "sources": [{"kind": "pr", "ref": 5686}, {"kind": "pr", "ref": 5733}]
     },
     {
@@ -362,7 +362,7 @@
       "major": true,
       "label": "Playable in Civ VI",
       "title": "Playable in your own Civilization VI",
-      "detail": "Anyone can play CIVVIS in Hot Seat: a cover hides CIVVIS's turns, you set the game up yourself, and the mod does nothing unless its program is running. The setup steps are published the next day.",
+      "detail": "Anyone can play CIVVIS in Hot Seat: a cover hides CIVVIS’s turns, you set the game up yourself, and the mod does nothing unless its program is running. The setup steps are published the next day.",
       "sources": [{"kind": "pr", "ref": 5943}, {"kind": "pr", "ref": 5944}, {"kind": "pr", "ref": 5997}]
     },
     {
@@ -375,8 +375,8 @@
     {
       "date": "2026-11-27",
       "category": "other",
-      "title": "MIT licence",
-      "detail": "CIVVIS's own code goes under the MIT licence, with notices for the work of others it carries and a statement that it is a fan project. It was GPL from Aug 2 until the licence was taken off for review on Nov 25.",
+      "title": "MIT license",
+      "detail": "CIVVIS’s own code goes under the MIT license, with notices for the work of others it carries and a statement that it is a fan project. It was GPL from Aug 2 until the license was taken off for review on Nov 25.",
       "sources": [{"kind": "pr", "ref": 5933}, {"kind": "pr", "ref": 899}, {"kind": "pr", "ref": 5830}]
     },
     {
@@ -412,14 +412,14 @@
       "category": "performance",
       "title": "More than a game a second",
       "detail": "An hour of the self-play benchmark finishes 4,259 games on one M5 Max, the first hour to pass one a second.",
-      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
+      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark’s hours"}]
     },
     {
       "date": "2026-12-15",
       "category": "performance",
       "title": "A self-play game in under ten seconds",
-      "detail": "The median game of the benchmark's hour takes 9.5 s, over 4,099 games of six players. In October it took 630 s.",
-      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
+      "detail": "The median game of the benchmark’s hour takes 9.5 s, over 4,099 games of six players. In October it took 630 s.",
+      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark’s hours"}]
     },
     {
       "date": "2026-12-16",
@@ -432,7 +432,7 @@
       "date": "2026-12-17",
       "category": "capability",
       "title": "Three CIVVIS agents beat three of the RHAI mod",
-      "detail": "Hot Seat at Prince, three against three: after a loss in the first match, the second is won by a Science victory on turn 212. By Dec 22 CIVVIS leads the series 13 to 4.",
+      "detail": "Hot Seat at Prince against RomanHoliday’s AI Rework (RHAI), three against three: after a loss in the first match, the second is won by a Science victory on turn 212. By Dec 22 CIVVIS leads the series 13 to 4.",
       "sources": [{"kind": "ledger", "ref": "rhai5-match-20261217T051110Z"}, {"kind": "ledger", "ref": "hotseat_testing.jsonl", "says": "every match"}]
     },
     {
@@ -448,14 +448,14 @@
       "date": "2026-12-20",
       "category": "performance",
       "title": "Ten thousand games an hour",
-      "detail": "The benchmark's hour from 10:00 UTC finishes 10,381 games on one M5 Max, 2.9 a second. The median game takes 5.3 s.",
-      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
+      "detail": "The benchmark’s hour from 10:00 UTC finishes 10,381 games on one M5 Max, 2.9 a second. The median game takes 5.3 s.",
+      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark’s hours"}]
     },
     {
       "date": "2026-12-20",
       "category": "features",
       "title": "On the Steam Workshop",
-      "detail": "Anyone can play CIVVIS's strategies in Civilization VI itself: a public beta, installed through Steam, for single-player games. First called CIVVIS Rivals, it has been CIVVIS AI fix since Dec 22.",
+      "detail": "Anyone can play CIVVIS’s strategies in Civilization VI itself: a public beta, installed through Steam, for single-player games. First called CIVVIS Rivals, it has been CIVVIS AI fix since Dec 22.",
       "sources": [{"kind": "pr", "ref": 8347}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "how to install it"}]
     },
     {
@@ -464,6 +464,57 @@
       "title": "The simulator on a phone",
       "detail": "A phone opens the simulator on its map, with the panels folded to one strip and buttons big enough for a thumb.",
       "sources": [{"kind": "pr", "ref": 8711}]
+    },
+    {
+      "date": "2026-12-23",
+      "category": "performance",
+      "title": "A six-player game in under three seconds",
+      "detail": "Without drawing on screen, a full six-player Continents game drops to a 2.84 s median on one thread (down from 28.11 s on Dec 10), and 1.44 s across six threads. The fastest two-player duel finishes in 0.24 s.",
+      "sources": [{"kind": "pr", "ref": 8978}, {"kind": "data", "ref": "data/performance/headless_benchmark.json"}]
+    },
+    {
+      "date": "2026-12-25",
+      "category": "other",
+      "title": "Pull request 10,000",
+      "detail": "157 days in, pull request 10,000 reaches main — just 27 days after pull request 6,000 on Nov 28.",
+      "sources": [{"kind": "pr", "ref": 10000}]
+    },
+    {
+      "date": "2026-12-27",
+      "category": "performance",
+      "title": "Two million self-play games",
+      "detail": "The self-play tournaments pass two million games, doubling the one-million mark from Dec 18 in nine days.",
+      "sources": [{"kind": "data", "ref": "beta/general_page.py", "says": "how General counts them"}]
+    },
+    {
+      "date": "2026-12-28",
+      "category": "features",
+      "major": true,
+      "label": "Full AI on Steam",
+      "title": "Full CIVVIS AI planner on Steam Workshop",
+      "detail": "Version 13 of CIVVIS AI fix publishes to the Steam Workshop with CIVVIS’s full Single Player planner built in — cities, science, civics, diplomacy, and unit tactics — with no separate desktop app required.",
+      "sources": [{"kind": "pr", "ref": 11687}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "how to install it"}]
+    },
+    {
+      "date": "2026-12-29",
+      "category": "features",
+      "title": "Live Game Elo forecast in the simulator",
+      "detail": "Each civilization in the browser simulator gets a live Game ELO est fitted to 15,255 games and calibrated to each agent’s latest form across all 13 setups (from every placing, not only winners): it starts at the player’s rating, moves with its win odds and position, and lands highest on the winner.",
+      "sources": [{"kind": "pr", "ref": 12607}, {"kind": "pr", "ref": 12769}, {"kind": "pr", "ref": 12802}, {"kind": "pr", "ref": 12827}, {"kind": "data", "ref": "docs/ELO.md", "says": "how Game Elo is fitted"}]
+    },
+    {
+      "date": "2026-12-29",
+      "category": "features",
+      "title": "Version 16 of CIVVIS AI fix on Steam Workshop",
+      "detail": "Version 16 keeps the interface and music steady between turns, lets you pan the map and inspect cities during AI turns, introduces LeapOfFaith, CultureShock, and HammerTime, and names each rival’s strategy in its portrait tooltip.",
+      "sources": [{"kind": "pr", "ref": 12608}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "release notes"}]
+    },
+    {
+      "date": "2026-12-29",
+      "category": "features",
+      "title": "Version 17 of CIVVIS AI fix on Steam Workshop",
+      "detail": "Version 17 eliminates rival turn-end flicker, cuts late-game pauses (100 ms+ hitches drop from 132 to 0 across 45 late turns), silences rival unit sounds, and stops naming leaders on the End Turn button while preserving saves.",
+      "sources": [{"kind": "pr", "ref": 12779}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "release notes"}]
     }
   ]
 }

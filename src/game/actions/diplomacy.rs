@@ -21,6 +21,8 @@ const ALLIANCE_LEVEL_TWO_XP: u32 = 320;
 const ALLIANCE_LEVEL_THREE_XP: u32 = 960;
 
 #[cfg(test)]
+mod league_income_tests;
+#[cfg(test)]
 mod peace_terms_tests;
 
 impl Action {
@@ -649,9 +651,13 @@ impl Game {
         let profile = casus_belli_profile("joint_war").unwrap();
         self.start_war(declarer, target, profile, partner)?;
         if let Some(fighting) = fighting {
-            let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
-            if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
-                war.joint_war_until = Some(until);
+            if let Some(seat) = self.ffa_decision_seat() {
+                self.block_view_peace(seat, fighting, target);
+            } else {
+                let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+                if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
+                    war.joint_war_until = Some(until);
+                }
             }
         }
         Ok(())
@@ -782,36 +788,37 @@ impl Game {
     /// earlier on this same turn (prior-turn contracts are already included in
     /// `players[pid].gold_per_turn` by `settle_gold_budget`).
     pub(crate) fn available_deal_gpt(&self, pid: usize) -> f64 {
-        // Both sides of an offer must be payable without instalments.
-        if self.league_trade_limits(self.current) {
-            return 0.0;
-        }
+        self.uncommitted_income(pid).max(0.0)
+    }
+
+    /// Keep the sign for recipients. Settled income already counts older
+    /// contracts. Only add the net amount agreed since that settlement.
+    fn uncommitted_income(&self, pid: usize) -> f64 {
         let Some(player) = self.players.get(pid) else {
             return 0.0;
         };
-        let same_turn_committed: f64 = self
-            .active_trade_deals
-            .iter()
-            .filter(|deal| deal.started == self.turn && deal.ends > self.turn)
-            .map(|deal| {
-                let outgoing = if deal.from == pid {
-                    deal.offer.gold_per_turn
-                } else if deal.to == pid {
-                    deal.request.gold_per_turn
-                } else {
-                    0.0
-                };
-                let incoming = if deal.to == pid {
-                    deal.offer.gold_per_turn
-                } else if deal.from == pid {
-                    deal.request.gold_per_turn
-                } else {
-                    0.0
-                };
-                outgoing - incoming
+        player.gold_per_turn
+            + self.net_deal_gold(pid, |deal| {
+                deal.started == self.turn && deal.ends > self.turn
             })
-            .sum();
-        (player.gold_per_turn - same_turn_committed).max(0.0)
+    }
+
+    /// Premier League Season 6, Negative gold-per-turn. The payer's
+    /// affordability check alone would allow a recipient to stay in
+    /// deficit. A corrective payment must cover the full shortfall.
+    pub(in crate::game) fn league_income_fits(
+        &self,
+        from: usize,
+        to: usize,
+        give: f64,
+        request: f64,
+    ) -> bool {
+        let fits = |recipient, amount| {
+            amount == 0.0
+                || !self.check_league_market(recipient)
+                || self.uncommitted_income(recipient) + amount >= -1e-9
+        };
+        fits(to, give) && fits(from, request)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -851,6 +858,7 @@ impl Game {
             || request_gold < 0.0
             || request_gpt < 0.0
             || (give_gpt > 0.0 && request_gpt > 0.0)
+            || !self.league_income_fits(pid, other, give_gpt, request_gpt)
             || give_gold > self.players[pid].gold
             || (give_gpt > 0.0 && give_gpt > self.available_deal_gpt(pid) + 1e-9)
             || request_gold > self.players[other].gold
@@ -912,12 +920,19 @@ impl Game {
     }
 
     /// Whether the war between the two may be settled today.
-    fn peace_is_open(&self, pid: usize, other: usize) -> Result<(), String> {
+    pub(in crate::game) fn peace_is_open(&self, pid: usize, other: usize) -> Result<(), String> {
         if self.emergency_bars_peace(pid, other) {
             return Err("active Emergency members cannot make peace with its target".into());
         }
         if !self.is_at_war(pid, other) {
             return Err("that war is already over".into());
+        }
+        self.check_peace_timing(pid, other)
+    }
+
+    fn check_peace_timing(&self, pid: usize, other: usize) -> Result<(), String> {
+        if self.view_blocks_peace(pid, other) {
+            return Err("this war cannot be settled this turn".into());
         }
         match self.peace_available_at(pid, other) {
             Some(until) => Err(format!("this war cannot be settled before turn {until}")),
@@ -1161,6 +1176,7 @@ impl Game {
             || deal.request_gold < 0.0
             || deal.request_gpt < 0.0
             || (deal.give_gpt > 0.0 && deal.request_gpt > 0.0)
+            || !self.league_income_fits(deal.from, deal.to, deal.give_gpt, deal.request_gpt)
             || self.players[deal.from].gold < deal.give_gold
             || (deal.give_gpt > 0.0 && deal.give_gpt > self.available_deal_gpt(deal.from) + 1e-9)
             || self.players[deal.to].gold < deal.request_gold
@@ -1900,9 +1916,7 @@ impl Game {
         if !declared_war {
             return Err("a city-state's derived war must be settled by its Suzerain".into());
         }
-        if let Some(until) = self.peace_available_at(pid, other) {
-            return Err(format!("this war cannot be settled before turn {until}"));
-        }
+        self.check_peace_timing(pid, other)?;
         self.conclude_peace(pid, other, Vec::new());
         Ok(())
     }

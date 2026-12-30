@@ -189,19 +189,9 @@ fn a_capital_less_conquest_plays_science() {
 
 /// Before the turn, holding a rival capital, or on another target, the lane
 /// is kept.
-#[test]
-fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
-    let (mut g, mut ai) = stalled();
-    ai.enable_stalled_conquest_takes_science();
-    g.at_war.insert((0, 1));
-    g.turn -= 1;
-    ai.hand_over_a_stalled_conquest(&g, 0);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination), "early");
-
-    let (mut g, mut ai) = stalled();
-    ai.enable_stalled_conquest_takes_science();
-    // A rival's original capital, captured: the city keeps `is_capital` and
-    // its `original_owner`, as `Game::transfer_city` leaves it.
+/// A rival's original capital, captured: the city keeps `is_capital` and its
+/// `original_owner`, as `Game::transfer_city` leaves it.
+fn take_a_capital(g: &mut Game) {
     let ours = g.player_city_ids(0)[0];
     let home = g.cities[&ours].pos;
     let site = g
@@ -224,6 +214,20 @@ fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
         city.original_owner = 1;
         city.owner = 0;
     }
+}
+
+#[test]
+fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
+    let (mut g, mut ai) = stalled();
+    ai.enable_stalled_conquest_takes_science();
+    g.at_war.insert((0, 1));
+    g.turn -= 1;
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination), "early");
+
+    let (mut g, mut ai) = stalled();
+    ai.enable_stalled_conquest_takes_science();
+    take_a_capital(&mut g);
     assert!(AdvancedAi::holds_a_rival_capital(&g, 0));
     ai.hand_over_a_stalled_conquest(&g, 0);
     assert_eq!(
@@ -571,4 +575,275 @@ fn active_capital_siege_holds_handover_for_short_grace_while_mere_war_does_not()
         Some(VictoryTarget::Science),
         "besieging a non-capital city does not delay handover"
     );
+}
+
+#[test]
+fn live_denouncement_on_weaker_reachable_rival_holds_handover_within_bounded_grace() {
+    let (mut g, mut ai) = stalled();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    g.difficulty = "immortal".to_string();
+    g.turn = 125;
+    ai.enable_stalled_conquest_takes_science();
+    ai.set_keeps_its_assignment();
+
+    let cap0 = g.cities[&g.player_city_ids(0)[0]].pos;
+    let rival_pos = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            (6..=10).contains(&g.wdist(**pos, cap0))
+                && tile.owner_city.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+        })
+        .map(|(pos, _)| *pos)
+        .min()
+        .expect("fixture: reachable rival tile");
+    g.place_city(1, rival_pos, None);
+    g.record_contact(0, 1);
+    g.players[0].denounced_since.insert(1, 122);
+    g.players[0].denounced_until.insert(1, 152);
+    for _ in 0..4 {
+        g.spawn_test_unit("musketman", 0, cap0);
+    }
+
+    assert_eq!(ai.active_war_denouncement(&g, 0), Some(1));
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Domination),
+        "active Formal War denouncement on a weaker reachable rival holds Domination inside grace"
+    );
+
+    // Grace expires strictly after the 6-turn denouncement window (and at grace_until).
+    g.turn = 129;
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Science),
+        "stale denouncement past the Formal War window releases handover cleanly"
+    );
+
+    // Frozen parity: non-planning controller never activates the denouncement grace.
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Domination);
+    frozen.victory_planning = false;
+    frozen.enable_stalled_conquest_takes_science();
+    frozen.set_keeps_its_assignment();
+    g.turn = 125;
+    assert_eq!(frozen.active_war_denouncement(&g, 0), None);
+}
+
+#[test]
+fn mature_six_city_domination_core_exits_expansion_with_military_edge() {
+    let mut g = Game::new_full(4, 48, 28, 91_009, 250, 0, false);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.difficulty = "immortal".to_string();
+    for pid in 0..4 {
+        if let Some(settler) = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+        {
+            let _ = g.apply(pid, &Action::FoundCity { unit: settler });
+        }
+    }
+    g.turn = 90;
+    for rival in 1..4 {
+        g.record_contact(0, rival);
+    }
+    let cap = g.cities[&g.player_city_ids(0)[0]].pos;
+    let mut placed = 1usize;
+    for radius in 4..20 {
+        for pos in g.wdisk(cap, radius) {
+            if placed >= 6 {
+                break;
+            }
+            if g.map.get(pos).is_some_and(|t| {
+                t.owner_city.is_none() && g.rules.is_passable(t) && !g.rules.is_water(t)
+            }) && g.cities.values().all(|c| g.wdist(c.pos, pos) >= 4)
+            {
+                g.found_city_for(0, pos, None);
+                placed += 1;
+            }
+        }
+    }
+    assert_eq!(g.player_city_ids(0).len(), 6);
+    for _ in 0..6 {
+        g.spawn_test_unit("musketman", 0, cap);
+    }
+
+    let mut lane = AdvancedAi::targeting(VictoryTarget::Domination);
+    lane.enable_rapid_city_expansion_2();
+    lane.enable_expansion_scales_with_difficulty();
+    let plan = lane.assess(&g, 0);
+    assert!(plan.desired_cities > 6);
+    assert_eq!(
+        plan.strategy,
+        GrandStrategy::Conquest,
+        "a 6-city Domination core with a military edge exits Expansion before turn 125"
+    );
+}
+
+/// Beside other CIVVIS rivals in Civilization VI one capital taken does not
+/// hold the seat on conquest once turn 100 finds three more to take.
+#[test]
+fn a_conqueror_far_from_the_last_capital_plays_science() {
+    let told = |ai: &mut AdvancedAi, seats: usize| {
+        ai.enable_stalled_conquest_takes_science();
+        ai.set_keeps_its_assignment();
+        let seat = crate::ai::advanced::TableSeat {
+            victory: Some(VictoryTarget::Domination),
+            names_it_late: false,
+            no_prophet: false,
+        };
+        ai.table_seats = vec![seat; seats];
+    };
+    let lane_at = |turn: u32, players: usize, seats: usize, capitals: usize| {
+        let (mut g, mut ai) = stalled_among(players);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.max_turns = g.game_speed.turn_limit();
+        g.at_war.insert((0, 1));
+        told(&mut ai, seats);
+        if capitals > 0 {
+            take_a_capital(&mut g);
+        }
+        g.turn = turn;
+        ai.hand_over_a_stalled_conquest(&g, 0);
+        ai.victory_target
+    };
+    assert_eq!(lane_at(100, 6, 5, 1), Some(VictoryTarget::Science));
+    let stays = Some(VictoryTarget::Domination);
+    assert_eq!(lane_at(99, 6, 5, 1), stays, "too early");
+    assert_eq!(lane_at(100, 6, 5, 0), stays, "nothing taken yet");
+    assert_eq!(lane_at(100, 3, 2, 1), stays, "one capital left to take");
+    assert_eq!(lane_at(100, 6, 0, 1), stays, "alone among Firaxis rivals");
+}
+
+/// At a table of three a rival of the mod leaves an idle conquest at turn 75 as
+/// the site's seats do, but never for Diplomacy. Larger tables wait.
+#[test]
+fn at_a_table_of_three_a_rival_of_the_mod_leaves_an_idle_conquest_early() {
+    let lane_at = |rung: &str, players: usize, turn: u32, seats: usize| {
+        let (mut g, mut ai) = level_among(players, turn);
+        g.difficulty = rung.to_string();
+        ai.set_keeps_its_assignment();
+        let seat = crate::ai::advanced::TableSeat {
+            victory: Some(VictoryTarget::Domination),
+            names_it_late: false,
+            no_prophet: false,
+        };
+        ai.table_seats = vec![seat; seats];
+        lane(&g, &ai)
+    };
+    let stays = VictoryTarget::Domination;
+    assert_eq!(lane_at("prince", 3, 75, 2), VictoryTarget::Culture);
+    assert_eq!(lane_at("deity", 3, 75, 2), VictoryTarget::Science);
+    assert_eq!(lane_at("deity", 3, 74, 2), stays, "too early");
+    assert_eq!(lane_at("deity", 3, 75, 1), stays, "no other of ours");
+    for players in [2, 4, 6] {
+        let waits = lane_at("deity", players, 75, players - 1);
+        assert_eq!(waits, stays, "{players} players");
+    }
+}
+
+#[test]
+fn large_handicapped_nobarb_zero_capture_conquest_pivots_to_science_at_turn_75() {
+    let mut g = Game::new_full(8, 84, 54, 936_991, 250, 0, false);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.difficulty = "emperor".to_string();
+    for pid in 0..8 {
+        if let Some(settler) = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+        {
+            let _ = g.apply(pid, &Action::FoundCity { unit: settler });
+        }
+    }
+    for rival in 1..8 {
+        g.record_contact(0, rival);
+    }
+    g.turn = 75;
+
+    // Live / assigned-lanes-stay Domination seat at peace with 0 captures pivots at t75.
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_stalled_conquest_takes_science();
+    ai.set_keeps_its_assignment();
+    let mut peace_ai = ai.clone();
+    peace_ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(
+        peace_ai.victory_target,
+        Some(VictoryTarget::Science),
+        "idle zero-capture Domination seat on 8+ handicapped No-Barbarians board pivots to Science at t75"
+    );
+
+    // At war and heavily outgunned (<65% strongest met rival) with 0 captures also pivots.
+    let mut war_g = g.clone();
+    war_g.at_war.insert((0, 1));
+    std::sync::Arc::make_mut(&mut war_g.observed_military_power).extend([(0, 200.0), (1, 800.0)]);
+    let mut outgunned_ai = ai.clone();
+    outgunned_ai.hand_over_a_stalled_conquest(&war_g, 0);
+    assert_eq!(
+        outgunned_ai.victory_target,
+        Some(VictoryTarget::Science),
+        "outgunned zero-capture Domination seat at war pivots to Science at t75"
+    );
+
+    // Competitive war (>=65% strongest met rival) keeps Domination.
+    let mut strong_g = war_g.clone();
+    std::sync::Arc::make_mut(&mut strong_g.observed_military_power)
+        .extend([(0, 700.0), (1, 800.0)]);
+    let mut strong_ai = ai.clone();
+    strong_ai.hand_over_a_stalled_conquest(&strong_g, 0);
+    assert_eq!(
+        strong_ai.victory_target,
+        Some(VictoryTarget::Domination),
+        "competitive Domination war keeps its lane at t75"
+    );
+
+    // Holding any captured rival city keeps Domination.
+    let mut captured_g = g.clone();
+    let home = captured_g.player_city_ids(0)[0];
+    let pos = captured_g.cities[&home].pos;
+    let site = captured_g
+        .map
+        .tiles
+        .iter()
+        .find(|(p, t)| {
+            (6..=10).contains(&captured_g.wdist(**p, pos))
+                && t.owner_city.is_none()
+                && !captured_g.rules.is_water(t)
+                && captured_g.rules.is_passable(t)
+        })
+        .map(|(p, _)| *p)
+        .unwrap();
+    let cap = captured_g.place_city(1, site, None);
+    captured_g.cities.get_mut(&cap).unwrap().owner = 0;
+    let mut cap_ai = ai.clone();
+    cap_ai.hand_over_a_stalled_conquest(&captured_g, 0);
+    assert_eq!(
+        cap_ai.victory_target,
+        Some(VictoryTarget::Domination),
+        "Domination seat holding a captured rival city keeps its lane"
+    );
+
+    // Level terms, Barbarian-active, and frozen boards stay unchanged (keep Domination at t75).
+    let mut level_g = g.clone();
+    level_g.difficulty = "prince".to_string();
+    let mut level_ai = ai.clone();
+    level_ai.hand_over_a_stalled_conquest(&level_g, 0);
+    assert_eq!(level_ai.victory_target, Some(VictoryTarget::Domination));
+
+    let mut barbs_g = g.clone();
+    barbs_g.barb_pid = Some(8);
+    let mut barbs_ai = ai.clone();
+    barbs_ai.hand_over_a_stalled_conquest(&barbs_g, 0);
+    assert_eq!(barbs_ai.victory_target, Some(VictoryTarget::Domination));
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(frozen.victory_target, Some(VictoryTarget::Domination));
 }

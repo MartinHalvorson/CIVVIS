@@ -13,9 +13,11 @@ error, not an empty success.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import io
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -83,6 +85,7 @@ class DownloadTest(unittest.TestCase):
             steam_workshop.main(argv[argv.index("_child"):])
         self.assertEqual(json.loads(out.getvalue()), {"items": {"5": {"state": 4}}})
         lib.SteamAPI_ISteamUGC_DownloadItem.assert_not_called()
+        lib.SteamAPI_ISteamUser_BLoggedOn.assert_not_called()
         lib.SteamAPI_Shutdown.assert_called_once()
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
@@ -107,7 +110,8 @@ class DownloadTest(unittest.TestCase):
                 mock.patch.object(steam_workshop, "ugc_interface", return_value=b"STEAMUGC_INTERFACE_VERSION012"):
             got = steam_workshop.download_many([5, 7], game_pids=lambda: [], runner=runner, timeout_s=9,
                                                library=self.library, lock=contextlib.nullcontext)
-        self.assertEqual(got, {5: {"folder": "x"}})
+        self.assertEqual(got[5], {"folder": "x"})
+        self.assertIn("item 7", got[7]["error"])
         self.assertEqual(seen["appid"], "289070")
         self.assertEqual(seen["request"].splitlines(),
                          [str(self.library), "STEAMUGC_INTERFACE_VERSION012", "9", "5,7"])
@@ -156,6 +160,33 @@ class DownloadTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "not installed"):
             steam_workshop.download(5, game_pids=lambda: [], runner=runner, library=self.library, lock=contextlib.nullcontext)
 
+    def test_command_reports_each_item_and_fails_a_partial_download(self) -> None:
+        for items, code in (({5: {"folder": "five"}, 7: {"folder": "seven"}}, 0),
+                            ({5: {"folder": "five"}, 7: {"error": "offline"}}, 1),
+                            ({5: {"folder": "five"}}, 1), ({5: {}, 7: {"folder": ""}}, 1)):
+            with mock.patch.object(steam_workshop, "download_many", return_value=items), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(steam_workshop.main(["download", "5", "7"]), code, items)
+                self.assertEqual(json.loads(out.getvalue()), {str(k): v for k, v in items.items()})
+
+    def test_a_helper_that_crashed_or_omitted_an_item_cannot_succeed(self) -> None:
+        for items, code in (({"5": {"folder": "earlier"}}, 1), ({}, 0), ({"5": {"state": 5}}, 0),
+                            ({"5": {"folder": True}}, 0), ({"5": {"folder": " "}}, 0)):
+            runner = Runner(json.dumps({"items": items}), code)
+            with self.assertRaisesRegex(RuntimeError, "helper|folder|item"):
+                steam_workshop.download(5, game_pids=lambda: [], runner=runner,
+                                        library=self.library, lock=contextlib.nullcontext)
+
+    def test_command_outputs_a_session_failure_once_and_only_requests_each_item_once(self) -> None:
+        runner = Runner(json.dumps({"items": {"5": {"folder": "ok"}}}))
+        steam_workshop.download_many([5, 5], game_pids=lambda: [], runner=runner, library=self.library,
+                                     lock=contextlib.nullcontext)
+        self.assertEqual(runner.calls[0]["argv"].count("5"), 1)
+        with mock.patch.object(steam_workshop, "download_many", side_effect=RuntimeError("game is running")), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(steam_workshop.main(["download", "5"]), 1)
+            self.assertEqual(json.loads(out.getvalue()), {"error": "game is running"})
+
     def test_a_missing_library_is_named(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "no Steam API library"):
             steam_workshop.download_many([1], game_pids=lambda: [], runner=Runner("{}"),
@@ -203,6 +234,83 @@ class DownloadTest(unittest.TestCase):
                      steam_workshop.DOWNLOAD_PENDING):
             self.assertFalse(steam_workshop.ready(steam_workshop.INSTALLED | busy))
         self.assertFalse(steam_workshop.ready(0))
+
+
+class SteamCallbacks(unittest.TestCase):
+    def setUp(self):
+        self.lib = mock.Mock()
+        self.lib.SteamAPI_GetHSteamUser.return_value = 4
+        self.lib.SteamAPI_GetHSteamPipe.return_value = 8
+        self.lib.SteamAPI_ISteamUser_BLoggedOn.return_value = True
+        self.lib.SteamAPI_ISteamUGC_GetItemState.return_value = 5  # logged-off Steam can still report this
+        self.lib.SteamAPI_ISteamUGC_GetItemInstallInfo.side_effect = self.install
+        self.lib.SteamAPI_ManualDispatch_GetNextCallback.side_effect = self.callback
+        self.frames = []
+
+    def install(self, ugc, item, size, folder, length, stamp):
+        folder.value = f"/item/{item}".encode()
+        return True
+
+    def callback(self, pipe, target):
+        self.assertEqual(pipe, 8)
+        if not self.frames or self.frames[0] is None:
+            if self.frames:
+                self.frames.pop(0)
+            return False
+        kind, payload = self.frames.pop(0)
+        self.buffer = ctypes.create_string_buffer(payload)
+        # Write the SDK CallbackMsg_t as an independent native buffer.
+        raw = struct.pack("@iiPi", 4, kind, ctypes.addressof(self.buffer), len(payload))
+        ctypes.memmove(target, raw, len(raw))
+        return True
+
+    def event(self, item, result, app=289070):
+        return 3406, struct.pack("<I4xQi4x" if sys.platform == "win32" else "<IQi", app, item, result)
+
+    def child(self, items):
+        ticks = iter(i / 4 for i in range(50))
+        with mock.patch("ctypes.CDLL", return_value=self.lib), mock.patch.object(steam_workshop, "time") as clock:
+            clock.monotonic.side_effect = lambda: next(ticks)
+            return steam_workshop._child("fake", items, 2)["items"]
+
+    def test_offline_steam_can_report_installed_but_cannot_confirm_a_download(self):
+        self.lib.SteamAPI_ISteamUser_BLoggedOn.return_value = False
+        got = self.child([5, 7])
+        for item in ("5", "7"):
+            self.assertIn("offline", got[item]["error"])
+            self.assertIn("sign in", got[item]["error"])
+        self.lib.SteamAPI_ISteamUGC_DownloadItem.assert_not_called()
+        self.lib.SteamAPI_ISteamUGC_GetItemInstallInfo.assert_not_called()
+        self.lib.SteamAPI_Shutdown.assert_called_once()
+
+    def test_wait_for_our_item_and_game_and_discard_failed_or_unconfirmed_cached_copies(self):
+        self.frames = [(42, b"other"), self.event(5, 1, app=999), self.event(456, 1),
+                       (3406, b"short"), None, self.event(5, 16), self.event(7, 1)]
+        got = self.child([5, 7, 9])
+        self.assertIn("16", got["5"]["error"])
+        self.assertEqual(got["7"]["folder"], "/item/7")
+        self.assertIn("confirm", got["9"]["error"])
+        self.lib.SteamAPI_ISteamUGC_GetItemInstallInfo.assert_called_once()
+        self.lib.SteamAPI_ManualDispatch_FreeLastCallback.assert_has_calls([mock.call(8)] * 6)
+        self.lib.SteamAPI_RunCallbacks.assert_not_called()
+        self.lib.SteamAPI_Shutdown.assert_called_once()
+
+    def test_confirmation_is_required_even_if_the_client_says_installed_immediately(self):
+        self.frames = [None, None, self.event(5, 1)]
+        self.lib.SteamAPI_ISteamUGC_GetItemState.side_effect = [21, 5]
+        got = self.child([5])
+        self.assertEqual(got["5"]["folder"], "/item/5")
+        self.assertGreaterEqual(self.lib.SteamAPI_ManualDispatch_RunFrame.call_count, 4)
+        self.lib.SteamAPI_ManualDispatch_FreeLastCallback.assert_called_once_with(8)
+
+    def test_older_library_still_polls_for_an_install_and_explains_a_refusal(self):
+        self.lib.SteamAPI_ManualDispatch_Init = None
+        self.lib.SteamAPI_SteamUser_v021 = None
+        self.lib.SteamAPI_ISteamUGC_DownloadItem.side_effect = [True, False]
+        got = self.child([5, 7])
+        self.assertEqual(got["5"]["folder"], "/item/5")
+        self.assertIn("sign in", got["7"]["error"])
+        self.lib.SteamAPI_RunCallbacks.assert_called()
 
 
 class DetailsTest(unittest.TestCase):

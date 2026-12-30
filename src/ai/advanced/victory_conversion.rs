@@ -26,7 +26,19 @@ pub(super) struct ConversionState {
 impl AdvancedAi {
     fn conversion_culture(&self, g: &Game) -> bool {
         g.victory_conditions.culture
-            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && (self.active_victory_target(g) == Some(VictoryTarget::Culture)
+                || (self.large_no_barbarians_planning_game(g)
+                    && self.active_victory_target(g).is_none()
+                    && self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|p| p.strategy == GrandStrategy::Culture)))
+    }
+
+    /// Whether `tourism-land-reservation` is active on `g`: explicitly armed,
+    /// or auto-armed on large No-Barbarians planning games.
+    pub(super) fn tourism_land_reservation_on(&self, g: &Game) -> bool {
+        self.tourism_land_reservation || self.large_no_barbarians_planning_game(g)
     }
 
     fn conversion_domination(&self, g: &Game) -> bool {
@@ -82,7 +94,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if culture && self.tourism_land_reservation {
+        if culture && self.tourism_land_reservation_on(g) {
             if let Item::District { pos, .. } | Item::Wonder { pos, .. } = item {
                 if self.conversion.parks.contains(pos) || self.conversion.resorts.contains(pos) {
                     bonus -= raw * 0.8;
@@ -96,7 +108,7 @@ impl AdvancedAi {
         self.conversion.parks.clear();
         self.conversion.resorts.clear();
         self.conversion.woods.clear();
-        if !self.tourism_land_reservation
+        if !self.tourism_land_reservation_on(g)
             || !self.conversion_culture(g)
             || !g.players[pid].civics.contains(&crate::name!("humanism"))
         {
@@ -179,7 +191,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn conversion_land_penalty(&self, g: &Game, pos: Pos, improvement: &str) -> f64 {
-        if !self.tourism_land_reservation {
+        if !self.tourism_land_reservation_on(g) {
             return 0.0;
         }
         let effects = &g.rules.improvements[improvement].effects;
@@ -208,7 +220,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.tourism_land_reservation || !self.conversion_culture(g) {
+        if !self.tourism_land_reservation_on(g) || !self.conversion_culture(g) {
             return None;
         }
         let from = g.units.get(&uid)?.pos;
@@ -253,7 +265,7 @@ impl AdvancedAi {
         pos: Pos,
         cost: f64,
     ) -> f64 {
-        if !self.tourism_land_reservation
+        if !self.tourism_land_reservation_on(g)
             || !self.conversion_culture(g)
             || !g.players[pid].civics.contains(&crate::name!("humanism"))
         {
@@ -295,11 +307,17 @@ impl AdvancedAi {
     }
 
     pub(super) fn conversion_preserves_woods(&self, g: &Game, pos: Pos) -> bool {
-        self.tourism_land_reservation
+        self.tourism_land_reservation_on(g)
             && (self.conversion.parks.contains(&pos)
                 || g.nbrs(pos).iter().any(|p| {
                     self.conversion.parks.contains(p) || self.conversion.resorts.contains(p)
                 }))
+    }
+
+    /// Whether `capital-campaign-router` is active on `g`: explicitly armed,
+    /// or auto-armed on large No-Barbarians planning games.
+    pub(super) fn capital_campaign_router_on(&self, g: &Game) -> bool {
+        self.capital_campaign_router || self.large_no_barbarians_planning_game(g)
     }
 
     /// A bounded campaign beam: the next capital plus one subsequent capital.
@@ -311,7 +329,10 @@ impl AdvancedAi {
         pid: usize,
         city: &crate::game::City,
     ) -> Option<f64> {
-        if !self.capital_campaign_router || !self.conversion_domination(g) || city.owner == pid {
+        if !self.capital_campaign_router_on(g)
+            || !self.conversion_domination(g)
+            || city.owner == pid
+        {
             return None;
         }
         let visible = g.player_visibility(pid);
@@ -385,7 +406,7 @@ impl AdvancedAi {
         pid: usize,
         target: Option<usize>,
     ) -> Option<u32> {
-        if !self.capital_campaign_router || !self.conversion_domination(g) {
+        if !self.capital_campaign_router_on(g) || !self.conversion_domination(g) {
             return None;
         }
         let target = target?;

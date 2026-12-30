@@ -79,7 +79,7 @@ X.CivvisSoloMark = function(pid, human)
 end
 -- The observer controls fog. The HUD, plot icons and camera instead follow
 -- the local player (TopPanel.lua:47, WorldViewIconsManager.lua:369). For
--- a person playing with the app, keep their camera and put those layers
+-- a person playing against CIVVIS, keep their camera and put those layers
 -- out of sight for the handoff. Alpha leaves Civ VI's own hide/show state
 -- alone, including a leader screen that opens while the round advances.
 local view = nil;
@@ -106,7 +106,12 @@ end
 local function guardMenu()
 	local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
 	if menu == nil or menu:IsHidden() then return; end
-	for _, name in ipairs({ "QuickSaveButton", "SaveGameButton", "LoadGameButton", "RetireButton" }) do
+	for _, name in ipairs({
+		"QuickSaveButton", "SaveGameButton", "LoadGameButton", "RetireButton",
+		-- Multiplayer Helper's pause-menu entry (opens ForceEnd/Remap) and
+		-- Base's Turn-1 Restart button must stay locked during rival handoff.
+		"HelperButton", "RestartButton",
+	}) do
 		local button = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/" .. name);
 		if button ~= nil then button:SetDisabled(true); end
 	end
@@ -117,18 +122,348 @@ local function guardMenu()
 	end
 end
 local function keepMap()
-	if view == nil or view.moving or view.x == nil then return; end
+	if view == nil or view.back or view.moving or view.x == nil then return; end
 	view.moving = true;
-	pcall(UI.LookAtPlot, view.x, view.y, view.zoom, 0.0, true);
+	pcall(UI.LookAtPlot, view.x, view.y, view.combatZoom or view.zoom, 0.0, true);
 	view.moving = false;
 end
-local function beginView(open)
-	if cfg.RequireHarness ~= true or view ~= nil then return; end
-	view = { me = open.person, layers = {} };
+-- A glide to a visible move can cross several tiles. Its distance to
+-- the target should never increase. Once the map has stopped, even a
+-- small pan or zoom is the player's. Pause following for PAUSE seconds.
+local gaze = { left = 0, PAUSE = 8 };
+-- False means nothing selected. Nil means we have not seen the
+-- selection yet, for example during a reload.
+function gaze.selected()
+	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
+	local unit = UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit();
+	return city and city:GetID() or false, unit and unit:GetID() or false;
+end
+function gaze.watch(open, dt)
+	gaze.left = math.max(0, gaze.left - dt);
+	if gaze.battle and open and gaze.battle.open ~= open then
+		-- CombatVisEnd normally restores zoom. If the game advanced
+		-- without it, leave any manual zoom the person made alone.
+		local old = gaze.battle;
+		gaze.battle = nil;
+		if old.restore and UI.GetMapZoom() == old.zoom then UI.RestoreMapZoom(); end
+	end
+	if type(open) ~= "table" or Game.GetLocalPlayer() ~= open.person or (view and not view.back) then
+		gaze.x, gaze.wx, gaze.zoom = nil, nil, nil;
+		gaze.px, gaze.py, gaze.sliding = nil, nil, nil;
+		if type(open) ~= "table" then gaze.goal = nil; end
+		return;
+	end
+	local wx, wy = UI.GetMapLookAtWorldTarget();
+	local x, y = UI.GetPlotCoordFromWorld(wx, wy);
+	local id, unit = gaze.selected();
+	if id ~= gaze.city then gaze.opened = id and gaze.city ~= nil; end
+	if unit ~= gaze.unit then gaze.picked = unit and gaze.unit ~= nil; end
+	gaze.city, gaze.unit = id, unit;
+	local zoom = UI.GetMapZoom and UI.GetMapZoom();
+	local pan = gaze.wx and gaze.wy and wx and wy and (math.abs(wx - gaze.wx) + math.abs(wy - gaze.wy)) or 0;
+	local scale = zoom and gaze.zoom and math.abs(zoom - gaze.zoom) or 0;
+	local moving = pan > 0.01 or scale > 0.0001;
+	local goal = gaze.goal;
+	local changed = gaze.x and x and (x ~= gaze.x or y ~= gaze.y);
+	local away = false;
+	if changed and goal then
+		local far = Map.GetPlotDistance;
+		-- The last tile can be off by one because of the camera tilt.
+		away = far(x, y, goal.x, goal.y) > math.max(1, far(gaze.x, gaze.y, goal.x, goal.y));
+	end
+	if away or (not goal and (changed or pan > 0.1)) or (scale > 0.001 and not (goal and goal.zoom)) then
+		gaze.left, gaze.goal = gaze.PAUSE, nil;
+	elseif goal and not gaze.battle and dt > 0 then
+		-- Ignore jitter where the glide ends. A slow draw alone
+		-- cannot settle the camera before it starts to move.
+		goal.rest = (moving or changed) and 0 or (goal.rest or 0) + math.min(dt, 0.1);
+		if goal.rest >= 0.25 then gaze.goal = nil; end
+	end
+	gaze.x, gaze.y = x, y;
+	-- A movement event can check the camera before the next UI
+	-- update. Keep the previous draw for the planner's time budget.
+	if dt > 0 then
+		gaze.wx, gaze.wy, gaze.zoom = wx, wy, zoom;
+		-- LookAtPlot sets the target at the start of the glide. The
+		-- ground under a fixed screen point is still moving, even with
+		-- that target and zoom constant (WorldInput.lua:523,535).
+		if cfg.SoloEmbedded == true and UI.GetWorldFromNormalizedScreenPos_NoWrap then
+			local ok, px, py = pcall(UI.GetWorldFromNormalizedScreenPos_NoWrap, 0.5, 0.5);
+			if ok and px and py and gaze.px and gaze.py and math.abs(px - gaze.px) + math.abs(py - gaze.py) > 0.05 then
+				moving = true;
+			end
+			gaze.px, gaze.py = ok and px, ok and py;
+		end
+		if cfg.SoloEmbedded == true then
+			gaze.sliding = moving and open or nil;
+			return moving;
+		end
+	end
+end
+-- PlotInfo.lua:507-522,667-687 and MinimapPanel.lua / More Lenses draw
+-- world-space lens layers for `Game.GetLocalPlayer()`, independently of
+-- WorldViewControls and the observer. Remember actual visibility, which can
+-- differ from the saved preference in a city lens, and guard active 3D hex
+-- lenses (including More Lenses' shared `Hex_Coloring_Appeal_Level` layer).
+local LENS_LAYERS = {
+	"Yield_Icons", "City_Yields",
+	"Hex_Coloring_Appeal_Level", "Hex_Coloring_Water_Availablity",
+	"Hex_Coloring_Owning_Civ", "Hex_Coloring_Continent",
+	"Hex_Coloring_Government", "Hex_Coloring_Religion",
+	"Hex_Coloring_Great_People", "Cultural_Identity_Lens",
+	"Power_Lens",
+};
+local yields, hidden = {}, {};
+local ICONS = {"Yield_Icons", "City_Yields"};
+-- Hide the HUD across the whole wait when requested. Each individual
+-- handoff still owns its input, audio, notification and privacy guard.
+local hideHUD, waitHUD = false, nil;
+local function heldIcon(layer)
+	return waitHUD and (layer == yields.Yield_Icons or layer == yields.City_Yields);
+end
+-- MinimapPanel.lua:449-491 plays a sound and repaints the map on
+-- each layer toggle. Only these four layers paint once on activation.
+-- Recheck the person's actual layers before borrowing the seat. Water
+-- can update on publication, and yields can update even earlier.
+local PAINT = { "Hex_Coloring_Continent", "Hex_Coloring_Appeal_Level",
+	"Hex_Coloring_Owning_Civ", "Hex_Coloring_Government" };
+local function readYield(name)
+	local layer = yields[name] or UILens.CreateLensLayerHash(name);
+	if layer == nil then return; end
+	yields[name] = layer;
+	return layer, UILens.IsLayerOn(layer);
+end
+local function hideYield(name, paint)
+	local layer, on = readYield(name);
+	if layer == nil then return; end
+	if hidden[layer] == nil then hidden[layer] = on; end
+	if on and not (paint and paint[layer]) then UILens.ToggleLayerOff(layer); end
+end
+local function restoreYield(layer)
+	local paint = view and view.paint;
+	if hidden[layer] then
+		if not (paint and paint[layer]) or not UILens.IsLayerOn(layer) then UILens.ToggleLayerOn(layer); end
+	elseif (layer == yields.Yield_Icons or layer == yields.City_Yields) and UILens.IsLayerOn(layer) then
+		-- Both player changes can arrive before the next publication.
+		-- Discard a late repaint of a layer the person had off.
+		UILens.ToggleLayerOff(layer);
+	end
+	hidden[layer] = nil;
+end
+
+-- NotificationPanel cannot suppress sounds played by Civ VI itself
+-- (Notification_Discover_Ruins). Options.lua:123-125,227,1528 uses
+-- 0 for a temporary change, 1 for a saved one. Leave music and master
+-- alone. The menu must see the real volumes before it opens Options.
+local buses = { "SFX Volume", "Ambience Volume", "Speech Volume" };
+local muted = {};
+local function volume(bus, quiet)
+	if quiet then
+		if muted[bus] then return; end
+		local value = tonumber(Options.GetAudioOption("Sound", bus));
+		if value and value > 0 then
+			Options.SetAudioOption("Sound", bus, 0, 0);
+			muted[bus] = value;
+		end
+	elseif muted[bus] then
+		Options.SetAudioOption("Sound", bus, muted[bus], 0);
+		muted[bus] = nil;
+	end
+end
+local function menuUp()
+	local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
+	return menu and (not menu:IsHidden() or (UIManager and UIManager:IsInPopupQueue(menu)));
+end
+local function shows(view)
+	local screen = ContextPtr:LookUpControl("/InGame/" .. view);
+	return screen ~= nil and not screen:IsHidden();
+end
+-- SelectedUnit.lua:109-139,193-201 opens lenses for these units.
+-- Reopening a special lens could repeat its sounds on every handoff.
+function gaze.ordinary(unit, person)
+	if not unit or unit:GetOwner() ~= person or unit:IsDead() or unit:IsDelayedDeath() then return false; end
+	local row, great = GameInfo.Units[unit:GetUnitType()], unit:GetGreatPerson();
+	return row and not row.FoundCity and unit:GetReligiousStrength() == 0 and not (great and great:IsGreatPerson());
+end
+-- SelectedUnit.lua:407-428 clears the selection on both player changes.
+-- Remember only an id while the person can still change their mind.
+local function inspect(open)
+	open.inspected, open.inspectedUnit, open.paint = nil, nil, nil;
+	-- A lens callback can see the rival's ID and already changed layers
+	-- before LocalPlayerChanged. Sample the person's actual layers here.
+	if not waitHUD and UILens then
+		open.mapYields = open.mapYields or {};
+		for _, name in ipairs(ICONS) do
+			local layer, on = readYield(name);
+			if layer then open.mapYields[layer] = on; end
+		end
+	end
+	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
+	if city and city:GetOwner() == open.person and UI.GetInterfaceMode() == InterfaceModeTypes.SELECTION then
+		open.inspected = city:GetID();
+	end
+	if city or not Game.GetLocalObserver or Game.GetLocalObserver() ~= open.person
+			or not Events.GameCoreEventPublishComplete or not Events.LensLayerOn or not UILens
+			or not UILens.IsLensActive or not UILens.IsLensActive("Default")
+			or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION then return; end
+	local paint = {};
+	for _, name in ipairs(PAINT) do
+		local layer = yields[name] or UILens.CreateLensLayerHash(name);
+		if layer and UILens.IsLayerOn(layer) then paint[layer] = true; end
+	end
+	if next(paint) then open.paint = paint; return; end
+	-- Leave the unit selected at End Turn to the game's usual cleanup.
+	-- A new pick can also arrive before the next camera sample.
+	local unit = UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit();
+	if unit and gaze.unit ~= nil and (gaze.picked or unit:GetID() ~= gaze.unit) and gaze.ordinary(unit, open.person) then
+		open.inspectedUnit = unit:GetID();
+	end
+end
+local function mapCovered()
+	return menuUp() or shows("DiplomacyActionView") or shows("DiplomacyDealView") or shows("EndGameMenu");
+end
+-- Returning to the person can queue a pan to the capital. It can run
+-- after LocalPlayerChanged, even if the target still looks unchanged.
+-- FocusMap retains the target but can spend a draw at the capital.
+-- Use the immediate move from NaturalDisasterPopup.lua:151 instead.
+local function refocus(open, previous)
+	if not open.paired or not previous.wx or not previous.wy or not UI.LookAtPosition
+			or previous.me ~= open.person or Game.GetLocalObserver() ~= open.person or mapCovered() then return; end
+	local city, unit = gaze.selected();
+	if city and city ~= open.inspected then return; end
+	if unit and (open.inspected or (open.inspectedUnit and unit ~= open.inspectedUnit)) then return; end
+	UI.LookAtPosition(previous.wx, previous.wy, true);
+end
+local function reselect(open)
+	if UI.GetHeadSelectedCity() or UI.GetHeadSelectedUnit() or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION
+			or mapCovered() then return; end
+	if open.inspectedUnit then
+		if not open.paired or Game.GetLocalObserver() ~= open.person or not UILens.IsLensActive("Default") then return; end
+		local unit = UnitManager.GetUnit(open.person, open.inspectedUnit);
+		if gaze.ordinary(unit, open.person) and unit:GetID() == open.inspectedUnit then
+			X.CivvisSoloReselect = open;
+			if not pcall(UI.SelectUnit, unit) then X.CivvisSoloReselect = nil; end
+		end
+		return;
+	end
+	-- A city may have fallen in the meantime. Do not move the camera.
+	local city = CityManager.GetCity(open.person, open.inspected);
+	if city and city:GetOwner() == open.person then
+		-- CitySelectionChanged can arrive after gameplay opens the next seat.
+		X.CivvisSoloReselect = open;
+		if not pcall(UI.SelectCity, city, false) then X.CivvisSoloReselect = nil; end
+	end
+end
+-- WorldInput.lua:4032-4038 changes the yield option after the hotkey
+-- event. Read it only at the two ends of the person's hidden HUD wait.
+local function yieldOption(person)
+	if not UserConfiguration or not UserConfiguration.ShowMapYield then return; end
+	local ok, on = pcall(function()
+		if Game.GetLocalPlayer() == person then return UserConfiguration.ShowMapYield(); end
+	end);
+	if ok and type(on) == "boolean" then return on; end
+end
+-- A new UI context may load before the old one's shutdown. Retire the
+-- old guard first. Its delayed callbacks must leave the next game alone.
+local function restore(finish)
+	if X.CivvisSoloRestore ~= restore then return; end
+	X.CivvisSoloViewer, X.CivvisSoloHandoff = nil, nil;
+	if finish and waitHUD then
+		-- Keep the actual starting layer (e.g. in a city lens) unless
+		-- the person made a different choice while the HUD was hidden.
+		local icons = yields.Yield_Icons;
+		if icons and hidden[icons] ~= nil and waitHUD.option ~= nil then
+			local on = yieldOption(waitHUD.me);
+			if on ~= nil and on ~= waitHUD.option then hidden[icons] = on; end
+		end
+		for layer, pos in pairs(waitHUD.offsets) do
+			pcall(function() layer:SetOffsetVal(pos[1], pos[2]); end);
+		end
+		waitHUD = nil;
+		if Controls.TurnWait then Controls.TurnWait:SetHide(true); end
+	end
+	for layer in pairs(hidden) do
+		if not heldIcon(layer) then pcall(restoreYield, layer); end
+	end
+	for bus in pairs(muted) do pcall(volume, bus, false); end
+	if not waitHUD and not next(hidden) and not next(muted) then X.CivvisSoloRestore = nil; end
+end
+if X.CivvisSoloRestore then
+	pcall(X.CivvisSoloRestore, true);
+	X.CivvisSoloViewer, X.CivvisSoloHandoff, X.CivvisSoloRestore = nil, nil, nil;
+end
+local function betweenTurns(open, ending)
+	if waitHUD then
+		-- The person becomes local again after *each* switch. Only the
+		-- active turn ends the wait, including a refused End Turn.
+		if (open and not ending) or view or X.CivvisSoloHandoff or Game.GetLocalPlayer() ~= waitHUD.me then return; end
+		local p = Players[waitHUD.me];
+		if ending or not p or p:IsTurnActive() or not p:IsAlive() or not CivvisSoloLive() then restore(true); end
+	elseif type(open) == "table" and open.person ~= nil and not shows("EndGameMenu") then
+		waitHUD = { me = open.person, offsets = {}, option = yieldOption(open.person) };
+		X.CivvisSoloRestore = restore;
+		-- InGame.lua's bulk show after a popup resets SetHide. Move the
+		-- controls and their hit targets together. Leave the map input,
+		-- diplomacy, popup and menu contexts in place (InGame.xml).
+		for _, group in ipairs({"HUD", "TopLevelHUD", "PartialScreens", "WorldViewControls"}) do
+			pcall(function()
+				local layer = ContextPtr:LookUpControl("/InGame/" .. group);
+				if not layer then return; end
+				local x, y = layer:GetOffsetX(), layer:GetOffsetY();
+				waitHUD.offsets[layer] = {x, y};
+				layer:SetOffsetVal(x, 30000);
+			end);
+		end
+		if UILens then pcall(hideYield, "Yield_Icons"); pcall(hideYield, "City_Yields"); end
+		if Controls.TurnWait then Controls.TurnWait:SetHide(false); end
+	end
+end
+local function protect(brief)
+	X.CivvisSoloViewer, X.CivvisSoloRestore = view.me, restore;
+	if UILens then
+		for _, name in ipairs(LENS_LAYERS) do pcall(hideYield, name, brief and view.paint); end
+	end
+	if not brief and Options then
+		local ok, menu = pcall(menuUp);
+		for _, bus in ipairs(buses) do pcall(volume, bus, not (ok and menu)); end
+	end
+end
+local function endView()
+	restore();
+	if heldKeys then pcall(keys, false); end
+	if view == nil then return; end
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
+	if view.details then pcall(function() view.details:SetHide(false); end); end
+	view = nil;
+	if not waitHUD and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+end
+local function beginView(open, brief, paint)
+	if cfg.RequireHarness ~= true then return; end
+	if view ~= nil and view.back then endView(); end
+	if view ~= nil then
+		-- A publication or a draw can split the pair. Cover even the
+		-- old, already painted layers before letting Civ VI draw it.
+		if view.paint and not paint then view.paint = nil; protect(true); end
+		return;
+	end
+	view = { me = open.person, layers = {}, dark = 0, paint = paint };
+	-- By the first callback the game can have changed either layer,
+	-- even if its lens event is still pending. Restore what the person
+	-- last saw. With Hide HUD on, the wait keeps both original states.
+	if open.paired and open.mapYields and not waitHUD then
+		for key, on in pairs(open.mapYields) do hidden[key] = on; end
+	end
+	protect(brief);
 	pcall(keys, true);
 	pcall(function()
 		local wx, wy = UI.GetMapLookAtWorldTarget();
+		view.wx, view.wy = wx, wy;
 		view.zoom = UI.GetMapZoom();
+		if gaze.battle and gaze.battle.open == open then
+			view.zoom, view.combatZoom = gaze.battle.prior, gaze.battle.zoom;
+		elseif gaze.goal and gaze.goal.zoom and gaze.goal.prior then
+			view.zoom = gaze.goal.prior; -- still on its way back from a fight
+		end
 		view.x, view.y = UI.GetPlotCoordFromWorld(wx, wy);
 	end);
 	-- InGame.lua:161, plus the new turn strip. Leave the menu, diplomacy
@@ -142,37 +477,157 @@ local function beginView(open)
 			end
 		end);
 	end
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
+	-- Mod <AddUserInterfaces> contexts live under /InGame/AdditionalUserInterfaces
+	-- (InGame.xml:132-133). Hide sibling mod panels during handoff while leaving
+	-- this context (`ContextPtr`, owning TurnWait/Notice) visible.
+	pcall(function()
+		local extra = ContextPtr:LookUpControl("/InGame/AdditionalUserInterfaces");
+		if extra ~= nil and extra.GetChildren ~= nil then
+			for _, child in ipairs(extra:GetChildren() or {}) do
+				if child ~= nil and child ~= ContextPtr then
+					view.layers[child] = child:GetAlpha();
+					child:SetAlpha(0);
+				end
+			end
+		end
+	end);
 end
-local function endView()
-	if heldKeys then pcall(keys, false); end
-	if view == nil then return; end
-	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
-	if view.details then pcall(function() view.details:SetHide(false); end); end
-	view = nil;
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+-- The seconds the HUD takes to fade back in between two rivals, and the
+-- seconds of a handoff before the strip says what everybody waits for.
+local FADE, PATIENCE = 0.3, 0.3;
+local function fade(share)
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha * share); end); end
 end
-local function updateView(open)
+-- The rival's End Turn has not begun, so our player stays local until it does.
+local function thinks(open)
+	return open.close == nil and open.asked == nil and open.prepared == nil and not open.borrowed;
+end
+-- A diplomatic action can finish a turn in gameplay several frames
+-- before the UI receives either local player change. Keep the UI's
+-- handoff separate from the active turn until the return arrives.
+local LATE = 5;
+local function updateView(open, dt)
+	local paired = X.CivvisSoloHandoff;
+	if paired then
+		if Game.GetLocalPlayer() ~= paired.person then
+			-- Even a client that splits the two changes across frames
+			-- must never draw the rival's yields or accept their input.
+			beginView(paired, true);
+		elseif view or not paired.paired then
+			endView();
+		else
+			pcall(inspect, paired);
+			if paired == open then return; end
+			-- Only a lost event needs a timeout. Cover no frames while
+			-- the person is still local and the changes are queued.
+			paired.lag = (UI.IsProcessingMessages() or UI.IsGameCoreBusy()) and 0 or (paired.lag or 0) + dt;
+			if paired.presses and paired.lag < LATE then return; end
+			endView();
+		end
+	end
 	if view == nil then
+		restore();
 		if heldKeys then pcall(keys, false); end
 		return;
 	end
 	-- The core can release one seat before the interface has even seen
 	-- it become local. Wait for our player and a quiet frame before showing
-	-- anything. Do not flash the HUD between consecutive CIVVIS seats.
+	-- anything. A rival can think for seconds, and in any game of Civ VI the
+	-- person looks around their empire meanwhile (#11799). So each handoff
+	-- hides the view by itself. While the next rival thinks, the map and the
+	-- keys are theirs at once and the HUD fades in, which leaves no flash
+	-- for one that is done in a moment.
 	if Game.GetLocalPlayer() ~= view.me then
+		if view.back then view.back = nil; fade(0); end
+		-- A local ID can change one update before LocalPlayerChanged.
+		-- Cover that update too, without ducking the audio for a frame.
+		protect(paired and paired.paired and view.dark == 0);
 		if not heldKeys then pcall(keys, true); end
 		pcall(guardMenu);
 		keepMap();
-	elseif type(open) ~= "table" and not UI.IsProcessingMessages() then
-		endView();
+	elseif type(open) ~= "table" then
+		if not UI.IsProcessingMessages() then endView(); else protect(); end
+		return;
+	elseif view.back or (thinks(open) and not UI.IsProcessingMessages()) then
+		if heldKeys then pcall(keys, false); end
+		restore();
+		if not waitHUD and view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+		view.back = (view.back or 0) + dt;
+		if view.back >= FADE then endView(); return; end
+		fade(view.back / FADE);
+		return;
+	else
+		protect();
 	end
+	view.dark = view.dark + dt;
+	if not waitHUD and view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
+	local function earlyYield(layer)
+		local open = X.CivvisSoloHandoff;
+		if X.CivvisSoloRestore ~= restore or view or waitHUD or not open or not open.paired
+				or not open.mapYields or open.mapYields[layer] == nil then return false; end
+		local id = Game.GetLocalPlayer();
+		-- A hotkey (WorldInput.lua:4032-4038) or a city preview can
+		-- change the person's map between the last update and the switch.
+		if id == open.person then
+			local ok, on = pcall(UILens.IsLayerOn, layer);
+			if ok then open.mapYields[layer] = on; end
+		end
+		-- Hiding one layer can leave the other showing the rival's map.
+		if id ~= open.seat then return false; end
+		beginView(open, true, open.paint);
+		return true;
+	end
+	if Events.LensLayerOff then
+		Events.LensLayerOff.Add(function(layer) earlyYield(layer); end);
+	end
+	if LuaEvents and LuaEvents.PlotInfo_HideYieldIcons then
+		LuaEvents.PlotInfo_HideYieldIcons.Add(function() earlyYield(yields.Yield_Icons); end);
+	end
+	-- MinimapPanel.lua:242,525 can reapply the person's yield option
+	-- during a switch. LensLayerOn may arrive a draw later. Leave
+	-- the person's map alone while the switch is merely queued.
+	if LuaEvents and LuaEvents.PlotInfo_ShowYieldIcons then
+		LuaEvents.PlotInfo_ShowYieldIcons.Add(function()
+			if X.CivvisSoloRestore ~= restore or earlyYield(yields.Yield_Icons) then return; end
+			if waitHUD or (view and X.CivvisSoloViewer ~= nil) then
+				pcall(hideYield, "Yield_Icons");
+			end
+		end);
+	end
+	if Events.LensLayerOn then
+		Events.LensLayerOn.Add(function(layer)
+			-- A minimap or lens refresh can happen between frames.
+			if X.CivvisSoloRestore ~= restore or earlyYield(layer) or hidden[layer] == nil then return; end
+			if not X.CivvisSoloViewer and not heldIcon(layer) then return; end
+			if layer == yields.Yield_Icons or layer == yields.City_Yields then
+				-- A late notification may refer to an already hidden layer.
+				pcall(hideYield, layer == yields.Yield_Icons and "Yield_Icons" or "City_Yields");
+			else
+				pcall(UILens.ToggleLayerOff, layer);
+			end
+		end);
+	end
 	if ContextPtr.SetInputHandler then
-		ContextPtr:SetInputHandler(function(_, key)
-			return view ~= nil and Game.GetLocalPlayer() ~= view.me and key ~= Keys.VK_ESCAPE;
+		-- Legacy 2-arg handler receives (uiMsg, wParam) (FrontEnd/Mods.lua:847).
+		-- Pass KeyUp and Mouse*Up through so held keys/buttons tracked by mods
+		-- (WASD Camera Panning, Detailed Map Tacks, CQUI) never stick down.
+		ContextPtr:SetInputHandler(function(uiMsg, key)
+			if view == nil or Game.GetLocalPlayer() == view.me or key == Keys.VK_ESCAPE then
+				return false;
+			end
+			if uiMsg ~= nil then
+				if KeyEvents ~= nil and uiMsg == KeyEvents.KeyUp then return false; end
+				if MouseEvents ~= nil and (uiMsg == MouseEvents.LButtonUp
+						or uiMsg == MouseEvents.RButtonUp
+						or uiMsg == MouseEvents.MButtonUp
+						or uiMsg == MouseEvents.PointerUp) then
+					return false;
+				end
+			end
+			return true;
 		end);
 	end
 end
@@ -180,15 +635,122 @@ end
 -- leave, even if the next game loads no bonus script. Clearing at startup
 -- can lose real opening grants from either the controller or AI fix.
 local thisMark = X.CivvisSoloMark;
+-- CameraManager.lua:12-54 follows fights involving the observer.
+-- During a handoff keepMap would immediately undo that pan. Admit only
+-- events visible to the person and pin the view at that new location
+-- instead. Never trust the temporary local player's visibility.
+if cfg.RequireHarness == true then
+	local fighting;
+	-- UnitFlagManager.lua:1730-1733 indexes combat by role. In a Mac
+	-- ranged attack slot 1 held the defender and slot 2 was unused.
+	local combatants = CombatVisType and { CombatVisType.ATTACKER, CombatVisType.DEFENDER };
+	local function follow(owner, x, y, unitID, visible, members)
+		local open = X.CivvisSoloOpen;
+		if not thisMark or X.CivvisSoloMark ~= thisMark or not open or owner ~= open.seat
+				or not (X.CivvisSoloSeats or listed)[owner] or GameConfiguration.IsAnyMultiplayer() then return; end
+		local me = open.person;
+		if me == nil or owner == me or Game.GetLocalObserver() ~= me or menuUp() then return; end
+		local sight = PlayersVisibility and PlayersVisibility[me];
+		if not sight or not sight:IsVisible(x, y) then return; end
+		local style = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombat");
+		if style ~= 1 and style ~= 2 then return; end
+		local defender = members and members[CombatVisType.DEFENDER];
+		local own = defender and defender.playerID == me;
+		if unitID ~= nil then
+			-- TutorialUIRoot.lua:2469. A visible tile is insufficient for
+			-- stealth units, including submarines. Ignore stale destinations.
+			-- On Mac, UnitMoveComplete omits visibleToLocalPlayer.
+			-- Respect an explicit veto and always check the observer below.
+			if fighting == open or visible == false or UserConfiguration.IsQuickMovement() then return; end
+			local unit = UnitManager.GetUnit(owner, unitID);
+			if not unit or not sight:IsUnitVisible(unit) or unit:GetX() ~= x or unit:GetY() ~= y then return; end
+		else
+			if UserConfiguration.IsQuickCombat() then return; end
+			-- UnitFlagManager.lua:1714-1733 identifies units by component.
+			-- A visible plot can still hold a hidden submarine. Fights
+			-- against the person are already shown by CameraManager.
+			if not own and ComponentType and ComponentType.UNIT ~= nil then
+				for _, role in ipairs(combatants) do
+					local member = members[role];
+					if member and member.componentType == ComponentType.UNIT then
+						local unit = UnitManager.GetUnit(member.playerID, member.componentID);
+						if not unit or not sight:IsUnitVisible(unit) then return; end
+					end
+				end
+			end
+			-- A missing CombatVisEnd must not hold any later rival's camera.
+			fighting = open;
+		end
+		-- CameraManager shows the person a fight of their own all the same.
+		pcall(gaze.watch, open, 0);
+		if not own and (gaze.left > 0 or gaze.opened or gaze.picked) then return; end
+		-- The person's own level, while a fight on this seat's turn holds
+		-- another or the map is still on its way back from one. Reading
+		-- the map then would keep the combat level, or one in between.
+		local battle = gaze.battle and gaze.battle.open == open and gaze.battle or nil;
+		local home = battle and battle.prior or gaze.goal and gaze.goal.zoom and gaze.goal.prior or nil;
+		gaze.goal = { x = x, y = y };
+		-- CameraManager.lua:37-61 remembers the prior zoom for the
+		-- person's own battles and restores it at CombatVisEnd. Do the
+		-- same for a visible fight between rivals in Move and Zoom mode.
+		local zoom, prior;
+		if members and style == 2 and UI.SetRestoreMapZoom and UI.RestoreMapZoom then
+			pcall(function()
+				local level = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombatZoomLevel");
+				local current = UI.GetMapZoom();
+				if type(level) ~= "number" or type(current) ~= "number" then return; end
+				zoom, prior = level, home or current;
+			end);
+		end
+		-- A move on the way back leaves the zoom to finish by itself.
+		gaze.goal.zoom, gaze.goal.prior = zoom ~= nil or home ~= nil, prior or home;
+		if view and not view.back then
+			view.wx, view.wy = nil, nil; -- the new visible action takes precedence
+			view.x, view.y, view.combatZoom = x, y, zoom;
+			keepMap();
+		elseif zoom then
+			UI.LookAtPlot(x, y, zoom);
+		else
+			UI.LookAtPlot(x, y);
+		end
+		if zoom then
+			-- CameraManager has already set the level for the person's own
+			-- fight, from the map as it stood.
+			if not own or home then UI.SetRestoreMapZoom(prior); end
+			gaze.battle = { open = open, prior = prior, zoom = zoom, restore = not own or battle ~= nil and battle.restore };
+		end
+	end
+	if Events.UnitMoveComplete then
+		Events.UnitMoveComplete.Add(function(owner, id, x, y, visible)
+			if id ~= nil and X.CivvisSoloOpen then pcall(follow, owner, x, y, id, visible); end
+		end);
+	end
+	if Events.CombatVisBegin and Events.CombatVisEnd then
+		Events.CombatVisBegin.Add(function(members)
+			local attacker = members and CombatVisType and members[CombatVisType.ATTACKER];
+			if not attacker then return; end
+			pcall(follow, attacker.playerID, members.x, members.y, nil, nil, members);
+		end);
+		Events.CombatVisEnd.Add(function()
+			fighting, gaze.battle = nil, nil;
+			if view and view.combatZoom then
+				view.combatZoom = nil;
+				keepMap();
+			end
+		end);
+	end
+end
 if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
+		restore(true);
 		if X.CivvisSoloMark == thisMark then
 			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
-			X.CivvisSoloApp = nil;
+			X.CivvisSoloApp, X.CivvisSoloReselect = nil, nil;
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
+		thisMark = nil;
 	end);
 end
 -- An open session holds the end of a turn, and Civ VI opens some for a rival's seat by
@@ -245,7 +807,6 @@ end
 -- Ask the core to finish moves and make the seat local. In a saved game
 -- (parity-v8soloback-20261225T112414Z) all 339 requests made in that same
 -- call still went to player 0. Wait for the interface to catch up.
-local LATE = 5;
 -- Once the rival is local the interface knows whether End Turn was
 -- taken. Late operations can arrive in the next seat's turn (237 sent
 -- after completion in parity-back58b-20261225T123326Z).
@@ -254,23 +815,178 @@ local function leaving(open)
 		or UI.HasSentTurnComplete() or not Players[open.seat]:IsTurnActive()
 		or UI.IsProcessingMessages() or UI.IsGameCoreBusy()));
 end
+-- On Clans t17 the person's sent flag survived the change to the first
+-- rival. It cleared on the return, half a second before the next switch.
+-- Never override a flag first seen on the rival, auto-end or a deal.
+-- The first rival to switch need not be the first to play: those before it can end
+-- without a switch (`quietly`) and leave the flag. Missed there, rival 6 of a Huge
+-- game switched twice in each of two rounds, 1.1 s a time with 60% of the map known.
+local function readyToEnd(open)
+	return Game.GetLocalObserver() == open.seat and not UI.IsProcessingMessages() and not UI.IsGameCoreBusy()
+		and UserConfiguration.IsAutoEndTurn() == false and UI.CanEndTurn() == true
+		and EndTurnBlockingTypes.NO_ENDTURN_BLOCKING ~= nil
+		and NotificationManager.GetFirstEndTurnBlocking(open.seat) == EndTurnBlockingTypes.NO_ENDTURN_BLOCKING;
+end
+local function endTurn(open)
+	if not UI.HasSentTurnComplete() then
+		UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
+	elseif open and open.personSent and open.presses == 1 then
+		-- Use the normal, unforced button (ActionPanel.lua:571). If any
+		-- of its checks are unavailable keep the usual wait for a return.
+		local ok, ready = pcall(readyToEnd, open);
+		if ok and ready then UI.RequestAction(ActionTypes.ACTION_ENDTURN); end
+	end
+end
+-- NotificationPanel.lua:1794 and this context can see the new local
+-- player in either order. Cover it at the first callback. A different
+-- listener can repaint before the second, ahead of the lens events.
+local function coverSwitch(open, publishing)
+	if not thisMark or X.CivvisSoloMark ~= thisMark or X.CivvisSoloHandoff ~= open
+			or Game.GetLocalPlayer() ~= open.seat then return; end
+	if view and not view.back and UILens and not (publishing and view.paint) then
+		for _, name in ipairs(ICONS) do pcall(hideYield, name); end
+	end
+	-- Between callbacks in one publication keep the person's static
+	-- paint. At publication end, cover it too if the rival is still local.
+	beginView(open, true, not publishing and open.paired and open.paint);
+end
+-- Gameplay cannot target End Turn at another seat. During this UI
+-- callback Civ VI has applied the first change but not yet the return.
+-- Both normally arrive between draws, with no need to mute the mixer
+-- or fade the HUD. Never act on an old load, an echo or the person's turn.
+local canPair = cfg.RequireHarness == true and Events.LocalPlayerChanged ~= nil;
+local moving, combat;
+if canPair then
+	-- A restored slot takes a network update to change. Once the
+	-- turn really ends, request its release in time for the next
+	-- activation. The core still checks it there and closes the turn.
+	if Events.PlayerTurnDeactivated then
+		Events.PlayerTurnDeactivated.Add(function(id)
+			local open = X.CivvisSoloOpen;
+			if not open or id ~= open.seat or not open.reclaimed or open.unmarked or open.borrowed
+					or not thisMark or X.CivvisSoloMark ~= thisMark or Players[id]:IsTurnActive() then return; end
+			open.unmarked = X.CivvisSoloMark(id, false);
+		end);
+	end
+	-- UnitMoveComplete can precede the animation by seconds. On Huge
+	-- t215 it arrived with UnitMoved, then three more seconds of the
+	-- march played while both busy flags were false. Wait for the same
+	-- playback boundary as the game's UnitFlagManager.lua:2036.
+	if Events.UnitMoved and Events.GameCoreEventPlaybackComplete then
+		Events.UnitMoved.Add(function(owner)
+			local open = X.CivvisSoloOpen;
+			if open and open.seat == owner then moving = open; end
+		end);
+		Events.GameCoreEventPlaybackComplete.Add(function() moving = nil; end);
+	end
+	if Events.CombatVisBegin and Events.CombatVisEnd then
+		Events.CombatVisBegin.Add(function() combat = X.CivvisSoloOpen; end);
+		Events.CombatVisEnd.Add(function() combat = nil; end);
+	end
+	-- After a move, a batch can publish the new local ID before either
+	-- change is delivered. Protect the view as soon as the batch ends
+	-- (CityBannerManager.lua:2939). Only LocalPlayerChanged may submit.
+	if Events.GameCoreEventPublishComplete then
+		Events.GameCoreEventPublishComplete.Add(function()
+			local open = X.CivvisSoloHandoff;
+			-- PlotInfo.lua:655-658 can run after our listener. Check both
+			-- layers even if the player change already covered the HUD.
+			if open and open.paired then coverSwitch(open, true); end
+		end);
+	end
+	Events.LocalPlayerChanged.Add(function(player)
+		local open = X.CivvisSoloHandoff;
+		if not open or not thisMark or X.CivvisSoloMark ~= thisMark then return; end
+		local id = Game.GetLocalPlayer();
+		if player ~= nil and player ~= id then return; end
+		if id == open.person and view then
+			local previous = view;
+			endView();
+			-- A deal may already have advanced gameplay. Later listeners
+			-- can recognize the return, but only in this UI context.
+			open.returned = thisMark;
+			-- This pair can arrive after the callback wait. If diplomacy
+			-- disabled End Turn, start the wait for acceptance here too.
+			if open.paired and not open.prepared and not open.submitted then open.ending = -0.35; end
+			if open.inspected or open.inspectedUnit then pcall(reselect, open); end
+			pcall(refocus, open, previous);
+		elseif id == open.seat then
+			coverSwitch(open);
+			-- An embassy or denouncement queued with the switch can end
+			-- this turn itself. The UI can still say active after Civ VI
+			-- has disabled End Turn (ActionPanel.lua:152).
+			if X.CivvisSoloOpen == open and open.paired and open.presses == open.pairPress and not open.submitted
+					and Players[id]:IsTurnActive() and Players[id]:IsTurnActiveComplete() then
+				open.submitted = true;
+				-- Even a late submission gets the normal wait for acceptance.
+				open.prepared = open.prepared or 0;
+				endTurn(open);
+			end
+		end
+	end);
+end
+local switched = nil; -- the turn of the last switch
 local function press(open, waking)
 	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
-	if not waking then beginView(open); end
+	if not waking then
+		if X.CivvisSoloHandoff and X.CivvisSoloHandoff ~= open then return; end
+		-- A turn may still be active after a successful round trip.
+		-- Retry once without muting, only if this UI saw the return and
+		-- the person has both the map and control again. A lost change
+		-- or a second refusal still needs the covered path.
+		local retry = open.presses == 1 and thisMark and open.returned == thisMark
+			and not view and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
+			and not UI.IsProcessingMessages() and not UI.IsGameCoreBusy()
+			and Players[open.seat]:IsTurnActive() and Players[open.seat]:IsTurnActiveComplete();
+		if canPair and (not open.presses or retry) and not open.borrowed and Game.GetLocalPlayer() == open.person then
+			if view then endView(); end
+			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words and not open.missions
+				and UI.HasSentTurnComplete() == true and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
+				and switched ~= open.turn;
+			open.pairPress = (open.presses or 0) + 1;
+			open.submitted, open.returned, open.waits = nil, nil, nil;
+			pcall(inspect, open);
+			X.CivvisSoloHandoff, open.paired, open.coverView = open, true, coverSwitch;
+			X.CivvisSoloViewer, X.CivvisSoloRestore = open.person, restore;
+		else
+			X.CivvisSoloHandoff, open.paired = nil, nil;
+			beginView(open);
+		end
+		switched = open.turn;
+	end
 	open.asked, open.waking = 0, waking;
 	UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloPressed" });
+end
+local function returned(open)
+	return thisMark and open.returned == thisMark and open.presses == open.pairPress;
 end
 local function pressing(open, dt)
 	local phase = open.prepared ~= nil and "prepared" or "asked";
 	if open[phase] == nil then return false; end
 	open[phase] = open[phase] + dt;
 	if UI.IsGameCoreBusy() or UI.IsProcessingMessages() or X.CivvisSoloOpen ~= open then return true; end
-	if phase == "prepared" and Game.GetLocalPlayer() == open.seat and Players[open.seat]:IsTurnActive() then
-		open.prepared = nil;
-		-- A turn the game auto-completed already has its message.
-		if not UI.HasSentTurnComplete() then
-			UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
+	if phase == "prepared" and open.paired then
+		-- A lost callback or a refusal still goes through finish's
+		-- session checks before another attempt. Allow several updates
+		-- for the game to publish a slow draw.
+		if not open.submitted then
+			open.waits = (open.waits or 0) + 1;
+			if open.waits <= 3 or open.prepared < 0.35 then return true; end
+			-- The core already switched. A delayed event can still
+			-- deliver the request, so don't queue a second switch.
+			if Game.GetLocalPlayer() == open.seat and open.prepared < LATE then return true; end
 		end
+		-- The UI can still publish both changes while finish checks for
+		-- sessions before a retry. Keep the notification and view guards
+		-- until the return or until press takes over with a covered switch.
+		if open.submitted or X.CivvisSoloHandoff ~= open then open.paired = nil; end
+		open.prepared = nil;
+		-- A diplomatic message can finish the turn without a UI
+		-- request. Give the observed return the same settling time.
+		open.ending = (open.submitted or returned(open)) and -0.35 or 0;
+	elseif phase == "prepared" and Game.GetLocalPlayer() == open.seat and Players[open.seat]:IsTurnActive() then
+		open.prepared = nil;
+		endTurn();
 		open.ending = -0.35;
 	elseif open[phase] >= LATE then
 		-- The core took no operation. Retry through the core on a live
@@ -305,10 +1021,6 @@ local function ready(open)
 			or (X.CivvisSoloApp ~= nil and open.close == "agent"));
 	end
 	return open.marked ~= false;
-end
-local function shows(view)
-	local screen = ContextPtr:LookUpControl("/InGame/" .. view);
-	return screen ~= nil and not screen:IsHidden();
 end
 -- Civ VI's own remarks (thanks for a friendship, a warning about troops) can be left
 -- waiting too, for the core brings them up only when it next has something to do. With
@@ -535,7 +1247,10 @@ local offers, telling, showing, hearer = {}, {}, nil, nil;
 local function say(seat, ask)
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items);
-		if not (ok and laid) then return false; end
+		if not (ok and laid) then
+			pcall(DealManager.ClearWorkingDeal, DealDirection.OUTGOING, seat, ask.to);
+			return false;
+		end
 		DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, seat, ask.to);
 	else
 		DiplomacyManager.RequestSession(seat, ask.to, ask.kind);
@@ -604,7 +1319,7 @@ end
 pcall(function()
 	Events.DiplomacyStatement.Add(function(from, to, said)
 		-- Not `GetLocalPlayer`: while End Turn is pressed that is the seat itself.
-		if to ~= hearer then return; end
+		if to ~= hearer or not thisMark or thisMark ~= X.CivvisSoloMark then return; end
 		telling[from], showing = nil, from;
 		-- A friendship offered, for when to ask again (CivvisSoloSeat.lua, `befriend`). One
 		-- sent while the person had the trade table open with that rival never came up
@@ -616,6 +1331,10 @@ pcall(function()
 		local last = wooed[from];
 		if last == nil or last.turn ~= turn then
 			wooed[from] = { turn = turn, times = (last ~= nil and last.times or 0) + 1 };
+			if (X.CivvisSoloSeats or listed)[from] then
+				pcall(UI.RequestPlayerOperation, to, PlayerOperations.EXECUTE_SCRIPT,
+					{ OnStart = "CivvisSoloHeard", Target = from, Turn = turn });
+			end
 		end
 	end);
 end);
@@ -698,7 +1417,8 @@ end
 -- the game both times it was tried (single-20261224T112551Z t15, single-20261224T112914Z t15).
 local told = nil;
 local function warn(open)
-	local who = Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription());
+	local ok, met = pcall(function() return Players[open.person]:GetDiplomacy():HasMet(open.seat); end);
+	local who = ok and met and Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription()) or "a rival";
 	Controls.NoticeText:SetText("CIVVIS: the turn of " .. who .. " does not end. Load the last autosave to go on.");
 	Controls.Notice:SetHide(false);
 	told = open;
@@ -723,6 +1443,137 @@ local function handedBack(dt)
 	end
 end
 
+-- End a rival's turn without making it the local player.
+--
+-- Each change of the local player sends the whole map that player knows again, and Civ VI
+-- compares every one of those events with all that wait. On a Huge map that stopped the
+-- game for 72 to 109 ms a rival, and for 1.5 s once both sides knew every tile.
+--
+-- The turn of a computer's seat ends by itself when a session it is in closes, so this one
+-- opens a talk with another rival, met or not, lets go of the seat and closes the talk,
+-- both in the same update. City-states do not talk. The only rival in a duel opens the talk
+-- with itself, which works as well. Whatever stands in the way leaves the turn to End Turn
+-- (`press`), and so does `CivvisSoloSwitch`, which only a test sets, to compare the two on
+-- one build.
+--
+-- For that moment Civ VI's own AI has the seat. It has no plans (CivvisSolo.sql) and no
+-- moves, and left cities, cards and 5,000 gold alone, but it spends a Governor title that
+-- is left, places an idle Governor and moves the others round to suit: 14 of the 17 turns
+-- that had one. Keep the switch whenever either action is possible. A title cannot be set
+-- aside: `ChangeGovernorPoints` ignores a negative number.
+--
+-- Now and then it also moves a Governor who is well placed (13 of 279 turns of a Standard
+-- game, 11 of 98 of a late Huge one). Ending that rival's next turns the old way hardly
+-- helped: 10 moves in the same 40 rounds, and by turn 100 the switch was back for a
+-- third of all turns. So the Governor stays in the new city.
+--
+-- The Governors of Secret Societies never have a city (GovernorSupport.lua:110).
+local homeless = {};
+if GameInfo and GameInfo.GovernorsCannotAssign then
+	for row in GameInfo.GovernorsCannotAssign() do
+		if row.CannotAssign then homeless[GameInfo.Governors[row.GovernorType].Index] = true; end
+	end
+end
+local function governed(seat)
+	local player = Players[seat];
+	-- Standard Rules has neither the expansion table nor its player API.
+	-- In an expansion a failed read still needs the protected switch.
+	if not player.GetGovernors then
+		return GameConfiguration.GetValue("RULESET") == "RULESET_STANDARD" and not GameInfo.Governors;
+	end
+	local governors = player:GetGovernors();
+	if governors == nil then return true; end
+	local title = governors:GetGovernorPoints() > governors:GetGovernorPointsSpent();
+	-- GovernorPanel.lua:57,67,88. A surplus title with no appointment
+	-- and no promotion left cannot be spent. Require explicit refusals.
+	if title and governors:CanAppoint() ~= false then return false; end
+	local _, list = governors:GetGovernorList();
+	if title and type(list) ~= "table" then return false; end
+	for _, governor in ipairs(list or {}) do
+		local kind = governor:GetType();
+		if title and governors:CanPromoteGovernor(GameInfo.Governors[kind].Hash) ~= false then return false; end
+		if governor:GetAssignedCity() == nil and not homeless[kind] then
+			-- GovernorDetailsPanel.lua:89 disables assignment while a
+			-- spy has neutralized this Governor. Check again next turn.
+			if not (governor:GetNeutralizedTurns() > 0) then return false; end
+		end
+	end
+	return true;
+end
+-- A rival whose turn the game kept ends its next 2 turns the old way, 4 after the second
+-- time, then 8, up to 32.
+local wary, strikes = {}, {};
+local function beware(open)
+	local seat = open.seat;
+	strikes[seat] = math.min((strikes[seat] or 0) + 1, 5);
+	wary[seat] = open.turn + 1 + 2 ^ strikes[seat];
+end
+local function trusted(open)
+	local ok, fine = pcall(governed, open.seat);
+	return ok and fine and open.turn >= (wary[open.seat] or 0);
+end
+local function partner(open)
+	local best, rank, alone = nil, 0, true;
+	local met = Players[open.seat]:GetDiplomacy();
+	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
+		if id ~= open.seat and id ~= open.person then
+			alone = false;
+			if DiplomacyManager.FindOpenSessionID(open.seat, id) == nil then
+				-- With two rivals the only other one can be marked for the next turn.
+				local free = not Players[id]:IsHuman() and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER;
+				local worth = (free or id == open.marked) and (met:HasMet(id) and 2 or 0) + (free and 2 or 1) or 0;
+				if worth > rank then best, rank = id, worth; end
+			end
+		end
+	end
+	return alone and open.seat or best;
+end
+--
+-- Civ VI has crashed in `FindOpenSessionID` and `GetSessionInfo` just after a session
+-- closed (civvis-t12-20261222T123730Z t123, civvis-t12-20261229T023411Z t95). So sessions
+-- are looked up only while the game core rests, and never once this one is closed.
+local function quietly(open, dt)
+	if open.quiet == "loud" then return false; end
+	local seat = open.seat;
+	if open.quiet == nil then
+		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
+				or not Players[seat]:IsTurnActiveComplete() or not trusted(open) then return false; end
+		if UI.IsGameCoreBusy() or UI.IsProcessingMessages() then
+			open.rest = (open.rest or 0) + dt;
+			return open.rest < 0.5;
+		end
+		open.partner = partner(open);
+		if open.partner == nil then return false; end
+		open.quiet, open.quietFor = "asked", 0;
+		UI.RequestPlayerOperation(seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloSettle" });
+		DiplomacyManager.RequestSession(seat, open.partner, "MAKE_DEAL");
+		return true;
+	end
+	open.quietFor = open.quietFor + dt;
+	if not Players[seat]:IsTurnActive() then
+		if open.quietFor >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then X.CivvisSoloRelease(open); end
+		return true;
+	end
+	local session;
+	if open.quiet ~= "closed" and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
+		session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
+	end
+	if open.quiet == "settled" and session ~= nil then
+		open.quiet, open.quietFor = "closed", 0;
+		X.CivvisSoloMark(seat, false);
+		DiplomacyManager.CloseSession(session);
+		return true;
+	end
+	if open.quietFor < 1 then return true; end
+	-- The game kept the turn. Take the seat back before End Turn, and do not
+	-- lose this second again next turn: what kept it can last.
+	beware(open);
+	if session ~= nil then DiplomacyManager.CloseSession(session); end
+	if open.quiet == "closed" then X.CivvisSoloMark(seat, true); end
+	open.quiet, open.ending = "loud", 0;
+	return true;
+end
+
 -- The turn is played: the seat after it is marked, and End Turn pressed until the game
 -- takes it.
 --
@@ -739,7 +1590,25 @@ end
 -- breath came too late (single-dev5 t1 and t2).
 local function finish(open, dt)
 	if leaving(open) then return; end
+	-- The waits below are over once the talk is asked for.
+	if open.quiet and open.quiet ~= "loud" then quietly(open, dt); return; end
+	-- A player's Earth Satellite reveals every plot. Publishing two
+	-- changes of visibility on a Huge map took 2.7 s, charged to the
+	-- next frame. One slow draw cannot tell us the core refused our
+	-- End Turn. Give it several updates before covering a retry.
+	local back = returned(open);
+	if back or (open.submitted and open.presses == open.pairPress) then dt = math.min(dt, 0.1); end
 	open.ending = (open.ending or 0.5) + dt;
+	-- After a complete return the UI can still be waiting for the next
+	-- activation. A request for an inactive player would only cover and
+	-- mute the person. Keep the mark until activation or the same timeout
+	-- as a lost operation in pressing(), and only release an idle game.
+	if back and not open.borrowed and Game.GetLocalPlayer() == open.person and not Players[open.seat]:IsTurnActive() then
+		if open.ending >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
+			X.CivvisSoloRelease(open);
+		end
+		return;
+	end
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
 		open.ending = 0;
@@ -747,6 +1616,11 @@ local function finish(open, dt)
 			if cfg.SoloEmbedded == true and open.close == "agent" and not open.retryMark then
 				open.checkingMark = open.marked;
 			end
+			return;
+		elseif canPair and not open.presses then
+			-- No next mark to confirm the core has caught up. Keep
+			-- the 150 ms delay below even if the UI says idle. On
+			-- Huge, a final move took eight more updates to publish.
 			return;
 		end
 	elseif open.ending < 0.15 then
@@ -765,6 +1639,19 @@ local function finish(open, dt)
 		if not open.markConfirmed or UI.IsGameCoreBusy() or UI.IsProcessingMessages() then return; end
 	end
 	open.checkingMark = nil;
+	-- Leave the human in control until playback catches up. A missing
+	-- event gets the same bounded wait as a lost core operation.
+	if not open.presses and (moving == open or combat == open) and (open.playback or 0) < LATE then
+		open.playback = (open.playback or 0) + math.min(dt, 0.1);
+		return;
+	end
+	-- Avoid queuing a switch in the middle of a movement update. Some
+	-- games keep a message pending until End Turn, so bound the wait.
+	if canPair and not open.presses and (open.drain or 0) < 0.15
+			and (UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then
+		open.drain = (open.drain or 0) + dt;
+		return;
+	end
 	-- A pending offer may have cleared during the handoff delay. Check
 	-- once more before the first End Turn, without answering the offer
 	-- or marking anyone after their turn could already have started.
@@ -788,6 +1675,21 @@ local function finish(open, dt)
 	end
 	if (open.presses or 0) >= 2 and (open.freed or 0) < 12 and release(open) then
 		open.freed, open.ending = (open.freed or 0) + 1, 0;
+		return;
+	end
+	-- A message can finish the turn before End Turn is sent. Give the
+	-- exchange time to finish after checking for sessions. Only an idle,
+	-- fully active seat can retry without a screen and mixer change.
+	if back and open.ending < LATE and (not Players[open.seat]:IsTurnActiveComplete()
+			or UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then return; end
+	if quietly(open, dt) then return; end
+	-- Only the switch below can interrupt a pan or zoom.
+	-- The return must restore the exact target immediately, even in
+	-- the middle of a glide. Let the camera arrive first if it can.
+	-- A person can pan continuously, so bound this wait too.
+	if canPair and not open.presses and open.close == "agent" and gaze.sliding == open
+			and (open.glide or 0) < 0.7 then
+		open.glide = (open.glide or 0) + math.max(dt, 1/120);
 		return;
 	end
 	-- The next seat stays marked however often End Turn is refused: the turn can still
@@ -821,9 +1723,40 @@ end
 -- while it waits, and the agent acts on what is published. With no seat to play it
 -- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
+-- Civ VI's End Turn button names every *person* it is waiting for, and a rival CIVVIS
+-- plays is marked as one for its turn: WAITING FOR JOHN CURTIN, met or not
+-- (ActionPanel.lua:777, `SetEndTurnWaiting`). With no other person in the game the
+-- button says PLEASE WAIT, so it says that here. The panel has no wildcard include and
+-- a Mod can replace it, so its words are put right and its file is left alone.
+local function quietButton(open)
+	if GameConfiguration.IsAnyMultiplayer() then return; end
+	local me = type(open) == "table" and open.person or home();
+	-- For the length of a switch the panel speaks to the rival.
+	if me == nil or Game.GetLocalPlayer() ~= me then return; end
+	local p = Players[me];
+	if p == nil or not p:IsAlive() or p:IsTurnActive() then return; end
+	local text = ContextPtr:LookUpControl("/InGame/ActionPanel/EndTurnText");
+	local wait = Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT");
+	if text == nil then return; end
+	local changed = text:GetText() ~= wait;
+	if changed then text:SetText(wait); end
+	-- SetEndTurnWaiting can put PLEASE WAIT back without clearing
+	-- TruncateStringWithTooltip's previous name on the label.
+	local tip = text.GetToolTipString and text:GetToolTipString();
+	if changed or (tip and tip ~= "") then text:SetToolTipString(nil); end
+	local button = ContextPtr:LookUpControl("/InGame/ActionPanel/EndTurnButton");
+	if button then
+		local message = Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT_TOOLTIP");
+		if changed or (button.GetToolTipString and button:GetToolTipString() ~= message) then
+			button:SetToolTipString(message);
+		end
+	end
+end
 ContextPtr:SetUpdate(function(dt)
 	-- Load Game can replace the shared turn before this context shuts down.
 	if X.CivvisSoloMark ~= thisMark then return; end
+	-- Never use a missed selection event for a later player click.
+	X.CivvisSoloReselect = nil;
 	-- No frame takes longer than five seconds but the one after the computer
 	-- slept. What it slept is not this seat's waiting.
 	local now = clock();
@@ -831,7 +1764,15 @@ ContextPtr:SetUpdate(function(dt)
 	drawn = now;
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
-	updateView(open);
+	updateView(open, dt);
+	pcall(quietButton, open);
+	-- A slow handoff can finish on the first frame of our own turn.
+	if hideHUD then betweenTurns(open); end
+	local panning;
+	if cfg.RequireHarness == true then
+		local ok, moved = pcall(gaze.watch, open, dt);
+		panning = ok and moved;
+	end
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
 		pcall(shut);
@@ -850,8 +1791,18 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
-	if shows("EndGameMenu") then return; end
-	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt) then since = clock(); end
+	if shows("EndGameMenu") then
+		if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
+		if waitHUD then betweenTurns(open, true); end
+		return;
+	end
+	if open.sweep and not open.close and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
+		if not pcall(open.sweep) then open.sweep = nil; end
+	end
+	if cfg.SoloEmbedded == true then
+		open.panning = panning and dt < 1 / 30;
+		if CivvisEmbedded.advance(open, dt, panning) then since = clock(); end
+	end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then
@@ -859,19 +1810,31 @@ ContextPtr:SetUpdate(function(dt)
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if open.close ~= nil and not waitForPerson(open, dt) then
+	-- `waitForPerson` looks sessions up as well (`quietly`).
+	local ending = open.quiet == "closed" or open.quiet and open.quiet ~= "loud"
+		and (UI.IsGameCoreBusy() or UI.IsProcessingMessages());
+	if open.close ~= nil and (ending or not waitForPerson(open, dt)) then
 		local asked = pressing(open, dt);
 		if not asked and not busy and not pcall(finish, open, dt) then press(open); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
-	if peeked >= 0.02 then
+	-- A suspended board can use the next draw, even on a fast
+	-- display. Leave ordinary order and combat polling at 20 ms.
+	if open.reading or peeked >= 0.02 then
 		peeked = 0;
+		-- A read started inside this poll can resume on the very next
+		-- poll. A publication before the poll still skips this draw.
+		open.polling = true;
 		pcall(function() LuaEvents.CivvisControlPeek(); end);
+		open.polling, open.readSlice = nil, nil;
 	end
 	if pulsed >= 0.5 then
 		pulsed = 0;
 		pcall(function() LuaEvents.CivvisControlPulse("TopPanel"); end);
 	end
+	-- A board delivered by a poll above already gets a draw
+	-- before the planner runs. Only a later delivery needs to wait.
+	if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
 	-- A seat whose controller stopped (no engine, an error) must not hold the
 	-- person's game: past the limit its turn is closed for it.
 	if seat ~= open.seat then since, seat = clock(), open.seat; return; end
@@ -904,6 +1867,12 @@ local function endPerson(expected)
 		return;
 	end
 	afterPerson(me);
+	-- Only the interface can read selection. A click can precede
+	-- the first camera sample while the next rival is thinking.
+	if expected == nil and cfg.RequireHarness == true then
+		local ok, city, unit = pcall(gaze.selected);
+		if ok then gaze.city, gaze.unit, gaze.opened, gaze.picked = city, unit, false, false; end
+	end
 end
 X.CivvisSoloEndPerson = endPerson;
 Events.LocalPlayerTurnEnd.Add(function() endPerson(); end);
@@ -922,6 +1891,8 @@ Events.LocalPlayerTurnBegin.Add(function()
 	end
 	local me = home();
 	if me == nil then return; end
+	gaze.city, gaze.unit, gaze.opened, gaze.picked = nil, nil, nil, nil;
+	if waitHUD then betweenTurns(nil); end
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
 		X.CivvisSoloMark(nextSeat, false);
@@ -965,7 +1936,10 @@ local function rivals()
 	local lineup = CivvisSoloLineup();
 	local found, list, others = {}, {}, ",";
 	for i, id in ipairs(order) do
-		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
+		-- Only seats 1..SoloMaxSeat (default 11) have CivvisSoloAgent contexts
+		-- (solo.py:32). Keep seat 0 in `others` when a custom scenario or TSL
+		-- setup places the human player at a non-zero seat id.
+		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id >= 1 and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
 			found[id] = true;
 			list[#list + 1] = id;
 		else
@@ -1109,6 +2083,24 @@ local function announce(list, lineup, agents)
 		Events.PlayerRestored.Add(changed);
 	end);
 end
+-- Restore the spacing between different leaders as well as the waiting
+-- period for the one who asked. A pre-update save has no such history.
+local function loadFriendships(list)
+	local player = Players[Game.GetLocalPlayer()];
+	if not player or not player.GetProperty then return; end
+	local now, heard = Game.GetCurrentGameTurn(), {};
+	for _, seat in ipairs(list) do
+		local saved = player:GetProperty("CivvisSoloFriend1_" .. seat);
+		if type(saved) == "string" then
+			local turn, times = saved:match("^(%d+)|(%d+)$");
+			turn, times = tonumber(turn), tonumber(times);
+			if turn and turn <= now and times > 0 and times <= turn + 1 then
+				heard[seat] = { turn = turn, times = times };
+			end
+		end
+	end
+	X.CivvisSoloWooed = heard;
+end
 local function start()
 	planLoad, X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
@@ -1122,6 +2114,7 @@ local function start()
 	-- Only reserve seats for a working controller. Without one, the
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
+	pcall(loadFriendships, list);
 	if cfg.SoloEmbedded == true then
 		if #list == 0 then return; end
 		local ok, barred = pcall(withoutProphet, list);
@@ -1211,6 +2204,11 @@ local function show()
 		retryRoster = nil;
 		if ok then
 			playing = found == true;
+			if playing then
+				local got, value = pcall(GameConfiguration.GetValue, "CIVVIS_HIDE_HUD");
+				hideHUD = got and (value == true or value == 1);
+			end
+			if playing and canPair then pcall(function() LuaEvents.CivvisSoloPlaying(); end); end
 		else
 			X.CivvisSoloSeats, X.CivvisAiFixRest, rest = {}, nil, nil;
 			if cfg.SoloEmbedded == true then X.CivvisRivalsEngine = "unavailable"; end

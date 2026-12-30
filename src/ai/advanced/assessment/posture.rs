@@ -7,6 +7,10 @@ const COUNTERING: &str = "countering a rival close to winning";
 const COUNTERING_FIRST: &str = "countering a rival close to winning, ahead of the lane";
 const TAKING_THE_PAYING_CITY: &str = "a neighbour's open city pays more points than the queues";
 
+/// Mature city core at which a Domination seat with a real military edge exits
+/// Expansion into Conquest on large maps instead of waiting until turn 125.
+const DOMINATION_MATURE_CORE_CITIES: usize = 6;
+
 impl Posture {
     /// Whether the plan answers a rival about to win.
     fn counters_a_rival(&self) -> bool {
@@ -207,10 +211,24 @@ impl AdvancedAi {
         // posture. The comparison is useful for an adaptive seat, but a
         // targeted seat can remain below a wartime rival for the whole race;
         // only a city-level threat should interrupt its research lane.
+        // Under planning rules, non-Domination lanes (Culture, Religion, and
+        // adaptive Science/Religion drivers) likewise keep their lane out of
+        // empire-wide power-gap Recovery while the war is cold at home (no
+        // threatened city, no recent city attack, and no visible enemy military
+        // unit within 10 tiles of any owned city).
+        let cold_non_domination_war = self.plays_planning_rules()
+            && threatened_city.is_none()
+            && (matches!(
+                field.active_victory_target,
+                Some(VictoryTarget::Culture | VictoryTarget::Religion)
+            ) || (field.active_victory_target.is_none()
+                && (self.science_drive_active() || g.players[pid].religion.is_some())))
+            && !self.home_war_contact_within(g, pid, 10, 6);
         let power_gap = my_power * 1.25 < recovery_opponent_power
             && !recovery_is_stale
             && !field.raid_only_war
-            && !field.science_targeted();
+            && !field.science_targeted()
+            && !cold_non_domination_war;
         // `recovery-needs-the-deficit`: a threatened city puts a war into
         // Recovery only while the army is short of
         // `RECOVERY_THREAT_POWER_RATIO` times the strongest opponent; above
@@ -316,7 +334,7 @@ impl AdvancedAi {
             // `culture-core-ends-expansion`: the same for an assigned
             // Culture lane at its core of cities. False with the gene
             // off. See `advanced/culture_core_ends_expansion.rs`.
-            && !self.culture_core_ends_expansion_for(Some(target), held)
+            && !self.culture_core_ends_expansion_on(g, Some(target), held)
             // `stalled-expansion-hands-over-the-lane`: a lane whose city
             // count has not risen for the stall window, with a core in
             // hand, follows the lane; the Settlers read the same city
@@ -335,6 +353,26 @@ impl AdvancedAi {
                 // a t270 victory-clock loss turned into a t170 suicide. The bar
                 // is the elective war's own.
                 && field.can_take_the_weakest())
+            // On large 10-player maps where `desired_cities` scales to 10-12
+            // and Immortal/Deity specialization waits until turn 125, a
+            // Domination seat that already built a 6+ city core and holds a
+            // real military edge (or a live pre-war denouncement) enters
+            // Conquest instead of idling in Expansion until handover kills the
+            // lane at turn 125.
+            && !(self.plays_planning_rules()
+                && target == VictoryTarget::Domination
+                && held >= DOMINATION_MATURE_CORE_CITIES
+                && ((field.weakest_rival.is_finite()
+                    && field.my_power >= field.weakest_rival * 1.35 + 20.0)
+                    || self.city_campaign_stands(g, pid)
+                    || g.players.iter().any(|rival| {
+                        rival.id != pid
+                            && rival.alive
+                            && rival.is_major()
+                            && !g.same_team(pid, rival.id)
+                            && g.denounced_active(pid, rival.id)
+                            && field.my_power >= g.military_power(rival.id) * 1.25
+                    })))
             // `duel-lead-hands-over-the-lane`: in a two-civilization
             // world a quarter's lead over the one rival is the window to
             // take its young cities; the 1.8x bar above is a six-player

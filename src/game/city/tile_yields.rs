@@ -813,7 +813,7 @@ impl Game {
         }
         if let Some(improvement) = improvement {
             if bonuses.last_best_west {
-                yields.add(Self::last_best_west_plot(tile.terrain, improvement));
+                yields.add(self.last_best_west_plot(tile.terrain, improvement));
             }
             if let Some(land) = bonuses.leader_land {
                 yields.add(self.leader_land_plot(land, pos, tile.resource, improvement));

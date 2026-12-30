@@ -1536,7 +1536,7 @@ SIMULATED = pathlib.Path("data/research/simulated_levels.json")
 #: The victory a real game is told to aim for, and the strategy that aims for
 #: it in the simulator (`src/strategies.rs`): the two the live seat plays.
 SEATED = {"science": "moonshot", "religious": "holy"}
-SEATED_NAMES = {"moonshot": ("MoonshotMaven", "Science"), "holy": ("HolyRoller", "Religious")}
+SEATED_NAMES = {"moonshot": ("MoonshotMaven", "Science"), "holy": ("LeapOfFaith", "Religious")}
 #: How far back the real games are read, in days from each table's newest.
 SEATED_DAYS = 30
 #: The fewest rivals' Science wins a median turn is given for.
@@ -2059,7 +2059,8 @@ def batch_endings(directory: pathlib.Path) -> dict | None:
                     if any(row.get(key) != value for key, value in SETUP.items()):
                         return None
                     continue
-                if row.get("kind") != "game" or row.get("seed") in endings:
+                # A row that names its table sat at the ten-seat CPL one.
+                if row.get("kind") != "game" or row.get("table") or row.get("seed") in endings:
                     continue
                 if row.get("victory") in VICTORIES and isinstance(row.get("turn"), int):
                     endings[row["seed"]] = (row["victory"], row["turn"])

@@ -1,5 +1,8 @@
 # Drafting a private Premier League game
 
+For ten independent seats, use the [FFA practice picker](CPL_FFA_DRAFT.md).
+The order and restrictions below belong to Premier 4v4.
+
 The [Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
 defines the regular season map pool, the order of the bans and picks, and the
 lobby order. Use the [private mod set](CPL_MATCHES.md) and keep these AI
@@ -25,6 +28,30 @@ from two captains, use the same JSON shape and check it before play.
 | `map` | Only map remaining. East–West also removes both Mali leaders from the pool. |
 | `actions` | Team, action and Firaxis leader ID. Ten bans precede picks 1221. Six bans starting with team 2 precede picks 2112. |
 | `seats` | Eight distinct leaders in team order 12212112. Teams can reorder their own picks. On East–West, coastal leaders must occupy one of their team's first two slots. |
+
+## Recreate an automatic lobby draw
+
+**8P League 4v4** selects a map and a fresh seed. When the table has no
+named seats, the simulator uses the world seed as a decimal string to
+[draw the first round](../src/server/premier/draw.rs). It ranks the
+eight other maps for alternating bans and follows all 24 leader actions.
+The setup reports the resulting `premier_draft`. This is a reproducible
+practice draw. It has no prior round, timer or team negotiation. Explicit
+leader selections remain player choices.
+
+For example, recover the East–West draft at seed zero and pass it to the
+[simulator](CPL_SCRIMMAGE.md) or [private host](CPL_MATCHES.md).
+
+```sh
+python3 -m tools.civ6_control.cpl_draft --seed 0 --map east_west > east.json
+python3 -m tools.civ6_control.cpl_draft --check east.json
+```
+
+Dido and Ahiram lead Phoenicia on opposite teams in this draw. The
+lobby tests check both leader identities inside the game. Specifying
+`--map` selects the survivor before the other maps are banned. It
+cannot restore a map excluded by the round history. Omit the option
+for the normal independent private draw.
 
 ## Round history
 
@@ -75,8 +102,8 @@ Deserialize the JSON into `premier::Draft` and call `validate` before
 setting up the board. For a series, compute `premier::rotation` on
 completed rounds and pass the resulting bans to `validate`. Without
 history the validator accepts a valid announcement and cannot verify how
-it was calculated. A legal transcript can still have a leader whose
-abilities are missing in the simulator. Keep that draft for Firaxis play.
+it was calculated. All 89 leaders can be seated. A matching identity alone does not
+verify every leader ability.
 
 Run both sides of the replay check after a roster, format or rule change.
 

@@ -61,20 +61,33 @@ function fdOtherLeader(civ, leader) {
   return pools.flatMap(pool => pool.other_leaders || [])
     .find(entry => entry.civ === civ && entry.leader === leader)?.note || "";
 }
-// "Royal Road: +1 gold and +2 combat strength" reads better split.
-function fdAbility(civ, leader = "") {
+// Strip engine trait citations and audit-only modelling clauses from a civ/leader note.
+function fdCleanAbilityNote(civ, leader = "") {
   // A note can end by citing the engine's trait ids, or by saying which part
   // of the civilization is modelled: both are for the audit and not for a
   // player. They stay in the data: its fingerprint is audited.
   // Its second line is the usual leader's.
   const other = fdOtherLeader(civ, leader);
   const whole = fdCivRules(civ)?.note || "";
-  const note = (other ? `${whole.split("\n")[0]}\n${other}` : whole).replace(/\s*\((?=[^)]*_)[A-Z0-9_ +]+\)/g, "")
+  return (other ? `${whole.split("\n")[0]}\n${other}` : whole)
+    .replace(/\s*\((?=[^)]*_)[A-Z0-9_ +]+\)/g, "")
     .replace(/; [^;.:]*\bis(?: not)?(?: modelled(?: yet)?)?(?=[;.]|$)/g, "");
-  const colon = note.indexOf(":");
-  const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
-  return colon < 0 ? {name: "", text: sentence(note)}
-    : {name: note.slice(0, colon), text: sentence(note.slice(colon + 1).trim())};
+}
+function fdSplitAbility(line) {
+  const trimmed = line.trim();
+  const colon = trimmed.indexOf(":");
+  const sentence = text => text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+  return colon < 0 ? {name: "", text: sentence(trimmed)}
+    : {name: trimmed.slice(0, colon).trim(), text: sentence(trimmed.slice(colon + 1).trim())};
+}
+// "Royal Road: +1 gold and +2 combat strength" reads better split.
+function fdAbility(civ, leader = "") {
+  return fdSplitAbility(fdCleanAbilityNote(civ, leader));
+}
+// Civilization and leader abilities sit on separate lines in the data; render each
+// with its own heading instead of running the leader ability inline.
+function fdAbilities(civ, leader = "") {
+  return fdCleanAbilityNote(civ, leader).split("\n").map(line => line.trim()).filter(Boolean).map(fdSplitAbility);
 }
 function fdGameDifficulty(game) {
   const players = (game.players || []).filter(p => !p.is_minor && !p.is_barbarian).length;
@@ -89,14 +102,16 @@ function fdDifficultyNote(id) {
   const prod = rules.ai_yield_pct?.production || 0;
   const sci = rules.ai_yield_pct?.science || 0;
   const combat = rules.ai_combat_strength || 0;
+  const xp = rules.ai_xp_pct || 0;
   const head = Object.values(rules.ai_bonus_units || {}).reduce((sum, n) => sum + n, 0);
   // The level is what the rules hand each side; how well a rival plays is who it is.
   if (edge > 0) return `Your units fight at +${edge} strength. The rivals get no help, and play as well as at any other level.`;
-  if (!prod && !sci && !combat && !head) return "An even match: nobody gets a head start.";
+  if (!prod && !sci && !combat && !xp && !head) return "An even match: nobody gets a head start.";
   const parts = [];
   if (prod) parts.push(`+${prod}% production & gold`);
   if (sci) parts.push(`+${sci}% science, culture & faith`);
   if (combat) parts.push(`+${combat} combat strength`);
+  if (xp) parts.push(`+${xp}% unit XP`);
   if (head) parts.push(`${head} extra starting unit${head === 1 ? "" : "s"}`);
   return `Rivals get ${parts.join(", ")}.`;
 }
@@ -110,7 +125,7 @@ function fdRivalsNote(name, difficulty) {
   if (row) return FD_ESCAPE(row.blurb || "");
   const hard = (RULES?.difficulties?.[difficulty]?.order ?? 0) > (RULES?.difficulties?.prince?.order ?? 3);
   return "Each rival goes for a victory of its own and plays as well as it can." + (first && !hard
-    ? `<div>For a first game, pick <button type="button" class="fd-link" id="fd-first-rivals">${FD_ESCAPE(first.username || first.name)}</button></div>` : "");
+    ? ` <div>For a first game, pick <button type="button" class="fd-link" id="fd-first-rivals">${FD_ESCAPE(first.username || first.name)}</button></div>` : "");
 }
 function fdSelectOptions(id) {
   return [...(fdElement(id)?.options || [])]
@@ -122,7 +137,7 @@ function fdSelectOptions(id) {
 function fdMirrorMarkup(id) {
   const usable = option => !option.disabled && !option.hidden;
   const one = option =>
-    `<option value="${FD_ESCAPE(option.value)}"${option.selected ? " selected" : ""}>${FD_ESCAPE(option.textContent)}</option>`;
+    `<option value="${FD_ESCAPE(option.value)}"${option.title ? ` title="${FD_ESCAPE(option.title)}"` : ""}${option.selected ? " selected" : ""}>${FD_ESCAPE(option.textContent)}</option>`;
   return [...(fdElement(id)?.children || [])].map(child => {
     if (child.tagName !== "OPTGROUP") return usable(child) ? one(child) : "";
     const inside = [...child.children].filter(usable).map(one).join("");
@@ -144,20 +159,28 @@ function fdShow(panel) {
   const focus = {create: "fd-begin", pause: "fd-resume", intro: "fd-intro-go"}[panel] || "fd-play";
   fdElement(focus)?.focus({preventScroll: true});
 }
+function fdLeaderTip(entry) {
+  const abilities = fdAbilities(entry.civ, entry.leader);
+  const first = abilities[0];
+  const preview = first ? (first.name ? `${first.name}: ${first.text}` : first.text) : "";
+  return `${entry.civ} (${leaderLabel(entry)})${preview ? ` — ${preview}` : ""}`;
+}
 function fdRenderLeaders() {
   const grid = fdElement("fd-leaders");
   if (!grid) return;
   const needle = fdLeaderFilter.trim().toLowerCase();
   const leaders = fdLeaders().filter(entry => !needle ||
     `${entry.civ} ${entry.leader}`.toLowerCase().includes(needle));
-  const tile = (pick, title, sub, crest) =>
+  const tile = (pick, title, sub, crest, tip = "") =>
     `<button type="button" class="fd-leader${fdChoice === pick ? " on" : ""}" role="radio" ` +
-    `aria-checked="${fdChoice === pick}" data-pick="${FD_ESCAPE(pick)}">${crest}` +
-    `<span class="fd-leader-text"><b>${FD_ESCAPE(title)}</b><small>${FD_ESCAPE(sub)}</small></span></button>`;
+    `aria-checked="${fdChoice === pick}" data-pick="${FD_ESCAPE(pick)}"` +
+    `${tip ? ` title="${FD_ESCAPE(tip)}"` : ""}>${crest}` +
+    `<span class="fd-leader-text"><b>${FD_ESCAPE(title)}</b> <small>${FD_ESCAPE(sub)}</small></span></button>`;
   grid.innerHTML =
     (needle ? "" : tile("", "Random", "Surprise me",
-      `<span class="fd-crest fd-crest-random" aria-hidden="true"><span>?</span></span>`)) +
-    leaders.map(entry => tile(entry.pick, entry.civ, leaderLabel(entry), fdCrest(entry.civ))).join("") +
+      `<span class="fd-crest fd-crest-random" aria-hidden="true"><span>?</span></span>`,
+      "Let history pick a random civilization and leader for you")) +
+    leaders.map(entry => tile(entry.pick, entry.civ, leaderLabel(entry), fdCrest(entry.civ), fdLeaderTip(entry))).join("") +
     (leaders.length ? "" : `<p class="fd-empty">No civilization matches that.</p>`);
 }
 function fdRenderDossier() {
@@ -172,22 +195,26 @@ function fdRenderDossier() {
   }
   const leader = fdLeaders().find(entry => entry.pick === fdChoice);
   const civ = leader?.civ || fdChoice;
-  const ability = fdAbility(civ, leader?.leader);
+  const abilities = fdAbilities(civ, leader?.leader);
   box.innerHTML = fdCrest(civ, "fd-crest-large") +
     `<div class="fd-dossier-text"><h3>${FD_ESCAPE(leader ? leaderLabel(leader) : fdChoice)}</h3>` +
     `<p class="fd-dossier-sub">leads ${FD_ESCAPE(civ)}</p>` +
-    (ability.name ? `<p class="fd-ability"><b>${FD_ESCAPE(ability.name)}</b> ${FD_ESCAPE(ability.text)}</p>`
-      : (ability.text ? `<p class="fd-ability">${FD_ESCAPE(ability.text)}</p>` : "")) + `</div>`;
+    abilities.map(ability => ability.name
+      ? `<p class="fd-ability"><b>${FD_ESCAPE(ability.name)}</b> ${FD_ESCAPE(ability.text)}</p>`
+      : `<p class="fd-ability">${FD_ESCAPE(ability.text)}</p>`).join("") + `</div>`;
 }
 const FD_MIRRORS = [["fd-rivals", "rivalstrategy"], ["fd-map", "maptype"], ["fd-size", "np"], ["fd-speed", "gamespeed"]];
 function fdRenderOptions() {
   const difficulty = fdElement("fd-difficulty");
   if (difficulty) {
     const options = fdSelectOptions("difficulty");
-    difficulty.innerHTML = options.map(option =>
-      `<button type="button" role="radio" aria-checked="${option.selected}" ` +
-      `class="fd-step${option.selected ? " on" : ""}" data-value="${FD_ESCAPE(option.value)}">` +
-      `${FD_ESCAPE(option.label)}</button>`).join("");
+    difficulty.innerHTML = options.map(option => {
+      const tip = fdDifficultyNote(option.value);
+      return `<button type="button" role="radio" aria-checked="${option.selected}" ` +
+        `class="fd-step${option.selected ? " on" : ""}" data-value="${FD_ESCAPE(option.value)}"` +
+        `${tip ? ` title="${FD_ESCAPE(tip)}"` : ""}>` +
+        `${FD_ESCAPE(option.label)}</button>`;
+    }).join("");
     const chosen = options.find(option => option.selected);
     fdElement("fd-difficulty-note").textContent = chosen ? fdDifficultyNote(chosen.value) : "";
   }
@@ -249,7 +276,10 @@ function closeFrontDoor() {
 function fdRefreshWatch() {
   const sub = fdElement("fd-watch-sub");
   if (!sub) return;
-  const n = Array.isArray(state?.players) ? state.players.length : 0;
+  const majors = Array.isArray(state?.players)
+    ? state.players.filter(p => !p.is_minor && !p.is_barbarian) : [];
+  const alive = majors.filter(p => !p.eliminated).length;
+  const n = alive || majors.length;
   const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
   const label = n >= 2 ? `${words[n] || n} AIs` : "AIs";
   sub.textContent = `This game is live: ${label} playing right now`;
@@ -292,12 +322,13 @@ async function fdSaveGame() {
 function fdShowIntro() {
   const me = state?.players?.[0];
   if (!me || SPEC || state.turn !== 1) return;
-  const ability = fdAbility(me.civ, me.leader);
+  const abilities = fdAbilities(me.civ, me.leader);
   fdElement("fd-intro-crest").innerHTML = fdCrest(me.civ, "fd-crest-large");
   fdElement("fd-intro-kicker").textContent = `${me.civ} · ${fdGameDifficulty(state)}`;
   fdElement("fd-intro-leader").textContent = me.leader || me.civ;
-  fdElement("fd-intro-ability").innerHTML = ability.name
-    ? `<b>${FD_ESCAPE(ability.name)}</b>${FD_ESCAPE(ability.text)}` : FD_ESCAPE(ability.text);
+  fdElement("fd-intro-ability").innerHTML = abilities.map(ability =>
+    `<span class="fd-ability-part">${ability.name ? `<b>${FD_ESCAPE(ability.name)}</b> ` : ""}${FD_ESCAPE(ability.text)}</span>`
+  ).join(" ");
   fdElement("fd-intro-goal").textContent =
     "Found your capital, then build, research and expand. Right-click or tap a tile to move a unit." +
     (matchMedia("(hover: none)").matches ? " Press and hold a button to read what it does." : "");
@@ -315,6 +346,13 @@ async function fdBegin() {
   closeFrontDoor();
   await startNewSimulation();
   fdShowIntro();
+}
+function frontDoorHandleEscape() {
+  const door = fdElement("frontdoor");
+  if (!door || door.hidden) return false;
+  if (!fdElement("fd-create").hidden) fdShow("menu");
+  else closeFrontDoor();
+  return true;
 }
 function fdWire() {
   const door = fdElement("frontdoor");
@@ -341,8 +379,13 @@ function fdWire() {
     fdSet("humanplayers", "single");
     fdSet("leader", fdChoice);
     closeFrontDoor();
+    if (typeof togglePanel === "function") togglePanel(false);
     const setup = fdElement("setupsec");
-    if (setup) { setup.open = true; setup.scrollIntoView?.({block: "nearest"}); }
+    if (setup) {
+      if (typeof openSidebarSection === "function") openSidebarSection(setup);
+      else setup.open = true;
+      setup.scrollIntoView?.({block: "nearest"});
+    }
   };
   fdElement("fd-leaders").addEventListener("click", event => {
     const tile = event.target.closest(".fd-leader");
@@ -378,8 +421,7 @@ function fdWire() {
     event.stopPropagation();
     if (event.key !== "Escape") return;
     event.preventDefault();
-    if (!fdElement("fd-create").hidden) fdShow("menu");
-    else closeFrontDoor();
+    frontDoorHandleEscape();
   });
   // A brand link in the sidebar or the game menu can ask for it back later.
   document.addEventListener("click", event => {

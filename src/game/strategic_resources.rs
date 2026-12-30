@@ -279,6 +279,43 @@ impl Game {
         self.great_person_bonus(pid, counter)
     }
 
+    /// League buildings pay once per working copy, independent of mines,
+    /// resource policies or other per-source bonuses. Of these grants only
+    /// an Airport's Aluminum lacks a visibility test in the gameplay data.
+    fn building_resource_income(&self, pid: usize, resource: Name, visible: bool) -> f64 {
+        if !self.base_ruleset.uses_bbg() {
+            return 0.0;
+        }
+        let aluminum = resource == crate::name!("aluminum");
+        if !visible && !aluminum {
+            return 0.0;
+        }
+        let effect = match resource.as_str() {
+            "horses" => crate::name!("horses_per_turn"),
+            "iron" => crate::name!("iron_per_turn"),
+            "niter" => crate::name!("niter_per_turn"),
+            "coal" => crate::name!("coal_per_turn"),
+            "oil" => crate::name!("oil_per_turn"),
+            "aluminum" => crate::name!("aluminum_per_turn"),
+            "uranium" => crate::name!("uranium_per_turn"),
+            _ => return 0.0,
+        };
+        self.empire_building_sum(pid, |building| {
+            let mut income = if visible {
+                building.effects.get_name(effect).unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            if aluminum {
+                income += building
+                    .effects
+                    .get_name(crate::name!("free_aluminum_per_turn"))
+                    .unwrap_or(0.0);
+            }
+            income
+        })
+    }
+
     fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
         let names = StrategicNames::get();
         let resource = names.resource_name(res);
@@ -286,7 +323,7 @@ impl Game {
             return 0.0;
         };
         if !self.resource_visible_to(pid, resource) {
-            return 0.0;
+            return self.building_resource_income(pid, resource, false);
         }
         let player = &self.players[pid];
         let is_major = player.is_major();
@@ -515,6 +552,7 @@ impl Game {
             + great_person
             + per_turn
             + self.card_resource_income(pid, resource, names)
+            + self.building_resource_income(pid, resource, true)
     }
 
     /// Compute [`Self::modeled_strategic_resource_rate`] for several unlocked
@@ -593,8 +631,8 @@ impl Game {
             }
         }
         if !any_unlocked {
-            for v in out.iter_mut() {
-                *v = 0.0;
+            for (v, &resource) in out.iter_mut().zip(resources) {
+                *v = self.building_resource_income(pid, resource, false);
             }
             return;
         }
@@ -826,7 +864,7 @@ impl Game {
         };
         for (i, &resource) in resources.iter().enumerate() {
             if !unlocked[i] {
-                out[i] = 0.0;
+                out[i] = self.building_resource_income(pid, resource, false);
                 continue;
             }
             let great_person = self.great_person_extraction(pid, resource, names);
@@ -897,7 +935,8 @@ impl Game {
                 + hattusa
                 + great_person
                 + per_turn
-                + self.card_resource_income(pid, resource, names);
+                + self.card_resource_income(pid, resource, names)
+                + self.building_resource_income(pid, resource, true);
         }
     }
 

@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import cpl_events, cpl_faith, cpl_governors, cpl_records
+from . import cpl_events, cpl_faith, cpl_governors, cpl_payments, cpl_records
 
 # Resolved Gathering Storm GameplayDB.EmergencyAlliances. The same log
 # also contains scored competitions that are allowed in the Premier League.
@@ -93,6 +93,7 @@ class Review:
         self.suzerainty = cpl_events.Suzerainty()
         self.court = cpl_governors.Court()
         self.devotion = cpl_faith.Devotion()
+        self.payments = cpl_payments.Payments()
 
     def rows(self, filename, columns):
         file = self.path / filename
@@ -179,6 +180,7 @@ class Review:
                         self.flags.append(f"turn {turn} check early relic trade from seat {item[1]}")
                     if labels & {"GOLD", "YIELD_GOLD"} and re.search(r"duration [1-9]\d*", line):
                         self.counts["gold_per_turn_items"] += 1
+                        self.payments.enact(turn, int(item[1]), int(item[2]), line)
         if not self.counts["deal_items"]:
             self.incomplete.add(path.name)
 
@@ -191,6 +193,9 @@ class Review:
         funds = set()
         with path.open(encoding="utf-8-sig", errors="replace") as source:
             for line in source:
+                if line.startswith("CPLPAY "):
+                    self.payments.read(line.split(), self)
+                    continue
                 if line.startswith("CPLFAITH "):
                     self.devotion.read(line.split(), self)
                     continue
@@ -226,12 +231,14 @@ class Review:
                             or parts[3] not in ("incoming", "outgoing")):
                         self.incomplete.add("gold agreement readings")
                         continue
+                    self.payments.warnings[turn, int(parts[2]), parts[3]] += 1
                     self.flags.append(f"turn {turn} seat {parts[2]} negative income with {parts[3]} gold per turn")
                 elif (len(parts) != 4 or not parts[2].isdigit() or parts[2] != parts[3]
                       or not 1 <= int(parts[2]) <= len(LOBBY) or turn in funds):
                     self.incomplete.add("invalid gold coverage")
                 else:
                     funds.add(turn)
+                    self.payments.coverage[turn] = int(parts[2])
                     self.counts["treasury_checks"] += int(parts[2])
         if last > 251:
             raise ValueError("invalid turn count")
@@ -346,7 +353,9 @@ class Review:
             except (OSError, ValueError, KeyError, TypeError):
                 self.incomplete.add("invalid turn archive")
         self.cities(observed, game.get("last_turn"))
+        episodes = self.payments.check(self, game.get("last_turn"), observed, LOBBY)
         return {
+            **({"gold_deficits": episodes} if episodes is not None else {}),
             "scope": "selected private practice logs",
             "counts": dict(self.counts),
             "captures": self.captures,

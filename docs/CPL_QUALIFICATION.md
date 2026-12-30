@@ -87,3 +87,28 @@ tested source revision. It lists tested and untested maps, board digests,
 mod revisions, RHAI version, database and executable hashes, and actual test
 counts. It contains no turn logs or board layouts. Verify conduct and paired
 outcomes separately using the [match review](CPL_CONDUCT.md).
+
+
+## Turn-two yields
+
+New private games record a `CPLINCOME` sample on turn two. Qualification
+checks it automatically when the first-turn observer declares the sample.
+Pass `--worked-yields` to require this evidence even when checking a mix
+of new and historical archives. A missing or repeated sample fails the check.
+
+During `--inspect-starts` on an imported board, the simulator tries settling
+in place and evaluates each possible first worked tile. The offline checker
+finds the plot worked in Firaxis and compares Food, Production, Gold, Science,
+Culture and Faith. The tolerance is one part in 256 plus the rounding of
+the four-decimal log. For instance, the host reports 1.2969 Culture where
+the simulator computes 1.30.
+
+Every city-state must agree. A new city can leave its only citizen idle
+on turn two. There is no tile to compare then, so the report lists that
+seat under `idle` and still checks the others. For major civilizations the report counts
+capitals settled in place and lists seats that moved or had yet to found a
+city. Those seats need a separate comparison. This check isolates yield
+rules from the choice of a citizen assignment. It does not measure how often
+the two governors choose the same tile. No recorded choices are passed to
+agents or to a played scrimmage. Keep the log and the inspection report
+private alongside the opening.

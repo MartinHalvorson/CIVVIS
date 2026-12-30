@@ -26,12 +26,12 @@ WHERE EXISTS (SELECT 1 FROM CivvisSoloInstall);
 INSERT INTO Strategy_Priorities (StrategyType, ListType)
 SELECT * FROM (VALUES ('CIVVIS_ENGINE_SEAT', 'CIVVIS_ENGINE_SEAT_PLANS'), ('CIVVIS_ENGINE_SEAT', 'CIVVIS_ENGINE_SEAT_WARS'))
 WHERE EXISTS (SELECT 1 FROM CivvisSoloInstall);
-INSERT INTO AiFavoredItems (ListType, Item, Favored, Value)
-SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_PLANS', Item, 1, -100 FROM AiFavoredItems
-WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'AiOperationTypes')
-AND EXISTS (SELECT 1 FROM CivvisSoloInstall);
-INSERT INTO AiFavoredItems (ListType, Item, Favored, Value)
+INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
+SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_PLANS', OperationType, 1, -100 FROM AiOperationTypes
+WHERE EXISTS (SELECT 1 FROM CivvisSoloInstall);
+INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
 SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_WARS', Item, 1, -100 FROM AiFavoredItems
 WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'PerWarOperationTypes')
-AND EXISTS (SELECT 1 FROM CivvisSoloInstall);
+  AND Item IN (SELECT OperationType FROM AiOperationTypes)
+  AND EXISTS (SELECT 1 FROM CivvisSoloInstall);
 DROP TABLE CivvisSoloInstall;

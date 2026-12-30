@@ -151,6 +151,7 @@ if SCREEN_FREE_FLAG in sys.argv[1:]:
 import civ6_env as env  # noqa: E402
 import civ6_setup  # noqa: E402
 import civ6_play as play  # noqa: E402
+import computer_control  # noqa: E402
 from hotseat_options import (  # noqa: E402
     AGENT_HANDLES, AGENT_LANES, CHEAT_PRESETS, CHEAT_RUNGS, COVER_SOUND, FAST_ANIMATIONS,
     FAST_ANIMATIONS_MAX, MAP_SIZE_PLAYERS, MAX_QUICK_PLAYERS, SPEED_TURNS, STRONGEST,
@@ -1206,6 +1207,11 @@ LIVE_FORCE_FILE = DEPLOY_DIR / "live-force-on.txt"
 #: Genes armed for a person's hotseat game on top of the ladder's list
 #: (`hotseat_treatments`): read only here, never by the ladder.
 HOTSEAT_FORCE_FILE = DEPLOY_DIR / "hotseat-force-on.txt"
+#: Live genes no seat of a large free-for-all plays (`withheld_treatments`).
+LARGE_TABLE_OFF_FILE = DEPLOY_DIR / "large-table-force-off.txt"
+#: The fewest players of the table `LARGE_TABLE_OFF_FILE` was measured at: ten,
+#: on a Large map. Six-player tables, the ladder's, keep the whole list.
+LARGE_TABLE_PLAYERS = 8
 #: The lane gene lists (`tools/lane_force.py`): a seat whose agent's lane has a
 #: file here (`science.txt` for `moonshot`) plays its genes on top of the rest.
 LANE_FORCE_DIR = DEPLOY_DIR / "lane-force-on"
@@ -1267,6 +1273,15 @@ def hotseat_treatments(path: Path | None = None) -> list[str]:
     except OSError:
         return []
     return force_tags("\n".join(line.split("#", 1)[0] for line in text.splitlines()))
+
+
+def withheld_treatments(args: argparse.Namespace, path: Path | None = None) -> list[str]:
+    """The live genes the seats of this game leave off: those of
+    `deploy/large-table-force-off.txt` at a free-for-all of `LARGE_TABLE_PLAYERS`
+    or more, else none. The ladder's list is tuned on six-player games."""
+    if not getattr(args, "free_for_all", False) or (args.players or 0) < LARGE_TABLE_PLAYERS:
+        return []
+    return hotseat_treatments(LARGE_TABLE_OFF_FILE if path is None else path)
 
 
 def genome_forced(stderr: str) -> list[str] | None:
@@ -1448,6 +1463,11 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
         if extra:
             wanted = wanted + extra
             source = f"{source} + deploy/hotseat-force-on.txt ({len(extra)})"
+        withheld = [tag for tag in withheld_treatments(args) if tag in wanted]
+        if withheld:
+            wanted = [tag for tag in wanted if tag not in withheld]
+            extra = [tag for tag in extra if tag not in withheld]
+            source = f"{source} - deploy/large-table-force-off.txt ({len(withheld)})"
         cache_key = _genome_probe_key(binary, wanted)
         if cache_key is not None:
             cached = _read_genome_cache(cache_path, cache_key)
@@ -2558,6 +2578,10 @@ SAVE_HEAD_BYTES = 1 << 20
 #: A CIVVIS seat's name as a save holds it (`seat_name`); the mod's own name,
 #: "CIVVIS Control", is in every save too and is not a seat.
 SAVED_SEAT_NAME = re.compile(rb"CIVVIS (?:jack \d+|[A-Z][A-Za-z]+)")
+# A resumed game can still carry the name it had when it was created.
+SAVED_AGENT_IDS = {f"CIVVIS {handle}": agent for agent, handle in AGENT_HANDLES.items()}
+SAVED_AGENT_IDS["CIVVIS HolyRoller"] = "holy"
+SAVED_AGENT_IDS["CIVVIS TouristTrap"] = "tourist"
 
 
 def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | None) -> list[int] | None:
@@ -2690,9 +2714,17 @@ def save_is_of(head: bytes, settings: dict) -> bool:
     """Whether a save is this run's game: every name the run gave a seat, the
     person's included, is in it. A run that names no seat cannot be told."""
     names = [str(name) for name in (settings.get("names") or {}).values() if name]
-    if settings.get("name"):
-        names.append(str(settings["name"]))
-    return bool(names) and all(name.encode("utf-8") in head for name in names)
+    person = settings.get("name")
+    if person and str(person).encode("utf-8") not in head:
+        return False
+    for name in names:
+        if name.encode("utf-8") in head:
+            continue
+        agent = SAVED_AGENT_IDS.get(name)
+        if not agent or not any(key == agent and label.encode("utf-8") in head
+                                for label, key in SAVED_AGENT_IDS.items()):
+            return False
+    return bool(names or person)
 
 
 #: A save the mod made: `<tag>-T<turn>` (`HotseatSaveName`, `HotseatSaveEvery`).
@@ -2951,8 +2983,7 @@ def gone_record(args: argparse.Namespace, typed: set[str], save: Path,
                            firaxis_of(args)))
     where = RUN_ROOT if root is None else root
     if names and len(names) != seats:
-        guess = [next((agent for agent, handle in AGENT_HANDLES.items()
-                       if name == f"CIVVIS {handle}"), STRATEGY) for name in names]
+        guess = [SAVED_AGENT_IDS.get(name, STRATEGY) for name in names]
         return [f"⚠ no run in {where} recorded the game in {save.name}, so who plays which "
                 f"seat is not known, and the save has {len(names)} CIVVIS seats "
                 f"({', '.join(names)}) where this command plays {seats}. Resume it with its "
@@ -2990,6 +3021,21 @@ def stage_save(save: Path, directory: Path = HOTSEAT_SAVES) -> Path:
     return staged
 
 
+def clear_crash_alert(log: Log) -> None:
+    """Press Ignore on macOS's "Civilization VI quit unexpectedly".
+
+    The alert of the game that crashed stays above the next one. In the filmed
+    game `rhai5-ffa-20261229T191612Z` (turn 90) it covered the names in the
+    Load Game list, the staged save was never found, and Civ VI could not be
+    quit by its own menu either. Only alerts that tell of a crash are touched,
+    and never by Reopen or Report. Never raises: the setup goes on without it."""
+    try:
+        for alert in computer_control.dismiss_modals(crashes_only=True):
+            log(f"[setup] a crash alert was over the game: {alert.get('action')}")
+    except Exception as error:  # noqa: BLE001 — best effort, see above
+        log(f"[setup] crash alerts could not be looked for: {error}")
+
+
 def load_saved_game(run_dir: Path, bounds: tuple, log: Log) -> bool:
     """From the Hot Seat setup page: Load Game -> the staged save -> Load Game."""
     _, rows = read_screen(run_dir, "load-open")
@@ -3004,6 +3050,7 @@ def load_saved_game(run_dir: Path, bounds: tuple, log: Log) -> bool:
         _, rows = read_screen(run_dir, f"load-{attempt}")
         row = find(rows, RESUME_STEM, exact=False)
         if not row:
+            clear_crash_alert(log)
             time.sleep(2.0)
             continue
         click(log, (row[0]["x"], row[0]["y"]))
@@ -6379,6 +6426,7 @@ class ScriptedTable(HotseatRun):
         person at the Mac has a few clicks left, and everything after them is
         the same game."""
         args, log = self.args, self.log
+        clear_crash_alert(log)
         if set_up_game(self.run_dir, args, log):
             if self.nobody_there:
                 # In the background: the brains start while the map loads.

@@ -33,21 +33,19 @@ OUTCOMES = {"religious": "holy", "culture": "tourist", "science": "moonshot",
 TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion",
           "pangaea2", "pangaea2_no_religion", "continents6_culture", "continents6_science",
           "continents6_religion", "continents6_domination", "continents6_diplomacy")
-DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
+DESCRIPTION = """CIVVIS AI fix replaces Civ VI's built-in computer opponents in Single Player with a full custom AI engine built and tested at civvis.ai.
 
-Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose the game difficulty and start. Keep your opponents set to Computer. In Advanced Setup, CIVVIS bonuses lets you choose their difficulty separately.
+Unlike ordinary AI mods that only nudge Firaxis priority weights, CIVVIS actually plays each Single Player AI opponent's turn — choosing research, civics, cities, districts, fair trade deals (with Quick Deals support and no exploitative free gifts), diplomacy, and individual unit moves. Every AI opponent plays under full fog of war and obeys every Civ VI rule checked by the game itself. It is a fast, deterministic game AI (without a language model — no API key or internet needed) running offline inside Civ VI on Windows, macOS, and Linux / Steam Deck with no external app required, and never modifies base game files.
 
-Choose Lv 4 (Prince) - No bonuses for the base AI or Lv 8 (Deity) for full Deity bonuses. Match game difficulty keeps the normal game rules, including the original Prince bonuses. You can choose a different AI level in any start era from Ancient through Information.
+Quick start: Subscribe to CIVVIS AI fix, launch Civ VI, and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose your difficulty, and start with Computer opponents. After the first computer turn, open Reports → Global and look for CIVVIS active (shows CIVVIS ready on turn 1; Connected appears in Hot Seat or network play).
 
-For Hot Seat, leave at least one Computer slot. In a network game, the host must first change Choose AI from Firaxis to a CIVVIS lineup. Network play is experimental. Civ VI carries out the strategy and the desktop app stays off.
+Control AI bonuses separately in Advanced Setup → CIVVIS bonuses: keep Match game difficulty (default), pick Lv 4 (Prince) - No bonuses for pure fair strategy with zero AI cheats (great for your first game, even if you usually beat Emperor–Deity), or scale up independently through Lv 8 (Deity) and Lv 9–10.
 
-Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
+Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every opponent to one strategy: MoonshotMaven (Science), CultureShock (Culture), LeapOfFaith (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), HammerTime (Industry first), JackOfAllTrades or ForwardSettle (Adaptive).
 
-The default lineup draws from the site’s ranked strategies and saves the draw. In Single Player the mod plans cities, unit tactics and deals directly in Civ VI. No companion app is required. For different specialties, try Mixed AI Strategies. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
+In-game tools & what to expect: Hover any met leader's portrait to see their strategy and bonus tier (Show CIVVIS strategies is on by default), or press Escape / open Reports → Global → CIVVIS active for victory pace and Your Elo (an offline estimate of how strongly you are playing). Built-in victory warnings also alert you when an opponent nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital. Opponents finish turns without map flicker or opponent unit sounds while you pan or zoom around your empire, inspect a city, or select a unit. On large maps or for an even quieter wait, try Faster CIVVIS turns and/or Hide HUD between turns in Advanced Setup. CIVVIS competition tactics is on by default for competitive Civ VI economic and military rules (uncheck for baseline civvis.ai simulator settings).
 
-After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
-
-Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. By default each opponent receives the normal bonuses for that difficulty. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
+Compatibility: Standard Rules, Rise and Fall, and Gathering Storm on Windows, macOS, and Linux / Steam Deck. Disable other AI overhauls (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+) and keep CIVVIS AI fix enabled when loading saves. In Hot Seat and experimental network play, CIVVIS sets strategic priorities and bonuses while Civ VI moves units (the host opts in under Choose AI and everyone needs the same version)."""
 
 
 def measured() -> dict:
@@ -56,7 +54,7 @@ def measured() -> dict:
 
     A file of its own since 2026-12-25. Both were read from the published
     `data/strategy_elo_*` tables, where an agent stood for the one victory it
-    plays for. By then SiegeTheDay, HolyRoller and MoonshotMaven left theirs
+    plays for. By then SiegeTheDay, LeapOfFaith and MoonshotMaven left theirs
     for Culture partway through many games, so the next rating of those agents
     was no longer the rating of an opening."""
     return json.loads((SOURCE / "measured.json").read_text(encoding="utf-8"))
@@ -111,6 +109,7 @@ def own_ai(version: str = "") -> dict[str, str]:
         "CivvisSetup.sql": source("CivvisSetup.sql") + "\n" + source("CivvisBonusOptions.sql"),
         "CivvisPriorities.sql": priorities.sql(),
         "CivvisVotes.sql": source("CivvisVotes.sql"),
+        "CivvisVotesXP2.sql": source("CivvisVotesXP2.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (

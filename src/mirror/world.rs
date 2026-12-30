@@ -112,10 +112,27 @@ pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
             }
         }
     }
+    // CPL FFA lobby rules (`NO_TRADING_GOLD=1` alongside restricted
+    // strategics/favor/military alliance): sync `DuelTrades::CplFfa` onto the
+    // mirrored board so the AI never wastes trade or alliance turns emitting
+    // Gold trades or Military Alliances that `civvis_orders` must drop.
+    if seat.no_trading_gold == Some(true)
+        && (seat.no_trading_strategics == Some(true)
+            || seat.no_trading_favor == Some(true)
+            || seat.no_military_alliance == Some(true))
+    {
+        game.duel_trades = Some(crate::game::DuelTrades::CplFfa);
+    }
     if seat.modes.iter().any(|id| id == "GAMEMODE_MONOPOLIES") {
         game.game_modes.insert("monopolies".to_owned());
     } else {
         game.game_modes.remove("monopolies");
+    }
+    if seat.modes.iter().any(|id| id == "GAMEMODE_TREE_RANDOMIZER") {
+        game.game_modes
+            .insert("GAMEMODE_TREE_RANDOMIZER".to_owned());
+    } else {
+        game.game_modes.remove("GAMEMODE_TREE_RANDOMIZER");
     }
     // The older rule sets have no Diplomatic victory. What the host answers for
     // a victory it does not know is not to be relied on.
@@ -538,4 +555,44 @@ pub(super) fn apply_host_climate(game: &mut crate::game::Game, state: &StateSnap
         flood_pct: signed(climate.flood_pct),
         drought_pct: signed(climate.drought_pct),
     });
+}
+
+#[cfg(test)]
+mod cpl_lobby_tests {
+    use super::*;
+
+    #[test]
+    fn apply_seat_rules_sets_cpl_ffa_when_lobby_forbids_gold_and_military_alliance() {
+        let mut game = crate::game::Game::new(3, 24, 16, 420_001, 250, 0);
+        let seat: Seat = serde_json::from_value(serde_json::json!({
+            "local_player": 0,
+            "players": 3,
+            "no_barbarians": true,
+            "no_trading_gold": true,
+            "no_trading_strategics": true,
+            "no_trading_favor": true,
+            "no_military_alliance": true
+        }))
+        .unwrap();
+        apply_seat_rules(&mut game, &seat);
+        assert_eq!(game.duel_trades, Some(crate::game::DuelTrades::CplFfa));
+        assert!(game.barb_pid.is_none());
+        assert!(
+            game.alliance_kind_taken(0, 1, "military"),
+            "CPL FFA must mark military alliances unavailable in mirror game"
+        );
+        assert!(
+            !game.alliance_kind_taken(0, 1, "research"),
+            "research alliances stay legal under CPL FFA"
+        );
+
+        let mut standard = crate::game::Game::new(3, 24, 16, 420_001, 250, 0);
+        let plain_seat: Seat = serde_json::from_value(serde_json::json!({
+            "local_player": 0,
+            "players": 3
+        }))
+        .unwrap();
+        apply_seat_rules(&mut standard, &plain_seat);
+        assert_eq!(standard.duel_trades, None);
+    }
 }

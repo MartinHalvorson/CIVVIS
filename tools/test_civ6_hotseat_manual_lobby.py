@@ -311,8 +311,8 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertEqual(config["FrontLobbySeats"], [1, 2, 4])
         self.assertEqual(config["HotseatSeats"], [1, 2, 3, 4, 5], "every seat keeps its context")
         menu = install.front_menu(config, self.STOCK_MENU).decode("utf-8")
-        self.assertIn('Seats = { 1, 2, 4 }, Names = { [1] = "CIVVIS HolyRoller 1", '
-                      '[2] = "CIVVIS SiegeTheDay", [4] = "CIVVIS HolyRoller 2" } };', menu)
+        self.assertIn('Seats = { 1, 2, 4 }, Names = { [1] = "CIVVIS LeapOfFaith 1", '
+                      '[2] = "CIVVIS SiegeTheDay", [4] = "CIVVIS LeapOfFaith 2" } };', menu)
 
     def test_the_rows_left_to_civ_vi_are_not_called_a_setup_fault(self) -> None:
         """The first whole round: rows 4 and 6 (seats 3 and 5) were given to
@@ -355,8 +355,8 @@ class PersonFacingInstallTest(unittest.TestCase):
         """Live 2026-12-03 (both quick games' lobby records): the staging room
         said "CIVVIS 1" to "CIVVIS 5" and each seat then renamed itself
         "CIVVIS jack N" on its first turn; with the picker, two rows the
-        staging room numbered ("CIVVIS HolyRoller 1", "2") both became
-        "CIVVIS HolyRoller" in the game."""
+        staging room numbered ("CIVVIS LeapOfFaith 1", "2") both became
+        "CIVVIS LeapOfFaith" in the game."""
         def claimed(out: Path, seat: int) -> str:
             script = (out / f"{install.HOTSEAT_AGENT.format(seat=seat)}.lua").read_text()
             return re.search(r'HotseatName = ("[^"]*"|nil),', script).group(1)
@@ -371,8 +371,8 @@ class PersonFacingInstallTest(unittest.TestCase):
         out, config = self.front_install(self.STOCK_MENU, front_seats=[1, 2, 4],
                                          agents=["holy", "siege", "jack", "holy", "tourist"])
         menu = (out / install.FRONT_MENU).read_text(encoding="utf-8")
-        for seat, name in ((1, "CIVVIS HolyRoller 1"), (2, "CIVVIS SiegeTheDay"),
-                           (4, "CIVVIS HolyRoller 2")):
+        for seat, name in ((1, "CIVVIS LeapOfFaith 1"), (2, "CIVVIS SiegeTheDay"),
+                           (4, "CIVVIS LeapOfFaith 2")):
             self.assertEqual(claimed(out, seat), f'"{name}"')
             self.assertIn(f'[{seat}] = "{name}"', menu)
         self.assertEqual(claimed(out, 3), '"CIVVIS JackOfAllTrades"',
@@ -1320,8 +1320,8 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
         result = self.run_child("won")
         log = result["log"]
         self.assertIn("row 1 dev (you) (human, DIFFICULTY_KING, LEADER_0)", log)
-        self.assertIn("row 2 CIVVIS HolyRoller", log)
-        self.assertIn("row 3 CIVVIS TouristTrap", log)
+        self.assertIn("row 2 CIVVIS LeapOfFaith", log)
+        self.assertIn("row 3 CIVVIS CultureShock", log)
         # Each seat plays its own agent's lane, as the install names it.
         self.assertEqual(result["lanes"], [{"1": "religious", "2": "culture"}])
         # Posted at the decision, before Civ VI closed, and again at the end

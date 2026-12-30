@@ -47,12 +47,34 @@ impl BasicAi {
     /// belief follows in the catalogue's order, so a founding never fails for
     /// want of a listed one.
     pub(super) fn founder_belief_order(&self, g: &Game) -> Vec<String> {
+        let bbg = g.base_ruleset.uses_bbg();
+        // Under BBG 7.5.1, `world_church` and `cross_cultural_dialogue` pay
+        // only from foreign followers, while `stewardship` grants +2 Science
+        // per Campus and +2 Gold per Commercial Hub on all following cities.
         let listed: [&str; 5] = if self.founder_takes_the_faith_beliefs {
+            if bbg {
+                [
+                    "pilgrimage",
+                    "lay_ministry",
+                    "tithe",
+                    "stewardship",
+                    "cross_cultural_dialogue",
+                ]
+            } else {
+                [
+                    "pilgrimage",
+                    "lay_ministry",
+                    "tithe",
+                    "world_church",
+                    "cross_cultural_dialogue",
+                ]
+            }
+        } else if bbg {
             [
+                "stewardship",
+                "tithe",
                 "pilgrimage",
                 "lay_ministry",
-                "tithe",
-                "world_church",
                 "cross_cultural_dialogue",
             ]
         } else {
@@ -247,7 +269,8 @@ impl BasicAi {
             }
         }
         if g.players[pid].civic.is_none() {
-            let avail = g.available_civics(pid);
+            let mut avail = g.available_civics(pid);
+            avail.retain(|civic| AdvancedAi::host_offers_civic(g, pid, *civic));
             if !avail.is_empty() {
                 let great_person_goal = Self::live_great_person_civic_goal(g, pid);
                 let pick = Self::civic_step_toward(g, &avail, great_person_goal.as_deref())
@@ -407,20 +430,57 @@ impl BasicAi {
                             .into_iter()
                             .any(|gift| spec.effects.get(gift).is_some_and(|amount| *amount > 0.0))
                     });
+            // Under BBG 7.5.1, `fertility_rites` grants no free Builder and no
+            // empire growth bonus (scoring through `staple_resource_food` when
+            // Wheat/Cattle/Rice/Maize are abundant), whereas
+            // `city_patron_goddess` grants +40% Production toward the first
+            // specialty district in every city.
+            let bbg = g.base_ruleset.uses_bbg();
             let prefix: &[&str] = if expansion_pantheon && self.pantheon_for_the_prophet_race {
-                &[
-                    "religious_settlements",
-                    "divine_spark",
-                    "fertility_rites",
-                    "god_of_the_forge",
-                    "god_of_the_open_sky",
-                    "god_of_the_sea",
-                ]
+                if bbg {
+                    &[
+                        "religious_settlements",
+                        "divine_spark",
+                        "city_patron_goddess",
+                        "god_of_the_forge",
+                        "god_of_the_open_sky",
+                        "god_of_the_sea",
+                    ]
+                } else {
+                    &[
+                        "religious_settlements",
+                        "divine_spark",
+                        "fertility_rites",
+                        "god_of_the_forge",
+                        "god_of_the_open_sky",
+                        "god_of_the_sea",
+                    ]
+                }
             } else if expansion_pantheon {
+                if bbg {
+                    &[
+                        "religious_settlements",
+                        "city_patron_goddess",
+                        "divine_spark",
+                        "god_of_the_forge",
+                        "god_of_the_open_sky",
+                        "god_of_the_sea",
+                    ]
+                } else {
+                    &[
+                        "religious_settlements",
+                        "fertility_rites",
+                        "divine_spark",
+                        "god_of_the_forge",
+                        "god_of_the_open_sky",
+                        "god_of_the_sea",
+                    ]
+                }
+            } else if bbg {
                 &[
-                    "religious_settlements",
-                    "fertility_rites",
                     "divine_spark",
+                    "city_patron_goddess",
+                    "religious_settlements",
                     "god_of_the_forge",
                     "god_of_the_open_sky",
                     "god_of_the_sea",
@@ -519,20 +579,40 @@ impl BasicAi {
             let founders = self.founder_belief_order(g);
             'found: for follower in followers {
                 for founder in &founders {
+                    // India can open an extra class in league play. Prefer
+                    // the same open spread and worship beliefs our Apostles
+                    // favor. The first two choices keep their normal order.
+                    let third = g
+                        .third_founding_beliefs(pid, Name::new(founder))
+                        .into_iter()
+                        .min_by_key(|belief| {
+                            let rank = ["holy_order", "mosque", "wat", "pagoda"]
+                                .iter()
+                                .position(|wanted| belief.as_str() == *wanted)
+                                .unwrap_or(4);
+                            (rank, *belief)
+                        });
                     if g.apply(
                         pid,
                         &Action::FoundReligion {
                             follower: Name::new(&follower),
                             founder: Name::new(founder),
                             city: None,
+                            third,
                         },
                     )
                     .is_ok()
                     {
-                        think!(self.journal, Faith, Decision, "Founding a religion";
-                               "on the {} follower belief and the {} founder \
-                                belief, the first pair still unclaimed",
-                               plain(&follower), plain(founder));
+                        if let Some(extra) = third {
+                            think!(self.journal, Faith, Decision, "Founding a religion";
+                                   "on {}, {} and Gandhi's extra belief {}",
+                                   plain(&follower), plain(founder), plain(extra.as_str()));
+                        } else {
+                            think!(self.journal, Faith, Decision, "Founding a religion";
+                                   "on the {} follower belief and the {} founder \
+                                    belief, the first pair still unclaimed",
+                                   plain(&follower), plain(founder));
+                        }
                         break 'found;
                     }
                 }

@@ -148,8 +148,31 @@ class LabSeat(unittest.TestCase):
                 self.game.event("base", {**self.good, **wrong})
                 self.assertTrue(self.game.fault)
 
+    def test_a_victory_switched_off_is_asked_for_and_read_back(self):
+        self.assertNotIn("VICTORY_DIPLOMATIC", self.game.controller_config()["GameValues"])
+        self.args.victories_off = seat.victories_off("victory_diplomatic")
+        game = seat.Seat(self.args, self.binary)
+        config = game.controller_config()
+        self.assertIs(config["GameValues"]["VICTORY_DIPLOMATIC"], False)
+        self.assertNotIn("VICTORY_CULTURE", config["GameValues"])
+        self.assertEqual((config["VictoriesOff"], game.report["victories_off"]), (["VICTORY_DIPLOMATIC"],) * 2)
+        self.assertEqual(config["MapSeed"], self.game.setup["MapSeed"])
+        game.event("base", self.good)
+        self.assertIn("victories", game.fault)
+        game.fault = None
+        game.event("base", {**self.good, "victories": {**self.good["victories"], "diplomatic": False}})
+        self.assertIsNone(game.fault)
+
+    def test_only_civ_vis_own_victory_names(self):
+        self.assertEqual(seat.victories_off("VICTORY_CULTURE, VICTORY_SCORE"), ["VICTORY_CULTURE", "VICTORY_SCORE"])
+        for text in ("diplomatic", "VICTORY_DIPLOMATIC,VICTORY_SPACE", ",".join(play.VICTORY_TYPES)):
+            with self.subTest(text=text), mock.patch("builtins.print"), self.assertRaises(argparse.ArgumentTypeError):
+                seat.victories_off(text)
+
     @unittest.skipIf(LuaRuntime is None, "needs lupa")
     def test_before_hosting_the_list_of_humans_can_be_empty(self):
+        self.args.victories_off = ["VICTORY_DIPLOMATIC"]
+        self.game = seat.Seat(self.args, self.binary)
         with mock.patch.object(lab, "make_home"), mock.patch.object(lab, "seat_taken", return_value=None), \
                 mock.patch.object(lab, "install_mods") as install:
             self.game.prepare()
@@ -165,17 +188,20 @@ class LabSeat(unittest.TestCase):
             GameConfiguration = {SetToDefaults = noop, SetRuleSet = noop, SetMaxTurns = noop, SetTurnLimitType = noop,
                 SetParticipatingPlayerCount = noop, SetHandicapType = noop, SetGameSpeedType = noop,
                 GetHiddenPlayerCount = function() return 0 end, GetHumanPlayerIDs = function() return {} end,
-                SetValue = function(k, v) if k == "CITY_STATE_COUNT" then minors = v end end}
+                SetValue = function(k, v)
+                    if k == "CITY_STATE_COUNT" then minors = v elseif k == "VICTORY_DIPLOMATIC" then diplomatic = v end
+                end}
             MapConfiguration = {SetScript = noop, SetMapSize = noop, SetMaxMajorPlayers = noop,
                 GetMapSize = function() return 0 end, SetValue = noop}
             TurnLimitTypes, ServerType = {}, {}
             PlayerConfigurations = {[0] = {SetLeaderTypeName = function(_, v) leader = v end}}
-            Network = {HostGame = function() hosted = {leader, minors} end}
+            Network = {HostGame = function() hosted = {leader, minors, diplomatic} end}
         """)
         lua.execute(lab.MENU % lab.install.lua_value(front))
         lua.execute("show() update(1.5)")
         self.assertEqual(lua.globals().hosted[1], "LEADER_TRAJAN")
         self.assertEqual(lua.globals().hosted[2], 9)
+        self.assertIs(lua.globals().hosted[3], False)
 
     def test_log_copy_failure_does_not_leave_the_game_playing(self):
         game = lab.job(7, "+d1 - UNTIL=10")

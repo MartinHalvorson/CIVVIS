@@ -1657,15 +1657,20 @@ impl Game {
             })
     }
 
-    pub fn max_religions(&self) -> usize {
-        self.map_size().max_religions
-    }
-
     /// Whether the lobby switched on one of the New Frontier game modes.
     /// Nothing outside a mode's own rules may consult this: a mode is a
     /// pre-game setting, not a mid-game state.
     pub fn game_mode(&self, mode: &str) -> bool {
         self.game_modes.contains(mode)
+    }
+
+    /// Append a new minor city-state seat to an already-built mirrored game
+    /// (for example when a Barbarian Clans outpost converts into a city-state
+    /// mid-game without shifting existing player IDs).
+    pub(crate) fn add_mirrored_city_state(&mut self, civ: &str) -> usize {
+        let id = self.players.len();
+        self.players.push(Player::new(id, civ, true));
+        id
     }
 
     /// Replace native observations without modifying the shared constructor
@@ -1730,17 +1735,20 @@ impl Game {
                 .any(|(node, ancestors)| ancestors.contains(node.as_str()))
         };
         if cyclic(observed) {
+            let shuffled = self.game_mode("GAMEMODE_TREE_RANDOMIZER");
             // A revealed technology can name a still hidden parent. The
             // simulator may have drawn the opposite order for those two
-            // random nodes. Discard only a guessed edge that closes a loop
-            // back through a revealed node. Never drop a host or fixed edge.
+            // random nodes (or, under Tech & Civic Shuffle, any two nodes in
+            // the tree). Discard only an unobserved edge on an unrevealed node
+            // that closes a loop back through a revealed node. Never drop a
+            // host-observed edge.
             for (node, spec) in observed.techs.iter_mut() {
-                if !spec.random_prereqs || revealed.contains(node) {
+                if revealed.contains(node) || (!shuffled && !spec.random_prereqs) {
                     continue;
                 }
                 spec.requires.retain(|parent| {
                     !(revealed.contains(parent)
-                        && base.techs[parent].random_prereqs
+                        && (shuffled || base.techs[parent].random_prereqs)
                         && observed.tech_ancestors[parent].contains(node.as_str()))
                 });
             }
@@ -1837,13 +1845,14 @@ impl Game {
                 .any(|(node, ancestors)| ancestors.contains(node.as_str()))
         };
         if cyclic(observed) {
+            let shuffled = self.game_mode("GAMEMODE_TREE_RANDOMIZER");
             for (node, spec) in observed.civics.iter_mut() {
-                if !spec.random_prereqs || revealed.contains(node) {
+                if revealed.contains(node) || (!shuffled && !spec.random_prereqs) {
                     continue;
                 }
                 spec.requires.retain(|parent| {
                     !(revealed.contains(parent)
-                        && base.civics[parent].random_prereqs
+                        && (shuffled || base.civics[parent].random_prereqs)
                         && observed.civic_ancestors[parent].contains(node.as_str()))
                 });
             }
@@ -2636,8 +2645,8 @@ struct ThreatReachStamp {
     open_border_deals: Vec<OpenBorderDeal>,
     active_emergencies: Vec<Emergency>,
     /// What a live host or planning view says about the board that the flood
-    /// reads (`closed_borders`, `great_person_plots`, `rock_band_barred_hosts`,
-    /// `host_unit_facts`). `player_decision_view`
+    /// reads (`closed_borders`, `encampment_sites`, `great_person_plots`,
+    /// `rock_band_barred_hosts`, `host_unit_facts`). `player_decision_view`
     /// populates `closed_borders` with hundreds of foreign border plots on every
     /// self-play turn, so sharing `Arc<HostMirror>` lets `holds_for` answer via
     /// `Arc::ptr_eq` instead of cloning and comparing the `BTreeSet<Pos>`.
@@ -2680,6 +2689,7 @@ impl ThreatReachStamp {
             && self.active_emergencies == g.active_emergencies
             && (Arc::ptr_eq(&self.host, &g.host)
                 || (self.host.closed_borders == g.host.closed_borders
+                    && self.host.encampment_sites == g.host.encampment_sites
                     && self.host.great_person_plots == g.host.great_person_plots
                     && self.host.rock_band_barred_hosts == g.host.rock_band_barred_hosts
                     && (Arc::ptr_eq(&self.host.host_unit_facts, &g.host.host_unit_facts)
@@ -10319,6 +10329,10 @@ pub enum Action {
         /// city will do; without a name it is the oldest of them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         city: Option<u32>,
+        /// Gandhi's extra founding belief in league simulations. Older logs
+        /// and the host's two-belief command omit it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        third: Option<Name>,
     },
     Spread {
         unit: u32,
@@ -10592,8 +10606,11 @@ fn favor_absent_from_save() -> f64 {
 /// to the high band. Until now the barbarian seat read its band from the
 /// *seat's* difficulty, and every native screen ran at the Prince default, so
 /// the setting was not stable for public games. This key is what the
-/// barbarian seat plays by, whatever the majors' rung is; the seat difficulty
-/// still governs the human's camp Gold and the AI handicaps.
+/// barbarian seat plays by, whatever the majors' rung is, in a game nobody sits
+/// at and at a measured table. With a person at the table each civilization is
+/// met at its own level, as in Civilization VI (2026-12-28,
+/// `Game::barbarian_level_against`). The seat difficulty still governs the
+/// human's camp Gold and the AI handicaps.
 pub fn default_barbarian_difficulty() -> String {
     "emperor".to_string()
 }
@@ -10646,10 +10663,13 @@ pub struct GameOptions {
     /// No need to save this list once the world exists.
     pub excluded_natural_wonders: &'static [&'static str],
     pub difficulty: String,
-    /// The difficulty the BARBARIAN seat plays by — its raid band and spawn
-    /// cadence — independent of `difficulty`. See
+    /// The difficulty the BARBARIAN seat plays by — its raid band and the
+    /// pause between reports — independent of `difficulty`, where no
+    /// civilization's own counts. See
     /// [`default_barbarian_difficulty`].
     pub barbarian_difficulty: String,
+    /// The Barbarians of a measured table. See [`Game::fixed_barbarian_level`].
+    pub fixed_barbarian_level: bool,
     pub speed: String,
     pub human_seats: BTreeSet<usize>,
     /// ⭐ MAJOR SEATS THAT PLAY THE RUNG WITHOUT ITS HANDICAP (2026-09-08):
@@ -10902,6 +10922,7 @@ impl GameOptions {
             excluded_natural_wonders: &[],
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
+            fixed_barbarian_level: false,
             speed: default_speed(),
             human_seats: BTreeSet::new(),
             handicap_exempt: BTreeSet::new(),
@@ -12015,6 +12036,10 @@ pub struct HostMirror {
     /// It is closed to this seat: on its observation (`observed_by`) it binds
     /// only this seat's units. See `Game::closed_borders_bind`.
     pub closed_borders: BTreeSet<Pos>,
+    /// Visible foreign Encampments still under construction, by mirrored
+    /// owner. The host closes these to ground movement in peacetime even
+    /// with Open Borders. They grant no defenses or adjacency yet.
+    pub encampment_sites: BTreeMap<Pos, usize>,
     /// Ground a MET major civilization owns whose city attribution is unresolved
     /// to this seat. That means either no city of theirs is visible, or the plot
     /// sits on the fifth ownership ring of the nearest visible city, where the
@@ -12233,9 +12258,9 @@ pub struct Game {
     /// visibility sweeps that no caller can read.
     visibility_suppressed: bool,
     /// The mirror rebuilds this board and writes seat 0's memory of it when it
-    /// stands. What its cities and units see on their way there is explored and
-    /// counted for the turn, but not remembered: not by seat 0, whose memory
-    /// follows, and not by another seat, which plans nothing on such a board.
+    /// stands. During placement no seat has to remember terrain. With exported
+    /// sight our own pieces also skip their founding and birth views. The
+    /// host supplies that seat's turn sight once all its observations are in.
     memory_follows: bool,
     pub rng: Rng,
     pub seed: u64,
@@ -12245,6 +12270,13 @@ pub struct Game {
     /// spawn cadence, independent of the seat's rung; a save without it
     /// plays Emperor barbarians. See [`default_barbarian_difficulty`].
     pub barbarian_difficulty: String,
+    /// Whether the Barbarians play `barbarian_difficulty` against every
+    /// civilization and know what a field at that rung knows by each turn
+    /// (`DifficultySpec::barb_field_techs`). A tournament sets it, whose seats
+    /// all play Prince where a live table has Deity AIs. In Civilization VI
+    /// each city is met at its owner's level (`Game::barbarian_level_against`)
+    /// and no technology comes by date.
+    pub fixed_barbarian_level: bool,
     /// Key into `rules.speeds`. Scales everything bought with a yield.
     pub speed: String,
     /// Mods this game was created under. A save carries them so a mismatched
@@ -12341,7 +12373,7 @@ pub struct Game {
     /// A private two-player BBG game may bar both sides from signing
     /// friendship or alliance deals. Distinct from temporary bench settings.
     pub(crate) no_duel_pacts: bool,
-    /// Optional trade item restrictions for private BBG duels.
+    /// Optional Multiplayer Helper terms for a private duel or CPL FFA.
     pub duel_trades: Option<DuelTrades>,
     /// The Mercy Rule threshold this world was set up with, if any. Absent
     /// in saves written before the rule existed, all of which play to the
@@ -12397,7 +12429,13 @@ pub struct Game {
     /// world a fork has to copy: every record is shared until written.
     pub chronicle: Chronicle,
     pub barb_pid: Option<usize>,
+    /// The camps on the map, each with the turn it was founded. A board laid
+    /// from outside may say anything there: only the places are read.
     pub barb_camps: CowMap<Pos, u32>,
+    /// What the Barbarians have learned from the civilizations, for good
+    /// (`Game::barbarians_learn`).
+    pub barb_techs: CowSet<Name>,
+    pub barb_civics: CowSet<Name>,
     /// The camps of the Naval tribe. A camp's tribe is settled the turn it is
     /// founded (`Game::founding_tribe`).
     pub barb_naval_camps: CowSet<Pos>,
@@ -12423,8 +12461,8 @@ pub struct Game {
     pub barb_report_pause: CowMap<usize, u32>,
     /// How ready each camp is to raid (`BARBARIAN_BOLDNESS_*`).
     pub barb_boldness: CowMap<Pos, i32>,
-    /// The turn each camp next raises a unit of its own accord
-    /// (`BarbarianTribes.TurnsToWarriorSpawn`).
+    /// The turn each camp next raises a soldier: its one clock
+    /// (`barbarians/camp_recruits.rs`).
     pub barb_next_recruit: CowMap<Pos, u32>,
     /// Every plot a camp has been seated on, cleared camps included: a new one
     /// goes as far from all of them as it can.
@@ -15263,11 +15301,14 @@ impl Game {
         spec.strength.max(spec.ranged_strength)
     }
 
-    /// A player's military strength, read the way the live host's World
-    /// Rankings figure is (the `military` this seat's AI is handed for every
-    /// player it has met): each unit's stronger rating (melee or ranged), its
-    /// corps or army bonus, scaled by its health, plus a share of the
-    /// treasury ([`MILITARY_TREASURY_SHARE`]).
+    /// The private simulator profile. A mirrored game has its own host readings.
+    fn simulated_cpl_ffa(&self) -> bool {
+        self.duel_trades == Some(DuelTrades::CplFfa) && self.host_observed.is_empty()
+    }
+
+    /// A player's military strength. The live host's `GetMilitaryStrength`
+    /// includes a share of the treasury ([`MILITARY_TREASURY_SHARE`]). For
+    /// rivals in simulated CPL FFA use the ribbon's army-only figure instead.
     ///
     /// Fitted on live 6-player Deity games, 2026-12-08..15, against our own
     /// seat's host figure on 2,173 turns: the melee-only sum this used to be
@@ -15277,6 +15318,13 @@ impl Game {
     /// Where the host reports a figure (live), the larger of it and this sum
     /// is read, as before.
     pub fn military_power(&self, pid: usize) -> f64 {
+        let ribbon = self.observed_by.is_some_and(|seat| seat != pid) && self.simulated_cpl_ffa();
+        self.military_power_reading(pid, ribbon)
+    }
+
+    /// `DiplomacyRibbon.lua` rounds `GetMilitaryStrengthWithoutTreasury`.
+    /// Round the sum once, including any units outside the observer's sight.
+    fn military_power_reading(&self, pid: usize, ribbon: bool) -> f64 {
         let power_table = UnitPowerTable::get(&self.rules);
         let represented = self.units.with_owner_ids(pid, |uids| {
             let mut sum = 0.0;
@@ -15296,11 +15344,15 @@ impl Game {
             }
             sum
         });
-        let treasury = self
-            .players
-            .get(pid)
-            .map_or(0.0, |player| player.gold.max(0.0) * MILITARY_TREASURY_SHARE);
-        let represented = represented + treasury;
+        let represented = if ribbon {
+            (represented + 0.5).floor()
+        } else {
+            let treasury = self
+                .players
+                .get(pid)
+                .map_or(0.0, |player| player.gold.max(0.0) * MILITARY_TREASURY_SHARE);
+            represented + treasury
+        };
         self.observed_military_power
             .get(&pid)
             .copied()

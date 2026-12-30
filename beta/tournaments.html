@@ -12,8 +12,24 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Tournaments · CIVVIS.ai</title>
-<meta name="description" content="CIVVIS tournaments: series of games that each test a question, in Civilization VI against its own AI and AI mods, or in the simulator. Running, scheduled and finished.">
+<meta name="description" content="CIVVIS tournaments: series of games that each test a question, pitting no-cheat CIVVIS AI against Firaxis AI (Prince–Deity), AI mods, and itself.">
 <link rel="canonical" href="https://civvis.ai/charts/tournaments/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  "name": "CIVVIS AI Tournaments & Benchmarks",
+  "url": "https://civvis.ai/charts/tournaments/",
+  "description": "Live, scheduled, and completed CIVVIS tournaments comparing zero-bonus CIVVIS AI strategies against Civilization VI's Firaxis AI (Prince to Deity), AI mods including RomanHoliday's AI Rework (RHAI), and self-play rule screens.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "creator": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -48,6 +64,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -363,6 +380,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -392,6 +410,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -439,7 +464,8 @@
   .tour-elo-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 16px; margin: 0 0 8px; }
   .tour-elo-more { margin: 0; font-size: 12px; }
   .tour-elo-more a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
-  .tour-elo-more a:hover { text-decoration: underline; }
+  .tour-elo-more a:hover, .tour-elo-more a:focus-visible { text-decoration: underline; }
+  .tour-elo-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   #tour-elo .fair-elo-card { padding: 0; border: 0; border-radius: 0; background: none; }
   #tour-elo .fair-elo-card { box-shadow: none; }
   .rank-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
@@ -456,9 +482,9 @@
      the notes. A list too narrow for two columns (a phone, a list in the
      right-hand column, or one tournament in the row of them) stands the two
      parts one under the other. */
-  .tour-split { display: grid; gap: 8px 0; }
+  .tour-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 0; }
   .tour-ident, .tour-body { min-width: 0; }
-  .tour-body { display: grid; gap: 8px; align-content: start; }
+  .tour-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
   /* The third is the list's own, gutter and all, so the two parts line up
      from one list to the next. */
   @container tour (min-width: 640px) {
@@ -499,6 +525,7 @@
     .tour-head { display: block; }
     .tour-figure { margin-top: 6px; text-align: left; }
   }
+  @media (max-width: 600px) { .tour-rate { white-space: normal; } }
 
   /* A square per game, in the order played: a win in gold, a loss in slate,
      a game still to be played as an outline. Hovering a square names the
@@ -531,6 +558,7 @@
   .fine { margin-top: 8px; }
   .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .fine > summary:hover, .fine[open] > summary { color: var(--accent); }
+  .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   details.fine > .tour-legend { max-width: 860px; margin-top: 6px; }
 
   /* Self-play tournaments, under the record (operator, 2026-12-10: "we
@@ -560,9 +588,14 @@
     --v-domination: #d55181;
     --v-score: #0ca30c;
   }
-  .sp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+  .sp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+  @media (max-width: 899px) {
+    .sp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sp-tiles > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+  @media (max-width: 359px) { .sp-tiles { grid-template-columns: minmax(0, 1fr); } }
   .sp-tiles > div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: linear-gradient(180deg, var(--panel-raised) 0%, color-mix(in srgb, var(--panel-raised) 65%, var(--panel)) 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
-  .sp-tiles dt { color: var(--faint); font-size: 11.5px; }
+  .sp-tiles dt { color: var(--muted); font-size: 11.5px; }
   .sp-tiles dd { margin: 2px 0 0; color: #fff; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .sp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0 0 4px; }
   .sp-head h3 { margin: 0; color: var(--text); font-size: 12.5px; font-weight: 600; }
@@ -599,12 +632,14 @@
   .sp-tip strong { display: block; color: var(--text); font-weight: 600; }
   /* How the format changed, a dated line a change. */
   .sp-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 14px; margin: 12px 0 14px; padding: 10px 0 0; border-top: 1px solid var(--border); list-style: none; }
+  @media (max-width: 899px) { .sp-marks > li:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   .sp-marks li { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
   .sp-marks time { display: block; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   .sp-marks b { display: block; color: var(--text); font-weight: 600; }
   .sp-marks .sp-n { color: var(--text); font-weight: 700; }
   .sp-early { margin: -4px 0 14px; }
   .sp-early summary { width: fit-content; color: var(--faint); font-size: 11.5px; cursor: pointer; }
+  .sp-early summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .sp-early .sp-marks { margin-bottom: 0; border-top: 0; }
   .sp-plot .sp-mark { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; }
   .sp-plot text.sp-mark-n { fill: var(--text); font-weight: 700; }
@@ -614,12 +649,19 @@
   .sp-show { display: inline-flex; gap: 4px; }
   .sp-show button { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
   .sp-show button:hover { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
+  .sp-show button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sp-show button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); background: linear-gradient(180deg, #2b4862 0%, #21374c 100%); color: #fff; }
   .sp-search { min-width: 170px; max-width: 240px; padding: 4px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 11.5px; }
   .sp-search::placeholder { color: var(--faint); }
   .sp-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
   .sp-count { color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .sp-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 14px 12px; color: var(--muted); font-size: 13px; }
+  .sp-empty[hidden] { display: none; }
+  .sp-empty button { min-height: 28px; padding: 2px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px var(--sans); cursor: pointer; }
+  .sp-empty button:hover { color: #fff; border-color: var(--accent); }
+  .sp-empty button:focus-visible { color: #fff; border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
   .sp-scroll { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+  .sp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sp-lanes { margin-top: 14px; }
   .sp-lanes h3 { margin: 0 0 4px; font-size: 13px; }
   .sp-lanes .sp-legend { margin-bottom: 6px; }
@@ -631,7 +673,7 @@
   .sp-lane-table td.is-down b::before { content: "\25BC"; }
   .sp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .sp-table th, .sp-table td { padding: 4px 10px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; vertical-align: middle; }
-  .sp-table thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--panel-raised); color: var(--faint); font-size: 11.5px; font-weight: 500; }
+  .sp-table thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--panel-raised); color: var(--muted); font-size: 11.5px; font-weight: 500; }
   .sp-table td { color: var(--muted); }
   .sp-table .is-num { text-align: right; }
   /* A long name wraps, so the table keeps to the width it has. */
@@ -641,6 +683,7 @@
   .sp-tag { margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 3px; color: var(--faint); font-size: 10.5px; font-weight: 500; }
   .sp-move { padding: 1px 7px; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
   .sp-move:hover, .sp-move[aria-expanded="true"] { border-color: var(--accent); color: #fff; }
+  .sp-move:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sp-ends { display: flex; gap: 2px; width: 132px; height: 10px; }
   .sp-ends span { min-width: 2px; border-radius: 2px; }
   .sp-won { display: flex; align-items: center; gap: 8px; }
@@ -692,7 +735,7 @@
     .sp-list .sp-games { order: 4; }
     .sp-list .sp-games::after { content: " games"; }
     .sp-list .sp-on { order: 5; }
-    .sp-list .sp-on::after { content: " genes on"; }
+    .sp-list .sp-on::after { content: " rules on"; }
     .sp-list .sp-pool { order: 6; }
     .sp-list .sp-pool::before { content: "of "; }
     .sp-list .sp-pool { margin-left: -8px; }
@@ -769,18 +812,41 @@
     .res-rates td small { display: block; font-size: 11.5px; }
     .res-rates .res-wide { display: none; }
   }
+  @media (max-width: 359px) {
+    .res-rates { border-spacing: 1px; }
+    .res-rates th { padding-right: 3px; font-size: 11px; }
+    .res-rates td { padding: 5px 3px; font-size: 12.5px; }
+    .res-rates td small { font-size: 10.5px; }
+  }
+  .res-scale-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .res-scale-key span { display: inline-flex; align-items: center; gap: 5px; }
+  .res-scale-swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+  .res-scale-swatch.is-low { background: rgb(220, 38, 38); }
+  .res-scale-swatch.is-par { background: #fff; box-shadow: inset 0 0 0 1px rgba(16, 24, 32, 0.25); }
+  .res-scale-swatch.is-high { background: rgb(22, 101, 52); }
+  .res-scale-swatch.is-few { background: rgba(147, 163, 181, 0.14); box-shadow: inset 0 0 0 1px var(--border-strong); }
   /* This page's own: the room over the benchmark, and at the head's right
      the way to the page it is copied from. */
   .tour-win-rates { margin: 24px 0 0; }
   .tour-win-rates-more { margin: 0; font-size: 13px; }
   .tour-win-rates-more a { color: var(--accent); text-decoration: none; white-space: nowrap; }
-  .tour-win-rates-more a:hover { text-decoration: underline; }
+  .tour-win-rates-more a:hover, .tour-win-rates-more a:focus-visible { text-decoration: underline; }
+  .tour-win-rates-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   /* Under the benchmark, the same four tables for each AI mod the ELO
      Rankings rate, a mod's name over its four. */
   .tour-mod { display: grid; gap: 10px; min-width: 0; }
   .tour-mod + .tour-mod { margin-top: 14px; }
   .tour-mod-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 6px 2px 0; color: #fff; font-size: 16px; font-weight: 700; line-height: 1.3; }
   .tour-mod-title small { color: var(--muted); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .tour-mod-note {
+    display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px;
+    border: 1px solid rgba(215, 182, 106, 0.45); background: rgba(215, 182, 106, 0.12);
+    color: var(--gold); font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  }
+  .tour-mod-note.is-fair {
+    border-color: rgba(110, 219, 159, 0.4); background: rgba(21, 65, 47, 0.35); color: #8af0b4;
+  }
+  .tour-bench-note { margin: 0 2px 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 
   /* The ELO Leaderboard, the first thing in the left column (operator
      2026-11-27: "lets add victory type cols to elo rankings and move elo
@@ -861,13 +927,20 @@
   @container tour (max-width: 400px) {
     .tour-bench tr > :nth-last-child(n + 3):not(:nth-child(-n + 2)) { display: none; }
   }
+  @container tour (max-width: 240px) {
+    .tour-bench tr > :nth-last-child(n + 2):not(:nth-child(-n + 2)) { display: none; }
+  }
   .tour-bench { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  .tour-bench th, .tour-bench td { padding: 3px 8px 3px 0; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  .tour-bench th, .tour-bench td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  @container bench (max-width: 519px) {
+    .tour-bench th, .tour-bench td { padding-right: 5px; }
+  }
+  .tour-bench tr > :last-child { padding-right: 0; }
   .tour-bench thead th { border-top: 0; color: var(--faint); font-size: 11.5px; font-weight: 500; }
   .tour-bench tbody th { color: var(--text); font-weight: 600; }
   .tour-bench td { color: var(--muted); }
-  .tour-bench td.is-low-n { color: var(--faint); opacity: 0.78; }
-  .tour-bench th.is-gap, .tour-bench td.is-gap { padding-left: 8px; border-left: 1px dashed color-mix(in srgb, var(--border-strong) 75%, transparent); }
+  .tour-bench td.is-low-n { color: var(--faint); }
+  .tour-bench th.is-gap, .tour-bench td.is-gap { padding-left: 6px; border-left: 1px dashed color-mix(in srgb, var(--border-strong) 75%, transparent); }
   .tour-bench td.is-all b { color: #fff; font-weight: 700; }
 
   /* Wins by player (operator 2026-12-06, T13: "lets track the total wins
@@ -886,7 +959,7 @@
   @media (max-width: 560px) {
     .tour-latest li { grid-template-columns: 34px minmax(0, 1fr); gap: 0 8px; }
     .tour-latest .who { white-space: normal; }
-    .tour-latest .how { grid-column: 2; }
+    .tour-latest .how { grid-column: 2; white-space: normal; }
   }
   .tour-latest-title { margin: 4px 0 0; color: var(--faint); font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 
@@ -946,6 +1019,43 @@
   .tour-slide > .tour-card { padding-top: 4px; border-top: 0; }
   .tour-state { margin: 0; color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .tour-slide.is-running > .tour-state { color: var(--gold); }
+
+  .site-foot { margin-top: 8px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary, .sp-early summary, .tour-hyper-box > summary { padding: 9px 0; }
+    .tour-reel-step { min-width: 36px; min-height: 36px; }
+    .sp-search, .sp-move { min-height: 36px; box-sizing: border-box; }
+    .sp-show button, .sp-empty button, .foot-link { min-height: 36px; }
+    .tour-video, .tour-elo-more a, .tour-win-rates-more a { display: inline-flex; align-items: center; min-height: 36px; }
+    summary.tour-kind { min-height: 36px; box-sizing: border-box; padding-block: 8px; }
+    summary.tour-kind::before { top: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -972,7 +1082,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -1004,12 +1114,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -1018,6 +1136,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -1050,7 +1173,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -1093,8 +1216,13 @@
            columns while they are being played, and under Tournaments once
            the agents have gone on to something else. -->
       <section class="tour-section" id="tour-mod" hidden aria-labelledby="tour-mod-title">
-        <h2 class="rank-title" id="tour-mod-title">Testing our AI mod</h2>
-        <p class="rank-sub" data-sub></p>
+        <header class="tour-elo-head">
+          <div>
+            <h2 class="rank-title" id="tour-mod-title">Testing our AI mod</h2>
+            <p class="rank-sub" data-sub></p>
+          </div>
+          <p class="tour-elo-more"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play CIVVIS AI fix in Civ VI →</a></p>
+        </header>
         <div data-cards></div>
       </section>
       <div class="tour-main">
@@ -1108,7 +1236,7 @@
             <h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
             <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
           </div>
-          <p class="tour-elo-more"><a href="../elo-rankings/#elo-over-time" title="Elo history for the simulator and Civilization VI">Elo over time</a></p>
+          <p class="tour-elo-more"><a href="../elo-rankings/#elo-over-time" title="Elo history for the simulator and Civilization VI">Elo over time</a> · <a href="../../battle-civvis-ai-in-civ-6/" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">Play in Civ VI →</a></p>
         </header>
       <!-- scoreboard: markup -->
       </section>
@@ -1185,13 +1313,13 @@
       <dl class="sp-tiles" data-tiles></dl>
       <div class="sp-head">
         <h3>The rules on by default, over time</h3>
-        <p class="sp-legend"><span><span class="sp-key is-on"></span>On by default &amp; turned on</span><span><span class="sp-key is-pool"></span>Rules being tested</span><span><span class="sp-key is-off"></span>Turned off</span></p>
+        <p class="sp-legend"><span><span class="sp-key is-on"></span>On by default &amp; turned on</span> <span><span class="sp-key is-pool"></span>Rules being tested</span> <span><span class="sp-key is-off"></span>Turned off</span></p>
       </div>
       <div class="sp-plot" data-plot tabindex="0" role="img" aria-label="The rules being tested and the rules on by default at every standard self-play tournament, and the rules turned on and off between them. The table under it has the same figures.">
         <div class="sp-tip" data-tip hidden></div>
       </div>
       <ol class="sp-marks" data-marks aria-label="How the tournaments changed, the newest four numbered on the chart"></ol>
-      <details class="sp-early" data-early hidden><summary>Earlier changes</summary><ol class="sp-marks" data-early-marks></ol></details>
+      <details class="sp-early" data-early hidden><summary title="Show older milestones and rule-default changes from earlier self-play tournaments">Earlier changes</summary><ol class="sp-marks" data-early-marks></ol></details>
       <div class="sp-controls">
         <p class="sp-show" role="group" aria-label="Which tournaments to list">
           <button type="button" data-show="screen" aria-pressed="true" title="Tournaments that test every rule at once">All rules tested</button>
@@ -1199,14 +1327,14 @@
           <button type="button" data-show="all" aria-pressed="false" title="With the small tournaments that test only a few rules">All</button>
         </p>
         <input type="search" class="sp-search" data-sp-search placeholder="Filter by name or rule" aria-label="Filter self-play tournaments">
-        <span class="sp-count" data-sp-count></span>
-        <p class="sp-legend" data-victories><span title="A third of a batch since 2026-12-12, all of it before">Won by, with every victory allowed:</span></p>
+        <span class="sp-count" data-sp-count aria-live="polite"></span>
+        <p class="sp-legend" data-victories><span title="A third of a batch since Dec 12, 2026, all of it before">Won by, with every victory allowed:</span></p>
       </div>
       <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
         <table class="sp-table sp-list" data-tournaments>
           <thead><tr>
-            <th scope="col" title="UTC. A tournament of August that did not record it: the day it was reported">Began</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Rules</th>
-            <th scope="col" class="is-num">On by default</th><th scope="col">Rules changed</th><th scope="col" title="Of the games that allow every victory: a third of a batch since 2026-12-12, all of it before">Won by</th><th scope="col">Setup</th><th scope="col" class="is-num">Wall time</th>
+            <th scope="col" title="UTC. A tournament of August that did not record it: the day it was reported">Began</th><th scope="col" title="Self-play tournament batch identifier (click to inspect its rule changes)">Tournament</th><th scope="col" class="is-num" title="Total simulated games completed in this tournament batch">Games</th><th scope="col" class="is-num" title="Number of individual deterministic AI rules (“genes”) tested in this batch">Rules</th>
+            <th scope="col" class="is-num" title="Rules enabled by default (assigned to more than half of seats in this batch)">On by default</th><th scope="col" title="Rules turned on, turned off, or upgraded compared with the previous full-rule tournament">Rules changed</th><th scope="col" title="Of the games that allow every victory: a third of a batch since Dec 12, 2026, all of it before">Won by</th><th scope="col" title="Player count, map script, speed, and victory rules used for this batch">Setup</th><th scope="col" class="is-num" title="Total wall-clock time taken to simulate every game in the batch">Wall time</th>
           </tr></thead>
           <tbody></tbody>
         </table>
@@ -1231,10 +1359,11 @@
           A self-play tournament is one batch of simulator games, with one report. Each rule of the AI has a switch, and each player has some switched on and others off.
           In the reports a rule is a &#8220;gene&#8221;, and the set a player has on is its &#8220;genome&#8221;.
           Most tournaments test every rule at once; those marked &#8220;few rules&#8221; test only a few.
-          Until 2026-08-23 each game was played twice on the same map, the second time with every tested rule switched the other way (&#8220;played twice&#8221;).
-          Since 2026-12-12 a third of a batch allows every victory, a third has Diplomatic off, and a third has Religious off too; &#8220;Won by&#8221; counts the first third.
-          A rule counts as on by default in a batch when more than half its players were meant to have it on.
-          &#8220;Rules changed&#8221; is against the tournament of every rule before it: turned on, turned off, or moved to another version.
+          Until August 23, 2026 each game was played twice on the same map, the second time with every tested rule switched the other way (&#8220;played twice&#8221;).
+          Since December 12, 2026 a third of a batch allows every victory, a third has Diplomatic off, and a third has Religious off too; &#8220;Won by&#8221; counts the first third.
+          Since December 29, 2026 continuous batches run 70% ten-player CPL (Civilization Players League) free-for-alls (all victories enabled) and 30% six-player standard Continents games.
+          A rule counts as on by default in a batch when more than half its players were assigned it.
+          &#8220;Rules changed&#8221; compares against the previous full-rule tournament: turned on, turned off, or moved to another version.
           Each version of a rule counts as a rule.
           Dates are UTC.
         </p>
@@ -1255,14 +1384,15 @@
         </div>
         <p class="tour-win-rates-more"><a href="../win-analytics/">Win Analytics</a></p>
       </header>
+      <p class="tour-bench-note">No-cheat CIVVIS vs. <cite>Civilization VI</cite>&#8217;s built-in AI (only Firaxis receives difficulty bonuses). Green beats equal-odds par (16.7% in 6P, 50% in duels).</p>
       <div class="res-bench-pair">
         <div class="res-section" id="res-bench-on">
           <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online <small id="res-rates-count-on"></small></h3>
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
               <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" rowspan="2" title="Firaxis opponent difficulty level (only Firaxis opponents receive these AI bonuses; CIVVIS gets none)">AI level</th><th scope="colgroup" colspan="4" class="is-group" title="Zero-bonus CIVVIS win rate and completed benchmark game count in each time window">Win rate (total games)</th></tr>
+                <tr><th scope="col" data-days="2" title="CIVVIS win rate across games finished in the last 48 hours"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7" title="CIVVIS win rate across games finished in the last 7 days"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30" title="CIVVIS win rate across games finished in the last 30 days"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all" title="CIVVIS win rate across all recorded benchmark games for this setup">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -1273,8 +1403,8 @@
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
               <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" rowspan="2" title="Firaxis opponent difficulty level (only Firaxis opponents receive these AI bonuses; CIVVIS gets none)">AI level</th><th scope="colgroup" colspan="4" class="is-group" title="Zero-bonus CIVVIS win rate and completed benchmark game count in each time window">Win rate (total games)</th></tr>
+                <tr><th scope="col" data-days="2" title="CIVVIS win rate across games finished in the last 48 hours"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7" title="CIVVIS win rate across games finished in the last 7 days"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30" title="CIVVIS win rate across games finished in the last 30 days"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all" title="CIVVIS win rate across all recorded benchmark games for this setup">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -1285,8 +1415,8 @@
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
               <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" rowspan="2" title="Firaxis opponent difficulty level (only Firaxis opponents receive these AI bonuses; CIVVIS gets none)">AI level</th><th scope="colgroup" colspan="4" class="is-group" title="Zero-bonus CIVVIS win rate and completed benchmark game count in each time window">Win rate (total games)</th></tr>
+                <tr><th scope="col" data-days="2" title="CIVVIS win rate across games finished in the last 48 hours"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7" title="CIVVIS win rate across games finished in the last 7 days"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30" title="CIVVIS win rate across games finished in the last 30 days"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all" title="CIVVIS win rate across all recorded benchmark games for this setup">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -1297,14 +1427,21 @@
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
               <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" rowspan="2" title="Firaxis opponent difficulty level (only Firaxis opponents receive these AI bonuses; CIVVIS gets none)">AI level</th><th scope="colgroup" colspan="4" class="is-group" title="Zero-bonus CIVVIS win rate and completed benchmark game count in each time window">Win rate (total games)</th></tr>
+                <tr><th scope="col" data-days="2" title="CIVVIS win rate across games finished in the last 48 hours"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7" title="CIVVIS win rate across games finished in the last 7 days"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30" title="CIVVIS win rate across games finished in the last 30 days"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all" title="CIVVIS win rate across all recorded benchmark games for this setup">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
         </div>
       </div>
+      <p class="res-scale-key">
+        <span><i class="res-scale-swatch is-low" aria-hidden="true"></i>Below par</span>
+        <span><i class="res-scale-swatch is-par" aria-hidden="true"></i>Par (16.7% in 6P · 50% in 2P)</span>
+        <span><i class="res-scale-swatch is-high" aria-hidden="true"></i>Above par</span>
+        <span><i class="res-scale-swatch is-few" aria-hidden="true"></i>&lt;5 games (unrated)</span>
+        <span>Numbers in ( ) = total games; hover any cell for 95% CI.</span>
+      </p>
     </section>
     <!-- Under it, our win rate against each AI mod the ELO Rankings rate
          (operator 2026-12-15: "please make sure you are updating the website
@@ -1322,9 +1459,28 @@
         </div>
         <p class="tour-win-rates-more"><a href="../elo-rankings/">ELO Rankings</a></p>
       </header>
+      <p class="tour-bench-note">No-cheat CIVVIS vs. third-party AI mods (such as RomanHoliday&#8217;s AI Rework). Standard RHAI builds (v3.2.8, v5.222 Beta) add extra AI-only bonuses (+1&#9733;) on top of Civ VI difficulty; Real Strategy, AI+, and Fair variants add none.</p>
       <div id="res-mods"></div>
+      <p class="res-scale-key">
+        <span><i class="res-scale-swatch is-low" aria-hidden="true"></i>Below par</span>
+        <span><i class="res-scale-swatch is-par" aria-hidden="true"></i>Par (16.7% in 6P · 50% in 2P)</span>
+        <span><i class="res-scale-swatch is-high" aria-hidden="true"></i>Above par</span>
+        <span><i class="res-scale-swatch is-few" aria-hidden="true"></i>&lt;5 games (unrated)</span>
+        <span>Numbers in ( ) = total games; hover any cell for 95% CI.</span>
+      </p>
     </section>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../win-analytics/">Win Analytics</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
   <script type="application/json" id="tournaments-data">null</script>
   <script>
@@ -1425,9 +1581,27 @@
     };
     // A column's day, `11-24` in the record, in words: half the readers of
     // `11-05` take it for 11 May.
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const dayWord = (day) => {
       const m = /(\d{2})-(\d{2})$/.exec(String(day || ""));
-      return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m[1] - 1] + " " + +m[2] : String(day || "");
+      return m ? MONTHS[m[1] - 1] + " " + +m[2] : String(day || "");
+    };
+    const fmtDay = (s) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ""));
+      return m ? MONTHS[+m[2] - 1] + " " + +m[3] + ", " + m[1] : String(s || "");
+    };
+    const fmtStamp = (s) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2})Z?)?/.exec(String(s || ""));
+      if (!m) return String(s || "");
+      const d = MONTHS[+m[2] - 1] + " " + +m[3] + ", " + m[1];
+      return m[4] ? d + ", " + m[4] + " UTC" : d;
+    };
+    const fmtSpan = (a, b) => {
+      const ma = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(a || "")), mb = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(b || ""));
+      if (!ma || !mb) return a === b ? String(a || "") : a + " to " + b;
+      if (ma[1] === mb[1] && ma[2] === mb[2] && ma[3] === mb[3]) return fmtDay(a);
+      const left = MONTHS[+ma[2] - 1] + " " + +ma[3] + (ma[1] === mb[1] ? "" : ", " + ma[1]);
+      return left + " to " + fmtDay(b);
     };
     const isDayGap = (prev, curr) => {
       const parse = (s) => {
@@ -1450,9 +1624,14 @@
       const gaps = days.map((day, idx) => idx > 0 && isDayGap(days[idx - 1], day));
       const table = el("table", "tour-bench");
       const head = el("tr");
-      head.append(el("th", "", "Level"), el("th", "", "All games"));
+      for (const label of ["Level", "All games"]) {
+        const th = el("th", "", label);
+        th.scope = "col";
+        head.append(th);
+      }
       days.forEach((day, idx) => {
         const th = el("th", gaps[idx] ? "is-gap" : "", dayWord(day));
+        th.scope = "col";
         if (gaps[idx]) th.title = "No games between " + dayWord(days[idx - 1]) + " and this day (UTC)";
         head.append(th);
       });
@@ -1465,7 +1644,9 @@
         all.append(el("b", "", percent(lv.wins, lv.games)),
           el("span", "", " " + lv.wins + "–" + (lv.games - lv.wins)
             + (list(lv.range).length === 2 ? " · " + lv.range[0] + "–" + lv.range[1] + "%" : "")));
-        tr.append(el("th", "", "Lv " + lv.level), all);
+        const lvTh = el("th", "", "Lv " + lv.level);
+        lvTh.scope = "row";
+        tr.append(lvTh, all);
         list(lv.days).forEach(([wins, games], idx) => {
           const cls = [games && games < 5 ? "is-low-n" : "", gaps[idx] ? "is-gap" : ""].filter(Boolean).join(" ");
           const td = el("td", cls, games ? percent(wins, games) : "–");
@@ -1492,12 +1673,52 @@
     // its wins per seat, most wins first (`beta/tournaments_page.py`
     // `by_player`). A CIVVIS agent has a seat at a table, the Firaxis AI's
     // test four, so the rate a seat is what compares them.
+    const PLAYER_PLAYBOOKS = {
+      LeapOfFaith: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      HolyRoller: "Former name of LeapOfFaith — races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      CultureShock: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      TouristTrap: "Former name of CultureShock — builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      MoonshotMaven: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      SwingVote: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+      SiegeTheDay: "Assembles a combined field army and late air power to press directly for capitals.",
+      JackOfAllTrades: "Reads the map and pivots toward whichever victory path is most open.",
+      ForwardSettle: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
+      HammerTime: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+      ProdMaxxer: "Former name of HammerTime — builds an Industrial Zone core first, then channels high Production into an open victory.",
+    };
+    const PLAYER_LEVELS = {
+      8: "Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers",
+      7: "Civ VI AI gets +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler",
+      6: "Civ VI AI gets +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler",
+      5: "Civ VI AI gets +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder",
+      4: "base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP)",
+    };
+    const playerTip = (p) => {
+      const name = String(p.name || "");
+      const parts = [];
+      for (const [key, blurb] of Object.entries(PLAYER_PLAYBOOKS)) {
+        if (name.includes(key)) { parts.push(blurb); break; }
+      }
+      const lv = name.match(/\bLv\s*(\d+)\b/i);
+      if (lv && p.kind !== "civvis" && PLAYER_LEVELS[Number(lv[1])]) {
+        parts.push("Lv " + lv[1] + " — " + PLAYER_LEVELS[Number(lv[1])] + ".");
+      } else if (p.kind === "civvis" && !parts.length) {
+        parts.push("CIVVIS no-cheat AI opponent (zero extra AI-only yield or combat bonuses).");
+      }
+      if (/\bRHAI\b/.test(name)) parts.push("RHAI = RomanHoliday\u2019s AI Rework.");
+      return parts.length ? name + " \u2014 " + parts.join(" ") : "";
+    };
     const standings = (t) => {
       const players = list(t.players && t.players.players);
       if (!players.length) return null;
       const table = el("table", "tour-bench");
       const head = el("tr");
-      ["Level-Player-Version", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => head.append(el("th", "", name)));
+      ["Level-Player-Version", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => {
+        const th = el("th", "", name);
+        th.scope = "col";
+        if (!name) th.setAttribute("aria-label", "Maker");
+        head.append(th);
+      });
       const thead = el("thead");
       thead.append(head);
       const tbody = el("tbody");
@@ -1505,7 +1726,11 @@
         const tr = el("tr");
         const wins = el("td", "is-all");
         wins.append(el("b", "", String(p.wins)));
-        tr.append(el("th", "", p.name), el("td", "is-kind", p.kind === "civvis" ? "CIVVIS" : p.kind === "ai" ? "Civ VI AI" : ""),
+        const playerCell = el("th", "", p.name);
+        playerCell.scope = "row";
+        const tip = playerTip(p);
+        if (tip) playerCell.title = tip;
+        tr.append(playerCell, el("td", "is-kind", p.kind === "civvis" ? "CIVVIS" : p.kind === "ai" ? "Civ VI AI" : ""),
           wins, el("td", "", String(p.games)), el("td", "", String(p.seats)),
           el("td", "", p.share == null ? "–" : p.share.toFixed(1) + "%"));
         tbody.append(tr);
@@ -1596,7 +1821,7 @@
       if (benchTable) body.append(benchTable);
       const standingTable = standings(t);
       if (standingTable) body.append(standingTable);
-      body.append(el("p", "tour-meta", [t.conditions, "started " + t.start, over && t.end ? "ended " + t.end : "",
+      body.append(el("p", "tour-meta", [t.conditions, "started " + fmtStamp(t.start), over && t.end ? "ended " + fmtStamp(t.end) : "",
         t.wall ? "wall time " + t.wall : "", t.run ? "run time " + t.run : "", t.note].filter(Boolean).join(" · ")));
       const results = over ? [] : list(t.results);
       if (results.length) {
@@ -1634,7 +1859,7 @@
     const slides = [];
     for (const [t, over] of [...finished.map((t) => [t, true]), ...running.map((t) => [t, false])]) {
       const slide = el("li", "tour-slide" + (over ? "" : " is-running"));
-      const state = over ? "Finished" : t.resting ? "Paused since " + String(t.last).slice(0, 10) : "Being played";
+      const state = over ? "Finished" : t.resting ? "Paused since " + fmtDay(t.last) : "Being played";
       slide.append(el("p", "tour-state", state), series(t, over));
       slide.setAttribute("aria-label", "Tournament " + t.id + ", " + state.toLowerCase());
       reel.append(slide);
@@ -1650,8 +1875,8 @@
       const since = data.elsewhere;
       reelBox.querySelector("[data-sub]").textContent = "In the order they were played, the first on the left"
         + (live.length ? ". The agents are playing " + live.map((t) => "Tournament " + t.id).join(" and ") + " now" : "")
-        + (data.through ? ". Last game finished " + data.through : "")
-        + (!live.length && since ? "; " + plural(since.games, "game", "games") + " outside the tournaments since, through " + since.through : "") + ".";
+        + (data.through ? ". Last game finished " + fmtStamp(data.through) : "")
+        + (!live.length && since ? "; " + plural(since.games, "game", "games") + " outside the tournaments since, through " + fmtStamp(since.through) : "") + ".";
       // The numbered tournaments alone. The benchmark is not one of them, and
       // the table at the foot of the page counts both: this line said "Every
       // tournament so far: 736 games" over that table's 1,539. The last
@@ -1670,7 +1895,7 @@
     if (tested) {
       const modBox = document.getElementById("tour-mod");
       modBox.querySelector("[data-cards]").append(playing(tested));
-      modBox.querySelector("[data-sub]").textContent = (tested.resting ? "Paused; the last game finished " : "The newest games the agents have played; the last finished ") + tested.last
+      modBox.querySelector("[data-sub]").textContent = (tested.resting ? "Paused; the last game finished " : "The newest games the agents have played; the last finished ") + fmtStamp(tested.last)
         + ". They count in no tournament, rating or benchmark on this page.";
       if (tested.resting) document.querySelector(".tour-side").append(modBox);
       modBox.hidden = false;
@@ -1684,7 +1909,7 @@
       benchBox.querySelector("[data-cards]").append(playing(benchmark));
       benchBox.querySelector("[data-sub]").textContent = "Our official benchmark against the Firaxis AI"
         + (benchmark.resting ? ", paused" : ", played whenever no tournament is")
-        + (benchmark.last ? ". Last game finished " + benchmark.last : "") + ".";
+        + (benchmark.last ? ". Last game finished " + fmtStamp(benchmark.last) : "") + ".";
       benchBox.hidden = false;
     }
     // Its categories, under it (operator 2026-11-27: "add a third category
@@ -1708,7 +1933,7 @@
       const rated = (p) => { const rate = 100 * p.wins / p.games; return rate.toFixed(rate && rate < 10 ? 1 : 0) + "%"; };
       const line = (node, p) => {
         const [low, high] = p.range;
-        const name = el("span", "tour-kind-name", p.from === p.to ? p.from : p.from + " to " + p.to);
+        const name = el("span", "tour-kind-name", fmtSpan(p.from, p.to));
         name.append(el("small", "", " " + p.of));
         const track = el("span", "tour-kind-track"), bar = el("span", "tour-kind-bar"), range = el("span", "tour-kind-range");
         bar.style.width = (100 * p.wins / p.games / scale * 100).toFixed(2) + "%";
@@ -1917,6 +2142,11 @@
     else if (chain.length) tile("On by default", num(chain[chain.length - 1].genome.on));
 
     // A moment as a number: "2026-12-04 23:33", or a day alone.
+    const SP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const spDay = (text) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || ""));
+      return m ? SP_MONTHS[+m[2] - 1] + " " + +m[3] + ", " + m[1] : String(text || "");
+    };
     const at = (text) => {
       const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(text || "");
       return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : NaN;
@@ -2070,9 +2300,11 @@
         line("In the pool", num(p.pool));
         if (p.games != null) line("Games", num(p.games));
         tip.hidden = false;
-        const scale = (plot.clientWidth || W) / W;
+        const plotW = plot.clientWidth || W, scale = plotW / W;
         const wide = tip.offsetWidth || 200;
-        tip.style.left = Math.max(0, x * scale > (plot.clientWidth || W) / 2 ? x * scale - wide - 10 : x * scale + 10) + "px";
+        const px = x * scale;
+        const raw = px > plotW / 2 ? px - wide - 10 : px + 10;
+        tip.style.left = Math.max(0, Math.min(Math.max(0, plotW - wide), raw)) + "px";
       };
       const nearest = (event) => {
         const frame = svg.getBoundingClientRect();
@@ -2099,7 +2331,7 @@
     const marks = box.querySelector("[data-marks]"), early = box.querySelector("[data-early]");
     list(milestones).forEach((mark, i, every) => {
       const li = el("li");
-      const day = el("time", "", mark.date), n = i - every.length + recent.length + 1;
+      const day = el("time", "", spDay(mark.date)), n = i - every.length + recent.length + 1;
       day.dateTime = mark.date;
       if (n > 0) day.prepend(el("span", "sp-n", n), " ");
       li.append(day, el("b", "", mark.title), mark.note || "");
@@ -2136,7 +2368,7 @@
       more.hidden = true;
       button.setAttribute("aria-expanded", "false");
       button.setAttribute("aria-controls", more.id);
-      button.title = "Show the rules";
+      button.title = "Expand or hide the exact AI rules turned on, turned off, or upgraded in this tournament";
       const td = el("td");
       td.colSpan = columns;
       more.append(td);
@@ -2222,6 +2454,18 @@
     } });
     const dated = all.filter((t) => t.date).reverse().concat(all.filter((t) => !t.date));
     for (const t of dated) tableRows.push({ isNow: false, scope: t.scope, changed: changed(t.genome), of: t, make: () => row(t, t.scope === "probe" ? "is-probe" : "") });
+    const emptyBox = el("div", "sp-empty");
+    emptyBox.setAttribute("aria-live", "polite");
+    const emptyText = el("span");
+    const emptyReset = el("button", "", "Clear filter");
+    emptyReset.type = "button";
+    emptyReset.addEventListener("click", () => {
+      if (searchInput) { searchInput.value = ""; searchInput.focus(); }
+      fill(activeScope);
+    });
+    emptyBox.append(emptyText, emptyReset);
+    emptyBox.hidden = true;
+    tournamentTable.after(emptyBox);
     let listedAll = false;
     const fill = (which, most = Infinity) => {
       const scopeChanged = activeScope !== which;
@@ -2256,6 +2500,10 @@
       }
       if (scopeChanged) body.replaceChildren(frag);
       else body.append(frag);
+      const noMatch = !!q && shownRows === 0;
+      tournamentTable.hidden = noMatch;
+      emptyBox.hidden = !noMatch;
+      if (noMatch) emptyText.textContent = "No self-play tournaments match “" + searchInput.value.trim() + "”.";
       if (countNode) countNode.textContent = q ? num(shownRows) + " of " + num(totalRows) : "";
     };
     const buttons = box.querySelectorAll("[data-show]");
@@ -2293,6 +2541,16 @@
     if (dealt && list(dealt.all).length && laneBox) {
       const LANE = { science: "Science", culture: "Culture", religious: "Religious", diplomatic: "Diplomatic",
         domination: "Domination", score: "Score", production: "Production", civvis: "Its own choice" };
+      const LANE_TIPS = {
+        science: "MoonshotMaven — prioritizes Campuses, industry, and Spaceports to race through space projects.",
+        culture: "CultureShock — builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+        religious: "LeapOfFaith — races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+        diplomatic: "SwingVote — courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+        domination: "SiegeTheDay — assembles a combined field army and late air power to press directly for capitals.",
+        score: "Plays for total empire score before the turn limit.",
+        production: "HammerTime — builds an Industrial Zone core first, then channels high Production into an open victory.",
+        civvis: "JackOfAllTrades / ForwardSettle — reads the map and pivots dynamically toward whichever victory path is most open.",
+      };
       const MASK = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
       const maskName = (key) => MASK[key] || key.split("+").map(named).join(" and ") + " off";
       const masks = Object.keys(dealt.masks || {}).sort((a, b) => (b === "none") - (a === "none") || a.length - b.length);
@@ -2319,13 +2577,16 @@
       }
       const laneZ = clearOf(activeCells);
       const head = laneBox.querySelector("thead tr");
-      head.append(el("th", "", "Aims for"));
+      const aimsTh = el("th", "", "Aims for");
+      aimsTh.scope = "col";
+      head.append(aimsTh);
       for (const [label] of columns) { const th = el("th", "", label); th.scope = "col"; head.append(th); }
       const tbody = laneBox.querySelector("tbody");
       for (const [lane] of dealt.all) {
         const tr = el("tr");
         const th = el("th", "", LANE[lane] || named(lane));
         th.scope = "row";
+        if (LANE_TIPS[lane]) th.title = LANE_TIPS[lane];
         tr.append(th);
         // How many columns the lane wins more than an even share in, and
         // less, of those where the victory it aims for is allowed.
@@ -2340,7 +2601,7 @@
             const cell = el("div", "sp-lane"), track = el("div", "sp-lane-track");
             cell.append(track);
             td.append(cell);
-            let tipText = num(wins) + " wins by " + num(seats) + " players";
+            let tipText = num(wins) + (wins === 1 ? " win" : " wins") + " by " + num(seats) + (seats === 1 ? " player" : " players");
             // Marked when an even share is outside the family-wise Wilson
             // interval across all active cells, while the tooltip reports the
             // cell's 95% interval.
@@ -2356,8 +2617,9 @@
               if (c - r > even) { td.classList.add("is-up"); up += allowed; }
               else if (c + r < even) { td.classList.add("is-down"); down += allowed; }
               const delta = 100 * (win - even);
+              const deltaTxt = Math.abs(delta) < 0.05 ? "+0.0" : (delta > 0 ? "+" : "\u2212") + Math.abs(delta).toFixed(1);
               tipText += " (" + (100 * win).toFixed(1) + "%, 95% CI " + lo + "%–" + hi + "% · "
-                + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " pp vs " + parPct + " par)";
+                + deltaTxt + " pp vs " + parPct + " par)";
             }
             if (off.includes(lane)) {
               tipText += ". " + LANE[lane] + " is off in these games";
@@ -2394,7 +2656,7 @@
       laneBox.querySelector("[data-lanes-sub]").textContent =
         (dealt.batches > 1 ? "The newest " + dealt.batches + " batches, " + dealt.since + " to "
           + String(dealt.started).slice(String(dealt.since).slice(0, 10) === String(dealt.started).slice(0, 10) ? 11 : 0)
-          : "Batch of " + (dealt.started || String(dealt.file).slice(0, 10))) + ", " + num(dealt.games) + " games. Bar: win rate, coloured by the victory won. \u25B2 \u25BC: above or below an even share beyond luck (95%).";
+          : "Batch of " + (dealt.started || String(dealt.file).slice(0, 10))) + ", " + num(dealt.games) + " games. Bar: win rate, colored by the victory won. \u25B2 \u25BC: above or below an even share beyond luck (95%).";
       const laneKey = laneBox.querySelector("[data-lanes-key]");
       for (const kind of VICTORIES) if (ways.has(kind)) { const item = el("span"); item.append(el("span", "sp-key is-" + kind), named(kind)); laneKey.append(item); }
       const evenKey = el("span");
@@ -2505,6 +2767,13 @@
         const ageDays = Number.isFinite(lastMs) ? Math.floor((Date.now() - lastMs) / 86400000) : 0;
         if (ageDays >= 3) document.getElementById("res-counted-tourney").textContent += " (paused " + ageDays + "d ago)";
       }
+      const LEVEL_TIPS = {
+        8: "Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers (CIVVIS plays with zero AI bonuses)",
+        7: "Civ VI AI gets +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler (CIVVIS plays with zero AI bonuses)",
+        6: "Civ VI AI gets +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler (CIVVIS plays with zero AI bonuses)",
+        5: "Civ VI AI gets +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder (CIVVIS plays with zero AI bonuses)",
+        4: "base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP; CIVVIS adds none)",
+      };
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};
         document.getElementById("res-rates-count-" + name).textContent = count(Number(table.games) || 0, "game", "games");
@@ -2514,6 +2783,7 @@
           const tr = el("tr");
           const level = el("td", "", String(row.level));
           if (RUNGS[row.level]) level.append(el("span", "res-wide", " " + RUNGS[row.level]));
+          if (LEVEL_TIPS[row.level]) level.title = String(row.level) + (RUNGS[row.level] ? " " + RUNGS[row.level] : "") + " \u2014 " + LEVEL_TIPS[row.level];
           tr.append(level);
           for (const w of Array.isArray(row.windows) ? row.windows : []) {
             const games = Number(w.games) || 0, wins = Number(w.wins) || 0, rated = games >= MIN_GAMES;
@@ -2534,8 +2804,8 @@
           });
         }
       }
+      document.getElementById("res-counted-tourney").title = "Benchmark snapshot as of " + day(date) + ", " + String(date).slice(0, 4) + ", " + String(time).replace("Z", " UTC");
     }
-    document.getElementById("res-counted-tourney").title = "Benchmark snapshot as of " + String(BENCH.to || "").replace("Z", " UTC");
     section.hidden = false;
   })();
   </script>
@@ -2589,14 +2859,33 @@
     const countedMods = document.getElementById("res-counted-mods");
     countedMods.textContent = count(Number(MODS.games) || 0, "tournament game", "tournament games")
       + " against AI mods rated on the ELO Leaderboard · to " + day(date) + ", " + String(time).replace("Z", " UTC");
-    countedMods.title = "AI mods benchmark snapshot as of " + String(MODS.to || "").replace("Z", " UTC");
+    countedMods.title = "AI mods benchmark snapshot as of " + day(date) + ", " + String(date).slice(0, 4) + ", " + String(time).replace("Z", " UTC");
+    const MOD_NOTES = {
+      rhai: ["+1\u2605 extra AI-only bonuses", "RomanHoliday\u2019s AI Rework (RHAI) v3.2.8 gives its AI extra Amenities, free strategic resources, and cheaper upgrades on top of game difficulty.", false],
+      "rhai-5": ["+1\u2605 extra AI-only bonuses", "RomanHoliday\u2019s AI Rework (RHAI) v5.222 Beta gives its AI cheaper units, Settlers, and Builders, plus spy and tourism boosts on top of game difficulty.", false],
+      "rhai-fair": ["Fair (extra AI bonuses removed)", "RomanHoliday\u2019s AI Rework (RHAI) v3.2.8 with its extra AI-only bonuses removed.", true],
+      "rhai-5-fair": ["Fair (extra AI bonuses removed)", "RomanHoliday\u2019s AI Rework (RHAI) v5.222 Beta with its extra AI-only bonuses removed.", true],
+    };
+    const LEVEL_TIPS = {
+      8: "base Civ VI difficulty bonuses (+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      7: "base Civ VI difficulty bonuses (+32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      6: "base Civ VI difficulty bonuses (+24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      5: "base Civ VI difficulty bonuses (+16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      4: "base Civ VI Prince rules (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+    };
     const NAMES = ["on", "off", "religion_off", "duel"];
     holder.replaceChildren();
     for (const mod of MODS.mods) {
       if (!mod || !mod.tables) continue;
       const block = el("div", "tour-mod");
       const title = el("h3", "tour-mod-title", String(mod.name || mod.mod));
-      title.append(el("small", "", count(Number(mod.games) || 0, "game", "games")));
+      title.append(" ", el("small", "", count(Number(mod.games) || 0, "game", "games")));
+      const note = MOD_NOTES[mod.mod];
+      if (note) {
+        const badge = el("span", "tour-mod-note" + (note[2] ? " is-fair" : ""), note[0]);
+        badge.title = note[1];
+        title.append(" ", badge);
+      }
       const pair = el("div", "res-bench-pair");
       for (const name of NAMES) {
         const table = mod.tables[name] || {};
@@ -2615,6 +2904,7 @@
           const tr = el("tr");
           const level = el("td", "", String(row.level));
           if (RUNGS[row.level]) level.append(el("span", "res-wide", " " + RUNGS[row.level]));
+          if (LEVEL_TIPS[row.level]) level.title = String(row.level) + (RUNGS[row.level] ? " " + RUNGS[row.level] : "") + " \u2014 " + LEVEL_TIPS[row.level];
           tr.append(level);
           for (const w of Array.isArray(row.windows) ? row.windows : []) {
             const games = Number(w.games) || 0, wins = Number(w.wins) || 0, rated = games >= MIN_GAMES;

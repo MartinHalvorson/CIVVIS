@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evidence_floor  # noqa: E402
 import genes  # noqa: E402
+import lane_force  # noqa: E402
 
 # Both of the tools this file used to test are one module now; the old names
 # stay as aliases so every test reads as it did.
@@ -828,8 +829,9 @@ class TheOperatorHolds(unittest.TestCase):
         expected_holds = set(gene_ledger.OPERATOR_DEFAULT_OFF)
         self.assertEqual(tuple(sorted(expected_holds)), gene_ledger.OPERATOR_DEFAULT_OFF,
                          "sorted, unique")
-        # 68 at the cut; six were released on 2026-12-03 (see the list), and a
-        # hold goes with its strategy when that leaves the code.
+        # 68 at the cut; six were released on 2026-12-03 and one on 2026-12-24
+        # (see the list), and a hold goes with its strategy when that leaves
+        # the code. One additional hold retires the old no-launch workaround.
         self.assertEqual(len(expected_holds), 44)
         self.assertEqual(rules["operator_default_off"], sorted(expected_holds))
         screenable = set(gene_ledger.screenable_tags())
@@ -840,6 +842,14 @@ class TheOperatorHolds(unittest.TestCase):
             self.assertNotIn(tag, rules["operator_default_on"], tag)
         self.assertEqual(rules["deployment_policy"],
                          gene_ledger.RETAINED_DEPLOYMENT_POLICY)
+
+    def test_live_overrides_keep_the_old_no_launch_workaround_off(self):
+        tag = "nuclear-goal-needs-a-launcher"
+        self.assertIn(tag, gene_ledger.OPERATOR_DEFAULT_OFF)
+        deploy = gene_ledger.ROOT / "deploy"
+        for path in (deploy / "live-force-on.txt", deploy / "hotseat-force-on.txt",
+                     *lane_force.LANE_FORCE_DIR.glob("*.txt")):
+            self.assertNotIn(tag, lane_force.parse(path.read_text(encoding="utf-8")), path.name)
 
 
 class RetainedReportingDefaults(unittest.TestCase):
@@ -1230,6 +1240,23 @@ class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
             gene_ledger.retained_selection_average([50, 0, None], [100, 9_900, None]), 0.5)
         self.assertIsNone(
             gene_ledger.retained_selection_average([None, None, None], [100, 100, 100]))
+
+    def test_a_mixed_batch_is_read_against_its_own_chance(self):
+        # Seven games of ten seats to three of six: a win is shared by 8.8.
+        data = analysis([{"tag": "a"}], table_mix="cpl:70,standard:30")
+        data.update(games=10_000, seats=88_000)
+        self.assertEqual(gene_ledger.seats_per_game(data), 8.8)
+        self.assertEqual(gene_ledger.wins_per_10k(1 / 8.8 + 0.001, 8.8), 10)
+        row = {"players": 8.8, "win_on": 1 / 8.8 + 0.001, "n_on": 44_000, "source_seats": 88_000}
+        self.assertEqual(gene_ledger.total_seat_batch_wins(row), 5)
+        # It is the screen, and says on its source what it dealt.
+        profile = gene_ledger.profile_of(data)
+        self.assertEqual(profile["table_mix"], "cpl:70,standard:30")
+        self.assertEqual(gene_ledger.shape_of(profile), "standard")
+        plain = analysis([{"tag": "a"}])
+        plain.update(games=10_000, seats=60_000)
+        self.assertEqual(gene_ledger.seats_per_game(plain), 6)
+        self.assertNotIn("table_mix", gene_ledger.profile_of(plain))
 
     def test_retained_selection_uses_unrounded_batch_values_at_the_strict_boundary(self):
         # The printed batch cell rounds +2.9 to +3, but the explicit rule is

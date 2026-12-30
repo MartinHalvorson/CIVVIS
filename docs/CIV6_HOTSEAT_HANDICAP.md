@@ -1,5 +1,14 @@
 # AI bonus levels for real CIVVIS Hot Seat games
 
+> **Playing in Civilization VI with the Steam Workshop mod?** You do **not**
+> need any command below. Subscribe to **CIVVIS AI fix**, pick your opponent
+> lineup under **Choose AI**, and set the opponent bonus tier in **Advanced
+> Setup → CIVVIS bonuses** (from no bonuses on Prince/Lv 4 up to Deity Lv 8 and
+> beyond to Lv 10). See the [Battle CIVVIS AI in Civ 6 bonus guide](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)
+> or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#choosing-an-ai-difficulty). The
+> sections below document the command-line flags used by maintainers and
+> automated test harnesses.
+
 CIVVIS plays its agent through a human slot in the real Civilization VI
 engine. Choosing Deity in the lobby does not make that agent a Deity AI:
 the shipped high-difficulty modifiers require a computer-controlled player.
@@ -16,7 +25,7 @@ Levels run 0 to 6 on the scale of cheating ([CHEAT_SCALE.md](CHEAT_SCALE.md)):
 game has no difficulty for.
 
 A single level applies to all CIVVIS seats. A list follows CIVVIS seat order:
-the second example gives HolyRoller Deity bonuses, JackOfAllTrades none, and
+the second example gives LeapOfFaith Deity bonuses, JackOfAllTrades none, and
 the third agent Emperor bonuses. Human and Firaxis AI rows are skipped. The
 lobby's `--difficulty` stays independent, including for Firaxis AI. Levels
 are fixed at game creation. A CIVVIS-recorded save restores them and doesn't
@@ -113,9 +122,9 @@ removes its own helper and uses the item's scripts.
 ## In the Steam mod
 
 In a new game choose a CIVVIS lineup and **Advanced Setup → CIVVIS bonuses**.
-Version 10 supports Ancient through Information starts in Single Player and
-Hot Seat. In network games the host can opt in under **Choose AI** in game
-options. Network play is experimental. See
+Recent Workshop releases (v10 and later) support Ancient through Information
+starts in Single Player and Hot Seat. In network games the host can opt in
+under **Choose AI** in game options. Network play is experimental. See
 [Choosing an AI difficulty](CIV6_WORKSHOP.md#choosing-an-ai-difficulty).
 
 Choose **Lv 4 (Prince) - No bonuses** for the base CIVVIS AI. It stores
@@ -216,7 +225,7 @@ The initial, experimental control is for scripted Hot Seat launches with an
 Ancient Era start. The desktop app and the manual lobby do not expose this option yet;
 the Steam mod has [its own](#in-the-steam-mod). The desktop control should sit on each CIVVIS row near the
 agent picker (display `AI bonuses · 4 Deity`), with an optional apply-to-all.
-Do not make this a hidden change to the game's difficulty box or to HolyRoller
+Do not make this a hidden change to the game's difficulty box or to LeapOfFaith
 itself.
 
 ## Raising Civ VI's own AI past Deity

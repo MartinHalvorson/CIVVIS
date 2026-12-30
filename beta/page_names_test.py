@@ -41,7 +41,11 @@ class Named(unittest.TestCase):
                 self.assertGreater(len(meta(page, "description") or ""), 60)
 
     def test_a_shared_link_shows_the_page_s_own_words_and_a_picture(self):
-        for name, page in (("index.html", VIEWER), ("landing.html", PAGES["landing.html"])):
+        for name, page in (
+            ("index.html", VIEWER),
+            ("landing.html", PAGES["landing.html"]),
+            ("battle.html", PAGES["battle.html"]),
+        ):
             with self.subTest(page=name):
                 self.assertEqual(meta(page, "og:title"), html.unescape(re.search(r"<title>(.*?)</title>", page).group(1)))
                 self.assertEqual(meta(page, "og:description"), meta(page, "description"))
@@ -70,6 +74,33 @@ class Named(unittest.TestCase):
         for name, page in {"web/index.html": VIEWER, **PAGES}.items():
             with self.subTest(page=name):
                 self.assertIn('<html lang="en">', page[:200])
+
+    def test_every_canonical_beta_page_exposes_valid_json_ld(self):
+        checked = 0
+        for name, page in PAGES.items():
+            if name in ("404.html", "chess.html"):
+                continue
+            canonical = re.search(r'<link rel="canonical" href="(https://civvis\.ai/[^"]*)">', page)
+            if not canonical:
+                continue
+            checked += 1
+            with self.subTest(page=name):
+                block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', page, re.S)
+                self.assertIsNotNone(block, f"{name} is missing Schema.org JSON-LD metadata")
+                doc = json.loads(block.group(1))
+                self.assertEqual(doc.get("@context"), "https://schema.org")
+                nodes = doc.get("@graph", [doc])
+                self.assertTrue(any(node.get("url") == canonical.group(1) for node in nodes),
+                                f"{name} JSON-LD should reference canonical URL {canonical.group(1)}")
+        self.assertGreaterEqual(checked, 11)
+        # The root simulator page (`web/index.html`) also exposes WebApplication JSON-LD.
+        sim_ld = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', VIEWER, re.S)
+        self.assertIsNotNone(sim_ld, "web/index.html is missing Schema.org JSON-LD metadata")
+        sim_doc = json.loads(sim_ld.group(1))
+        self.assertEqual(sim_doc.get("@context"), "https://schema.org")
+        self.assertEqual(sim_doc.get("@type"), "WebApplication")
+        self.assertEqual(sim_doc.get("url"), "https://civvis.ai/")
+        self.assertTrue(sim_doc.get("isAccessibleForFree"))
 
 
 if __name__ == "__main__":

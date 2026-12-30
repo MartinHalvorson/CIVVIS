@@ -780,3 +780,96 @@ fn offensive_siege_support_stands_down_in_recovery_and_peace_with_frozen_parity(
         "active wartime siege against a walled enemy city outside Recovery still allows balloons"
     );
 }
+
+#[test]
+fn large_no_barbarians_science_unbans_theater_square_under_culture_urgency_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 71_099, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for other in 1..6 {
+            g.record_contact(0, other);
+        }
+        let c1 = g.found_city_for(0, (10, 10), None);
+        let c2 = g.found_city_for(0, (18, 10), None);
+        // Make sure c1 has a Theater Square and c2 already holds no Campus
+        // while Globalization + Synthetic Technocracy are done, so
+        // `science_civic_support` is false and the stock Science ban applies.
+        install_ai_test_district(&mut g, c1, "theater_square");
+        g.turn = 140;
+        g.world_era = 5;
+        g.players[0].civics.insert(crate::name!("drama_poetry"));
+        g.players[0].civics.insert(crate::name!("globalization"));
+        g.players[0]
+            .civics
+            .insert(crate::name!("synthetic_technocracy"));
+        let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.entry(0).or_default().domestic_tourists = Some(100);
+        stats.entry(1).or_default().foreign_tourists = Some(60);
+        g.cities.get_mut(&c2).unwrap().pop = 7;
+        g.board_written();
+        (g, c2)
+    };
+
+    let (game, city) = make_board(false);
+    let pos = game
+        .district_sites(city, crate::name!("theater_square"))
+        .into_iter()
+        .next()
+        .expect("legal Theater Square plot");
+    let item = Item::District {
+        district: crate::name!("theater_square"),
+        pos,
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let counts = ai.counts(&game, 0);
+
+    // Large No-Barbarians planning Science seat unbans Theater Square in a
+    // non-Spaceport city under active Culture urgency.
+    assert!(
+        ai.production_value(&game, 0, city, &item, &plan, &counts) > -9_000.0,
+        "large No-Barbarians Science should unban Theater Square under Culture urgency"
+    );
+
+    // Parity: Barbarian-active boards, frozen rivals, and Spaceport-committed
+    // cities keep the -10_000 ban.
+    let (with_barbs, barb_city) = make_board(true);
+    let barb_pos = with_barbs
+        .district_sites(barb_city, crate::name!("theater_square"))
+        .into_iter()
+        .next()
+        .unwrap();
+    let barb_item = Item::District {
+        district: crate::name!("theater_square"),
+        pos: barb_pos,
+    };
+    assert!(
+        ai.production_value(
+            &with_barbs,
+            0,
+            barb_city,
+            &barb_item,
+            &plan,
+            &ai.counts(&with_barbs, 0)
+        ) <= -9_000.0
+    );
+    assert!(frozen.production_value(&game, 0, city, &item, &plan, &counts) <= -9_000.0);
+
+    let mut with_pad = game.clone();
+    install_ai_test_district(&mut with_pad, city, "spaceport");
+    with_pad.board_written();
+    assert!(
+        ai.production_value(&with_pad, 0, city, &item, &plan, &ai.counts(&with_pad, 0)) <= -9_000.0,
+        "Spaceport cities keep the Science Theater Square ban even under Culture urgency"
+    );
+}

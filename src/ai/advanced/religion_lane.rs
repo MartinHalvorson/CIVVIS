@@ -618,25 +618,49 @@ impl AdvancedAi {
             .copied()
             .unwrap_or(0)
             > 0;
-        let spread_targets = defensive_targets
-            + usize::from(offensive)
-                * g.cities
-                    .values()
-                    .filter(|city| {
-                        city.owner != pid
-                            && !g.is_at_war(pid, city.owner)
-                            && g.city_religion(city) != Some(religion.as_str())
-                    })
-                    .count();
+        let peaceful_foreign_targets = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner != pid
+                    && !g.is_at_war(pid, city.owner)
+                    && g.city_religion(city) != Some(religion.as_str())
+            })
+            .count();
+        let foreign_targets = if peaceful_foreign_targets == 0
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+        {
+            g.cities
+                .values()
+                .filter(|city| {
+                    city.owner != pid
+                        && g.players[city.owner].alive
+                        && g.players[city.owner].is_major()
+                        && g.city_religion(city) != Some(religion.as_str())
+                })
+                .count()
+        } else {
+            peaceful_foreign_targets
+        };
+        let spread_targets = defensive_targets + usize::from(offensive) * foreign_targets;
         let veto_spreaders = Self::religious_veto_extra_spreaders(veto.as_ref());
+        let living_majors = g
+            .players
+            .iter()
+            .filter(|player| player.alive && player.is_major())
+            .count();
+        let large_map = self.plays_planning_rules() && living_majors >= 8;
         // A small circulating corps is enough: every Missionary has several
         // spreads, and replacements can be bought as charges are consumed.
         // Scaling gently with live targets preserves a religious push without
-        // allowing one faith purchase every turn to fill the map.
+        // allowing one faith purchase every turn to fill the map. On Large+
+        // maps (8+ majors), lift the offensive cap from 6 to 8 so 70-90 foreign
+        // cities do not stall behind a 6-player corps ceiling.
+        let missionary_ceiling = if large_map { 8 } else { 6 };
         let missionary_cap = if spread_targets == 0 {
             0
         } else if offensive {
-            (2 + spread_targets.div_ceil(4)).min(6)
+            (2 + spread_targets.div_ceil(4)).min(missionary_ceiling)
         } else {
             // `religious_defence_scales` reads the shipped constant and, when
             // it is on, answers one spreader per threatened city instead.
@@ -707,6 +731,7 @@ impl AdvancedAi {
             priorities
         };
         if apostle_led
+            && !self.missionaries_outrank_the_apostle_fund(g, missionaries, missionary_cap)
             && !home_under_pressure
             && !match_point_defense
             && !Self::religious_veto_spends(veto.as_ref())
@@ -717,88 +742,157 @@ impl AdvancedAi {
             self.base.bank_faith_for_apostle = true;
             return;
         }
-        for unit in priorities {
-            let cap = match *unit {
-                "missionary" => missionary_cap,
-                "apostle" => apostle_cap,
-                "guru" => guru_cap,
-                "inquisitor" => inquisitor_cap,
-                _ => 0,
-            };
-            let current = match *unit {
-                "missionary" => missionaries,
-                "apostle" => apostles,
-                "guru" => gurus,
-                "inquisitor" => inquisitors,
-                _ => 0,
-            };
-            if current >= cap && !(deep_bank && matches!(*unit, "apostle" | "missionary")) {
-                continue;
-            }
-            // The ordinary buffer is useful while safely building toward a
-            // victory, but it must not block the last affordable defender at
-            // match point or when one of our cities is already losing its
-            // religious majority.
-            let reserve = if match_point_defense
-                || home_under_pressure
-                || Self::religious_veto_spends(veto.as_ref())
-            {
-                0.0
-            } else {
-                ordinary_reserve
-            };
-            // See `founder_purchase_order`: the Holy City first under
-            // `founder-defends-its-cities`.
-            let cities = self.founder_purchase_order(g, pid);
-            for cid in cities {
-                // Religious units inherit the purchase city's majority.  A
-                // converted Holy Site must never make the defender spend its
-                // Faith strengthening the runaway rival religion.
-                if g.city_religion(&g.cities[&cid]) != Some(religion.as_str())
-                    // See `founder_purchase_withheld`.
-                    || self.founder_purchase_withheld(g, pid, cid)
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let max_buys = if large_nobarb
+            && offensive
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && deep_bank
+        {
+            3
+        } else if large_map
+            && offensive
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && deep_bank
+        {
+            2
+        } else {
+            1
+        };
+        let apostle_price = self.religion_seat_apostle_price(g, pid, &religion);
+        let apostle_only_second_buy = !inquisitor_corps_short
+            && (apostle_led || (g.religions_founded() > 1 && apostle_price.is_some()));
+        let mut buys = 0usize;
+        let mut bought_cities = BTreeSet::new();
+        let mut missionaries = missionaries;
+        let mut apostles = apostles;
+        let mut gurus = gurus;
+        let mut inquisitors = inquisitors;
+        while buys < max_buys {
+            let mut bought_any = false;
+            'priority: for unit in priorities {
+                // On a Large-map 2nd+ purchase in the same turn, never bleed
+                // leftover Apostle-save Faith into a fragile Missionary when
+                // rival religions are active and a Temple can field Apostles.
+                // On large No-Barbarians planning boards with a deep bank, once
+                // every available Temple city has been checked for an Apostle,
+                // allow an extra Missionary in an open Shrine city only when
+                // remaining Faith still covers a full Apostle plus reserve.
+                let surplus_missionary_keeps_apostle =
+                    large_nobarb && deep_bank && *unit == "missionary" && apostle_price.is_some();
+                if buys > 0
+                    && apostle_only_second_buy
+                    && *unit != "apostle"
+                    && !surplus_missionary_keeps_apostle
                 {
                     continue;
                 }
-                // ⚠ Ask the engine what this costs; do not price it here.
-                // The old `spec.cost * 2.0` was the *Standard-speed* rate, and
-                // `item_cost` scales every price by `game_speed`. Online — the
-                // speed the deployment profile and the live bridge both play —
-                // is 50%, so that literal demanded twice the Faith the engine
-                // would have taken and the reserve was applied on top of a
-                // doubled price. Marathon is 300% and it underquoted by a
-                // third, issuing purchases the engine then refused. It also
-                // ignored every discount that moves this number: the founder's
-                // belief, Theocracy, the Holy Site's own purchase discount, and
-                // a Guru's wonder discount. `unit_purchase_cost` is the one
-                // that knows all of them, and it returns None when the purchase
-                // is illegal here rather than leaving that to a refused order.
-                let price = if self.engine_faith_price {
-                    let Some(price) = g.unit_purchase_cost(pid, cid, unit, "faith") else {
-                        continue;
-                    };
-                    price
-                } else {
-                    let Some(spec) = g.rules.units.get(unit) else {
-                        continue;
-                    };
-                    spec.cost * 2.0
+                let cap = match *unit {
+                    "missionary" => missionary_cap,
+                    "apostle" => apostle_cap,
+                    "guru" => guru_cap,
+                    "inquisitor" => inquisitor_cap,
+                    _ => 0,
                 };
-                if g.players[pid].faith + f64::EPSILON < price + reserve {
+                let current = match *unit {
+                    "missionary" => missionaries,
+                    "apostle" => apostles,
+                    "guru" => gurus,
+                    "inquisitor" => inquisitors,
+                    _ => 0,
+                };
+                if current >= cap && !(deep_bank && matches!(*unit, "apostle" | "missionary")) {
                     continue;
                 }
-                let bought = g.apply(
-                    pid,
-                    &Action::Buy {
-                        city: cid,
-                        unit: Name::new(unit),
-                        formation: 0,
-                        currency: "faith".to_string(),
-                    },
-                );
-                if bought.is_ok() {
-                    return;
+                // The ordinary buffer is useful while safely building toward a
+                // victory, but it must not block the last affordable defender at
+                // match point or when one of our cities is already losing its
+                // religious majority.
+                let reserve = if match_point_defense
+                    || home_under_pressure
+                    || Self::religious_veto_spends(veto.as_ref())
+                {
+                    0.0
+                } else {
+                    ordinary_reserve
+                };
+                // See `founder_purchase_order`: the Holy City first under
+                // `founder-defends-its-cities`.
+                let mut cities = self.founder_purchase_order(g, pid);
+                // See `advanced/large_table_missions.rs`.
+                if offensive && !home_under_pressure {
+                    self.buy_spreaders_beside_the_work(g, pid, &religion, &mut cities);
                 }
+                for cid in cities {
+                    if bought_cities.contains(&cid) {
+                        continue;
+                    }
+                    // Religious units inherit the purchase city's majority.  A
+                    // converted Holy Site must never make the defender spend its
+                    // Faith strengthening the runaway rival religion.
+                    if g.city_religion(&g.cities[&cid]) != Some(religion.as_str())
+                        // See `founder_purchase_withheld`.
+                        || self.founder_purchase_withheld(g, pid, cid)
+                    {
+                        continue;
+                    }
+                    // ⚠ Ask the engine what this costs; do not price it here.
+                    // The old `spec.cost * 2.0` was the *Standard-speed* rate, and
+                    // `item_cost` scales every price by `game_speed`. Online — the
+                    // speed the deployment profile and the live bridge both play —
+                    // is 50%, so that literal demanded twice the Faith the engine
+                    // would have taken and the reserve was applied on top of a
+                    // doubled price. Marathon is 300% and it underquoted by a
+                    // third, issuing purchases the engine then refused. It also
+                    // ignored every discount that moves this number: the founder's
+                    // belief, Theocracy, the Holy Site's own purchase discount, and
+                    // a Guru's wonder discount. `unit_purchase_cost` is the one
+                    // that knows all of them, and it returns None when the purchase
+                    // is illegal here rather than leaving that to a refused order.
+                    let price = if self.engine_faith_price {
+                        let Some(price) = g.unit_purchase_cost(pid, cid, unit, "faith") else {
+                            continue;
+                        };
+                        price
+                    } else {
+                        let Some(spec) = g.rules.units.get(unit) else {
+                            continue;
+                        };
+                        spec.cost * 2.0
+                    };
+                    let min_faith = if buys > 0 && surplus_missionary_keeps_apostle {
+                        price + reserve + apostle_price.unwrap_or(0.0)
+                    } else {
+                        price + reserve
+                    };
+                    if g.players[pid].faith + f64::EPSILON < min_faith {
+                        continue;
+                    }
+                    let bought = g.apply(
+                        pid,
+                        &Action::Buy {
+                            city: cid,
+                            unit: Name::new(unit),
+                            formation: 0,
+                            currency: "faith".to_string(),
+                        },
+                    );
+                    if bought.is_ok() {
+                        buys += 1;
+                        bought_cities.insert(cid);
+                        match *unit {
+                            "missionary" => missionaries += 1,
+                            "apostle" => apostles += 1,
+                            "guru" => gurus += 1,
+                            "inquisitor" => inquisitors += 1,
+                            _ => {}
+                        }
+                        bought_any = true;
+                        break 'priority;
+                    }
+                }
+            }
+            if !bought_any {
+                break;
             }
         }
     }
@@ -809,7 +903,7 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) {
-        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
         let park_reserve = if !g.national_park_sites(pid).is_empty() {
             g.naturalist_purchase_cost(pid)
         } else {
@@ -817,7 +911,7 @@ impl AdvancedAi {
         };
         let reserve = match strategy {
             GrandStrategy::Religion => 180.0,
-            GrandStrategy::Culture if self.plays_planning_rules() && has_cold_war => {
+            GrandStrategy::Culture if self.plays_planning_rules() && has_rock_bands => {
                 let band_floor = g
                     .player_city_ids(pid)
                     .into_iter()
@@ -827,7 +921,7 @@ impl AdvancedAi {
                 700.0_f64.max(park_reserve).max(band_floor)
             }
             GrandStrategy::Culture if !g.national_park_sites(pid).is_empty() => park_reserve,
-            GrandStrategy::Culture if has_cold_war => 700.0,
+            GrandStrategy::Culture if has_rock_bands => 700.0,
             _ => 80.0,
         };
         let reserve = reserve
@@ -877,5 +971,114 @@ impl AdvancedAi {
         if let Some((_, _, action)) = best {
             let _ = g.apply(pid, &action);
         }
+    }
+}
+
+#[cfg(test)]
+mod recovery_faith_tests {
+    use super::*;
+
+    #[test]
+    fn religion_founder_in_recovery_keeps_faith_from_non_prophet_great_people_and_chapel() {
+        let mut g = Game::new_full(2, 24, 16, 40_331, 250, 0, false);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let cid = g.player_city_ids(0)[0];
+        g.players[0].religion = Some("Buddhism".to_string());
+        g.players[0].faith = 2_500.0;
+        g.players[0].gold = 0.0;
+        g.players[0].civics.insert(crate::name!("state_workforce"));
+        g.players[0].government = Some("democracy".to_string());
+        let site = g.cities[&cid]
+            .owned_tiles
+            .iter()
+            .copied()
+            .find(|pos| {
+                *pos != g.cities[&cid].pos
+                    && g.rules.is_passable(&g.map.tiles[pos])
+                    && !g.rules.is_water(&g.map.tiles[pos])
+            })
+            .unwrap();
+        let plaza = crate::name!("government_plaza");
+        g.map.tiles.get_mut(&site).unwrap().district = Some(plaza);
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(plaza, site);
+        g.cities.get_mut(&cid).unwrap().pop = 7;
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+        ai.enable_faith_bank_raises_the_chapel();
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 3,
+            assessed_turn: g.turn,
+        };
+        assert!(
+            ai.chapel_claim(&g, 0, &plan).is_none(),
+            "unthreatened Religion founder must not divert Plaza into Grand Master's Chapel"
+        );
+        let faith_before = g.players[0].faith;
+        ai.advanced_great_people(&mut g, 0, GrandStrategy::Recovery);
+        assert_eq!(
+            g.players[0].faith, faith_before,
+            "Religion founder in Recovery must keep Faith for Apostles instead of buying Great People"
+        );
+    }
+
+    #[test]
+    fn unseen_rival_seekers_prefers_missionary_over_full_charge_apostle() {
+        let mut g = Game::new_full(3, 30, 20, 40_332, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let land: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(_, t)| g.rules.is_passable(t) && !g.rules.is_water(t))
+            .map(|(p, _)| *p)
+            .collect();
+        let cap = land[0];
+        let far = *land.iter().max_by_key(|p| g.wdist(cap, **p)).unwrap();
+        g.place_city(0, cap, None);
+        g.place_city(2, far, None);
+        g.players[0].religion = Some("Buddhism".to_string());
+        g.players[0].met.insert(2);
+        g.players[2].met.insert(0);
+        g.players[0].explored.clear();
+        g.players[0].explored.insert(cap);
+
+        let missionary = g.spawn_test_unit("missionary", 0, cap);
+        g.units.get_mut(&missionary).unwrap().religion = Some("Buddhism".to_string());
+        g.units.get_mut(&missionary).unwrap().charges = 2;
+        let apostle_pos = land
+            .iter()
+            .copied()
+            .filter(|p| *p != cap && *p != far && g.wdist(*p, far) >= 4)
+            .max_by_key(|p| g.wdist(cap, *p))
+            .unwrap();
+        let apostle = g.spawn_test_unit("apostle", 0, apostle_pos);
+        g.units.get_mut(&apostle).unwrap().religion = Some("Buddhism".to_string());
+        g.units.get_mut(&apostle).unwrap().charges = 5;
+        g.players[0].explored.remove(&far);
+        g.players[0].remembered_cities.clear();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+        ai.enable_religion_seat_charts_the_rivals();
+        ai.enable_religion_seat_seeks_the_unseen_rival();
+        assert_eq!(
+            ai.unseen_rival_seekers(&g, 0, "Buddhism", true),
+            vec![missionary],
+            "seeker selection must pick a Missionary before hijacking a 5-charge Apostle"
+        );
     }
 }

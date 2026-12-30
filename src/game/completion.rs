@@ -521,7 +521,10 @@ impl Game {
             return;
         }
         if !specialty || family == crate::name!("government_plaza") {
-            self.players[pid].envoys_free += 1;
+            // BBG removed `TRAIT_FREE_ENVOY_WHEN_DISTRICT_MADE`.
+            if !self.base_ruleset.uses_bbg() {
+                self.players[pid].envoys_free += 1;
+            }
             return;
         }
         let mut choices: Vec<(f64, Name)> = self
@@ -541,6 +544,16 @@ impl Game {
         });
         if let Some(item) = gift {
             self.complete_item(pid, cid, &item);
+        }
+    }
+
+    /// `BBG_BABYLON_FREE_EUREKA_LIBRARY`: a random Eureka from each Library.
+    pub(super) fn library_eureka(&mut self, pid: usize, building: Name) {
+        if self.base_ruleset.uses_bbg()
+            && building == crate::name!("library")
+            && self.has_ability(pid, "enuma_anu_enlil")
+        {
+            self.grant_random_boosts(pid, 1, true);
         }
     }
 

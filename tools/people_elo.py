@@ -365,7 +365,7 @@ def handover_turn(turn) -> int:
 def closed_row(summary: dict, *, name: str | None, winner: str | None = None, closer: str | None = None,
                handover: int | None = None) -> dict:
     """The line of a game a person began and CIVVIS closed out for them, a
-    centaur game (`dev-54-holyroller`), from the single player run that
+    centaur game (`dev-54-leapoffaith`), from the single player run that
     played it out (`civ6_play.py`'s summary: `--load-save` or
     `--attach-running` on the person's game). The run has no person of its
     own, so `name` says whose game it was, and `handover` the turn the run
@@ -905,9 +905,9 @@ def main(argv: list[str] | None = None) -> int:
     ending.add_argument("--lost", action="store_true", help="a Firaxis AI won, or the person was eliminated")
     add.add_argument("--closer", default=None, choices=CLOSERS,
                      help="the agent that played the game out for the person, a centaur game "
-                          "(dev-54-holyroller: holy)")
+                          "(dev-54-leapoffaith: holy)")
     add.add_argument("--handover-turn", type=int, default=None, metavar="N",
-                     help="the turn the --closer took over at (dev-54-holyroller: 54)")
+                     help="the turn the --closer took over at (dev-54-leapoffaith: 54)")
     add.add_argument("--mods", default="", metavar="NAME[,...]", help="the AI mods the Firaxis seats played")
     add.add_argument("--at", default=None, metavar="UTC", help="when it began (default now), 2026-12-08T01:00:00Z")
     add.add_argument("--turn", type=int, default=None)

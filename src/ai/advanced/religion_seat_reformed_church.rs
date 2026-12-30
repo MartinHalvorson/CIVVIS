@@ -23,7 +23,9 @@
 use super::*;
 
 impl AdvancedAi {
-    /// Reach the Apostle unlock, then the separately enabled later Faith civic.
+    /// Reach the Apostle unlock (`theology`), and under BBG 7.5.1 planning
+    /// rules continue directly to `reformed_church` (unlocking Theocracy,
+    /// Simultaneum, and BBG Religious Orders' +50% foreign spread strength).
     pub(super) fn religion_seat_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
         let player = &g.players[pid];
         if self.active_victory_target(g) != Some(VictoryTarget::Religion)
@@ -32,8 +34,16 @@ impl AdvancedAi {
             return None;
         }
         let has_theology = player.civics.contains(&crate::name!("theology"));
-        if self.religion_seat_fields_apostles && !has_theology {
+        let bbg_planning = g.base_ruleset.uses_bbg() && self.plays_planning_rules();
+        if (self.religion_seat_fields_apostles || bbg_planning) && !has_theology {
             return Some("theology");
+        }
+        if bbg_planning
+            && has_theology
+            && !player.civics.contains(&crate::name!("reformed_church"))
+            && g.rules.civics.contains_key("reformed_church")
+        {
+            return Some("reformed_church");
         }
         None
     }

@@ -622,12 +622,34 @@ for row in io.lines() do
 end
 """
 
-TOOLS = unittest.skipUnless(shutil.which("node") and shutil.which("lua5.1"), "needs Node and Lua 5.1")
+# CreateProcess treats the .1 as an extension. Run the exact executable
+# the prerequisite check found, including .exe on native Windows.
+LUA = shutil.which("lua5.1")
+TOOLS = unittest.skipUnless(shutil.which("node") and LUA, "needs Node and Lua 5.1")
+
+
+def lua_bytes(script: str) -> bytes:
+    """Capture io.write exactly. The Windows Lua console expands LF to CRLF."""
+    with tempfile.TemporaryDirectory() as root:
+        code = 'io.output(assert(io.open("result", "wb")))\n' + script
+        subprocess.run([LUA, "-"], cwd=root, input=code.encode(), check=True)
+        return (Path(root) / "result").read_bytes()
 
 
 def reference() -> subprocess.Popen[str]:
     """One Node process can run many modules. Each has fresh instances for its own seats."""
     return subprocess.Popen(["node", "-e", REFERENCE], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+
+def small_pages(size: int = 50_000):
+    """Force page breaks in the translated code and data, leaving the loader its real limit."""
+    pages = planner._pages
+
+    def split(module):
+        with patch.object(planner, "MAX_SOURCE", size):
+            yield from pages(module)
+
+    return patch.object(planner, "_pages", split)
 
 
 def compare(binary: bytes, requests: list[tuple[int, bytes]], *, page: int = 0,
@@ -650,14 +672,14 @@ def compare_pages(binary: bytes, requests: list[tuple[int, bytes]], *, page: int
         if isinstance(want, dict):
             raise ValueError(want["error"])
     # Node just validated these exact bytes to compute the expected answers.
-    with patch.object(planner, "MAX_SOURCE", page or planner.MAX_SOURCE):
+    with small_pages(page) if page else nullcontext():
         payload = planner._render_validated(binary)
     with tempfile.TemporaryDirectory() as root:
         path = Path(root)
         (path / "replay.lua").write_text(REPLAY)
         for name, source in payload.items():
             (path / name).write_text(source)
-        run = subprocess.run(["lua5.1", "replay.lua"], cwd=path, input=text, text=True, timeout=120,
+        run = subprocess.run([LUA, "replay.lua"], cwd=path, input=text, text=True, timeout=120,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         got = run.stdout.split()
     if run.returncode or len(want) != len(requests) or got != want:
@@ -831,13 +853,13 @@ class Differential(unittest.TestCase):
         # Even a page of constants has to register. An include that failed
         # quietly used to leave every function present.
         module = Builder(bytes(range(256)) * 235)
-        with patch.object(planner, "MAX_SOURCE", 50_000):
+        with small_pages():
             payload = planner.render(finish(module))
         self.assertNotIn("F[0]=", payload["CivvisPlanner0000.lua"])
         with tempfile.TemporaryDirectory() as root:
             for name, text in payload.items():
                 (Path(root) / name).write_text(text)
-            subprocess.run(["lua5.1", "-e", """
+            subprocess.run([LUA, "-e", """
                 CivvisPlanner={version=1}
                 function include(name)
                     if name~='CivvisPlanner0000' then dofile(name..'.lua') end
@@ -849,6 +871,8 @@ class Differential(unittest.TestCase):
 
 
 if __name__ == "__main__" and len(sys.argv) > 2:
+    if not LUA:
+        sys.exit("needs Lua 5.1")
     first, last = int(sys.argv[1]), int(sys.argv[2])
     # Bound the number of compiled modules one Node process can retain.
     for start in range(first, last + 1, 50):

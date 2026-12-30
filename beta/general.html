@@ -7,8 +7,24 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>General · CIVVIS.ai</title>
-<meta name="description" content="How many games CIVVIS plays, over time: CIVVIS self-play games, Firaxis self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing, Dev Playtesting, and Centaur Games, by the day and by the week.">
+<meta name="description" content="Daily and weekly totals of CIVVIS games across self-play, real Civilization VI Single Player &amp; Hot Seat benchmarks, dev playtesting, and centaur games.">
 <link rel="canonical" href="https://civvis.ai/charts/general/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  "name": "CIVVIS Game Volume & Testing Totals",
+  "url": "https://civvis.ai/charts/general/",
+  "description": "Daily, 7-day rolling, and cumulative counts of CIVVIS games across fast simulator self-play, real Civilization VI Single Player and Hot Seat benchmarks, Firaxis self-play baselines, dev playtesting, and centaur games.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "creator": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -50,6 +66,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -366,6 +383,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -395,6 +413,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -424,8 +449,17 @@
   /* One row of switches over both charts, which they scope together: what
      a chart counts at each day (the games of the seven days to it, Home's
      figure through time, or that day's alone) and how far back it reads. */
-  .gen-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
+  .gen-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .gen-seg { display: flex; flex-wrap: wrap; gap: 5px; }
+  .gen-play-cta {
+    margin-left: auto; display: inline-flex; align-items: center; min-height: 36px;
+    color: var(--accent); font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap;
+  }
+  .gen-play-cta:hover, .gen-play-cta:focus-visible { color: #fff; text-decoration: underline; }
+  .gen-play-cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  @media (max-width: 759px) {
+    .gen-play-cta { margin-left: 0; }
+  }
   .gen-seg button, .gen-table-toggle {
     display: inline-flex; align-items: center; gap: 7px;
     min-height: 36px; padding: 5px 12px;
@@ -459,11 +493,18 @@
   .gen-card-title { display: flex; align-items: baseline; gap: 9px; margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
   .gen-card-title .gen-swatch { align-self: center; }
   .gen-table-toggle { min-height: 30px; padding: 3px 10px; }
-  .gen-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); gap: 6px 40px; margin: 12px 0 0; padding: 0; list-style: none; }
-  /* On a phone the week's figure has a row to itself, over the other two. */
+  .gen-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); gap: 6px clamp(20px, 3vw, 40px); margin: 12px 0 0; padding: 0; list-style: none; }
+  /* Below 760px, four columns compress the 30px week figure into the next
+     column: pair the four tiles 2x2 (or 1+2 when there is no peak tile). */
+  @media (max-width: 759px) {
+    .gen-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+    .gen-tiles:not(:has(.is-peak)) .gen-tile.is-week { grid-column: 1 / -1; }
+  }
+  /* On a phone the week's figure has a row to itself, and a trailing fourth
+     tile spans full width too so it does not sit as a half-width orphan. */
   @media (max-width: 559px) {
-    .gen-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
-    .gen-tile.is-week { grid-column: 1 / -1; }
+    .gen-tiles { gap: 8px 16px; }
+    .gen-tile.is-week, .gen-tile.is-peak { grid-column: 1 / -1; }
   }
   .gen-tile { min-width: 0; }
   .gen-tile-label { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
@@ -524,11 +565,51 @@
   .gen-table table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   .gen-table th, .gen-table td { padding: 5px 14px 5px 0; text-align: right; white-space: nowrap; }
   .gen-table th:first-child, .gen-table td:first-child { text-align: left; }
-  .gen-table thead th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  .gen-table th:last-child, .gen-table td:last-child { padding-right: 4px; }
+  .gen-table thead th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: normal; vertical-align: bottom; }
   .gen-table td { border-top: 1px solid var(--border); color: var(--text); }
   .gen-table td:first-child { color: var(--muted); }
+  @media (max-width: 479px) {
+    .gen-table th, .gen-table td { padding: 5px 8px 5px 0; }
+    .gen-table th:last-child, .gen-table td:last-child { padding-right: 4px; }
+  }
+  @media (max-width: 359px) {
+    .gen-table table { font-size: 12px; }
+    .gen-table th, .gen-table td { padding: 5px 6px 5px 0; }
+    .gen-table th:last-child, .gen-table td:last-child { padding-right: 4px; }
+  }
   .gen-note { max-width: 860px; margin: 12px 0 0; color: var(--faint); font-size: 12px; line-height: 1.55; }
   .gen-note a { color: var(--accent); }
+  .gen-note a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .gen-table-toggle, .foot-link { min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -550,7 +631,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="./" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -582,12 +663,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -596,6 +685,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -628,7 +722,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -657,22 +751,23 @@
            day either way: a 7-day total draws one game as a week of them. -->
       <div class="gen-filters">
         <div class="gen-seg" id="gen-view" role="group" aria-label="What a chart counts at each day">
-          <button type="button" data-view="week" aria-pressed="true">7-day total</button>
-          <button type="button" data-view="day" aria-pressed="false">Each day</button>
-          <button type="button" data-view="total" aria-pressed="false">Cumulative</button>
+          <button type="button" data-view="week" aria-pressed="true" title="Show rolling 7-day game totals on every chart">7-day total</button>
+          <button type="button" data-view="day" aria-pressed="false" title="Show games finished on each individual UTC day">Each day</button>
+          <button type="button" data-view="total" aria-pressed="false" title="Show cumulative all-time game totals">Cumulative</button>
         </div>
         <div class="gen-seg" id="gen-range" role="group" aria-label="How far back the charts read">
-          <button type="button" data-range="30" aria-pressed="false">30 days</button>
-          <button type="button" data-range="90" aria-pressed="false">90 days</button>
-          <button type="button" data-range="all" aria-pressed="true">All</button>
+          <button type="button" data-range="30" aria-pressed="false" title="Focus every chart on the last 30 days">30 days</button>
+          <button type="button" data-range="90" aria-pressed="false" title="Focus every chart on the last 90 days">90 days</button>
+          <button type="button" data-range="all" aria-pressed="true" title="Show the full recorded history">All</button>
         </div>
+        <a class="gen-play-cta" href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play this AI in Civ VI &#8594;</a>
       </div>
 
       <!-- 1. CIVVIS self-play games: CIVVIS against itself in the simulator. -->
       <section class="gen-card gen-self-play" id="self-play" aria-labelledby="gen-title-self-play" hidden>
         <header class="gen-card-head">
           <h2 class="gen-card-title" id="gen-title-self-play"><span class="gen-swatch" aria-hidden="true"></span>CIVVIS self-play games</h2>
-          <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-self-play">Table</button>
+          <button type="button" class="gen-table-toggle" aria-pressed="false" title="Show or hide the underlying daily numbers as a table" aria-controls="gen-table-self-play">Table</button>
         </header>
         <p class="gen-sub">CIVVIS AI agents against one another in the simulator: our fastest way to test a strategy.</p>
         <ul class="gen-tiles">
@@ -687,7 +782,7 @@
         <p class="gen-none" hidden>No games recorded yet.</p>
         <div class="gen-table" id="gen-table-self-play" hidden>
           <table aria-labelledby="gen-title-self-play">
-            <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Games that day</th><th scope="col">Games in the 7 days to it</th></tr></thead>
+            <thead><tr><th scope="col" title="UTC calendar date when the games finished">Day (UTC)</th><th scope="col" title="Number of finished games recorded on that UTC day">Games that day</th><th scope="col" title="Rolling 7-day total ending on that UTC day">Games in the 7 days to it</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -699,7 +794,7 @@
       <section class="gen-card gen-firaxis-self-play" id="firaxis-self-play" aria-labelledby="gen-title-firaxis-self-play" hidden>
         <header class="gen-card-head">
           <h2 class="gen-card-title" id="gen-title-firaxis-self-play"><span class="gen-swatch" aria-hidden="true"></span>Firaxis self-play</h2>
-          <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-firaxis-self-play">Table</button>
+          <button type="button" class="gen-table-toggle" aria-pressed="false" title="Show or hide the underlying daily numbers as a table" aria-controls="gen-table-firaxis-self-play">Table</button>
         </header>
         <p class="gen-sub">The baseline before CIVVIS: Civilization VI itself, with Firaxis&#8217;s own AI in every seat.</p>
         <ul class="gen-tiles">
@@ -714,7 +809,7 @@
         <p class="gen-none" hidden>No games recorded yet.</p>
         <div class="gen-table" id="gen-table-firaxis-self-play" hidden>
           <table aria-labelledby="gen-title-firaxis-self-play">
-            <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Games that day</th><th scope="col">Games in the 7 days to it</th></tr></thead>
+            <thead><tr><th scope="col" title="UTC calendar date when the games finished">Day (UTC)</th><th scope="col" title="Number of finished games recorded on that UTC day">Games that day</th><th scope="col" title="Rolling 7-day total ending on that UTC day">Games in the 7 days to it</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -725,7 +820,7 @@
       <section class="gen-card gen-firaxis" id="firaxis" aria-labelledby="gen-title-firaxis" hidden>
         <header class="gen-card-head">
           <h2 class="gen-card-title" id="gen-title-firaxis"><span class="gen-swatch" aria-hidden="true"></span>Firaxis Single Player Benchmarking</h2>
-          <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-firaxis">Table</button>
+          <button type="button" class="gen-table-toggle" aria-pressed="false" title="Show or hide the underlying daily numbers as a table" aria-controls="gen-table-firaxis">Table</button>
         </header>
         <p class="gen-sub">Our source of truth: CIVVIS AI against the original Firaxis AI and AI mods in standard Civilization VI. Elo ratings come mostly from these games.</p>
         <ul class="gen-tiles">
@@ -740,20 +835,20 @@
         <p class="gen-none" hidden>No games recorded yet.</p>
         <div class="gen-table" id="gen-table-firaxis" hidden>
           <table aria-labelledby="gen-title-firaxis">
-            <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Games that day</th><th scope="col">Games in the 7 days to it</th></tr></thead>
+            <thead><tr><th scope="col" title="UTC calendar date when the games finished">Day (UTC)</th><th scope="col" title="Number of finished games recorded on that UTC day">Games that day</th><th scope="col" title="Rolling 7-day total ending on that UTC day">Games in the 7 days to it</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished games, from our <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">public game records</a>, on the day each ended. Elo also counts Hot Seat games; for tournaments, see <a href="../tournaments/">Tournaments</a>.</p>
+        <p class="gen-note">Finished games from our <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">public game records</a>, on each end day. <a href="../elo-rankings/">ELO Rankings</a> also count Hot Seat; see <a href="../tournaments/">Tournaments</a>.</p>
       </section>
 
       <!-- 3. Firaxis Hotseat Testing: automated Hot Seat games. -->
       <section class="gen-card gen-hotseat-testing" id="hotseat-testing" aria-labelledby="gen-title-hotseat-testing" hidden>
         <header class="gen-card-head">
           <h2 class="gen-card-title" id="gen-title-hotseat-testing"><span class="gen-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</h2>
-          <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-hotseat-testing">Table</button>
+          <button type="button" class="gen-table-toggle" aria-pressed="false" title="Show or hide the underlying daily numbers as a table" aria-controls="gen-table-hotseat-testing">Table</button>
         </header>
-        <p class="gen-sub">Unattended Civilization VI Hot Seat games outside tournaments: Firaxis AI, CIVVIS AI and AI mods at one table.</p>
+        <p class="gen-sub">Unattended Civilization VI Hot Seat games with CIVVIS AI, Firaxis AI, and other AI mods at one table.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -766,18 +861,18 @@
         <p class="gen-none" hidden>No games recorded yet.</p>
         <div class="gen-table" id="gen-table-hotseat-testing" hidden>
           <table aria-labelledby="gen-title-hotseat-testing">
-            <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Games that day</th><th scope="col">Games in the 7 days to it</th></tr></thead>
+            <thead><tr><th scope="col" title="UTC calendar date when the games finished">Day (UTC)</th><th scope="col" title="Number of finished games recorded on that UTC day">Games that day</th><th scope="col" title="Rolling 7-day total ending on that UTC day">Games in the 7 days to it</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished games, from our <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">public game records</a>. A table is one game, however many players are in it.</p>
+        <p class="gen-note">Finished games from our <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">public game records</a>, counted in <a href="../elo-rankings/">ELO Rankings</a>. Each table counts as one game.</p>
       </section>
 
       <!-- 4. Dev Playtesting: human & centaur games by dev (20+ turns). -->
       <section class="gen-card gen-dev-playtesting" id="dev-playtesting" aria-labelledby="gen-title-dev-playtesting" hidden>
         <header class="gen-card-head">
           <h2 class="gen-card-title" id="gen-title-dev-playtesting"><span class="gen-swatch" aria-hidden="true"></span>Dev Playtesting</h2>
-          <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-dev-playtesting">Table</button>
+          <button type="button" class="gen-table-toggle" aria-pressed="false" title="Show or hide the underlying daily numbers as a table" aria-controls="gen-table-dev-playtesting">Table</button>
         </header>
         <p class="gen-sub">Civilization VI games the developer played for 20 turns or more, Centaur Games included.</p>
         <ul class="gen-tiles">
@@ -792,7 +887,7 @@
         <p class="gen-none" hidden>No games recorded yet.</p>
         <div class="gen-table" id="gen-table-dev-playtesting" hidden>
           <table aria-labelledby="gen-title-dev-playtesting">
-            <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Games that day</th><th scope="col">Games in the 7 days to it</th></tr></thead>
+            <thead><tr><th scope="col" title="UTC calendar date when the games finished">Day (UTC)</th><th scope="col" title="Number of finished games recorded on that UTC day">Games that day</th><th scope="col" title="Rolling 7-day total ending on that UTC day">Games in the 7 days to it</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -803,7 +898,7 @@
       <section class="gen-card gen-centaur-games" id="centaur-games" aria-labelledby="gen-title-centaur-games" hidden>
         <header class="gen-card-head">
           <h2 class="gen-card-title" id="gen-title-centaur-games"><span class="gen-swatch" aria-hidden="true"></span>Centaur Games</h2>
-          <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-centaur-games">Table</button>
+          <button type="button" class="gen-table-toggle" aria-pressed="false" title="Show or hide the underlying daily numbers as a table" aria-controls="gen-table-centaur-games">Table</button>
         </header>
         <p class="gen-sub">Dev Playtesting games the developer began and a CIVVIS AI agent finished.</p>
         <ul class="gen-tiles">
@@ -818,16 +913,27 @@
         <p class="gen-none" hidden>No games recorded yet.</p>
         <div class="gen-table" id="gen-table-centaur-games" hidden>
           <table aria-labelledby="gen-title-centaur-games">
-            <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Games that day</th><th scope="col">Games in the 7 days to it</th></tr></thead>
+            <thead><tr><th scope="col" title="UTC calendar date when the games finished">Day (UTC)</th><th scope="col" title="Number of finished games recorded on that UTC day">Games that day</th><th scope="col" title="Rolling 7-day total ending on that UTC day">Games in the 7 days to it</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Games a person played, from our <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">public game records</a>, counted in Dev Playtesting too.</p>
+        <p class="gen-note">Games a person played, from our <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">public game records</a>, counted in Dev Playtesting and optional <a href="../elo-rankings/">ELO Rankings</a> too.</p>
       </section>
 
       <p class="gen-note" id="gen-read"></p>
     </div>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../win-analytics/">Win Analytics</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
   <script type="application/json" id="general-data">null</script>
   <script>
@@ -892,6 +998,7 @@
       if (rolling.length) rolling[rolling.length - 1] = week;
       cards.push({
         card, daily, rolling, cumulative, few: count(part.total) < FEW, week, prior: count(part.prior), total: count(part.total), undated: count(part.undated),
+        tournaments: count(part.tournaments),
         first: hasDaily ? Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10)) : null,
         plot: card.querySelector(".gen-plot"), svg: card.querySelector(".gen-plot svg"), tip: card.querySelector(".gen-tip"),
         none: card.querySelector(".gen-none"),
@@ -933,20 +1040,21 @@
       if (quiet) {
         const ago = c.daily.length - 1 - newest, last = put("is-prior", "Last game", 0);
         last.previousElementSibling.textContent = short(c.first + newest * DAY);
-        last.textContent = `${fmt(ago)} days ago`;
+        last.textContent = `${fmt(ago)} ${ago === 1 ? "day" : "days"} ago`;
       } else put("is-prior", `The ${span} days before`, c.prior);
-      put("is-total", "All time", c.total).textContent = c.first === null ? "no dated games yet"
-        : `since ${long(c.first)}${!c.week && !quiet && newest > 0 ? `, last ${short(c.first + newest * DAY)}` : ""}`;
+      const tournaments = c.tournaments ? fmt(c.tournaments) + (c.tournaments === 1 ? " tournament" : " tournaments") : "";
+      const period = c.first === null ? "" : `since ${long(c.first)}${!c.week && !quiet && newest > 0 ? `, last ${short(c.first + newest * DAY)}` : ""}`;
+      put("is-total", "All time", c.total).textContent = [tournaments, period].filter(Boolean).join(" ") || "no dated games yet";
       // What the week is to be read against, where there are weeks to compare.
       if (!c.few && c.rolling.length > span) {
         const most = Math.max(...c.rolling), at = c.rolling.lastIndexOf(most), peak = el("li", "gen-tile is-peak");
         peak.append(el("p", "gen-tile-label", `Busiest ${span} days`), el("p", "gen-tile-value", fmt(most)),
-          el("p", "gen-tile-more", at === c.rolling.length - 1 ? "these" : `to ${long(c.first + at * DAY)}`));
+          el("p", "gen-tile-more", at === c.rolling.length - 1 ? `these ${span} days` : `to ${long(c.first + at * DAY)}`));
         c.card.querySelector(".gen-tiles").append(peak);
       }
       if (c.few && c.daily.length) c.card.querySelector(".gen-note").prepend(c.barNote = el("span", "gen-bar-note", "A bar is one day\u2019s games. "));
       const undated = c.card.querySelector(".gen-undated");
-      if (undated && c.undated) undated.textContent = `${fmt(c.undated)} games with no recorded day are in the total only.`;
+      if (undated && c.undated) undated.textContent = `${fmt(c.undated)} ${c.undated === 1 ? "game" : "games"} with no recorded day ${c.undated === 1 ? "is" : "are"} in the total only.`;
       for (const th of c.card.querySelectorAll(".gen-table th:last-child")) th.textContent = `Games in the ${span} days to it`;
     }
 
@@ -1173,7 +1281,7 @@
         c.plot.hidden = true;
         c.toggle.hidden = true;
         if (c.none) {
-          if (c.undated > 0) c.none.textContent = `${fmt(c.undated)} undated games in total; no daily series yet.`;
+          if (c.undated > 0) c.none.textContent = `${fmt(c.undated)} undated ${c.undated === 1 ? "game" : "games"} in total; no daily series yet.`;
           c.none.hidden = false;
         }
       }

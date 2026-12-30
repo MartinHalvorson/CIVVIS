@@ -99,7 +99,7 @@ fn any_order_is_taken_or_refused_and_a_refused_one_changes_nothing() {
         let mut refused = Vec::new();
         let mut world = game.clone();
         for orders in kinds.values() {
-            for _ in 0..40 {
+            for _ in 0..60 {
                 let order = spoiled(&orders[draw(orders.len())], &all, &mut draw);
                 let Ok(action) = serde_json::from_value::<Action>(order) else {
                     continue;

@@ -1,6 +1,6 @@
 //! Cut one round home board from a flat world of the map asked for, then copy
-//! it once per major seat. Every gate is exactly one board radius from the
-//! starting settler.
+//! it once per major seat. The board is a circle, so its gates are not all the
+//! same walk from the starting settler, but every seat has the same ones.
 //!
 //! The board is a piece of the map and not a small map of its own, so what
 //! fills it is what a flat world of that type is made of, at the scale and in
@@ -29,11 +29,8 @@ pub(super) fn generate(
     world_age: WorldAge,
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
-    // A hex disk holds 3r(r+1)+1 tiles. Even the largest lobby must
-    // leave at least one distinct rim tile per rival.
     let count = majors.max(1);
-    let area = (width.max(0) as usize * height.max(0) as usize) / count;
-    let radius = (area / 3).isqrt().max(8).max((count - 1).div_ceil(6)) as i32;
+    let radius = zone_radius(width, height, count);
     let (mut home, zone) = WorldMap::portal_template(count, radius);
     let center = zone.center;
     cut_from_sheet(
@@ -43,14 +40,14 @@ pub(super) fn generate(
     let kept = open_the_gates(&mut home, &zone);
     water_the_capital(&mut home, center, &kept, rng);
     let rows = Rows::of(None);
-    resources::place_resources(&mut home, rules, script, StartPosition::Standard, rows, rng);
+    resources::place_resources(&mut home, rules, script, MapOptions::default(), rows, rng);
 
     // Deal city states in rounds. A partial round adds at most one extra
     // neighbor, with the same site free on the other boards.
     let mut sites = vec![center];
     for _ in 0..minors.div_ceil(count) {
-        let site = minor_site(rules, &home, &sites, radius, &kept)
-            .or_else(|| raise_islet(&mut home, &sites, radius, &kept));
+        let site = minor_site(rules, &home, &sites, &kept)
+            .or_else(|| raise_islet(&mut home, &sites, &kept));
         let Some(site) = site else { break };
         sites.push(site);
     }
@@ -71,6 +68,15 @@ pub(super) fn generate(
         }
     }
     (world, starts)
+}
+
+/// The radius that gives each zone its share of a map this big. Even the
+/// largest lobby must leave at least one distinct rim tile per rival.
+pub fn zone_radius(width: i32, height: i32, count: usize) -> i32 {
+    // A zone of radius r is a circle of √3/2 r tiles: 2.72 r² of them.
+    let area = width.max(0) as usize * height.max(0) as usize / count;
+    let radius = (area as f64 / 2.72).sqrt().round() as usize;
+    radius.max(8).max((count - 1).div_ceil(6)) as i32
 }
 
 /// Roll a flat world of the type asked for and lay a round piece of it, with
@@ -317,21 +323,20 @@ fn lay_shallows(home: &mut WorldMap, pos: Pos) {
     *home.tiles.get_mut(&pos).unwrap() = tile;
 }
 
+/// Whether the board goes on for two tiles all round.
+fn clear_of_the_rim(home: &WorldMap, pos: Pos) -> bool {
+    home.disk(pos, 2).len() == 19
+}
+
 /// The land farthest from everyone already seated, and the best of that.
-fn minor_site(
-    rules: &Rules,
-    home: &WorldMap,
-    sites: &[Pos],
-    radius: i32,
-    kept: &BTreeSet<Pos>,
-) -> Option<Pos> {
+fn minor_site(rules: &Rules, home: &WorldMap, sites: &[Pos], kept: &BTreeSet<Pos>) -> Option<Pos> {
     let apart = |p: Pos| sites.iter().map(|&s| hex::distance(s, p)).min().unwrap();
     home.tiles
         .iter()
         .filter(|(&p, tile)| {
             !rules.is_water(tile)
                 && rules.is_passable(tile)
-                && hex::distance(p, sites[0]) <= radius - 2
+                && clear_of_the_rim(home, p)
                 && !kept.contains(&p)
                 && apart(p) >= starts::MIN_START_SEPARATION
         })
@@ -340,21 +345,13 @@ fn minor_site(
 }
 
 /// An island for a city state the sea has left no room for.
-fn raise_islet(
-    home: &mut WorldMap,
-    sites: &[Pos],
-    radius: i32,
-    kept: &BTreeSet<Pos>,
-) -> Option<Pos> {
+fn raise_islet(home: &mut WorldMap, sites: &[Pos], kept: &BTreeSet<Pos>) -> Option<Pos> {
     let apart = |p: Pos| sites.iter().map(|&s| hex::distance(s, p)).min().unwrap();
     let site = home
         .tiles
         .keys()
         .copied()
-        .filter(|&p| {
-            hex::distance(p, sites[0]) <= radius - 2
-                && home.disk(p, 1).iter().all(|q| !kept.contains(q))
-        })
+        .filter(|&p| clear_of_the_rim(home, p) && home.disk(p, 1).iter().all(|q| !kept.contains(q)))
         .max_by_key(|&p| (apart(p), p))?;
     for pos in home.disk(site, 1) {
         lay_ground(home, pos);

@@ -14,8 +14,9 @@ end
 -- border: in our 192 test games that was 89 to 98% of them on Prince from turn 14 on and 1 to 7% on Deity. The turns are
 -- those of Online speed.
 local function behind(player)
-    local turn = (Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1) * 50
-        / GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier
+    local speed = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local cost = speed and tonumber(speed.CostMultiplier)
+    local turn = (Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1) * 50 / (cost and cost > 0 and cost or 100)
     return read(player:GetTechs(), "GetScienceYield", 0) < math.max(2.4 + turn / 7, turn * turn / 65)
 end
 
@@ -150,10 +151,12 @@ local function replacements()
     for row in GameInfo.DistrictReplaces() do
         districtFields[row.CivUniqueDistrictType] = districtFields[row.ReplacesDistrictType]
     end
-    templeTypes[1] = GameInfo.Buildings.BUILDING_TEMPLE.Index
+    local temple = GameInfo.Buildings.BUILDING_TEMPLE
+    if temple then templeTypes[1] = temple.Index end
     for row in GameInfo.BuildingReplaces() do
         if row.ReplacesBuildingType == "BUILDING_TEMPLE" then
-            table.insert(templeTypes, GameInfo.Buildings[row.CivUniqueBuildingType].Index)
+            local own = GameInfo.Buildings[row.CivUniqueBuildingType]
+            if own then table.insert(templeTypes, own.Index) end
         end
     end
     prepared = true
@@ -210,7 +213,7 @@ local function cities(s, player, teamFaiths)
     local policy = GameInfo.Policies and GameInfo.Policies.POLICY_ISOLATIONISM
     local blocked = policy and policy.Index
         and read(player:GetCulture(), "IsPolicyActive", false, policy.Index) == true
-    local trader, spy = GameInfo.Units.UNIT_TRADER, GameInfo.Units.UNIT_SPY
+    local settler, trader, spy = GameInfo.Units.UNIT_SETTLER, GameInfo.Units.UNIT_TRADER, GameInfo.Units.UNIT_SPY
     -- ProductionPanel.lua:2119-2125 checks listing and availability for
     -- the standard formation. Only inspect our own queues in a space race.
     local spyOrder
@@ -220,19 +223,24 @@ local function cities(s, player, teamFaiths)
         if formation then spyOrder = {UnitType = spy.Hash, MilitaryFormationType = formation} end
     end
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
+    local statueUnlocked = statue ~= nil and (
+        (statue.PrereqCivic or statue.PrereqTech)
+            and (not statue.PrereqCivic or enacted(player, statue.PrereqCivic))
+            and (not statue.PrereqTech or trained(player, statue.PrereqTech))
+        or not (statue.PrereqCivic or statue.PrereqTech) and s.civilEngineering)
     for _, city in player:GetCities():Members() do
         s.cities = s.cities + 1
         local plot = Map.GetPlot(city:GetX(), city:GetY())
         if read(plot, "IsCoastalLand", false) then s.coast = s.coast + 1 end
         local queue = read(city, "GetBuildQueue")
-        if not blocked and city:GetPopulation() >= 2 then
+        if settler and not blocked and city:GetPopulation() >= 2 then
             s.canSettle = true
-            local cost = read(queue, "GetUnitCost", 0, GameInfo.Units.UNIT_SETTLER.Index)
+            local cost = read(queue, "GetUnitCost", 0, settler.Index)
             if cost > 0 then s.settlerCost = math.min(s.settlerCost or cost, cost) end
         end
         local current = read(queue, "GetCurrentProductionTypeHash")
         if current then
-            if current == GameInfo.Units.UNIT_SETTLER.Hash then s.queuedSettlers = (s.queuedSettlers or 0) + 1
+            if settler and current == settler.Hash then s.queuedSettlers = (s.queuedSettlers or 0) + 1
             elseif trader and current == trader.Hash then s.tradeGap = s.tradeGap - 1
             elseif spy and current == spy.Hash then s.queuedSpy = true end
         end
@@ -244,7 +252,7 @@ local function cities(s, player, teamFaiths)
             s.spyBlocked = can == false
             if not s.spyBlocked then spyOrder = nil end
         end
-        if statue and statue.Hash and not s.statueReady and (s.civilEngineering or current == statue.Hash) then
+        if statue and statue.Hash and not s.statueReady and (statueUnlocked or current == statue.Hash) then
             -- The actual city queue checks wonder placement and prerequisites.
             s.statueReady = current == statue.Hash or read(queue, "CanProduce", false, statue.Hash, false, true)
         end

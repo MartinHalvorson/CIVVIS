@@ -1,11 +1,23 @@
 # Competitive Civ VI baseline
 
+> **Plain-English overview:** CIVVIS aims to play Civilization VI using sound,
+> fair competitive principles rather than relying on AI stat cheats. This
+> document covers how CIVVIS aligns with Civilization Players League (CPL)
+> conventions. To play against CIVVIS AI in Single Player, subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+
 The **Civilization Players League (CPL)** is CIVVIS's source of truth for
 competitive Civ VI rules, mods and tournament conventions. We are working
 towards full alignment. For a match, follow the rules for its event and season,
 then the general CPL rules where the event is silent. Use the selected mods
 for changes to Gathering Storm and the [game's own rules](MECHANICS.md)
 elsewhere.
+
+Keep legal options available to every deployed strategy. For example, an AI
+can pursue the Manhattan Project, Operation Ivy and both types of nuclear
+device. It weighs the target, the range of its delivery platforms and the
+weapons it already has. The old experiment that suppressed all four projects
+when Civ VI launch orders were unavailable stays out of the default strategies.
 
 This comparison uses the [CPL Premier League Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
 for **4v4**, revised October 2, 2026 and checked December 27, 2026. The
@@ -41,8 +53,10 @@ review flags visible and withhold affected pairs from the score.
 
 | CIVVIS game | What it runs | Difference from Premier League 4v4 |
 |---|---|---|
-| [Standard AI self-play](../src/bin/gene_screen.rs) | Six independent players on Small Continents, nine city-states, Online speed, all six victories, Deity barbarians | A fixed FFA benchmark. Changing its rules would break comparisons with past results. |
+| [AI self-play tournament](GENE_SCREEN.md#-two-tables-70-cpl-free-for-all-30-standard-operator-2026-12-29), 70% of games | Ten independent players on a Large league map under CPL practice rules and FFA trade terms, 15 city-states, simultaneous turns, no barbarians | Every seat for itself: no teams, draft or timer. |
+| [AI self-play tournament](../src/bin/gene_screen.rs), 30% of games | Six independent players on Small Continents, nine city-states, Online speed, all six victories, Deity barbarians | The fixed FFA benchmark every batch before 2026-12-29 played alone. |
 | [8P League 4v4](../web/assets/app_setup.js) in the simulator | Two teams of four, no difficulty bonuses, CPL practice rules and a random flat map from nine choices | Watched games use simultaneous planning. A human plays sequentially. CPL drafts its map and uses a competitive timer. |
+| [Private FFA practice](CPL_FFA.md) | Ten independent players on a Large map. Swap one controller on an identical opening with FFA trade rules. | Tests the simulator against nine independent rivals. No human timer or team score. |
 | [Paired scrimmage](CPL_SCRIMMAGE.md) | The same starts with the agents swapped between games | Simulator planning and fixed resolution order. Keep both games together. |
 | [Private Firaxis lab](CIV6_LAB.md#private-cpl-practice-against-rhai) | The mod pack, nine draftable maps and bonus-free RHAI. Four seats add the CIVVIS controller in one game. All eight use RHAI alone in the control. | The private Mac host [limits Expanded art](CPL_ART.md), has run AI seats serially in observed games and has no human timer. Its [conduct checks](CPL_CONDUCT.md) cover selected restrictions. |
 | [Simultaneous BBG teams](#trying-the-settings) | Each AI plans before seeing opponents move. The engine applies orders in seat order. | Enables several [competitive AI restrictions](#match-rules-and-fair-play). It cannot reproduce a live race to move first. |
@@ -116,7 +130,7 @@ and standard poles. The ordinary two-team option still groups teammates together
 | BBM options | Classic ridges, at most eight floodplain tiles per cluster, split mountain clumps only, no luxury floor, five or more attempts | The private host verifies these settings. The simulator can import the resulting board. Its own generator does not apply every BBM control. |
 | Natural wonders | Custom pool of 51, excluding Bermuda Triangle, Matterhorn and Namib Sand Sea | The full preset applies all three exclusions to the 54-entry practice pool. |
 | Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. CPL practice teams and simultaneous BBG teams get [Balanced yields](../src/game/city/league_capital.rs) in original capitals only. |
-| Leaders | Duplicate leaders and civilizations allowed by the lobby, subject to the draft | The [practice draft](CPL_DRAFT.md) checks all 89 leader IDs and the round bans. The website picks automatically. Ordinary game rules keep a separate roster. |
+| Leaders | Duplicate leaders and civilizations allowed by the lobby, subject to the draft | The [practice draft](CPL_DRAFT.md) checks all 89 leader IDs and the round bans. The automatic 4v4 draw includes the twelve Expanded leaders. A named seat keeps the chosen leader. Ordinary game rules keep a separate roster. |
 | Seeds | Keep the generated game and map seeds | The simulator supports explicit seeds for repeatable comparisons. The preset asks for a fresh draw. |
 
 The figures below describe generated starts. BBM uses map-specific spacing,
@@ -384,12 +398,12 @@ The rulebook's *Map Pool, Bans, Draft*, *Technical remap*, *Remaps* and
 
 | Season 6 convention | What CIVVIS does |
 |---|---|
-| Teams alternate map bans until one remains. After round one the two most played maps and eight most played leaders sit out the next round. The leader draft goes through 10 bans, 4 picks, 6 bans and 4 picks. | The [private Firaxis runner](CIV6_LAB.md#private-cpl-practice-against-rhai) checks [drafts](CPL_DRAFT.md), including round history when provided, then verifies the map and all eight assignments. The website preset uses automatic selection. |
+| Teams alternate map bans until one remains. After round one the two most played maps and eight most played leaders sit out the next round. The leader draft goes through 10 bans, 4 picks, 6 bans and 4 picks. | The [private Firaxis runner](CIV6_LAB.md#private-cpl-practice-against-rhai) checks [drafts](CPL_DRAFT.md), including round history when provided, then verifies the map and all eight assignments. The [automatic lobby](CPL_DRAFT.md#recreate-an-automatic-lobby-draw) uses the selected map and a first-round draft when the seats are empty. |
 | Each team gets a remap token. The host calls a vote on turn 10 if tokens remain. Technical requests must precede that vote and come by turn 10. An approved technical remap costs no token. | The [private verifier](CPL_REMAP.md) tracks tokens and rulings. The AI fixture declines discretionary remaps on both sides. No human votes or staff rulings are inferred. |
 | Technical grounds include two starts at most nine tiles apart, a city-state within six tiles, inadequate housing or insufficient expansion room. Highlands, Lakes, both Pangaea variants, Riverlands and Seven Seas require space for four cities including the capital. Other maps require three. Test seven turns of travel and access before Shipbuilding. | The private Firaxis observer checks opening distances, housing, continents, map edges and a conservative set of reachable sites. Early population losses require review. [Paired scrimmages](CPL_SCRIMMAGE.md) check the generated board before playing when `--require-clear-start` is set. |
 | A player may keep one conquered city-state in the match. Losing it does not restore the allowance. Further captures must be razed. Liberating a dead civilization is forbidden. | The simulator checks the [lifetime allowance](../src/game/city_capture/league.rs) when a capture order reaches the game. A further conquest must be razed when eligible. Protected capitals can prevent razing. Liberation requires a living owner and enemy occupation. The native host records captures for review. |
-| City trades and [spy trades](https://cpl.gg/rules/exploits/) are banned throughout. Relic trades are banned before turn 20. Gold per turn is allowed under solvency restrictions. | [Simulator checks](CPL_TRANSFERS.md) reject prohibited transfers in gifts, exchanges and peace terms, even on acceptance. AI negotiators use immediate Gold. Direct orders retain affordability checks. The [host reviewer](CPL_CONDUCT.md) can flag trades after the fact. |
-| No aid or emergency missions. Aircraft cannot exploit priority targeting to destroy anti-air support without taking damage. | [Order checks](../src/game/city_capture/league/tests.rs) cover special sessions and a stricter ban on directly targeting anti-air support. Ordinary attacks on the escort remain possible. |
+| City trades and [spy trades](https://cpl.gg/rules/exploits/) are banned throughout. Relic trades are banned before turn 20. Gold per turn is allowed under solvency restrictions. | [Simulator checks](CPL_TRANSFERS.md) reject prohibited transfers in gifts, exchanges and peace terms, even on acceptance. AI negotiators can use Gold per turn when both parties can afford it. The [host reviewer](CPL_CONDUCT.md) can flag trades after the fact. |
+| No aid or emergency missions. Aircraft cannot exploit priority targeting to destroy anti-air support without taking damage. | [Order checks](../src/game/city_capture/league/tests.rs) allow priority targeting when the simulated gun is guaranteed to fire back. Embarked guns and live hosts without that guarantee retain the restriction. Ordinary attacks on the escort remain possible. |
 | Moving Amani voluntarily and losing suzerainty starts a five-turn ban on her return to that city-state. | The [simulator enforces the cooldown](CPL_GOVERNORS.md). The private Firaxis observer flags possible breaches by either AI. Native assignments can precede the callback. A separate [domestic-only experiment](CPL_GOVERNOR_POLICY.md) prevents every city-state assignment for both sides, including legal ones. |
 | Combat units must unstack according to the event’s first-action rule. | [Recorded positions](CPL_CONDUCT.md#combat-stacks-on-a-recorded-decision-board) can expose suspicious stacks. Hidden units and the timing of human responses require further evidence. |
 | CPL bans exploits by default. It allows queued moves but prohibits detaching an escort to bypass zone of control on the same turn. | The engine checks action legality. It does not adjudicate every sequence of actions against the league’s exceptions. |

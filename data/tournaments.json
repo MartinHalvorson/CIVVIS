@@ -129,8 +129,8 @@
     "1/4 6p continents online, 1/2 no diplo, and 1/4 no diplo and no religion. lets track the total wins by player\", then \"6 player",
     "games. 2 firaxis prince, 2 civvis, 2 of whatever mod we are testing. rotate each test\", \"rotate who is #2\", \"After T12",
     "finishes\" and \"Open-ended\". An AI mod is on for every Firaxis AI in a game (it rewrites the AI database they all read), so",
-    "the operator chose \"4 AI seats on the test's AI\": T13 (`civvis-t13-`) is hot seat tables of two CIVVIS agents, HolyRoller and",
-    "a #2 in turn (TouristTrap, SiegeTheDay, JackOfAllTrades), and four Firaxis AI all playing the test, which changes every game:",
+    "the operator chose \"4 AI seats on the test's AI\": T13 (`civvis-t13-`) is hot seat tables of two CIVVIS agents, LeapOfFaith and",
+    "a #2 in turn (CultureShock, SiegeTheDay, JackOfAllTrades), and four Firaxis AI all playing the test, which changes every game:",
     "Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8 (+1★ AI bonuses), AI+ (2019-03-15) or RHAI v5.222 Beta (+1★ Lua discounts/boosts; see",
     "newest, whose script buys Settlers at a discount, run beside V3 by the operator's choice of 2026-12-10; each named",
     "with the version its pin in tools/civ6_control/rival_mods.py holds, `RivalMod.label`). Every",
@@ -156,6 +156,9 @@
     "7": "100 Lv 8 Deity games, no Diplo allowed",
     "8": "Level, Victory Type & ELO Benchmarking: Lv 4-8, four victory kinds, 2P duels",
     "9": "Top Non-Cheating AI Mods, wins by player"
+  },
+  "ideas": {
+    "5": "Repeat 50-game Lv 8 Deity series (ended at 49 when Tournament 6 began; planned with two CIVVIS agents, played with one), with Diplomatic victory switched off for the second half (games 26–49)."
   },
   "hyperparameters": {
     "1": {
@@ -254,7 +257,7 @@
       "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
       "Victory types": "All but Diplomatic: Science, Culture, Domination, Religious, Score",
       "Civ": "Random each game, among the civs suited to the victory it aims for",
-      "Strategy": "Which victory to aim for is picked each game by Thompson sampling over Religious, Science and Culture, on the results of every Lv 8 Diplomatic-off game that aimed for each (the benchmark's and this tournament's), so the one that wins is played more. On record when it was scheduled: Religious 3 wins in 29 benchmark games, Science 0 in 68, Culture never played",
+      "Strategy": "Which victory to aim for is picked each game by Thompson sampling over Religious, Science and Culture, on the results of every Lv 8 Diplomatic-off game that aimed for each (the benchmark’s and this tournament’s), so the one that wins is played more. On record when it was scheduled: Religious 3 wins in 29 benchmark games, Science 0 in 68, Culture never played",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
@@ -264,8 +267,8 @@
       "CIVVIS agent": "The newest build when each game launched; Claude Opus 5.5 reviews every game, and a mistake it finds in several games is fixed in code and switched on, so the agent improves during the tournament"
     },
     "8": {
-      "Games": "Indefinite, from 2026-12-04; the Official Benchmark is paused while it runs",
-      "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
+      "Games": "Indefinite, from Dec 4, 2026; the Official Benchmark is paused while it runs",
+      "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind; some at Lv 5 King and Lv 4 Prince since Dec 8, 2026",
       "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
       "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
       "Civ": "Random each game, every civ equally likely",
@@ -284,7 +287,7 @@
       "Players": "6: 2 CIVVIS agents + 4 AI, all four the AI that game tests",
       "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
       "Civ": "Random each seat, every game",
-      "Strategy": "HolyRoller at every table, with TouristTrap, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8 (+1★), AI+ (2019-03-15), RHAI v5.222 Beta (+1★), RHAI v3.2.8 Fair or RHAI v5.222 Fair in turn",
+      "Strategy": "LeapOfFaith at every table, with CultureShock, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis’ own AI, Real Strategy v2.3.1, RHAI v3.2.8 (+1★), AI+ (2019-03-15), RHAI v5.222 Beta (+1★), RHAI v3.2.8 Fair or RHAI v5.222 Fair in turn",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
@@ -302,7 +305,7 @@
   "mod_test": {
   "name": "CIVVIS AI fix",
   "description": "CIVVIS AI fix",
-  "idea": "How hard is a table of rivals playing CIVVIS AI fix, our own mod on the Steam Workshop? One CIVVIS agent plays five of them. Its losses are the mod's wins.",
+  "idea": "How hard is a table of rivals playing CIVVIS AI fix, our free Steam Workshop mod? One no-cheat CIVVIS agent plays five rivals running the mod (at Prince or Deity) — so when the agent loses, the Workshop mod won.",
   "conditions": "6P Continents Online, 1 CIVVIS + 5 AI on the mod, every victory",
   "since": "2026-12-22",
   "mods": [
@@ -357,15 +360,15 @@
       "end": "civvis-t7-",
       "series_size": 25,
       "match": {"players": 6, "map": "Continents.lua"},
-      "note": "Restarted on 2026-11-21 with one CIVVIS agent instead of two; the first attempt's one finished game is not counted. Games 1-7 were Hot Seat games; from 2026-11-22 the rest were played in single player (one CIVVIS seat, five Firaxis AI at the level)."
+      "note": "Restarted on Nov 21, 2026 with one CIVVIS agent instead of two; the first attempt’s one finished game is not counted. Games 1-7 were Hot Seat games; from Nov 22, 2026 the rest were played in single player (one CIVVIS seat, five Firaxis AI at the level)."
     },
     {
       "name": "Lv 4 to Lv 8 against the Firaxis AI, 1 CIVVIS agent + 5 AI",
       "benchmark": true,
       "description": "Official Benchmark",
-      "idea": "How often do we beat each Firaxis level? One CIVVIS agent against five Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4 to Lv 7. Half of each level's games allow the Diplomatic victory. Claude Opus 5.5 reviews every game, and a mistake that recurs is fixed in code.",
+      "idea": "How often do we beat each Firaxis level? One CIVVIS agent against five Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4 to Lv 7. Half of each level’s games allow the Diplomatic victory. Claude Opus 5.5 reviews every game, and a mistake that recurs is fixed in code.",
       "conditions": "Lv 8 one game in two, Lv 4-7 one in eight each, Diplomatic victory on in half, Religious victory always on; 6P Continents Online, 1 CIVVIS + 5 AI",
-      "note": "Until 2026-11-23 its games were Lv 6, Lv 7, Lv 8 and Lv 8 in turn, all with the Diplomatic victory off.",
+      "note": "Until Nov 23, 2026 its games were Lv 6, Lv 7, Lv 8 and Lv 8 in turn, all with the Diplomatic victory off.",
       "start": "civvis-t7-",
       "end": "civvis-t8-",
       "indefinite": true,
@@ -373,9 +376,9 @@
       "victories": {"religious": true},
       "hyperparameters": {
         "Games": "Indefinite: played whenever no tournament runs; a scheduled tournament pauses it and it resumes after",
-        "AI level": "Since 2026-11-23 04:43: Lv 8 Deity 1 game in 2; Lv 4 Prince, Lv 5 King, Lv 6 Emperor and Lv 7 Immortal 1 in 8 each, dealt in shuffled blocks of 16 (since 2026-11-27 06:33 every other game started has the Religious victory off too, and is counted apart). Before: Lv 6, Lv 7, Lv 8, Lv 8 in turn",
+        "AI level": "Since Nov 23, 2026, 04:43 UTC: Lv 8 Deity 1 game in 2; Lv 4 Prince, Lv 5 King, Lv 6 Emperor and Lv 7 Immortal 1 in 8 each, dealt in shuffled blocks of 16 (since Nov 27, 2026, 06:33 UTC every other game started has the Religious victory off too, and is counted apart). Before: Lv 6, Lv 7, Lv 8, Lv 8 in turn",
         "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
-        "Victory types": "Since 2026-11-23 04:43: Diplomatic allowed in half of each level's games and off in the other half; Science, Culture, Domination, Religious and Score always on (games with the Religious victory off too are counted apart). Before: all but Diplomatic",
+        "Victory types": "Since Nov 23, 2026, 04:43 UTC: Diplomatic allowed in half of each level’s games and off in the other half; Science, Culture, Domination, Religious and Score always on (games with the Religious victory off too are counted apart). Before: all but Diplomatic",
         "Civ": "Random each game",
         "Strategy": "Our best strategy for the civ drawn",
         "Map": "Continents, Small, 9 city-states, a new map each game",
@@ -391,7 +394,7 @@
         {
           "name": "Lv 8 Deity against the Firaxis AI, 1 CIVVIS agent + 5 AI, Diplomatic and Religious victories off",
           "description": "Lv 8 Deity, Diplomatic and Religious off",
-          "idea": "Can we win at Deity without the Diplomatic or the Religious victory? Dealt in turn with the benchmark's games and counted apart from them.",
+          "idea": "Can we win at Deity without the Diplomatic or the Religious victory? Dealt in turn with the benchmark’s games and counted apart from them.",
           "conditions": "Lv 8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic or Religious victory",
           "start": "civvis-t7-20261127T063345Z",
           "end": "civvis-t8-",
@@ -399,12 +402,12 @@
           "match": {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"},
           "victories": {"diplomatic": false, "religious": false},
           "hyperparameters": {
-            "Games": "Indefinite: one launch in two of the benchmark's, played whenever no tournament runs (alternating with a tournament's games while one is played)",
+            "Games": "Indefinite: one launch in two of the benchmark’s, played whenever no tournament runs (alternating with a tournament’s games while one is played)",
             "AI level": "Lv 8 Deity",
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "Science, Culture, Domination and Score; Diplomatic and Religious off",
             "Civ": "Random each game, among the civs suited to the victory it aims for",
-            "Strategy": "The victory lane is chosen each game by Thompson sampling over Science and Culture (with no Religious victory there is no Religious lane), on the category's own results and, at less weight, the other Lv 8 Deity games', so the lane that wins is played more",
+            "Strategy": "The victory lane is chosen each game by Thompson sampling over Science and Culture (with no Religious victory there is no Religious lane), on the category’s own results and, at less weight, the other Lv 8 Deity games’, so the lane that wins is played more",
             "Map": "Continents, Small, 9 city-states, a new map each game",
             "Game speed": "Online",
             "Turn limit": "250",
@@ -454,7 +457,7 @@
           "strict_victories": true,
           "victories": {"conquest": true, "score": true, "diplomatic": false, "religious": false, "technology": false, "culture": false},
           "hyperparameters": {
-            "Games": "Indefinite; paused 2026-12-04 for the benchmark",
+            "Games": "Indefinite; paused Dec 4, 2026 for the benchmark",
             "AI level": "Lv 8 Deity",
             "Players": "3: 1 CIVVIS agent + 2 Firaxis AI",
             "Victory types": "Domination and Score only",
@@ -492,8 +495,8 @@
       "win_rates": true,
       "match": {},
       "hyperparameters": {
-        "Games": "Indefinite, from 2026-12-04; the Official Benchmark is paused while it runs",
-        "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
+        "Games": "Indefinite, from Dec 4, 2026; the Official Benchmark is paused while it runs",
+        "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind; some at Lv 5 King and Lv 4 Prince since Dec 8, 2026",
         "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
         "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
         "Civ": "Random each game, every civ equally likely",
@@ -526,7 +529,7 @@
           },
           "hyperparameters": {
             "Games": "Indefinite: one T11 launch in five",
-            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since Dec 8, 2026",
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "All: Science, Culture, Domination, Religious, Diplomatic and Score",
             "Civ": "Random each game, every civ equally likely",
@@ -559,7 +562,7 @@
           },
           "hyperparameters": {
             "Games": "Indefinite: one T11 launch in five",
-            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since Dec 8, 2026",
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "Science, Culture, Domination, Religious and Score; Diplomatic off",
             "Civ": "Random each game, every civ equally likely",
@@ -592,11 +595,11 @@
           },
           "hyperparameters": {
             "Games": "Indefinite: one T11 launch in five",
-            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since Dec 8, 2026",
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "Science, Culture, Domination and Score; Diplomatic and Religious off",
             "Civ": "Random each game, every civ equally likely",
-            "Strategy": "Science or Culture, chosen each game by Thompson sampling on this category's results (no Religious lane is possible)",
+            "Strategy": "Science or Culture, chosen each game by Thompson sampling on this category’s results (no Religious lane is possible)",
             "Map": "Continents, Small, 9 city-states, a new map each game",
             "Game speed": "Online",
             "Turn limit": "250",
@@ -630,7 +633,7 @@
           },
           "hyperparameters": {
             "Games": "Indefinite: two T11 launches in five",
-            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since Dec 8, 2026",
             "Players": "2: 1 CIVVIS agent + 1 Firaxis AI",
             "Victory types": "Domination, with Score deciding at turn 250",
             "Civ": "Random each game, every civ equally likely",
@@ -649,7 +652,7 @@
     {
       "name": "Top Non-Cheating AI Mods",
       "description": "Top Non-Cheating AI Mods",
-      "idea": "Which AI mod is strongest at Prince? Each game seats two CIVVIS agents and four copies of the AI it tests: Firaxis' own AI, Real Strategy v2.3.1, AI+ (2019-03-15), both RHAI versions with their AI-only bonuses taken out (none of these has bonuses of its own), RHAI v3.2.8 (+1★: its AI alone gets extra Amenities, free strategic resources and cheaper upgrades), or RHAI v5.222 Beta (+1★: its AI alone gets cheaper units, Settlers and Builders, and boosts to spies and Tourism). A player as strong as the rest wins a sixth of its seats.",
+      "idea": "Which AI mod is strongest at Prince? Each game seats two CIVVIS agents and four copies of the AI it tests: Firaxis’ own AI, Real Strategy v2.3.1, AI+ (2019-03-15), both RomanHoliday’s AI Rework (RHAI) versions with their AI-only bonuses taken out (none of these has bonuses of its own), RHAI v3.2.8 (+1★: its AI alone gets extra Amenities, free strategic resources and cheaper upgrades), or RHAI v5.222 Beta (+1★: its AI alone gets cheaper units, Settlers and Builders, and boosts to spies and Tourism). A player as strong as the rest wins a sixth of its seats.",
       "conditions": "Prince 6P Continents Online, 2 CIVVIS + 4 of the AI under test (Firaxis, Real Strategy v2.3.1, AI+ of 2019-03-15, RHAI v3.2.8 +1★, RHAI v5.222 Beta +1★, both RHAI without their own bonuses); every victory, no Diplomatic, no Diplomatic or Religious at 1:2:1",
       "start": "civvis-t13-",
       "prefix": "civvis-t13-",
@@ -666,7 +669,7 @@
         "Players": "6: 2 CIVVIS agents + 4 AI, all four the AI that game tests",
         "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
         "Civ": "Random each seat, every game",
-        "Strategy": "HolyRoller at every table, with TouristTrap, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8 (+1★), AI+ (2019-03-15), RHAI v5.222 Beta (+1★), RHAI v3.2.8 Fair or RHAI v5.222 Fair in turn",
+        "Strategy": "LeapOfFaith at every table, with CultureShock, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis’ own AI, Real Strategy v2.3.1, RHAI v3.2.8 (+1★), AI+ (2019-03-15), RHAI v5.222 Beta (+1★), RHAI v3.2.8 Fair or RHAI v5.222 Fair in turn",
         "Map": "Continents, Small, 9 city-states, a new map each game",
         "Game speed": "Online",
         "Turn limit": "250",

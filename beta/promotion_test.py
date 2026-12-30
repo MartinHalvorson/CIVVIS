@@ -15,20 +15,19 @@ against a small repository: an origin holding a few commits and the tag, and
 a clone standing for the runner's checkout. What is stood in for is what the
 steps reach outside the repository: the two lanes' `build.json` (a `curl` on
 the path that answers from two files), GitHub's API (a `gh` that reads and
-moves the origin's tag), and, for the gate, the month's count of deployments.
+moves the origin's tag and returns site directory IDs).
 
     python3 beta/promotion_test.py
 """
 
 from __future__ import annotations
 
-import calendar
 import datetime
+import json
 import os
 import pathlib
 import re
 import subprocess
-import sys
 import tempfile
 import textwrap
 import unittest
@@ -54,8 +53,7 @@ CURL = textwrap.dedent(
     """
 )
 
-#: The two calls the steps make of GitHub's API, answered by the origin: which
-#: commit the tag names, and moving it.
+#: Stand in for the branch, tag and tree calls made by the workflows.
 GH = textwrap.dedent(
     """\
     #!/bin/bash
@@ -77,32 +75,14 @@ GH = textwrap.dedent(
         [ -z "${NO_MAIN:-}" ] && git -C "$ORIGIN" rev-parse --verify --quiet 'refs/heads/main^{commit}' ;;
       "GET repos/"*"/commits/ledger")
         git -C "$ORIGIN" rev-parse --verify --quiet 'refs/heads/ledger^{commit}' ;;
+      "GET repos/"*"/git/trees/"*)
+        cat "$LANES/${path##*/}.tree" ;;
       "PATCH repos/"*"/git/refs/tags/site-stable")
         git -C "$ORIGIN" update-ref refs/tags/site-stable "$sha" ;;
       *) echo "gh: not a call these steps make: $method $path" >&2; exit 2 ;;
     esac
     """
 )
-
-#: The gate asks GitHub twice in Python read from standard input: how many
-#: deployments the month has seen, and whether a change to the site is
-#: waiting. Those two are answered from the environment (no count at all when
-#: `USED` is empty); every other use of Python is the real one.
-PYTHON = textwrap.dedent(
-    """\
-    #!/bin/bash
-    if [ "$#" -eq 1 ] && [ "$1" = "-" ]; then
-      script="$(cat)"
-      case "$script" in
-        *workflow_runs*) [ -n "${USED:-}" ] || exit 1; echo "$USED"; exit 0 ;;
-        *"commits?sha="*) echo "${SITE_CHANGE:-}"; exit 0 ;;
-      esac
-      echo "python3: not a question the gate asks of GitHub" >&2; exit 2
-    fi
-    exec "$REAL_PYTHON" "$@"
-    """
-)
-
 
 def step(workflow: pathlib.Path, name: str) -> str:
     """The script of the step called `name`, as the runner would be handed it."""
@@ -129,7 +109,7 @@ class Site:
         self.fakes = self.scratch / "bin"
         self.lanes.mkdir()
         self.fakes.mkdir()
-        for name, text in (("curl", CURL), ("gh", GH), ("python3", PYTHON)):
+        for name, text in (("curl", CURL), ("gh", GH)):
             (self.fakes / name).write_text(text, encoding="utf-8")
             (self.fakes / name).chmod(0o755)
         self.env = {
@@ -141,7 +121,6 @@ class Site:
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
             "LANES": str(self.lanes),
             "ORIGIN": str(self.origin),
-            "REAL_PYTHON": sys.executable,
             "GITHUB_REPOSITORY": "someone/civvis",
             "GITHUB_OUTPUT": str(self.scratch / "output"),
             "GITHUB_STEP_SUMMARY": str(self.scratch / "summary"),
@@ -329,7 +308,7 @@ class TheTagGoesBack(unittest.TestCase):
 
 
 class TheGate(unittest.TestCase):
-    """A half-hourly tick publishes a promotion that is waiting, inside the month."""
+    """The scheduled check considers what changed since the last build."""
 
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -337,20 +316,25 @@ class TheGate(unittest.TestCase):
         self.site = Site(scratch.name)
         self.script = step(PUBLISH, "Is a scheduled deploy worth it?")
 
-    def gate(self, *, event="schedule", promotion="", used="0", begun="c", no_main="", **state):
+    def trees(self, name, *, beta="1", web="2", truncated=False):
+        rows = [{"path": path, "type": "tree", "sha": sha * 40}
+                for path, sha in (("beta", beta), ("web", web), ("src", name)) if sha]
+        path = self.site.lanes / (self.site.commits[name] + ".tree")
+        path.write_text(json.dumps({"tree": rows, "truncated": truncated}), encoding="utf-8")
+
+    def gate(self, *, event="schedule", promotion="", begun="c", no_main="", age=None, **state):
         script = self.script.replace("${{ github.event_name }}", event).replace("${{ inputs.promotion }}", promotion)
         self.assertNotIn("${{", script)
         self.site.state(**state)
-        code, outputs, said = self.site.run(script, GITHUB_SHA=self.site.commits[begun], USED=used, NO_MAIN=no_main)
+        if age is not None:
+            path = self.site.lanes / "test.json"
+            record = json.loads(path.read_text(encoding="utf-8"))
+            when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=age)
+            record["built_at"] = when.strftime("%Y-%m-%dT%H:%M:%SZ")
+            path.write_text(json.dumps(record), encoding="utf-8")
+        code, outputs, said = self.site.run(script, GITHUB_SHA=self.site.commits[begun], NO_MAIN=no_main)
         self.assertEqual(code, 0, said)
         return outputs["go"], said
-
-    def lines(self) -> tuple[int, int]:
-        """The pace and the second line as the gate draws them at this moment."""
-        now = datetime.datetime.now(datetime.timezone.utc)
-        month = calendar.monthrange(now.year, now.month)[1] * 86400
-        elapsed = (now.day - 1) * 86400 + now.hour * 3600 + now.minute * 60 + now.second
-        return 1 + 320 * elapsed // month, 20 + 470 * elapsed // month
 
     def test_nothing_new_and_nothing_promoted_is_nothing_to_do(self):
         go, said = self.gate(tag="a", root="a", test="c")
@@ -382,41 +366,54 @@ class TheGate(unittest.TestCase):
         self.assertNotIn("GITHUB_SHA", job)
         self.assertEqual(job.count("github.sha"), 1)
 
-    def test_new_ledger_games_refresh_within_the_normal_pace(self):
-        go, said = self.gate(tag="a", root="a", test="c", ledger="b", test_ledger="a")
-        self.assertEqual(go, "true", said)
-        self.assertIn("ledger moved", said)
-        pace, second = self.lines()
-        between = str((pace + second) // 2)
-        go, said = self.gate(tag="a", root="a", test="c", ledger="b", test_ledger="a", used=between)
-        self.assertEqual(go, "false", said)
-        self.assertIn("ahead of the monthly budget", said)
+    def test_engine_changes_and_ledger_updates_wait_at_most_two_hours_before_the_next_tick(self):
+        self.trees("b")
+        self.trees("c")
+        for state in (dict(test="b"), dict(test="c", ledger="b", test_ledger="a")):
+            with self.subTest(state=state):
+                go, said = self.gate(tag="a", root="a", age=119, **state)
+                self.assertEqual(go, "false", said)
+                self.assertIn("two hours", said)
+                go, said = self.gate(tag="a", root="a", age=120, **state)
+                self.assertEqual(go, "true", said)
+                if "ledger" in state:
+                    self.assertIn("ledger moved", said)
 
-    def test_a_waiting_promotion_is_something_to_do(self):
-        # /test already serves the head of main, so before this the tick
-        # stopped here and the promotion waited for the next merge.
-        go, said = self.gate(tag="b", root="a", test="c")
-        self.assertEqual(go, "true")
-        self.assertIn("a promotion is waiting", said)
+    def test_web_and_beta_each_publish_on_the_next_tick(self):
+        self.trees("b")
+        for directory in ("web", "beta"):
+            self.trees("c", **{directory: "3"})
+            go, said = self.gate(tag="a", root="a", test="b", age=5)
+            self.assertEqual(go, "true", (directory, said))
 
-    def test_a_waiting_promotion_goes_out_past_the_pace(self):
-        pace, second = self.lines()
-        between = str((pace + second) // 2)
-        go, said = self.gate(tag="b", root="a", test="c", used=between)
-        self.assertEqual(go, "true", said)
-        # The same count with no promotion waiting, and main ahead of /test,
-        # waits: it is the promotion that let the run through.
-        go, said = self.gate(tag="a", root="a", test="b", used=between)
-        self.assertEqual(go, "false", said)
+    def test_no_monthly_workflow_history_is_needed(self):
+        self.assertNotIn("actions/runs", self.script)
+        self.assertNotIn("workflow_runs", self.script)
+        self.assertNotIn("site-publishes", PUBLISH.read_text(encoding="utf-8"))
+        subprocess.run(["bash", "-n"], input=self.script, check=True, text=True)
 
-    def test_a_waiting_promotion_still_answers_to_the_month(self):
-        go, said = self.gate(tag="b", root="a", test="c", used="100000")
-        self.assertEqual(go, "false")
-        self.assertIn("ahead of the monthly budget", said)
+    def test_an_unreadable_or_incomplete_tree_does_not_delay_an_update(self):
+        for options in (None, dict(truncated=True), dict(web=""), dict(beta="?")):
+            if options:
+                for name in ("b", "c"):
+                    self.trees(name, **options)
+            go, said = self.gate(tag="a", root="a", test="b", age=10)
+            self.assertEqual(go, "true", (options, said))
 
-    def test_no_count_of_the_month_is_still_no_licence(self):
-        go, _ = self.gate(tag="b", root="a", test="c", used="")
-        self.assertEqual(go, "false")
+    def test_a_missing_or_future_build_time_cannot_block_a_refresh(self):
+        self.trees("b")
+        self.trees("c")
+        for test, age in ((None, None), ("b", None), ("b", -60)):
+            go, said = self.gate(tag="a", root="a", test=test, age=age)
+            self.assertEqual(go, "true", said)
+
+    def test_a_pending_promotion_bypasses_batching_even_when_test_is_current(self):
+        self.trees("b")
+        self.trees("c")
+        for test in ("b", "c"):
+            go, said = self.gate(tag="b", root="a", test=test, age=5)
+            self.assertEqual(go, "true", said)
+            self.assertIn("a promotion is waiting", said)
 
     def test_a_tag_or_a_front_page_that_cannot_be_read_is_nothing_waiting(self):
         go, _ = self.gate(tag=None, root="a", test="c")
@@ -426,20 +423,16 @@ class TheGate(unittest.TestCase):
 
     def test_a_promotion_calling_in_is_not_gated(self):
         # to-prod-auto-6h's runs are scheduled ones. Without its say-so the
-        # gate would take one for a tick and could stop it at the budget.
-        go, said = self.gate(promotion="true", tag="b", root="a", test="c", used="100000")
+        # gate could skip a promotion because /test is already up to date.
+        go, said = self.gate(promotion="true", tag="a", root="a", test="c")
         self.assertEqual(go, "true")
         self.assertIn("no gate", said)
-        go, _ = self.gate(event="workflow_dispatch", tag="a", root="a", test="c", used="100000")
+        go, _ = self.gate(event="workflow_dispatch", tag="a", root="a", test="c")
         self.assertEqual(go, "true")
 
 
 class TheWiring(unittest.TestCase):
-    def test_every_workflow_that_deploys_is_counted_against_the_month(self):
-        # Discovered, not listed: a workflow that calls the publish job in
-        # spends from Cloudflare's 500, and the gate's sum has to know it.
-        text = PUBLISH.read_text(encoding="utf-8")
-        counted = set(re.findall(r'"([\w.-]+\.yml)"', text[text.index("for workflow in ("):].split("):", 1)[0]))
+    def test_only_the_two_promotion_workflows_call_the_publisher_with_deployment_enabled(self):
         callers = {
             path.name for path in WORKFLOWS.glob("*.yml")
             if "uses: ./.github/workflows/to-test-auto-30.yml" in path.read_text(encoding="utf-8")
@@ -447,7 +440,6 @@ class TheWiring(unittest.TestCase):
             and "      deploy: false\n      rehearsal: true\n" not in path.read_text(encoding="utf-8")
         }
         self.assertEqual(callers, {AUTO.name, MANUAL.name})
-        self.assertLessEqual(callers | {PUBLISH.name}, counted)
 
     def test_the_two_promotions_take_turns(self):
         groups = [

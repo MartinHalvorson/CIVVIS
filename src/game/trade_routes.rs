@@ -146,7 +146,7 @@ impl Game {
         };
         let leader_routes = contacts
             + self.reyna_trade_capacity(pid)
-            + self.golden_age_trade_routes(pid)
+            + self.sahel_merchants_trade_routes(pid)
             + self.pax_britannica_trade_routes(pid)
             + self.satrapies_trade_routes(pid)
             + self.drake_trade_routes(pid)
@@ -667,6 +667,9 @@ impl Game {
         let u = self.own_unit(pid, uid)?;
         if u.kind != "trader" {
             return Err("only traders run routes".into());
+        }
+        if self.ffa_operation_lacks_movement(&u) {
+            return Err("starting a trade route needs movement left".into());
         }
         let origin = self
             .city_at(u.pos)

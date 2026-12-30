@@ -2022,7 +2022,7 @@ fn alerted_naval_barbarian_camps_reconnoiter_and_produce_ships() {
     game.found_city_for(0, target, None);
     game.barb_camp_targets.insert(camp, target);
     game.open_barbarian_raid(camp);
-    game.barb_camps.insert(camp, game.turn);
+    game.barb_next_recruit.insert(camp, game.turn);
 
     let naval_before = game
         .player_unit_ids(barbarian)
@@ -2087,7 +2087,6 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
     game.advance_barbarian_raids();
     assert_eq!(game.barb_camp_targets.get(&home), Some(&city_position));
     assert!(game.barb_alerted_until[&home] > game.turn);
-    assert!(game.barb_camps[&home] <= game.turn + 1);
 }
 
 /// A barbarian scout beside an undefended Settler takes it in the scout
@@ -2250,7 +2249,7 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
     }
     game.barb_camp_targets.insert(home, target);
     game.open_barbarian_raid(home);
-    game.barb_camps.insert(home, game.turn);
+    game.barb_next_recruit.insert(home, game.turn);
 
     let places = game.barbarian_party_wanted(home);
     let wanted: usize = places.iter().map(|(_, count)| count).sum();

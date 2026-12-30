@@ -3190,6 +3190,47 @@ fn rival_economy_reaches_the_rival_seat_and_survives_sync() {
     assert_eq!(mirror.game.players[1].gold, 530.0);
 }
 
+#[test]
+fn rival_yields_are_summed_again_after_the_host_reports_growth() {
+    let mut game = crate::game::Game::new(2, 20, 20, 71, 500, 0);
+    let city = game.place_city(1, (6, 6), None);
+    game.place_city(1, (11, 6), None);
+    assert!(game.player_city_ids(1).len() >= 2);
+    let rival = StateRival {
+        science: 41.5,
+        culture: 23.25,
+        faith_per_turn: 8.0,
+        public_stats: StatePublicEmpireStats {
+            food: Some(29.5),
+            production: Some(21.0),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut previous = None;
+    for pop in [4, 11] {
+        game.cities.get_mut(&city).unwrap().pop = pop;
+        apply_rival_public_economy(&mut game, 1, &rival, &mut Vec::new());
+        assert!(game.city_yields_query_memo().is_outermost());
+
+        // Reconstruct the correction with a fresh query for every city.
+        let mut sum = crate::rules::Yields::default();
+        for cid in game.player_city_ids(1) {
+            sum.add(game.city_yields(cid));
+        }
+        sum.add(game.player_yield_extras(1));
+        sum.add(game.arena_side_yields(1));
+        let correction = game.observed_yield_adjustments[&1];
+        assert_eq!(correction.science, 41.5 - sum.science);
+        assert_eq!(correction.culture, 23.25 - sum.culture);
+        assert_eq!(correction.faith, 8.0 - sum.faith);
+        assert_eq!(correction.food, 29.5 - sum.food);
+        assert_eq!(correction.production, 21.0 - sum.production);
+        assert_ne!(previous, Some(correction.science));
+        previous = Some(correction.science);
+    }
+}
+
 /// The player HUD must use the host's public empire totals for every
 /// civilization, even when fog deliberately leaves the rival with no
 /// reconstructed city or unit records.
@@ -4493,6 +4534,23 @@ fn a_levelled_live_spy_promotes_from_the_host_menu() {
         !rebuilt.game.legal_spy_actions(0, uid(79)).is_empty(),
         "and the Spy keeps its missions"
     );
+}
+
+#[test]
+fn the_shuffle_switch_comes_from_the_lobby_and_goes_with_it() {
+    let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
+    let shuffled = |game: &crate::game::Game| game.game_mode("GAMEMODE_TREE_RANDOMIZER");
+    for (modes, on) in [
+        (
+            r#"{"modes":["GAMEMODE_HEROES","GAMEMODE_TREE_RANDOMIZER"]}"#,
+            true,
+        ),
+        (r#"{"modes":["GAMEMODE_MONOPOLIES"]}"#, false),
+        ("{}", false),
+    ] {
+        apply_seat_rules(&mut game, &serde_json::from_str(modes).unwrap());
+        assert_eq!(shuffled(&game), on, "{modes}");
+    }
 }
 
 #[test]
@@ -7292,6 +7350,8 @@ fn a_plot_the_host_shows_is_in_the_mirrored_seats_sight() {
     let at = |x: i32, y: i32| crate::hex::offset_to_axial(x, y);
     let recon = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
     assert!(recon.game.host_observed.contains(&at(15, 15)));
+    assert!(recon.game.players[0].turn_visible.contains(&at(15, 15)));
+    assert!(!recon.game.players[0].turn_visible.contains(&at(16, 15)));
     assert!(
         recon.game.player_can_see(0, at(15, 15)),
         "the host's sight reaches the seat's vision frame"
@@ -7304,6 +7364,13 @@ fn a_plot_the_host_shows_is_in_the_mirrored_seats_sight() {
     // The live path: a delta that drops the flag drops the sight.
     let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
     assert!(mirror.game.player_can_see(0, at(15, 15)));
+    let mut other = fogged.clone();
+    other.vis = true;
+    let moved = Snapshot::from_chunks(&[chunk(30, vec![other])]);
+    mirror.sync(&moved, &state, 0);
+    assert!(mirror.game.players[0].turn_visible.contains(&at(15, 15)));
+    assert!(mirror.game.players[0].turn_visible.contains(&at(16, 15)));
+    assert!(!mirror.game.host_observed.contains(&at(15, 15)));
     let later = Snapshot::from_chunks(&[chunk(
         31,
         vec![
@@ -7322,6 +7389,66 @@ fn a_plot_the_host_shows_is_in_the_mirrored_seats_sight() {
     );
     assert!(!mirror.game.player_can_see(0, at(15, 15)));
     assert!(!mirror.game.host_observed.contains(&at(15, 15)));
+    assert!(!mirror.game.players[0].turn_visible.contains(&at(15, 15)));
+    assert!(!mirror.game.players[0].turn_visible.contains(&at(16, 15)));
+}
+
+#[test]
+fn a_fresh_host_turn_counts_exported_enemies_and_never_invents_a_founding_view() {
+    let at = |x| crate::hex::offset_to_axial(x, 4);
+    let mut centre = plot(4, 4, "TERRAIN_PLAINS");
+    centre.vis = true;
+    let mut chunk = TilesChunk {
+        turn: 3,
+        width: 16,
+        height: 12,
+        chunk: 1,
+        plots: vec![
+            centre,
+            plot(5, 4, "TERRAIN_PLAINS"),
+            plot(9, 4, "TERRAIN_PLAINS"),
+        ],
+    };
+    let snapshot = Snapshot::from_chunks(std::slice::from_ref(&chunk));
+    let state = StateSnapshot {
+        turn: 3,
+        cities: vec![StateCity {
+            id: 65_536,
+            x: 4,
+            y: 4,
+            pop: 2,
+            ..StateCity::default()
+        }],
+        hostiles: vec![StateUnit {
+            id: 131_072,
+            kind: "UNIT_WARRIOR".into(),
+            x: 9,
+            y: 4,
+            hp: 100.0,
+            ..StateUnit::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let mut board = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    let game = &mut board.game;
+    assert!(game.city_at(at(4)).is_some());
+    assert!(game.host_observed.contains(&at(9)));
+    let ours = &game.players[0];
+    assert!(ours.turn_visible.contains(&at(4)));
+    assert!(ours.turn_visible.contains(&at(9)));
+    assert!(ours.explored.contains(&at(5)));
+    assert!(!ours.turn_visible.contains(&at(5)));
+    assert!(!ours.turn_visible.contains(&at(6)));
+
+    // A later simulated action still adds sight normally.
+    game.spawn_unit("warrior", 0, at(4));
+    assert!(game.players[0].turn_visible.contains(&at(5)));
+
+    // Without any plot flags old exports still derive the founding view.
+    chunk.plots[0].vis = false;
+    let legacy = Snapshot::from_chunks(&[chunk]);
+    let old = rebuild_from_state(&legacy, &state, 4, 1, 250, 0);
+    assert!(old.game.players[0].turn_visible.contains(&at(5)));
 }
 
 /// The host prices every route a Trader could start while a slot is open;
@@ -9741,8 +9868,9 @@ fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
         ("ANANSI", "RANGED", 48, 60, "field_cannon"),
         // Nothing is known of its strength: the class alone decides, as before.
         ("ARTHUR", "HEAVY_CAVALRY", 0, 0, "knight"),
-        // And for a class without a line of its own.
-        ("NOBODY", "SIEGE", 45, 0, "catapult"),
+        // Siege now picks era strength too; support has no strength line of its own.
+        ("NOBODY", "SIEGE", 45, 0, "bombard"),
+        ("NOBODY", "SUPPORT", 10, 0, "battering_ram"),
     ] {
         let (hero, dropped, unmapped) = seen(&format!(
             r#""type":"UNIT_HERO_{kind}","class":"PROMOTION_CLASS_{class}","combat":{combat},"ranged":{ranged}"#

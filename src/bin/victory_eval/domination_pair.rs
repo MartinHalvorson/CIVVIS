@@ -204,6 +204,7 @@ fn options(
         // Explicit native-rung probes must not inherit the engine’s default
         // Emperor barbarians. Keep omission compatible with archived probes.
         barbarian_difficulty: difficulty.unwrap_or("emperor").to_string(),
+        fixed_barbarian_level: true,
         speed: "online".to_string(),
         civs: vec![civ.to_string()],
         leader_pool: LeaderPool::Civ6,

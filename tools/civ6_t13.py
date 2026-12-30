@@ -16,7 +16,7 @@ database every AI player reads (Real Strategy v2.3.1 alone edits the base AI
 lists 80 times and changes the war operations, behaviour trees, unit roles,
 28 yield weights and 9 global parameters). So each table is:
 
-- seats 0 and 1: CIVVIS, HolyRoller and the #2 of the deal (TouristTrap,
+- seats 0 and 1: CIVVIS, LeapOfFaith and the #2 of the deal (CultureShock,
   SiegeTheDay, JackOfAllTrades in turn), playing as hot seat humans
   (`civ6_hotseat.py --civvis-seats 2`), each by its own decider, with no AI
   bonuses (`--agent-cheat-level` is not given);
@@ -44,7 +44,7 @@ Diplomatic off, Diplomatic and Religious off, Diplomatic off: 1/4, 1/2,
 1/4), and the #2 every game. Every (test, switches, #2) is in it once, and
 the next deal is the first in the cycle with the fewest finished tables, so
 a table that did not finish is dealt again. In every second round of the
-cycle the #2 takes seat 0 and HolyRoller seat 1, so neither agent always
+cycle the #2 takes seat 0 and LeapOfFaith seat 1, so neither agent always
 moves first.
 
 Each table's record goes on the ledger like any run (`civ6_ladder.publish_run`)
@@ -125,12 +125,13 @@ DISCOUNTED = ("rhai-5",)
 #: twice, Diplomatic and Religious off.
 VICTORY_MIX = ((), ("VICTORY_DIPLOMATIC",), ("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"),
                ("VICTORY_DIPLOMATIC",))
-#: The CIVVIS agents (`civ6_hotseat.AGENT_HANDLES`): HolyRoller at every
+#: The CIVVIS agents (`civ6_hotseat.AGENT_HANDLES`): LeapOfFaith at every
 #: table, the #2 in turn.
 FIRST = "holy"
 SECONDS = ("tourist", "siege", "jack")
-HANDLES = {"jack": "JackOfAllTrades", "holy": "HolyRoller", "tourist": "TouristTrap",
+HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
            "moonshot": "MoonshotMaven", "siege": "SiegeTheDay", "swing": "SwingVote"}
+FORMER_HANDLES = {"HolyRoller": "holy", "TouristTrap": "tourist"}
 #: The table every game is played at.
 PLAYERS = 6
 CIVVIS_SEATS = 2
@@ -162,7 +163,7 @@ class Deal:
 
     @property
     def agents(self) -> tuple[str, str]:
-        """Seat 0's agent, then seat 1's: HolyRoller first in an even round."""
+        """Seat 0's agent, then seat 1's: LeapOfFaith first in an even round."""
         return (FIRST, self.second) if self.round % 2 == 0 else (self.second, FIRST)
 
 
@@ -383,12 +384,16 @@ def tally(summaries: list[dict]) -> list[dict]:
         if not block:
             continue
         for player in block.get("players") or []:
-            row = rows.setdefault(player["name"], {"name": player["name"], "kind": player.get("kind"),
-                                                   "games": 0, "seats": 0, "wins": 0})
+            # Historical tables used the original handle in both players and winner.
+            name = player["name"]
+            if player.get("kind") == "civvis" and name in FORMER_HANDLES:
+                name = HANDLES[FORMER_HANDLES[name]]
+            row = rows.setdefault(name, {"name": name, "kind": player.get("kind"),
+                                         "games": 0, "seats": 0, "wins": 0})
             row["games"] += 1
             row["seats"] += int(player.get("seats") or 1)
-        if block.get("winner") in rows:
-            rows[block["winner"]]["wins"] += 1
+            if player["name"] == block.get("winner"):
+                row["wins"] += 1
     return sorted(rows.values(), key=lambda row: (-row["wins"], row["name"]))
 
 

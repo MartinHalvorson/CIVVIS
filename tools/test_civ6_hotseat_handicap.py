@@ -271,6 +271,44 @@ class HandicapSQLTest(unittest.TestCase):
         db.executescript(script)
         self.assertEqual(definitions(), standard)
 
+    def test_rescaled_linear_handicap_follows_overhaul_mods(self):
+        """Overhaul mods (e.g. Harmony in Diversity) rescale HIGH_DIFFICULTY_* LinearScaleFromDefaultHandicap."""
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE TraitModifiers (TraitType, ModifierId);
+            CREATE TABLE Modifiers (ModifierId PRIMARY KEY, ModifierType,
+               RunOnce, Permanent, OwnerRequirementSetId, SubjectRequirementSetId);
+            CREATE TABLE ModifierArguments (ModifierId, Name, Type, Value TEXT, Extra, SecondExtra,
+                PRIMARY KEY (ModifierId, Name));
+            CREATE TABLE ModifierStrings (ModifierId, Context, Text);
+        """)
+        scales = {
+            "HIGH_DIFFICULTY_SCIENCE_SCALING": (0, 12),
+            "HIGH_DIFFICULTY_CULTURE_SCALING": (0, 12),
+            "HIGH_DIFFICULTY_PRODUCTION_SCALING": (0, 12),
+            "HIGH_DIFFICULTY_GOLD_SCALING": (0, 5),
+            "HIGH_DIFFICULTY_FAITH_SCALING": (0, 2),
+            "HIGH_DIFFICULTY_UNIT_XP_SCALING": (0, 10),
+            "HIGH_DIFFICULTY_COMBAT_SCALING": (-1, 1),
+        }
+        for mod_id, (offset, step) in scales.items():
+            db.execute("INSERT INTO Modifiers VALUES (?, 'STOCK', 0, 0, 'AI', NULL)", (mod_id,))
+            db.execute("INSERT INTO ModifierArguments VALUES (?, 'Amount', 'LinearScaleFromDefaultHandicap', ?, ?, NULL)",
+                       (mod_id, str(offset), str(step)))
+            db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", (mod_id,))
+        script = (install.MOD_SOURCE / "CivvisHotseatHandicap.sql").read_text()
+        db.executescript(script)
+        for mod_id, (offset, step) in scales.items():
+            for level in range(7):
+                got, = db.execute("SELECT CAST(Value AS INTEGER) FROM ModifierArguments WHERE ModifierId = ?",
+                                  (f"CIVVIS_HANDICAP_{level}_{mod_id}",)).fetchone()
+                self.assertEqual(got, offset + (level + 1) * step, (mod_id, level))
+            for base in range(5):
+                for level in range(base + 1, 7):
+                    got, = db.execute("SELECT CAST(Value AS INTEGER) FROM ModifierArguments WHERE ModifierId = ?",
+                                      (f"CIVVIS_HANDICAP_RAISE_{base}_TO_{level}_{mod_id}",)).fetchone()
+                    self.assertEqual(got, (level - base) * step, (mod_id, base, level))
+
 
 class HandicapReadbackTest(unittest.TestCase):
     """What the bonus script did reaches the person (`hotseat_handicap`,
@@ -324,9 +362,9 @@ class HandicapReadbackTest(unittest.TestCase):
                 {"player": 2, "status": "warriors", "added": 0, "pending": 1},
                 {"player": 2, "status": "warriors", "added": 1, "pending": 0}):
             monitor.on_base({"kind": "hotseat_handicap", **event})
-        self.assertEqual(lines[0], "CIVVIS HolyRoller (seat 1): AI bonuses on (9 effects), "
+        self.assertEqual(lines[0], "CIVVIS LeapOfFaith (seat 1): AI bonuses on (9 effects), "
                                    + hotseat.cheat_summary(4))
-        self.assertEqual(lines[1], "CIVVIS HolyRoller (seat 1): 4 extra Warriors placed")
+        self.assertEqual(lines[1], "CIVVIS LeapOfFaith (seat 1): 4 extra Warriors placed")
         self.assertTrue(lines[2].startswith("CIVVIS JackOfAllTrades (seat 2): AI bonuses on (8 effects), King: +16%"),
                         lines[2])
         self.assertEqual(lines[3:], ["CIVVIS JackOfAllTrades (seat 2): 1 more once it has a capital",
@@ -339,7 +377,7 @@ class HandicapReadbackTest(unittest.TestCase):
         monitor = self.monitor([4, 1], lines)
         monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "city_pending",
                          "city": 2, "settlers": 0, "builders": 1})
-        self.assertEqual(lines, ["CIVVIS HolyRoller (seat 1): city 2 is waiting for room "
+        self.assertEqual(lines, ["CIVVIS LeapOfFaith (seat 1): city 2 is waiting for room "
                                  "(0 Settler, 1 Builder)"])
 
     def test_a_raised_firaxis_row_is_said_as_civ_vis_own_ai(self):
@@ -376,11 +414,11 @@ class HandicapReadbackTest(unittest.TestCase):
                          "saved": 1, "requested": 4})
         monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "carried", "level": 4})
         self.assertEqual(lines, [
-            "⚠ CIVVIS HolyRoller (seat 1): AI bonuses NOT on: the AI bonuses currently need an "
+            "⚠ CIVVIS LeapOfFaith (seat 1): AI bonuses NOT on: the AI bonuses currently need an "
             "Ancient Era start",
             "⚠ CIVVIS JackOfAllTrades (seat 2): the save already gives it AI bonuses at level 1; "
             "level 4 is not given (levels are fixed when a game starts)",
-            "CIVVIS HolyRoller (seat 1): AI bonuses at " + hotseat.cheat_summary(4)
+            "CIVVIS LeapOfFaith (seat 1): AI bonuses at " + hotseat.cheat_summary(4)
             + ", carried by the save"])
 
     def test_silence_by_the_end_of_the_first_round_is_said(self):

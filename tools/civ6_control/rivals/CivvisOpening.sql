@@ -11,6 +11,8 @@
 -- attaching anything. Base/Assets/Gameplay/Data/Eras.xml gives the same
 -- three AI rows in every playable start era. Expansions change some of
 -- the military units. Keep the enabled unit for the selected era.
+-- Units that come with another district are no part of the opening:
+-- RomanHoliday's AI Rework gives its computer players some with a Spaceport.
 CREATE TEMP TABLE CivvisStarts AS
 SELECT Era, MAX(CASE WHEN NotStartTile = 1 THEN Unit END) AS Military
 FROM MajorStartingUnits
@@ -29,7 +31,8 @@ AND ((NotStartTile = 1 AND MinDifficulty = 'DIFFICULTY_KING'
         AND OnDistrictCreated = 1 AND DifficultyDelta = 0.5))
 GROUP BY Era
 HAVING COUNT(DISTINCT Unit) = 3 AND SUM(NotStartTile) = 1
-AND (SELECT COUNT(*) FROM MajorStartingUnits u WHERE u.Era = MajorStartingUnits.Era AND u.AiOnly = 1) = 3;
+AND (SELECT COUNT(*) FROM MajorStartingUnits u WHERE u.Era = MajorStartingUnits.Era AND u.AiOnly = 1
+    AND u.District = 'DISTRICT_CITY_CENTER') = 3;
 
 CREATE TEMP TABLE CivvisMajorEffects AS
 SELECT ModifierId FROM TraitModifiers
@@ -52,7 +55,7 @@ SELECT 'CIVVIS_OPENING_' || Era, Military FROM CivvisStarts
 WHERE EXISTS (SELECT 1 FROM GlobalParameters WHERE Name = 'CIVVIS_EXACT_OPENING');
 
 DELETE FROM MajorStartingUnits
-WHERE AiOnly = 1 AND Era IN (SELECT Era FROM CivvisStarts)
+WHERE AiOnly = 1 AND District = 'DISTRICT_CITY_CENTER' AND Era IN (SELECT Era FROM CivvisStarts)
 AND EXISTS (SELECT 1 FROM GlobalParameters WHERE Name = 'CIVVIS_EXACT_OPENING');
 
 DROP TABLE CivvisMajorEffects;

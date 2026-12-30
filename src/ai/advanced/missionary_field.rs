@@ -277,6 +277,7 @@ pub(super) struct ReligiousMarchContext {
     pub(super) apostle: super::apostle_evasion::ApostleMarchContext,
     pub(super) field_active: bool,
     pub(super) field_safe_legal_nbrs: Vec<Pos>,
+    pub(super) field_threats: Vec<BarbarianCaptureThreat>,
 }
 
 impl AdvancedAi {
@@ -292,6 +293,7 @@ impl AdvancedAi {
                 apostle,
                 field_active: false,
                 field_safe_legal_nbrs: Vec::new(),
+                field_threats: Vec::new(),
             };
         }
         let threats = self.religious_field_threats(g, pid, uid);
@@ -303,6 +305,7 @@ impl AdvancedAi {
                 apostle,
                 field_active: false,
                 field_safe_legal_nbrs: Vec::new(),
+                field_threats: Vec::new(),
             };
         }
         let current = g.units[&uid].pos;
@@ -318,6 +321,7 @@ impl AdvancedAi {
             apostle,
             field_active: true,
             field_safe_legal_nbrs,
+            field_threats: threats,
         }
     }
 
@@ -653,18 +657,34 @@ impl AdvancedAi {
         }) {
             return None;
         }
-        let untouched_beside = targets.iter().any(|target| {
+        let planning_religion = self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(super::VictoryTarget::Religion);
+        let adjacent_target = targets.iter().any(|target| {
             g.wdist(current, *target) <= 1
-                && g.city_at(*target).is_some_and(|city| {
-                    g.cities[&city]
-                        .pressure
-                        .get(religion)
-                        .copied()
-                        .unwrap_or(0.0)
-                        <= 0.0
-                })
+                && (planning_religion
+                    || g.city_at(*target).is_some_and(|city| {
+                        g.cities[&city]
+                            .pressure
+                            .get(religion)
+                            .copied()
+                            .unwrap_or(0.0)
+                            <= 0.0
+                    }))
         });
-        if untouched_beside {
+        if adjacent_target {
+            return None;
+        }
+        let unmet_or_uncharted_major = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && other.is_major()
+                && (!g.has_met(pid, other.id)
+                    || !g
+                        .player_city_ids(other.id)
+                        .into_iter()
+                        .any(|cid| g.players[pid].explored.contains(&g.cities[&cid].pos)))
+        });
+        if planning_religion && !targets.is_empty() && !unmet_or_uncharted_major {
             return None;
         }
         let threats = self.religious_raider_threats(g, pid);
@@ -677,12 +697,24 @@ impl AdvancedAi {
                 return None;
             }
             let explored = &g.players[pid].explored;
+            let large_map_fallback = self.plays_planning_rules() && g.map.width >= 80;
+            let radius = if large_map_fallback {
+                MISSIONARY_EXPEDITION_RADIUS
+            } else {
+                MISSIONARY_EXPLORE_RADIUS
+            };
             let held = entry.goal.filter(|goal| {
                 !explored.contains(goal)
-                    && g.wdist(current, *goal) <= MISSIONARY_EXPLORE_RADIUS
+                    && g.wdist(current, *goal) <= radius
                     && !Self::religious_tile_in_reach(g, pid, *goal, &threats)
             });
-            let Some(goal) = held.or_else(|| Self::missionary_frontier_goal(g, pid, uid, &threats))
+            let Some(goal) = held
+                .or_else(|| Self::missionary_frontier_goal(g, pid, uid, &threats))
+                .or_else(|| {
+                    large_map_fallback
+                        .then(|| Self::missionary_expedition_goal(g, pid, uid, &threats))
+                        .flatten()
+                })
             else {
                 entry.goal = None;
                 return None;
@@ -731,5 +763,127 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, entry)| map.get(uid).map(|new| (*new, entry.clone())))
             .collect();
+    }
+}
+
+#[cfg(test)]
+mod large_map_tests {
+    use super::*;
+
+    #[test]
+    fn large_map_planning_v1_missionary_falls_back_beyond_ten_tiles_with_frozen_parity() {
+        let mut g = crate::game::Game::new_full(2, 84, 30, 51_209, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+        }
+        let origin = (10, 15);
+        let cap = g.found_city_for(0, (4, 15), None);
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .pressure
+            .insert("buddhism".to_string(), 400.0);
+        g.players[0].religion = Some("buddhism".to_string());
+        // Reveal everything within 14 tiles of origin so the 10-tile v1 disk
+        // has zero fog, while leaving distant fog 20 tiles away.
+        let explored: Vec<Pos> = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| g.wdist(origin, *pos) <= 14)
+            .collect();
+        g.players[0].explored.clear();
+        g.players[0].explored.extend(explored);
+        let missionary = g.spawn_test_unit("missionary", 0, origin);
+        g.units.get_mut(&missionary).unwrap().charges = 1;
+        g.units.get_mut(&missionary).unwrap().religion = Some("buddhism".to_string());
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(crate::ai::advanced::VictoryTarget::Religion);
+        ai.enable_missionary_last_charge_explores();
+
+        let mut live = g.clone();
+        assert_eq!(
+            ai.last_charge_missionary_explores(&mut live, 0, missionary, "buddhism", &[]),
+            Some(true),
+            "planning seat on Large map falls back to expedition radius when 10-tile disk is clear"
+        );
+
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        let mut frozen_g = g;
+        assert_eq!(
+            frozen.last_charge_missionary_explores(&mut frozen_g, 0, missionary, "buddhism", &[]),
+            None,
+            "frozen rival preserves legacy 10-tile v1 cap"
+        );
+    }
+
+    #[test]
+    fn planning_religion_spends_last_charge_on_adjacent_and_all_charted_targets() {
+        let mut g = crate::game::Game::new_full(2, 84, 30, 51_210, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+        }
+        let cap = g.found_city_for(0, (4, 15), None);
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .pressure
+            .insert("buddhism".to_string(), 400.0);
+        g.players[0].religion = Some("buddhism".to_string());
+        let rival_pos = (16, 15);
+        let rival_city = g.found_city_for(1, rival_pos, None);
+        // Partially converted city (already has some Buddhism pressure).
+        g.cities
+            .get_mut(&rival_city)
+            .unwrap()
+            .pressure
+            .insert("buddhism".to_string(), 100.0);
+        g.cities
+            .get_mut(&rival_city)
+            .unwrap()
+            .pressure
+            .insert("hinduism".to_string(), 300.0);
+        g.record_contact(0, 1);
+        g.players[0].explored.clear();
+        g.players[0].explored.insert((4, 15));
+        g.players[0].explored.insert(rival_pos);
+        g.players[0].explored.insert((15, 15));
+
+        let adjacent = g.spawn_test_unit("missionary", 0, (15, 15));
+        g.units.get_mut(&adjacent).unwrap().charges = 1;
+        g.units.get_mut(&adjacent).unwrap().religion = Some("buddhism".to_string());
+        let far = g.spawn_test_unit("missionary", 0, (10, 15));
+        g.units.get_mut(&far).unwrap().charges = 1;
+        g.units.get_mut(&far).unwrap().religion = Some("buddhism".to_string());
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(crate::ai::advanced::VictoryTarget::Religion);
+        ai.enable_missionary_last_charge_explores();
+
+        assert_eq!(
+            ai.last_charge_missionary_explores(&mut g, 0, adjacent, "buddhism", &[rival_pos]),
+            None,
+            "planning Religion missionary standing beside a partially converted target spends its charge"
+        );
+        assert_eq!(
+            ai.last_charge_missionary_explores(&mut g, 0, far, "buddhism", &[rival_pos]),
+            None,
+            "once every living major is met and charted, last-charge missionary converts targets instead of exploring fog"
+        );
     }
 }

@@ -158,3 +158,60 @@ fn a_head_finishing_this_turn_keeps_the_queue() {
     claim(&seat(VictoryTarget::Religion, true), &mut g);
     assert_eq!(g.cities[&capital].queue.first(), Some(&builder()));
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_second_and_third_city_settlers() {
+    let mut g = Game::new_full(6, 74, 46, 902_115, 250, 0, false);
+    g.barb_pid = None;
+    g.turn = 10;
+    let start_settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(
+        0,
+        &Action::FoundCity {
+            unit: start_settler,
+        },
+    )
+    .unwrap();
+    let capital = g.player_city_ids(0)[0];
+    let cap_pos = g.cities[&capital].pos;
+    g.cities.get_mut(&capital).unwrap().pop = 3;
+    g.cities.get_mut(&capital).unwrap().queue = vec![builder()];
+    // Ensure a nearby practical settle site exists on the map.
+    for dx in -6..=6 {
+        for dy in -6..=6 {
+            if let Some(tile) = g.map.tiles.get_mut(&(cap_pos.0 + dx, cap_pos.1 + dy)) {
+                tile.terrain = crate::name!("grassland");
+                tile.feature = None;
+                tile.wonder = None;
+            }
+        }
+    }
+    g.board_written();
+
+    let ai = seat(VictoryTarget::Religion, false);
+    let plan = plan_for(&g, &ai);
+    assert_eq!(
+        ai.second_city_settler_due(&g, 0, &plan),
+        Some(capital),
+        "large No-Barbarians planning game auto-arms second-city Settler for Religion seats"
+    );
+
+    let second = g.found_city_for(0, (cap_pos.0 + 5, cap_pos.1), None);
+    g.cities.get_mut(&second).unwrap().pop = 2;
+    assert_eq!(
+        ai.third_city_settler_due(&g, 0, &plan),
+        Some(capital),
+        "large No-Barbarians planning game auto-arms third-city Settler for Religion seats"
+    );
+
+    g.barb_pid = Some(6);
+    assert_eq!(
+        ai.third_city_settler_due(&g, 0, &plan),
+        None,
+        "Barbarian boards keep opt-in gating"
+    );
+}

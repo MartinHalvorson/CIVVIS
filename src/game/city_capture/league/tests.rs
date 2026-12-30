@@ -188,6 +188,15 @@ fn only_the_captor_passes_up_another_city_state_after_losing_the_first() {
     assert!(g.city_can_be_razed_by(0, &g.cities[&first]));
     g.do_keep_city(0, first).unwrap();
     assert!(blocked(&g));
+    let archer = g.spawn_test_unit("archer", 0, pos);
+    let mut view = g.player_decision_view(0);
+    view.set_planning_role(PlanningRole::Seat);
+    assert!(!view.strike_blocked(archer, target));
+    let mut practice = g.clone();
+    practice.base_ruleset = BaseRuleset::CplPractice;
+    assert!(!blocked(&practice), "the second city can be razed");
+    practice.capture_city(second, 0);
+    must_raze(practice, second);
     assert!(!g.strike_blocked(id, target), "game rules stay unchanged");
     assert!(!g.league_city_state_kept(1));
     g.turn += 1;
@@ -419,9 +428,33 @@ fn air_battle_with(base_ruleset: BaseRuleset, support: &str) -> (Game, u32, Pos)
 }
 
 #[test]
-fn a_league_aircraft_can_attack_the_escort_but_cannot_single_out_anti_air() {
+fn a_league_aircraft_can_target_an_active_gun_and_takes_return_fire() {
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        for support in ["anti_air_gun", "mobile_sam"] {
+            let (mut g, unit, target) = air_battle_with(rules, support);
+            let gun = g.priority_support_target_at(0, target).unwrap();
+            g.units.get_mut(&gun).unwrap().hp = 1;
+            let priority = Action::PriorityTarget { unit, target };
+            let mut planner = g.player_decision_view(0);
+            planner.set_planning_role(PlanningRole::Seat);
+            assert!(planner.legal_actions(0).contains(&priority));
+            let mut live = planner.clone();
+            live.host_observed = Arc::new(live.map.tiles.keys().copied().collect());
+            assert!(live.apply(0, &priority).is_err());
+            for board in [&mut planner, &mut g] {
+                board.apply(0, &priority).unwrap();
+                assert!(!board.units.contains_key(&gun));
+                assert!(board.units.get(&unit).is_none_or(|jet| jet.hp < 100));
+            }
+        }
+    }
+}
+
+#[test]
+fn league_aircraft_cannot_pick_off_embarked_anti_air_without_return_fire() {
     for support in ["anti_air_gun", "mobile_sam"] {
         let (mut g, unit, target) = air_battle(support);
+        g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("coast");
         let priority = Action::PriorityTarget { unit, target };
         let direct = Action::AirStrike { unit, target };
         let mut planner = g.player_decision_view(0);
@@ -459,6 +492,7 @@ fn practice_rechecks_the_escorted_unit_when_the_air_order_arrives() {
         let medic = g.priority_support_target_at(0, target).unwrap();
         g.remove_unit(medic);
         let anti_air = g.spawn_test_unit(kind, 2, target);
+        g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("coast");
         assert_eq!(g.priority_support_target_at(0, target), Some(anti_air));
         for menu in [
             g.legal_actions(0),
@@ -744,4 +778,139 @@ fn practice_generals_cannot_make_a_robot_corps_or_army() {
         levels.sort_unstable();
         assert_eq!(levels, [1, 2]);
     }
+}
+
+/// The horse can still attack while a passenger is stopped. A winning
+/// advance must not carry the passenger farther than an ordinary step.
+#[test]
+fn relinking_after_a_zone_step_cannot_tow_the_stopped_passenger_on_a_kill() {
+    for kind in ["battering_ram", "builder"] {
+        let mut table = practice_board(BaseRuleset::CplPractice);
+        table.spawn_unit("warrior", 1, GUARD);
+        let (horse, peer) = mounted_escort(&mut table, kind);
+        let victim = table.spawn_unit("warrior", 1, SECOND);
+        table.units.get_mut(&victim).unwrap().hp = 1;
+        assert!(table.in_enemy_zoc(0, ENTRY) && table.in_enemy_zoc(0, SECOND));
+        table.apply(0, &walk(horse, ENTRY)).unwrap();
+        let mut planner = table.clone();
+        planner.set_planning_role(PlanningRole::Seat);
+        for g in [&mut table, &mut planner] {
+            g.apply(0, &Action::UnlinkUnits { unit: peer }).unwrap();
+            g.apply(
+                0,
+                &Action::LinkUnits {
+                    unit: horse,
+                    with: peer,
+                },
+            )
+            .unwrap();
+            assert!(g.formation_movement_locked_by_zoc(horse));
+            let before = g.units[&peer].moves_left;
+            assert!(before > 0.0);
+            let attack = Action::Attack {
+                unit: horse,
+                target: SECOND,
+            };
+            assert!(g.legal_actions(0).contains(&attack));
+            g.apply(0, &attack).unwrap();
+            assert!(!g.units.contains_key(&victim));
+            assert_eq!(g.units[&horse].pos, SECOND);
+            assert_eq!(g.units[&peer].pos, ENTRY, "{kind} crossed twice");
+            assert_eq!(g.units[&peer].moves_left, before);
+            assert_eq!(g.units[&peer].linked_to, None);
+            assert_eq!(g.units[&horse].linked_to, None);
+            assert!(g.units[&peer].zoc_stopped);
+        }
+    }
+}
+#[test]
+fn league_melee_keeps_valid_escorts_and_does_not_stop_a_new_turn() {
+    for (rules, unlink, reset, host, late) in [
+        (BaseRuleset::Civ6, true, false, false, false),
+        (BaseRuleset::Bbg, true, false, false, false),
+        (BaseRuleset::CplPractice, false, false, false, false),
+        (BaseRuleset::CplPractice, true, true, false, false),
+        (BaseRuleset::CplPractice, true, false, true, false),
+        (BaseRuleset::CplPractice, true, false, false, true),
+    ] {
+        let mut g = practice_board(rules);
+        if host {
+            g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+        }
+        if !late {
+            g.spawn_unit("warrior", 1, GUARD);
+        }
+        let (horse, peer) = mounted_escort(&mut g, "builder");
+        g.apply(0, &walk(horse, ENTRY)).unwrap();
+        let victim = g.spawn_unit("warrior", 1, SECOND);
+        g.units.get_mut(&victim).unwrap().hp = 1;
+        if unlink {
+            g.apply(0, &Action::UnlinkUnits { unit: horse }).unwrap();
+            g.apply(
+                0,
+                &Action::LinkUnits {
+                    unit: horse,
+                    with: peer,
+                },
+            )
+            .unwrap();
+        }
+        if reset {
+            g.reset_player_units_for_turn(0);
+        }
+        g.apply(
+            0,
+            &Action::Attack {
+                unit: horse,
+                target: SECOND,
+            },
+        )
+        .unwrap();
+        assert_eq!(g.units[&horse].pos, SECOND);
+        assert_eq!(g.units[&peer].pos, SECOND);
+        assert_eq!(g.units[&peer].linked_to, Some(horse));
+    }
+}
+
+#[test]
+fn a_city_capture_leaves_only_the_stopped_member_of_a_larger_formation() {
+    let mut g = practice_board(BaseRuleset::CplPractice);
+    let city = g.place_city(1, SECOND, None);
+    g.cities.get_mut(&city).unwrap().hp = 0;
+    g.spawn_unit("warrior", 1, GUARD);
+    let (horse, ram) = mounted_escort(&mut g, "battering_ram");
+    g.apply(0, &walk(horse, ENTRY)).unwrap();
+    g.apply(0, &Action::UnlinkUnits { unit: horse }).unwrap();
+    g.apply(
+        0,
+        &Action::LinkUnits {
+            unit: horse,
+            with: ram,
+        },
+    )
+    .unwrap();
+    let builder = g.spawn_unit("builder", 0, ENTRY);
+    g.apply(
+        0,
+        &Action::LinkUnits {
+            unit: horse,
+            with: builder,
+        },
+    )
+    .unwrap();
+    g.apply(
+        0,
+        &Action::Attack {
+            unit: horse,
+            target: SECOND,
+        },
+    )
+    .unwrap();
+    assert_eq!(g.cities[&city].owner, 0);
+    assert_eq!(g.units[&horse].pos, SECOND);
+    assert_eq!(g.units[&builder].pos, SECOND);
+    assert_eq!(g.units[&builder].linked_to, Some(horse));
+    assert_eq!(g.units[&horse].linked_to, Some(builder));
+    assert_eq!(g.units[&ram].pos, ENTRY);
+    assert_eq!(g.units[&ram].linked_to, None);
 }

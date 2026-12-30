@@ -47,6 +47,25 @@
 <meta property="og:image:width" content="900">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "CIVVIS · Civ VI Simulator",
+  "alternateName": "CIVVIS.ai",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Any (Web Browser)",
+  "url": "https://civvis.ai/",
+  "isAccessibleForFree": true,
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "description": "Free open-source Civilization VI simulator for building and testing smarter, deterministic, no-cheat Civ VI AI in your browser, with a 1-click Steam Workshop mod (CIVVIS AI fix) for playing against the AI inside Civilization VI."
+}
+</script>
 <script>
   (() => {
     const channel = location.pathname.split("/").find(part => ["rust", "wasm", "beta"].includes(part));
@@ -806,7 +825,7 @@
     position: absolute; top: calc(100% + 3px); left: 0; z-index: 30;
     display: none; gap: 3px; width: max-content; min-width: 100%; max-width: 100cqw; padding: 4px;
     border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6); overscroll-behavior: contain;
   }
   .home-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -4px; height: 4px; }
   .home-folder:hover > .home-menu,
@@ -1020,6 +1039,13 @@
        ground fills the gap to the next label: the stack paints as one band. */
     background: var(--deck-band); box-shadow: 0 0 0 var(--stop-gap) var(--deck-band);
   }
+  /* When the newcomer guide is open above the command card, let closed
+     section headers flow naturally below it instead of sticking over the
+     guide's links and colliding with the command card. */
+  html[data-guide="watch"] body:not(.watching-tactics) #side.deck-stops .side-scroll:has(> .sim-guide.watch[open]) > .sidebar-section:not([open]),
+  html[data-guide="play"] #side.deck-stops .side-scroll:has(> .sim-guide.play[open]) > .sidebar-section:not([open]) {
+    position: static; box-shadow: none;
+  }
   /* Below the last stuck label there is only the deck's own bottom inset, and
      the open section's text was showing through it. Each label under the open
      section paints the band down over that inset too; a later label covers
@@ -1111,12 +1137,15 @@
   .section-title > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; letter-spacing: .05em; }
   /* "Keyboard shortcuts" is the longest, and on a 1280px window it was cut
      off for the sake of a hairline. */
-  #side[data-type-size="compact"] .section-title > :last-child { letter-spacing: .02em; }
+  #side[data-type-size="compact"] .section-title > :last-child { letter-spacing: 0; font-size: 10px; }
   /* Open, it has the arrow back beside it as well: it takes a second line. */
   #side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child { line-height: 1.2; white-space: normal; }
   #side[data-type-size="compact"] .section-label .rule { display: none; }
-  #side[data-type-size="compact"] .section-label { gap: 5px; }
-  #side[data-type-size="compact"] .section-title { gap: 6px; }
+  #side[data-type-size="compact"] .section-label { gap: 3px; padding-inline: 5px; }
+  #side[data-type-size="compact"] .section-title { gap: 4px; }
+  #side[data-type-size="compact"] .section-title > .section-icon,
+  #side[data-type-size="compact"] .section-chevron { width: 20px; height: 20px; flex-basis: 20px; }
+  #side[data-type-size="compact"] .section-meta { min-width: 20px; }
   .section-title > .section-icon { flex: 0 0 22px; }
   .section-icon {
     width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px;
@@ -1310,6 +1339,9 @@
   #map-search:focus-within {
     border-color: #d7b66aa8; box-shadow: inset 0 1px #ffffff08, 0 0 0 2px #d7b66a24;
   }
+  #map-search:has(#map-search-input:focus-visible) {
+    outline: 2px solid var(--gold); outline-offset: 1px;
+  }
   #map-search.no-match { border-color: #a6545080; }
   .map-search-entry {
     display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center;
@@ -1320,6 +1352,7 @@
     display: grid; place-items: center; cursor: pointer; list-style: none;
     border-radius: 6px; color: var(--muted);
   }
+  .map-search-filters > summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .map-search-filters > summary::-webkit-details-marker { display: none; }
   .map-search-filters > summary:hover,
   .map-search-filters[open] > summary { background: #ffffff0d; color: var(--text); }
@@ -1355,11 +1388,12 @@
   }
   #map-search-exclude::placeholder { color: #718078; font-weight: 650; }
   #map-search-exclude:focus { border-color: #d7b66aa8; }
+  #map-search-exclude:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   /* Open toward the menu so suggestions stay inside its scroller. */
   #map-search-suggestions {
     position: absolute; left: 0; right: 0; bottom: calc(100% + 5px); z-index: 30;
-    max-height: clamp(70px, 27dvh, 264px); overflow-y: auto; padding: 4px; border: 1px solid #41484c;
-    border-radius: 11px; background: #090b0df5; box-shadow: 0 12px 26px #0008;
+    max-height: clamp(70px, 27dvh, 264px); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid #41484c;
+    border-radius: 11px; background: #090b0d; box-shadow: 0 12px 26px #0008;
   }
   #map-search-suggestions[hidden] { display: none; }
   .map-search-suggestion {
@@ -1383,6 +1417,7 @@
   button:hover { transform: translateY(-1px); background: linear-gradient(180deg, #315048, #223a34); border-color: #57776d; }
   button:active { transform: translateY(0); }
   button:disabled { opacity: .5; cursor: default; pointer-events: none; }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   button.primary {
     width: 100%; padding: 12px 14px; margin: 0; border-radius: 11px;
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e);
@@ -1399,6 +1434,7 @@
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none;
   }
   select:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
+  select:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   input[type="checkbox"] { accent-color: var(--gold); }
   .small { color: var(--muted); font-size: var(--type-secondary); line-height: 1.45; }
   .obsolete { color: #f0b070; }
@@ -2001,7 +2037,7 @@
   .dossier-window .overlay-close { top: 4px; right: 4px; }
   .civ-dossier {
     flex: 1 1 auto; min-height: 0; margin: 0; padding: 7px 8px 8px;
-    overflow: auto; background: linear-gradient(180deg, #0b1a16f7, #08120fef);
+    overflow: auto; overscroll-behavior: contain; background: linear-gradient(180deg, #0b1a16f7, #08120fef);
     box-shadow: inset 0 -1px #ffffff08;
   }
   .dossier-title { flex: 0 1 auto; overflow: hidden; color: #f1f4ed; font-size: var(--type-body); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
@@ -2019,6 +2055,8 @@
   .dossier-btn:hover { border-color: #7fa294; color: #fff; }
   .dossier-ability { margin: 0 2px 7px; color: #cfdad4; font-size: var(--type-small); line-height: 1.4; }
   .dossier-ability b { color: var(--gold-bright); }
+  .dossier-ability-part { display: block; }
+  .dossier-ability-part + .dossier-ability-part { margin-top: 5px; }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
   .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
@@ -2343,6 +2381,12 @@
     left: var(--map-area-left); width: var(--map-area-width);
     top: calc(var(--map-area-top) + var(--panel-edge)); pointer-events: none;
   }
+  body.civ6-frame #map-area-tools {
+    top: max(calc(var(--map-area-top) + var(--panel-edge)), calc(var(--civtop-height) + var(--panel-edge)));
+  }
+  html.phone-stage body:not(.playing-solo) #map-area-tools {
+    top: max(calc(var(--map-area-top) + var(--panel-edge)), calc(var(--phone-top) + var(--phone-strip) + 6px));
+  }
   #map-area-tools .map-area-panel {
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
     max-width: calc(100% - 24px); padding: 9px 12px;
@@ -2378,8 +2422,8 @@
   }
   #ubar > b { color: var(--gold-bright); font: 600 17px Georgia, serif; text-transform: capitalize; }
   #modeline {
-    position: absolute; z-index: 6; left: 16px; bottom: 176px; max-width: 360px;
-    display: none; padding: 8px 12px; border-radius: 999px; color: #1b190f;
+    position: absolute; z-index: 6; left: 16px; bottom: 176px; max-width: min(360px, calc(100% - 32px));
+    display: none; padding: 8px 12px; border-radius: 14px; color: #1b190f;
     background: var(--gold-bright); box-shadow: 0 7px 20px #0007; font-size: var(--type-small); font-weight: 900; letter-spacing: .07em;
   }
   /* Civ 6's notification rail: a column of small chips down the map's inner
@@ -2507,7 +2551,8 @@
      actually doing — the hold lands on the mod's next tick of our turn, and a new
      game takes a while to come up, neither on the click. */
   #livepause {
-    position: absolute; z-index: 30; right: var(--panel-edge); bottom: var(--panel-edge);
+    position: absolute; z-index: 30; right: var(--panel-edge);
+    bottom: calc(var(--panel-edge) + var(--buildmark-clearance, 0px));
     display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
     max-width: calc(100% - 2 * var(--panel-edge));
     --lt-scale: 1;
@@ -2576,7 +2621,7 @@
      their own width. */
   #livetracker {
     position: relative; box-sizing: border-box;
-    width: calc(240px * var(--lt-scale)); max-width: 100%; overflow-y: auto; padding: 6px 7px;
+    width: calc(240px * var(--lt-scale)); max-width: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 6px 7px;
     /* A short window keeps the masthead clear: past this the box scrolls. */
     max-height: min(70vh, calc(100vh - 240px));
     border-radius: 10px; border: 1px solid #4d685f; background: #0a1512eb; backdrop-filter: blur(12px);
@@ -2666,6 +2711,7 @@
   body.live-pause-available #finale-pause,
   body.live-pause-available #finale-new-game,
   body.live-pause-available #specbar { display: none !important; }
+  body.live-pause-available.watching-sim .side-actions { display: none !important; }
   #empire {
     position: absolute; z-index: 18;
     inset: var(--workspace-block-inset) var(--workspace-inline-inset);
@@ -2676,17 +2722,17 @@
   }
   #empire.open { display: flex; animation: rise .18s ease-out; }
   .empire-head {
-    display: flex; align-items: center; gap: 14px; padding: 17px 20px 13px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 15px 20px 12px;
     border-bottom: 1px solid #40534b;
   }
-  .empire-title { color: var(--gold-bright); font: 600 22px/1 Georgia, serif; }
-  .empire-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; }
+  .empire-title { flex: 1; color: var(--gold-bright); font: 600 22px/1.15 Georgia, serif; white-space: nowrap; }
+  .empire-tabs { order: 3; flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; }
   .empire-tabs button { margin: 0; padding: 7px 11px; border-radius: 999px; font-size: var(--type-secondary); }
   .empire-tabs button.on {
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e); border-color: #efd184;
   }
   :is(#pedia, #tree, #empire, #diplomacy, #trade) .ghost { flex: none; white-space: nowrap; }
-  .empire-body { flex: 1; overflow: auto; padding: 16px 20px 20px; }
+  .empire-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
   .empire-group + .empire-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
   .empire-heading {
     display: flex; align-items: baseline; gap: 9px; margin-bottom: 9px;
@@ -2705,6 +2751,7 @@
   .empire-card-note { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.5; }
   .empire-card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
   .empire-card-actions button { margin: 0; padding: 6px 9px; font-size: var(--type-secondary); }
+  .empire-card-actions button.primary { width: auto; padding-inline: 12px; }
   .empire-act-head { flex: 1 0 100%; margin-top: 6px; color: #aebcb6; font-size: var(--type-secondary); }
   .spy-mission { flex: 1 0 100%; display: grid; gap: 3px; justify-items: start; padding-top: 4px; }
   .spy-mission span { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.4; }
@@ -2721,8 +2768,9 @@
   .save-row input { flex: 1; min-width: 0; padding: 7px 9px; border-radius: 8px;
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none; font-size: var(--type-control); }
   .save-row input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
+  .save-row input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .save-row button { margin: 0; }
-  #saves-list { max-height: 420px; overflow-y: auto; }
+  #saves-list { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
   .save-entry { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
   .save-entry:last-child { border-bottom: 0; }
   .save-entry b { color: var(--text); font-size: var(--type-control); font-weight: 650; }
@@ -2821,7 +2869,7 @@
   }
   .diplo-title { color: var(--gold-bright); font: 600 22px/1 Georgia, serif; }
   .diplo-subtitle { margin-top: 5px; color: var(--muted); font-size: var(--type-small); letter-spacing: .05em; }
-  .diplo-body { flex: 1; overflow: auto; padding: 16px 20px 20px; }
+  .diplo-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
   .diplo-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .leader {
     display: flex; flex-direction: column; gap: 9px; padding: 13px 14px;
@@ -2829,11 +2877,11 @@
   }
   .leader.at-war { border-color: #6b3f3c; background: #1c1312bb; }
   .leader.allied { border-color: #4a805d; background: #14261fbb; }
-  .leader-head { display: flex; align-items: center; gap: 9px; }
+  .leader-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
   .leader-name { color: var(--gold-bright); font: 600 17px Georgia, serif; }
   .leader-civ { color: var(--muted); font-size: var(--type-secondary); }
   .leader-stance {
-    margin-left: auto; padding: 3px 9px; border-radius: 999px; font-size: var(--type-small);
+    margin-left: auto; flex-shrink: 0; white-space: nowrap; padding: 3px 9px; border-radius: 999px; font-size: var(--type-small);
     font-weight: 850; letter-spacing: .05em; text-transform: uppercase;
     color: #cfe0d8; background: #14231f; border: 1px solid #365046;
   }
@@ -2842,6 +2890,7 @@
   .leader-agenda { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.5; }
   .leader-agenda b { color: var(--gold); }
   .leader-meters { display: grid; gap: 4px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .leader-meters > .leader-meter:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .leader-meter {
     display: flex; justify-content: space-between; gap: 8px; padding: 4px 7px;
     border-radius: 8px; background: #0b1512; font-size: var(--type-secondary); color: var(--muted);
@@ -2855,6 +2904,7 @@
     display: flex; flex-direction: column; gap: 7px; padding: 12px 13px; margin-bottom: 9px;
     border: 1px solid var(--gold-deep); border-radius: 12px; background: #1b1a12aa;
   }
+  .diplo-proposal .leader-actions button.primary { width: auto; padding-inline: 22px; }
   .diplo-proposal-title { color: var(--gold-bright); font: 600 var(--type-body)/1.2 var(--font-display); }
   /* The city screen. The sidebar panel is the glance; this is the desk you
      work at — everything the city is, and everything it could build, in one
@@ -2878,16 +2928,38 @@
     animation: rise .18s ease-out;
   }
   .city-build {
-    top: var(--solo-bar-top, 47px); right: var(--panel-edge);
+    top: var(--solo-below-bars, 116px); right: var(--panel-edge);
     bottom: var(--solo-corner-clearance, var(--panel-edge));
     width: var(--solo-action-width, 320px);
   }
   .city-panel {
+    container-type: inline-size;
     right: calc(var(--panel-edge) + var(--solo-action-width, 320px) + var(--panel-gap));
     bottom: var(--panel-edge);
     width: min(520px, calc(100% - var(--solo-action-width, 320px)
       - var(--world-minimap-width, 200px) - 4 * var(--panel-edge)));
     max-height: calc(100% - var(--solo-below-bars, 116px) - 2 * var(--panel-edge));
+  }
+  /* In Debugger view, the standings masthead stands across the top instead of
+     Civ 6's top strip, so the city panels start below it and clear the build
+     marker at the foot rather than covering the standings row. */
+  body.debugger-view:not(.civ6-frame) #cityscreen {
+    --solo-bar-top: var(--panel-edge);
+    --solo-below-bars: var(--panel-edge);
+    --solo-corner-clearance: calc(var(--panel-edge) + var(--buildmark-clearance, 0px));
+  }
+  body.debugger-view:not(.civ6-frame):not(.overlay-players-hidden) #cityscreen {
+    --solo-bar-top: calc(var(--player-hud-top, var(--panel-edge))
+      + min(var(--player-hud-height, 106px), var(--player-hud-max-height))
+      + var(--panel-gap));
+    --solo-below-bars: var(--solo-bar-top);
+  }
+  body.debugger-view:not(.civ6-frame):not(.overlay-players-hidden):not(.overlay-victory-hidden)
+    #maparea.player-hud-compact #cityscreen {
+    --solo-bar-top: calc(var(--player-hud-top, var(--panel-edge))
+      + min(var(--player-hud-height, 106px), var(--player-hud-max-height))
+      + var(--compact-victory-hud-height) + 2 * var(--panel-gap));
+    --solo-below-bars: var(--solo-bar-top);
   }
   /* The corner's own list of what the idle city could build is the panel
      standing right above it; twice is once too many. */
@@ -2897,7 +2969,7 @@
   .city-head-name { color: var(--gold-bright); font: 600 20px/1 Georgia, serif; }
   .city-head-sub { margin-top: 5px; color: var(--muted); font-size: var(--type-small); letter-spacing: .05em; }
   .city-head button { margin: 0; padding: 6px 9px; flex: none; }
-  .city-dossier { min-height: 0; overflow: auto; padding: 10px 12px 12px; }
+  .city-dossier { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 12px 12px; }
   .city-build { padding: 0; }
   .build-head { padding: 11px 12px 0; border-bottom: 1px solid #40534b; }
   .build-title {
@@ -2913,8 +2985,14 @@
   }
   .build-tabs button:hover { color: var(--text); transform: none; }
   .build-tabs button[aria-selected="true"] { color: var(--gold-bright); border-color: #536c63; background: #1b2a23; }
-  .build-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 12px; }
+  .build-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 10px 12px; }
   .city-yields { display: grid; gap: 5px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 9px; }
+  /* When the city card narrows (e.g. 1024px desktop beside the minimap and
+     build drawer, or an 844x390 landscape phone split 50/50), six columns
+     squeeze "PRODUCTION" past its button edge. */
+  @container (max-width: 430px) {
+    .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  }
   .city-yield-icon {
     width: 26px; height: 26px; border-radius: 50%;
     background: url("/assets/civ6-yield-icons.png") calc(var(--cell) * 20%) 0 / 600% 100% no-repeat,
@@ -3221,9 +3299,16 @@
     display: none; padding: 9px 14px; color: #ffc0bd; background: #3b1e1de8;
     border: 1px solid #8d4a46; border-radius: 10px; box-shadow: var(--shadow);
   }
+  /* The result stands on the map and on nothing else (operator 2026-12-29:
+     "have the end game screen cover just part of the map area, but not the
+     victory tracker or player stats area"). syncResultRoom (app.js) writes
+     the four measurements: the middle of the ground those two leave open, and
+     its size. Every width and height of the card below is a part of that. */
   #winner {
-    position: absolute; z-index: 18; top: 44%; left: 50%; transform: translate(-50%,-50%);
-    display: none; width: min(520px, calc(100% - 2 * var(--workspace-inline-inset)));
+    --result-x: 50%; --result-y: 50%; --result-width: 100%; --result-height: 100%;
+    position: absolute; z-index: 18; top: var(--result-y); left: var(--result-x); transform: translate(-50%,-50%);
+    display: none; width: min(520px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    max-height: calc(var(--result-height) - 2 * var(--panel-edge)); overflow-y: auto; overscroll-behavior: contain;
     min-width: 0; padding: clamp(22px, 4vmin, 34px) clamp(22px, 5vmin, 44px); text-align: center;
     color: var(--gold-bright); font: 600 28px/1.2 Georgia, serif;
     background: radial-gradient(circle at top, #2c3524, #0c1714f7 65%); border: 1px solid var(--gold);
@@ -3252,7 +3337,7 @@
      turn and the time stands on the card's centre line, however long either
      is (operator 2026-12-23: "lets use | instead of dot on the turn and time
      line and have the | centered"): equal columns on its two sides. */
-  .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
+  .winner-title:has(.winner-turn) { font-size: clamp(21px, calc(var(--result-width) * .027), 30px); line-height: 1.15; text-wrap: balance; }
   .winner-title .winner-turn { display: block; margin-bottom: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
   .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
   .winner-turn > :first-child { text-align: right; }
@@ -3271,7 +3356,8 @@
      card's other widths, below), and a map area too narrow or too short for
      them scrolls the table inside the card, its heads held at the top. */
   .winner-content > .final-standings {
-    max-height: min(46vh, 480px); margin-top: 12px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
+    /* A short map takes its height from the table, never from the menu under it. */
+    max-height: clamp(120px, calc(var(--result-height) - 274px), 480px); margin-top: 12px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
     border-top: 1px solid #d7b66a55; color: #e6ebe8; text-align: left;
     font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;
   }
@@ -3279,14 +3365,19 @@
   .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }
   /* The type and the gaps between the columns are set by the room the card has
      for them, which the side panel changes as much as the window does.
-     Fifteen columns of a long game's figures (four digits in every yield, a
-     capital lost, a player of eighteen letters) ask for 937 px as they stand
-     above, which a 1280 px window has with its panel open, and for 989, 1031
-     and 1087 px in the three steps up: measured in Chrome, 2026-12-24. So the
-     last column, the score the rows are ordered by, is not the one cut off. */
-  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }
-  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
-  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }
+     Sixteen columns of a long game's figures (four digits in every yield, a
+     capital lost, a player of eighteen letters) ask for 998 px as they stand
+     above, and for 1050, 1092 and 1148 px in the three steps up: measured in
+     Chrome, 2026-12-29. A 1280 px window with its panel open has 937, and
+     there the rating a player came with is left to the Game Elo's own note.
+     So the last column, the score the rows are ordered by, is not cut off. */
+  @container final-standings (max-width: 998px) {
+    .final-standings table:has(.game-elo) .elo { display: none; }
+    .final-standings th.game-elo { width: min-content; white-space: normal; }
+  }
+  @container final-standings (min-width: 1051px) { .final-standings table { font-size: 14px; } }
+  @container final-standings (min-width: 1095px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
+  @container final-standings (min-width: 1151px) { .final-standings th, .final-standings td { padding-inline: 6px; } }
   .final-standings thead th {
     position: sticky; top: 0; z-index: 1; padding-block: 2px 6px; background: #0d1011;
     color: #b3bdb8; font: 800 .79em/1.2 var(--font-ui); letter-spacing: .06em; text-transform: uppercase;
@@ -3309,7 +3400,7 @@
   .final-stat.tourism { --stat-color: #e9b5dd; } .final-stat.faith { --stat-color: #eee7cf; }
   .final-stat.gold { --stat-color: #e8c64c; } .final-stat.military { --stat-color: #f2a09b; }
   .final-stat.suzerain { --stat-color: #8dd6b1; } .final-stat.wonders { --stat-color: #e9d88e; }
-  .final-stat.score { --stat-color: var(--gold-bright); } .final-stat.elo { --stat-color: #e6ebe8; }
+  .final-stat.score { --stat-color: var(--gold-bright); } :is(.final-stat.elo, .final-stat.game-elo) { --stat-color: #e6ebe8; }
   .final-stat b { display: inline-block; min-width: 1.7em; padding: 2px 4px; color: var(--stat-color); font-weight: 800; }
   .final-stat b.category-leader {
     border-radius: 4px; background: #000000a6; box-shadow: inset 0 0 0 1.5px var(--stat-color);
@@ -3357,18 +3448,22 @@
     .final-standings tr > :first-child { left: 0; }
     /* A pixel past the edge: at a part of a pixel the held column is painted
        short of it, and what passes under showed there as slivers of figures. */
-    .final-standings tr > :last-child { right: -1px; border-left: 1px solid #d7b66a55; }
+    .final-standings tr > :last-child { right: -1px; padding-left: 6px; border-left: 1px solid #d7b66a55; box-shadow: -8px 0 10px -6px #000000e0; }
     .final-standings thead tr > :is(:first-child, :last-child) { z-index: 2; }
     /* Square, or the cells passing under show at the box's round corners. */
     .final-standings tr.final-winner > :is(:first-child, :last-child) { border-radius: 0; background: #221e13; }
+    .final-standings tr.final-winner > :last-child {
+      box-shadow: -8px 0 10px -6px #000000e0, inset -1.5px 0 0 var(--gold-bright), inset 0 1.5px 0 var(--gold-bright), inset 0 -1.5px 0 var(--gold-bright);
+    }
     /* What passes under a held cell must not show through a fallen one. */
     .final-standings tr.final-dead > :is(:first-child, :last-child) { opacity: 1; }
     .final-standings tr.final-dead > :is(:first-child, :last-child) > * { opacity: .55; }
   }
-  /* On a phone the player's name stands under the civilization, and more of
-     the figures fit between the two. */
+  /* Under 937 px the player's name stands under the civilization, and every
+     figure has its room again: the longest ask for 790 px so, and for 875 with
+     the name on one line (measured in Chrome, 2026-12-29). */
   .final-name { display: none; }
-  @media (max-width: 760px) {
+  @container final-standings (max-width: 936px) {
     .final-standings .final-player { display: none; }
     .final-name {
       display: block; max-width: 17em; margin-top: 3px; overflow: hidden;
@@ -3381,6 +3476,11 @@
        read "Diplomatic -1", another figure. */
     .final-standings td.final-closest { white-space: normal; }
   }
+  /* With the room, the name is one line and the map keeps the height of another. */
+  @container final-standings (min-width: 876px) {
+    .final-name { max-width: 21em; }
+    .final-name .player-line { display: inline; }
+  }
   /* An upright phone has no room for the name's end either: the version, which
      is every row's. The narrowest have none for the Elo. This leaves the
      closest victory whole beside "Gran Colombia" and in a wide typeface (a
@@ -3390,7 +3490,7 @@
     .final-standings th, .final-standings td { padding-inline: 1.5px; }
   }
   @container final-standings (max-width: 300px) {
-    .final-standings :is(th, td).elo { display: none; }
+    .final-standings :is(th, td):is(.elo, .game-elo) { display: none; }
   }
   /* Each figure takes its word's own width: five equal shares of a phone ran
      two of them together, "PopulationTechnologies". */
@@ -3401,18 +3501,24 @@
   .reign-stat { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
   .reign-stat b { color: #f3e5bd; font: 700 19px/1.1 Georgia, serif; font-variant-numeric: tabular-nums; }
   .reign-stat small { color: var(--muted); font: 700 10px/1.25 var(--font-ui); letter-spacing: .04em; text-align: center; }
+  /* Below 440px five columns squeeze Population/Technologies/Wonders together:
+     wrap cleanly into centered 3+2 rows with full-width labels. */
+  @media (max-width: 440px) {
+    .reign { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px; }
+    .reign-stat { flex: 0 1 28%; min-width: max-content; }
+  }
   /* The game in figures (gameStatsMarkup, app_moments.js). A result card
      holding the graphs is the end screen: it takes the map area, its verdict
      folds into one band across the top, and the charts share everything
      under the band in a fixed arrangement, so nothing scrolls. */
   #winner:has(.game-stats) {
-    top: 50%; width: min(1680px, calc(100% - 2 * var(--workspace-inline-inset)));
-    height: min(1180px, calc(100% - 24px)); padding: 14px 18px 16px; overflow: hidden;
+    width: min(1680px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    height: min(1180px, calc(var(--result-height) - 2 * var(--panel-edge))); padding: 14px 18px 16px; overflow: hidden;
     container: winner-stats / inline-size;
   }
   /* Up to three civilizations sit in one row, which needs no more height
      than this to read. */
-  #winner:has(.game-stats-one-row) { height: min(600px, calc(100% - 24px)); }
+  #winner:has(.game-stats-one-row) { height: min(600px, calc(var(--result-height) - 2 * var(--panel-edge))); }
   /* The band. Each part of the verdict is a child of the card's content and
      gets a named place: what happened and when on the left, the answers on
      the right. A watched game has the count there and its menu on a line of
@@ -3467,8 +3573,8 @@
   /* A watched result with the final standings under its lines is as wide as
      their columns need, where the map area has the room. */
   #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-    top: 47%; width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));
-    padding-inline: clamp(12px, 2.2vmin, 24px);
+    width: min(1211px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    padding: clamp(12px, calc(var(--result-height) * .036), 34px) clamp(12px, 2.2vmin, 24px);
   }
   #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -3536,13 +3642,19 @@
      the others are back with Hide charts, and the card slides under charts
      tall enough to read. */
   @media (max-width: 640px), (max-height: 480px) {
-    #winner:has(.game-stats) { height: auto; max-height: calc(100% - 12px); padding: 12px 12px 14px; overflow-y: auto; }
+    #winner:has(.game-stats) { height: auto; padding: 12px 12px 14px; overflow-y: auto; }
     #winner:has(.game-stats) .winner-content { height: auto; }
     #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) > .winner-playon:not(#finale-charts) { display: none; }
     #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) .winner-again { padding-inline: 6px; font-size: 14px; }
     #winner .game-stats-grid { flex: none; grid-template-rows: none; gap: 8px; }
     #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
+  }
+  @media (max-width: 640px) {
+    #winner .game-stats-grid { grid-template-columns: repeat(min(var(--gs-cols, 2), 2), minmax(0, 1fr)); }
+  }
+  @media (max-width: 359px) {
+    #winner .game-stats-grid { grid-template-columns: minmax(0, 1fr); }
   }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
@@ -3580,10 +3692,21 @@
     color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .game-stats-civ figcaption small span + span::before { content: "\00b7"; margin-right: 5px; }
-  .gs-by { color: #cbd3ce; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .gs-by { color: #cbd3ce; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .gs-won, .gs-out { margin-left: auto; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
   .gs-won { color: var(--gold-bright); }
   .gs-out { color: var(--muted); }
+  /* On fixed-height desktop grids (e.g. 10-16 players in 3-4 rows), keep the
+     agent/version line compact and single-line with ellipsis so each plot
+     keeps >= 60px of drawing height instead of staying blank. */
+  @media (min-width: 641px) and (min-height: 481px) {
+    .gs-civ { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gs-by {
+      flex: 1 1 0; min-width: 0;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .gs-won, .gs-out { flex: none; white-space: nowrap; }
+  }
   /* The chart is drawn for the pixels of this box and laid over it, so the
      drawing never sets the size it was measured from. */
   .game-stats-plot { flex: 1; position: relative; min-height: 0; overflow: hidden; }
@@ -3667,7 +3790,7 @@
   .metric { padding: 7px 6px; text-align: center; border-radius: 8px; background: #091310; border: 1px solid #1e332e; }
   .metric b { display: block; color: var(--text); font-size: var(--type-body); }
   .metric span { color: var(--faint); font-size: var(--type-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-  .event-list { flex: 1 1 auto; min-height: 168px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
+  .event-list { flex: 1 1 auto; min-height: 168px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable; }
   .event-list > * { flex: 0 0 auto; }
   .event-item { min-height: 42px; display: grid; grid-template-columns: 25px 1fr; gap: 8px; padding: 8px; border-left: 2px solid #49645a; background: #0b1613; border-radius: 4px 9px 9px 4px; }
   .event-item.important { border-left-color: var(--gold); background: linear-gradient(90deg, #302713, #0b1613 72%); box-shadow: inset 0 0 0 1px #d7b66a18; }
@@ -3701,7 +3824,7 @@
   .log-filter select { width: 100%; min-width: 0; padding: 4px 24px 4px 8px; font-size: var(--type-secondary); }
 
   /* AI decision factors — the selected civilization's live decision history. */
-  .reason-list { flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
+  .reason-list { flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable; }
   .reason-list > * { flex: 0 0 auto; }
   /* Two of the 240 entries show. The rest are not drawn while the list rests at
      its top; scrolled, all have their real height, so that new entries above
@@ -3736,7 +3859,7 @@
   .reason-gap { padding: 5px 8px; border-radius: 5px; background: #1a1410; border: 1px dashed #6b563a; color: #cbb188; font-size: var(--type-label); text-align: center; }
 
   /* War log — compact conflict infoboxes, one per declaration */
-  .war-list { container: war-log / inline-size; flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
+  .war-list { container: war-log / inline-size; flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable; }
   .war-list > * { flex: 0 0 auto; }
   .war-card { overflow: hidden; border: 1px solid #6c514b; border-radius: 5px; background: #0b1613; box-shadow: inset 0 0 0 1px #0007; }
   .war-card.ended { border-color: #435e54; }
@@ -3901,7 +4024,7 @@
     --politics-ground: #12211e; --politics-lit: #213a34; --politics-cell: 22px; --politics-disc: #0b1513;
     --politics-head: 100px;
     position: relative; isolation: isolate; overflow: auto; max-width: 100%; max-height: calc(220px + var(--politics-head));
-    overscroll-behavior-x: contain; scrollbar-color: #385148 transparent; scrollbar-width: thin;
+    overscroll-behavior: contain; scrollbar-color: #385148 transparent; scrollbar-width: thin;
   }
   /* Never less than the names along the top and six rows, so a six-player
      world is read whole on any window, plus a scrollbar's width. A larger
@@ -3960,6 +4083,12 @@
     background: var(--civ); font-weight: 650;
   }
   .politics-matrix tbody th > .politics-name { margin: 0 6px 0 2px; }
+  /* In a compact 220px tablet deck, slightly narrower matrix cells and civ
+     plates let all six standard civilizations fit without clipping the 6th. */
+  #side[data-type-size="compact"] .politics-list { --politics-cell: 18px; }
+  #side[data-type-size="compact"] .politics-name { max-width: 66px; padding: 0 3px; font-size: var(--type-micro); }
+  #side[data-type-size="compact"] .politics-matrix tbody th > .politics-name { margin: 0 3px 0 1px; }
+  #side[data-type-size="compact"] .politics-matrix thead th > .politics-name { width: 14px; padding: 3px 0 4px; }
   .politics-key { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 6px 0 0; color: var(--muted); font-size: var(--type-label); }
   .politics-key > span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
   .politics-key > .politics-key-note { flex-basis: 100%; color: var(--faint); white-space: normal; }
@@ -4054,7 +4183,8 @@
   .spec-controls #restart-sim::before { content: "↻"; margin-right: 5px; font-size: var(--type-body); }
   /* A narrow deck leaves this button a word and a glyph's width; the word was
      running out over the button's own edge. */
-  #side[data-type-size="compact"] .spec-controls #restart-sim { padding-inline: 5px; letter-spacing: 0; }
+  #side[data-type-size="compact"] .spec-controls #restart-sim { padding-inline: 4px; font-size: var(--type-secondary); letter-spacing: 0; }
+  #side[data-type-size="compact"] .spec-controls #restart-sim::before { margin-right: 3px; }
   /* Choosing single player turns this one control into the way into that game,
      so it says which game it starts instead of leaving "Restart sim" over a
      single-player subtitle. A start is not a restart: the glyph changes too.
@@ -4090,24 +4220,26 @@
     border-color: #efd184; box-shadow: 0 7px 22px #0005, inset 0 1px #fff7;
   }
   .spec-controls #restart-sim.primary .sub { color: #51401f; }
-  .speed-row, .view-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; margin-top: 9px; }
+  .speed-row, .view-row { display: grid; grid-template-columns: minmax(0, auto) minmax(76px, 1fr); align-items: center; gap: 10px; margin-top: 9px; }
+  .speed-row > span, .view-row > span { min-width: 0; }
+  .speed-row > select, .view-row > select { min-width: 0; }
   .speed-row span, .view-row span { color: var(--muted); font-size: var(--type-small); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-  /* The narrow desktop deck makes the long label wrap before it sacrifices the
-     chosen quality's readable name. Other observation rows retain their
-     established proportions. */
-  .render-resolution-row { grid-template-columns: minmax(0, 1fr) minmax(104px, 1fr); }
+  /* Stack label above select in the narrow Performance options card, matching
+     .resource-display-setting, so neither "Performance" / "Render resolution"
+     nor the chosen preset/resolution gets cut off mid-word. */
+  .render-resolution-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .render-resolution-row > span, .render-resolution-row > select { min-width: 0; }
-  .render-resolution-row > span { overflow-wrap: anywhere; }
+  .render-resolution-row > select { width: 100%; }
   /* This is host-wide pressure, not a promise that the viewer owns a fixed
      share. The cap is therefore a decision point for the controls below, not
      a throttling control that could silently weaken a running game. */
   .machine-loads {
-    display: grid; gap: 7px; margin-bottom: 12px; padding: 9px 10px 10px;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; margin-bottom: 12px; padding: 9px 10px 10px;
     border: 1px solid #385149; border-radius: 9px; background: #09131080;
   }
   .machine-load-row {
-    display: grid; grid-template-columns: 48px minmax(34px, 1fr) 38px auto;
-    align-items: center; gap: 7px; min-width: 0;
+    display: grid; grid-template-columns: 58px minmax(20px, 1fr) auto;
+    align-items: center; gap: 5px 7px; min-width: 0;
   }
   .machine-load-name, .machine-load-cap > span {
     color: var(--muted); font-size: var(--type-small); font-weight: 800;
@@ -4125,8 +4257,11 @@
     color: #c7d3cc; font: 800 var(--type-small)/1 var(--font-ui);
     font-variant-numeric: tabular-nums; letter-spacing: .02em; text-align: right;
   }
-  .machine-load-cap { display: flex; align-items: center; gap: 4px; min-width: 0; }
-  .machine-load-cap select { min-width: 56px; padding: 4px 5px; font-size: var(--type-small); }
+  .machine-load-cap {
+    grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; min-width: 0;
+  }
+  .machine-load-cap select { min-width: 68px; padding: 4px 6px; font-size: var(--type-small); }
   .machine-load-row.is-near-cap .machine-load-value { color: #e3c978; }
   .machine-load-row.is-near-cap .machine-load-meter > span { background: linear-gradient(90deg, #c99948, #edd179); }
   .machine-load-row.is-over-cap .machine-load-value { color: #eea09a; }
@@ -4160,6 +4295,7 @@
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none;
   }
   #newgame-options input[type="number"]:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
+  #newgame-options input[type="number"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   #newgame-options .setup-number-hint { display: block; margin-top: 3px; color: var(--faint); font-size: var(--type-label); line-height: 1.3; }
   /* The world's own seed, under the field it is no longer copied into. A
      class with `display` outranks the user agent's `[hidden]`, so the line
@@ -4307,9 +4443,9 @@
   /* One menu per overlay. The checkbox in the header shows or hides the
      overlay itself without opening the menu; the title bar is what expands
      it, so presence and settings are two different gestures on one row. */
-  .overlay-menus { display: grid; gap: 6px; }
+  .overlay-menus { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
   .overlay-menu {
-    overflow: hidden; border: 1px solid var(--line-soft); border-radius: 8px;
+    overflow: hidden; min-width: 0; border: 1px solid var(--line-soft); border-radius: 8px;
     background: #0a151277;
   }
   .overlay-menu > summary {
@@ -4331,14 +4467,14 @@
     color: var(--faint); font-size: var(--type-label); font-weight: 650;
     letter-spacing: 0; text-transform: none;
   }
-  .overlay-menu-body { display: grid; gap: 7px; padding: 8px; }
-  .overlay-menu-help { line-height: 1.35; }
-  .overlay-menu-reset { justify-self: start; }
+  .overlay-menu-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; padding: 8px; }
+  .overlay-menu-help { min-width: 0; line-height: 1.35; }
+  .overlay-menu-reset, .overlay-layout-reset { justify-self: start; max-width: 100%; white-space: normal; text-align: left; }
   /* The standings' column roster: check a column in or out of the table,
      drag a row to put the columns in a different order. */
-  .hud-column-list { display: grid; gap: 2px; }
+  .hud-column-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
   .hud-column-item {
-    display: flex; align-items: center; gap: 7px; padding: 3px 6px;
+    display: flex; align-items: center; gap: 7px; min-width: 0; padding: 3px 6px;
     border: 1px solid transparent; border-radius: 6px; background: #ffffff06;
     cursor: grab;
   }
@@ -4422,7 +4558,7 @@
 
   /* Tech and civic overlay */
   #pedia {
-    position: absolute; z-index: 16;
+    position: absolute; z-index: 18;
     inset: var(--workspace-wide-block-inset) var(--workspace-wide-inline-inset);
     display: none; flex-direction: column;
     padding: 18px; border: 1px solid #536c63; border-radius: 18px;
@@ -4438,17 +4574,19 @@
     flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #3d5850; border-radius: 8px;
     background: #0b1a16; color: inherit; font: inherit;
   }
+  #pediaq:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   #pediabody { display: grid; flex: 1; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; min-height: 0; }
-  #pedialist { overflow-y: auto; padding-right: 4px; }
+  #pedialist { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   #pedialist .pedia-cat {
     margin: 10px 0 4px; color: #82968f; font-size: var(--type-small); font-weight: 850; letter-spacing: .08em;
   }
   #pedialist button {
-    display: block; width: 100%; padding: 4px 7px; border: 0; border-radius: 6px;
-    background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+    display: block; width: 100%; margin: 0; padding: 4px 7px; border: 0; border-radius: 6px;
+    background: none; color: inherit; font: inherit; text-align: left; white-space: normal;
+    overflow-wrap: break-word; cursor: pointer;
   }
   #pedialist button:hover, #pedialist button.on { background: #ffffff14; }
-  #pediadetail { overflow-y: auto; padding-right: 4px; }
+  #pediadetail { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   #pediadetail h3 { margin: 0 0 2px; font-size: 17px; }
   #pediadetail .pedia-summary { margin-bottom: 12px; color: var(--muted); }
   #pediadetail .pedia-fact { display: flex; gap: 10px; padding: 3px 0; border-top: 1px solid #ffffff0d; }
@@ -4460,7 +4598,7 @@
     background: none; color: inherit; font: inherit; font-size: var(--type-control); cursor: pointer;
   }
   #tree {
-    position: absolute; z-index: 15;
+    position: absolute; z-index: 18;
     inset: var(--workspace-block-inset) var(--workspace-inline-inset);
     display: none; flex-direction: column;
     padding: 20px; border: 1px solid #536c63; border-radius: 18px;
@@ -4485,7 +4623,7 @@
   #treetitle .tree-study b { color: var(--blue); }
   #tree[data-kind="civics"] #treetitle .tree-study b { color: #c9a2ee; }
   #treetitle .tree-tally { color: var(--faint); font-weight: 700; }
-  #treecols { position: relative; display: flex; gap: 46px; flex: 1; overflow: auto; align-items: flex-start; padding-bottom: 6px; }
+  #treecols { position: relative; display: flex; gap: 46px; flex: 1; overflow: auto; overscroll-behavior: contain; align-items: flex-start; padding-bottom: 6px; }
   .tlines { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; overflow: visible; }
   .tlines path { fill: none; stroke: #3a5249; stroke-width: 1.5; opacity: .55; transition: stroke .12s, opacity .12s; }
   .tlines path.studied { stroke: #4f7f60; opacity: .5; }
@@ -4589,7 +4727,7 @@
   .trade-filter { width: auto; margin: 0; padding: 7px 12px; border-radius: 999px; background: #12221e; border-color: #344c43; font-size: var(--type-small); }
   .trade-filter.active { color: #201b0e; background: var(--gold-bright); border-color: var(--gold-bright); }
   #tradecount { margin-left: auto; color: var(--faint); font-size: var(--type-small); letter-spacing: .07em; text-transform: uppercase; }
-  #tradelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 14px 20px 24px; overflow-y: auto; }
+  #tradelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 14px 20px 24px; overflow-y: auto; overscroll-behavior: contain; }
   .quick-deal { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: 92px; padding: 12px; border: 1px solid #344d43; border-radius: 14px; background: linear-gradient(135deg, #12241f, #0c1714); box-shadow: inset 0 1px #ffffff08; }
   .quick-deal:hover { border-color: #7b8263; background: linear-gradient(135deg, #182d26, #101d19); }
   .deal-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: #d7b66a12; border: 1px solid #d7b66a35; font-size: 22px; }
@@ -4629,12 +4767,12 @@
     grid-column: 1 / -1; display: grid; gap: 5px; padding: 8px 9px 9px;
     border: 1px solid #2c4239; border-radius: 11px; background: #0a1512b8;
   }
-  .autoplay-fields { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 5px; }
+  .autoplay-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .autoplay-field { display: grid; gap: 3px; min-width: 0; }
   .autoplay-field > span {
     color: var(--muted); font-size: var(--type-label); letter-spacing: .07em; text-transform: uppercase;
   }
-  .autoplay-bar select { width: 100%; margin: 0; }
+  .autoplay-bar select { width: 100%; margin: 0; padding: 7px 22px 7px 8px; font-size: var(--type-small); text-overflow: ellipsis; }
   .autoplay-bar button { width: 100%; margin: 0; }
   .autoplay-bar.running button { border-color: #9f8050; color: var(--gold); }
   .autoplay-note {
@@ -4644,6 +4782,7 @@
   #capture-choice {
     position: absolute; z-index: 24; left: 50%; top: 50%;
     width: min(520px, calc(100% - 2 * var(--workspace-inline-inset)));
+    max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
     display: none; transform: translate(-50%, -50%); padding: var(--modal-padding);
     color: var(--text); border: 1px solid #9f8050; border-radius: 18px;
     background: radial-gradient(circle at 25% 0, #3a3024f8, #091310fc 62%);
@@ -4655,6 +4794,9 @@
   .capture-copy { margin: 9px 0 17px; color: var(--muted); font-size: var(--type-control); line-height: 1.55; }
   .capture-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; }
   .capture-actions button { margin: 0; min-height: 43px; }
+  @media (max-width: 480px) {
+    .capture-actions > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
 
   /* A wide desktop can show more civilizations without changing the HUD's
      hierarchy or pushing it farther down the map. */
@@ -4673,12 +4815,11 @@
   @media (max-width: 720px) {
     body { display: block; }
     #maparea { height: 100%; }
-    #side { position: fixed; inset: 132px auto 8px 8px; width: min(390px, calc(100% - 16px)); min-width: 0; flex-basis: auto; height: auto; max-height: calc(100dvh - 140px); border: 1px solid #40584f; border-radius: 16px; }
+    #side { position: fixed; z-index: 35; inset: 132px auto 8px 8px; width: min(390px, calc(100% - 16px)); min-width: 0; flex-basis: auto; height: auto; max-height: calc(100dvh - 140px); border: 1px solid #40584f; border-radius: 16px; }
     #side.sidebar-width-custom { width: min(var(--sidebar-width), calc(100% - 16px)); min-width: 0; flex-basis: auto; }
     body.sidebar-hidden #side { width: min(390px, calc(100% - 16px)); transform: translateX(calc(-100% - 16px)); opacity: 0; }
     #map-controls-dock { right: 0; }
     #ubar { min-width: 0; width: calc(100% - 28px); bottom: 18px; }
-    #trade { inset: 2% 8px; }
     .trade-balance { display: none; }
     #tradelist { grid-template-columns: 1fr; padding-inline: 10px; }
   }
@@ -4712,6 +4853,7 @@
      column before a second column becomes a sliver. */
   @container map-stage (max-width: 760px) {
     #empire, #diplomacy, #cityscreen, #tree, #pedia, #trade { border-radius: 14px; }
+    #empire, #diplomacy, #tree, #pedia, #trade { inset: 4px 6px; }
     .empire-head, .diplo-head, .city-head, .trade-head { gap: 10px; padding: 12px 13px 10px; }
     .empire-body, .diplo-body { padding: 12px 13px 15px; }
     /* Twelve tabs stacked beside the title left no room for the screen under
@@ -4723,20 +4865,27 @@
     /* A stage this narrow has no edge to dock against: the two panels stack
        into one sheet over the map, the city above what it can build. */
     #cityscreen.open {
-      inset: var(--workspace-block-inset) var(--workspace-inline-inset);
+      inset: 4px 6px;
       display: flex; flex-direction: column; overflow: hidden; pointer-events: auto;
       border: 1px solid #536c63;
       background: radial-gradient(circle at 12% 0, #1d322df5, #091310fc 58%);
       box-shadow: 0 28px 100px #000e; backdrop-filter: blur(20px);
     }
-    .city-panel, .city-build {
+    @media (min-height: 481px) {
+      body.civ6-frame #cityscreen.open { top: calc(var(--civtop-height, 42px) + 4px); }
+    }
+    #cityscreen.open .city-panel, #cityscreen.open .city-build {
       position: static; width: auto; max-height: none; border: 0; border-radius: 0;
       background: none; box-shadow: none; backdrop-filter: none; animation: none;
     }
-    .city-panel { flex: 0 1 auto; max-height: 48%; border-bottom: 1px solid var(--line-soft); }
+    .city-panel { flex: 0 1 auto; max-height: 54%; border-bottom: 1px solid var(--line-soft); }
     .city-build { flex: 1; min-height: 0; }
     .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .diplo-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    #pedia { padding: 12px 13px; }
+    #pediahead { flex-wrap: wrap; row-gap: 8px; }
+    #pediahead b { margin-right: auto; }
+    #pediaq { order: 3; flex: 1 0 100%; }
     #pediabody { grid-template-columns: minmax(104px, .5fr) minmax(0, 1fr); gap: 8px; }
     #pediadetail .pedia-fact { flex-direction: column; gap: 1px; }
     #pediadetail .pedia-fact span:empty { display: none; }
@@ -4750,6 +4899,20 @@
     .quick-deal .deal-icon { width: 38px; height: 38px; font-size: 19px; }
     .quick-deal .deal-action { grid-column: 2; min-width: 0; text-align: left; }
     .quick-deal .deal-action button { width: auto; }
+  }
+  @container map-stage (max-width: 480px) {
+    #pediabody { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(110px, 34%) minmax(0, 1fr); gap: 10px; }
+    #pedialist { padding-bottom: 8px; border-bottom: 1px solid #ffffff14; }
+  }
+  @container map-stage (max-width: 360px) {
+    .city-panel { max-height: 60%; }
+    .city-head { padding: 8px 10px 7px; }
+    .city-head-name { font-size: 17px; }
+    .city-head-sub { margin-top: 3px; }
+    .city-dossier { padding: 8px 10px 10px; }
+    .city-yields { gap: 4px; margin-bottom: 6px; }
+    .city-yield { padding: 4px 2px; gap: 1px; }
+    .city-yield-icon { width: 22px; height: 22px; }
   }
 
   /* The standings are the map's masthead, with the turn plate as the left cell
@@ -4803,6 +4966,7 @@
        floor only. */
     --hud-ident-min: 30px; --hud-ident-num-min: 60px;
     --hud-odds-min: 36px; --hud-odds-trend-min: 22px;
+    --hud-game-elo-min: 72px;
     /* A player's name stands on the label floor, and its rating on one of
        its own. At a table of rated agents syncRatedPlayerFloors() raises
        both to what the widest handle and rating need to be shown whole. */
@@ -4813,10 +4977,11 @@
        every width. */
     --hud-closest-min: 48px;
     --hud-rank-min: 30px;
-    /* The corner close control stands over the end of the heading row. Rows and
-       heading both give up this lane, so the last column's head is never under
-       it and every column stays aligned with its own figures. */
-    --hud-close-gutter: 18px;
+    /* The corner close control (20px wide, 3px inset) stands over the end of
+       the heading row. Rows and heading both give up this lane, so the last
+       column's head clears it with breathing room and stays aligned with its
+       own figures. */
+    --hud-close-gutter: 24px;
     /* How much of the flexible width the identity block asks for relative to
        the values, over and above the sum of its own columns. A wide panel can
        afford whole names; a narrow one gives the identity up first, because a
@@ -4842,6 +5007,7 @@
       minmax(var(--hud-odds-min), .55fr)
       minmax(var(--hud-odds-trend-min), .2fr)
       minmax(var(--hud-odds-min), .55fr)
+      minmax(var(--hud-game-elo-min), 1.4fr)
       minmax(var(--hud-ident-min), 2.035fr)
       minmax(var(--hud-closest-min), 2.035fr)
       minmax(var(--hud-ident-min), 1.3fr)
@@ -4957,6 +5123,7 @@
     display: grid; place-items: center; border-left: 0;
     font-size: var(--type-caption); letter-spacing: .015em;
   }
+  .hud-head-stat.game_elo { text-transform: none; letter-spacing: 0; }
   .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
   /* Every data heading is also its sort target. The invisible button keeps the
      compact label's exact footprint; the active direction is a line under the
@@ -5197,6 +5364,18 @@
   }
   #playerhud .diplomacy-civ-link .diplomacy-identity-field {
     border-left-color: transparent;
+  }
+  /* The strategy has the whole second line, including the agenda gutter. */
+  #playerhud .diplomacy-identity-field.with-strategy {
+    display: grid; grid-template-columns: auto minmax(0, 1fr);
+    align-content: center; gap: 0; line-height: 1.08;
+  }
+  #playerhud .with-strategy .agenda-mark { margin-right: 0; }
+  #playerhud .with-strategy .agenda-mark:empty { display: none; }
+  #playerhud .with-strategy .diplomacy-civ { grid-column: 2; }
+  #playerhud .civ-strategy-name {
+    grid-column: 1 / -1; font-size: 10px; font-weight: 600;
+    overflow: hidden; text-overflow: ellipsis;
   }
   #playerhud .diplomacy-rank {
     min-width: 0; display: flex; align-items: center; justify-content: flex-end;
@@ -5623,6 +5802,7 @@
   /* A standing rail scrolls down, not across. Its paths trade places as the
      race moves, and the wheel must not be pulled along after one of them. */
   #victoryhud .hud-rail { overflow-x: hidden; overflow-y: auto; overflow-anchor: none; }
+  #victoryhud .hud-rail { overscroll-behavior: contain; }
   #victoryhud .hud-rail::-webkit-scrollbar { width: 3px; height: 3px; }
   /* The game's own clock, up the tracker's left edge: a gold bar that stands
      at the bottom on turn 1 and reaches the top on the last turn (operator,
@@ -5693,9 +5873,16 @@
   .turn-gauge-scale > b.long { font-size: 7.5px; letter-spacing: -.03em; }
   .turn-gauge-scale > b.cap { top: 0; padding-top: 5px; border-top: 0; transform: none; }
   /* A short bar, in the shallow band a narrow window gives the tracker, has
-     room for every other figure; the lines of the rest stay. */
+     room for every other figure; the lines of the rest stay. Shorter still,
+     keep only the cap (then the hairlines alone) so numbers never collide. */
   @container turn-gauge (max-height: 150px) {
     .turn-gauge-scale > b.minor { font-size: 0; }
+  }
+  @container turn-gauge (max-height: 74px) {
+    .turn-gauge-scale > b:not(.cap) { font-size: 0; }
+  }
+  @container turn-gauge (max-height: 28px) {
+    .turn-gauge-scale > b.cap { font-size: 0; }
   }
   /* A tracker too narrow to give the paths six millimetres keeps the bar
      and gives up the scale. */
@@ -5780,6 +5967,7 @@
     color: inherit; cursor: grab; touch-action: none; user-select: none;
   }
   .hud-section-heading.widget-drag-handle, .minimap-label.widget-drag-handle { width: 100%; }
+  .minimap-frame.minimap-world-planet > .minimap-label.widget-drag-handle { width: auto; }
   .widget-drag-handle:active { cursor: grabbing; }
   .widget-drag-handle::before {
     content: "\22ee"; flex: 0 0 auto; color: #d7b66aa6; font-size: var(--type-control);
@@ -5884,7 +6072,7 @@
       grid-template-columns: var(--turn-plate-width, 140px) minmax(0, 1fr);
       --hud-ident-min: 27.5px;
       --hud-watch-column: 70px;
-      --hud-stat-min: 32px; --hud-stat-gap: 2px;
+      --hud-stat-min: 33px; --hud-stat-gap: 4px;
     }
     /* Watch-as takes no width override here. The All button above it does not
        narrow at this breakpoint either, and this column is the one the two
@@ -5964,7 +6152,7 @@
        outranks every other plate track, so it has to read the same property. */
     grid-template-columns: var(--turn-plate-width, 140px) minmax(0, 1fr);
     --hud-lock-column: 11px; --hud-watch-column: 70px; --hud-ident-min: 27.5px;
-    --hud-stat-min: 32px; --hud-stat-gap: 2px;
+    --hud-stat-min: 33px; --hud-stat-gap: 4px;
   }
   #maparea.player-hud-compact #victoryhud {
     top: calc(var(--player-hud-top, var(--panel-edge)) + min(var(--player-hud-height, 106px), var(--player-hud-max-height)) + var(--panel-gap));
@@ -6040,11 +6228,25 @@
   body.display-dedicated #maparea #victoryhud .victory-track { border-left: 0; border-top: 1px solid #ffffff0b; }
   body.display-dedicated #maparea #victoryhud .victory-track:first-child { border-top-color: transparent; }
   #maparea.player-hud-narrow #playerhud {
-    --hud-watch-column: 68px; --hud-ident-min: 21px; --hud-stat-min: 30px; --hud-stat-gap: 2px;
+    --hud-watch-column: 68px; --hud-ident-min: 21px; --hud-stat-min: 33px; --hud-stat-gap: 4px;
   }
   /* 68px holds a civilization's name and its mark: a row that cannot say whose
      it is says nothing. The table scrolls sideways for the rest. */
-  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
+  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 33px; --hud-stat-gap: 4px; }
+  /* When the standings scroll sideways with the corner close button visible,
+     keep the scroll viewport clear of it so column headings do not sit under ✕. */
+  #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: var(--hud-close-gutter); }
+  #maparea.player-hud-tiny #playerhud .diplomacy-card,
+  #maparea.player-hud-tiny #playerhud .ribbon-stat-heading { padding-inline-end: 2px; }
+  #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
+  #maparea.player-hud-tiny #playerhud .diplomacy-ribbon {
+    min-width: calc(var(--hud-table-min, 0px) - var(--hud-close-gutter, 24px) + 2px);
+  }
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: 0; }
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud .diplomacy-ribbon {
+    min-width: var(--hud-table-min, 0px);
+  }
   #maparea.player-hud-tiny #playerhud .ribbon-stat b { font-size: var(--type-label); }
   @media (max-width: 720px) {
     #playerhud { --hud-ident-min: 21px; }
@@ -6080,7 +6282,7 @@
   #playerhud[data-type-size="compact"] {
     grid-template-columns: var(--turn-plate-width, clamp(148px, 33%, 164px)) minmax(0, 1fr);
     --hud-ident-min: 25px;
-    --hud-stat-min: 32px; --hud-stat-gap: 2px;
+    --hud-stat-min: 33px; --hud-stat-gap: 4px;
   }
   #playerhud[data-type-size="compact"] > .player-standings:focus-visible {
     outline: 1px solid #d7b66a70; outline-offset: -1px; border-radius: 6px;
@@ -6367,7 +6569,11 @@
   @media (prefers-reduced-motion: reduce) {
     .section-label.overlay-return-flash { animation-duration: .01ms; }
     #world-transition::before, .world-transition-mark::before,
-    .world-transition-mark::after, #world-transition-stage::after { animation: none; }
+    .world-transition-mark::after, #world-transition-stage::after,
+    .notice.blocking::before, .notice.blocking::after,
+    .sidebar-section[open] > .sec, .section-flash,
+    #empire.open, #diplomacy.open, .city-panel, .city-build,
+    #pedia.open, #tree.open, #trade.open, #capture-choice.open { animation: none; }
   }
   /* ═══════════════════════════════════════════════════════════════════════
      THE CIVILIZATION VI ARRANGEMENT
@@ -6530,11 +6736,12 @@
   .civtop-timeline::after { content: ""; position: absolute; inset: -9px -3px; }
   .civtop-timeline i { color: var(--gold-bright); font-style: normal; font-size: 13px; }
   .civtop-btn {
-    flex: none; width: 27px; height: 27px; padding: 0; margin: 0; border-radius: 50%;
+    position: relative; flex: none; width: 27px; height: 27px; padding: 0; margin: 0; border-radius: 50%;
     display: grid; place-items: center; font-size: 14px; font-weight: 800;
     color: var(--gold-bright); border: 1px solid #4d685f; background: #0a1512c0;
   }
   .civtop-btn:hover { border-color: var(--gold); background: #12201c; transform: none; }
+  .civtop-btn:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 
   /* ---- the launch bar (LaunchBar.xml) ------------------------------- */
   /* Upper left, under the standings masthead, read left to right: the two
@@ -6717,6 +6924,9 @@
     top: var(--solo-below-bars); right: var(--panel-edge); bottom: var(--solo-corner-clearance);
     flex-direction: column-reverse; justify-content: flex-start; align-items: flex-end;
   }
+  @container map-stage (min-width: 761px) {
+    body.civ6-frame #notify:has(~ #leaderribbon:not([hidden])) { top: calc(var(--solo-below-bars) + 58px); }
+  }
   body.civ6-frame .notice:hover { transform: translateY(-3px); }
 
   /* ---- the selected unit (UnitPanel.xml) ---------------------------- */
@@ -6744,6 +6954,15 @@
     color: var(--text); border-radius: 14px; border: 1px solid #4d685f;
     background: #0a1512ee; box-shadow: var(--shadow); backdrop-filter: blur(18px);
   }
+  /* A narrow solo map stage (e.g. a 768px tablet with the command deck open)
+     still shows both the map controls and the action corner; compact both so
+     they keep clear of each other. */
+  @container map-stage (max-width: 620px) {
+    body.civ6-frame #actionpanel { width: clamp(200px, 38cqi, 240px); }
+    body.civ6-frame #zoomctl button { width: 30px; }
+    body.civ6-frame #zoomctl-main > button,
+    body.civ6-frame #spin-wrap { flex: 0 0 30px; width: 30px; }
+  }
   .action-head { display: grid; gap: 2px; min-width: 0; }
   .action-head:empty { display: none; }
   .action-eyebrow {
@@ -6758,7 +6977,8 @@
     color: var(--muted); font-size: var(--type-label); font-weight: 750; letter-spacing: .04em;
   }
   #actionoptions {
-    display: grid; gap: 4px; max-height: min(36vh, 320px); overflow: hidden auto; scrollbar-width: thin;
+    display: grid; grid-auto-rows: max-content; align-content: start; gap: 4px;
+    max-height: min(36vh, 320px); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
   #actionoptions:empty { display: none; }
   .action-option {
@@ -6852,11 +7072,12 @@
   .ubar-deed { width: fit-content; max-width: 328px; margin: -3px auto 8px; font-size: 12.5px; line-height: 1.45; }
   body.civ6-frame .ubar-deed { margin-left: 0; }
   .ubar-next {
-    flex: none; width: 26px; height: 26px; padding: 0; margin: 0 0 0 auto;
+    position: relative; flex: none; width: 26px; height: 26px; padding: 0; margin: 0 0 0 auto;
     display: grid; place-items: center; border-radius: 8px; font-size: 13px;
     color: var(--gold-bright); border: 1px solid #4d685f; background: #0d1a16;
   }
   .ubar-next:hover { transform: none; border-color: var(--gold); background: #16241f; }
+  .ubar-next:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 
   /* ---- the minimap (MinimapPanel.xml, `Anchor="L,B"`) --------------- */
   /* Civ 6 keeps the minimap and the buttons that drive it together in that
@@ -6911,17 +7132,32 @@
   body.civ6-frame.rankings-open #notify {
     right: calc(var(--victory-hud-width) + var(--panel-gap) + var(--panel-edge));
   }
+  /* The diplomacy ribbon sits inboard of the notification rail too, so when
+     the victory rail takes the right edge it steps clear of it as well. */
+  body.civ6-frame.rankings-open:not(.overlay-victory-hidden) #leaderribbon {
+    right: calc(var(--victory-hud-width) + 42px + 2 * var(--panel-gap) + var(--panel-edge));
+    max-width: calc(100% - var(--solo-track-width) - var(--victory-hud-width) - 42px - 6 * var(--panel-edge));
+  }
   /* Stacked into a band, the arena rail holds no edge, so the rail keeps it. */
   body.civ6-frame.rankings-open #maparea.player-hud-compact #notify {
     right: var(--panel-edge);
+  }
+  body.civ6-frame.rankings-open #maparea.player-hud-compact #leaderribbon {
+    right: calc(var(--panel-edge) + 42px + var(--panel-gap));
+    max-width: calc(100% - var(--solo-track-width) - 42px - 5 * var(--panel-edge));
   }
 
   /* ---- what a laboratory shows and a game does not ------------------ */
   /* The map controls dock keeps its zoom cluster; the deck's own restore
      handle stays with it, because `☰` on the top strip is the way back. */
   body.civ6-frame #modeline {
+    left: var(--panel-edge);
     bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--minimap-height)
       + 2 * var(--panel-gap));
+    max-width: min(360px, calc(100% - var(--solo-action-width) - 3 * var(--panel-edge)));
+  }
+  @container map-stage (max-width: 620px) {
+    body.civ6-frame #modeline { max-width: calc(100% - clamp(200px, 38cqi, 240px) - 3 * var(--panel-edge)); }
   }
 
   /* Narrow windows: the strip's resource chips are the first thing that can
@@ -6958,8 +7194,20 @@
      the corner, as it has on a phone held upright. */
   @media (max-height: 480px) {
     #winner:not(:has(.game-stats, .final-standings)) {
-      top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 12px 20px;
+      width: min(680px, calc(var(--result-width) - 16px)); padding: 10px 18px 14px;
     }
+    #winner:not(:has(.game-stats, .final-standings)) .reign { margin-top: 8px; padding: 6px 4px; }
+    #winner:not(:has(.game-stats, .final-standings)) .reign-stat b { font-size: 16px; }
+    #winner:not(:has(.game-stats, .final-standings)) .winner-countdown-choice { margin-top: 8px; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
+      padding: 10px 16px;
+    }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title { font-size: clamp(16px, 2.2vw, 20px); margin-top: 0; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title .winner-turn { margin-bottom: .15em; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-countdown { min-height: 18px; margin-top: 4px; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .final-standings { margin-top: 6px; padding-top: 5px; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-actions { margin-top: 8px; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-countdown-choice { margin-top: 6px; }
     #winner .winner-mark { display: none; }
     #winner .winner-title { margin-top: 2px; font-size: 26px; }
     #winner :is(.winner-verdict, .winner-how, .winner-meta) { margin-top: 5px; }
@@ -6969,14 +7217,46 @@
     .empire-title { white-space: nowrap; }
     .empire-tabs { order: 0; flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
     .empire-tabs button { flex: none; }
+    #empire, #diplomacy, #tree, #pedia, #trade { inset: 4px 6px; border-radius: 14px; }
+    #playerhud > .victory-turn { padding: 4px 6px; overflow-y: auto; scrollbar-width: thin; }
+    #playerhud > .victory-turn .turn-live { margin: 0 12px 1px 0; font-size: 12px; }
+    #playerhud > .victory-turn .turn-pace-line { margin: 0; }
+    #playerhud > .victory-turn .turn-setup-line { margin: 0 0 2px; }
+    #playerhud > .victory-turn.has-live-time .turn-setup-line { padding-bottom: 2px; }
+    #playerhud > .victory-turn .turn-era { font-size: 12px; }
+    #playerhud > .victory-turn .turn-count { margin: 1px 0 2px; }
+    #playerhud > .victory-turn strong { font-size: 2.0em; line-height: 1; }
+    #playerhud > .victory-turn .turn-settings { gap: 1px; padding-top: 3px; line-height: 1.1; }
     body.civ6-frame.city-open #actionpanel { visibility: hidden; }
     .city-build { bottom: var(--panel-edge); }
-    /* Too narrow to dock both: the city and its list share one sheet, side
-       by side here, for stacked they would each have an inch. */
-    @container map-stage (max-width: 760px) {
-      #cityscreen.open { flex-direction: row; }
-      .city-panel { flex: 1 1 50%; max-height: none; border-bottom: 0; border-right: 1px solid var(--line-soft); }
+    /* Too short to dock both beside the minimap (including modern 844-932px
+       landscape phones): the city and its list share one side-by-side sheet. */
+    @container map-stage (max-width: 960px) {
+      #cityscreen.open {
+        inset: 4px 6px;
+        display: flex; flex-direction: row; overflow: hidden; pointer-events: auto;
+        border: 1px solid #536c63; border-radius: 14px;
+        background: radial-gradient(circle at 12% 0, #1d322df5, #091310fc 58%);
+        box-shadow: 0 28px 100px #000e; backdrop-filter: blur(20px);
+      }
+      .city-panel, .city-build {
+        position: static; width: auto; max-height: none; border: 0; border-radius: 0;
+        background: none; box-shadow: none; backdrop-filter: none; animation: none;
+      }
+      .city-panel { flex: 1 1 50%; border-bottom: 0; border-right: 1px solid var(--line-soft); }
       .city-build { flex: 1 1 50%; }
+      .city-head { padding: 7px 10px 6px; }
+      .city-head-name { font-size: 17px; }
+      .city-head-sub { margin-top: 2px; }
+      .city-dossier { padding: 7px 10px 8px; }
+      .city-yields { gap: 4px; margin-bottom: 6px; }
+      .city-yield { padding: 3px 2px; gap: 1px; }
+      .city-yield-icon { width: 18px; height: 18px; }
+      .city-yield b { font-size: 13px; }
+      .city-facts { margin-top: 5px; }
+      .city-tools { margin-top: 7px; }
+      .build-head { padding: 8px 10px 0; }
+      .build-tabs { margin-top: 6px; }
     }
   }
   @media (max-width: 900px) {
@@ -6986,10 +7266,59 @@
       bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--panel-gap));
     }
   }
+  /* On short landscape phones (e.g. 667x375 to 932x430), hide the tall desktop
+     minimap and world tracker, compact the unit bar & action corner, and place
+     the lens banner under the top-left bar so no HUD panels overlap. */
+  @media (min-width: 641px) and (max-height: 480px) {
+    body.civ6-frame .minimap-frame,
+    body.civ6-frame #worldtracker { display: none; }
+    .trade-balance { display: flex; }
+    body.civ6-frame #actionpanel :is(.action-eyebrow, .action-sub) { display: none; }
+    body.civ6-frame #ubar {
+      left: var(--panel-edge); right: auto;
+      bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--panel-gap));
+      max-width: min(350px, calc(100% - var(--solo-action-width) - 3 * var(--panel-edge)));
+      padding: 6px 10px 3px;
+      max-height: calc(100% - var(--solo-below-bars, 102px) - var(--panel-control-height) - 3 * var(--panel-edge));
+      overflow-y: auto;
+    }
+    body.civ6-frame #ubar .ubar-head { margin-bottom: 3px; }
+    body.civ6-frame #ubar .ubar-note { margin-bottom: 5px; font-size: 12px; line-height: 1.28; }
+    body.civ6-frame #ubar > button { margin: 0 4px 4px 0; padding: 5px 9px; }
+    body.civ6-frame #modeline {
+      top: var(--solo-below-bars, 102px); bottom: auto; left: var(--panel-edge);
+      padding: 4px 9px; font-size: 11px; line-height: 1.24;
+      max-width: min(440px, calc(100% - var(--solo-action-width) - 3 * var(--panel-edge)));
+    }
+  }
+  /* On 641-900px tablets, lift the lens banner above the selected unit bar so
+     selecting a Settler does not cover the Settler Lens instructions. */
+  @media (min-width: 641px) and (max-width: 900px) and (min-height: 481px) {
+    body.civ6-frame #modeline {
+      bottom: calc(var(--panel-edge) + var(--panel-control-height)
+        + max(var(--minimap-height), var(--solo-unit-height)) + 2 * var(--panel-gap));
+    }
+  }
+  /* Keep Solo Play overlays cleanly below the top yields bar on 720p-900p
+     laptops and desktops where 4vh-5vh is shorter than #civtop. */
+  @media (min-height: 481px) {
+    @container map-stage (min-width: 641px) {
+      body.civ6-frame #empire,
+      body.civ6-frame #diplomacy,
+      body.civ6-frame #tree { top: max(46px, var(--workspace-block-inset)); }
+      body.civ6-frame #pedia,
+      body.civ6-frame #trade { top: max(46px, var(--workspace-wide-block-inset)); }
+    }
+  }
   /* A short window gives the corner less of its height, so the notification
      rail keeps room to stand between the corner and the bars. */
   @media (max-height: 820px) {
     body.civ6-frame #actionoptions { max-height: 22vh; }
+  }
+  @media (max-height: 520px) and (min-width: 641px) {
+    body.civ6-frame #actionpanel.asks #actionoptions { max-height: 38vh; }
+    body.civ6-frame #notify:has(~ #actionpanel.asks),
+    body.civ6-frame #leaderribbon:has(~ #actionpanel.asks) { display: none; }
   }
 
   /* ------------------------------------------------- the front door
@@ -7008,8 +7337,9 @@
   #frontdoor[hidden] { display: none; }
   #frontdoor button, #frontdoor select, #frontdoor input { font: inherit; }
   .fd-menu {
-    width: min(460px, 100%); box-sizing: border-box; padding: clamp(24px, 7vh, 72px) 44px;
-    display: flex; flex-direction: column; justify-content: center; gap: 28px;
+    width: min(460px, 100%); max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+    padding: clamp(24px, 7vh, 72px) 44px;
+    display: flex; flex-direction: column; justify-content: safe center; gap: 28px;
     animation: fd-rise .42s ease-out both;
   }
   .fd-menu[hidden], .fd-create[hidden] { display: none; }
@@ -7044,25 +7374,27 @@
   }
   .fd-create-head { display: flex; align-items: center; gap: 16px; }
   .fd-create-head h2 { margin: 0; font: 600 30px/1 Georgia, "Times New Roman", serif; color: var(--gold-bright); }
-  .fd-back { background: none; border: 1px solid #36504680; color: #cfdad5; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
-  .fd-back:hover, .fd-back:focus-visible { border-color: var(--gold); color: var(--gold-bright); outline: none; }
+  .fd-back { flex: none; white-space: nowrap; background: none; border: 1px solid #36504680; color: #cfdad5; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  .fd-back:hover, .fd-back:focus-visible { border-color: var(--gold); color: var(--gold-bright); }
+  .fd-back:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   #fd-search { margin-left: auto; width: min(280px, 40vw); padding: 9px 12px; border-radius: 8px;
     color: #edf3f0; background: #0c1a16; border: 1px solid #36504680; }
   #fd-search:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .fd-create-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 22px; min-height: 0; }
   #fd-leaders {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px;
-    align-content: start; overflow-y: auto; padding: 2px 6px 2px 2px; min-height: 0;
+    align-content: start; overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px 2px 2px; min-height: 0;
   }
   .fd-leader {
     display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; text-align: left;
     color: #edf3f0; background: #0c1a16; border: 1px solid #2b4138; border-radius: 10px; min-width: 0;
   }
-  .fd-leader:hover, .fd-leader:focus-visible { border-color: var(--gold); outline: none; }
+  .fd-leader:hover, .fd-leader:focus-visible { border-color: var(--gold); }
+  .fd-leader:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .fd-leader.on { border-color: var(--gold-bright); background: #1b2a1f; box-shadow: inset 0 0 0 1px var(--gold-bright); }
   .fd-leader-text { display: flex; flex-direction: column; min-width: 0; }
   .fd-leader-text b { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .fd-leader-text small { font-size: 12px; color: #a9bbb4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fd-leader-text small { font-size: 12px; line-height: 1.22; color: #a9bbb4; }
   .fd-empty { grid-column: 1 / -1; color: #a9bbb4; margin: 12px 4px; }
   .fd-crest {
     flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
@@ -7073,13 +7405,14 @@
   .fd-crest-random { background: radial-gradient(circle at 35% 30%, #5c6f68, #1c2a25); }
   .fd-crest-large { width: 84px; height: 84px; font-size: 30px; }
   .fd-crest-small { width: 30px; height: 30px; font-size: 12px; }
-  .fd-side { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; min-height: 0; padding-right: 4px; }
+  .fd-side { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-right: 4px; }
   #fd-dossier { display: flex; gap: 16px; padding: 14px; border-radius: 12px; background: #0c1a16; border: 1px solid #2b4138; }
   .fd-dossier-text { min-width: 0; }
   .fd-dossier-text h3 { margin: 0; font: 600 23px/1.15 Georgia, "Times New Roman", serif; color: var(--gold-bright); }
   .fd-dossier-sub { margin: 3px 0 8px; font-size: 13px; color: #a9bbb4; }
   .fd-ability { margin: 0; font-size: 14px; line-height: 1.42; color: #dbe5e0; }
   .fd-ability b { display: block; color: var(--gold-bright); }
+  .fd-ability + .fd-ability { margin-top: 8px; }
   .fd-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #a9bbb4; }
   .fd-field select { padding: 9px 10px; border-radius: 8px; color: #edf3f0; background: #0c1a16; border: 1px solid #36504680;
     font-size: 14px; letter-spacing: 0; text-transform: none; }
@@ -7088,12 +7421,20 @@
   .fd-step { padding: 7px 2px; font-size: 13px; letter-spacing: 0; text-transform: none; cursor: pointer; color: #dbe5e0;
     background: #0c1a16; border: 1px solid #2b4138; border-radius: 7px; }
   #fd-difficulty .fd-step[data-value="fair4"] { grid-column: 1 / -1; }
-  .fd-step:hover, .fd-step:focus-visible { border-color: var(--gold); outline: none; }
+  .fd-step:hover, .fd-step:focus-visible { border-color: var(--gold); }
+  .fd-step:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .fd-step.on { color: #1a1407; background: var(--gold-bright); border-color: var(--gold-bright); font-weight: 700; }
   :is(#fd-difficulty-note, #fd-rivals-note) { min-height: 1.3em; font-size: 13px; letter-spacing: 0; text-transform: none; color: #cfdad5; }
   .fd-create-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
   .fd-link { background: none; border: 0; color: #a9bbb4; cursor: pointer; text-decoration: underline; padding: 8px; }
-  .fd-link:hover, .fd-link:focus-visible { color: var(--gold-bright); outline: none; }
+  .fd-link:hover { color: var(--gold-bright); }
+  .fd-link:focus-visible { color: var(--gold-bright); outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+  #fd-rivals-note .fd-link { margin: 0; padding: 2px 0; font: inherit; }
+  @media (pointer: coarse) {
+    .fd-step { min-height: 38px; box-sizing: border-box; }
+    .fd-create-foot .fd-link { min-height: 36px; box-sizing: border-box; }
+    #fd-rivals-note .fd-link { min-height: 36px; display: inline-flex; align-items: center; padding: 6px 0; box-sizing: border-box; }
+  }
   #fd-begin {
     padding: 13px 44px; border-radius: 10px; cursor: pointer; font-size: 17px; font-weight: 700;
     letter-spacing: .1em; text-transform: uppercase; color: #1a1407; border: 1px solid #f0d28c;
@@ -7102,7 +7443,8 @@
   #fd-begin:hover, #fd-begin:focus-visible { filter: brightness(1.08); outline: 2px solid #fff3cf; outline-offset: 2px; }
   #frontdoor.fd-centered { background: #050b09b8; align-items: center; justify-content: center; }
   .fd-pause, .fd-begin-card {
-    display: flex; flex-direction: column; gap: 10px; width: min(420px, calc(100% - 32px)); box-sizing: border-box;
+    display: flex; flex-direction: column; gap: 10px; width: min(420px, calc(100% - 32px));
+    max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
     padding: 26px; border-radius: 16px; border: 1px solid #d7b66a55; background: #0a1512f7;
     box-shadow: 0 30px 90px #000c; animation: fd-rise .22s ease-out both;
   }
@@ -7114,6 +7456,8 @@
   .fd-begin-card h2 { margin: 0; font: 600 30px/1.1 Georgia, "Times New Roman", serif; color: var(--gold-bright); }
   .fd-intro-ability { margin: 6px 0 0; font-size: 15px; line-height: 1.45; color: #dbe5e0; }
   .fd-intro-ability b { display: block; color: var(--gold-bright); }
+  .fd-intro-ability .fd-ability-part { display: block; }
+  .fd-intro-ability .fd-ability-part + .fd-ability-part { margin-top: 8px; }
   .fd-intro-goal { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; color: #a9bbb4; }
   #fd-intro-go {
     padding: 12px 34px; border-radius: 10px; cursor: pointer; font-size: 15px; font-weight: 700;
@@ -7145,9 +7489,58 @@
   @media (max-width: 760px) {
     #frontdoor { background: #050b09e6; }
     .fd-menu { padding: 24px; width: 100%; }
-    .fd-create { padding: 14px; overflow-y: auto; grid-template-rows: auto auto auto; }
-    .fd-create-body { grid-template-columns: minmax(0, 1fr); }
-    #fd-leaders { max-height: 42vh; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    .fd-create { display: flex; flex-direction: column; padding: 14px; overflow-y: auto; overscroll-behavior: contain; gap: 12px; }
+    .fd-create-head { flex: none; flex-wrap: wrap; gap: 10px 12px; }
+    .fd-create-head h2 { font-size: 22px; }
+    #fd-search { flex: 1 1 100%; width: 100%; margin-left: 0; }
+    .fd-create-body { display: flex; flex-direction: column; flex: none; gap: 14px; min-height: auto; }
+    .fd-side { flex: none; overflow: visible; padding-right: 0; }
+    .fd-create-foot { flex: none; padding-bottom: 6px; }
+    #fd-leaders { flex: none; max-height: 38vh; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  }
+  @media (max-height: 520px) {
+    .fd-menu { padding: 16px 28px; gap: 14px; }
+    .fd-wordmark { font-size: 36px; }
+    .fd-tagline { margin-top: 6px; font-size: 14px; }
+    .fd-nav { gap: 7px; }
+    .fd-entry { padding: 9px 14px; }
+    .fd-entry b { font-size: 14px; }
+    .fd-entry.fd-primary b { font-size: 16px; }
+    .fd-entry small { font-size: 12px; }
+    .fd-pause, .fd-begin-card { padding: 10px 16px; gap: 5px; }
+    .fd-pause h2 { margin-bottom: 2px; font-size: 20px; }
+    .fd-pause .fd-entry { padding: 7px 12px; }
+    .fd-begin-card { width: min(500px, calc(100% - 32px)); }
+    .fd-begin-card h2 { font-size: 20px; }
+    .fd-crest-large { width: 42px; height: 42px; font-size: 16px; }
+    .fd-intro-kicker { margin-top: 2px; font-size: 11px; }
+    .fd-intro-ability { margin-top: 2px; font-size: 13px; line-height: 1.32; }
+    .fd-intro-ability .fd-ability-part + .fd-ability-part { margin-top: 4px; }
+    .fd-intro-goal { margin: 2px 0 3px; font-size: 11.5px; line-height: 1.32; }
+    #fd-intro-go { padding: 8px 24px; font-size: 13px; }
+    .fd-create { padding: 8px clamp(12px, 3vw, 24px); gap: 7px; }
+    .fd-create-head h2 { font-size: 19px; }
+    .fd-back { padding: 6px 10px; }
+    #fd-search { padding: 6px 10px; }
+    .fd-create-body { gap: 14px; }
+    .fd-leader { padding: 6px 8px; gap: 8px; }
+    .fd-side { gap: 8px; }
+    #fd-dossier { padding: 9px 11px; gap: 10px; }
+    .fd-dossier-text h3 { font-size: 17px; }
+    .fd-dossier-sub { margin: 1px 0 4px; font-size: 12px; }
+    .fd-ability { font-size: 12.5px; line-height: 1.32; }
+    .fd-ability + .fd-ability { margin-top: 4px; }
+    #fd-begin { padding: 8px 24px; font-size: 14px; }
+    #capture-choice { padding: 14px 16px; }
+    .capture-title { margin-top: 4px; font-size: 20px; }
+    .capture-copy { margin: 6px 0 10px; line-height: 1.4; }
+    .capture-actions button { min-height: 36px; }
+    #moments { top: calc(var(--civtop-height, 42px) + 4px); width: min(360px, calc(100% - 24px)); gap: 5px; }
+    .moment { padding: 6px 14px; }
+    .moment-big { padding: 8px 16px; }
+    .moment-name { font-size: 16px; }
+    .moment-big .moment-name { font-size: 19px; }
+    .moment-note { font-size: 12px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .fd-menu, .fd-create, .fd-pause, .fd-begin-card, .moment { animation: none; }
@@ -7160,28 +7553,60 @@
   #lenspicker-toggle { display: none; }
   body.civ6-frame #lenspicker-toggle { display: block; }
   #lens-picker {
-    position: fixed; left: 12px; bottom: 66px; z-index: 30; display: grid;
+    position: fixed; left: 12px; bottom: 72px; z-index: 30; display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; width: 270px; padding: 8px;
-    color: #dbe5e0; background: #0a1512f4; border: 1px solid #d7b66a55; border-radius: 12px;
+    max-height: calc(100dvh - 134px); overflow-y: auto; overscroll-behavior: contain;
+    color: #dbe5e0; background: #0a1512; border: 1px solid #d7b66a55; border-radius: 12px;
     box-shadow: 0 16px 44px #000a;
   }
   #lens-picker[hidden] { display: none; }
+  body.lens-picker-open #modeline { visibility: hidden; }
   .lens-choice {
     display: flex; align-items: center; gap: 8px; padding: 7px 9px; color: inherit; text-align: left;
     background: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer;
     font: 600 13px/1.2 var(--font-ui);
   }
-  .lens-choice:hover, .lens-choice:focus-visible { border-color: var(--gold); outline: none; transform: none; }
+  .lens-choice:hover, .lens-choice:focus-visible { border-color: var(--gold); transform: none; }
+  .lens-choice:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .lens-choice[aria-pressed="true"] { color: #1a1407; background: var(--gold-bright); }
   .lens-choice-all { grid-column: 1 / -1; border-top: 1px solid #d7b66a33; border-radius: 0 0 8px 8px; }
+  @media (max-height: 520px) {
+    #lens-picker {
+      bottom: 58px; width: min(416px, calc(100% - 24px));
+      grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 6px;
+      max-height: calc(100dvh - 110px);
+    }
+    .lens-choice { padding: 5px 6px; gap: 5px; font-size: 12px; }
+  }
 
   /* The combat forecast: what a blow would do, above the unit panel. */
   #combat-forecast {
-    position: fixed; left: 50%; bottom: 118px; z-index: 28; transform: translateX(-50%);
+    position: absolute; left: 50%;
+    bottom: max(118px, calc(var(--solo-unit-height, 0px) + var(--panel-edge, 8px) + 12px));
+    z-index: 28; transform: translateX(-50%);
     width: min(420px, calc(100% - 24px)); padding: 10px 14px 11px; color: #edf3f0; pointer-events: none;
     background: #0a1512f5; border: 1px solid #d7b66a66; border-radius: 12px; box-shadow: 0 14px 38px #000a;
   }
   #combat-forecast[hidden] { display: none; }
+  body.civ6-frame:has(#combat-forecast:not([hidden])) #modeline { visibility: hidden; }
+  @media (min-width: 641px) and (max-width: 900px) and (min-height: 521px) {
+    #combat-forecast {
+      bottom: max(220px, calc(var(--solo-unit-height, 0px) + var(--panel-control-height, 40px) + 2 * var(--panel-edge, 8px) + 12px));
+    }
+  }
+  @media (max-height: 520px) {
+    #combat-forecast {
+      top: calc(var(--civtop-height, 42px) + 4px); bottom: auto;
+      width: min(340px, calc(100% - 24px)); padding: 6px 10px 7px;
+    }
+    .cf-head { font-size: 10px; }
+    .cf-sides { margin-top: 2px; }
+    .cf-strength { font-size: 19px; }
+    .cf-hp { margin-top: 2px; font-size: 11px; }
+    .cf-verdict { margin-top: 3px; font-size: 11.5px; }
+    .cf-strike { min-height: 36px; margin-top: 5px; font-size: 14px; }
+    body.civ6-frame:has(#combat-forecast:not([hidden])) #moments { visibility: hidden; }
+  }
   .cf-head { font: 700 11px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: #a9bbb4; text-align: center; }
   .cf-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 6px; }
   .cf-side { min-width: 0; text-align: center; }
@@ -7193,7 +7618,7 @@
   .cf-left { background: #65bd66; }
   .cf-lost { background: #f05a50; }
   .cf-hp { margin-top: 3px; font: 700 12px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
-  .cf-hp small { color: var(--muted); font-weight: 600; }
+  .cf-hp small { color: var(--muted); font-weight: 600; white-space: nowrap; }
   .cf-verdict { margin-top: 7px; text-align: center; font: 700 13px/1.25 var(--font-ui); }
   #combat-forecast.by-finger { pointer-events: auto; }
   .cf-strike { display: block; width: 100%; min-height: 44px; margin-top: 9px; font: 700 15px/1.2 var(--font-ui); color: #fff6dc; background: #7c2f27; border: 1px solid #f05a50; border-radius: 9px; }
@@ -7204,15 +7629,34 @@
   /* Choosing a tile on the map. */
   #site-pick {
     position: fixed; top: 52px; left: 50%; z-index: 32; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 16px; white-space: nowrap;
+    max-width: min(740px, calc(100vw - 24px));
+    display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 16px; white-space: normal;
     color: var(--gold-bright); background: #0a1512f5; border: 1px solid #d7b66a88; border-radius: 12px;
-    box-shadow: 0 12px 34px #000a; font: 600 16px/1.2 Georgia, serif;
+    box-shadow: 0 12px 34px #000a; font: 600 16px/1.25 Georgia, serif;
+  }
+  @media (min-width: 641px) {
+    #site-pick { width: max-content; }
+  }
+  @media (min-width: 721px) {
+    body:not(.sidebar-hidden) #site-pick {
+      left: calc(50% + 115px);
+      max-width: min(740px, calc(100vw - 254px));
+    }
   }
   #site-pick[hidden] { display: none; }
   /* The tiles being chosen between are the whole of what matters now. */
-  body.site-picking #moments { display: none; }
+  body.site-picking #moments,
+  body.site-picking #launchbar,
+  body.site-picking #hooksbar { display: none; }
+  body.site-picking #modeline { visibility: hidden; }
+  @media (max-height: 520px) {
+    #site-pick {
+      top: calc(var(--civtop-height, 42px) + 4px);
+      padding: 6px 10px 6px 14px; gap: 10px; font-size: 14px;
+    }
+  }
   #site-pick button {
-    padding: 6px 10px; color: #dbe5e0; background: none; border: 1px solid #536c63; border-radius: 8px;
+    flex: none; padding: 6px 10px; color: #dbe5e0; background: none; border: 1px solid #536c63; border-radius: 8px;
     font: 600 12px/1.2 var(--font-ui); cursor: pointer;
   }
   #site-pick button:hover { color: var(--gold-bright); border-color: var(--gold); transform: none; }
@@ -7241,14 +7685,16 @@
     body.civ6-frame #actionpanel.asks :is(.action-option, .ballot button, .ballot select) { min-height: 44px; }
     body.civ6-frame:has(#actionpanel.asks) #ubar { bottom: calc(var(--solo-action-height) + 12px); }
     body.civ6-frame:has(#actionpanel.asks) :is(#map-controls-dock, #notify) { display: none; }
+    body.civ6-frame:has(#actionpanel.asks) #modeline { visibility: hidden; }
     body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
-    body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 9px 14px; font-size: 13px; }
+    body.civ6-frame #actionpanel .action-title { font-size: 13.5px; line-height: 1.2; white-space: normal; }
+    body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 8px 11px; font-size: 12px; letter-spacing: .04em; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }
     body.civ6-frame .civtop-left { gap: 14px 4px; }
     body.civ6-frame .civtop-yield { padding: 3px 6px; gap: 3px; }
     body.civ6-frame .civtop-turn b + small { display: none; }
     body.civ6-frame #trade { top: 42px; }
-    #winner:not(:has(.game-stats, .final-standings)) { max-height: calc(100% - 20px); overflow-y: auto; padding: 18px 16px; }
+    #winner:not(:has(.game-stats, .final-standings)) { padding: 18px 16px; }
     #winner:not(:has(.game-stats)) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: minmax(0, 1fr); gap: 7px; }
     /* What a tile is chosen for, and the way back, within the width. */
     #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
@@ -7272,6 +7718,76 @@
     /* What a lens says stands between the lens button and the notices, and
        ran on under both. */
     body.civ6-frame #modeline { left: 8px; right: 60px; bottom: calc(var(--above-unit) + 58px); width: auto; max-width: none; transform: none; border-radius: 14px; }
+  }
+  @media (pointer: coarse) {
+    .civtop-btn::after { content: ""; position: absolute; inset: -6px -6px; }
+    .ubar-next::after { content: ""; position: absolute; inset: -5px; }
+    body.civ6-frame #ubar > button { min-height: 36px; min-width: 36px; box-sizing: border-box; }
+    #site-pick button { min-height: 36px; box-sizing: border-box; }
+    #map-area-tools button { min-height: 36px; height: auto; box-sizing: border-box; }
+    #map-area-tools label { min-height: 36px; }
+    #map-area-tools input[type="checkbox"] { width: 22px; height: 22px; }
+    .livepause-buttons button { min-height: 36px; box-sizing: border-box; }
+    #livetracker button.lt-study { min-height: 36px; box-sizing: border-box; }
+    #livetracker .lt-grip { width: 24px; height: 24px; background: repeating-linear-gradient(135deg, #0000 0 2px, #d7e2dd 2px 3.5px) top left / 15px 15px no-repeat; }
+    #livetracker .lt-govs { padding-left: 22px; }
+    #side input[type="checkbox"] { width: 20px; height: 20px; }
+    .lens-choice { min-height: 36px; box-sizing: border-box; }
+    .overlay-menu > summary { min-height: 36px; }
+    .overlay-menu > summary > input[type="checkbox"] { width: 22px; height: 22px; }
+    .empire-tabs button { min-height: 36px; box-sizing: border-box; }
+    #pediaq { min-height: 36px; box-sizing: border-box; }
+    #pedialist button { min-height: 36px; box-sizing: border-box; }
+    #treehead button, #pediahead button, .trade-head button, .empire-head button, .diplo-head button { min-height: 36px; box-sizing: border-box; }
+    #winner input[type="checkbox"] { width: 20px; height: 20px; }
+    .game-stats-log { min-height: 36px; align-items: center; }
+    #side .section-back { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .home-menu { gap: 5px; }
+    .home-menu > .home-link { min-height: 36px; display: flex; align-items: center; padding: 4px 8px; box-sizing: border-box; }
+    .dossier-window .dossier-btn { min-height: 36px; box-sizing: border-box; }
+    .sim-guide summary { padding: 10px 4px; }
+    #side select, #side button.mini, .save-entry button,
+    #side input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 36px; box-sizing: border-box; }
+    #side :is(.victory-option, .mod-option, .overlay-option, .setting-row, .hud-column-item label) { min-height: 36px; box-sizing: border-box; }
+    .map-search-entry { padding-right: 40px; }
+    .map-search-filters > summary { width: 36px; height: 36px; }
+    #map-search-input, #map-search-exclude, #map-search-civ { min-height: 36px; height: 36px; box-sizing: border-box; }
+    #zoomctl button, #skynav button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    #zoomctl-main > button, #spin-wrap { flex: 0 0 36px; width: 36px; height: 36px; }
+    body.civ6-frame #actionpanel :is(.action-option, .ballot button, .ballot select) { min-height: 36px; box-sizing: border-box; }
+    .city-head button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .city-tools button { min-height: 36px; box-sizing: border-box; }
+    .build-tabs button { min-height: 36px; box-sizing: border-box; }
+    .build-unqueue { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .build-queue-mode { min-height: 36px; box-sizing: border-box; }
+    summary.city-group-head { min-height: 36px; align-items: center; box-sizing: border-box; }
+    .trade-filter, .deal-action button { min-height: 36px; box-sizing: border-box; }
+    .empire-card-actions button, .leader-actions button, .winner-actions .winner-again { min-height: 36px; box-sizing: border-box; }
+    #treetitle .tree-plan button, #pediadetail .pedia-links button { min-height: 36px; box-sizing: border-box; }
+    #map-lenses button, #map-lens-sets button, #district-lens-list button { min-height: 36px; height: auto; box-sizing: border-box; }
+    #map-lens-exit { min-height: 36px; height: auto !important; padding: 0 10px !important; box-sizing: border-box; }
+    #map-lenses .overlay-close { flex: 0 0 36px; width: 36px; height: 36px; }
+    .overlay-close:not(#zoomctl .overlay-close):not(#map-lenses .overlay-close)::after { content: ""; position: absolute; inset: -4px -4px -14px -14px; }
+    #zoomctl .overlay-close { flex: 0 0 36px; width: 36px; min-height: 36px; }
+    .hud-fold:not(.turn-plate-fold) { position: relative; }
+    .hud-fold::after { content: ""; position: absolute; inset: -9px -4px -9px -14px; }
+    #playerhud .ribbon-stat-heading { min-height: 38px; }
+    #playerhud .spectator-view-link { height: 28px; position: relative; overflow: visible; }
+    #playerhud .spectator-view-link::after { content: ""; position: absolute; inset: -5px 0; }
+    #playerhud .lock-toggle { position: relative; }
+    #playerhud .lock-toggle::after { content: ""; position: absolute; inset: -12px; }
+    #playerhud .watch-as-link { position: relative; overflow: visible; }
+    #playerhud .watch-as-link::after { content: ""; position: absolute; inset: -8px 0; }
+    #playerhud .diplomacy-identity { position: relative; }
+    #playerhud .diplomacy-identity::after { content: ""; position: absolute; inset: -7px 0; }
+    html.phone-stage body:not(.playing-solo) #maparea #playerhud .ribbon-stat-heading { min-height: 38px; }
+    html.phone-stage body:not(.playing-solo) #maparea #playerhud .spectator-view-link { height: 36px; font-size: var(--type-small); }
+    #victoryhud .sim-stats-clear { min-height: 36px; display: inline-flex; align-items: center; padding: 0 10px; box-sizing: border-box; }
+    #victoryhud .sim-stats-controls .sim-stats-view { min-height: 36px; display: inline-flex; align-items: center; box-sizing: border-box; }
+  }
+  @media (max-width: 900px) and (pointer: coarse) {
+    .map-search-entry { gap: 3px; padding-right: 34px; }
+    #map-search-input { font-size: 12px; }
   }
   /* The timeline is open over a phone's game, and held sideways the next
      action reaches up over the turn that puts it away. */
@@ -7331,6 +7847,10 @@
     text-shadow: 0 1px 4px #000, 0 0 12px #000; pointer-events: none; transition: opacity .4s ease, visibility .4s;
   }
   html.phone-touched #phone-name { opacity: 0; visibility: hidden; }
+  html.phone-stage #dossier-windows:not(:empty) ~ #phone-name,
+  html.phone-stage #phone-name:has(~ #map-controls-dock .phone-button[aria-expanded="true"]) {
+    opacity: 0; visibility: hidden; transition: none;
+  }
   #phone-name > span { display: block; white-space: nowrap; }
   #phone-name b { display: block; margin-bottom: 6px; font: 650 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
   #phone-name b small { font-size: .58em; letter-spacing: .025em; }
@@ -7362,6 +7882,9 @@
     content: attr(data-phone-label); position: absolute; inset: auto 0 5px; width: auto; height: auto; margin: 0;
     border-radius: 0; background: none; color: #b8c7c0;
     font: 700 var(--type-label)/1 var(--font-ui); text-align: center; letter-spacing: 0;
+  }
+  @media (max-width: 359px) {
+    html.phone-stage body:not(.playing-solo) #zoomctl-main [data-phone-label]::after { font-size: 9.5px; letter-spacing: -0.02em; }
   }
   .phone-button svg {
     display: block; width: 21px; height: 21px; margin: 0 auto;
@@ -7449,10 +7972,7 @@
   /* Safari zooms the page in on a field whose words are smaller than this. */
   html.phone :is(#side, #winner) :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { font-size: 16px; }
   /* A result card taller than the screen scrolls inside itself, and the
-     standings in it do not scroll down again. Named as .visible too, to
-     outweigh the standings' own rule, which left the card's top off the
-     screen. */
-  html.phone-stage #winner.visible:not(:has(.game-stats)) { top: 50%; max-height: calc(100% - 12px); overflow-y: auto; }
+     standings in it do not scroll down again. */
   html.phone-stage .winner-content > .final-standings { max-height: none; }
   /* The bar under the map shows and hides these, one at a time. */
   html.phone-stage .overlay-menu > summary > input:not([data-overlay="lenses"]) { display: none; }
@@ -7463,12 +7983,47 @@
 
   /* On its side a phone is wide and short: neither bar needs all of it. */
   @media (orientation: landscape) {
-    html.phone-stage body:not(.playing-solo) #phonebar { right: auto; width: min(380px, 52%); }
+    html.phone-stage body:not(.playing-solo) #phonebar { right: auto; width: min(420px, 60%); }
     html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock { right: auto; width: min(420px, 60%); }
     /* The ground beside the bar is the chart's, and six rows fit above it. */
     html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-right: 0; bottom: var(--phone-bottom); }
     html.phone-stage body:not(.playing-solo) #maparea #playerhud { --hud-row-height: 34px; }
     html.phone-stage #winner.visible:not(:has(.game-stats)) { padding-block: 8px; }
+  }
+  /* A short landscape screen cannot spare 40% of its height above an open civ
+     dossier; let it use the full sheet room between the top strip and dock. */
+  @media (max-height: 480px) {
+    html.phone-stage body:not(.playing-solo) #maparea .dossier-window {
+      max-height: calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px) !important;
+    }
+  }
+  /* On a phone, the open menu drawer covers the map stage; keep the live-game
+     controls tucked away behind it. On short landscape screens, also stand
+     aside while a bottom-dock sheet or civ dossier is open so #livepause
+     never clips off the top edge or overlaps the sheet. */
+  html.phone-stage body:not(.sidebar-hidden, .playing-solo) #livepause {
+    visibility: hidden; pointer-events: none;
+  }
+  @media (max-height: 520px) {
+    html.phone-stage #dossier-windows:not(:empty) ~ #livepause,
+    html.phone-stage #map-controls-dock:has(.phone-button[aria-expanded="true"]) ~ #livepause {
+      visibility: hidden; pointer-events: none;
+    }
+  }
+  /* A landscape phone leaves ~258px between the top strip and bottom dock;
+     without compacting the masthead and scrolling the deck as one column, the
+     fixed masthead plus sticky command card leave ~11px for all menu sections. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    html.phone-stage body:not(.playing-solo) #side { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+    html.phone-stage body:not(.playing-solo) #side .side-head { min-height: 0; padding: 8px 12px; }
+    html.phone-stage body:not(.playing-solo) #side .brand { align-items: center; gap: 6px 10px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-mark { flex: 0 0 36px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-copy h1 { font-size: 20px; }
+    html.phone-stage body:not(.playing-solo) #side .brand-copy .tagline { display: none; }
+    html.phone-stage body:not(.playing-solo) #side .side-scroll { flex: 0 0 auto; overflow: visible; }
+    html.phone-stage body:not(.playing-solo) #side .side-actions { position: static; margin: 8px 0; }
+    html.phone-stage body:not(.playing-solo) #side.deck-stops .sidebar-section:not([open]),
+    html.phone-stage body:not(.playing-solo) #side.deck-stops .sidebar-section[open] > .section-label { position: static; box-shadow: none; }
   }
 </style>
 <script>
@@ -7520,13 +8075,14 @@
   <section class="fd-menu" id="fd-menu">
     <header>
       <h2 class="fd-wordmark">CIVVIS<span>.ai</span></h2>
-      <p class="fd-tagline">Build an empire that stands the test of time, free in your browser.</p>
+      <p class="fd-tagline">Watch or play smarter, no-cheat <cite>Civilization VI</cite> AI — free in your browser or inside Civ VI.</p>
     </header>
     <nav class="fd-nav" aria-label="Main menu">
       <button type="button" class="fd-entry" id="fd-continue" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
-      <button type="button" class="fd-entry fd-primary" id="fd-play"><b>AI Debugger</b><small>Pick a civilization and take your first turn</small></button>
-      <button type="button" class="fd-entry" id="fd-watch"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
-      <a class="fd-entry" href="/home"><b>About CIVVIS</b><small>What this is and how it was built</small></a>
+      <button type="button" class="fd-entry fd-primary" id="fd-play" title="Play one civilization or use AI Debugger mode to rewind turns and branch timelines"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
+      <button type="button" class="fd-entry" id="fd-watch" title="Return to the live AI-vs-AI simulation running right now in your browser"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
+      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
+      <a class="fd-entry" href="/home" target="_top" title="Open Home for live ELO Rankings, Firaxis &amp; RomanHoliday&#8217;s AI Rework (RHAI) benchmarks, and showcase videos"><b>About CIVVIS</b><small>Elo leaderboard, benchmarks, and how the AI works</small></a>
     </nav>
   </section>
   <section class="fd-pause" id="fd-pause" aria-label="Game menu" hidden>
@@ -7559,18 +8115,18 @@
           <div id="fd-difficulty" role="radiogroup" aria-label="Difficulty"></div>
           <div id="fd-difficulty-note"></div>
         </div>
-        <div class="fd-field"><label for="fd-rivals">Rival Civ AI Agent</label>
+        <div class="fd-field" title="Choose which CIVVIS AI strategy plays your computer opponents"><label for="fd-rivals">Rival Civ AI Agent</label>
           <select id="fd-rivals"></select>
           <div id="fd-rivals-note" aria-live="polite"></div>
         </div>
-        <label class="fd-field">Map<select id="fd-map"></select></label>
-        <label class="fd-field">World size<select id="fd-size"></select></label>
-        <label class="fd-field">Game speed<select id="fd-speed"></select></label>
+        <label class="fd-field">Map<select id="fd-map" title="Choose the map terrain script (Continents, Pangaea, Archipelago, and more)"></select></label>
+        <label class="fd-field">World size<select id="fd-size" title="Choose the number of civilizations, city-states, and map dimensions"></select></label>
+        <label class="fd-field">Game speed<select id="fd-speed" title="Choose the turn limit and research/production pacing (Online = fastest)"></select></label>
       </div>
     </div>
     <div class="fd-create-foot">
-      <button type="button" class="fd-link" id="fd-advanced">Advanced setup</button>
-      <button type="button" id="fd-begin">Begin game</button>
+      <button type="button" class="fd-link" id="fd-advanced" title="Open full Game setup for custom leaders, victory toggles, map shapes, disasters, and seeds">Advanced setup</button>
+      <button type="button" id="fd-begin" title="Start a new game with your chosen civilization, difficulty, and map settings">Begin game</button>
     </div>
   </section>
 </div>
@@ -7725,6 +8281,9 @@
       <button id="livenewgame-button" type="button">↻ New game</button>
     </div>
   </div>
+  <div id="buildmark" hidden>
+    <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
+  </div>
   <!-- Civ 6's partial-screen hooks (PartialScreenHooks.xml): upper right, read
        right to left — Reports, Era progress, Trade routes, City-States,
        Espionage — then Diplomacy, where the empire deals with anyone else,
@@ -7777,7 +8336,7 @@
   <div id="pedia" role="dialog" aria-modal="true" aria-labelledby="pediatitle">
     <div id="pediahead">
       <b id="pediatitle">Civilopedia</b>
-      <input id="pediaq" type="search" placeholder="Search…" autocomplete="off">
+      <input id="pediaq" type="search" placeholder="Search…" aria-label="Search Civilopedia" autocomplete="off">
       <button class="ghost" onclick='closePedia()'>✕ Close</button>
     </div>
     <div id="pediabody">
@@ -7918,25 +8477,25 @@
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
         <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
 <span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
-        <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
-        <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
-        <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
+        <a class="home-link" id="watchlink" href="./" target="_top" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
+        <a class="home-link" id="playlink" href="debugger" target="_top" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+        <a class="home-link" id="homelink" href="/home" target="_top" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
         <div class="home-folder" id="otherfolder">
           <a class="home-link" id="otherlink" href="/charts/general" target="_top" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
           <div class="home-menu">
-            <a class="home-link" href="/charts/general" target="_top">General</a>
-            <a class="home-link" href="/charts/elo-rankings" target="_top">ELO Rankings</a>
-            <a class="home-link" href="/charts/tournaments" target="_top">Tournaments</a>
-            <a class="home-link" href="/charts/win-analytics" target="_top">Win Analytics</a>
-            <a class="home-link" href="/charts/civ-analytics" target="_top">Civ Analytics</a>
-            <a class="home-link" href="/charts/civ-ai-interpretability" target="_top">Civ AI Interpretability</a>
-            <a class="home-link" href="/charts/civvis-performance" target="_top">CIVVIS Performance</a>
-            <a class="home-link" href="/charts/project-chronology" target="_top">Project Chronology</a>
-            <a class="home-link" href="/charts/unreviewed-gen-ai-charts" target="_top">Unreviewed Gen AI Charts</a>
+            <a class="home-link" href="/charts/general" target="_top" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
+            <a class="home-link" href="/charts/elo-rankings" target="_top" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>
+            <a class="home-link" href="/charts/tournaments" target="_top" title="Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.">Tournaments</a>
+            <a class="home-link" href="/charts/win-analytics" target="_top" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
+            <a class="home-link" href="/charts/civ-analytics" target="_top" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
+            <a class="home-link" href="/charts/civ-ai-interpretability" target="_top" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
+            <a class="home-link" href="/charts/civvis-performance" target="_top" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
+            <a class="home-link" href="/charts/project-chronology" target="_top" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
+            <a class="home-link" href="/charts/unreviewed-gen-ai-charts" target="_top" title="Charts that AI agents made on their own and the developer has not reviewed yet.">Unreviewed Gen AI Charts</a>
             <span class="home-group">Thought exercises</span>
-            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>
-            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
-            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>
+            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top" title="Play one civilization, and jump back to a checkpoint when a timeline goes wrong.">CIVVIS: Edge of Tomorrow</a>
+            <a class="home-link" id="strangelink" href="doctor-strange" target="_top" title="Branch one world into parallel timelines and simulate rival AI strategies side by side.">Doctor Strange's CIVVIS</a>
+            <a class="home-link" id="moneyballlink" href="moneyball" target="_top" title="Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.">CIVVIS: Moneyball</a>
           </div>
         </div>
       </nav>
@@ -7957,13 +8516,50 @@
       (() => {
         const folder = document.getElementById("otherfolder");
         if (!folder) return;
+        const side = document.getElementById("side");
+        const fit = () => {
+          const menu = folder.lastElementChild;
+          if (!menu) return;
+          menu.style.left = "";
+          menu.style.top = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
+          const sideRect = side ? side.getBoundingClientRect() : null;
+          const bound = sideRect ? Math.min(window.innerHeight, sideRect.bottom) : window.innerHeight;
+          const hl = folder.parentElement;
+          const hlRect = hl ? hl.getBoundingClientRect() : folder.getBoundingClientRect();
+          const below = bound - menu.getBoundingClientRect().top - 8;
+          if (below < 140 && sideRect && sideRect.right - hlRect.right > 190) {
+            menu.style.left = "calc(100% + 6px)";
+            menu.style.top = "0";
+            const beside = bound - hlRect.top - 10;
+            if (beside > 96 && menu.scrollHeight > beside) {
+              menu.style.maxHeight = `${Math.floor(beside)}px`;
+              menu.style.overflowY = "auto";
+            }
+            return;
+          }
+          if (below > 72 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
+        };
+        folder.addEventListener("pointerenter", fit);
+        folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
           folder.classList.add("is-open");
+          fit();
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -7976,18 +8572,18 @@
   </div>
   <div class="side-scroll">
     <details class="sim-guide watch">
-      <summary>AI vs. AI · How to watch</summary>
-      <p>CIVVIS runs this game in your browser. AI controls every civilization.</p>
-      <p>Press <b>Pause</b>, then open <b>AI strategy</b> and pick a civilization to see its plan. <b>Game setup</b> lets you start a new world.</p>
+      <summary title="Expand or collapse a quick guide to watching and inspecting this live AI simulator">What is this? · How to watch</summary>
+      <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to build and test CIVVIS&#8217;s deterministic, no-cheat AI opponents (not an LLM) &#8212; no install needed.</p>
+      <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan and reasoning. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
-      <p><a href="debugger" target="_top">Try a strategy yourself</a> or <a href="/home" target="_top">learn about CIVVIS</a>.</p>
+      <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top">AI Debugger</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
     </details>
     <details class="sim-guide play">
-      <summary>AI Debugger · First steps</summary>
-      <p>Choose a strategy under <b>Civ AI</b>. Pick a turn on the timeline to let it play your civilization up to that point.</p>
-      <p>Go back to an earlier turn and choose <b>Branch</b> to compare two strategies from the same position.</p>
+      <summary title="Expand or collapse a quick guide to playing, delegating turns, and branching timelines">AI Debugger · First steps</summary>
+      <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
+      <p>Jump back to any earlier turn and choose <b>Branch</b> to compare two AI strategies side by side from the exact same board.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
-      <p><a href="./" target="_top">Watch an AI game instead</a></p>
+      <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="./" target="_top">Watch AI vs. AI</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
     </details>
     <div class="side-actions" aria-label="Simulation controls">
       <div id="specbar" style="display:none">
@@ -8014,7 +8610,7 @@
           <button type="button" id="league-game" title="Practice 4v4 in CPL seat order with no difficulty bonuses. Watch simultaneous AI planning or take a seat for sequential turns. Standard map, Online speed, Balanced starts, New world, no Barbarians, minimum disasters and CPL practice rules."><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
-          <button class="primary" id="specpause">⏸&#xFE0E; Pause</button>
+          <button class="primary" id="specpause" title="Pause or resume the live AI simulation to inspect the map, cities, and AI reasoning">⏸&#xFE0E; Pause</button>
           <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">Restart sim</span><span class="sub">same settings</span></button>
         </div>
         <script>
@@ -8068,7 +8664,7 @@
          closing the open one leaves the column folded. `initSidebarSections`
          holds the same rule where the attribute is not understood yet. -->
     <details class="sidebar-section" id="setupsec" data-section="game-settings" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Configure player count, map type, speed, AI strategies, rules, and difficulty bonuses, then start a new world">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚙</span><span>Game setup</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8109,7 +8705,8 @@
           <option value="flat" selected>Flat</option>
           <option value="planet">Planet</option>
         </select></label>
-        <label class="small">World size<select id="np" style="margin-top:4px">
+        <label class="small">World size<select id="np" style="margin-top:4px"
+          title="Number of civilizations, city-states, and map dimensions. Larger worlds take longer per turn.">
           <option value="2">Duel · 2 civs · 3 city-states · 44×26</option>
           <option value="4">Tiny · 4 civs · 6 city-states · 60×38</option>
           <option value="6" selected>Small · 6 civs · 9 city-states · 74×46</option>
@@ -8117,7 +8714,8 @@
           <option value="10">Large · 10 civs · 15 city-states · 96×60</option>
           <option value="12">Huge · 12 civs · 18 city-states · 106×66</option>
         </select></label>
-        <label class="small civ6-hidden tactics-hidden">World shape<select id="mapshape" style="margin-top:4px">
+        <label class="small civ6-hidden tactics-hidden">World shape<select id="mapshape" style="margin-top:4px"
+          title="World geometry: Flat (classic wraparound), Planet (3D globe), Tetrahedron (4-face polyhedron), Möbius strip (two-sided loop), or Portals (linked continents).">
           <option value="flat">Flat</option>
           <option value="planet" selected>Planet</option>
           <option value="tetrahedron">Tetrahedron</option>
@@ -8132,7 +8730,8 @@
              in comp too. comp essentially is every player playing the exact
              same map"). /rules refills it the same way, from each type's
              `group` and the order of `map_groups`. -->
-        <label class="small tactics-custom-only">Map<select id="maptype" style="margin-top:4px">
+        <label class="small tactics-custom-only">Map<select id="maptype" style="margin-top:4px"
+          title="Terrain layout: Original (classic Civ VI scripts), Expanded (custom worlds like Tennis Ball and Grand Canals), Comp (symmetric competitive maps), or Geometric.">
           <optgroup label="Original" data-group="original">
           <option value="lakes">Lakes</option>
           <option value="inland_sea">Inland Sea</option>
@@ -8170,16 +8769,20 @@
           <option value="mobius_strip">Möbius Strip</option>
           </optgroup>
         </select></label>
-        <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">
+        <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px"
+          title="Starting era for every civilization (Ancient by default).">
           <option value="stone_age" disabled>Stone Age · later</option>
           <option value="ancient" selected>Ancient</option>
         </select></label>
-        <label class="small">Game speed<select id="gamespeed" style="margin-top:4px">
+        <label class="small">Game speed<select id="gamespeed" style="margin-top:4px"
+          title="Turn limit and production/research pacing: Online (250 turns, fastest) through Standard (500) up to Super Ultramarathon (12,500).">
           <option value="online" selected>Online · 250 turns</option>
           <option value="quick">Quick · 330 turns</option>
           <option value="standard">Standard · 500 turns</option>
           <option value="epic">Epic · 750 turns</option>
           <option value="marathon">Marathon · 1500 turns</option>
+          <option value="ultramarathon">Ultramarathon · 6250 turns</option>
+          <option value="super_ultramarathon">Super Ultramarathon · 12500 turns</option>
         </select></label>
         <div class="utility-group" id="saves-group" style="display:none">
           <div class="city-group-head" style="margin-bottom:6px">Saved games<span id="saves-count"></span></div>
@@ -8193,16 +8796,16 @@
         <div class="victory-options civ6-hidden" id="victory-options" role="group" aria-labelledby="victory-options-title">
           <h2 id="victory-options-title">Victory conditions</h2>
           <div class="victory-option-grid">
-            <label class="victory-option"><input type="checkbox" id="victory-science" checked>Science</label>
-            <label class="victory-option"><input type="checkbox" id="victory-culture" checked>Culture</label>
-            <label class="victory-option"><input type="checkbox" id="victory-religious" checked>Religion</label>
-            <label class="victory-option"><input type="checkbox" id="victory-diplomatic" checked>Diplomacy</label>
-            <label class="victory-option"><input type="checkbox" id="victory-domination" checked>Domination</label>
-            <label class="victory-option"><input type="checkbox" id="victory-score" checked>Score</label>
+            <label class="victory-option" title="Science Victory: launch the Exoplanet Expedition and reach the destination first."><input type="checkbox" id="victory-science" checked>Science</label>
+            <label class="victory-option" title="Culture Victory: attract more visiting foreign tourists than every other civilization’s domestic tourists."><input type="checkbox" id="victory-culture" checked>Culture</label>
+            <label class="victory-option" title="Religious Victory: spread your founded religion to more than half of every civilization’s cities."><input type="checkbox" id="victory-religious" checked>Religion</label>
+            <label class="victory-option" title="Diplomatic Victory: reach 20 Diplomatic Victory points via World Congress votes, competitions, and wonders."><input type="checkbox" id="victory-diplomatic" checked>Diplomacy</label>
+            <label class="victory-option" title="Domination Victory: control the original capital of every civilization."><input type="checkbox" id="victory-domination" checked>Domination</label>
+            <label class="victory-option" title="Score Victory: hold the highest Empire Score when the turn limit runs out."><input type="checkbox" id="victory-score" checked>Score</label>
           </div>
           <div class="victory-endgame civ6-hidden" id="victory-endgame">
             <label class="small">Mercy Rule<select id="mercyrule" style="margin-top:4px"
-              title="End the game the moment one civilization's live win odds reach this share — the NOW column of the player standings. None plays every game to its natural end.">
+              title="End the game the moment one civilization’s live win odds reach this share — the NOW column of the player standings. None plays every game to its natural end.">
               <option value="" selected>None</option>
               <option value="0.99">99% win odds</option>
               <option value="0.97">97% win odds</option>
@@ -8223,7 +8826,7 @@
         <div class="tactics-options tactics-only" id="tactics-options" role="group" aria-labelledby="tactics-options-title">
           <h2 id="tactics-options-title">Tactics settings</h2>
           <label class="small">Fog of war<span class="setup-info" style="cursor:help;opacity:.7"
-            title="Off, both commanders see the whole field: an arena is meant to test what each side does with what is in front of it rather than who finds the other first, and both armies are set down out of each other's sight with no city to march on and no border to trespass. On, each side sees only what its own units can, and finding the enemy is part of the battle. Either way the rule is symmetric — it is never a handicap given to one side."> ⓘ</span><select id="tacticsfog" style="margin-top:4px">
+            title="Off, both commanders see the whole field: an arena is meant to test what each side does with what is in front of it rather than who finds the other first, and both armies are set down out of each other’s sight with no city to march on and no border to trespass. On, each side sees only what its own units can, and finding the enemy is part of the battle. Either way the rule is symmetric — it is never a handicap given to one side."> ⓘ</span><select id="tacticsfog" style="margin-top:4px">
             <option value="0" selected>Off · the whole field</option>
             <option value="1">On · only what a side can see</option>
           </select></label>
@@ -8247,7 +8850,7 @@
             <option value="10000">10s</option>
           </select></label>
           <label class="small">Era<span class="setup-info" style="cursor:help;opacity:.7"
-            title="Which era's units the two armies are drawn from, and how far the technology behind them reaches. Random rolls one of the built eras fresh for every battle of the match; the Modified Future Era's drones and missiles, and the Moon, join the list when their units exist. Customize opens the era pool below, where several eras can be fielded together on one ground."> ⓘ</span><select id="tacticsera" style="margin-top:4px">
+            title="Which era’s units the two armies are drawn from, and how far the technology behind them reaches. Random rolls one of the built eras fresh for every battle of the match; the Modified Future Era’s drones and missiles, and the Moon, join the list when their units exist. Customize opens the era pool below, where several eras can be fielded together on one ground."> ⓘ</span><select id="tacticsera" style="margin-top:4px">
             <option value="random" selected>Random · a fresh era each battle</option>
             <option value="ancient">Ancient</option>
             <option value="classical">Classical</option>
@@ -8270,7 +8873,7 @@
                ships. -->
           <div class="tactics-era-pool" id="tactics-era-pool" role="group" aria-labelledby="tactics-era-pool-title" hidden>
             <div class="small" id="tactics-era-pool-title">Era pool<span class="setup-info" style="cursor:help;opacity:.7"
-              title="The eras fielded together. Both armies are dealt across every checked era in the same mix, and research and the build menu reach the latest of them, so the later rungs' units can be built or upgraded to mid-battle wherever the economy allows it."> ⓘ</span></div>
+              title="The eras fielded together. Both armies are dealt across every checked era in the same mix, and research and the build menu reach the latest of them, so the later rungs’ units can be built or upgraded to mid-battle wherever the economy allows it."> ⓘ</span></div>
             <div class="victory-option-grid">
               <label class="victory-option"><input type="checkbox" id="erapool-ancient" checked>Ancient</label>
               <label class="victory-option"><input type="checkbox" id="erapool-classical" checked>Classical</label>
@@ -8285,9 +8888,9 @@
             </div>
           </div>
           <label class="small">Capture the flag<span class="setup-info" style="cursor:help;opacity:.7"
-            title="On, each side is given a flag in place of a city, standing where its city would have stood, and the battle is won by moving a unit onto the OTHER side's flag. Standing on your own captures nothing, so a flag is something to defend as well as something to take, and every flag is visible through the fog — both commanders know where they are marching. Off, a battle is decided the way an arena always has been: by the armies, and by the city each side holds if the economy grants one. The clock can still run out first either way, which stays a draw."> ⓘ</span><select id="tacticsflag" style="margin-top:4px">
+            title="On, each side is given a flag in place of a city, standing where its city would have stood, and the battle is won by moving a unit onto the OTHER side’s flag. Standing on your own captures nothing, so a flag is something to defend as well as something to take, and every flag is visible through the fog — both commanders know where they are marching. Off, a battle is decided the way an arena always has been: by the armies, and by the city each side holds if the economy grants one. The clock can still run out first either way, which stays a draw."> ⓘ</span><select id="tacticsflag" style="margin-top:4px">
             <option value="0" selected>Off · last army standing</option>
-            <option value="1">On · take the enemy's flag</option>
+            <option value="1">On · take the enemy’s flag</option>
           </select></label>
           <label class="small">Cities per side<span class="setup-info" style="cursor:help;opacity:.7"
             title="An arena is handed its economy rather than earning it. With one city, each side has a place the other side can take — and, if Production per turn is raised above zero, somewhere to build reinforcements; with none, each side is exactly the army it was dealt and the battle is decided by that army alone. Either way no Settler is ever produced and the city is placed at setup, so there is no founding decision to make. Capture the flag overrides this: there a flag stands where the city would have, and the battle plays city-less."> ⓘ</span><select id="tacticscities" style="margin-top:4px">
@@ -8327,12 +8930,13 @@
             <option value="11">Best of 11</option>
           </select></label>
           <label class="small">Unique units<span class="setup-info" style="cursor:help;opacity:.7"
-            title="Whether each civilization fields its own unique units. Off, both sides are dealt the identical roster and build from the identical menu, so the only thing separating them is how they are played — which is what an arena is for. On, a civilization's replacements arrive in its opening army and its build menu, and the match becomes a test of the two civilizations as well as of the play."> ⓘ</span><select id="tacticsuniqueunits" style="margin-top:4px">
+            title="Whether each civilization fields its own unique units. Off, both sides are dealt the identical roster and build from the identical menu, so the only thing separating them is how they are played — which is what an arena is for. On, a civilization’s replacements arrive in its opening army and its build menu, and the match becomes a test of the two civilizations as well as of the play."> ⓘ</span><select id="tacticsuniqueunits" style="margin-top:4px">
             <option value="0" selected>Off · identical rosters</option>
-            <option value="1">On · each civilization's own</option>
+            <option value="1">On · each civilization’s own</option>
           </select></label>
         </div>
-        <label class="small game-advanced-setting" data-advanced-order="10">Base game ruleset<select id="baseruleset" style="margin-top:4px">
+        <label class="small game-advanced-setting" data-advanced-order="10">Base game ruleset<select id="baseruleset" style="margin-top:4px"
+          title="Core game ruleset simulated (Civilization VI rules).">
           <option value="civ6" selected>Civ 6</option>
         </select></label>
         <label class="small game-advanced-setting civ6-hidden" data-advanced-order="20">Teams<select id="teams" style="margin-top:4px"
@@ -8344,12 +8948,14 @@
           <option value="pairs">Pairs</option>
           <option value="cpl4v4">CPL seat order</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden" data-advanced-order="30">Leader pool<select id="leaderpool" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden" data-advanced-order="30">Leader pool<select id="leaderpool" style="margin-top:4px"
+          title="Which roster of leaders can appear: stock Civilization VI leaders or Expanded Historical Figures.">
           <option value="civ6" selected>Civ 6 Leaders</option>
           <option value="historical">Expanded Historical Figures</option>
           <option value="today" disabled>Today's Leaders — roster pending</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden" data-advanced-order="40">Leader selection<select id="leaderselection" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden" data-advanced-order="40">Leader selection<select id="leaderselection" style="margin-top:4px"
+          title="Automatic assigns random civilizations; Custom lets you choose each seat’s team and leader.">
           <option value="automatic" selected>Automatic selection</option>
           <option value="custom">Custom selection</option>
         </select></label>
@@ -8363,28 +8969,33 @@
             </table>
           </div>
         </div>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="50">Thermal distribution<select id="mappoles" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="50">Thermal distribution<select id="mappoles" style="margin-top:4px"
+          title="Climate layout: classic hot equator with polar snow, or randomized climate bands.">
           <option value="poles" selected>Hot equator, cold poles</option>
           <option value="randomized">Randomized</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="51">World age<select id="worldage" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="51">World age<select id="worldage" style="margin-top:4px"
+          title="Terrain relief: New has more Hills and Volcanoes; Old is flatter with fewer hills and mountains.">
           <option value="new" title="As in a tournament lobby: many more Hills, and more Volcanoes.">New</option>
           <option value="standard" title="As in a single-player game." selected>Standard</option>
           <option value="old" title="Flatter ground, with fewer Hills and Volcanoes.">Old</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="52">Start position<select id="startposition" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="52">Start position<select id="startposition" style="margin-top:4px"
+          title="Starting resource fairness: Balanced places strategic resources near every capital; Legendary adds extra luxuries and Natural Wonders.">
           <option value="balanced" title="As in a tournament lobby: Horses and Iron near every civilization, and no Mountain beside one.">Balanced</option>
           <option value="standard" title="As in a single-player game." selected>Standard</option>
           <option value="legendary" title="Horses and Iron near every civilization, more luxuries and bonus resources, and Natural Wonders as near as they fall.">Legendary</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="53">Disaster intensity<select id="disasters" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="53">Disaster intensity<select id="disasters" style="margin-top:4px"
+          title="Frequency and severity of floods, storms, droughts, and volcanic eruptions (0 = minimal, 4 = hyperreal).">
           <option value="0" title="As in a tournament lobby: the fewest and the mildest. Better Balanced Game leaves only the volcanoes that are Natural Wonders.">0 · Minimal</option>
           <option value="1">1 · Light</option>
           <option value="2" title="As in a single-player game." selected>2 · Moderate</option>
           <option value="3">3 · Heavy</option>
           <option value="4">4 · Hyperreal</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="54">Barbarians<select id="barbarians" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="54">Barbarians<select id="barbarians" style="margin-top:4px"
+          title="Whether barbarian camps spawn in unexplored tiles (Off matches competitive team lobbies).">
           <option value="on" selected>On</option>
           <option value="off" title="As in a tournament team game.">Off</option>
         </select></label>
@@ -8399,25 +9010,27 @@
         </div>
         <label class="small game-advanced-setting civ6-hidden" data-advanced-order="60">Map seed<input id="mapseed" type="number" min="0" max="9007199254740991" step="1"
           inputmode="numeric" placeholder="Random" aria-describedby="mapseed-hint"
-          title="Leave blank for a fresh random map; use a seed to replay one exactly"><small class="setup-number-hint" id="mapseed-hint">Leave blank for a fresh random map.</small><small class="setup-number-hint" id="mapseed-current" hidden>This world is seed <b id="mapseed-current-value"></b> <button type="button" class="mini" id="mapseed-replay" title="Fill in this world's seed, so the next game replays this exact map and these civilizations">Replay it</button></small></label>
-        <label class="small human-setting civ6-hidden">Leader<select id="leader" style="margin-top:4px">
+          title="Leave blank for a fresh random map; use a seed to replay one exactly"><small class="setup-number-hint" id="mapseed-hint">Leave blank for a fresh random map.</small><small class="setup-number-hint" id="mapseed-current" hidden>This world is seed <b id="mapseed-current-value"></b> <button type="button" class="mini" id="mapseed-replay" title="Fill in this world’s seed, so the next game replays this exact map and these civilizations">Replay it</button></small></label>
+        <label class="small human-setting civ6-hidden">Leader<select id="leader" style="margin-top:4px"
+          title="Choose your civilization and leader for play or AI Debugger mode, or leave on Random.">
           <option value="">Random</option>
         </select></label>
-        <label class="small human-setting">Difficulty<select id="difficulty" style="margin-top:4px"></select></label>
+        <label class="small human-setting">Difficulty<select id="difficulty" style="margin-top:4px"
+          title="Difficulty tier: Prince gives AI opponents zero extra bonuses (fair play); King through Deity add standard Civ VI AI yield, combat, and starting-unit handicaps."></select></label>
         <!-- Who the rivals are. Difficulty is what the rules hand them; this
              is how well they play, on an Elo scale pinned to Civilization
              VI's own levels (docs/ELO.md). -->
         <label class="small human-setting civ6-hidden">Rival Civ AI Agent<select id="rivalstrategy" style="margin-top:4px" title="Which of our Civ AI Agents plays every rival. CIVVIS default is our standard AI, the same one for each of them"><option value="">CIVVIS default</option></select><small id="rivalstrategy-note" style="display:block;margin-top:3px;opacity:.75"></small></label>
         <details class="advanced-settings" id="game-advanced-settings" data-advanced-settings="game">
-          <summary><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Rules, teams, leaders, climate, seed</small></span></summary>
+          <summary title="Configure rulesets, pre-game teams, custom leaders, climate, disasters, barbarians, and replayable map seeds"><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Rules, teams, leaders, climate, seed</small></span></summary>
           <div class="advanced-settings-body" id="game-advanced-settings-body"></div>
         </details>
         <details class="advanced-settings civ6-hidden" id="game-mod-settings" data-advanced-settings="mods">
-          <summary><span class="advanced-settings-summary">Mods<small id="game-mod-summary">3 of 8 selected</small></span></summary>
+          <summary title="Toggle ruleset mods such as Better Balanced Game (BBG) and save preferred Civ VI lobby mod presets"><span class="advanced-settings-summary">Mods<small id="game-mod-summary">3 of 8 selected</small></span></summary>
           <div class="advanced-settings-body">
             <div class="mod-options" role="group" aria-labelledby="mod-options-title">
               <h2 id="mod-options-title">Game mods</h2>
-              <div class="small mod-help">Better Balanced Game plays the next game with that mod's costs, strengths and yields, and its policy cards, governments, beliefs and World Congress. A leader, Governor or Great Person whose ability it replaces with a new one keeps the standard ability for now. The other boxes change nothing yet: your choice is only saved.</div>
+              <div class="small mod-help">Better Balanced Game plays the next game with that mod’s costs, strengths and yields, and its policy cards, governments, beliefs and World Congress. A leader, Governor or Great Person whose ability it replaces with a new one keeps the standard ability for now. The other boxes change nothing yet: your choice is only saved.</div>
               <div class="mod-tier">
                 <div class="mod-tier-title">Civ 6 tournament defaults</div>
                 <div class="mod-option-grid">
@@ -8433,7 +9046,7 @@
                   <label class="mod-option"><input type="checkbox" data-game-mod="quick-deals"><span>Quick Deals<small>Trade quality of life</small></span></label>
                   <label class="mod-option"><input type="checkbox" data-game-mod="detailed-map-tacks"><span>Detailed Map Tacks<small>Planning tools</small></span></label>
                   <label class="mod-option"><input type="checkbox" data-game-mod="extended-policy-cards"><span>Extended Policy Cards<small>Policy yield previews</small></span></label>
-                  <label class="mod-option"><input type="checkbox" data-game-mod="sukritacts-oceans"><span>Sukritact's Oceans<small>Expanded ocean rules</small></span></label>
+                  <label class="mod-option"><input type="checkbox" data-game-mod="sukritacts-oceans"><span>Sukritact’s Oceans<small>Expanded ocean rules</small></span></label>
                 </div>
               </div>
               <div class="mod-tier">
@@ -8450,14 +9063,14 @@
           </div>
         </details>
       </div>
-      <button class="primary" id="setup-start" type="button" hidden>Start new game</button>
+      <button class="primary" id="setup-start" type="button" hidden title="Generate a fresh world using the setup choices above">Start new game</button>
       </div>
     </details>
     <!-- Starts closed. The key is new because every browser that loaded the
          deck while the section opened by itself saved it open, and a saved
          value beats the markup. -->
     <details class="sidebar-section" id="politicssec" data-section="world-politics-v4" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="View diplomatic relations, friendships, alliances, grievances, and active wars between all civilizations">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚖</span><span>World politics</span></span>
         <span class="section-meta"><span class="event-scope" id="politicsscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8474,14 +9087,14 @@
          record of what happened. Reading downward follows a decision from its
          active plan through the evidence that changed or carried it forward. -->
     <details class="sidebar-section" id="strategysec" data-section="active-strategy" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Inspect any civilization&#8217;s active victory plan, turn-by-turn reasoning, and decision weights">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◆</span><span id="strategytitle">AI strategy</span></span>
         <span class="section-meta"><span class="event-scope" id="strategyscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
       <div class="sec strategy-sec">
         <div class="strategy-track strategy-pick">
           <label class="log-filter"><span>Civ</span>
-            <select id="strategyplayer" aria-label="Whose active AI strategy to show"></select>
+            <select id="strategyplayer" aria-label="Whose active AI strategy to show" title="Choose which civilization’s active victory plan, tech/civic progress, and turn-by-turn decision factors to inspect"></select>
           </label>
         </div>
         <div class="strategy-track strategy-plan-track" id="strategyplantrack">
@@ -8489,11 +9102,11 @@
           <div id="strategyplan"></div>
         </div>
         <div class="strategy-track" id="researchtrack">
-          <div class="strategy-heading"><span>Research</span><span><button class="mini" onclick='openPedia()'>Pedia</button> <button class="mini" onclick='openTree("techs")'>Tree</button></span></div>
+          <div class="strategy-heading"><span>Research</span><span><button class="mini" onclick='openPedia()' title="Open the in-simulator Civilopedia reference for units, buildings, districts, wonders, techs, and civics">Pedia</button> <button class="mini" onclick='openTree("techs")' title="Open the full Technology tree and research path">Tree</button></span></div>
           <div id="research" class="progress-slot"></div>
         </div>
         <div class="strategy-track culture" id="civicstrack">
-          <div class="strategy-heading"><span>Civics</span><button class="mini" onclick='openTree("civics")'>Tree</button></div>
+          <div class="strategy-heading"><span>Civics</span><button class="mini" onclick='openTree("civics")' title="Open the full Civics tree and policy unlock path">Tree</button></div>
           <div id="civics" class="progress-slot"></div>
         </div>
         <div class="strategy-track gene-track" id="geneprogramtrack" hidden>
@@ -8505,14 +9118,14 @@
           <div id="reasoningcontext" class="strategy-reasoning-context"></div>
           <div class="strategy-reason-filters">
             <label class="log-filter"><span>Depth</span>
-              <select id="reasonlevel" aria-label="How deep into this civilization's reasoning to show">
+              <select id="reasonlevel" aria-label="How deep into this civilization’s reasoning to show" title="Filter how much detail appears below: high-level Grand strategy, major Decisions, or Everything">
                 <option value="strategy">Grand strategy only</option>
                 <option value="decision">Decisions</option>
                 <option value="detail" selected>Everything</option>
               </select>
             </label>
             <label class="log-filter"><span>Topic</span>
-              <select id="reasontopic" aria-label="Which part of this civilization's reasoning to show">
+              <select id="reasontopic" aria-label="Which part of this civilization’s reasoning to show" title="Filter decision factors to one area such as cities, science, culture, war, religion, or diplomacy">
                 <option value="all">All topics</option>
               </select>
             </label>
@@ -8524,19 +9137,19 @@
     </details>
 
     <details class="sidebar-section" id="warsec" data-section="war-log" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Track war declarations, battles, city captures, and peace treaties turn by turn">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚔</span><span>War log</span></span>
         <span class="section-meta"><span class="event-scope" id="warscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
       <div class="sec">
         <div class="log-filters">
           <label class="log-filter"><span>Civ</span>
-            <select id="warplayer" aria-label="Whose wars to show">
+            <select id="warplayer" aria-label="Whose wars to show" title="Filter the war log to a single civilization or show all belligerents">
               <option value="all">All belligerents</option>
             </select>
           </label>
           <label class="log-filter"><span>Status</span>
-            <select id="warstatus" aria-label="Which wars to show">
+            <select id="warstatus" aria-label="Which wars to show" title="Filter between active ongoing wars and concluded wars">
               <option value="all">All wars</option>
               <option value="ongoing">Still being fought</option>
               <option value="ended">Concluded</option>
@@ -8548,29 +9161,29 @@
     </details>
 
     <details class="sidebar-section" id="eventsec" data-section="event-log" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Browse major world events: founded cities, completed wonders, religions, eras, and victories">
         <span class="section-title"><span class="section-icon" aria-hidden="true">☷</span><span>Game event log</span></span>
         <span class="section-meta"><span class="event-scope" id="eventscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
       <div class="sec">
         <div class="log-filters">
           <label class="log-filter"><span>Civ</span>
-            <select id="eventplayer" aria-label="Whose events to show">
+            <select id="eventplayer" aria-label="Whose events to show" title="Filter world events to one civilization or show all civilizations">
               <option value="all">All civilizations</option>
             </select>
           </label>
           <label class="log-filter"><span>Kind</span>
-            <select id="eventkind" aria-label="Which kind of event to show">
+            <select id="eventkind" aria-label="Which kind of event to show" title="Filter events by category such as cities, wonders, religions, eras, or victories">
               <option value="all">All events</option>
             </select>
           </label>
         </div>
-        <div id="events" class="event-list"><div class="empty-state">The world is quiet—for now.</div></div>
+        <div id="events" class="event-list"><div class="empty-state">The world is quiet — for now.</div></div>
       </div>
     </details>
 
     <details class="sidebar-section" id="govsec" data-section="government" style="display:none" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Inspect the current civilization&#8217;s government tier, slotted policy cards, and legacy bonuses">
         <span class="section-title"><span class="section-icon" aria-hidden="true">♜</span><span>Government</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8582,7 +9195,7 @@
          sections sit together near the foot of the deck, under the game's own
          record. -->
     <details class="sidebar-section" data-section="display-settings" name="deck-section">
-      <summary class="section-label" id="display-settings-header">
+      <summary class="section-label" id="display-settings-header" title="Adjust simulator speed, camera, tile overlays, HUD columns, and interface text size">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◈</span><span>Display Settings</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8590,12 +9203,12 @@
       <div class="utility-group">
         <div class="observer-settings" id="observer-settings">
           <div class="view-row"><span>Watch as</span>
-            <select id="viewplayer" aria-label="Observation perspective">
+            <select id="viewplayer" aria-label="Observation perspective" title="Switch between full Spectator map visibility and any individual civilization’s fog-of-war view">
               <option value="spectator">Spectator - Full Map Visibility</option>
             </select>
           </div>
           <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
+            <select id="specspeed" aria-label="Simulation speed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
               <option value="0" selected>Max</option>
               <option value="100">10 turns/s</option>
               <option value="200">5 turns/s</option>
@@ -8608,7 +9221,7 @@
           </div>
           <div class="speed-row"><span>Unit Tail (Turns)</span>
             <select id="unittail" aria-label="Unit tail turns"
-                    title="How many turns each unit's walked tile route stays traced on the map — 0 draws no tail">
+                    title="How many turns each unit’s walked tile route stays traced on the map — 0 draws no tail">
               <option value="0">0 (no tail)</option>
               <option value="1" selected>1</option>
               <option value="2">2</option>
@@ -8629,7 +9242,7 @@
           </div>
         </div>
         <details class="display-settings-group" id="map-overlays-settings" data-advanced-settings="display-overlays">
-          <summary><span class="advanced-settings-summary">Map overlays<small>Information panels shown over the map</small></span></summary>
+          <summary title="Show, hide, reorder, or reset floating HUD overlays over the map"><span class="advanced-settings-summary">Map overlays<small>Information panels shown over the map</small></span></summary>
           <div class="display-settings-group-body">
             <div class="overlay-options overlay-menus" role="group" aria-labelledby="overlay-options-title">
               <h2 id="overlay-options-title">Overlays</h2>
@@ -8640,9 +9253,9 @@
                   <span class="overlay-menu-title">Player standings<small>Roster, ratings &amp; per-civ metrics</small></span>
                 </summary>
                 <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window's width steps aside until there is room.</div>
+                  <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window’s width steps aside until there is room.</div>
                   <div class="hud-column-list" id="hud-column-list" role="group" aria-label="Player standings columns"></div>
-                  <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button">Reset columns, order &amp; widths</button>
+                  <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button" title="Restore the default standings columns, order, and column widths">Reset columns, order &amp; widths</button>
                 </div>
               </details>
               <details class="overlay-menu" data-overlay-menu="victory" data-advanced-settings="display-overlay-victory">
@@ -8653,7 +9266,7 @@
                 </summary>
                 <div class="overlay-menu-body">
                   <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize; the layout saves automatically.</div>
-                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="victory">Reset position &amp; size</button>
+                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="victory" title="Restore the Victory tracker to its default position and size">Reset position &amp; size</button>
                 </div>
               </details>
               <details class="overlay-menu" data-overlay-menu="minimap" data-advanced-settings="display-overlay-minimap">
@@ -8664,7 +9277,7 @@
                 </summary>
                 <div class="overlay-menu-body">
                   <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize. Render resolution under Performance options changes its sharpness.</div>
-                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="minimap">Reset position &amp; size</button>
+                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="minimap" title="Restore the World minimap to its default position and size">Reset position &amp; size</button>
                 </div>
               </details>
               <details class="overlay-menu" data-overlay-menu="controls" data-advanced-settings="display-overlay-controls">
@@ -8689,15 +9302,15 @@
               </details>
               <div class="small overlay-layout-help">Drag a title bar to move an overlay, any edge or corner to resize; the layout saves automatically.</div>
               <div class="small overlay-layout-help">In the standings, drag the thin bar between two column headings to rebalance them; double-click it to fit the column to its contents. ◉ locks a row in view, and locks carry into the next game.</div>
-              <button class="ghost overlay-layout-reset" id="reset-overlay-layout" type="button">Reset overlay positions, sizes &amp; columns</button>
+              <button class="ghost overlay-layout-reset" id="reset-overlay-layout" type="button" title="Restore every floating overlay’s default visibility, position, size, and columns">Reset overlay positions, sizes &amp; columns</button>
             </div>
           </div>
         </details>
         <details class="display-settings-group" id="map-options-settings" data-advanced-settings="display-map">
-          <summary><span class="advanced-settings-summary">Map options<small>Tile detail, animations &amp; map edges</small></span></summary>
+          <summary title="Toggle hex grid, resource icons, tile yields, artifacts, rocket animations, and pan inertia"><span class="advanced-settings-summary">Map options<small>Tile detail, animations &amp; map edges</small></span></summary>
           <div class="display-settings-group-body">
-            <label class="setting-row"><span><input type="checkbox" id="gridchk"> Show the hex grid</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="reschk"> Show resource markers</span></label>
+            <label class="setting-row" title="Draw hex outlines across every tile on the map (hotkey: G)"><span><input type="checkbox" id="gridchk"> Show the hex grid</span></label>
+            <label class="setting-row" title="Display bonus, luxury, and strategic resource icons on the map (hotkey: Q)"><span><input type="checkbox" id="reschk"> Show resource markers</span></label>
             <div class="speed-row resource-display-setting">
               <span>Resource mode</span>
               <select id="resourcedisplay" aria-label="Resource display" title="Show each resource as a symbol and word, or as the existing symbol only">
@@ -8705,14 +9318,14 @@
                 <option value="symbol">Symbol</option>
               </select>
             </div>
-            <label class="setting-row"><span><input type="checkbox" id="yieldchk"> Show yields per tile</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="artifactchk"> Show artifact sites &amp; shipwrecks</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="rocketanimchk" checked> Show rocket &amp; satellite animations</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="inertiachk" checked> Enable world pan inertia</span></label>
+            <label class="setting-row" title="Show Food, Production, Gold, Science, Culture, and Faith icons on every tile (hotkey: Y)"><span><input type="checkbox" id="yieldchk"> Show yields per tile</span></label>
+            <label class="setting-row" title="Highlight revealed Antiquity Sites and Shipwrecks on the map"><span><input type="checkbox" id="artifactchk"> Show artifact sites &amp; shipwrecks</span></label>
+            <label class="setting-row" title="Animate Spaceport rocket launches and orbiting satellites during Science Victory races"><span><input type="checkbox" id="rocketanimchk" checked> Show rocket &amp; satellite animations</span></label>
+            <label class="setting-row" title="Keep the map gliding gently after dragging or flicking the camera"><span><input type="checkbox" id="inertiachk" checked> Enable world pan inertia</span></label>
           </div>
         </details>
         <details class="display-settings-group" id="performance-options-settings" data-advanced-settings="display-performance">
-          <summary><span class="advanced-settings-summary">Performance options<small>Resolution, viewer timing &amp; workload</small></span></summary>
+          <summary title="Choose render quality preset, map resolution, and inspect live frame and turn timings"><span class="advanced-settings-summary">Performance options<small>Resolution, viewer timing &amp; workload</small></span></summary>
           <div class="display-settings-group-body">
             <div class="speed-row render-resolution-row"><span>Performance</span>
               <select id="performancepreset" aria-label="Overall performance preset"
@@ -8727,7 +9340,7 @@
               <select id="renderresolution" aria-label="Map render resolution"
                       title="Changes map and minimap sharpness; does not change simulation speed">
                 <option value="native" selected>Native · this display</option>
-                <option value="2x">2x · a phone's default</option>
+                <option value="2x">2x · a phone’s default</option>
                 <option value="4320">8K · 4320p</option>
                 <option value="2160">4K UHD · 2160p</option>
                 <option value="1440">QHD · 1440p</option>
@@ -8736,13 +9349,13 @@
                 <option value="480">SD · 480p</option>
               </select>
             </div>
-            <div class="small render-resolution-help">The number is the picture's height in pixels; its width follows the window. A choice taller than this screen is drawn at the screen's own size. 2x draws two pixels where the screen counts one.</div>
+            <div class="small render-resolution-help">The number is the picture’s height in pixels; its width follows the window. A choice taller than this screen is drawn at the screen’s own size. 2x draws two pixels where the screen counts one.</div>
             <div class="performance-stats" id="performance-stats" aria-label="Viewer performance statistics">
               <div class="performance-stat-row"><span class="performance-stat-name">Canvas</span><output class="performance-stat-value" id="performance-canvas-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels, which a slow graphics processor pays for on every frame, has the minimap follow a turning world once a second, and stamps each unit's flag from a picture of it. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels, which a slow graphics processor pays for on every frame, has the minimap follow a turning world once a second, and stamps each unit’s flag from a picture of it. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
               <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">One turn</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Whole game</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">This game</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
@@ -8751,7 +9364,7 @@
               <div class="performance-stat-note" id="performance-recommendation" role="status" aria-live="polite">Measuring viewer performance…</div>
             </div>
             <details class="performance-host-telemetry" id="host-resource-details" data-advanced-settings="display-host">
-              <summary><span class="advanced-settings-summary">Computer load<small>Only when CIVVIS runs from your own computer</small></span></summary>
+              <summary title="Monitor local CPU and memory load when running CIVVIS from your own computer"><span class="advanced-settings-summary">Computer load<small>Only when CIVVIS runs from your own computer</small></span></summary>
               <div class="machine-loads" id="machine-loads" aria-label="Computer load">
                 <div class="machine-load-row" id="cpu-load-row">
                   <span class="machine-load-name" id="cpu-load-name" title="How busy the processor of the computer running CIVVIS is, with everything on it">CPU</span>
@@ -8774,7 +9387,7 @@
       </div>
     </details>
     <details class="sidebar-section" id="maplensessec" data-section="map-lenses" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Overlay settler desirability, religion, appeal, continent, empire, or power views on the map">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◎</span><span>Map lenses</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8810,17 +9423,17 @@
               <span class="map-lens-label">Empire</span>
             </button>
             <button type="button" data-map-lens="religion" aria-pressed="false"
-              title="Religion lens — each city's main religion and the pressure on it">
+              title="Religion lens — each city’s main religion and the pressure on it">
               <span class="map-lens-icon" aria-hidden="true">✦</span>
               <span class="map-lens-label">Religion</span>
             </button>
             <button type="button" data-map-lens="government" aria-pressed="false"
-              title="Government lens — each civilization's government (5)">
+              title="Government lens — each civilization’s government (5)">
               <span class="map-lens-icon" aria-hidden="true">♜</span>
               <span class="map-lens-label">Government</span>
             </button>
             <button type="button" data-map-lens="appeal" aria-pressed="false"
-              title="Appeal lens — each tile's Appeal, from Breathtaking to Disgusting (3)">
+              title="Appeal lens — each tile’s Appeal, from Breathtaking to Disgusting (3)">
               <span class="map-lens-icon" aria-hidden="true">❀</span>
               <span class="map-lens-label">Appeal</span>
             </button>
@@ -8858,7 +9471,7 @@
     </details>
 
     <details class="sidebar-section" id="shortcutsec" data-section="keyboard-shortcuts" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="See hotkeys for pausing, stepping turns, camera controls, lenses, and dialogs">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⌨</span><span>Keyboard shortcuts</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8922,10 +9535,7 @@
   </div>
   <button id="side-resize-handle" type="button" role="separator" aria-orientation="vertical"
           aria-label="Resize the command deck from its right edge; use Left and Right Arrow keys or drag"
-          title="Drag the command deck's right edge to resize · double-click to reset"></button>
-</div>
-<div id="buildmark" hidden>
-  <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
+          title="Drag the command deck’s right edge to resize · double-click to reset"></button>
 </div>
 <script src="/assets/app_palette.js"></script>
 <script src="/assets/app_arena.js"></script>

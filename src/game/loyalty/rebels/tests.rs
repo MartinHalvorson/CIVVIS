@@ -107,9 +107,109 @@ fn a_ruin_calls_for_a_builder_when_no_enemy_is_near() {
     assert_eq!(army(&game, free).len(), 2, "one Builder is enough");
     assert_ne!(army(&game, free), ["builder"; 2]);
 
-    watched.spawn_unit("warrior", 1, (17, 8));
+    // A Warrior three tiles off could be here in two turns, one five tiles off could not.
+    let mut far = watched.clone();
+    watched.spawn_unit("warrior", 1, (15, 8));
     turns(&mut watched, free, 5);
     assert_ne!(army(&watched, free), ["builder"]);
+    far.spawn_unit("warrior", 1, (17, 8));
+    turns(&mut far, free, 5);
+    assert_eq!(army(&far, free), ["builder"]);
+}
+
+/// A city of ours that broke away, a farm on its land, and our Warrior on the farm.
+fn hurt() -> (Game, u32, usize, u32) {
+    let (mut game, city) = world();
+    game.revolt_to_free_cities(city, FREE_CITY_DEFENDERS);
+    let free = game.cities[&city].owner;
+    let farm = (13, 8);
+    for unit in game.unit_ids_at(farm).to_vec() {
+        game.remove_unit(unit);
+    }
+    let tile = game.map.tiles.get_mut(&farm).unwrap();
+    tile.improvement = Some(crate::name!("farm"));
+    tile.owner_city = Some(city);
+    let warrior = game.spawn_unit("warrior", 0, farm);
+    (game, city, free, warrior)
+}
+
+fn raid(game: &Game, city: u32) -> Option<&Raid> {
+    game.cities[&city].rebels.as_ref()?.raid.as_ref()
+}
+
+#[test]
+fn a_free_city_strikes_back_at_the_first_who_pillages_it() {
+    let (mut game, city, free, warrior) = hurt();
+    assert_eq!(raid(&game, city), None);
+    game.pillage_tile(0, warrior, (13, 8), false, true).unwrap();
+    let home = game.player_city_ids(0)[0];
+    assert_eq!(raid(&game, city).unwrap().target, home);
+    assert!(
+        raid(&game, city).unwrap().party.is_empty(),
+        "not its turn yet"
+    );
+
+    // One soldier is no party. With two they go.
+    turns(&mut game, free, 5);
+    let party = raid(&game, city).unwrap().party.clone();
+    assert!((2..=6).contains(&party.len()), "{party:?}");
+    for &uid in &party {
+        assert_eq!(game.home_of_a_rebel(uid), Some(game.cities[&home].pos));
+    }
+
+    // Once they have fallen it is over, and nothing brings another.
+    for uid in party {
+        game.remove_unit(uid);
+    }
+    turns(&mut game, free, 1);
+    assert_eq!(raid(&game, city), None);
+    game.a_free_city_was_hurt(city, 1);
+    assert_eq!(raid(&game, city), None);
+}
+
+#[test]
+fn an_attack_on_a_free_city_calls_for_a_raid_and_a_raid_from_the_sea_does_not() {
+    let (mut game, city, _, warrior) = hurt();
+    let mut from_the_sea = game.clone();
+    (from_the_sea.pillage_tile(0, warrior, (13, 8), true, true)).unwrap();
+    assert_eq!(raid(&from_the_sea, city), None);
+    game.city_take_damage(1, city, (20, 20), 1.0, false);
+    let theirs = game.player_city_ids(1)[0];
+    assert_eq!(raid(&game, city).unwrap().target, theirs);
+}
+
+#[test]
+fn raiders_leave_room_for_others_to_rise() {
+    let (mut game, city, free, _) = hurt();
+    turns(&mut game, free, 40);
+    assert_eq!(army(&game, free).len(), 6);
+    game.a_free_city_was_hurt(city, 0);
+    // The next one has been due for long, and rises as soon as there is room.
+    turns(&mut game, free, 1);
+    assert!(raid(&game, city).unwrap().party.len() >= 2);
+    assert_eq!(army(&game, free).len(), 7);
+    turns(&mut game, free, 5);
+    assert_eq!(army(&game, free).len(), 8);
+}
+
+#[test]
+fn each_soldier_belongs_to_the_city_it_rose_in() {
+    let (mut game, city) = world();
+    let other = game.place_city(0, (4, 13), None);
+    for city in [city, other] {
+        game.revolt_to_free_cities(city, 1);
+    }
+    let free = game.cities[&city].owner;
+    for city in [city, other] {
+        let rose = game.cities[&city].rebels.as_ref().unwrap().units.clone();
+        assert_eq!(rose.len(), 1);
+        for uid in rose {
+            assert_eq!(game.home_of_a_rebel(uid), Some(game.cities[&city].pos));
+        }
+    }
+    // One it trained goes by the nearest city.
+    let trained = game.spawn_unit("slinger", free, (6, 13));
+    assert_eq!(game.home_of_a_rebel(trained), Some((4, 13)));
 }
 
 #[test]

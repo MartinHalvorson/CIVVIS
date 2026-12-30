@@ -50,8 +50,12 @@ impl AdvancedAi {
         objective: GrandStrategy,
         science_lane_active: bool,
     ) -> Option<&'static str> {
-        let drive_chemistry = self.science_drive_active()
-            && self.victory_target == Some(VictoryTarget::Science)
+        let large_nobarb_science = self.large_no_barbarians_planning_game(g)
+            && (self.active_victory_target(g) == Some(VictoryTarget::Science)
+                || science_lane_active);
+        let drive_chemistry = ((self.science_drive_active()
+            && self.victory_target == Some(VictoryTarget::Science))
+            || large_nobarb_science)
             && g.players[pid]
                 .techs
                 .contains(&crate::name!("industrialization"))

@@ -163,7 +163,9 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> GrandStrategy {
-        if !self.lane_great_people || plan.strategy == GrandStrategy::Recovery {
+        if !(self.lane_great_people || self.large_no_barbarians_planning_game(g))
+            || plan.strategy == GrandStrategy::Recovery
+        {
             return plan.strategy;
         }
         let lane = self.victory_focus(g, pid).strategy;
@@ -241,9 +243,56 @@ impl AdvancedAi {
     /// Monumentality Builders/Settlers/Traders, or Spies (live
     /// `rhai5-ffa-20261227T061532Z-p3`, 6 turns at up to 2,755 Faith) — are not
     /// soldiers either and must not hold back Culture Faith purchases.
-    fn recovery_faith_is_spare(g: &Game, pid: usize) -> bool {
+    /// Faith a Culture seat in `Recovery` keeps untouched for military
+    /// Faith-buying (Grand Master's Chapel, stricter while a city is under
+    /// threat) and home religious defense so surplus Faith above it can still
+    /// fund Rock Bands and Naturalists.
+    pub(super) fn recovery_culture_faith_reserve(&self, g: &Game, pid: usize) -> f64 {
+        let buys_soldiers = self.faith_buys_a_soldier(g, pid);
+        let soldier_reserve = if buys_soldiers {
+            if self.threatened_city(g, pid).is_some() {
+                g.game_speed.scale(1_800.0)
+            } else {
+                g.game_speed.scale(1_200.0)
+            }
+        } else {
+            0.0
+        };
+        let religious_reserve = if g.players[pid].religion.is_some() {
+            RECOVERY_RELIGIOUS_FAITH
+        } else {
+            0.0
+        };
+        soldier_reserve + religious_reserve
+    }
+
+    fn recovery_faith_is_spare(&self, g: &Game, pid: usize) -> bool {
+        if !self.observed_player && g.host_purchasable.is_empty() && self.plays_planning_rules() {
+            let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
+            let has_park_sites = !g.national_park_sites(pid).is_empty();
+            let mut culture_offer: Option<f64> = None;
+            for city in g.player_city_ids(pid) {
+                if has_rock_bands {
+                    if let Some(price) = g.unit_purchase_cost(pid, city, "rock_band", "faith") {
+                        culture_offer = Some(culture_offer.map_or(price, |other| other.max(price)));
+                    }
+                }
+                if has_park_sites {
+                    if let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith") {
+                        culture_offer = Some(culture_offer.map_or(price, |other| other.max(price)));
+                    }
+                }
+            }
+            // `military_faith_spending` has already run earlier in the turn.
+            // Keep a dedicated army + religious reserve intact (larger when a
+            // city is actively threatened), while letting surplus Faith above
+            // it buy Rock Bands and Naturalists instead of hoarding thousands.
+            let reserve = self.recovery_culture_faith_reserve(g, pid);
+            return culture_offer.is_some_and(|price| g.players[pid].faith >= price + reserve);
+        }
         let mut culture_offer: Option<f64> = None;
         let mut religious_offer = false;
+        let mut military_offer = false;
         for city in g.player_city_ids(pid) {
             let Some(menu) = g.host_purchasable.get(&city) else {
                 return false;
@@ -259,7 +308,11 @@ impl AdvancedAi {
                     if spec.class == "religious" {
                         religious_offer = true;
                     } else if spec.class != "civilian" && spec.class != "espionage" {
-                        return false;
+                        if self.plays_planning_rules() {
+                            military_offer = true;
+                        } else {
+                            return false;
+                        }
                     }
                 } else {
                     return false;
@@ -267,7 +320,24 @@ impl AdvancedAi {
             }
         }
         culture_offer.is_some_and(|price| {
-            !religious_offer || g.players[pid].faith >= price + RECOVERY_RELIGIOUS_FAITH
+            if military_offer {
+                let soldier_floor = if self.threatened_city(g, pid).is_some() {
+                    g.game_speed.scale(1_800.0)
+                } else {
+                    g.game_speed.scale(1_200.0)
+                };
+                let reserve = self.recovery_culture_faith_reserve(g, pid).max(
+                    soldier_floor
+                        + if religious_offer {
+                            RECOVERY_RELIGIOUS_FAITH
+                        } else {
+                            0.0
+                        },
+                );
+                g.players[pid].faith >= price + reserve
+            } else {
+                !religious_offer || g.players[pid].faith >= price + RECOVERY_RELIGIOUS_FAITH
+            }
         })
     }
 
@@ -276,11 +346,12 @@ impl AdvancedAi {
         // culture race from every major's city yields; one memo shares them.
         let _memo = g.query_memo();
         let culture_focus = self.victory_focus(g, pid).strategy == GrandStrategy::Culture;
-        // Recovery keeps its reserve unless complete host menus confirm that
-        // the named Culture seat has Faith its defence has no use for.
+        // Recovery keeps its reserve unless complete host menus (or a native
+        // simulation board with no Faith-purchasable soldiers) confirm that the
+        // named Culture seat has Faith its defence has no use for.
         let named_culture = self.active_victory_target(g) == Some(VictoryTarget::Culture);
         (plan.strategy != GrandStrategy::Recovery
-            || named_culture && Self::recovery_faith_is_spare(g, pid))
+            || named_culture && self.recovery_faith_is_spare(g, pid))
             && (named_culture || self.adaptive_culture_lane_spends(g, pid, plan, culture_focus))
     }
 
@@ -859,5 +930,213 @@ mod tests {
             !ai.culture_lane_spends(&g, 0, &plan),
             "one missing city menu retains the hold"
         );
+    }
+
+    #[test]
+    fn unthreatened_culture_recovery_spends_surplus_faith_above_soldier_reserve() {
+        let mut g = Game::new_full(2, 30, 20, 77_302, 250, 0, false);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.turn = 145;
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &crate::game::Action::FoundCity { unit: settler })
+            .unwrap();
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let city = g.player_city_ids(0)[0];
+        g.players[0].civics.insert(crate::name!("cold_war"));
+        g.players[0].civics.insert(crate::name!("space_race"));
+        g.raise_test_chapel(city);
+        let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 1,
+            assessed_turn: g.turn,
+        };
+        let band_price = g
+            .unit_purchase_cost(0, city, "rock_band", "faith")
+            .expect("rock band faith price");
+        let soldier_reserve = g.game_speed.scale(1_200.0);
+        g.players[0].faith = band_price + soldier_reserve - 50.0;
+        assert!(ai.faith_buys_a_soldier(&g, 0));
+        assert!(
+            !ai.culture_lane_spends(&g, 0, &plan),
+            "below band + soldier reserve stays held for defense"
+        );
+        g.players[0].faith = band_price + soldier_reserve + 50.0;
+        assert!(ai.faith_buys_a_soldier(&g, 0));
+        assert!(
+            ai.culture_lane_spends(&g, 0, &plan),
+            "unthreatened Recovery spends surplus Faith above the soldier reserve"
+        );
+        // Frozen parity: non-planning controller keeps Recovery closed without host menus.
+        let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+        frozen.victory_planning = false;
+        assert!(!frozen.culture_lane_spends(&g, 0, &plan));
+
+        // Even when a city is actively threatened with Grand Master's Chapel,
+        // keep the stricter 1,800-Standard soldier reserve intact while letting
+        // deep surplus Faith above it fund Rock Bands instead of hoarding.
+        let city_pos = g.cities[&city].pos;
+        let threat_pos = g
+            .nbrs(city_pos)
+            .into_iter()
+            .find(|pos| g.map.get(*pos).is_some_and(|t| g.rules.is_passable(t)))
+            .expect("adjacent passable tile");
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.spawn_test_unit("tank", 1, threat_pos);
+        let threatened_reserve = g.game_speed.scale(1_800.0);
+        g.players[0].faith = band_price + threatened_reserve - 50.0;
+        assert!(ai.threatened_city(&g, 0).is_some());
+        assert!(
+            !ai.culture_lane_spends(&g, 0, &plan),
+            "below band + threatened soldier reserve stays held"
+        );
+        g.players[0].faith = band_price + threatened_reserve + 50.0;
+        assert!(
+            ai.culture_lane_spends(&g, 0, &plan),
+            "deep surplus Faith above the threatened soldier reserve still funds Culture units"
+        );
+    }
+
+    #[test]
+    fn peaceful_culture_war_does_not_open_zero_bomber_or_pre_tourism_air_surge() {
+        let mut g = Game::new_full(3, 30, 20, 77_303, 250, 0, false);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.turn = 120;
+        for pid in 0..3 {
+            g.current = pid;
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|u| g.units[u].kind == "settler")
+                .unwrap();
+            g.apply(pid, &crate::game::Action::FoundCity { unit: settler })
+                .unwrap();
+        }
+        g.current = 0;
+        let cap0 = g.cities[&g.player_city_ids(0)[0]].pos;
+        let second = g
+            .map
+            .tiles
+            .iter()
+            .find(|(pos, tile)| {
+                !g.rules.is_water(tile)
+                    && g.rules.is_passable(tile)
+                    && g.wdist(**pos, cap0) >= 4
+                    && tile.owner_city.is_none()
+            })
+            .map(|(pos, _)| *pos)
+            .unwrap();
+        g.found_city_for(0, second, None);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        for tech in ["industrialization", "steam_power", "flight"] {
+            g.players[0].techs.insert(crate::name::Name::new(tech));
+        }
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_air_surge_2();
+        assert!(
+            !ai.air_surge_open(&g, 0),
+            "Culture seat missing Radio/Computers on an unchosen war must not open an Advanced Flight beeline"
+        );
+    }
+
+    #[test]
+    fn large_no_barbarians_board_arms_lane_great_people_with_parity() {
+        let g = Game::new_full(6, 74, 46, 811_003, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        let plan = expansion_plan();
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        assert!(!ai.lane_great_people);
+        assert_eq!(
+            ai.great_person_lane(&g, 0, &plan),
+            GrandStrategy::Science,
+            "large No-Barbarians planning seat auto-arms lane-great-people"
+        );
+
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert_eq!(
+            frozen.great_person_lane(&g, 0, &plan),
+            GrandStrategy::Expansion,
+            "frozen rival preserves explicit opt-in gating"
+        );
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(6);
+        assert_eq!(
+            ai.great_person_lane(&with_barbs, 0, &plan),
+            GrandStrategy::Expansion,
+            "Barbarian-active board preserves explicit opt-in gating"
+        );
+    }
+
+    #[test]
+    fn live_culture_recovery_spends_surplus_faith_above_soldier_floor_and_restores_band_flags() {
+        let mut g = Game::new_full(6, 74, 46, 811_201, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        let cid = g.found_city_for(0, (10, 10), None);
+        g.current = 0;
+        g.players[0].civics.insert(crate::name!("cold_war"));
+        g.players[0].faith = 2_500.0;
+        Arc::make_mut(&mut g.host_purchasable).insert(
+            cid,
+            BTreeMap::from([
+                (
+                    "unit:rock_band".to_string(),
+                    crate::game::HostPurchaseEntry {
+                        gold: None,
+                        faith: Some(300.0),
+                    },
+                ),
+                (
+                    "unit:warrior".to_string(),
+                    crate::game::HostPurchaseEntry {
+                        gold: None,
+                        faith: Some(400.0),
+                    },
+                ),
+            ]),
+        );
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_live_bridge();
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        assert!(
+            ai.culture_lane_spends(&g, 0, &plan),
+            "live Culture seat in Recovery spends surplus Faith above soldier floor"
+        );
+
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(
+            !frozen.culture_lane_spends(&g, 0, &plan),
+            "frozen rival preserves legacy Recovery Faith hold with military offer"
+        );
+
+        let mut band_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        assert!(!band_ai.base.band_plays_its_stage);
+        assert!(!band_ai.base.bands_draw_from_the_bar);
+        assert!(!band_ai.base.band_plays_at_level_three);
+        band_ai.take_turn_inner(&mut g, 0);
+        assert!(!band_ai.base.band_plays_its_stage);
+        assert!(!band_ai.base.bands_draw_from_the_bar);
+        assert!(!band_ai.base.band_plays_at_level_three);
     }
 }

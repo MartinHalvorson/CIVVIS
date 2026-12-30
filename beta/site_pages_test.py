@@ -117,8 +117,7 @@ class Home(Page):
     def test_the_title_the_projects_links_and_the_videos_are_there(self):
         # The publish check finds the page by the links' label (`verify.py`).
         # The videos have no heading over them (operator, 2026-11-22: "Drop
-        # "watch" title or whatever from this section"), and the slot is what
-        # the fastest game's is written into when the site is published.
+        # "watch" title or whatever from this section").
         self.holds(self.landing, (
             ('    </script>\n'
              '    <div class="site-brand">\n'
@@ -129,13 +128,13 @@ class Home(Page):
             '<section class="watch" id="watch" aria-label="Videos">',
             '.watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; }',
             '<ul class="utility-lists" aria-label="Top playlists">',
-            '<script type="application/json" id="home-videos">null</script>',
         ))
 
     def test_every_page_s_report_button_opens_the_form_that_needs_no_account(self):
         # Until 2026-12-25 every other page's button opened GitHub's form,
         # which asks for a GitHub account: few who play the game have one.
         self.holds(self.landing, (
+            'id="report-open" title="File a feature idea or bug report directly — no GitHub account required"',
             'if (location.hash !== "#report" || dialog.open',
             'addEventListener("hashchange", byName);\n    byName();',
             # GitHub's refusal reaches the page as a 502, not a 503.
@@ -148,7 +147,7 @@ class Home(Page):
             if "Suggest Feature / Report Issue" not in text or path.name == "landing.html":
                 continue
             with self.subTest(page=path.name):
-                self.assertIn(f'<a class="utility-link" href="{"../" * address[1].count("/")}home/#report">', text)
+                self.assertIn(f'<a class="utility-link" href="{"../" * address[1].count("/")}home/#report" title="File a feature idea or bug report directly — no GitHub account required">', text)
                 self.assertNotIn("issues/new", text)
                 linked += 1
         self.assertEqual(linked, 10)
@@ -282,7 +281,9 @@ class Charts(Page):
             '<script type="application/json" id="performance-data">null</script>',
             '/blob/main/docs/SIMULATOR_PERFORMANCE.md"',
             '<link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">',
+            'build and test smarter',
         ))
+        self.lacks(self.performance, ('train and test',))
         self.assertTrue((ROOT / "docs" / "SIMULATOR_PERFORMANCE.md").is_file())
         self.holds(self.interpretability, (
             '<script type="application/json" id="interpretability-data">null</script>',
@@ -296,7 +297,7 @@ class Charts(Page):
         unreviewed = page("random.html")
         self.holds(unreviewed, (
             '<script type="application/json" id="insights-data">null</script>',
-            '<p class="rnd-from" id="rnd-insights-from">From AI Insights</p>',
+            '<h2 class="rnd-from" id="rnd-insights-from">From AI Insights</h2>',
         ))
         self.lacks(unreviewed, (
             'class="ins-title"',

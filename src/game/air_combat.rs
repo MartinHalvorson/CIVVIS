@@ -110,7 +110,7 @@ impl Game {
             .collect()
     }
 
-    fn has_a_gun(&self, unit: &Unit) -> bool {
+    pub(super) fn has_a_gun(&self, unit: &Unit) -> bool {
         let spec = &self.rules.units[unit.kind];
         spec.domain.as_deref() != Some("air")
             && spec.anti_air_strength > 0.0
@@ -498,6 +498,7 @@ impl Game {
             } else {
                 let defense = self.defending_district_strength(cid, target);
                 let dealt = self.blow_on_an_encampment(attack, defense);
+                self.a_free_city_was_hurt(cid, pid);
                 self.defending_district_take_damage(cid, target, dealt, effectiveness, false);
                 if self.defending_district_state(cid, target).unwrap().hp <= 0 {
                     self.set_defending_district_hp(cid, target, 1);

@@ -472,7 +472,8 @@ impl Game {
                 follower,
                 founder,
                 city,
-            } => self.do_found_religion(pid, follower, founder, *city),
+                third,
+            } => self.do_found_religion(pid, follower, founder, *city, *third),
             Action::Spread { unit } => self.do_spread(pid, *unit),
             Action::TheologicalAttack { unit, target } => {
                 self.do_theological_attack(pid, *unit, *target)

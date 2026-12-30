@@ -21,7 +21,7 @@
   // into the elo table"), off when the page opens: a game a person began
   // and a strategy closed out, played by a player of its own named for the
   // person, the Online turn they handed over at and the strategy
-  // (`dev-54-holyroller`). They were placed as a person is, so listing
+  // (`dev-54-leapoffaith`). They were placed as a person is, so listing
   // them moves no other figure. The heading says who is listed (operator
   // 2026-12-10: "change elo rankings to ELO Leaderboard: Civ 6 no-cheat AI
   // (and swaps to ...Civ 6 AI)"), and the Scale of Cheating is a column of
@@ -94,12 +94,24 @@
     };
     // The scale counts steps over Prince, whose own AI is not paid nothing.
     const PRINCE_AI = "Civilization VI’s own AI at Prince, where the scale starts, gains +8% Science/Culture/Faith, +20% Production/Gold and +10% unit XP.";
+    const modNote = (r) => r.kind === "mod" && /\bRHAI\b/.test(r.player || r.name || "") ? "\nRHAI = RomanHoliday\u2019s AI Rework." : "";
     const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
-      + "\n" + (r.cheat_note || (r.kind === "level" && !r.cheat && PRINCE_AI) || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
+      + "\n" + (r.cheat_note || (r.kind === "level" && !r.cheat && PRINCE_AI) || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince.")) + modNote(r);
     // The column the page opens ranked by: 6P Continents, Diplomatic victory off.
     const OPEN = "continents6_no_diplo";
     const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",
       centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
+    const PLAYBOOKS = {
+      holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+      siege: "Assembles a combined field army and late air power to press directly for capitals.",
+      jack: "Reads the map and pivots toward whichever victory path is most open.",
+      forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
+      foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+    };
+    const playbookOf = (r) => r.kind === "agent" && PLAYBOOKS[r.id] ? "\nPlaybook: " + PLAYBOOKS[r.id] : "";
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
     const columns = board.columns.map((c) => c.key);
     const days = board.days || 30;
@@ -126,15 +138,14 @@
     // For a level or mod the ledger counts CIVVIS wins against that AI.
     const result = (r, x) => (r.kind === "level" || r.kind === "mod" ? !x.wins : x.wins) ? "1 win" : "1 loss";
     // A player in full: its level, its maker, its AI and, for CIVVIS, the
-    // version of it the play shown last rated (operator 2026-12-24: "Lv 8
-    // (Deity) CIVVIS HolyRoller 20261224").
+    // version last rated, e.g. "Lv 8 (Deity) CIVVIS LeapOfFaith 20261224".
     const versionOf = (r) => (r.version || {})[state.play === "self" ? "self" : "elo"] || "";
     const fullName = (r) => [r.player || r.name, versionOf(r)].filter(Boolean).join(" ");
     const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));
     // Whether a row is listed: a centaur by its own check, every other
     // player by its place on the Scale of Cheating.
     const listing = (r) => (r.kind === "centaur" ? state.centaur : r.cheat > 0 ? state.cheat : state.fair);
-    // A centaur's handover, in words: "Dev to turn 54 (counted at Online speed), then HolyRoller".
+    // A centaur's handover, in words: "Dev to turn 54 (counted at Online speed), then LeapOfFaith".
     const handed = (r) => r.kind === "centaur"
       ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
     const interval = (x) => (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "");
@@ -147,7 +158,15 @@
     // In self-play every winner's figure is a floor in a fit where Prince,
     // which sets the scale, won no table (docs/ELO.md, "Bounds"). Its margin
     // is for setting it beside another such figure, so no interval is said.
-    const floored = (x) => state.play === "self" && x.bound === "lower" && x.wins < x.games;
+    // Stand-in levels (`x.stand`) carry no game counts of their own, so check
+    // whether Lv 4 (Prince) itself is an upper bound in that column.
+    const princeFloored = (key) => state.play === "self" && board.rows.some((row) => {
+      if (row.kind !== "level" || row.level !== (board.baseline || 4)) return false;
+      const base = ratedIn("self", row, key);
+      return !!(base && base.bound === "upper");
+    });
+    const floored = (x, key) => state.play === "self" && !!x && x.bound === "lower"
+      && (x.stand ? princeFloored(key) : x.wins < x.games);
     // In CIVVIS self-play: the column's fit, the nearest one where it has none of its own.
     const selfSaid = (r, key) => {
       const x = rated(r, key);
@@ -156,10 +175,11 @@
       const who = fullName(r) + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
-      if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
-        + bounded(x, "never beaten there", "it has not won there yet");
-      return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, floored(x) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
+      if (x.stand) return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x))
+        + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
+        + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
+      return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + (x.games === 1 ? " self-play table" : " self-play tables") + at
+        + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
     };
     const said = (r, key) => {
       if (state.play === "self") return selfSaid(r, key);
@@ -167,17 +187,17 @@
       const where = SAYS[key] || key;
       if (!x) return fullName(r) + " · " + where + ": no official game leads to Lv 4 (Prince) yet";
       if (provisional(x)) return fullName(r) + " · " + where + " · provisional Elo " + Math.round(x.elo) + interval(x)
-        + "\n" + result(r, x) + (x.cross ? " in another setup" : "") + " in the last " + days + " days"
+        + "\n" + result(r, x) + (x.cross ? " in another setup" : "") + " in the last " + days + (days === 1 ? " day" : " days")
         + (x.matchup ? " · " + x.matchup : "");
       if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. CIVVIS won "
-        + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
+        + count(x.wins) + " of " + count(x.games) + (x.games === 1 ? " official game" : " official games") + " against it in the last " + days + (days === 1 ? " day" : " days");
       const games = r.kind === "level" || r.kind === "mod"
         ? "CIVVIS won " + count(x.wins) + " of " + count(x.games) + " official games against it"
         : x.cross
           ? "no games of this kind yet, so placed from its others: won " + count(x.wins) + " of " + count(x.games) + " official games"
           : "won " + count(x.wins) + " of " + count(x.games) + " official games";
       return fullName(r) + " · " + where + ": " + figure(x)
-        + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "it has not won there yet");
+        + interval(x) + "; " + games + " in the last " + days + (days === 1 ? " day" : " days") + bounded(x, "never beaten there", "it has not won there yet");
     };
     // A column's name, as its button says it: the games it counts.
     const headSaid = (key) => {
@@ -185,14 +205,14 @@
       if (state.play === "self") {
         const own = column.self;
         return (SAYS[key] || "") + ": " + (own && own.tables
-          ? "CIVVIS self-play, " + count(own.tables) + " simulator tables" + (own.players ? " of " + own.players + " players" : "")
+          ? "CIVVIS self-play, " + count(own.tables) + (own.tables === 1 ? " simulator table" : " simulator tables") + (own.players ? " of " + own.players + " players" : "")
             + (own.fit !== key ? ", read at the " + (FITS[own.fit] || own.fit) + " fit, the nearest one played" : "") + ". Rank by this column"
           : "no CIVVIS self-play fit yet");
       }
       return (SAYS[key] || "") + ": " + (column.rated
-        ? count(column.rated) + " official games in the last " + days + " days. Rank by this column"
-        : column.games ? count(column.games) + " official games in the last " + days + " days, none against Lv 4 (Prince) yet: nothing here can be measured from it"
-        : "no official game in the last " + days + " days");
+        ? count(column.rated) + (column.rated === 1 ? " official game" : " official games") + " in the last " + days + (days === 1 ? " day" : " days") + ". Rank by this column"
+        : column.games ? count(column.games) + (column.games === 1 ? " official game" : " official games") + " in the last " + days + (days === 1 ? " day" : " days") + ", none against Lv 4 (Prince) yet: nothing here can be measured from it"
+        : "no official game in the last " + days + (days === 1 ? " day" : " days"));
     };
     const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
     const fitted = [...new Map(board.columns.filter((c) => c.self && c.self.fit).map((c) => [c.self.fit, c.self])).values()];
@@ -202,12 +222,12 @@
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
     const sub = () => (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
-      ? "Across " + count(tables) + " simulated games, CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
+      ? "Across " + count(tables) + (tables === 1 ? " simulated game" : " simulated games") + ", CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
           .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Ratings use " + count(total) + " games in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
-        + " across difficulty levels in the last " + days + " days.");
+      : "Ratings use " + count(total) + (total === 1 ? " game" : " games") + " in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
+        + " across difficulty levels in the last " + days + (days === 1 ? " day" : " days") + ".");
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,
@@ -238,11 +258,12 @@
     };
     // What each mark on the table says, and whether it is on it.
     const marks = (listed) => {
-      const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
+      const cells = listed.flatMap((r) => columns.map((key) => [key, rated(r, key)]));
+      const shown = cells.map((pair) => pair[1]);
       return [
         ["±", "95% margin of error, white if over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
         ["≈", "provisional Elo from one game", shown.some(provisional)],
-        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
+        ["≥", (cells.some(([key, x]) => x && floored(x, key)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
           shown.some((x) => x && !provisional(x) && x.bound === "lower")],
         ["≤", "has not won there yet" + LOWER, shown.some((x) => x && !provisional(x) && x.bound === "upper")],
         ["↗", "no games of this kind yet: placed from others", state.play !== "self" && shown.some((x) => x && x.cross)],
@@ -272,6 +293,7 @@
       }
       const compare = make("button", "", "Compare ratings");
       compare.type = "button";
+      compare.title = "Sort the leaderboard by " + SAYS[column.key] + " and show both fair and AI-bonus rows side by side";
       compare.setAttribute("aria-label", "Compare ratings for " + SAYS[column.key]);
       compare.addEventListener("click", () => {
         state.sort = column.key;
@@ -284,8 +306,21 @@
       actions.append(compare);
       hotseat.append(actions);
     }
+    if (Array.isArray(board.other_hotseat) && board.other_hotseat.length) {
+      const heading = make("p");
+      heading.append(make("b", "", "Other setups · outside the four rated columns"));
+      hotseat.append(heading);
+      for (const match of board.other_hotseat) {
+        hotseatGames += match.games;
+        const line = make("p");
+        line.append(make("b", "", "CIVVIS won " + count(match.wins) + " of " + count(match.games)),
+          " against " + match.opponent + " · " + match.setup + " · " + match.speed + " speed · " + match.ours + " CIVVIS "
+          + (match.ours === 1 ? "seat" : "seats") + " and " + match.theirs + " rival " + (match.theirs === 1 ? "seat" : "seats"));
+        hotseat.append(line);
+      }
+    }
     hotseat.querySelector("summary").textContent = "Hot Seat results · " + count(hotseatGames)
-      + (hotseatGames === 1 ? " game" : " games") + " in the last " + days + " days";
+      + (hotseatGames === 1 ? " game" : " games") + " in the last " + days + (days === 1 ? " day" : " days");
     const draw = () => {
       hotseat.hidden = state.play !== "firaxis" || !hotseatGames;
       const listed = board.rows.filter(listing);
@@ -363,7 +398,7 @@
             : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
             // The game pays any AI of its own a little at Prince (`PRINCE_AI`).
             : r.kind === "level" || r.kind === "mod" ? ": plays with only the small bonus Civilization VI gives an AI at Prince"
-            : ": plays with no bonus") + handed(r);
+            : ": plays with no bonus") + handed(r) + playbookOf(r) + modNote(r);
         row.append(name);
         // Its place on the scale in stars, a star a step: none is no star,
         // and "(none)", a little faint. The cell says the number to a reader
@@ -398,12 +433,56 @@
         state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
       const answer = leads();
       block.querySelector("[data-fair-sub]").replaceChildren(...(answer ? [make("b", "", answer), " "] : []), sub());
+      const cheatHint = block.querySelector("[data-fair-cheat-hint]");
+      const showCheatBtn = block.querySelector("[data-fair-show-cheat]");
+      if (cheatHint && showCheatBtn) {
+        const hasBonusRows = board.rows.some((r) => r.cheat > 0 && columns.some((key) => rated(r, key)));
+        cheatHint.hidden = !state.fair || state.cheat || !hasBonusRows;
+        if (!cheatHint.hidden) {
+          const bonusMods = state.play === "firaxis"
+            ? board.rows.filter((r) => r.kind === "mod" && r.cheat > 0 && columns.some((key) => rated(r, key)))
+            : [];
+          const hasRhai = bonusMods.some((r) => /rhai/i.test(r.player || r.name || ""));
+          showCheatBtn.title = state.play === "self"
+            ? "Include King\u2013Deity Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
+            : hasRhai
+              ? "Include King\u2013Deity Firaxis AI and bonus-adding AI mods like RomanHoliday\u2019s AI Rework (RHAI) alongside no-cheat CIVVIS rows in the table"
+              : "Include King\u2013Deity Firaxis AI and bonus-adding AI mods alongside no-cheat CIVVIS rows in the table";
+          showCheatBtn.textContent = state.play === "self"
+            ? "Compare with King–Deity Firaxis stand-ins (★+) →"
+            : hasRhai
+              ? "Compare with King–Deity Firaxis AI & RHAI (★+) →"
+              : bonusMods.length
+                ? "Compare with King–Deity Firaxis AI & AI mods (★+) →"
+                : "Compare with King–Deity Firaxis AI (★+) →";
+        }
+      }
       block.querySelector("[data-fair-key]").replaceChildren(...marks(listed).map(([mark, words]) => {
         const item = make("li", "");
         item.append(make("b", "", mark), " " + words);
         return item;
       }));
     };
+    const showCheatBtn = block.querySelector("[data-fair-show-cheat]");
+    if (showCheatBtn) {
+      showCheatBtn.addEventListener("click", () => {
+        state.cheat = true;
+        const cheatBox = block.querySelector('[data-fair-check="cheat"]');
+        if (cheatBox) cheatBox.checked = true;
+        draw();
+        if (cheatBox) cheatBox.focus();
+      });
+    }
+    const showFairBtn = block.querySelector("[data-fair-show-fair]");
+    if (showFairBtn) {
+      showFairBtn.addEventListener("click", () => {
+        state.fair = true;
+        const fairBox = block.querySelector('[data-fair-check="fair"]');
+        if (fairBox) fairBox.checked = true;
+        draw();
+        if (fairBox) fairBox.focus();
+      });
+    }
     for (const head of block.querySelectorAll("[data-fair-col]")) {
       head.querySelector("button").addEventListener("click", () => { state.sort = head.dataset.fairCol; draw(); });
     }

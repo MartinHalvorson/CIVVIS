@@ -257,7 +257,20 @@ pub(super) fn write_plots(
                 terrain
             };
         tile.hills = hills;
-        tile.feature = ground.feature;
+        // Preserve impassability on Apocalypse Mode comet craters (`FEATURE_COMET_LAKE`)
+        // and unknown/modded features (e.g. Terra Mirabilis impassable Natural Wonders)
+        // where the host reports plot.i = true and the feature name is outside vocab.json.
+        // Known vanilla features keep their exact rules entry; mountains are already
+        // impassable by terrain.
+        tile.feature = if ground.feature.is_none()
+            && tile.terrain != unknown
+            && tile.terrain != crate::name!("mountain")
+            && (plot.i || plot.f.as_deref() == Some("FEATURE_COMET_LAKE"))
+        {
+            Some(crate::name!("ice"))
+        } else {
+            ground.feature
+        };
         tile.resource = resource_of(known, resources);
         // ★★★ WHAT IS ALREADY IMPROVED. An unimproved-looking world makes CIVVIS
         // order builders forever: 19 of them for one city in one measured run.
@@ -903,6 +916,7 @@ pub(super) fn apply_territory(
     // open borders open the second while leaving the first shut, and a settler
     // barred by loyalty is barred from founding on ground it may cross freely.
     let mut sealed: std::collections::BTreeSet<crate::Pos> = Default::default();
+    let mut encampment_sites = std::collections::BTreeMap::new();
     // Ground a MET major owns whose city attribution is unresolved: either the
     // seat holds no city on this board at all, or its nearest known city lies
     // on or beyond the fifth ownership ring. At five, the host cannot tell that
@@ -991,6 +1005,19 @@ pub(super) fn apply_territory(
                 assign.push((pos, None));
                 continue;
             };
+            // The owner is enough for passage even if the parent city is
+            // unknown. Keep these out of the completed district roster.
+            if seat != 0 && plot.dc == Some(false) && plot.vis && !plot.p {
+                let fort = match plot.d.as_deref() {
+                    Some(kind @ ("DISTRICT_ENCAMPMENT" | "DISTRICT_IKANDA" | "DISTRICT_THANH")) => {
+                        civvis_node(&game.rules.districts, kind, "DISTRICT_")
+                    }
+                    _ => None,
+                };
+                if fort.is_some_and(|name| game.district_has_defenses(name)) {
+                    encampment_sites.insert(pos, seat);
+                }
+            }
             // Legacy recordings and ordinary foreign ground name only the
             // player. Explicit purchase/district parents override proximity.
             let nearest = cities.filter(|_| plot.oc.is_none()).and_then(|cities| {
@@ -1140,6 +1167,7 @@ pub(super) fn apply_territory(
     // that opens — a war declared, borders granted, or simply their city coming
     // into view so the ordinary gate takes over — stops being sealed next turn.
     game.closed_borders = sealed;
+    game.encampment_sites = encampment_sites;
     game.unseen_major_borders = unseen_major;
     game.sealed_border_owners = sealed_by;
     game.observed_foreign_spaceport_parents = Arc::new(observed_spaceport_parents);

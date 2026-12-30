@@ -405,6 +405,54 @@ impl AdvancedAi {
             || self.builders_dodge_the_war_reach
     }
 
+    /// Large multiplayer No-Barbarians game (6+ major players on a standard+
+    /// map with `GAME_NO_BARBARIANS`, strictly public lobby settings). Keeps
+    /// small 1-3 player test fixtures that omit barbarians for test setup
+    /// isolated under their existing opt-in contracts.
+    ///
+    /// Each rule that asks is on by itself there and has no gene, so nothing
+    /// else can price one: `gene_screen --auto-arms-off` can.
+    #[track_caller]
+    pub(super) fn large_no_barbarians_planning_game(&self, g: &Game) -> bool {
+        self.plays_planning_rules()
+            && g.barb_pid.is_none()
+            && g.map.width >= 74
+            && g.players.iter().filter(|p| p.is_major()).count() >= 6
+            && !self.auto_arm_is_off(std::panic::Location::caller().file())
+    }
+
+    /// `gene_screen --auto-arms-off PERMILLE`: this seat leaves off `permille`
+    /// in a thousand of the rules [`Self::large_no_barbarians_planning_game`]
+    /// arms, a rule being the source file that asks. Which ones follows from
+    /// `key` and the file's name alone, so a reader can work it out again.
+    pub fn set_auto_arms_off(&mut self, key: u64, permille: u32) {
+        self.auto_arms_off = Some((key, permille));
+    }
+
+    /// Whether this seat leaves off the rules of `file`: FNV-1a of its path
+    /// below `advanced/`, mixed with the seat's key.
+    fn auto_arm_is_off(&self, file: &str) -> bool {
+        let Some((key, permille)) = self.auto_arms_off else {
+            return false;
+        };
+        let name = file.rsplit("advanced/").next().unwrap_or(file);
+        let named = name.bytes().fold(0xCBF2_9CE4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3)
+        });
+        let mut mixed = named ^ key;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (mixed ^ (mixed >> 31)) % 1000 < u64::from(permille)
+    }
+
+    /// Board-aware Builder reach safety: adds wartime major-army capture dodge
+    /// for planning seats on large No-Barbarians boards, where no barbarian
+    /// raiders exist and wartime enemy armies are the sole capture threat.
+    /// Preserves the zero-arg opt-in contract unchanged.
+    pub(super) fn builder_reach_safety_on_for(&self, g: &Game) -> bool {
+        self.builder_reach_safety_on() || self.large_no_barbarians_planning_game(g)
+    }
+
     /// `builders-dodge-the-war-reach`: the Builder's reach leaves the
     /// barbarians out. True only where the gene alone switched the Builder's
     /// reach safety on; under `civilian-out-of-reach` or the live lessons
@@ -413,6 +461,12 @@ impl AdvancedAi {
     pub(super) fn builder_reach_is_war_only(&self) -> bool {
         self.builders_dodge_the_war_reach
             && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+    }
+
+    pub(super) fn builder_reach_is_war_only_for(&self, g: &Game) -> bool {
+        self.builder_reach_is_war_only()
+            || (self.large_no_barbarians_planning_game(g)
+                && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders))
     }
 
     /// The reach a Builder answers: [`Self::barbarian_reach`], or under
@@ -431,7 +485,7 @@ impl AdvancedAi {
             around,
             radius,
             true,
-            self.builder_reach_is_war_only(),
+            self.builder_reach_is_war_only_for(g),
         )
     }
 
@@ -684,6 +738,13 @@ impl AdvancedAi {
                     || (meta.flags & RAIDER_U_NAVAL_RAIDER) != 0
                     || ((meta.flags & RAIDER_U_NAVAL_MELEE) != 0
                         && g.players.get(owner).is_some_and(|p| p.civ == "Norway"));
+                // A soldier seen this turn may be missing only because our
+                // planned shots predict a kill. Visible ground cannot clear
+                // it yet. A confirmed death removes the sighting itself.
+                let pending_kill = !seen_now
+                    && unit_id.is_none()
+                    && pad == 0
+                    && self.host_war_unit_losses.is_some();
                 raiders.push(Raider {
                     pos: from,
                     sea,
@@ -695,7 +756,7 @@ impl AdvancedAi {
                     // A ship or a scout may hide on ground we see.
                     unseen: seen_ground
                         .as_ref()
-                        .filter(|_| !seen_now && !sea && !is_recon)
+                        .filter(|_| !seen_now && !sea && !is_recon && !pending_kill)
                         .map(|seen| (meta.moves.ceil() as i32, Arc::clone(seen))),
                 });
             };

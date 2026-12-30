@@ -130,19 +130,81 @@ impl AdvancedAi {
         target: usize,
         objective: Pos,
     ) -> Option<(u32, usize)> {
-        g.player_unit_ids(pid)
+        let mut nearest: Option<(usize, u32)> = None;
+        for uid in g.player_unit_ids(pid) {
+            let spec = &g.rules.units[g.units[&uid].kind];
+            if spec.class != "military"
+                || !spec.is_melee_capable()
+                || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            {
+                continue;
+            }
+            if let Some(steps) =
+                self.war_staging_route_for_unit(g, pid, target, uid, objective, nearest)
+            {
+                nearest = Some(nearest.map_or((steps, uid), |held| held.min((steps, uid))));
+            }
+        }
+        nearest.map(|(steps, uid)| (uid, steps))
+    }
+
+    /// The fewest steps `uid` marches to a staging tile of `objective`, as far as that can
+    /// matter: `nearest` is the best march found so far, with its unit.
+    ///
+    /// A road has at least as many steps as its ends are tiles apart, so a goal no nearer than
+    /// the best march is not routed to. A war of 2026-12 routed six units to 55 goals each, a
+    /// seventh of what the Workshop planner spent on the turn. A trip through a mountain is one
+    /// step however long it is, so a board with tunnels routes to every goal.
+    fn war_staging_route_for_unit(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: usize,
+        uid: u32,
+        objective: Pos,
+        nearest: Option<(usize, u32)>,
+    ) -> Option<usize> {
+        let mut goals: Vec<Pos> = g
+            .wdisk(
+                objective,
+                self.campaign_staging_reach(g, pid, target, objective),
+            )
             .into_iter()
-            .filter(|uid| {
-                let spec = &g.rules.units[g.units[uid].kind];
-                spec.class == "military"
-                    && spec.is_melee_capable()
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            .filter(|position| {
+                self.campaign_staging_position(g, pid, target, uid, objective, *position)
             })
-            .filter_map(|uid| {
-                self.war_staging_route_for_unit(g, pid, target, uid, objective)
-                    .map(|distance| (uid, distance))
-            })
-            .min_by_key(|(uid, distance)| (*distance, *uid))
+            .collect();
+        goals.sort();
+        let from = g.units[&uid].pos;
+        let bounded = g.tunnels().is_none();
+        let mut best = nearest;
+        let mut shortest: Option<usize> = None;
+        let mut passed_over: Vec<Pos> = Vec::new();
+        for position in goals {
+            let apart = g.wdist(from, position) as usize;
+            if bounded && best.is_some_and(|held| (apart, uid) >= held) {
+                passed_over.push(position);
+                continue;
+            }
+            let Some(steps) = g.route_distance(uid, position, 0) else {
+                continue;
+            };
+            if steps > 1 {
+                passed_over.clear();
+            }
+            shortest = Some(shortest.map_or(steps, |held| held.min(steps)));
+            best = Some(best.map_or((steps, uid), |held| held.min((steps, uid))));
+        }
+        // The router keeps the last road it found for a unit, and a later order to the same tile
+        // follows it. Leave the one that routing to every goal left.
+        for position in passed_over.into_iter().rev() {
+            if g.route_distance(uid, position, 0)
+                .is_some_and(|steps| steps > 1)
+            {
+                break;
+            }
+        }
+        shortest
     }
 
     pub(super) fn war_remaining_research_cost(g: &Game, pid: usize, goal: Name) -> f64 {
@@ -407,17 +469,9 @@ impl AdvancedAi {
         {
             return None;
         }
-        // Cities that can run the programme. Delivery is a separate question,
-        // answered per target by `Game::wmd_can_reach`.
-        let builders = g.player_city_ids(pid);
-        if builders.is_empty()
-            || !builders.iter().any(|city| {
-                g.cities[city].districts.iter().any(|(district, position)| {
-                    g.district_family(*district) == crate::name!("industrial_zone")
-                        && !g.map.tiles[position].pillaged
-                })
-            })
-        {
+        // The nuclear projects run in the City Center. The production
+        // menu checks each city's eligibility when choosing what to build.
+        if g.player_city_ids(pid).is_empty() {
             return None;
         }
         let mut best: Option<(f64, NuclearWarGoal)> = None;
@@ -770,5 +824,100 @@ impl AdvancedAi {
             - liberation_value
             - siege_commitment
             - self.strategic_deposit_prey_value(g, pid, city, strategy)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How the nearest march was found before the marches were bounded.
+    fn routed_to_every_goal(
+        ai: &AdvancedAi,
+        g: &Game,
+        pid: usize,
+        target: usize,
+        objective: Pos,
+    ) -> Option<(u32, usize)> {
+        g.player_unit_ids(pid)
+            .into_iter()
+            .filter_map(|uid| {
+                let mut goals: Vec<Pos> = g
+                    .wdisk(
+                        objective,
+                        ai.campaign_staging_reach(g, pid, target, objective),
+                    )
+                    .into_iter()
+                    .filter(|position| {
+                        ai.campaign_staging_position(g, pid, target, uid, objective, *position)
+                    })
+                    .collect();
+                goals.sort();
+                goals
+                    .into_iter()
+                    .filter_map(|position| g.route_distance(uid, position, 0))
+                    .min()
+                    .map(|steps| (uid, steps))
+            })
+            .min_by_key(|(uid, steps)| (*steps, *uid))
+    }
+
+    /// The same march, and the same road left behind for each unit, on boards
+    /// with mountains and water, from units near the front and far from it.
+    #[test]
+    fn a_bounded_staging_march_is_the_one_every_goal_would_give() {
+        let ai = AdvancedAi::new();
+        let mut found = 0;
+        let mut roads = 0;
+        for seed in 0..8u64 {
+            let mut game = Game::new_full(2, 40, 26, 91_200 + seed, 120, 0, false);
+            let settler = game
+                .player_unit_ids(1)
+                .into_iter()
+                .find(|uid| game.units[uid].kind == "settler")
+                .expect("a rival begins with a settler");
+            game.current = 1;
+            game.apply(1, &Action::FoundCity { unit: settler })
+                .expect("a start is a city site");
+            game.current = 0;
+            for uid in game.units.keys().copied().collect::<Vec<_>>() {
+                game.remove_unit(uid);
+            }
+            game.record_contact(0, 1);
+            let objective = game.cities[&game.player_city_ids(1)[0]].pos;
+            let mut ground: Vec<Pos> = game
+                .map
+                .tiles
+                .values()
+                .filter(|tile| {
+                    let apart = game.wdist(tile.pos, objective);
+                    (2..=16).contains(&apart)
+                        && game.rules.is_passable(tile)
+                        && !game.rules.is_water(tile)
+                })
+                .map(|tile| tile.pos)
+                .collect();
+            // The farthest first, so that a later unit can have the nearer march.
+            ground.sort_by_key(|pos| (std::cmp::Reverse(game.wdist(*pos, objective)), *pos));
+            let apart = (ground.len() / 9).max(1);
+            for at in ground.into_iter().step_by(apart) {
+                game.spawn_test_unit("swordsman", 0, at);
+            }
+            let before = game.clone();
+            let march = ai.war_staging_route(&game, 0, 1, objective);
+            assert_eq!(
+                march,
+                routed_to_every_goal(&ai, &before, 0, 1, objective),
+                "seed {seed}"
+            );
+            found += usize::from(march.is_some());
+            for uid in game.player_unit_ids(0) {
+                let road = game.kept_road(uid);
+                assert_eq!(road, before.kept_road(uid), "seed {seed}, unit {uid}");
+                roads += usize::from(road.is_some());
+            }
+        }
+        assert!(found >= 4, "only {found} boards had a march to compare");
+        assert!(roads >= 12, "only {roads} units had a road to compare");
     }
 }

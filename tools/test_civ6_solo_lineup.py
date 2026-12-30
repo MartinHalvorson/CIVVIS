@@ -87,10 +87,61 @@ class ChooseAI(unittest.TestCase):
                 self.assertEqual(self.goals("strong", [4, 0, 3, 1, 2], seed=str(seed),
                                             open=list(solo.RACES), no_religion=blocked), want)
 
+    def test_three_strongest_rivals_cover_culture_religion_and_science(self):
+        seats = (9, 1, 4)
+        for seed in range(-5, 6):
+            event = dict(seed=str(seed), open=list(solo.RACES), no_religion=[])
+            culture, founder, science = [sorted(seats)[(i - seed) % 3] for i in range(3)]
+            want = {culture: "culture", founder: "religious", science: "science"}
+            self.assertEqual(self.goals("strong", seats, **event), want)
+            event["no_religion"] = [founder]
+            self.assertEqual(self.goals("strong", seats, **event),
+                             {culture: "culture", founder: "science", science: "religious"})
+            event["no_religion"] = [founder, science]
+            self.assertEqual(self.goals("strong", seats, **event),
+                             self.goals("strong", seats, seed=str(seed)))
+
+    def test_three_strongest_rivals_keep_the_saved_deal_and_need_all_races(self):
+        seats = (1, 3, 5)
+        event = dict(open=list(solo.RACES), seed="2", no_religion=[])
+        original = dict.fromkeys(seats, "science")
+        saved = dict.fromkeys(map(str, seats), "moonshot")
+        self.assertEqual(self.goals("strong", seats, saved_plans=saved, **event), original)
+        self.assertEqual(self.goals("strong", seats, victory="culture", **event),
+                         dict.fromkeys(seats, "culture"))
+        for key in ("open", "no_religion"):
+            self.assertEqual(self.goals("strong", seats, **{k: v for k, v in event.items() if k != key}),
+                             original)
+        for missing in ("religious", "diplomatic", "conquest"):
+            self.assertEqual(self.goals("strong", seats, seed="2", no_religion=[],
+                                        open=[v for v in solo.RACES if v != missing]), original)
+
+    def test_seven_strongest_rivals_rotate_once_and_keep_the_old_deal_when_needed(self):
+        seats = (4, 7, 3, 2, 6, 1, 5)
+        event = dict(seed="2", open=list(solo.RACES), no_religion=[])
+        goals = dict.fromkeys(seats, "science")
+        goals.update({6: "culture", 7: "religious"})
+        self.assertEqual(self.goals("strong", seats, **event), goals)
+        event["no_religion"] = [7]
+        goals.update({7: "science", 1: "religious"})
+        self.assertEqual(self.goals("strong", seats, **event), goals)
+        original = dict.fromkeys(seats, "science")
+        original[4] = "culture"
+        saved = {str(seat): solo.AGENT_FOR_GOAL[goal] for seat, goal in original.items()}
+        self.assertEqual(self.goals("strong", seats, saved_plans=saved, turn=90, **event), original)
+        for key in ("open", "no_religion"):
+            self.assertEqual(self.goals("strong", seats, **{k: v for k, v in event.items() if k != key}),
+                             original)
+        event["no_religion"] = [seat for seat in seats if seat != 6]
+        self.assertEqual(self.goals("strong", seats, **event), original)
+        for missing in ("religious", "diplomatic", "conquest"):
+            self.assertEqual(self.goals("strong", seats, seed="2", no_religion=[],
+                                        open=[v for v in solo.RACES if v != missing]), original)
+
     def test_strongest_preserves_other_tables_and_manual_goals(self):
         full = list(solo.RACES)
         event = dict(seed="1", open=full, no_religion=[])
-        for n in (2, 3, 4, 6, 9, 10):
+        for n in (2, 4, 6, 9, 10):
             seats = list(range(n))
             self.assertEqual(self.goals("strong", seats, **event), self.goals("strong", seats, seed="1"))
         for missing in ("religious", "diplomatic", "conquest"):
@@ -318,7 +369,7 @@ class ChooseAI(unittest.TestCase):
             settings = solo.solo.seat_sets({"RunTag": "test", "SoloRoster": armed}, {})
             self.assertTrue(all(seat["SoloRoster"] is expected for seat in settings.values()))
 
-    def test_only_the_rivals_barred_from_prophets_drop_holy_roller(self):
+    def test_only_the_rivals_barred_from_prophets_drop_leap_of_faith(self):
         self.assertEqual(self.goals("holy", [1, 2, 5], no_religion=[2]),
                          {1: "religious", 2: "civvis", 5: "religious"})
         self.assertEqual(set(self.goals("holy", no_religion=[]).values()), {"religious"})

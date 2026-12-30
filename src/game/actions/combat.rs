@@ -779,19 +779,22 @@ impl Game {
 
     pub(in crate::game) fn pillage_encampment(&mut self, uid: u32, cid: u32, target: Pos) {
         let defender = self.cities[&cid].owner;
-        // A levied garrison is its Suzerain's, and falls with the fort too.
+        let attacker = self.units[&uid].owner;
+        // A levied garrison is its Suzerain's, and falls with the fort too, if the
+        // attacker is at war with that Suzerain.
         let garrison: Vec<(u32, usize)> = self
             .unit_ids_at(target)
             .iter()
             .map(|id| (*id, &self.units[id]))
             .filter(|(_, unit)| {
-                (unit.owner == defender || unit.levied_from == Some(defender))
+                (unit.owner == defender
+                    || unit.levied_from == Some(defender) && self.is_at_war(attacker, unit.owner))
                     && self.rules.units[unit.kind].class == "military"
             })
             .map(|(id, unit)| (id, unit.owner))
             .collect();
         for (id, owner) in garrison {
-            self.tally_combat_death(self.units[&uid].owner, id);
+            self.tally_combat_death(attacker, id);
             self.remove_unit(id);
             self.on_unit_lost(owner);
         }
@@ -841,6 +844,7 @@ impl Game {
         let received = damage(defense, attack, &self.rules.parameters, &mut self.rng);
         let dealt = self.blow_on_an_encampment(attack, defense);
         let (ram, tower) = self.siege_support_effects(pid, cid, target, &spec.promotion_class);
+        self.a_free_city_was_hurt(cid, pid);
         self.defending_district_take_damage(
             cid,
             target,
@@ -945,6 +949,7 @@ impl Game {
         let (attack, defense) = self.ranged_encampment_strengths(&attacker, cid, target);
         let dealt = self.blow_on_an_encampment(attack, defense);
         let share = self.ranged_wall_share(&attacker);
+        self.a_free_city_was_hurt(cid, attacker.owner);
         self.defending_district_take_damage(cid, target, dealt, share, false);
         self.consume_unit_attack(uid);
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
@@ -1247,7 +1252,11 @@ impl Game {
         // winner goes in all the same: all 22 with a unit linked to them did in
         // 598 live games. The other stays behind, and the link ends.
         for &peer in &linked {
-            if !self.can_stop(peer, pos) {
+            // Premier League Season 6, link/unlink to bypass ZoC. After
+            // detaching and relinking, a stopped passenger cannot ride a
+            // winning advance past the same lock that forbids a walk.
+            let passenger = &self.units[&peer];
+            if (passenger.escorted_zoc && passenger.zoc_stopped) || !self.can_stop(peer, pos) {
                 self.unlink(peer);
             }
         }

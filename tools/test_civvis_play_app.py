@@ -157,12 +157,29 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual(screens["lobby"].steps, window.LOBBY_STEPS)
 
     def test_single_player_explains_the_default_override_and_saved_choice(self):
-        for phrase in ("Play", "Gathering Storm", "game difficulty", "CIVVIS bonuses"):
+        for phrase in ("Play", "Gathering Storm", "Steam Workshop", "without this app",
+                       "game difficulty", "CIVVIS bonuses", "Lv 4 with no bonuses", "zero AI cheats"):
             self.assertIn(phrase, window.SINGLE_NOTE)
         steps = " ".join(window.SINGLE_STEPS)
         for phrase in ("Choose AI", "Ancient Era", "Advanced Setup", "CIVVIS bonuses",
-                       "Match game difficulty", "Lv 4 with no bonuses", "Saves keep"):
+                       "Match game difficulty", "Lv 4 with no bonuses", "Lv 10", "Saves keep",
+                       "Reports → Global", "CIVVIS app"):
             self.assertIn(phrase, steps)
+        self.assertNotIn("Version 10 adds", steps)
+
+    def test_mine_note_and_opponent_preset_descriptions_are_plain_english(self):
+        for phrase in ("Hot Seat", "Confirm Settings", "Start Game", "no AI cheats"):
+            self.assertIn(phrase, window.MINE_NOTE)
+        self.assertIn("JackOfAllTrades", window.opponents_note("jack"))
+        self.assertIn("zero AI cheats", window.opponents_note("jack"))
+        strongest = window.opponents_note("strongest", {"holy": 1620.4, "jack": 1400.0})
+        self.assertIn("LeapOfFaith", strongest)
+        self.assertIn("Elo 1620", strongest)
+        self.assertIn("zero AI cheats", strongest)
+        mix = window.opponents_note("mix")
+        for handle in ("JackOfAllTrades", "LeapOfFaith", "CultureShock", "MoonshotMaven", "SiegeTheDay"):
+            self.assertIn(handle, mix)
+        self.assertEqual(window.opponents_note(window.EACH), "")
 
     def test_single_player_checks_each_living_rival_against_the_chosen_level(self):
         def show(levels, requested=8, **extra):
@@ -919,19 +936,19 @@ class SeatPickerTest(unittest.TestCase):
         handles = {k: handle for k, (handle, _) in window.AGENTS.items()}
         choices = window.seat_choices(lanes, handles, {"holy": 1559.4, "jack": 1153.3})
         self.assertEqual([key for key, _ in choices][:2], ["holy", "jack"])
-        self.assertEqual(choices[0][1], "Lv 4 (Prince) CIVVIS HolyRoller · religion · Elo 1559")
+        self.assertEqual(choices[0][1], "Lv 4 (Prince) CIVVIS LeapOfFaith · religion · Elo 1559")
         self.assertEqual(choices[-1], (window.FIRAXIS, "Firaxis, at the game's level"))
         self.assertEqual(sorted(window.FIRAXIS_CROWDED_LABELS.values()), ["Lv 4 (Prince) Firaxis", "Lv 8 (Deity) Firaxis"])
         self.assertEqual(len(choices), len(window.AGENTS) + 1)
         # The Single Player level is chosen in Civ VI, possibly separately
         # from the game difficulty.
         self.assertEqual(window.seat_text(choices[0][1], window.SINGLE_SETUP),
-                         "CIVVIS HolyRoller · religion · Elo 1559, level set in Civ VI")
+                         "CIVVIS LeapOfFaith · religion · Elo 1559, level set in Civ VI")
         for setup in [key for key, *_ in window.SETUPS if key != window.SINGLE_SETUP]:
             self.assertEqual(window.seat_text(choices[0][1], setup), choices[0][1])
         self.assertEqual(window.seat_text(choices[-1][1], window.SINGLE_SETUP), choices[-1][1])
         unrated = window.seat_choices(lanes, handles, {})
-        self.assertEqual(unrated[0][1], "Lv 4 (Prince) CIVVIS HolyRoller · religion", "no rating, no number")
+        self.assertEqual(unrated[0][1], "Lv 4 (Prince) CIVVIS LeapOfFaith · religion", "no rating, no number")
         published = window.published_ratings(window.PUBLISHED_ELO)
         self.assertLessEqual(set(window.AGENTS), set(published), "the roster is rated")
 

@@ -1,5 +1,12 @@
 # Computer control for Civilization VI
 
+> **Want to play against CIVVIS AI in Civilization VI?** You do not need any
+> command below — subscribe to the free **CIVVIS AI fix** Steam Workshop mod
+> ([Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)). This document covers the automated
+> benchmark harness (`tools/civ6_play.py`) that lets CIVVIS play the human seat
+> in Civ VI for testing and Elo measurement.
+
 In the [autoplay trials](GROUNDING.md), Firaxis played every seat. Those
 games let us compare rules and outcomes across engines. To test a CIVVIS
 strategy, the controller plays the human seat in a Single Player game.
@@ -1603,7 +1610,7 @@ the setup copy asks for keys alone. Nothing a player reads may promise a click.
 `--front-seats 1,2,4` (the window's "Choose each seat" passes it when a row is
 given to Civ VI's own AI) limits the rows it turns Human to those seats; the
 rest stay the game's AI. With `--agents`, each row it seats is named for its
-agent (`CIVVIS HolyRoller`, numbered when two rows share one, at most 32
+agent (`CIVVIS LeapOfFaith`, numbered when two rows share one, at most 32
 characters; `install.front_names`); without, `CIVVIS n` by its place among the
 rows (`CIVVIS` for a single one). That name is told to the hook for every row
 and is also the name the seat claims in the game on its first turn

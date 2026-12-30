@@ -58,6 +58,7 @@ import civ6_bbg_preachers as preachers  # noqa: E402
 import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_bbg_specialists as specialists  # noqa: E402
+import civ6_bbg_supplies as supplies  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_cpl_units as military  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
@@ -386,6 +387,11 @@ NOTES = {
             "districts beside Coast or Lake give +1 Faith from Sailing and +2 from Shipbuilding.",
         ),
     ],
+    "civs/Babylon": (
+        "Enuma Anu Enlil: Each Library brings a random Eureka.\n"
+        "Ninu Ilu Sirum: The first district of each specialty brings the cheapest "
+        "building it can hold."
+    ),
     "civs/Byzantium": [
         ("+3 Combat Strength and Religious", "+2 Combat Strength and Religious"),
     ],
@@ -400,6 +406,12 @@ NOTES = {
             "Canals need only Masonry. Each Wonder provides +1 Food. Finishing one grants "
             "a random Eureka and Inspiration of its era. A Great Wall segment beside at least "
             "one other segment earns +1 Gold and +1 Faith.",
+        ),
+    ],
+    "civs/Canada": [
+        (
+            "and tiles cost half the Gold.",
+            "and tiles cost half the Gold. On Tundra, Pastures and City Centers pay +1 Food.",
         ),
     ],
     "civs/Cree": [
@@ -489,9 +501,15 @@ NOTES = {
             "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
         ),
     ],
-    "civs/Mali": [
-        ("Sahel Merchants:", "Sahel Merchants: +10% Production toward Holy Sites and their buildings."),
-    ],
+    "civs/Mali": (
+        "Songs of the Jeli: Desert pays +2 Food, but not under a City Center, an Oasis or "
+        "Floodplains. Farms can stand on Desert, and on Desert Hills with Civil "
+        "Engineering. A Mine on Desert pays +2 Gold. From Foreign Trade, the Capital and "
+        "every City Center on Desert pay +2 Faith. Commercial Hub buildings can be bought "
+        "with Faith.\n"
+        "Sahel Merchants: +10% Production toward Holy Sites and their buildings. One more "
+        "Trade Route at Banking."
+    ),
     "civs/Maori": (
         "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, "
         "+1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food "
@@ -1768,6 +1786,28 @@ def hetairoi_match(tables: dict, path: Path) -> bool:
     })
 
 
+def throne_matches(tables: dict) -> bool:
+    """Warlord's Throne trades a capture bonus for three ongoing empire effects."""
+    building = "BUILDING_GOV_CONQUEST"
+    attached = tables["BuildingModifiers"]
+    grants = {
+        "BUILDING_GOV_CONQUEST_RESOURCE_STOCKPILE": (
+            "ADJUST_RESOURCE_STOCKPILE_CAP", [("Amount", "30")]),
+        "GOV_CONQUEST_PRODUCTION_BONUS": (
+            "CITIES_ADJUST_MILITARY_UNITS_PRODUCTION",
+            [("Amount", "25"), ("EndEra", "ERA_INFORMATION"), ("StartEra", "ERA_ANCIENT")]),
+        "GOV_CONQUEST_REDUCED_MAINTENANCE": (
+            "ADJUST_UNIT_MAINTENANCE_DISCOUNT", [("Amount", "1")]),
+    }
+    return (building, "GOV_PRODUCTION_BOOST_FROM_CAPTURE") not in attached and all(
+        (building, name) in attached and ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_PLAYER_" + kind, "once": ("0", "0"),
+            "for whom": None, "to what": None, "arguments": arguments,
+        }
+        for name, (kind, arguments) in grants.items()
+    )
+
+
 def macedon_matches(tables: dict, path: Path) -> bool:
     """BBG uses a hidden token for a timed, empire-wide production modifier."""
     trait = "TRAIT_CIVILIZATION_HELLENISTIC_FUSION"
@@ -2074,6 +2114,19 @@ def unique_unit_traits_match(tables: dict, path: Path) -> bool:
     )
 
 
+def flood_barrier_matches(db) -> bool:
+    rows = db.execute("""
+        SELECT Cost, PrereqTech, CostMultiplierPerTile, CostMultiplierPerSeaLevel,
+               UnitType, PercentProductionPerCharge
+        FROM Buildings JOIN Buildings_XP2 USING(BuildingType)
+        JOIN Building_BuildChargeProductions USING(BuildingType)
+        WHERE BuildingType='BUILDING_FLOOD_BARRIER'
+    """)
+    return list(map(tuple, rows)) == [
+        (120, "TECH_SCIENTIFIC_THEORY", 0, 0, "UNIT_MILITARY_ENGINEER", 50)
+    ]
+
+
 def malon_raider_matches(tables: dict, path: Path) -> bool:
     """Check the whole replacement kit before removing the two stock bonuses."""
     ability = "ABILITY_MAPUCHE_MALON_RAIDER"
@@ -2349,6 +2402,13 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
             written["District specialists and Great Person points"] = specialists.apply(db, districts)
         except ValueError as error:
             problems.append(str(error))
+    if throne_matches(modded.tables):
+        effects = ours.file("buildings")["warlords_throne"]["effects"]
+        del effects["capture_city_duration"], effects["capture_city_production_pct"]
+        effects.update(strategic_stockpile=30, military_unit_production_pct=25, unit_maintenance_discount=1)
+        written["Warlord's Throne"] = 3
+    else:
+        problems.append("Warlord's Throne capture, storage, training or maintenance changed")
     if plantation_and_railroad_match(modded.tables, modded_path):
         ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
         ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1
@@ -2360,11 +2420,21 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Huszár suzerainty"] = 1
     else:
         problems.append("Huszár combat grants differ from the city-state roster or suzerainty rules")
+    try:
+        written["Building resource grants"] = supplies.apply(modded.tables, ours.file("buildings"))
+    except ValueError as error:
+        problems.append(str(error))
     if robot_air_defense_matches(modded.tables):
         ours.file("tree_effects")["techs"]["advanced_ai"]["gdr_anti_air_strength"] = 20
         written["Advanced AI"] = 1
     else:
         problems.append("Giant Death Robot has a different Advanced AI air defense upgrade")
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if flood_barrier_matches(db):
+            # The stock effect would override the printed price in the city queue.
+            del ours.file("buildings")["flood_barrier"]["effects"]["cost_per_coastal_lowland"]
+        else:
+            problems.append("Flood Barrier construction or its Engineer charge differs")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]

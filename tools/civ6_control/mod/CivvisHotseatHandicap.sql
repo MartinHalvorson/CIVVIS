@@ -37,15 +37,31 @@ FROM CivvisHandicapLadder AS Top JOIN CivvisHandicapLadder AS Base
     ON Base.Level < Top.Level AND Base.Level <= 4;
 
 CREATE TEMP TABLE CivvisHandicapEffects (Family TEXT, StockId TEXT, Amount INTEGER);
-WITH Effects(Suffix, PerStep) AS (VALUES
-    ('SCIENCE_SCALING', 8), ('CULTURE_SCALING', 8), ('FAITH_SCALING', 8),
-    ('PRODUCTION_SCALING', 20), ('GOLD_SCALING', 20), ('UNIT_XP_SCALING', 10),
-    ('FREE_TECH_BOOSTS', 1), ('FREE_CIVIC_BOOSTS', 1), ('COMBAT_SCALING', 0))
+-- Read live LinearScaleFromDefaultHandicap (Value = offset, Extra = per-step)
+-- from ModifierArguments so overhaul mods (e.g. Harmony in Diversity) that
+-- rescale HIGH_DIFFICULTY_* keep exact parity; fall back to Civ VI's stock
+-- values only when a table lacks LinearScaleFromDefaultHandicap.
+WITH Defaults(Suffix, DefOffset, DefStep) AS (VALUES
+    ('SCIENCE_SCALING', 0, 8), ('CULTURE_SCALING', 0, 8), ('FAITH_SCALING', 0, 8),
+    ('PRODUCTION_SCALING', 0, 20), ('GOLD_SCALING', 0, 20), ('UNIT_XP_SCALING', 0, 10),
+    ('FREE_TECH_BOOSTS', 0, 1), ('FREE_CIVIC_BOOSTS', 0, 1), ('COMBAT_SCALING', -1, 1)),
+Scales AS (
+    SELECT tm.ModifierId AS StockId,
+        CASE WHEN ma.Type = 'LinearScaleFromDefaultHandicap'
+             THEN CAST(ma.Value AS INTEGER) ELSE d.DefOffset END AS BaseOffset,
+        CASE WHEN ma.Type = 'LinearScaleFromDefaultHandicap'
+             THEN CAST(ma.Extra AS INTEGER) ELSE d.DefStep END AS PerStep
+    FROM Defaults AS d
+    JOIN TraitModifiers AS tm ON tm.TraitType = 'TRAIT_LEADER_MAJOR_CIV'
+        AND tm.ModifierId = 'HIGH_DIFFICULTY_' || d.Suffix
+    LEFT JOIN ModifierArguments AS ma ON ma.ModifierId = tm.ModifierId AND ma.Name = 'Amount'
+)
 INSERT INTO CivvisHandicapEffects
-SELECT Family, ModifierId, CASE WHEN Suffix = 'COMBAT_SCALING' THEN Combat ELSE Steps * PerStep END
-FROM CivvisHandicapFamilies CROSS JOIN Effects
-JOIN TraitModifiers ON TraitType = 'TRAIT_LEADER_MAJOR_CIV'
-    AND ModifierId = 'HIGH_DIFFICULTY_' || Suffix;
+SELECT f.Family, s.StockId,
+    CASE WHEN f.Family LIKE 'RAISE_%'
+         THEN f.Steps * s.PerStep
+         ELSE s.BaseOffset + f.Steps * s.PerStep END
+FROM CivvisHandicapFamilies AS f CROSS JOIN Scales AS s;
 
 -- Control and AI fix can both load this file in one game. Exclude already
 -- installed effects from all three inserts without masking other SQL errors.

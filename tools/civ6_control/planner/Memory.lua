@@ -1,11 +1,7 @@
--- Little-endian wasm32 memory, one Lua number per four-byte word. Every seat
--- has all of its words in one dense array from the start, so a read needs no
--- fallback, and one outside of the memory finds nil and stops the planner.
--- Generated code reads and writes aligned words by itself.
+-- Little-endian wasm32. Generated code indexes aligned words directly.
 do
     local byte, char, concat, floor = string.byte, string.char, table.concat, math.floor
-    -- What the memory holds at the start, as text: a second table of numbers
-    -- would take thirty times the room.
+    -- As text the initial data takes 1/30 of the space of a number table.
     local start = {}
     local function trap() error("planner memory out of bounds") end
 
@@ -13,11 +9,19 @@ do
         start[#start+1] = a
         start[#start+1] = s
     end
-    function M.new()
-        local m = { size=initial, limit=initial*65536, fuel=1024 }
-        -- A complete word can go straight into the array. Fill the gap
-        -- before it, including the destination for a partial write that
-        -- needs to read its neighbors. Segments may overlap or go back.
+    -- Yield while filling startup gaps if a scheduler is present.
+    local function zero(m,first,stop)
+        if stop<=first then return end
+        if m.yield then
+            M.fill(m,4*first,0,4*(stop-first))
+        else
+            for i=first,stop-1 do m[i]=0 end
+        end
+    end
+    function M.new(tick)
+        local m = { size=initial, limit=initial*65536, fuel=1024, yield=tick }
+        -- Zero gaps and any neighbors a partial write reads. Segments
+        -- can overlap or go backwards.
         local filled = 0
         for j=1,#start,2 do
             local a, s = start[j], start[j+1]
@@ -30,18 +34,31 @@ do
                 need = floor((stop+3)/4)
                 done = need
             end
-            for i=filled,need-1 do m[i]=0 end
+            zero(m,filled,need)
             M.write(m,a,s)
+            -- Charge the tail left out of M.write's 4 KiB groups.
+            if tick then M.step(m,floor((#s%4096+3)/4)) end
             if done>filled then filled = done end
         end
-        for i=filled,initial*16384-1 do m[i]=0 end
+        zero(m,filled,initial*16384)
+        m.yield,m.fuel = nil,1024
         return m
     end
+
+    -- Leave room for writes before Lua doubles the array at 256 pages.
+    local unused = {__index=function(m,i)
+        if type(i)=="number" and i>=0 and i%1==0 and i*4<m.limit then return 0 end
+    end}
 
     function M.grow(m,n)
         local old = m.size
         if n > maximum-old then return 4294967295 end
-        for i=old*16384,(old+n)*16384-1 do m[i]=0 end
+        if n==0 then return old end
+        if old+n<=192 then
+            for i=old*16384,(old+n)*16384-1 do m[i]=0 end
+        else
+            setmetatable(m,unused)
+        end
         m.size, m.limit = old+n, (old+n)*65536
         return old
     end
@@ -146,16 +163,18 @@ do
         for i=a,a+n-1 do store8(m,i,v) end
     end
 
-    -- A long unaligned move in the forward direction. Align just
-    -- the destination and combine two source words for each whole store.
+    -- Forward copy of at least four bytes. Each partial destination
+    -- word takes bytes from one in-range 32-bit load. The last load
+    -- ends at the source boundary, even at the end of memory.
     local function forward(m,d,s,n)
-        local stop, off = d+n, s-d
-        while d%4~=0 do
-            store8(m,d,load8(m,d+off))
-            d = d+1
+        local stop, off, left = d+n, s-d, d%4
+        if left~=0 then
+            local i, lo = (d-left)/4, shift[left]
+            m[i] = m[i]%lo+load32(m,s)%shift[4-left]*lo
+            d = d+4-left
         end
-        local t = off%4
-        local k, last = (off-t)/4, (stop-stop%4)/4
+        local t, rest = off%4, stop%4
+        local k, last = (off-t)/4, (stop-rest)/4
         if t==0 then
             for i=d/4,last-1 do m[i]=m[i+k] end
         else
@@ -167,23 +186,48 @@ do
                 u = v
             end
         end
-        for i=last*4,stop-1 do store8(m,i,load8(m,i+off)) end
+        if rest~=0 then
+            -- With forward overlap only the discarded low bytes of v
+            -- can already have changed. Keep the high bytes of m[last].
+            local high, u = shift[4-rest], m[last]
+            local v = load32(m,s+n-4)
+            m[last] = u-u%shift[rest]+(v-v%high)/high
+        end
     end
 
+    -- Keep the registers for unpack outside the common short copies.
+    -- Read a block before storing any of it. A sparse word read by
+    -- Lua 5.1 unpack is nil, still an implicit zero in this memory.
+    local words = unpack
+    local function bulk(m,j,last,k)
+        local stop=last-32
+        repeat
+            local i=j+k
+            m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+                m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
+                m[j+16],m[j+17],m[j+18],m[j+19],m[j+20],m[j+21],m[j+22],m[j+23],
+                m[j+24],m[j+25],m[j+26],m[j+27],m[j+28],m[j+29],m[j+30],m[j+31]
+                = words(m,i,i+31)
+            j=j+32
+        until j>stop
+        for i=j,last-1 do m[i]=m[i+k] end
+    end
     function M.copy(m,d,s,n)
-        if d+n>m.limit or s+n>m.limit then trap() end
-        local alignment = d%4+s%4
-        if alignment+n%4==0 then
+        local end_d, end_s, limit = d+n, s+n, m.limit
+        if end_d>limit or end_s>limit then trap() end
+        local alignment, rest = d%4+s%4, n%4
+        if alignment+rest==0 then
             -- Read a whole word before storing it, even for overlapping slices.
-            local i, k = d/4, (s-d)/4
-            n = n/4
-            if k<0 and -k<n then
-                for j=i+n-1,i,-1 do m[j]=m[j+k] end
+            local k = (s-d)/4
+            if d>s and d<end_s then
+                for j=end_d/4-1,d/4,-1 do m[j]=m[j+k] end
+            elseif n>=128 and words then
+                bulk(m,d/4,end_d/4,k)
             else
-                for j=i,i+n-1 do m[j]=m[j+k] end
+                for j=d/4,end_d/4-1 do m[j]=m[j+k] end
             end
-            if n>=64 then M.step(m,n) end
-        elseif d>s and d<s+n then
+            if n>=256 then M.step(m,n/4) end
+        elseif d>s and d<end_s then
             while n>=4 do
                 n=n-4
                 store32(m,d+n,load32(m,s+n))
@@ -193,31 +237,62 @@ do
         elseif alignment==0 then
             -- A forward move starting on word boundaries has one partial
             -- word left. Copy its low bytes together, keeping the high bytes.
-            local rest, k = n%4, (s-d)/4
-            local last = (d+n-rest)/4
+            local k = (s-d)/4
+            local last = (end_d-rest)/4
             for j=d/4,last-1 do m[j]=m[j+k] end
             local high, u = shift[rest], m[last]
             m[last] = u-u%high+m[last+k]%high
         else
-            local i=0
-            -- Keep each yield after the same 4096 bytes, even when the
-            -- destination needs a short prefix to reach a word boundary.
-            while i+4096<=n do
-                forward(m,d+i,s+i,4096)
-                i=i+4096
+            -- Finish each block before yielding, even when a partial
+            -- word straddles the checkpoint.
+            while n>=4096 do
+                forward(m,d,s,4096)
+                d,s,n=d+4096,s+4096,n-4096
                 M.step(m,1024)
             end
-            if i+16<=n then return forward(m,d+i,s+i,n-i) end
-            while i+4<=n do
-                store32(m,d+i,load32(m,s+i))
-                i=i+4
+            if n>=4 then return forward(m,d,s,n) end
+            if n>=2 then
+                store16(m,d,load16(m,s))
+                if n==3 then store8(m,d+2,load8(m,s+2)) end
+            elseif n==1 then
+                store8(m,d,load8(m,s))
             end
-            if i+2<=n then
-                store16(m,d+i,load16(m,s+i))
-                i=i+2
-            end
-            if i<n then store8(m,d+i,load8(m,s+i)) end
         end
+    end
+
+    -- These three record sizes accounted for over half the aligned short
+    -- copies on seven recorded boards. Read all words before the first
+    -- write, including when the two ranges overlap. Like M.copy, none
+    -- of these lengths reaches the 256-byte threshold for charging work.
+    function M.copy48(m,d,s)
+        if not words or d%4+s%4~=0 then return M.copy(m,d,s,48) end
+        local last=m.limit-48
+        if d>last or s>last then trap() end
+        local j,i=d/4,s/4
+        m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+            m[j+8],m[j+9],m[j+10],m[j+11]
+            = words(m,i,i+11)
+    end
+    function M.copy72(m,d,s)
+        if not words or d%4+s%4~=0 then return M.copy(m,d,s,72) end
+        local last=m.limit-72
+        if d>last or s>last then trap() end
+        local j,i=d/4,s/4
+        m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+            m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
+            m[j+16],m[j+17]
+            = words(m,i,i+17)
+    end
+    function M.copy120(m,d,s)
+        if not words or d%4+s%4~=0 then return M.copy(m,d,s,120) end
+        local last=m.limit-120
+        if d>last or s>last then trap() end
+        local j,i=d/4,s/4
+        m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+            m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
+            m[j+16],m[j+17],m[j+18],m[j+19],m[j+20],m[j+21],m[j+22],m[j+23],
+            m[j+24],m[j+25],m[j+26],m[j+27],m[j+28],m[j+29]
+            = words(m,i,i+29)
     end
 
     function M.write(m,a,s)

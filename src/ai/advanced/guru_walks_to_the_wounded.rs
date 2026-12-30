@@ -33,6 +33,19 @@ impl AdvancedAi {
         if guru.charges <= 0 {
             return holy_city;
         }
+        let planning = self.plays_planning_rules();
+        let in_war_territory = |pos: Pos| -> bool {
+            planning
+                && g.map
+                    .get(pos)
+                    .and_then(|tile| tile.owner_city)
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| {
+                        city.owner != pid
+                            && g.players[city.owner].is_major()
+                            && g.is_at_war(pid, city.owner)
+                    })
+        };
         let nearest = |wounded_only: bool| {
             g.units
                 .values()
@@ -43,8 +56,12 @@ impl AdvancedAi {
                         && other.religion == guru.religion
                         && g.rules.units[other.kind].class == "religious"
                         && (!wounded_only || other.hp < 100)
+                        && !in_war_territory(other.pos)
                 })
-                .min_by_key(|other| (g.wdist(guru.pos, other.pos), other.id))
+                .min_by_key(|other| {
+                    let urgent = planning && wounded_only && other.hp >= 70;
+                    (urgent, g.wdist(guru.pos, other.pos), other.id)
+                })
                 .map(|other| other.pos)
         };
         nearest(true).or_else(|| nearest(false)).or(holy_city)

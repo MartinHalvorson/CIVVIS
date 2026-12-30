@@ -28,7 +28,8 @@ impl AdvancedAi {
         incoming: &str,
         current: &str,
     ) -> bool {
-        if !self.religion_seat_slots_the_orders
+        let bbg_auto = g.base_ruleset.uses_bbg() && self.plays_planning_rules();
+        if !(self.religion_seat_slots_the_orders || bbg_auto)
             || incoming != "religious_orders"
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || g.rules.policies[current].slot != "economic"
@@ -46,9 +47,34 @@ impl AdvancedAi {
         {
             return false;
         }
+        // Under planning rules, never evict Simultaneum (+100% / +200% BBG
+        // Holy Site building Faith) to slot Religious Orders when the empire
+        // holds Holy Site buildings — let an ordinary Economic card give way
+        // instead of cutting the Faith income that buys Apostles.
+        if self.plays_planning_rules() && current == "simultaneum" {
+            let has_holy_site_building = g.player_city_ids(pid).into_iter().any(|cid| {
+                g.cities[&cid].buildings.iter().any(|b| {
+                    g.rules.buildings[b]
+                        .district
+                        .is_some_and(|d| g.district_family(d) == "holy_site")
+                })
+            });
+            if has_holy_site_building {
+                return false;
+            }
+        }
+        // Under BBG 7.5.1, Religious Orders adds +50% foreign spread strength
+        // (`religious_unit_foreign_spread_pct: 50`) on top of +5 theological
+        // strength, amplifying both Missionaries and Apostles.
+        let bbg_spread_bonus = g
+            .rules
+            .policies
+            .get("religious_orders")
+            .and_then(|spec| spec.effects.get("religious_unit_foreign_spread_pct"))
+            .is_some_and(|&pct| pct > 0.0);
         if !g.units.values().any(|unit| {
             unit.owner == pid
-                && unit.kind == "apostle"
+                && (unit.kind == "apostle" || (bbg_spread_bonus && unit.kind == "missionary"))
                 && unit.religion.as_deref() == Some(religion)
         }) {
             return false;

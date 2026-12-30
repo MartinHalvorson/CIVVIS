@@ -40,6 +40,8 @@ pub(super) struct NextBuild<'a> {
     military_floor: f64,
     /// A city-state keeps its army within a budget.
     may_add_military: bool,
+    /// No unit of any kind, whatever asks for it.
+    units_enough: bool,
     settler_due: OnceCell<bool>,
 }
 
@@ -71,6 +73,7 @@ impl<'a> NextBuild<'a> {
             emergency: few_soldiers && alarmed(),
             military_floor: ai.w.mil_per_city * has.cities as f64,
             may_add_military: !ai.minor || has.military < BasicAi::minor_military_budget(g, pid),
+            units_enough: ai.minor && BasicAi::minor_has_units_enough(g, pid),
             settler_due: OnceCell::new(),
         }
     }
@@ -110,7 +113,8 @@ impl<'a> NextBuild<'a> {
     }
 
     fn first_of(&self, steps: &[Step<'a>]) -> Option<Item> {
-        steps.iter().find_map(|step| step(self))
+        let wanted = |item: &Item| !(self.units_enough && matches!(item, Item::Unit { .. }));
+        steps.iter().find_map(|step| step(self).filter(wanted))
     }
 
     /// `item`, if the board lets this city build it. An order that the board refuses
@@ -389,14 +393,19 @@ impl<'a> NextBuild<'a> {
         // that is missing.
         let recording = ai.journal.is_recording();
         let blind = ai.recon_is_the_missing_arm(g, pid);
-        let scout = blind.then(|| ai.best_recon(g, pid, cid)).flatten();
+        let scout = blind
+            .then(|| ai.best_recon(g, pid, cid))
+            .flatten()
+            .filter(|kind| !self.recon_too_slow_for_this_city(kind));
         if scout.is_some() && !recording {
             return scout.map(unit);
         }
         let may_chart = recording || (ai.naval_recon_on() && BasicAi::city_is_coastal(g, cid));
         let blind_at_sea = may_chart && ai.naval_recon_is_the_missing_arm(g, pid);
-        let ship = blind_at_sea.then(|| ai.best_naval_recon(g, pid, cid));
-        let ship = ship.flatten();
+        let ship = blind_at_sea
+            .then(|| ai.best_naval_recon(g, pid, cid))
+            .flatten()
+            .filter(|kind| !self.recon_too_slow_for_this_city(kind));
         if ship.is_some() && !recording {
             return ship.map(unit);
         }
@@ -409,6 +418,31 @@ impl<'a> NextBuild<'a> {
                if blind { ", and the empire has no eyes" } else { "" },
                if blind_at_sea { ", and no ship to chart the sea" } else { "" });
         Some(unit(picked))
+    }
+
+    /// Keep a low-production frontier city from paralyzing its opening on a
+    /// 30-60 turn replacement Scout/Skirmisher/ship when the empire already
+    /// holds 2+ cities and a productive city can build the recon unit instead.
+    fn recon_too_slow_for_this_city(&self, kind: &str) -> bool {
+        let (ai, g, pid, cid) = (self.ai, self.g, self.pid, self.cid);
+        if self.has.cities < 2 || ai.minor || ai.barb || !ai.barbarian_tactics {
+            return false;
+        }
+        let turns = BasicAi::unit_build_turns(g, pid, cid, kind);
+        let soft_cap = g.standard_duration(24) as f64;
+        let hard_cap = g.standard_duration(36) as f64;
+        if turns <= soft_cap {
+            return false;
+        }
+        if turns > hard_cap {
+            return true;
+        }
+        let probe = unit(kind);
+        g.player_city_ids(pid).into_iter().any(|other| {
+            other != cid
+                && g.can_produce(pid, other, &probe)
+                && BasicAi::unit_build_turns(g, pid, other, kind) * 2.0 <= turns
+        })
     }
 
     /// `None` leaves the soldier to a city that has it, or has it at the front, sooner.
@@ -455,8 +489,11 @@ impl<'a> NextBuild<'a> {
 
     fn navy(&self) -> Option<Item> {
         let (ai, g, pid) = (self.ai, self.g, self.pid);
+        let cap = ai
+            .desired_navy(g, pid)
+            .min(ai.lent_navy_cap.unwrap_or(usize::MAX));
         if !self.may_add_military
-            || BasicAi::naval_counts(g, pid).0 >= ai.desired_navy(g, pid)
+            || BasicAi::naval_counts(g, pid).0 >= cap
             || (ai.settler_before_the_navy && self.major && self.settler_is_due())
         {
             return None;
@@ -865,7 +902,39 @@ impl<'a> NextBuild<'a> {
         if self.ai.minor || !developed {
             return None;
         }
-        BasicAi::fallback_wonder(self.g, self.pid, self.cid)
+        // Once a delegated Science seat enters the Industrial/Space stretch
+        // (Scientific Theory, Industrialization, Rocketry, or a met rival in
+        // space), let idle core cities fall through to Campus Research Grants
+        // instead of starting random fallback Wonders (e.g. Panama Canal,
+        // Venetian Arsenal, Potala Palace, Stonehenge).
+        let late_science_fallback_skip = self.ai.goal_project == Some("campus_research_grants")
+            && (self.g.players[self.pid]
+                .techs
+                .contains(&crate::name!("scientific_theory"))
+                || self.g.players[self.pid]
+                    .techs
+                    .contains(&crate::name!("industrialization"))
+                || self.g.players[self.pid]
+                    .techs
+                    .contains(&crate::name!("rocketry"))
+                || self.g.players.iter().any(|other| {
+                    other.id != self.pid
+                        && other.alive
+                        && other.is_major()
+                        && self.g.has_met(self.pid, other.id)
+                        && (other.techs.contains(&crate::name!("rocketry"))
+                            || !other.science_projects.is_empty())
+                }));
+        if late_science_fallback_skip {
+            return None;
+        }
+        BasicAi::fallback_wonder_for_goal(
+            self.g,
+            self.pid,
+            self.cid,
+            self.ai.goal_project,
+            self.ai.filter_religion_fallback_wonders,
+        )
     }
 
     /// Their first cost is low, so any earlier in the list a city would repeat them for ever.

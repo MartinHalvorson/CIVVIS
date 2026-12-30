@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -32,7 +33,7 @@ if "--start-seed" in sys.argv and "--replay-game" not in sys.argv:
 if sys.argv[1] == "simulate":
     if sys.argv[at("--seed") + 1] == "71" and os.environ.get("CIVVIS_LENS_AUDIT"):
         sys.exit("thread 'main' (7) panicked at src/game/lens.rs:12:5:\\nCIVVIS_LENS_AUDIT: turn 9")
-    print({"72": "[5.1s]\\nDraw: turn limit reached on turn 250", "73": ""}.get(
+    print({"72": "[5.1s]\\nDraw: turn limit reached on turn 250", "73": "No winner: turn 251 of 250, and no one"}.get(
         sys.argv[at("--seed") + 1], "[5.1s]\\nWinner: China (player 3) by score on turn 250"))
     sys.exit(0)
 if sys.argv[at("--replay-game") + 1] == "1" and os.environ.get("CIVVIS_LENS_AUDIT"):
@@ -94,18 +95,19 @@ class SelfChecks(unittest.TestCase):
         self.assertIn("game 1 stopped at src/game/lens.rs:12:5\nCIVVIS_LENS_AUDIT: turn 9", said)
         self.assertIn("  played: civvis simulate --seed 71 --players ", said)
         self.assertIn("  again: python3 tools/self_checks.py --shapes 1 --seed 71\n", said)
-        self.assertIn("game 3 stopped at exit 0, and no game was written", said)
+        self.assertIn("game 3 stopped at exit 0, and no game was written\n"
+                      "No winner: turn 251 of 250, and no one\n", said)
         self.assertIn("2 of 4 games ended", said)
         self.assertEqual(self_checks.shape(71), self_checks.shape(71))
 
-    def test_only_large_standard_simulations_get_more_time_and_still_stop(self) -> None:
+    def test_simulations_with_more_seats_or_turns_get_more_time_and_still_stop(self) -> None:
         for kind, seats, speed, limit in [
-            ("shapes", 12, "standard", 2400),
-            ("shapes", 8, "standard", 1600),
-            ("shapes", 6, "standard", 1200),
+            ("shapes", 12, "standard", 3600),
+            ("shapes", 6, "standard", 2400),
             ("shapes", 2, "standard", 1200),
-            ("shapes", 12, "online", 1200),
-            ("shapes", 12, "quick", 1200),
+            ("shapes", 12, "quick", 3168),
+            ("shapes", 12, "online", 2400),
+            ("shapes", 6, "online", 1200),
             ("rules", 12, "standard", 1200),
             ("games", 12, "standard", 1200),
         ]:
@@ -117,6 +119,17 @@ class SelfChecks(unittest.TestCase):
                 ended = self_checks.play(self.binary, 70, 1, 0, [], kind)
                 self.assertEqual(run.call_args.kwargs["timeout"], limit)
                 self.assertEqual(ended.stopped, f"still playing after {limit} s")
+
+    def test_the_game_nearest_to_its_own_limit_is_named(self) -> None:
+        took = {0: (900.0, 2400), 1: (700.0, 1200), 2: (30.0, 1200)}
+        with mock.patch.object(self_checks, "play", side_effect=lambda _bin, _seed, _games, game, *_:
+                               self_checks.Ended(game, "", *took[game])):
+            status, said = self.run_it("--shapes", "3")
+        self.assertEqual(status, 0)
+        self.assertIn("nearest to its time limit: game 1, 700 of 1200 s\n3 of 3 games ended", said)
+        played = self_checks.play(self.binary, 70, 1, 0, [], "shapes")
+        self.assertEqual(played.stopped, "")
+        self.assertTrue(0 < played.seconds < played.limit)
 
     def test_a_broken_rule_is_named_with_its_game(self) -> None:
         status, said = self.run_it("--rules", "4")
@@ -178,6 +191,66 @@ class SelfChecks(unittest.TestCase):
         self.assertEqual(sorted(set(games)), games)
         # Enough already: nothing is added.
         self.assertEqual(self_checks.wanted_games(20261229000, 200, 1), list(range(200)))
+
+    def scripts_of_the_replay(self) -> list[str]:
+        """The shell of the workflow's named steps, in their order."""
+        workflow = (self_checks.ROOT / ".github/workflows/self-checks-again-manual-only.yml").read_text(encoding="utf-8")
+        return [textwrap.dedent(part.split("        run: |\n")[1].split("\n      - ")[0])
+                for part in workflow.split("      - name: ")[1:]]
+
+    def test_github_puts_one_merge_alone_on_an_older_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            origin, clone = Path(folder) / "origin", Path(folder) / "clone"
+            who = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "PATH": "/usr/bin:/bin"}
+            for role in ("AUTHOR", "COMMITTER"):
+                who |= {f"GIT_{role}_NAME": "test", f"GIT_{role}_EMAIL": "test@users.noreply.github.com"}
+
+            def git(at: Path, *words: str) -> str:
+                return subprocess.run(["git", "-C", str(at), *words], env=who, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            origin.mkdir()
+            git(origin, "init", "-q")
+            git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+            commits = []
+            for changed in ({"src/a": "old\n", "src/b": "old\n"}, {"src/a": "other\n"},
+                            {"src/b": "fix\n", "docs/c": "told\n"}):
+                for name, text in changed.items():
+                    (origin / name).parent.mkdir(exist_ok=True)
+                    (origin / name).write_text(text, encoding="utf-8")
+                git(origin, "add", ".")
+                git(origin, "commit", "-qm", "one")
+                commits.append(git(origin, "rev-parse", "HEAD"))
+            clone.mkdir()
+            git(clone, "init", "-q")
+            git(clone, "remote", "add", "origin", origin.as_uri())
+            git(clone, "fetch", "-q", "--depth=1", "origin", commits[0])
+            git(clone, "checkout", "-q", "FETCH_HEAD")
+            subprocess.run(["bash", "-eo", "pipefail", "-c", self.scripts_of_the_replay()[0]], cwd=clone, check=True,
+                           env=who | {"MERGES": commits[2]}, capture_output=True)
+            self.assertEqual([(clone / name).read_text(encoding="utf-8") for name in ("src/a", "src/b")],
+                             ["old\n", "fix\n"])
+            self.assertFalse((clone / "docs/c").exists())
+
+    def test_github_plays_again_what_a_night_names(self) -> None:
+        _, build, play = self.scripts_of_the_replay()
+        lines = [self_checks.again(70, 3, 1, self_checks.switches(), kind) for kind in self_checks.PLAYERS]
+        asked = "; ".join(line.removeprefix("python3 tools/self_checks.py ") for line in lines)
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("cargo", "python3"):
+                stub = Path(folder) / name
+                stub.write_text('#!/bin/sh\necho "$(basename "$0") $*"\n', encoding="utf-8")
+                stub.chmod(0o755)
+
+            def said(script: str, again: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(["bash", "-eo", "pipefail", "-c", script], capture_output=True, text=True,
+                                      env={"PATH": f"{folder}:/usr/bin:/bin", "AGAIN": again})
+
+            self.assertEqual(sorted(said(play, asked).stdout.splitlines()), sorted(lines))
+            for (binary, _), line in zip(self_checks.PLAYERS.values(), lines):
+                built = said(build, line).stdout
+                self.assertEqual(built.split("--bin ")[1:], [f"{binary}\n"])
+            self.assertNotEqual(said(build, "--seed 70").returncode, 0)
 
     def test_nothing_checked_is_no_pass(self) -> None:
         self.assertEqual(self.run_it("--only", "NO_SUCH")[0], 2)

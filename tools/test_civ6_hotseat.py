@@ -1278,6 +1278,49 @@ class LiveGenomeTest(unittest.TestCase):
         self.assertEqual([tag for tag in tags if tag in ladder], [], "none the ladder's list already arms")
         self.assertFalse({"founding-voyage", "founding-voyage-2"} <= set(tags), "one founding-voyage only")
 
+    def test_a_large_free_for_all_leaves_the_withheld_genes_off(self) -> None:
+        # deploy/large-table-force-off.txt: measured at ten players on a Large map,
+        # so a six-player table and a team game keep the ladder's whole list.
+        with tempfile.TemporaryDirectory() as tmp:
+            off, top = Path(tmp) / "off.txt", Path(tmp) / "top.txt"
+            off.write_text("# a note\nmonument-first  # why\ntaken-settler-is-retaken\nnot-armed-anyway\n")
+            top.write_text("taken-settler-is-retaken\nscience-seat-writes-first\n")
+            run_dir, lines = Path(tmp), []
+
+            def run(command, **_):
+                return argparse.Namespace(returncode=0, stderr="", stdout="")
+
+            def armed(**game):
+                args = game_args(genome="live", **game)
+                with patch.object(hotseat, "LARGE_TABLE_OFF_FILE", off), \
+                        patch.object(hotseat, "HOTSEAT_FORCE_FILE", top), \
+                        patch.object(hotseat, "live_treatments",
+                                     return_value=(["recon-replacement", "monument-first"],
+                                                   "deploy/live-force-on.txt")), \
+                        patch.object(hotseat.subprocess, "run", side_effect=run):
+                    return args, hotseat.live_genome(args, Path("/bin/civvis_orders"), run_dir, lines.append)
+
+            args, record = armed(players=10, free_for_all=True)
+            self.assertEqual(args.treatments, ["recon-replacement", "science-seat-writes-first"])
+            self.assertEqual(record["hotseat"], ["science-seat-writes-first"])
+            self.assertEqual(record["source"], "deploy/live-force-on.txt + deploy/hotseat-force-on.txt (2)"
+                                               " - deploy/large-table-force-off.txt (2)")
+            whole = ["recon-replacement", "monument-first", "taken-settler-is-retaken",
+                     "science-seat-writes-first"]
+            for game in (dict(players=6, free_for_all=True), dict(players=10, free_for_all=False),
+                         dict(players=10)):
+                args, record = armed(**game)
+                self.assertEqual(args.treatments, whole, game)
+                self.assertNotIn("large-table", record["source"])
+
+    def test_the_shipped_withheld_list_names_genes_some_list_arms(self) -> None:
+        # A misspelt tag withholds nothing and says nothing.
+        withheld = hotseat.hotseat_treatments(hotseat.LARGE_TABLE_OFF_FILE)
+        self.assertTrue(withheld, hotseat.LARGE_TABLE_OFF_FILE)
+        armed = {*hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8")),
+                 *hotseat.hotseat_treatments()}
+        self.assertEqual([tag for tag in withheld if tag not in armed], [])
+
     def test_live_is_the_default_and_stock_is_asked_for(self) -> None:
         for flags, want in (([], "live"), (["--genome", "stock"], "stock")):
             with patch.object(hotseat, "run", side_effect=lambda a: 0) as run, \
@@ -1760,7 +1803,7 @@ class NoSilentGiveUpTest(unittest.TestCase):
                 monitor.on_base({"kind": "hotseat_start_turn", "pressed": False, "player": seat})
             self.assertEqual(lines, ["⚠ could not press Start Turn for seat 0: press it on your hand-over screen",
                                      "⚠ could not press Start Turn for seat 2: its hand-over screen is waiting; "
-                                     "press Start Turn there for CIVVIS TouristTrap (seat 2)"])
+                                     "press Start Turn there for CIVVIS CultureShock (seat 2)"])
 
     def test_the_report_counts_every_frames_orders(self) -> None:
         # The live game: 235 orders applied, 33 of them on a turn's later frames,
@@ -1800,6 +1843,44 @@ class ResumeTest(unittest.TestCase):
             # The staged copy is never itself "the newest save".
             os.utime(staged, (10 ** 10, 10 ** 10))
             self.assertEqual(hotseat.newest_save(saves), new)
+
+    def test_a_crash_alert_over_the_saves_is_cleared_and_the_save_loads(self) -> None:
+        # rhai5-ffa-20261229T191612Z, turn 90: "Civilization VI quit unexpectedly"
+        # covered the names in the Load Game list, and five looks found no save.
+        bounds, alert, log = (0, 0, 1728, 1117), [True], []
+
+        def read(run_dir, name):
+            def row(text, x, y):
+                return {"text": text, "x": x, "y": y, "norm": hotseat._norm(text)}
+
+            if name == "load-open":
+                return bounds, [row("Load Game", 421, 914)]
+            if name.endswith("-after"):
+                return bounds, [row("STAGING ROOM", 750, 218)]
+            hidden = "rhai5-ffa-20261229T1" if alert else hotseat.RESUME_STEM
+            return bounds, [row(hidden, 593, 340)]
+
+        def dismiss(*, crashes_only=False):
+            self.assertTrue(crashes_only)
+            report = [{"action": "Ignore", "dismissed": True}] if alert else []
+            alert.clear()
+            return report
+
+        with patch.object(hotseat, "read_screen", side_effect=read), \
+                patch.object(hotseat.computer_control, "dismiss_modals", side_effect=dismiss), \
+                patch.object(hotseat.play, "screenshot"), \
+                patch.object(hotseat.play, "_observed_label_points", return_value=[(601, 1000)]), \
+                patch.object(hotseat, "click"), patch.object(hotseat.time, "sleep"):
+            self.assertTrue(hotseat.load_saved_game(Path("run"), bounds, log.append))
+        self.assertEqual([line for line in log if "crash alert" in line],
+                         ["[setup] a crash alert was over the game: Ignore"])
+
+    def test_a_setup_goes_on_when_crash_alerts_cannot_be_looked_for(self) -> None:
+        log = []
+        with patch.object(hotseat.computer_control, "dismiss_modals",
+                          side_effect=OSError("no Accessibility")):
+            hotseat.clear_crash_alert(log.append)
+        self.assertEqual(log, ["[setup] crash alerts could not be looked for: no Accessibility"])
 
     def test_an_older_save_is_staged_as_the_newest_save(self) -> None:
         # trade-live-2b (2026-11-28 04:35): `--resume .../hotseat-20261128T045523Z-T030`
@@ -2149,7 +2230,16 @@ class ResumeRestoresTheGameTest(unittest.TestCase):
         table = json.loads((run_dir / "table.json").read_text())
         self.assertEqual((table["leader"], table["name"], table["resumed_from"], table["started"]),
                          ("LEADER_GILGAMESH", "dev", "hotseat-20261128T031456Z", "2026-11-28T03:14:56Z"))
-        self.assertEqual(table["names"], LIVE_6P["HotseatNames"])
+        self.assertEqual(table["names"], {**LIVE_6P["HotseatNames"], "1": "CIVVIS LeapOfFaith",
+                                          "2": "CIVVIS CultureShock"})
+        # The table has the new handle even if the saved game still carries the original.
+        head = hotseat.save_head(args.resume_save)
+        self.assertTrue(hotseat.save_is_of(head, table))
+        self.assertTrue(hotseat.save_is_of(head.replace(b"HolyRoller", b"LeapOfFaith"), table))
+        self.assertTrue(hotseat.save_is_of(head.replace(b"TouristTrap", b"CultureShock"), table))
+        self.assertFalse(hotseat.save_is_of(head.replace(b"TouristTrap", b"SwingVote"), table))
+        self.assertFalse(hotseat.save_is_of(head.replace(b"HolyRoller", b"SwingVote"), table))
+        self.assertFalse(hotseat.save_is_of(head, {**table, "name": "another person"}))
         self.assertIn("resuming AutoSave_0016.Civ6Save, the game of hotseat-20261128T031456Z",
                       (run_dir / "hotseat.log").read_text())
         # A resume of the resumed game reads its table.json: the leader is still there.
@@ -3461,7 +3551,7 @@ class DuelUnderYourNameTest(unittest.TestCase):
                                         Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         self.assertEqual(config["HotseatPersonName"], "dev")
         self.assertEqual(config["HotseatHumanSeats"], [0])
-        self.assertEqual(config["HotseatNames"], {"1": "CIVVIS HolyRoller"})
+        self.assertEqual(config["HotseatNames"], {"1": "CIVVIS LeapOfFaith"})
         self.assertEqual(config["HotseatSeatAgents"], {"1": "holy"})
         # The agent's lane reaches its seat's context in the mod, as it reaches
         # its decision worker: the seat plays one lane, not two.
@@ -4122,7 +4212,7 @@ class OneShotCommandTest(unittest.TestCase):
             # The person and the agents, as the run's own record names them.
             said = self.status(dict(manual, name="dev", agents={"1": "holy"}))
             self.assertIn("row 1 dev (you) (human)", said)
-            self.assertIn("row 2 CIVVIS HolyRoller (human)", said)
+            self.assertIn("row 2 CIVVIS LeapOfFaith (human)", said)
         # No harness on record, but Civ VI up with a hotseat game installed.
         said = self.status(None, installed={"Hotseat": True, "RunTag": "hotseat-x"})
         self.assertIn("Civ VI is up with the hotseat game hotseat-x installed", said)
@@ -4268,7 +4358,7 @@ class SelfPlayTableTest(unittest.TestCase):
                                         Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         self.assertEqual((config["HotseatSeats"], config["HotseatHumanSeats"], config["HumanPlayers"]),
                          ([0, 1], [], 2))
-        self.assertEqual(config["HotseatNames"], {"0": "CIVVIS JackOfAllTrades", "1": "CIVVIS HolyRoller"})
+        self.assertEqual(config["HotseatNames"], {"0": "CIVVIS JackOfAllTrades", "1": "CIVVIS LeapOfFaith"})
         self.assertEqual([install.hotseat_seat_config(config, seat)["VictoryLane"] for seat in (0, 1)],
                          ["civvis", "religious"])
         # Every seat a hotseat human's row in the staging room, no Firaxis AI.
@@ -4968,7 +5058,7 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
         self.assertEqual(config["HotseatSeatLanes"], {"4": "religious", "0": "culture", "3": "science"})
         self.assertEqual(
             config["HotseatNames"],
-            {"4": "CIVVIS HolyRoller", "0": "CIVVIS TouristTrap", "3": "CIVVIS MoonshotMaven"},
+            {"4": "CIVVIS LeapOfFaith", "0": "CIVVIS CultureShock", "3": "CIVVIS MoonshotMaven"},
         )
         # Every seat with a player of ours has its log relayed. Live
         # (seatorder-20261226T1933) seats 3 and 4 were not, and got no order.

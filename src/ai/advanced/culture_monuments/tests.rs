@@ -623,3 +623,144 @@ fn adaptive_monument_spares_producer_zone_claim_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix Monument override"
     );
 }
+
+#[test]
+fn culture_monument_spares_invested_builder_with_frozen_parity() {
+    let (mut g, cities, monument) = two_cities();
+    let city = cities[0];
+    let builder = unit("builder");
+    {
+        let c = g.cities.get_mut(&city).unwrap();
+        c.queue = vec![builder.clone()];
+        c.production = 5.0;
+    }
+    let ai = seat(VictoryTarget::Culture, true);
+    let mut live_g = g.clone();
+    claim(&ai, &mut live_g);
+    assert_eq!(
+        live_g.cities[&city].queue.first(),
+        Some(&builder),
+        "planning Monument claim spares an already-invested Builder instead of ping-ponging"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    claim(&frozen, &mut g);
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&monument),
+        "frozen rival preserves legacy Monument displacement over Builder"
+    );
+}
+
+#[test]
+fn planning_science_uses_adaptive_monument_claim_from_three_cities() {
+    let (g, cities, monument) = three_cities();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_adaptive_and_diplomat_monuments();
+    assert!(!ai.science_seat_monuments);
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.culture_monument_item(&g, 0, cities[0], &plan)
+            .is_some_and(|(item, _)| item == monument),
+        "planning Science seat with adaptive-and-diplomat-monuments claims Monuments from 3 cities"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.culture_monument_item(&g, 0, cities[0], &plan),
+        None,
+        "frozen rival chair preserves off behavior without science-seat-monuments"
+    );
+}
+
+#[test]
+fn large_nobarb_auto_arms_monuments_across_every_lane_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(8, 76, 48, 936_439, 200, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        g.players[0].civ = "Gran Colombia".to_string();
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: a settler");
+        g.apply(0, &Action::FoundCity { unit: settler })
+            .expect("fixture: capital founds");
+        for uid in g.player_unit_ids(0) {
+            g.remove_unit(uid);
+        }
+        let capital = g.player_city_ids(0)[0];
+        let home = g.cities[&capital].pos;
+        let mut sites: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                (5..=14).contains(&g.wdist(**pos, home)) && !g.rules.is_water(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .collect();
+        sites.sort();
+        let mut placed = vec![home];
+        for pos in sites {
+            if placed.iter().all(|other| g.wdist(*other, pos) >= 5) {
+                g.place_city(0, pos, None);
+                placed.push(pos);
+                if placed.len() == 3 {
+                    break;
+                }
+            }
+        }
+        let cities = g.player_city_ids(0);
+        assert_eq!(cities.len(), 3, "fixture: three cities");
+        g.turn = 30;
+        let monument = building("monument");
+        for cid in &cities {
+            let city = g.cities.get_mut(cid).unwrap();
+            city.queue = vec![unit("scout")];
+            city.production_progress
+                .insert(Game::item_progress_key(&monument), 50.0);
+        }
+        (g, cities, monument)
+    };
+    let (g, cities, monument) = make_board(false);
+    let (with_barbs, barb_cities, _) = make_board(true);
+
+    for target in [
+        None,
+        Some(VictoryTarget::Culture),
+        Some(VictoryTarget::Science),
+        Some(VictoryTarget::Religion),
+        Some(VictoryTarget::Domination),
+    ] {
+        let ai = match target {
+            Some(t) => AdvancedAi::targeting(t),
+            None => AdvancedAi::new(),
+        };
+        assert!(!ai.culture_seat_monuments && !ai.science_seat_monuments);
+        let plan = ai.assess(&g, 0);
+        assert!(
+            ai.culture_monument_item(&g, 0, cities[0], &plan)
+                .is_some_and(|(item, _)| item == monument),
+            "large No-Barbarians auto-arms Monuments for lane {target:?}"
+        );
+
+        let barb_plan = ai.assess(&with_barbs, 0);
+        assert_eq!(
+            ai.culture_monument_item(&with_barbs, 0, barb_cities[0], &barb_plan),
+            None,
+            "Barbarian board preserves Monument parity for lane {target:?}"
+        );
+
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        assert_eq!(
+            frozen.culture_monument_item(&g, 0, cities[0], &plan),
+            None,
+            "frozen rival preserves Monument parity for lane {target:?}"
+        );
+    }
+}

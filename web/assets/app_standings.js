@@ -42,8 +42,34 @@ function playerNameLines(name) {
       `<span class="player-line">${escapeAttr(cut[2])}</span>`
     : escapeAttr(name);
 }
+function seatStrategyBlurb(player) {
+  if (!player || player.player_username || typeof RULES === "undefined" || !Array.isArray(RULES?.strategies)) return "";
+  const row = RULES.strategies.find(entry =>
+    (player.ai_agent && entry.name === player.ai_agent) ||
+    (player.ai_username && entry.username === player.ai_username));
+  return row?.blurb || "";
+}
+function seatPlayerTitle(player) {
+  const name = seatPlayerName(player);
+  const blurb = seatStrategyBlurb(player);
+  return [name, player?.ai_strat_label].filter(Boolean).join(" · ") + (blurb ? ` — ${blurb}` : "");
+}
 function seatPlayerLines(name) {
   return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
+}
+
+// Keep the strategy under CIV when Player gives way for space.
+// A deliberately hidden Player column hides both. Never infer
+// a controller from a nickname or the changing victory plan (ai_strategy).
+function compactStrategyName(player) {
+  if (!playerHudShedColumns.has("player") || playerHudHiddenColumns.has("player") || player.player_username ||
+      (!metPlayer(player) && !player.mirror_standing)) return "";
+  if (player.ai_controller) return player.ai_controller;
+  const name = player.ai_username;
+  if (!name) return "";
+  if (player.ai_agent) return name;
+  // Mirror handles are one word. "CIVVIS AI fix" only identifies the mod.
+  return /^CIVVIS (\S+)$/.exec(name)?.[1] || "";
 }
 
 // Values move every turn. The headings and the controls between them only
@@ -179,6 +205,46 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
   return [key, label, averageStat(value), averageTitle(name, value, signed) + extra];
 }
 
+// Game Elo comes from the server (`src/game_elo.rs`): how strongly each empire
+// is playing this game, from a forecast fitted to self-play games of rated
+// agents, or to recorded games of Civ VI when the page shows one of those.
+
+// "62 above its own 1500": what the game has done to a player's rating so far.
+// Civ VI's own AI has no rating but its level's, bonuses and all.
+function gameEloMove(reading) {
+  const move = reading.elo - reading.own;
+  return `${move ? `${Math.abs(move)} ${move > 0 ? "above" : "below"}` : "level with"} ` +
+    (reading.level ? `the ${reading.own} of ${/^[EI]/.test(reading.level) ? "an" : "a"} ${reading.level} AI`
+      : reading.rated ? `its own ${reading.own}` : `the ${reading.own} its play suggests`);
+}
+
+// The first turn an unrated player is read on: the tenth at Online speed.
+const GAME_ELO_FIRST = {online:10, quick:14, standard:20, epic:30, marathon:60,
+                        ultramarathon:250, super_ultramarathon:500};
+function gameEloNote(player) {
+  const reading = player.game_elo;
+  if (reading) {
+    return `${reading.elo} · ${gameEloMove(reading)}` + (gameFinished() ? " · final"
+      : player.alive === false ? " · out of the game"
+      : ` · a win makes it ${reading.if_won}, a loss from here ${reading.if_lost}`);
+  }
+  const first = GAME_ELO_FIRST[state.game_speed];
+  return state.start_era && state.start_era !== "ancient" ? "Available for Ancient starts"
+    : player.alive !== false && reportedTurn(state) < first ? `First estimate on turn ${first}`
+    : player.met === false ? "Not met yet"
+    : "No current reading";
+}
+
+// Beside the turn on the result card of a game you played.
+function playedGameElo(st) {
+  const you = st.players.find(player => player.id === st.player);
+  return you?.game_elo ? ` · <span title="${escapeAttr(`Game Elo ${gameEloNote(you)}`)}">Your Game Elo ${you.game_elo.elo}</span>` : "";
+}
+
+function gameEloRow(player) {
+  return ["game_elo", "Game ELO est", player.game_elo?.elo ?? null, `Game ELO est · ${gameEloNote(player)}`];
+}
+
 // What each figure means, in a sentence, shown in a box under its heading
 // while the pointer rests there or the heading has focus (operator
 // 2026-11-26: "we might need to have expand on hover explanations. keep the
@@ -187,24 +253,26 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
 // The headings before the figures have one too: START 25, NOW 74 and score-82
 // say nothing to whoever has not met them, nor that the first two are per cent.
 const PLAYER_HUD_HEAD_EXPLAIN = {
-  player:"The level whose AI bonuses it gets, who made it, its name and its version's date. A player given none is at Lv 4 (Prince).",
+  player:"The level whose AI bonuses it gets, who made it, its name and its version’s date. A player given none is at Lv 4 (Prince). Hover any CIVVIS strategy to read its playbook.",
   elo:"How strong the player is, from rated games before this one. Lv 4 (Prince) is 1000.",
   elo_delta:"What its position now is worth in Elo, against the civs still in the game.",
-  win_start:"Its chance of winning when the game began, in %.",
+  win_start:"Its chance of winning when the game began, in %. " +
+    "Between AI agents it goes by how each has been doing lately, so it can differ from ELO.",
   win_delta:"Its chance of winning since the start: ↗ up, ↘ down, → about the same.",
-  win:"Its chance of winning now, in %, from its player's strength and how it stands on the board.",
+  win:"Its chance of winning now, in %, from its player’s strength and how it stands on the board.",
+  game_elo:"How strongly it is playing this game. It starts at the player’s own rating and moves with its chance of winning and where it stands. Winning ends above that rating, losing does not.",
   closest_victory:"The victory it is nearest to and about how many turns away: score-82 is a Score victory in about 82 turns.",
   plan:"The victory its AI is playing for now.",
   age:"Its age this era, as in Civ 6: Dark, Normal, Golden or Heroic.",
   cities:"How many cities this civ holds. ✕ means it lost its capital.",
-  loyalty:"Average change in its cities' loyalty per turn. Below 0, cities slide toward breaking away.",
+  loyalty:"Average change in its cities’ loyalty per turn. Below 0, cities slide toward breaking away.",
   population:"Citizens across all its cities.",
   housing:"Average spare housing per city. Near 0 or below, cities grow slowly.",
   food:"Average food left per city after feeding its citizens. More means faster growth.",
   p10_happiness:"Happiness near the bottom of its cities (10th percentile), so one unhappy city does not set it. Click a cell to go to the city there.",
   happiness:"Average amenities beyond what each city needs. 3 or more is happy; below 0 hurts.",
   production:"Production per turn, all cities.", science:"Science per turn.",
-  culture:"Culture per turn.", tourism:"Tourism per turn: its culture's pull on other civs.",
+  culture:"Culture per turn.", tourism:"Tourism per turn: its culture’s pull on other civs.",
   faith:"Faith per turn. * means it founded a religion.", gold:"Gold per turn after costs.",
   units:"Units it fields, of every kind.", military:"Strength of its fighting units.",
   nukes:"Nuclear weapons it holds.", suzerain:"City-states that follow it as suzerain.",
@@ -453,6 +521,8 @@ function finalStandingsMarkup(st, winnerIds) {
     [kind, Math.max(...majors.map(player => Number(figure(player, kind)[2] || 0)))]));
   const rated = majors.some(player => playerHudEloValue(player) !== null);
   const bestElo = Math.max(...majors.map(player => playerHudEloValue(player) ?? -Infinity));
+  const played = majors.some(player => player.game_elo);
+  const bestGame = Math.max(...majors.map(player => player.game_elo?.elo ?? -Infinity));
   const founded = new Set(), seat = new Set();
   for (const city of st.cities || []) {
     if (!city.is_capital) continue;
@@ -468,8 +538,9 @@ function finalStandingsMarkup(st, winnerIds) {
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
   const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
-    (rated ? `<th scope="col" class="elo" title="Each player's published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
-    `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
+    (rated ? `<th scope="col" class="elo" title="Each player’s published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
+    (played ? `<th scope="col" class="game-elo" title="How strongly each player played this game. The winner ends above its own rating, and the others no higher than theirs.">Game Elo</th>` : ``) +
+    `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner’s is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {
@@ -499,9 +570,11 @@ function finalStandingsMarkup(st, winnerIds) {
       `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
       // Under its civilization on a phone, where the Player column is not shown.
       `<span class="final-name">${playerNameLines(name)}</span></th>` +
-      `<td class="final-player">${playerNameLines(name)}</td>` +
+      `<td class="final-player" title="${escapeAttr(seatPlayerTitle(player))}">${playerNameLines(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
+      (played ? `<td class="final-stat game-elo" title="${escapeAttr(`Game Elo ${gameEloNote(player)}`)}">` +
+        `${tile(player.game_elo?.elo === bestGame, player.game_elo?.elo ?? "—")}</td>` : ``) +
       `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +
       (closest
         ? `<span class="ai-plan${tone ? ` ${tone}` : ""}">${escapeAttr(titleCase(closest.victory))} ` +

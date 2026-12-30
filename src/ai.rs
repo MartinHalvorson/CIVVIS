@@ -1,6 +1,7 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
 pub mod decision_ranker;
+pub mod ffa_tactics;
 pub mod finishing;
 pub mod player;
 use crate::fast_map::{FastMap, FastSet};
@@ -415,6 +416,7 @@ mod barbarians;
 /// Builders: what a Builder improves next and which city trains the next one.
 /// See `ai/builders.rs`.
 mod builders;
+mod camp_guard;
 mod campus_buildings;
 mod campus_sites;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
@@ -2090,6 +2092,11 @@ pub struct BasicAi {
     /// housing-bound. Those cities grow instead, and the fast cities raise
     /// the army.
     pub(crate) lent_military_floor_base: Option<f64>,
+    /// Optional fleet-size ceiling lent by [`AdvancedAi::delegated_cities`]
+    /// for Pangaea planning rules so a land war against a rival with a single
+    /// coastal town does not make idle ports churn out 6-8 warships. `None`
+    /// keeps [`BasicAi::desired_navy`] untouched.
+    pub(crate) lent_navy_cap: Option<usize>,
     /// A named domination seat must not let the delegated baseline governor
     /// build a Spaceport or launch project. The King Gran Colombia game won
     /// by Science at turn 229 while its public plan remained Conquest.
@@ -2925,6 +2932,10 @@ pub struct BasicAi {
     /// the Advanced seat for its delegated call; `None` by default. See
     /// `AdvancedAi::goal_project`.
     pub(crate) goal_project: Option<&'static str>,
+    /// Lent on large No-Barbarians planning boards for Religion-goal seats so
+    /// delegated fallback Wonder selection skips off-lane Wonders and lets
+    /// developed Holy Site cities fall through to `holy_site_prayers`.
+    pub(crate) filter_religion_fallback_wonders: bool,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -3442,13 +3453,22 @@ impl BasicAi {
         let latest_allowed_era = earliest_incomplete_era
             .map(|era| era.saturating_add(RESEARCH_ERA_WINDOW.saturating_sub(1)));
 
-        g.available_techs(pid)
-            .into_iter()
-            .filter(|tech| {
-                latest_allowed_era
-                    .is_none_or(|era| g.rules.techs.get(tech).is_some_and(|spec| spec.era <= era))
-            })
-            .collect()
+        let in_window = |tech: &Name| {
+            latest_allowed_era
+                .is_none_or(|era| g.rules.techs.get(tech).is_some_and(|spec| spec.era <= era))
+        };
+        let mut open = g.available_techs(pid);
+        if AdvancedAi::host_answers_research(g, pid) {
+            // A technology the live host hides, or another mod took out, is
+            // never researched and holds the window where it is. With nothing
+            // in it that the host offers, take what it does offer.
+            open.retain(|tech| AdvancedAi::host_offers_research(g, pid, *tech));
+            if !open.iter().any(in_window) {
+                return open;
+            }
+        }
+        open.retain(in_window);
+        open
     }
 
     fn civic_step_toward(g: &Game, avail: &[Name], goal: Option<&str>) -> Option<Name> {
@@ -3490,9 +3510,17 @@ impl BasicAi {
             .map(|player| player.id)
             .collect();
         if enemies.is_empty() {
-            // Once its three-unit garrison is filled, a peaceful city-state
-            // may develop infrastructure or simply leave Production idle.
-            return 3;
+            // Once its garrison is filled, a peaceful city-state may develop
+            // infrastructure or simply leave Production idle. A city wants the
+            // whole root of its population as defenders (`3c0210` in the Windows
+            // library), and live city-states keep three before one asks for them.
+            let wanted = |cid: &u32| f64::from(g.cities[cid].pop).sqrt() as usize;
+            return g
+                .player_city_ids(pid)
+                .iter()
+                .map(wanted)
+                .sum::<usize>()
+                .max(3);
         }
         let cities = g.player_city_ids(pid);
         let nearby_hostiles = g
@@ -3514,6 +3542,25 @@ impl BasicAi {
             .filter(|city| city.owner == pid)
             .min_by_key(|city| (city.original_owner != pid, city.id))
             .map(|city| city.pos)
+    }
+
+    /// Where `uid`, a unit of a city-state or of the Free Cities, belongs.
+    fn minor_home_of(g: &Game, uid: u32) -> Option<Pos> {
+        let owner = g.units[&uid].owner;
+        if g.players[owner].is_free_city {
+            return g.home_of_a_rebel(uid);
+        }
+        Self::minor_home(g, owner)
+    }
+
+    /// A city-state that is at war with no major trains nothing more once it has six units,
+    /// Builders and all: any other gets the value of what cannot be built (`5130f0` in the
+    /// Windows library).
+    fn minor_has_units_enough(g: &Game, pid: usize) -> bool {
+        const MOST_IN_PEACE: usize = 6;
+        g.players[pid].is_city_state()
+            && !g.at_war_with_a_major(pid)
+            && g.player_unit_ids(pid).len() >= MOST_IN_PEACE
     }
 
     fn minor_enemy_near_home(g: &Game, pid: usize, enemy: usize) -> bool {
@@ -4195,6 +4242,7 @@ impl BasicAi {
             campus_buildings_first: false,
             nuclear_goal_needs_a_launcher: false,
             lent_military_floor_base: None,
+            lent_navy_cap: None,
             exclude_space_race: false,
             exclude_fossil_power: false,
             defer_low_impact_science_activation_paths: false,
@@ -4290,6 +4338,7 @@ impl BasicAi {
             digs_one_museum: false,
             dig_museums_wanted: 0,
             goal_project: None,
+            filter_religion_fallback_wonders: false,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
@@ -5481,7 +5530,17 @@ impl BasicAi {
     /// inheriting the major civilization's ancillary government/religion pass.
     /// Lower difficulties reach Masonry first; Immortal and Deity already have
     /// setup-granted Walls and can move directly toward their specialty.
+    ///
+    /// What was put aside and is nearer than the study under way comes first. Half the
+    /// civilizations' discoveries leave it one point short of each, and live city-states
+    /// finish what they are owed on consecutive turns.
     fn minor_research(&self, g: &mut Game, pid: usize) {
+        if let Some(tech) = g.nearest_study(pid, true) {
+            let _ = g.apply(pid, &Action::Research { tech });
+        }
+        if let Some(civic) = g.nearest_study(pid, false) {
+            let _ = g.apply(pid, &Action::Civic { civic });
+        }
         if g.players[pid].research.is_none() {
             let avail = Self::era_window_techs(g, pid);
             if !avail.is_empty() {
@@ -7257,7 +7316,7 @@ impl BasicAi {
         allow_livelock_retread: bool,
     ) -> bool {
         if self.minor && (!self.barb || !self.barbarian_tactics) {
-            let Some(home) = Self::minor_home(g, g.units[&uid].owner) else {
+            let Some(home) = Self::minor_home_of(g, uid) else {
                 return false;
             };
             let from_home = g.wdist(home, from);

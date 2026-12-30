@@ -240,6 +240,14 @@ impl AdvancedAi {
             {
                 Some(SCIENCE_TRADE_ANCHOR)
             }
+            // On large No-Barbarians planning boards, adaptive (`None`) seats
+            // also continue adding Commercial Hubs / Harbors after Campus +
+            // Library so midgame trade capacity scales with empire width.
+            None if self.trade_district_follows_the_campus
+                && self.large_no_barbarians_planning_game(g) =>
+            {
+                Some(SCIENCE_TRADE_ANCHOR)
+            }
             Some(VictoryTarget::Culture) if self.culture_trade_district_follows_the_theater => {
                 Some(CULTURE_TRADE_ANCHOR)
             }
@@ -258,6 +266,23 @@ impl AdvancedAi {
             && (self.trade_claim_anchor(g).is_some() || self.trade_district_before_the_library)
     }
 
+    /// Check both trade families in one pass over the city's foundations.
+    fn holds_trade_district(g: &Game, city: &crate::game::City) -> bool {
+        let hub = crate::name!("commercial_hub");
+        let harbor = crate::name!("harbor");
+        g.city_has_district_family(city, hub)
+            || g.city_has_district_family(city, harbor)
+            || city.owned_tiles.iter().any(|pos| {
+                g.map
+                    .get(*pos)
+                    .and_then(|tile| tile.district_foundation.as_ref())
+                    .is_some_and(|foundation| {
+                        let family = g.district_family(foundation.district);
+                        family == hub || family == harbor
+                    })
+            })
+    }
+
     /// Whether `cid` holds a Commercial Hub or Harbor, the foundation of
     /// one, or has one anywhere in its queue.
     fn trade_district_held_or_queued(g: &Game, cid: u32) -> bool {
@@ -267,35 +292,36 @@ impl AdvancedAi {
         city.queue
             .iter()
             .any(|item| Self::is_trade_district(g, item))
-            || ["commercial_hub", "harbor"].into_iter().any(|family| {
-                let family = Name::new(family);
-                g.city_has_district_family(city, family)
-                    || city.owned_tiles.iter().any(|pos| {
-                        g.map
-                            .get(*pos)
-                            .and_then(|tile| tile.district_foundation.as_ref())
-                            .is_some_and(|foundation| {
-                                g.district_family(foundation.district) == family
-                            })
-                    })
-            })
+            || Self::holds_trade_district(g, city)
     }
 
     /// `trade-district-before-the-library`: whether the empire holds or has
     /// queued fewer Commercial Hubs and Harbors (one per city) than one for
-    /// every [`TRADE_FLOOR_CITIES_PER_DISTRICT`] cities. Always false with
-    /// the gene off and below three cities.
+    /// every [`TRADE_FLOOR_CITIES_PER_DISTRICT`] cities (or half of cities
+    /// from three cities on large No-Barbarians planning boards). Always false
+    /// with the gene off and below three cities.
     pub(super) fn trade_floor_open(&self, g: &Game, pid: usize) -> bool {
         if !self.trade_district_before_the_library {
             return false;
         }
-        let cities = g.player_city_ids(pid);
-        let floor = cities.len() / TRADE_FLOOR_CITIES_PER_DISTRICT;
-        let held = cities
-            .iter()
-            .filter(|cid| Self::trade_district_held_or_queued(g, **cid))
-            .count();
-        held < floor
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        g.cities.with_ids_for_owner(pid, |cities| {
+            let floor = if large_nobarb {
+                if cities.len() >= 3 {
+                    cities.len() / 2
+                } else {
+                    0
+                }
+            } else {
+                cities.len() / TRADE_FLOOR_CITIES_PER_DISTRICT
+            };
+            cities
+                .iter()
+                .filter(|cid| Self::trade_district_held_or_queued(g, **cid))
+                .take(floor)
+                .count()
+                < floor
+        })
     }
 
     /// Whether `item` is a Commercial Hub or Harbor district.
@@ -371,18 +397,7 @@ impl AdvancedAi {
         {
             return g.can_produce(pid, cid, queued).then(|| queued.clone());
         }
-        let held = |family: &str| {
-            let family = Name::new(family);
-            g.city_has_district_family(city, family)
-                || city.owned_tiles.iter().any(|pos| {
-                    g.map
-                        .get(*pos)
-                        .and_then(|tile| tile.district_foundation.as_ref())
-                        .is_some_and(|foundation| g.district_family(foundation.district) == family)
-                })
-        };
-        if held("commercial_hub")
-            || held("harbor")
+        if Self::holds_trade_district(g, city)
             || anchor.is_some_and(|anchor| {
                 !g.city_has_district_family(city, Name::new(anchor.0))
                     || BasicAi::civ_building(g, pid, cid, anchor.1).is_some()
@@ -423,7 +438,10 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, TradeClaim, f64)> {
-        self.trade_claim_item_with_rear(g, pid, cid, plan, None)
+        if !self.trade_district_claims_open(g, pid) {
+            return None;
+        }
+        self.trade_claim_item_with_rear(g, pid, cid, plan, None, self.trade_floor_open(g, pid))
     }
 
     fn trade_claim_item_with_rear(
@@ -433,15 +451,12 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
         rear: Option<&BTreeSet<u32>>,
+        floor: bool,
     ) -> Option<(Item, TradeClaim, f64)> {
-        if !self.trade_district_claims_open(g, pid) {
-            return None;
-        }
         let at_major_war = g.at_war_with_a_major(pid);
         // `trade-district-before-the-library`: below the empire's trade
         // floor the anchor is waived; above it a seat without one claims
         // only the Market or Lighthouse of a standing district.
-        let floor = self.trade_floor_open(g, pid);
         let anchor = self.trade_claim_anchor(g);
         let city = g.cities.get(&cid)?;
         if city.owner != pid
@@ -698,9 +713,11 @@ impl AdvancedAi {
             .then(|| self.cities_away_from_the_front(g, pid, plan));
         let mut buildings: Vec<(u32, Item, f64)> = Vec::new();
         let mut district: Option<(f64, u32, Item)> = None;
+        // Queues change only after all candidates are ranked. Every city
+        // sees the same empire floor during this read-only pass.
         for cid in city_ids {
             let Some((item, kind, turns)) =
-                self.trade_claim_item_with_rear(g, pid, cid, plan, rear.as_ref())
+                self.trade_claim_item_with_rear(g, pid, cid, plan, rear.as_ref(), floor)
             else {
                 continue;
             };

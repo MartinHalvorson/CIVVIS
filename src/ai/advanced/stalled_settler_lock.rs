@@ -26,10 +26,6 @@
 //! Over the eight games the ordinary search changed a walking Settler's
 //! destination 23-131 times a game, for 4-14 cities founded.
 //!
-//! The armed raider gene (`raiders-holding-a-settler-are-hunted`, #5727) fired
-//! in each of these games. It brings the army to the raiders, but the Settler
-//! does not wait for it: it is already walking to another site.
-//!
 //! **The gene.** When the stalled rule names a site that is not underfoot,
 //! the Settler locks onto it ([`AdvancedAi::stalled_settler_locks`]). On each
 //! later turn of the stalled walk, before any re-pick:
@@ -38,7 +34,7 @@
 //!   floor. A raider's reach on the site or on the first step does not
 //!   break it: the Settler keeps the site as its target, takes the ordinary
 //!   safe step toward it, and holds when the safe step refuses every
-//!   neighbour, as the raider gene wants;
+//!   neighbour;
 //! - standing on the site, it founds when the engine allows;
 //! - a site that fails a guard (a city is founded within three tiles, the
 //!   host blocks the plot, the retreat rule gives up on it) releases the lock

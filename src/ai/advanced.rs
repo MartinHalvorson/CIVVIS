@@ -1710,6 +1710,8 @@ struct SettlementInputs {
     /// The hidden resources the seat can see: a district pays for one beside
     /// it from the turn its technology is known, with no tile written.
     deposits: u64,
+    /// Mali's league City Centers pay Faith from Foreign Trade on.
+    centers_pay_faith: bool,
     coastal: bool,
     coastal_resources: bool,
     fresh_water: bool,
@@ -2304,7 +2306,8 @@ pub struct AdvancedAi {
     /// `early_prod_ranker` is attached.
     early_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
     /// Cached per-turn early-prod decisions `((turn, city_id) -> chosen_override)`
-    /// so multi-frame observed turns never double-count or flip mid-turn.
+    /// so multi-frame observed turns never double-count or flip mid-turn. Past
+    /// overrides stay, so the next one can wait out `EarlyProdRanker::horizon_turns`.
     early_prod_turn_decisions: RefCell<BTreeMap<(u32, u32), Option<Item>>>,
     /// Optional counterfactual production pin `(city_id, start_turn, item)`
     /// used by `decision_corpus collect --domain early-prod-queue`; `None` in
@@ -4432,6 +4435,10 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `gene_screen --auto-arms-off`: the seat's draw and how many in a
+    /// thousand of the rules a large game without Barbarians arms by itself it
+    /// leaves off. See [`AdvancedAi::set_auto_arms_off`].
+    auto_arms_off: Option<(u64, u32)>,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -5517,11 +5524,6 @@ pub struct AdvancedAi {
     /// Tiles the first Settler stood on when `capital_leaves_the_frost`
     /// stepped it off frozen ground; a look never returns to one.
     capital_frost_looks: Vec<Pos>,
-    /// `camps-close-the-age-3`: version two, and a camp within
-    /// `CAMP_NEAR_RADIUS` of our cities gets the same premium and armed
-    /// party in any era while it stands, so it is cleared while its guard is
-    /// small. Off by default.
-    camps_close_the_age_3: bool,
     /// `captives-come-home`: the live bridge buys our captured Spies back
     /// when the network needs their slots. See
     /// `advanced/captives_come_home.rs`. Off by default.
@@ -6839,6 +6841,9 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// The turn since which no menu of ours lists the Mahabodhi Temple. See
+    /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+    mahabodhi_unlisted_since: Option<u32>,
     /// What each seat of the lobby is known to play for, by player id. Empty
     /// where nobody said. See `advanced/reads_the_line_up.rs`.
     line_up: Vec<SeatPlan>,
@@ -8054,11 +8059,6 @@ pub struct AdvancedAi {
     /// Exodus of the Evangelists whenever the age offers it. See
     /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`. Off by default.
     religious_seat_dedicates_to_the_evangelists: bool,
-    /// `raiders-holding-a-settler-are-hunted`: the objective board raises a
-    /// Destroy row against hostiles within four tiles of a Settler of ours in
-    /// the field, priced with the Settler. See
-    /// `advanced/raiders_holding_a_settler.rs`. Off by default.
-    raiders_holding_a_settler_are_hunted: bool,
     /// `recovery-holds-the-muster`: while the plan reads Recovery (at war and
     /// losing ground at home), a Siege row whose train has not invested the
     /// city leaves the board and the train musters for no city. See
@@ -8469,10 +8469,6 @@ pub struct AdvancedAi {
     /// mid-siege starts its stall reading again. See
     /// `commitments::rebase_capture_on_new_walls`. Off by default.
     stall_rebases_on_new_walls: bool,
-    /// `siege-rally-holds`: a siege task force keeps its staging rally across
-    /// turns unless a fresh pick is clearly better. See
-    /// `AdvancedAi::held_siege_rally`. Off by default.
-    siege_rally_holds: bool,
     /// `strategic-deposit-prey`: a Domination conquest values a rival city
     /// whose own tiles hold a revealed strategic deposit that a unit we have
     /// the tech for requires and that the empire draws no income of. See
@@ -9009,6 +9005,12 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// Time Feudalism and Serfdom to a Science seat's early Builders.
+    /// See `advanced/science_feudalism.rs`. Off by default.
+    science_feudalism_for_builders: bool,
+    /// Consider Machiavellianism during an observed space race.
+    /// See `advanced/policies/deck/spy_time.rs`. Off by default.
+    spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
@@ -9829,6 +9831,7 @@ mod retainers_leads_an_amenity_crisis;
 mod royal_society_feeds_the_launch;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
+mod spreaders_look_past_the_shore;
 /// `stacked-great-people-step-apart`: see
 /// `advanced/stacked_great_people_step_apart.rs`.
 mod stacked_great_people_step_apart;
@@ -9869,6 +9872,9 @@ mod holdout_faith_war;
 /// A Builder cleans a contaminated City Center. See
 /// `advanced/clean_the_city_center.rs`.
 mod clean_the_city_center;
+/// At the ten-player table a Religion seat's spreaders set out sooner and
+/// from nearer. See `advanced/large_table_missions.rs`.
+mod large_table_missions;
 mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
@@ -10953,10 +10959,6 @@ mod camp_stall_goes_home;
 /// `advanced/capital_founds_before_it_flees.rs`.
 mod capital_founds_before_it_flees;
 
-/// `camps-close-the-age`: ClearCamp rows close a first-era Age gap. One
-/// opt-in gene; see `advanced/camps_close_the_age.rs`.
-mod camps_close_the_age;
-
 /// `hint-runs-the-claims`: the idle-queue claim chain, shared by the main
 /// production path and the live production hint. One opt-in gene; see
 /// `advanced/hint_runs_the_claims.rs`.
@@ -10998,9 +11000,6 @@ mod fresh_war_holds_the_home;
 mod person_units_threaten_civilians;
 /// 10-turn post-peace defense hold after routed/outmatched peace treaties.
 mod post_peace_defense_hold;
-/// `raiders-holding-a-settler-are-hunted`: see
-/// `advanced/raiders_holding_a_settler.rs`.
-mod raiders_holding_a_settler;
 /// Version two of rapid city expansion keeps the measured-positive opening
 /// pace and safety gates without version one's forced queues, sprawl, or war.
 pub(super) mod rapid_city_expansion;
@@ -11162,6 +11161,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod science_feudalism;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
@@ -12493,17 +12493,39 @@ impl AdvancedAi {
     /// District projects cost the same, so the default governor took the first
     /// by name, `campus_research_grants`, for every goal. A Festival pays
     /// Culture and Great Writers, Artists and Musicians; Prayers pay the Faith
-    /// that buys Apostles. For Science the name already picks the right one,
-    /// and no district project earns Diplomatic points.
-    fn goal_project(&self, g: &Game) -> Option<&'static str> {
+    /// that buys Apostles. For Science the name already picks the right one on
+    /// smaller boards, while on large No-Barbarians planning boards we also
+    /// lend `campus_research_grants` explicitly for Science and Science-bound
+    /// adaptive seats so delegated fallback Wonder filtering and ISS/World
+    /// Games gates recognize the Science goal.
+    fn goal_project(&self, g: &Game, pid: usize) -> Option<&'static str> {
         if self.lane_lost {
             return None;
         }
-        match self.active_victory_target(g)? {
-            VictoryTarget::Culture => Some("theater_square_festival"),
-            VictoryTarget::Religion => Some("holy_site_prayers"),
+        match self.active_victory_target(g) {
+            Some(VictoryTarget::Culture) => Some("theater_square_festival"),
+            Some(VictoryTarget::Religion) => Some("holy_site_prayers"),
+            Some(VictoryTarget::Science) if self.large_no_barbarians_planning_game(g) => {
+                Some("campus_research_grants")
+            }
+            None if self.large_no_barbarians_planning_game(g)
+                && g.victory_conditions.science
+                && (self.science_drive_active()
+                    || self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|plan| plan.strategy == GrandStrategy::Science)
+                    || (g.world_era >= 3 && g.players[pid].religion.is_none())) =>
+            {
+                Some("campus_research_grants")
+            }
             _ => None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn goal_project_for_test(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        self.goal_project(g, pid)
     }
 
     /// An assigned victory can be off in the lobby. Checking only the
@@ -12825,31 +12847,6 @@ impl AdvancedAi {
             }
             cursor = next;
         }
-    }
-
-    fn war_staging_route_for_unit(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: usize,
-        uid: u32,
-        objective: Pos,
-    ) -> Option<usize> {
-        let mut goals: Vec<Pos> = g
-            .wdisk(
-                objective,
-                self.campaign_staging_reach(g, pid, target, objective),
-            )
-            .into_iter()
-            .filter(|position| {
-                self.campaign_staging_position(g, pid, target, uid, objective, *position)
-            })
-            .collect();
-        goals.sort();
-        goals
-            .into_iter()
-            .filter_map(|position| g.route_distance(uid, position, 0))
-            .min()
     }
 
     /// `modernize-before-spending`: see the field. Returns the upgrades taken.
@@ -13534,7 +13531,11 @@ impl AdvancedAi {
             0
         };
 
-        let religion = if enabled.religious && player.religion.is_some() {
+        // A seat that leaves Religion to another of its table has nothing to stop
+        // there (`one_faith_at_the_table.rs`).
+        let spared = self.victory_target != Some(VictoryTarget::Religion)
+            && self.is_our_tables_faith(g, pid);
+        let religion = if enabled.religious && player.religion.is_some() && !spared {
             let (converted, living_religious_rivals) = self.religious_conversion_tally(g, pid);
             // `conversion_majority_alarm` reads the same condition without the
             // five-step staircase, and can only raise the number.
@@ -14114,7 +14115,10 @@ impl AdvancedAi {
         self.base.dig_museums_wanted = self.dig_museums_wanted(g, pid);
         // What an idle city runs. Lent the same way; see `goal_project`.
         let restore_goal_project = self.base.goal_project;
-        self.base.goal_project = self.goal_project(g);
+        self.base.goal_project = self.goal_project(g, pid);
+        let restore_filter_religion_wonders = self.base.filter_religion_fallback_wonders;
+        self.base.filter_religion_fallback_wonders = self.large_no_barbarians_planning_game(g)
+            && self.base.goal_project == Some("holy_site_prayers");
         // The delegated governor's own Gold pass keeps the upgrade bills
         // `purchase_upkeep_floor` holds back. Lent for the call.
         let restore_reserve_floor = self.base.reserve_floor;
@@ -14135,6 +14139,14 @@ impl AdvancedAi {
         // the delegated governor's Faith Builders wait above the Inquisition.
         let restore_faith_builder = self.base.w.faith_builder;
         self.base.w.faith_builder = restore_faith_builder + self.inquisition_faith_reserve(g, pid);
+        let restore_backlog_builders = self.base.builders_cover_the_worked_backlog;
+        if restore_backlog_builders && self.planning_backlog_builders_saturated_now(g, pid) {
+            self.base.builders_cover_the_worked_backlog = false;
+        }
+        let restore_navy_cap = self.base.lent_navy_cap;
+        if self.plays_planning_rules() && g.map_script == crate::setup::MapScript::Pangaea {
+            self.base.lent_navy_cap = Some(self.planning_desired_navy(g, pid));
+        }
         let restore_military = self.base.w.mil_per_city;
         if let Some(per_city) = self.domination_war_military_per_city(g, pid, plan) {
             self.base.w.mil_per_city = restore_military.max(per_city);
@@ -14151,7 +14163,10 @@ impl AdvancedAi {
             self.base.digs_one_museum = restore_dig_museum;
             self.base.dig_museums_wanted = restore_dig_museums_wanted;
             self.base.goal_project = restore_goal_project;
+            self.base.filter_religion_fallback_wonders = restore_filter_religion_wonders;
             self.base.w.mil_per_city = restore_military;
+            self.base.builders_cover_the_worked_backlog = restore_backlog_builders;
+            self.base.lent_navy_cap = restore_navy_cap;
             self.base.w.faith_builder = restore_faith_builder;
             self.base.lent_military_floor_base = None;
             self.base.plan_threatened_city = None;
@@ -14196,10 +14211,13 @@ impl AdvancedAi {
         self.base.digs_one_museum = restore_dig_museum;
         self.base.dig_museums_wanted = restore_dig_museums_wanted;
         self.base.goal_project = restore_goal_project;
+        self.base.filter_religion_fallback_wonders = restore_filter_religion_wonders;
         self.base.w.city_target = restore_target;
         self.base.w.settler_stop_turn = restore_stop;
         self.base.w.builder_per_city = restore_builders;
         self.base.w.mil_per_city = restore_military;
+        self.base.builders_cover_the_worked_backlog = restore_backlog_builders;
+        self.base.lent_navy_cap = restore_navy_cap;
         self.base.w.faith_builder = restore_faith_builder;
         self.base.lent_military_floor_base = None;
         self.base.plan_threatened_city = None;
@@ -14209,6 +14227,69 @@ impl AdvancedAi {
         let held_fuel = self.reserve_delegated_fuel_production(g, pid, plan);
         self.culture_budgeted_base_cities(g, pid);
         Self::restore_delegated_fuel_production(g, held_fuel);
+    }
+
+    /// Fleet budget for `AdvancedAi` production scoring and delegated city
+    /// builds. On `MapScript::Pangaea` under planning rules, a land war
+    /// against a rival with one coastal city does not make every port build a
+    /// warship: keep local naval defense for visible enemy warships threatening
+    /// our ports, cap distant sea contacts or embarked settlers at two hulls,
+    /// and otherwise stop at one hull. Off Pangaea or on the frozen controller,
+    /// keeps [`BasicAi::desired_navy`] unchanged.
+    pub(super) fn planning_desired_navy(&self, g: &Game, pid: usize) -> usize {
+        let base = self.base.desired_navy(g, pid);
+        if !self.plays_planning_rules()
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || base <= 1
+        {
+            return base;
+        }
+        let visible = self
+            .base
+            .fog_honest_targets
+            .then(|| g.rival_unit_sight(pid))
+            .flatten();
+        let enemy_warships: Vec<Pos> = g
+            .units
+            .values()
+            .filter(|unit| {
+                unit.owner != pid
+                    && g.players[unit.owner].alive
+                    && g.is_at_war(pid, unit.owner)
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                    && visible.as_ref().is_none_or(|sight| {
+                        g.sees(sight, unit.pos) && g.unit_visible_to(unit.id, pid)
+                    })
+            })
+            .map(|unit| unit.pos)
+            .collect();
+        let exposed_ports = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| self.base.naval_city_can_launch(g, *cid))
+            .filter(|cid| {
+                let pos = g.cities[cid].pos;
+                enemy_warships
+                    .iter()
+                    .any(|ship| g.wdist(pos, *ship) <= crate::ai::HOME_THREAT_RADIUS)
+            })
+            .count();
+        if exposed_ports > 0 {
+            return base.min(exposed_ports.saturating_add(1));
+        }
+        let settlers_at_sea = g.units.values().any(|unit| {
+            unit.owner == pid
+                && unit.kind == "settler"
+                && g.map
+                    .get(unit.pos)
+                    .is_some_and(|tile| g.rules.is_water(tile))
+        });
+        if !enemy_warships.is_empty() || settlers_at_sea {
+            base.min(2)
+        } else {
+            base.min(1)
+        }
     }
 
     /// The delegated governor's standing army is `mil_per_city * cities` (1.0
@@ -14843,6 +14924,7 @@ impl AdvancedAi {
                     .buildings
                     .iter()
                     .any(|built| g.building_is_family(*built, *name))
+                    && g.can_produce(pid, cid, &Item::Building { building: **name })
             })
             .min_by(|left, right| left.0.total_cmp(&right.0).then_with(|| left.1.cmp(right.1)))
             .map(|(_, name)| *name)
@@ -15010,6 +15092,25 @@ impl AdvancedAi {
     /// and retains the historical class-level policy.
     fn science_live_great_person_affinity(g: &Game, pid: usize, kind: &str) -> Option<f64> {
         let individual = g.live_great_person_offer_individual(pid, kind)?;
+        if g.base_ruleset.uses_bbg() {
+            match (kind, individual) {
+                // BBG Ibn Khaldun grants +4% all yields per Happiness tier in
+                // EVERY city empire-wide.
+                ("scientist", "ibn_khaldun") => return Some(3.2),
+                // BBG Dmitri Mendeleev grants +50% Production toward Research
+                // Labs empire-wide.
+                ("scientist", "dmitri_mendeleev") => return Some(3.1),
+                // BBG Margaret Mead grants +2,000 Science and +2,000 Culture.
+                ("scientist", "margaret_mead") => return Some(2.8),
+                // BBG Sudirman grants +2 Aluminum/turn (fueling Lagrange Laser
+                // Stations) plus a promoted Fighter.
+                ("general", "sudirman") => return Some(2.6),
+                // BBG Mimar Sinan has 2 charges of +1 Amenity and +1 Housing
+                // per Industrial Zone instead of Stock's culture bomb.
+                ("engineer", "mimar_sinan") => return Some(1.6),
+                _ => {}
+            }
+        }
         Some(match (kind, individual) {
             // Direct late-game Space Race production. These are the rare
             // named Engineer/Scientist races worth disrupting a mature city's
@@ -15432,7 +15533,21 @@ impl AdvancedAi {
         }
     }
 
-    fn culture_government_match(g: &Game, pid: usize, objective: GrandStrategy) -> Option<String> {
+    fn culture_government_match(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+    ) -> Option<String> {
+        // Under BBG 7.5.1, Democracy and Digital Democracy both carry zero
+        // `tourism_intolerance`, whereas Communism/Fascism/Synthetic
+        // Technocracy carry 30-40% intolerance. Leaving a zero-intolerance
+        // Culture government to match one rival doubles the average
+        // intolerance penalty across a 10-player field and gives up Digital
+        // Democracy's +2 Tourism per district.
+        if self.plays_planning_rules() && g.base_ruleset.uses_bbg() {
+            return None;
+        }
         (objective == GrandStrategy::Culture)
             .then(|| {
                 g.players
@@ -15472,7 +15587,8 @@ impl AdvancedAi {
         // Gathering Storm penalty between distinct Tier 3/4 governments.
         // Lower-tier governments have zero intolerance and do not justify
         // giving up the stronger late-game government effects.
-        let culture_match = Self::culture_government_match(g, pid, objective)
+        let culture_match = self
+            .culture_government_match(g, pid, objective)
             .filter(|government| unlocked(government));
 
         let has_faith_army_or_religion = g.players[pid].religion.is_some()
@@ -15773,31 +15889,92 @@ impl AdvancedAi {
     fn advanced_great_people(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         let city_count = g.player_city_ids(pid).len() as f64;
         let gold_reserve = 150.0 + 50.0 * city_count;
+        let adaptive_science_driver = self.plays_planning_rules()
+            && self.victory_target.is_none()
+            && self.science_drive_active();
         let science_seat = strategy == GrandStrategy::Science
-            || self.active_victory_target(g) == Some(VictoryTarget::Science);
+            || self.active_victory_target(g) == Some(VictoryTarget::Science)
+            || (self.plays_planning_rules() && self.raced_target() == Some(VictoryTarget::Science))
+            || adaptive_science_driver;
+        let culture_seat = strategy == GrandStrategy::Culture
+            || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        let science_founded_overflow = self.plays_planning_rules()
+            && (self.active_victory_target(g) == Some(VictoryTarget::Science)
+                || adaptive_science_driver)
+            && g.players[pid].religion.is_some()
+            && g.players[pid].faith >= 1_500.0;
+        let extinct_founder = self.plays_planning_rules() && self.founder_religion_extinct(g, pid);
+        let religion_campaign_seat = self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            || (self.plays_planning_rules()
+                && self.victory_target.is_none()
+                && !adaptive_science_driver
+                && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
+        let science_faith_patronage = self.plays_planning_rules()
+            && science_seat
+            && g.players[pid].faith >= 600.0
+            && (g.players[pid].religion.is_none()
+                || extinct_founder
+                || !g.victory_conditions.religious
+                || science_founded_overflow)
+            && (g.world_era >= 2
+                || Self::science_spaceport_commitments(g, pid) > 0
+                || g.players[pid].techs.contains(&crate::name!("rocketry")));
+        // Non-Religious, non-Culture planning seats (`civvis`, `science`,
+        // `domination`) sitting on massive unspent Faith (>= 2,200; >= 3,000
+        // if they founded a religion under Religious Victory) convert that
+        // surplus into Scientists, Engineers, and Merchants instead of
+        // ending the game with thousands of idle Faith.
+        let deep_surplus_faith_patronage = self.plays_planning_rules()
+            && !religion_campaign_seat
+            && !culture_seat
+            && g.players[pid].faith >= 2_200.0
+            && (g.players[pid].religion.is_none()
+                || extinct_founder
+                || !g.victory_conditions.religious
+                || g.players[pid].faith >= 3_000.0);
         let idle_faith = self.idle_faith_patronage
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
+                || extinct_founder
                 || (self.active_victory_target(g) == Some(VictoryTarget::Science)
-                    && !g.victory_conditions.religious));
+                    && !g.victory_conditions.religious)
+                || science_founded_overflow);
         let age_deadline = self.age_closing_deadline(g, pid);
+        let culture_faith_reserve = self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && (g.players[pid]
+                .civics
+                .contains(&crate::name!("conservation"))
+                || g.players[pid].civics.contains(&Self::rock_band_civic(g)));
         let faith_reserve = match strategy {
             GrandStrategy::Religion => 250.0,
-            GrandStrategy::Culture if g.players[pid].civics.contains(&crate::name!("cold_war")) => {
+            GrandStrategy::Culture if g.players[pid].civics.contains(&Self::rock_band_civic(g)) => {
                 700.0
             }
+            _ if culture_faith_reserve => g.game_speed.scale(1_400.0).max(500.0),
             _ => 100.0,
+        } + if science_founded_overflow && g.victory_conditions.religious {
+            500.0
+        } else {
+            0.0
         };
-        let faith_reserve = faith_reserve
-            // See `advanced/culture_band_bank.rs` (and
-            // `band-bank-bars-people-under-fire` there).
-            + self.culture_band_bank_for_people(g, pid)
-            // See `counterweight_faith_reserve` (`counterweight-spends-the-bank`).
-            + self.counterweight_faith_reserve(g, pid)
-            // See `inquisition_faith_reserve` (`founder-funds-the-inquisition`).
-            + self.inquisition_faith_reserve(g, pid)
-            // See `counterweight_bank_held` (`counterweight-finishes-one-shrine`).
-            + self.counterweight_bank_held(g, pid);
+        let faith_reserve = if culture_faith_reserve {
+            faith_reserve.max(g.game_speed.scale(1_400.0).max(500.0))
+        } else {
+            faith_reserve
+        };
+        let band_bank = self.culture_band_bank_for_people(g, pid);
+        let faith_reserve = if culture_faith_reserve {
+            faith_reserve.max(band_bank)
+        } else {
+            faith_reserve + band_bank
+        }
+        // See `counterweight_faith_reserve` (`counterweight-spends-the-bank`).
+        + self.counterweight_faith_reserve(g, pid)
+        // See `inquisition_faith_reserve` (`founder-funds-the-inquisition`).
+        + self.inquisition_faith_reserve(g, pid)
+        // See `counterweight_bank_held` (`counterweight-finishes-one-shrine`).
+        + self.counterweight_bank_held(g, pid);
         let mut candidates = Vec::new();
         // Inside `age-closer-2`'s window: the cheapest priced Great Person,
         // so a window that closes nothing says what it would have cost.
@@ -15813,7 +15990,7 @@ impl AdvancedAi {
         // an explicit `(kind, currency)` tie-break below.
         for kind in g.great_person_classes() {
             let kind = kind.as_str();
-            let Some((_, person)) = g.current_great_person(kind) else {
+            let Some((person_id, person)) = g.current_great_person(kind) else {
                 continue;
             };
             // The local named roster is only a fallback model. When the
@@ -15852,7 +16029,27 @@ impl AdvancedAi {
             {
                 continue;
             }
-            if !g.can_activate_current_great_person(pid, kind) {
+            // On the live host, recruiting a Space Race Great Scientist or
+            // Engineer (Carl Sagan, Stephanie Kwolek, Wernher von Braun,
+            // Sergei Korolev) spawns a physical unit that waits until our
+            // queued/placed Spaceport finishes; do not let the native
+            // standing-Spaceport activation check block patronizing them once
+            // we are already building a Spaceport or hold Rocketry.
+            let live_space_gp_pre_pad = self.plays_planning_rules()
+                && science_seat
+                && g.players[pid].live_great_person_offers.is_some()
+                && matches!(kind, "scientist" | "engineer")
+                && (person
+                    .effects
+                    .get("space_race_production")
+                    .is_some_and(|v| *v > 0.0)
+                    || person
+                        .effects
+                        .get("space_race_production_pct")
+                        .is_some_and(|v| *v > 0.0))
+                && (Self::science_spaceport_commitments(g, pid) > 0
+                    || g.players[pid].techs.contains(&crate::name!("rocketry")));
+            if !live_space_gp_pre_pad && !g.can_activate_current_great_person(pid, kind) {
                 continue;
             }
             // ★★★★ A CLASS THE HOST HAS RUN OUT OF CANNOT BE BOUGHT. Run
@@ -15907,12 +16104,61 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
+            let live_individual = g.live_great_person_offer_individual(pid, kind);
+            let bbg_science_gp = self.plays_planning_rules()
+                && g.base_ruleset.uses_bbg()
+                && (matches!(
+                    (kind, person_id),
+                    (
+                        "scientist",
+                        "ibn_khaldun" | "dmitri_mendeleev" | "margaret_mead"
+                    ) | ("general", "sudirman")
+                ) || matches!(
+                    (kind, live_individual),
+                    (
+                        "scientist",
+                        Some("ibn_khaldun" | "dmitri_mendeleev" | "margaret_mead")
+                    ) | ("general", Some("sudirman"))
+                ));
+            let is_bbg_culture_gp = self.plays_planning_rules()
+                && g.base_ruleset.uses_bbg()
+                && culture_seat
+                && (person
+                    .effects
+                    .get("campus_tourism")
+                    .is_some_and(|v| *v > 0.0)
+                    || person
+                        .effects
+                        .get("industrial_zone_tourism")
+                        .is_some_and(|v| *v > 0.0)
+                    || matches!(
+                        (kind, live_individual),
+                        ("merchant", Some("jamsetji_tata" | "masaru_ibuka"))
+                    ));
+            let is_space_gp = (matches!(kind, "scientist" | "engineer")
+                && (person
+                    .effects
+                    .get("space_race_production")
+                    .is_some_and(|v| *v > 0.0)
+                    || person
+                        .effects
+                        .get("space_race_production_pct")
+                        .is_some_and(|v| *v > 0.0)
+                    || live_science_affinity.is_some_and(|v| v >= 3.0)))
+                || bbg_science_gp;
             let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
                     .unwrap_or(class_affinity)
             } else {
                 class_affinity
+            };
+            let affinity = if self.plays_planning_rules()
+                && ((science_seat && is_space_gp) || is_bbg_culture_gp)
+            {
+                affinity.max(850.0)
+            } else {
+                affinity
             };
             let close_fraction = missing / cost.max(1.0);
             // See `tally_great_people`: on the tally seat any Great Person the
@@ -15930,11 +16176,43 @@ impl AdvancedAi {
                 // See `advanced/culture_band_bank.rs`
                 // (`culture-bank-opens-at-nationalism`).
                 if currency == "faith"
+                    && !is_bbg_culture_gp
                     && self.culture_bank_bars_faith_great_person(g, pid, strategy, kind)
                 {
                     continue;
                 }
-                let ordinary_limit = if currency == "faith" && idle_faith {
+                let science_overflow_spend = self.plays_planning_rules()
+                    && science_seat
+                    && currency == "faith"
+                    && (g.players[pid].religion.is_none()
+                        || extinct_founder
+                        || !g.victory_conditions.religious
+                        || g.players[pid].faith >= 3_000.0)
+                    && g.players[pid].faith >= 2_500.0
+                    && (kind == "merchant"
+                        || work.is_some_and(|work| {
+                            g.players[pid]
+                                .live_open_great_work_slots
+                                .as_ref()
+                                .map_or_else(
+                                    || g.can_house_additional_great_work(pid, work),
+                                    |slots| {
+                                        slots.contains(work)
+                                            || slots.contains("any")
+                                            || (work == "art" && slots.contains("religious_art"))
+                                    },
+                                )
+                        }));
+                let ordinary_limit = if (currency == "faith"
+                    && (idle_faith
+                        || (science_faith_patronage && matches!(kind, "scientist" | "engineer"))
+                        || (!science_seat
+                            && deep_surplus_faith_patronage
+                            && matches!(kind, "scientist" | "engineer" | "merchant"))
+                        || science_overflow_spend))
+                    || (self.plays_planning_rules()
+                        && ((science_seat && is_space_gp) || is_bbg_culture_gp))
+                {
                     1.0
                 } else {
                     limit
@@ -15958,11 +16236,73 @@ impl AdvancedAi {
                     kind: kind.to_string(),
                     currency: currency.to_string(),
                 };
-                if bank + f64::EPSILON < price + reserve {
+                let effective_reserve = if science_overflow_spend {
+                    reserve.max(1_000.0)
+                } else {
+                    reserve
+                };
+                if bank + f64::EPSILON < price + effective_reserve {
                     continue;
                 }
                 let closes_age =
                     age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
+                // On a Science seat, keep Faith for Great Scientists, Engineers,
+                // and Merchants instead of spending idle Faith on off-lane
+                // Writers, Artists, Musicians, Generals, or Admirals — unless
+                // massive surplus Faith (>= 2,500, preserving >= 1,000 reserve)
+                // can fund a houseable Cultural creator to accelerate late
+                // civics (Communism, Globalization, Royal Society).
+                if self.plays_planning_rules()
+                    && science_seat
+                    && currency == "faith"
+                    && !closes_age
+                    && !science_overflow_spend
+                    && matches!(
+                        kind,
+                        "writer" | "artist" | "musician" | "general" | "admiral"
+                    )
+                    && !live_science_affinity.is_some_and(|affinity| affinity >= 1.0)
+                    && !bbg_science_gp
+                {
+                    continue;
+                }
+                // On a Culture seat, never spend Faith on off-lane Generals or
+                // Admirals; and once Conservation (Naturalists) or the
+                // Industrial Era arrives, keep Faith exclusively for National
+                // Parks, Rock Bands, and Cultural creators (Writers, Artists,
+                // Musicians) rather than burning it on Merchants/Engineers/
+                // Scientists — except BBG's +50 Tourism Merchants (Jamsetji
+                // Tata, Masaru Ibuka).
+                let culture_midgame_non_creator = self.active_victory_target(g)
+                    == Some(VictoryTarget::Culture)
+                    && (g.players[pid]
+                        .civics
+                        .contains(&crate::name!("conservation"))
+                        || g.world_era >= 4)
+                    && !matches!(kind, "writer" | "artist" | "musician")
+                    && !is_bbg_culture_gp;
+                if self.plays_planning_rules()
+                    && culture_seat
+                    && currency == "faith"
+                    && !closes_age
+                    && (matches!(kind, "general" | "admiral") || culture_midgame_non_creator)
+                {
+                    continue;
+                }
+                // A founded Religion seat (assigned or adaptive racing Religion)
+                // must keep its Faith for Apostles and Missionaries instead of
+                // dumping its Faith bank on an off-lane Great Artist or Merchant
+                // when a distant war temporarily puts the empire on a Recovery plan.
+                if currency == "faith"
+                    && !closes_age
+                    && kind != "prophet"
+                    && g.victory_conditions.religious
+                    && religion_campaign_seat
+                    && g.players[pid].religion.is_some()
+                    && !extinct_founder
+                {
+                    continue;
+                }
                 // Version two relaxes the ordinary gate only for a purchase
                 // whose actual result covers the era shortfall in time.
                 // Idle Faith and version one's original arm keep their rules.
@@ -15976,7 +16316,9 @@ impl AdvancedAi {
                 // Faith bank exists for; capping the opportunity discount at
                 // 0.35 prevents a cheap off-lane Admiral/General from beating
                 // a decisive lane Great Person that uses most of the bank.
-                let penalty = if currency == "faith" && affinity >= 500.0 {
+                let penalty = if (currency == "faith" && affinity >= 500.0)
+                    || (self.plays_planning_rules() && science_seat && is_space_gp)
+                {
                     (opportunity * 0.35).min(0.35)
                 } else {
                     opportunity.min(0.95)
@@ -17027,13 +17369,20 @@ impl AdvancedAi {
             .map(|(_, religion)| religion)
     }
 
+    #[cfg(test)]
     fn culture_spending(&self, g: &mut Game, pid: usize) {
-        // The Faith held as the pass opens; the purchases below read it.
-        let faith_budget = g.players[pid].faith;
-        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        self.culture_spending_with_reserve(g, pid, 0.0);
+    }
+
+    fn culture_spending_with_reserve(&self, g: &mut Game, pid: usize, reserve: f64) {
+        let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
         let culture_target = self.active_victory_target(g) == Some(VictoryTarget::Culture);
-        let try_buy_rock_band = |g: &mut Game| -> bool {
-            if !has_cold_war {
+        let mut spent_cities = BTreeSet::new();
+        let try_buy_rock_band = |g: &mut Game,
+                                 spent: &mut BTreeSet<u32>,
+                                 cap_active: Option<usize>|
+         -> bool {
+            if !has_rock_bands {
                 return false;
             }
             let active_bands = g
@@ -17041,25 +17390,55 @@ impl AdvancedAi {
                 .values()
                 .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
                 .count();
+            if cap_active.is_some_and(|cap| active_bands >= cap) {
+                return false;
+            }
             if active_bands >= 2 {
                 // An assigned Culture race spends its affordable Faith on usable
                 // tours. A fixed two-band ceiling can strand the whole treasury
                 // while both bands travel; an absent venue should still hold it.
+                let promoted_bands = g
+                    .units
+                    .values()
+                    .filter(|unit| {
+                        unit.owner == pid && unit.kind == "rock_band" && !unit.promotions.is_empty()
+                    })
+                    .count();
                 let usable_tour = culture_target
-                    && g.units.values().any(|unit| {
-                        unit.owner == pid
-                            && unit.kind == "rock_band"
-                            && g.map.tiles.keys().any(|position| {
-                                g.rock_concert_has_venue(pid, unit.id, *position)
-                                    && g.route_distance(unit.id, *position, 0).is_some()
-                            })
-                    });
+                    && if promoted_bands > 0 {
+                        g.units.values().any(|unit| {
+                            unit.owner == pid
+                                && unit.kind == "rock_band"
+                                && g.map.tiles.keys().any(|position| {
+                                    g.rock_concert_has_venue(pid, unit.id, *position)
+                                        && g.route_distance(unit.id, *position, 0).is_some()
+                                })
+                        })
+                    } else if self.plays_planning_rules() {
+                        // Freshly bought Rock Bands do not promote until their
+                        // unit turn later in the phase; allow multi-band blitz
+                        // purchases while a met peaceful major has explored cities.
+                        g.cities.values().any(|city| {
+                            city.owner != pid
+                                && g.players[city.owner].alive
+                                && g.players[city.owner].is_major()
+                                && g.has_met(pid, city.owner)
+                                && !g.is_at_war(pid, city.owner)
+                                && g.players[pid].explored.contains(&city.pos)
+                        })
+                    } else {
+                        false
+                    };
                 if !usable_tour {
                     return false;
                 }
             }
+            let faith_budget = g.players[pid].faith;
             let band_cities = g.player_city_ids(pid);
             for city in band_cities {
+                if spent.contains(&city) {
+                    continue;
+                }
                 // Same correction as the religious units above: the shipped rules
                 // cost is the Standard-speed rate, and a Rock Band's price also
                 // climbs 100 per band this player has already bought. Reading the
@@ -17075,7 +17454,7 @@ impl AdvancedAi {
                 } else {
                     continue;
                 };
-                if faith_budget + f64::EPSILON < price {
+                if faith_budget + f64::EPSILON < price + reserve {
                     continue;
                 }
                 if g.apply(
@@ -17089,57 +17468,96 @@ impl AdvancedAi {
                 )
                 .is_ok()
                 {
+                    spent.insert(city);
                     return true;
                 }
             }
             false
         };
-        // Once Cold War unlocks Rock Bands on a Culture seat, spend the Faith
+        // Once Rock Bands are unlocked on a Culture seat, spend the Faith
         // bank on Rock Bands before buying a Naturalist so the bank saved by
-        // `culture-banks-for-the-bands` actually buys concerts first.
-        if culture_target && has_cold_war && try_buy_rock_band(g) {
-            return;
+        // `culture-banks-for-the-bands` actually buys concerts first. On a
+        // multi-city Culture empire with a deep Faith bank, buy up to three
+        // bands in distinct cities in a single turn instead of trickling 1/t.
+        if culture_target && has_rock_bands {
+            let max_buys = if self.plays_planning_rules() { 3 } else { 1 };
+            let mut bought = 0usize;
+            for pass in 0..max_buys {
+                let cap = if pass == 0 { None } else { Some(6) };
+                if try_buy_rock_band(g, &mut spent_cities, cap) {
+                    bought += 1;
+                } else {
+                    break;
+                }
+            }
+            if bought > 0 {
+                return;
+            }
         }
+        let park_sites = g.national_park_sites(pid).len();
+        let max_naturalists = if self.plays_planning_rules() && culture_target && park_sites >= 2 {
+            2
+        } else {
+            1
+        };
         let active_naturalists = g
             .units
             .values()
             .filter(|unit| unit.owner == pid && unit.kind == "naturalist")
             .count();
-        if active_naturalists == 0
-            && !g.national_park_sites(pid).is_empty()
+        if active_naturalists < max_naturalists
+            && park_sites > 0
             // See `advanced/culture_band_bank.rs`.
             && !self.culture_band_bank_holds_naturalists(g, pid)
         {
+            let naturalist_reserve = reserve
+                + if self.plays_planning_rules() {
+                    self.culture_band_bank(g, pid)
+                } else {
+                    0.0
+                };
             let use_engine_price = self.engine_faith_price && self.plays_planning_rules();
-            if use_engine_price || faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid) {
-                for city in g.player_city_ids(pid) {
-                    if use_engine_price {
-                        let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith")
-                        else {
-                            continue;
-                        };
-                        if faith_budget + f64::EPSILON < price {
-                            continue;
-                        }
-                    }
-                    if g.apply(
-                        pid,
-                        &Action::Buy {
-                            city,
-                            unit: crate::name!("naturalist"),
-                            formation: 0,
-                            currency: "faith".to_string(),
-                        },
-                    )
-                    .is_ok()
-                    {
-                        return;
+            let mut bought_naturalists = 0usize;
+            let max_buys = max_naturalists - active_naturalists;
+            for city in g.player_city_ids(pid) {
+                if bought_naturalists >= max_buys {
+                    break;
+                }
+                let faith_budget = g.players[pid].faith;
+                if !use_engine_price
+                    && faith_budget + f64::EPSILON
+                        < g.naturalist_purchase_cost(pid) + naturalist_reserve
+                {
+                    break;
+                }
+                if use_engine_price {
+                    let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith") else {
+                        continue;
+                    };
+                    if faith_budget + f64::EPSILON < price + naturalist_reserve {
+                        continue;
                     }
                 }
+                if g.apply(
+                    pid,
+                    &Action::Buy {
+                        city,
+                        unit: crate::name!("naturalist"),
+                        formation: 0,
+                        currency: "faith".to_string(),
+                    },
+                )
+                .is_ok()
+                {
+                    bought_naturalists += 1;
+                }
+            }
+            if bought_naturalists > 0 {
+                return;
             }
         }
-        if !(culture_target && has_cold_war) {
-            let _ = try_buy_rock_band(g);
+        if !(culture_target && has_rock_bands) {
+            let _ = try_buy_rock_band(g, &mut spent_cities, None);
         }
     }
 
@@ -18343,9 +18761,24 @@ impl AdvancedAi {
     }
 
     fn reserve_idle_land_recon(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // Once every living major has been met, the game has passed the
+        // mid-game exploration window (standard turn 120, Online turn 80), and
+        // no Settler is walking for map eyes, stop spending late-game core-city
+        // queues on Skirmishers/Rangers chasing leftover closed-border or
+        // polar corner tiles.
+        let late_land_recon_done = self.plays_planning_rules()
+            && g.turn >= g.standard_duration(120)
+            && g.players.iter().all(|other| {
+                other.id == pid || !other.alive || !other.is_major() || g.has_met(pid, other.id)
+            })
+            && !g
+                .player_unit_ids(pid)
+                .into_iter()
+                .any(|uid| g.units[&uid].kind == "settler");
         // A second eye is valuable only while it does not deepen the live
         // war-economy deficit — the same precedence the naval eye honours.
-        if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
+        if late_land_recon_done
+            || self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
             || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || !self.base.recon_is_the_missing_arm(g, pid)
         {
@@ -18420,7 +18853,18 @@ impl AdvancedAi {
         // A second eye is valuable only while it does not deepen the live
         // war-economy deficit. The ordinary governor's recovery branch takes
         // precedence unless the existing emergency-garrison exception applies.
-        if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
+        // On Pangaea all majors share one landmass; skip idle sea-scout
+        // Galleys/early ships until deep-ocean crossing is open and a contact
+        // gap actually remains late in the game.
+        let pangaea_skip_sea_scout = self.plays_planning_rules()
+            && g.map_script == crate::setup::MapScript::Pangaea
+            && g.map.width >= 44
+            && g.player_city_ids(pid).len() >= 2
+            && (!BasicAi::naval_recon_can_cross_ocean(g, pid)
+                || !self.base.contact_gap_open(g, pid)
+                || g.turn < g.standard_duration(120));
+        if pangaea_skip_sea_scout
+            || self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
             || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || !self.base.naval_recon_is_the_missing_arm(g, pid)
             || self.base.naval_recon_yields_to_land_recon(g, pid)
@@ -19539,15 +19983,15 @@ impl AdvancedAi {
                 && committed.is_none()
                 && science_targeted
                 && self.idle_production_recovery_due(cid, g.turn);
+            let never_empty_queue =
+                self.never_an_empty_queue_2 || self.large_no_barbarians_planning_game(g);
             let chosen = match chosen {
                 Some(found) => Some(found),
-                None if (self.never_an_empty_queue_2 || persistent_idle_recovery)
-                    && committed.is_none() =>
-                {
+                None if (never_empty_queue || persistent_idle_recovery) && committed.is_none() => {
                     // See `never_an_empty_queue_2`: version two will not answer
                     // an idle turn with a soldier the empire did not want and
                     // then owes upkeep on, and would rather stay idle.
-                    let civilian_only = self.never_an_empty_queue_2 || persistent_idle_recovery;
+                    let civilian_only = never_empty_queue || persistent_idle_recovery;
                     let fallback = {
                         let _memo = g.query_memo();
                         let items = g.producible_items(pid, cid);
@@ -19595,7 +20039,7 @@ impl AdvancedAi {
                             // Keep this escape hatch civilian and useful. In
                             // particular, never manufacture a Settler whose
                             // site scan already said there is nowhere to go.
-                            if !self.never_an_empty_queue_2 {
+                            if !never_empty_queue {
                                 return None;
                             }
                             let civilian_fallback = |item: &Item| match item {
@@ -19676,7 +20120,7 @@ impl AdvancedAi {
                     think!(self.journal(), Cities, Detail,
                            "{} builds nothing", g.cities[&cid].name;
                            "two distinct idle turns reached, but no civilian candidate cleared the hard veto");
-                } else if self.never_an_empty_queue_2 {
+                } else if never_empty_queue {
                     think!(self.journal(), Cities, Detail,
                            "{} builds nothing", g.cities[&cid].name;
                            "the idle-queue gene was armed, but no legal civilian fallback survived the host/model menu");
@@ -19893,6 +20337,7 @@ impl AdvancedAi {
             self.with_forecast_sites(&mut preview, |governor| {
                 governor.forecast_production(&mut board, pid, &plan, target);
             });
+            self.keep_the_rivals_culture(&preview);
         } else {
             preview.advanced_production(&mut board, pid, &plan);
         }
@@ -19949,11 +20394,72 @@ impl AdvancedAi {
     /// target arbitrarily high and the empire builds nothing but units, which
     /// is the failure `civvis-civ6-all-army-no-economy` records. #962's
     /// affordability gate bounds the *purchase* side; this bounds the *want*.
+    /// Whether any owned city was recently attacked (within `attack_turns`) or
+    /// any visible at-war major's military unit stands within `radius` tiles of
+    /// an owned city. Strictly public vision and city combat history.
+    pub(super) fn home_war_contact_within(
+        &self,
+        g: &Game,
+        pid: usize,
+        radius: i32,
+        attack_turns: u32,
+    ) -> bool {
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return false;
+        }
+        if cities.iter().any(|cid| {
+            let city = &g.cities[cid];
+            city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= attack_turns
+        }) {
+            return true;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|unit| {
+            unit.owner != pid
+                && g.players[unit.owner].alive
+                && g.players[unit.owner].is_major()
+                && g.is_at_war(pid, unit.owner)
+                && g.rules.units[unit.kind].class == "military"
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && cities
+                    .iter()
+                    .any(|cid| g.wdist(unit.pos, g.cities[cid].pos) <= radius)
+        })
+    }
+
+    /// Whether any visible military unit of `rival` stands within `radius`
+    /// tiles of any owned city of `pid`.
+    pub(super) fn rival_visible_near_home(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        radius: i32,
+    ) -> bool {
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|unit| {
+            unit.owner == rival
+                && g.rules.units[unit.kind].class == "military"
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && cities
+                    .iter()
+                    .any(|cid| g.wdist(unit.pos, g.cities[cid].pos) <= radius)
+        })
+    }
+
     fn enemy_weighted_army_target(&self, g: &Game, pid: usize, shipped: usize) -> usize {
         // The target below sizes LAND bodies. In a Domination campaign a
         // Caravel on another coast cannot make a nearby field army safe, even
         // though the host includes it in total military power.
-        let ours = if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+        let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
+        let ours = if domination {
             g.land_military_power(pid)
         } else {
             g.military_power(pid)
@@ -19962,22 +20468,48 @@ impl AdvancedAi {
         if !self.army_target_weighs_the_enemy {
             return shipped;
         }
+        let planning = self.plays_planning_rules();
+        // Never scale past the shipped floor while the treasury is already
+        // running a Gold deficit: forcing 25-32 units on a large empire causes
+        // bankruptcy disbanding and starves unit upgrades.
+        if planning && g.players[pid].gold_per_turn < 0.0 {
+            return shipped;
+        }
+        let no_front = self.no_front_rivals(g, pid);
         let strongest = g
             .players
             .iter()
             .filter(|player| {
-                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
+                player.id != pid
+                    && player.alive
+                    && player.is_major()
+                    && g.is_at_war(pid, player.id)
+                    && !no_front.contains(&player.id)
+                    && (!planning
+                        || g.cities.with_ids_for_owner(player.id, <[u32]>::is_empty)
+                        || self.rival_reachable_by_land(g, pid, player.id)
+                        || self.rival_visible_near_home(g, pid, player.id, 12))
             })
             // Rival units can be hidden by fog. Keep their reported total
             // as a conservative bound; only our roster can be split by domain.
             .map(|player| g.military_power(player.id))
             .fold(0.0_f64, f64::max);
-        let ratio = if strongest <= 0.0 {
-            1.0
-        } else {
-            (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING)
-        };
-        ((shipped as f64) * ratio).ceil() as usize
+        let cold_non_domination = planning
+            && !domination
+            && self.planned_threatened_city(g, pid).is_none()
+            && !self.home_war_contact_within(g, pid, 10, 6);
+        if cold_non_domination || strongest <= 0.0 {
+            return shipped;
+        }
+        let ratio = (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING);
+        let scaled = ((shipped as f64) * ratio).ceil() as usize;
+        if planning && !domination {
+            let cities = g.player_city_ids(pid).len();
+            if cities >= 4 {
+                return scaled.min(shipped.max(cities.saturating_mul(2).saturating_add(2)));
+            }
+        }
+        scaled
     }
 
     /// A production item as an operator would say it: "trebuchet", "walls",
@@ -21074,16 +21606,11 @@ impl AdvancedAi {
         // to hold the line while exploration finds a routeable objective.
         let active_major_war = g.at_war_with_a_major(pid);
         // Expansion pays back only if the home empire survives to use the new
-        // city. In live run `civvis-20260815T064852Z`, Recovery was already
-        // losing cities and power at t113, yet an empty Ostia began a Settler
-        // instead of using that turn of production to hold the named bastion.
-        // This is intentionally narrower than Recovery itself: global
-        // outmatching without a local threat can still expand, and historical
-        // controllers retain their source-compatible expansion policy.
-        let threatened_recovery_holds_settlers = self.plan_city_target
-            && plan.strategy == GrandStrategy::Recovery
-            && plan.threatened_city.is_some()
-            && active_major_war;
+        // city. This is intentionally narrower than Recovery itself: global
+        // outmatching without a local threat can still expand. See
+        // `recovery_holds_settlers` (`advanced/post_peace_defense_hold.rs`).
+        let threatened_recovery_holds_settlers =
+            active_major_war && self.recovery_holds_settlers(g, plan);
         let offensive_conquest = plan.strategy == GrandStrategy::Conquest
             && (plan.target_city.is_some() || plan.threatened_city.is_some() || active_major_war);
         let desired_military = match plan.strategy {
@@ -21185,6 +21712,120 @@ impl AdvancedAi {
             desired_military,
             strategic_land_force_gap,
         }
+    }
+
+    /// Rules-data-driven pricing for buildings that generate strategic
+    /// resources per turn (`warlords_throne`, `hangar`, `airport`,
+    /// `military_academy`, `armory`, `barracks`, `stable`, `shipyard`,
+    /// `seaport` under BBG 7.5.1), permanent military production bonuses, or
+    /// unit-maintenance discounts.
+    fn strategic_resource_building_value(
+        &self,
+        g: &Game,
+        pid: usize,
+        spec: &crate::rules::BuildingSpec,
+        strategy: GrandStrategy,
+        counts: &EmpireCounts,
+    ) -> f64 {
+        if !self.plays_planning_rules() {
+            return 0.0;
+        }
+        let at_war = g.at_war_with_a_major(pid);
+        let conquest_or_war = strategy == GrandStrategy::Conquest || at_war;
+        let science_space = (strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science))
+            && (g.players[pid].techs.contains(&crate::name!("radio"))
+                || g.players[pid].techs.contains(&crate::name!("rocketry")));
+        let mut bonus = 0.0;
+        for (key, res, always_revealed) in [
+            ("horses_per_turn", "horses", false),
+            ("iron_per_turn", "iron", false),
+            ("niter_per_turn", "niter", false),
+            ("coal_per_turn", "coal", false),
+            ("oil_per_turn", "oil", false),
+            ("aluminum_per_turn", "aluminum", false),
+            ("free_aluminum_per_turn", "aluminum", true),
+            ("uranium_per_turn", "uranium", false),
+        ] {
+            let per_turn = spec.effects.get(key).copied().unwrap_or(0.0);
+            if per_turn <= 0.0 {
+                continue;
+            }
+            let revealed = always_revealed
+                || g.rules
+                    .resources
+                    .get(res)
+                    .is_some_and(|r| r.tech.is_none_or(|t| g.players[pid].techs.contains(&t)));
+            if !revealed {
+                continue;
+            }
+            let rate = g.strategic_resource_rate(pid, res);
+            let stock = g.strategic_stockpile(pid, Name::new(res));
+            let scarcity = if rate <= 0.5 && stock < 20.0 {
+                2.0
+            } else if rate < 3.0 || stock < 30.0 {
+                1.4
+            } else {
+                0.7
+            };
+            let base = match res {
+                "aluminum" if science_space => 95.0,
+                "aluminum" if conquest_or_war => 85.0,
+                "aluminum" => 25.0,
+                "oil" | "uranium" if conquest_or_war => 75.0,
+                "oil" if g.players[pid].techs.contains(&crate::name!("refining")) && rate < 2.0 => {
+                    40.0
+                }
+                "uranium"
+                    if g.players[pid]
+                        .techs
+                        .contains(&crate::name!("nuclear_fission"))
+                        && rate < 2.0 =>
+                {
+                    40.0
+                }
+                "niter" | "coal" if conquest_or_war => 55.0,
+                "niter"
+                    if g.world_era <= 5
+                        && g.players[pid]
+                            .techs
+                            .contains(&crate::name!("military_engineering"))
+                        && rate < 2.0 =>
+                {
+                    30.0
+                }
+                "coal"
+                    if g.players[pid]
+                        .techs
+                        .contains(&crate::name!("industrialization"))
+                        && rate < 2.0 =>
+                {
+                    35.0
+                }
+                "iron" | "horses" if conquest_or_war && g.world_era <= 4 => 40.0,
+                _ if conquest_or_war => 12.0,
+                _ => 0.0,
+            };
+            bonus += per_turn * base * scarcity;
+        }
+        let mil_pct = spec
+            .effects
+            .get("military_unit_production_pct")
+            .copied()
+            .unwrap_or(0.0);
+        if mil_pct > 0.0 && conquest_or_war {
+            bonus += mil_pct * 6.0;
+        }
+        let maint_disc = spec
+            .effects
+            .get("unit_maintenance_discount")
+            .copied()
+            .unwrap_or(0.0);
+        if maint_disc > 0.0 && (conquest_or_war || counts.military >= 12) {
+            let mult = if conquest_or_war { 4.5 } else { 2.0 };
+            bonus += maint_disc * (counts.military.min(25) as f64) * mult;
+        }
+        bonus
     }
 
     fn production_value(
@@ -21402,17 +22043,45 @@ impl AdvancedAi {
                 // are mirrored units and the map is empty, so this valuation
                 // used to re-price a Spy the host would refuse.
                 let active = g.spy_agents(pid);
+                let cap = g.spy_capacity(pid).max(0) as usize;
                 let strategic = match plan.strategy {
                     GrandStrategy::Science | GrandStrategy::Culture => 850.0,
                     GrandStrategy::Diplomacy | GrandStrategy::Conquest => 1_050.0,
                     GrandStrategy::Recovery => 650.0,
                     _ => 500.0,
                 };
-                // `denial-spies-count-their-losses`: no new Spy while recent
-                // ones keep dying. See `advanced/denial_spies_count_their_losses.rs`.
-                if active < g.spy_capacity(pid).max(0) as usize
-                    && !self.spy_losses_pause_training(g)
-                {
+                if self.plays_planning_rules() {
+                    let queued_elsewhere = g
+                        .player_city_ids(pid)
+                        .into_iter()
+                        .filter(|&other| {
+                            other != cid
+                                && g.cities[&other].queue.iter().any(
+                                    |queued| matches!(queued, Item::Unit { unit } if unit == "spy"),
+                                )
+                        })
+                        .count();
+                    if active + queued_elsewhere >= cap || self.spy_losses_pause_training(g) {
+                        -10_000.0
+                    } else if self.denial_spy_racers(g, pid).is_empty() {
+                        // Without an active rival space racer, keep at most one
+                        // speculative Spy training at a time, never in a
+                        // threatened city or during wartime Recovery, and score
+                        // it below core victory/economy infrastructure.
+                        if plan.strategy == GrandStrategy::Recovery
+                            || threatened
+                            || queued_elsewhere >= 1
+                        {
+                            -10_000.0
+                        } else {
+                            550.0 + strategic * 0.4 + active as f64 * 45.0
+                        }
+                    } else {
+                        1_500.0 + strategic + active as f64 * 90.0
+                    }
+                } else if active < cap && !self.spy_losses_pause_training(g) {
+                    // `denial-spies-count-their-losses`: no new Spy while recent
+                    // ones keep dying. See `advanced/denial_spies_count_their_losses.rs`.
                     1_500.0 + strategic + active as f64 * 90.0
                 } else {
                     -10_000.0
@@ -21481,22 +22150,51 @@ impl AdvancedAi {
                 if naval && self.base.open_water_navy && !self.base.naval_city_can_launch(g, cid) {
                     return -10_000.0;
                 }
+                if naval
+                    && self.plays_planning_rules()
+                    && spec.promotion_class == "naval_carrier"
+                    && (g.map_script == crate::setup::MapScript::Pangaea
+                        || counts.aircraft == 0
+                        || counts.carriers >= 1)
+                {
+                    return -2_000.0;
+                }
                 let desired = if naval {
-                    self.base.desired_navy(g, pid)
+                    self.planning_desired_navy(g, pid)
                 } else {
                     desired_military
                 };
                 let current = if naval { counts.naval } else { land_military };
-                let ceiling_buffer = if naval || offensive_conquest {
+                let outgunned_major_war = !naval
+                    && spec.domain.as_deref() != Some("air")
+                    && self.plays_planning_rules()
+                    && g.players.iter().any(|rival| {
+                        rival.id != pid
+                            && rival.alive
+                            && rival.is_major()
+                            && g.is_at_war(pid, rival.id)
+                            && g.military_power(rival.id) > g.military_power(pid) * 1.25
+                    });
+                let ceiling_buffer = if naval
+                    && self.plays_planning_rules()
+                    && g.map_script == crate::setup::MapScript::Pangaea
+                {
+                    0
+                } else if outgunned_major_war {
+                    4
+                } else if naval || offensive_conquest {
                     2
                 } else if plan.strategy == GrandStrategy::Conquest {
                     0
                 } else {
                     2
                 };
+                let under_fire = threatened
+                    || (self.plays_planning_rules()
+                        && self.city_under_fire_for_the_hold(g, pid, cid));
                 if self.victory_planning
                     && current >= desired.saturating_add(ceiling_buffer)
-                    && !threatened
+                    && !under_fire
                 {
                     return -2_000.0;
                 }
@@ -21546,7 +22244,6 @@ impl AdvancedAi {
                 if spec.class == "military" {
                     let naval = spec.domain.as_deref() == Some("sea");
                     let aircraft = spec.domain.as_deref() == Some("air");
-                    let desired_naval = self.base.desired_navy(g, pid);
                     let desired_aircraft = if plan.strategy == GrandStrategy::Conquest {
                         city_count.max(1)
                     } else {
@@ -21555,6 +22252,20 @@ impl AdvancedAi {
                     if naval && !self.base.naval_city_can_launch(g, cid) {
                         return -10_000.0;
                     }
+                    if naval
+                        && self.plays_planning_rules()
+                        && spec.promotion_class == "naval_carrier"
+                        && (g.map_script == crate::setup::MapScript::Pangaea
+                            || counts.aircraft == 0
+                            || counts.carriers >= 1)
+                    {
+                        return -2_000.0;
+                    }
+                    let desired_naval = if naval {
+                        self.planning_desired_navy(g, pid)
+                    } else {
+                        0
+                    };
                     let domain_saturated = if naval {
                         counts.naval >= desired_naval
                     } else if aircraft {
@@ -21562,14 +22273,33 @@ impl AdvancedAi {
                     } else {
                         land_military >= desired_military
                     };
-                    let ceiling_buffer =
-                        if plan.strategy == GrandStrategy::Conquest && !offensive_conquest {
-                            0
-                        } else {
-                            2
-                        };
+                    let outgunned_major_war = !naval
+                        && !aircraft
+                        && self.plays_planning_rules()
+                        && g.players.iter().any(|rival| {
+                            rival.id != pid
+                                && rival.alive
+                                && rival.is_major()
+                                && g.is_at_war(pid, rival.id)
+                                && g.military_power(rival.id) > g.military_power(pid) * 1.25
+                        });
+                    let ceiling_buffer = if outgunned_major_war {
+                        4
+                    } else if plan.strategy == GrandStrategy::Conquest && !offensive_conquest {
+                        0
+                    } else {
+                        2
+                    };
                     let domain_ceiling = if naval {
-                        desired_naval.saturating_add(2)
+                        desired_naval.saturating_add(
+                            if self.plays_planning_rules()
+                                && g.map_script == crate::setup::MapScript::Pangaea
+                            {
+                                0
+                            } else {
+                                2
+                            },
+                        )
                     } else if aircraft {
                         desired_aircraft.saturating_add(2)
                     } else {
@@ -21589,10 +22319,13 @@ impl AdvancedAi {
                         self.early_archers_value(g, pid, cid, spec, counts, city_count);
                     let missing_siege =
                         self.missing_domination_siege(g, pid, cid, plan, counts, spec);
+                    let under_fire = threatened
+                        || (self.plays_planning_rules()
+                            && self.city_under_fire_for_the_hold(g, pid, cid));
                     if self.victory_planning
                         && domain_saturated
                         && domain_count >= domain_ceiling
-                        && !threatened
+                        && !under_fire
                         && early_archer <= 0.0
                         && !missing_siege
                     {
@@ -21648,25 +22381,20 @@ impl AdvancedAi {
                         }
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
-                    let can_train = g.can_train(pid, cid);
                     let partition_land_roles = self.plays_planning_rules() && land_unit;
                     let (best_role_power, best_role_ratio) = g
-                        .rules
-                        .units
-                        .iter()
-                        .filter(|(name, candidate)| {
-                            let same_role = if partition_land_roles {
-                                Self::land_unit_role_matches(spec, candidate)
-                            } else {
-                                candidate.has_ranged_attack() == spec.has_ranged_attack()
-                            };
+                        .matching_trainable_units(pid, cid, |candidate| {
                             candidate.class == "military"
                                 && candidate.domain == spec.domain
-                                && same_role
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
-                                && can_train(**name)
+                                && if partition_land_roles {
+                                    Self::land_unit_role_matches(spec, candidate)
+                                } else {
+                                    candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                }
                         })
+                        .into_iter()
                         .map(|(_, candidate)| {
                             let candidate_power =
                                 candidate.strength.max(candidate.ranged_attack_strength());
@@ -21794,6 +22522,34 @@ impl AdvancedAi {
                             land_unit && !siege_not_field_defender,
                             force_gap,
                         )
+                        // In an existential Recovery war against a >=1.5x stronger
+                        // major, mobilize modern land field defenders across all
+                        // cities (not just the single threatened city) so core
+                        // queues stop building Theater Squares, Amphitheaters,
+                        // Banks, and Dams while homeland cities fall. Keep a
+                        // single unthreatened city free to found its second city.
+                        + if self.plays_planning_rules()
+                            && !self.outmatched_war_prices_the_army
+                            && plan.strategy == GrandStrategy::Recovery
+                            && land_unit
+                            && !siege_not_field_defender
+                            && force_gap > 0.0
+                            && (city_count >= 2
+                                || plan.threatened_city.is_some()
+                                || g.player_city_ids(pid).iter().any(|&id| {
+                                    let c = &g.cities[&id];
+                                    c.hp < CITY_MAX_HP
+                                        || (c.last_attacked > 0
+                                            && g.turn.saturating_sub(c.last_attacked) <= 4)
+                                }))
+                        {
+                            self.outmatched_war_ratio(g, pid).map_or(0.0, |ratio| {
+                                outmatched_war_prices_the_army::OUTMATCHED_UNIT_PREMIUM
+                                    * ratio.min(outmatched_war_prices_the_army::OUTMATCHED_RATIO_CAP)
+                            })
+                        } else {
+                            0.0
+                        }
                         + if missing_siege {
                             siege_production::FIRST_WEAPON_RESERVATION
                         } else {
@@ -21810,7 +22566,43 @@ impl AdvancedAi {
                 if self.diplomatic_lane_refuses_fossil_power(building.as_str()) {
                     return -10_000.0;
                 }
-                let great_work_vetoed = !spec.great_work_slots.is_empty();
+                let holy_site_building = spec
+                    .district
+                    .is_some_and(|district| g.district_family(district) == "holy_site");
+                let theater_square_building = spec
+                    .district
+                    .is_some_and(|district| g.district_family(district) == "theater_square");
+                let city_center_building = spec.district == Some(crate::name!("city_center"));
+                // Holy Site buildings (Temple, Prasat, Stave Church, Cathedral)
+                // carry Relic/Religious Art slots as a side benefit, and Old God
+                // Obelisk is a City Center Monument replacement; never let the
+                // non-Culture Great Work veto block a Religion seat or founder
+                // from building the Temples that unlock Apostles. Likewise,
+                // when a non-Culture city already holds a Theater Square and
+                // still has core late-game civics (`globalization` or
+                // `synthetic_technocracy`) to finish, allow Tier-1 Amphitheaters
+                // and late-game Broadcast Centers on BBG while keeping 290-Prod
+                // Art/Archaeological Museums vetoed unless homeless Great Works
+                // actually need a slot.
+                let civic_tree_open = !g.players[pid]
+                    .civics
+                    .contains(&crate::name!("globalization"))
+                    || !g.players[pid]
+                        .civics
+                        .contains(&crate::name!("synthetic_technocracy"));
+                let bbg_non_museum_theater_culture = g.base_ruleset.uses_bbg()
+                    && theater_square_building
+                    && spec.yields.culture > 0.0
+                    && civic_tree_open
+                    && ((spec.requires.is_empty() && spec.requires_any.is_empty())
+                        || g.building_is_family(*building, crate::name!("broadcast_center")));
+                let great_work_vetoed = !spec.great_work_slots.is_empty()
+                    && !(self.plays_planning_rules()
+                        && (city_center_building
+                            || (holy_site_building
+                                && (self.victory_target == Some(VictoryTarget::Religion)
+                                    || g.players[pid].religion.is_some()))
+                            || bbg_non_museum_theater_culture));
                 let homeless_works = if self.plays_planning_rules() {
                     Self::unserved_great_work_needs(g, pid, cid)
                 } else {
@@ -22053,7 +22845,7 @@ impl AdvancedAi {
                 // not what this building will earn. Valued at the same 42 a
                 // point as `spec.yields` above, through the lane's own
                 // price of a beaker.
-                let power_unlock = if self.plant_reads_the_grid {
+                let power_unlock = if self.plant_reads_the_grid_active(g) {
                     self.yield_value(self.plant_grid_yields(g, city, spec), plan.strategy) * 42.0
                 } else if self.power_the_laboratory_on() {
                     self.yield_value(Self::power_switched_on(g, city, spec), plan.strategy) * 42.0
@@ -22062,15 +22854,18 @@ impl AdvancedAi {
                 };
                 // See `power_the_laboratory_2`: a building whose powered
                 // half would be on the day it stands is worth that half.
-                let powered_now = if self.power_the_laboratory_2 {
-                    self.yield_value(
-                        Self::powered_yields_if_powered(g, city, spec),
-                        plan.strategy,
-                    ) * 42.0
-                } else {
-                    0.0
-                };
-                let multiplied_science = if self.science_multiplier_payoff {
+                let powered_now =
+                    if self.power_the_laboratory_2 || self.large_no_barbarians_planning_game(g) {
+                        self.yield_value(
+                            Self::powered_yields_if_powered(g, city, spec),
+                            plan.strategy,
+                        ) * 42.0
+                    } else {
+                        0.0
+                    };
+                let multiplied_science = if self.science_multiplier_payoff
+                    || self.large_no_barbarians_planning_game(g)
+                {
                     let extra = Self::campus_multiplier_science(g, city, spec);
                     self.yield_value(
                         Yields {
@@ -22112,6 +22907,7 @@ impl AdvancedAi {
                             10.0
                         }
                     + spec.effects.get("tourism").copied().unwrap_or(0.0) * 80.0
+                    + self.strategic_resource_building_value(g, pid, spec, plan.strategy, counts)
                     + nobel_peace_favor
                     + wartime_infrastructure_debt
                     + self.culture_floor_building_bonus(g, pid, spec)
@@ -22361,6 +23157,7 @@ impl AdvancedAi {
             GameSpeed::Standard => (3, 0.10),
             GameSpeed::Epic => (4, 0.08),
             GameSpeed::Marathon => (5, 0.06),
+            GameSpeed::Ultramarathon | GameSpeed::SuperUltramarathon => (6, 0.05),
         }
     }
 
@@ -24271,7 +25068,7 @@ impl AdvancedAi {
     /// projected revolt is imminent; eliminating the defender or completing
     /// Domination remains decisive enough to take immediately.
     fn should_defer_city_capture(g: &Game, pid: usize, city_id: u32) -> bool {
-        if g.league_city_state_kept(pid) && g.players[g.cities[&city_id].owner].is_city_state() {
+        if g.league_capture_would_force_keep(pid, &g.cities[&city_id]) {
             return true;
         }
         if Self::native_revolt_retaking_would_not_hold(g, pid, city_id) {

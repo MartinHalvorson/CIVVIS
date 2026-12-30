@@ -56,7 +56,7 @@ use std::collections::{BTreeMap, VecDeque};
 use super::objective_board::{ObjectiveKey, ObjectiveKind};
 use super::one_war::{ONE_WAR_CITY_WEIGHT, ONE_WAR_TIDE_WINDOW};
 use super::siege_train::SiegeStage;
-use super::{AdvancedAi, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::Game;
 use crate::think;
 
@@ -403,7 +403,32 @@ impl AdvancedAi {
             return None;
         }
         let (feasible, need, roster) = self.war_policy_siege_against(g, pid, other);
-        if feasible {
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let non_conquest_domination = large_nobarb
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self
+                .plan
+                .as_ref()
+                .is_none_or(|p| p.strategy != GrandStrategy::Conquest)
+            && (self.science_drive.is_some_and(|drive| drive.answering)
+                || self.plan.as_ref().is_some_and(|p| {
+                    p.strategy == GrandStrategy::Recovery && p.target_player != Some(other)
+                }));
+        let peaceful_lane = matches!(
+            self.active_victory_target(g),
+            Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
+        ) || (large_nobarb
+            && self.active_victory_target(g).is_none()
+            && self
+                .plan
+                .as_ref()
+                .is_none_or(|p| p.strategy != GrandStrategy::Conquest))
+            || non_conquest_domination;
+        let active_siege_on_other = self.sieges.iter().any(|(cid, siege)| {
+            g.turn.saturating_sub(siege.assessed) <= 1
+                && g.cities.get(cid).is_some_and(|city| city.owner == other)
+        });
+        if feasible && !(large_nobarb && peaceful_lane && !active_siege_on_other) {
             return None;
         }
         if self.domination_siege_has_grace(g, pid, other) {
@@ -418,31 +443,64 @@ impl AdvancedAi {
             .tides
             .get(&other)
             .map_or(0, Tide::window_net);
-        let no_siege = if need.is_finite() {
+        let no_siege = if feasible {
+            format!("no active siege against {}", g.players[other].civ)
+        } else if need.is_finite() {
             format!("no siege against them is feasible ({roster:.0} strength against a bill of {need:.0})")
         } else {
             format!("no siege against them is feasible ({roster:.0} strength, no city of theirs to bill)")
         };
-        if tide < 0 {
+        if !feasible && tide < 0 {
             return Some(format!(
                 "{no_siege} and the tide has run against us ({tide:+}) over the window"
             ));
         }
-        let stale = self
-            .war_policy
-            .defend_unserved_since
-            .iter()
-            .map(|(cid, since)| (*cid, g.turn.saturating_sub(*since)))
-            .filter(|(_, turns)| *turns >= DEFEND_UNSERVED_PATIENCE)
-            .max_by_key(|(cid, turns)| (*turns, std::cmp::Reverse(*cid)));
-        if let Some((cid, turns)) = stale {
-            let name = g
-                .cities
-                .get(&cid)
-                .map_or_else(|| format!("city {cid}"), |city| city.name.clone());
-            return Some(format!(
-                "{no_siege} and the urgent Defend row at {name} has gone unserved for {turns} turns"
-            ));
+        if !feasible {
+            let stale = self
+                .war_policy
+                .defend_unserved_since
+                .iter()
+                .map(|(cid, since)| (*cid, g.turn.saturating_sub(*since)))
+                .filter(|(_, turns)| *turns >= DEFEND_UNSERVED_PATIENCE)
+                .max_by_key(|(cid, turns)| (*turns, std::cmp::Reverse(*cid)));
+            if let Some((cid, turns)) = stale {
+                let name = g
+                    .cities
+                    .get(&cid)
+                    .map_or_else(|| format!("city {cid}"), |city| city.name.clone());
+                return Some(format!(
+                    "{no_siege} and the urgent Defend row at {name} has gone unserved for {turns} turns"
+                ));
+            }
+        }
+        if self.plays_planning_rules()
+            && (self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                || non_conquest_domination)
+        {
+            let ours = g.military_power(pid);
+            let theirs = g.military_power(other);
+            let ratio_floor = if peaceful_lane && !self.culture_leader_war_is_kept(g, pid, other) {
+                0.62
+            } else {
+                0.33
+            };
+            if theirs > 0.0 && ours < theirs * ratio_floor {
+                return Some(format!(
+                    "{no_siege} and our army ({ours:.0}) is heavily outgunned by {} ({theirs:.0})",
+                    g.players[other].civ
+                ));
+            }
+            if peaceful_lane
+                && tide <= 0
+                && !self.culture_leader_war_is_kept(g, pid, other)
+                && ((large_nobarb && !feasible && !active_siege_on_other)
+                    || !self.home_war_contact_within(g, pid, 10, 6))
+            {
+                return Some(format!(
+                    "{no_siege} and our peaceful lane has no front to fight against {}",
+                    g.players[other].civ
+                ));
+            }
         }
         None
     }

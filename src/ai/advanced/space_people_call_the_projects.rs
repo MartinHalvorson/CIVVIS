@@ -127,9 +127,18 @@ impl AdvancedAi {
         state: &crate::mirror::StateSnapshot,
     ) {
         let pid = crate::game::MIRRORED_SEAT;
-        if !self.space_people_call_the_projects
+        let large_nobarb = self.large_no_barbarians_planning_game(planned);
+        let lane_ok = self.raced_target() == Some(VictoryTarget::Science)
+            || (large_nobarb
+                && (self.science_endgame_lane_committed(planned, pid)
+                    || (self.active_victory_target(planned).is_none()
+                        && self
+                            .plan
+                            .as_ref()
+                            .is_some_and(|plan| plan.strategy == GrandStrategy::Science))));
+        if (!self.space_people_call_the_projects && !large_nobarb)
             || !planned.victory_conditions.science
-            || self.raced_target() != Some(VictoryTarget::Science)
+            || !lane_ok
             || self.lane_lost
             || state.turn != planned.turn
         {
@@ -138,7 +147,13 @@ impl AdvancedAi {
         let rocketry = planned.players[pid]
             .techs
             .contains(&crate::name!("rocketry"));
-        if !rocketry && !planned.players[pid].techs.contains(&crate::name!("flight")) {
+        if !rocketry
+            && !planned.players[pid].techs.contains(&crate::name!("flight"))
+            && !(large_nobarb
+                && planned.players[pid]
+                    .techs
+                    .contains(&crate::name!("industrialization")))
+        {
             return;
         }
         let (Some(offers), Some(costs)) = (&state.great_person_offers, &state.great_person_costs)
@@ -333,7 +348,23 @@ impl AdvancedAi {
                     .into_iter()
                     .filter(|cid| {
                         let head = g.cities[cid].queue.first();
+                        let industrial_head = self.plays_planning_rules()
+                            && head.is_some_and(|head| match head {
+                                Item::District { district, .. } => {
+                                    g.district_family(*district) == crate::name!("industrial_zone")
+                                }
+                                Item::Building { building } => {
+                                    g.rules.buildings.get(building).is_some_and(|spec| {
+                                        spec.district.is_some_and(|district| {
+                                            g.district_family(district)
+                                                == crate::name!("industrial_zone")
+                                        })
+                                    })
+                                }
+                                _ => false,
+                            });
                         head != Some(&item)
+                            && !industrial_head
                             && !(self.plays_planning_rules()
                                 && self.launch_pad_holds_city(g, pid, *cid))
                             && head.is_none_or(|head| Self::queue_claim_may_displace(g, head))
@@ -538,8 +569,16 @@ impl AdvancedAi {
     /// 6. Campus Research Grants in mature (>= 22 prod/t) Campus cities past
     ///    Industrialization whose local research & core industrial chain are done.
     fn claim_mature_science_idle_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let science_seat = self.victory_target == Some(VictoryTarget::Science)
+            || (self.plays_planning_rules()
+                && !self.lane_lost
+                && g.victory_conditions.science
+                && (self.raced_target() == Some(VictoryTarget::Science)
+                    || self.science_endgame_lane_committed(g, pid)
+                    || (self.active_victory_target(g).is_none()
+                        && plan.strategy == GrandStrategy::Science)));
         if !self.science_drive_active()
-            || self.victory_target != Some(VictoryTarget::Science)
+            || !science_seat
             || plan.strategy == GrandStrategy::Recovery
             || self.base.minor
             || self.base.barb
@@ -574,6 +613,11 @@ impl AdvancedAi {
         let has_class_struggle = g.players[pid]
             .civics
             .contains(&crate::name!("class_struggle"));
+        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let has_space_race = g.players[pid].civics.contains(&crate::name!("space_race"));
+        let has_globalization = g.players[pid]
+            .civics
+            .contains(&crate::name!("globalization"));
         let crg_open = has_industrialization || g.turn >= g.standard_duration(165);
         let coal_available = g.strategic_resource_rate(pid, "coal") > 0.0
             || g.strategic_stockpile(pid, crate::name!("coal")) >= 4.0;
@@ -658,9 +702,13 @@ impl AdvancedAi {
         } else {
             2
         };
-        let culture_lags = !has_class_struggle
-            && expansion_settled
-            && (empire_culture < empire_science * 0.65 || empire_culture < 110.0);
+        let needs_late_science_civics =
+            has_cold_war && n_cities >= 6 && !(has_space_race && has_globalization);
+        let culture_lags = expansion_settled
+            && ((!has_class_struggle
+                && (empire_culture < empire_science * 0.65 || empire_culture < 120.0))
+                || (needs_late_science_civics
+                    && (empire_culture < empire_science * 0.55 || empire_culture < 200.0)));
         let crg_item = Item::Project {
             project: crate::name!("campus_research_grants"),
         };
@@ -750,10 +798,11 @@ impl AdvancedAi {
                     }
                 }
             }
-            // Do not convert queues to projects or mid-game support builds
-            // during an active major war, before Industrialization opens the
-            // mature CRG band, when a Campus building or Workshop is buildable,
-            // or in a launch city that still needs its Spaceport.
+            // Do not convert queues to projects or late-game support builds
+            // during an active major war, before Industrialization (`!crg_open`,
+            // when BasicAi still builds core Commercial Hubs, Industrial Zones,
+            // Workshops, and defense), when a Campus building or Workshop is
+            // buildable, or in a launch city that still needs its Spaceport.
             if at_major_war
                 || !crg_open
                 || BasicAi::campus_building_item(g, pid, cid).is_some()
@@ -943,6 +992,25 @@ impl AdvancedAi {
                             &Action::Produce {
                                 city: cid,
                                 item: amph,
+                            },
+                        )
+                        .is_ok()
+                    {
+                        continue;
+                    }
+                }
+                if let Some(museum) = ["art_museum", "archaeological_museum"]
+                    .into_iter()
+                    .find_map(|b| BasicAi::civ_building(g, pid, cid, b))
+                {
+                    let turns = g.item_remaining_cost_for_city(pid, cid, &museum)
+                        / g.city_yields(cid).production.max(0.5);
+                    if turns <= max_turns
+                        && g.apply(
+                            pid,
+                            &Action::Produce {
+                                city: cid,
+                                item: museum,
                             },
                         )
                         .is_ok()

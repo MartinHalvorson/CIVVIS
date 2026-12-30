@@ -19,17 +19,29 @@ do
 	-- journal to the end of the game, in memory and in every search of it.
 	-- test_workshop_planner_events.py fails when a reader asks for one.
 	local unread = {};
-	for kind in ([[await blocked build_hint clan_dispersed clan_treated
-			cultist_dissent dismissed end_turn_wait escort_cap_unresolved
-			export_timing hero operation_refused orders orders_queue
-			policy_deck_readback policy_deck_request
-			queue_move_departure_released queue_move_departure_wait
-			queued_paths replan_frame secret_society
-			settler_barbarian_combat_capture_hold soothsayer_disaster
-			soothsayer_sacrifice tiles_delta turn turn_retry_settled
-			vampire_castle wc_ballot_context wc_ballot_verdict wc_outcome
-			zombie_defense zombie_project]]):gmatch("%S+") do
+	for kind in ([[actions await blocked build_hint builder_naval_land_clear
+			clan_dispersed clan_treated combat_frame controller_clock controller_wake
+			cultist_dissent deal_action_names deal_probe debug_api dismissed
+			end_turn_retry_deferred end_turn_settle_hold end_turn_wait
+			escort_cap_unresolved export_timing founding_hold hero operation_refused
+			orders orders_queue parking_readiness policy_deck_readback
+			policy_deck_request pulse_tick queue_move_departure_released
+			queue_move_departure_wait queued_paths replan_frame residual
+			residual_unblock secret_society settler_barbarian_combat_capture_hold
+			soothsayer_disaster soothsayer_sacrifice stall_probe tiles_delta
+			tiles_done turn turn_retry_settled vampire_castle wc_ballot_context
+			wc_ballot_hooked wc_ballot_verdict wc_outcome zombie_defense zombie_project]]):gmatch("%S+") do
 		unread[kind] = true;
+	end
+
+	-- Before encoding, keep the dispatch counters that emit handles
+	-- locally. Only the barter ledger reads successes back from the
+	-- worker's own reply. Keep every buy and every unclassified row.
+	local function discards(kind, payload)
+		if kind == "order_verified" then
+			return payload.order_kind ~= nil and payload.order_kind ~= "buy";
+		end
+		return unread[kind] and kind ~= "orders" and kind ~= "orders_queue";
 	end
 
 	-- A seat counts its turns from the start of the game, and one that starts in a
@@ -199,7 +211,9 @@ do
 			if not started or not w or stuck > 2 then stop(reason); return; end
 			if pending and pending.owner == w then pending = nil; end
 			w.engine, w.answer, w.events, w.bytes = nil, nil, {}, 0;
-			w.failures = (w.back and now - w.back > 10 and 0 or w.failures) + 1;
+			-- The first turn back is playable. A failure ten turns later
+			-- already has ten turns of recovery behind it.
+			w.failures = (w.back and now - w.back >= 10 and 0 or w.failures) + 1;
 			w.back, w.whole, missed[seat] = now + w.failures ^ 3, true, now;
 			rest();
 			diagnostic(string.format("%s seat=%d turn=%d again=%d", reason, seat, now, w.back), "missed turn");
@@ -213,23 +227,56 @@ do
 		local clock = (UI and UI.GetElapsedTime) or (os and os.clock) or function() return 0; end;
 		-- Even when the clock only advances between callbacks, slow
 		-- frames shorten the next slice. Keep a hard cap in either case.
-		local slice, limit, charged, draw = 0.024, 512, nil, 0;
+		local slice, slowSlice = 0.024, 0.036;
+		local limit, charged, draw = 512, nil, 0;
 		local lastDraw, priorDraw = 0, 0;
-		local shortSlices, sampling, quietPair = 0, 0, 0;
+		local olderDraw, oldestDraw, quietFrames = 0, 0, 0;
+		local recent, slower, arrival, measured;
+		local shortSlices, sampling, quietPair, samples = 0, 0, 0, 0;
+		local firstLow, firstHigh, fallbackDraw, recovered;
+		local unconfirmedDraw, smallBatches;
 		local previousDt, previousLimit;
-		local budget, deadline;
+		-- On Mac, UI.GetElapsedTime can stay fixed for a whole callback.
+		-- SQLite's clock advances inside it. Read the time at the edges
+		-- and every 32 checkpoints, more often near an extended deadline.
+		local query = DB and DB.Query;
+		local function seconds()
+			if not query then return; end
+			local ok, rows = pcall(query, "SELECT (julianday('now') - 2440587.5) * 86400 AS seconds");
+			local row = ok and type(rows) == "table" and rows[1];
+			local t = type(row) == "table" and tonumber(row.seconds);
+			if t and t > 0 and t < math.huge then return t; end
+			query = nil;
+		end
+		local budget, deadline, decisionBudget, wallDeadline;
+		local wallTarget, lastFrame, scrolling;
+		local nextProbe, longWait;
 		local function checkpoint()
 			budget = budget - 1;
-			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then co.yield(); end
+			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
+				co.yield();
+			elseif wallDeadline and budget == nextProbe then
+				local t = seconds();
+				if t and t >= wallDeadline then
+					co.yield();
+				else
+					-- Check the last 8 ms in smaller steps to limit overshoot.
+					nextProbe = budget - (longWait and t and wallDeadline - t < 0.008 and 8 or 32);
+				end
+			end
 		end
 		local function run(request)
 			local w = request.owner;
-			w.engine = w.engine or code.new(request.open.seat, checkpoint);
+			if not w.engine then
+				w.engine = code.new(request.open.seat, checkpoint);
+				-- The rest of this slice belongs to the first decision.
+				decisionBudget = budget;
+			end
 			local result = w.engine:decide(request.input, checkpoint);
 			request.input = nil;
 			return decode(result, request, w);
 		end
-		local function advance(open, dt)
+		local function advance(open, dt, moving)
 			if not live() then return; end
 			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn + late()) then
 				fail(pending.open.seat, "turn changed while deciding");
@@ -245,25 +292,55 @@ do
 			-- 17 ms would charge the entire 24 ms slice before any work.
 			-- Require three quiet frames to raise the allowance above 60 Hz
 			-- timing, so a pause or a single slow draw cannot inflate it.
-			if not open or not pending then shortSlices, sampling = 0, 0; end
+			if not open or not pending then
+				lastFrame = nil;
+				shortSlices, sampling, samples, measured = 0, 0, 0, false;
+				fallbackDraw, unconfirmedDraw, recovered = nil, nil, false;
+			end
 			if sampling > 0 then
 				-- The previous callback can report the last busy draw. Take
 				-- the faster of two complete pairs to reject a lone pause.
 				if sampling == 3 then quietPair = (lastDraw + dt) / 2; end
-				if sampling == 1 then draw = math.min(quietPair, (lastDraw + dt) / 2, 1 / 10); end
+				-- A slow draw can take more than 100 ms. Measure down to
+				-- 2 Hz only when both pairs are slow. This affects the
+				-- batch size, never the time charged to the turn timeout.
+				if sampling == 1 then
+					local pair = (lastDraw + dt) / 2;
+					local low, high = math.min(quietPair, pair), math.max(quietPair, pair);
+					local earlier = draw;
+					fallbackDraw, unconfirmedDraw, smallBatches, recovered = nil, nil, 0, false;
+					draw = math.min(low, 0.5);
+					if samples == 1 then
+						firstLow, firstHigh = low, high;
+					elseif firstLow > 0.1 and low > 0.1 and high - low > low * 0.08 then
+						-- On a variable display the quickest pair can be too
+						-- quick. Keep the median of all four pairs in reserve.
+						local middle = (math.max(firstLow, low) + math.min(firstHigh, high)) / 2;
+						fallbackDraw = math.min(middle, high, 0.5);
+					end
+					-- Both pairs can catch the fast part of a slow cycle.
+					-- Keep the earlier draw in mind for a modest drop only.
+					if not fallbackDraw and low > 0.1 and earlier > low * 1.08 and low >= earlier * 0.75 then
+						unconfirmedDraw = (earlier + low) / 2;
+					end
+				end
 				priorDraw, lastDraw = lastDraw, dt;
 				sampling = sampling - 1;
 			elseif not open or (not pending and not charged) then
 				local quiet = math.min(lastDraw, priorDraw, 1 / 15);
 				draw = math.min(dt, math.max(1 / 60, quiet));
-				priorDraw, lastDraw = lastDraw, dt;
+				quietFrames = quietFrames + 1;
+				oldestDraw, olderDraw, priorDraw, lastDraw = olderDraw, priorDraw, lastDraw, dt;
 			end
-			if not charged then previousDt = nil; end
+			if not charged then previousDt, recent = nil, nil; end
 			if not open then
 				watched, charged = nil, nil;
 				return;
 			end
-			if open ~= watched then watched, idle, working, frames, charged, now = open, 0, 0, 0, nil, open.turn; end
+			if open ~= watched then
+				watched, idle, working, frames, charged, now = open, 0, 0, 0, nil, open.turn;
+				scrolling = 0;
+			end
 			if open.close then stage = "closing"; return; end
 			frames = frames + 1;
 			if charged then
@@ -272,32 +349,77 @@ do
 				-- A slow refresh rate alone must not starve every later seat.
 				-- Pair consecutive updates. The host can report a short
 				-- draw and then account for both callbacks in the next one.
-				local cost, target = charged, slice;
+				local cost, target, faster = charged, wallTarget or slice, false;
 				if charged == 0 then
+					-- Confirm a slow idle draw against the first pair with
+					-- work. Rendering may have recovered as the turn opened.
+					if recent and previousDt then
+						local busy = (dt + previousDt) / 2;
+						-- The last report alone can just be expensive work.
+						-- Require the draw to have rebounded on delivery or
+						-- one update later, and a full slice of excess time.
+						if slower and math.max(arrival, previousDt) > slower and busy > slower + slowSlice then
+							recent = slower;
+						end
+						if busy >= recent then draw, measured = recent, true; end
+						recent = nil;
+					end
 					-- Below 21 Hz a 24 ms share leaves too little of the
 					-- turn for work. Allow up to half a draw, at most 36 ms.
 					-- An advancing clock still stops at the 24 ms deadline.
-					target = math.max(slice, math.min(0.036, draw / 2));
+					target = math.max(slice, math.min(slowSlice, draw / 2));
 					cost = dt - draw;
 					if previousDt then
 						cost = (dt + previousDt - 2 * draw) * limit / (previousLimit + limit);
+						-- A consistently expensive planner also runs small
+						-- batches. Require a cheap pair before correcting drift.
+						if unconfirmedDraw and cost < target / 2 then
+							fallbackDraw, unconfirmedDraw = unconfirmedDraw, nil;
+						end
+						-- Even with the script, this pair is faster than
+						-- two measured draws. Ignore small timing jitter.
+						faster = measured and (dt + previousDt) / 2 < draw * 0.9;
 					end
 					previousDt, previousLimit = dt, limit;
 				else
-					previousDt = nil;
+					previousDt, recent = nil, nil;
 				end
 				-- A refresh cap can hide a whole slice. In that case grow
 				-- by at most 12.5% per frame until the clock sees the work.
 				if charged == 0 then cost = math.max(cost, target * 0.8); end
-				limit = math.max(64, math.min(1536, math.floor(limit * (1 + target / cost) / 2)));
-				-- A frame clock cannot separate a slow draw from a slow
-				-- decision. If even small batches keep taking long, measure
-				-- the draw again once during this decision. Allow for a
-				-- one-frame reporting lag before the four quiet frames.
-				if shortSlices ~= nil then
-					local slow = charged == 0 and limit <= 256 and cost >= target * 0.9;
+				-- If drawing suddenly speeds up after a slow sample, a
+				-- frame clock could hide the whole cost of the script.
+				-- In that case never grow beyond the opening batch.
+				local cap = charged == 0 and draw > 0.1 and 512 or 1536;
+				if charged == 0 and recovered then cap = 320; end
+				limit = math.max(64, math.min(cap, math.floor(limit * (1 + target / cost) / 2)));
+				-- Measure when even small batches are slow. Recheck
+				-- once if the minimum batch stays well over budget
+				-- or rendering recovers during the same decision.
+				-- Each check costs four quiet frames plus one for lag.
+				if charged == 0 and samples < 2 then
+					local slow = (not measured and limit <= 256 and cost >= target * 0.9)
+						or (limit == 64 and cost >= target * 1.25);
 					shortSlices = slow and shortSlices + 1 or 0;
-					if shortSlices == 6 then shortSlices, sampling = nil, 5; end
+					if shortSlices == 6 or faster then
+						shortSlices, sampling, samples, measured = 0, 5, samples + 1, true;
+					end
+				else
+					shortSlices = 0;
+				end
+				-- Allow the second check even while watching for drift.
+				-- After twelve small batches adjust by at most 24 ms.
+				-- Keep the lower cap once both checks are spent.
+				if charged == 0 and sampling == 0 and (fallbackDraw or unconfirmedDraw) and limit <= 192 then
+					smallBatches = smallBatches + 1;
+					if smallBatches >= 12 and fallbackDraw then
+						if fallbackDraw > draw then
+							draw, recovered = math.min(fallbackDraw, draw + slice), samples == 2;
+						end
+						fallbackDraw = nil;
+					end
+				else
+					smallBatches = 0;
 				end
 				charged = nil;
 			end
@@ -316,15 +438,74 @@ do
 				if times.looks > 0 then stage = "last"; end
 				return;
 			end
+			-- Leave two idle frames for the last script and a delayed
+			-- report. Compare corresponding draws in the next two pairs:
+			-- a regular long/short rhythm is fine, a pause is not.
+			-- Only reuse slow draws under the 512-checkpoint cap.
+			-- Keep both checks available during the decision.
+			if quietFrames >= 6 then
+				local a, b = (oldestDraw + olderDraw) / 2, (priorDraw + lastDraw) / 2;
+				local quicker = math.min(a, b);
+				local change = math.max(math.abs(oldestDraw - priorDraw), math.abs(olderDraw - lastDraw));
+				if quicker > 0.1 and change <= quicker * 0.08 then
+					recent = math.min((a + b) / 2, 0.5);
+					-- Two quiet pairs can catch the fast part of a slow
+					-- cycle. Keep the first pair only if the draws got
+					-- quicker and delivery outlasted both recent draws.
+					local falling = oldestDraw >= olderDraw and olderDraw > priorDraw and priorDraw >= lastDraw;
+					slower, arrival = falling and dt > priorDraw and math.min(a, 0.5), dt;
+				end
+			end
+			quietFrames = 0;
 			if times.last > 0 then times.orders, times.last = times.orders + times.last, 0; end
 			stage = "thinking";
+			-- On Mac reading the map and cities could take 130 ms in
+			-- the same draw as this update. Start planning on the next
+			-- draw. Keep the usual timeout and charge no checkpoints.
+			if request.fresh then
+				request.fresh = nil;
+				-- The extra draw clears recent before the first busy pair.
+				-- Carry it through only if delivery has already rebounded
+				-- to the slower pair. The busy draws must still confirm it.
+				if recent and slower and arrival >= slower then request.rebound = recent; end
+				return true;
+			end
+			if request.rebound then recent, request.rebound = request.rebound, nil; end
 			-- Sampling is part of the same time and frame allowance.
 			if sampling > 0 then return true; end
 			local begin = clock();
 			budget, deadline = limit, begin + slice * scale;
+			-- Use unscaled seconds. On slow displays allow a quiet draw
+			-- or half a busy frame, normally up to 36 ms. A single late update
+			-- cannot extend the next batch. Restart after a clock jump.
+			local wall = seconds();
+			local busyFrame = math.min(dt, lastFrame or 0);
+			local window = math.max(0.018, math.min(0.036, math.max(draw, busyFrame / 2)));
+			-- At fewer than four updates a second a large attack can time
+			-- out waiting for draws. After 24 s of work on a stationary map
+			-- allow one sixth of the shorter of the last two frames, up to
+			-- 45 ms. Keep the UI clock deadline and the whole turn limit.
+			longWait = wall and not moving and working > 24 and working > frames / 4 and busyFrame > 6 * 0.036;
+			if longWait then window = math.min(0.045, busyFrame / 6); end
+			nextProbe = limit - 32;
+			-- Give a moving map more frequent draws on a responsive
+			-- display. A long drag on a large board can otherwise use
+			-- up the turn before the seat finishes. Share eight seconds
+			-- of short batches across its replans and skip slow frames.
+			if moving and window < slice and busyFrame < 1 / 30 and scrolling < 8 then
+				scrolling = scrolling + passed;
+				window = 0.008;
+				deadline = begin + window * scale;
+			end
+			lastFrame, wallDeadline = dt, wall and wall + window;
+			-- Startup uses the same slice and timeout. Counting it toward
+			-- Quick Turns could skip a replan after loading a saved game.
+			decisionBudget = request.owner.engine and limit;
 			local resumed, result = co.resume(request.thread, request);
 			if not resumed then fail(open.seat, "invalid decision"); return; end
-			request.owner.spent = request.owner.spent + limit - budget;
+			if decisionBudget then
+				request.owner.spent = request.owner.spent + decisionBudget - budget;
+			end
 			if co.status(request.thread) == "dead" then
 				pending = nil;
 				if X.CivvisSoloOpen ~= open or open.close then fail(open.seat, "late decision"); return; end
@@ -332,7 +513,16 @@ do
 				times.looks = times.looks + 1;
 				request.owner.answer = request;
 			else
-				charged = (clock() - begin) / scale;
+				-- On a busy Mac we spent 1.3 seconds planning over 39 seconds
+				-- of draws. Charge only the work we could time. Leave frozen
+				-- clocks and large jumps to the original frame estimate.
+				charged, wallTarget = (clock() - begin) / scale, nil;
+				if charged == 0 and wall then
+					local t = seconds();
+					if t and t > wall and t - wall < 0.5 then
+						charged, wallTarget = t - wall, window;
+					end
+				end
 			end
 			return true;
 		end
@@ -356,6 +546,7 @@ do
 				local open = X.CivvisSoloOpen;
 				return open and open.seat == seat and open.turn == turn + late() and open.close == "agent";
 			end
+			port.discards = discards;
 			function port.emit(kind, payload, line, queued)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
 				if kind == "seat" then
@@ -428,7 +619,7 @@ do
 					seat, payload.turn, frame, w.plan, w.table);
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
-					input = table.concat(w.events, "\n", 0) };
+					fresh = true, input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
 				-- Acknowledge only a state included in a planner request.
 				return true;
@@ -505,10 +696,13 @@ do
 				local open = X.CivvisSoloOpen;
 				if open then fail(open.seat, "time limit", true); end
 			end,
-			advance = function(open, dt)
-				local ok, progressed = pcall(advance, open, dt);
+			advance = function(open, dt, moving)
+				local ok, progressed = pcall(advance, open, dt, moving);
 				if not ok then stop("update error"); return; end
 				return progressed;
+			end,
+			finishFrame = function()
+				if pending then pending.fresh = nil; end
 			end,
 			shutdown = function()
 				if X.CivvisSoloPlanner == bridge then

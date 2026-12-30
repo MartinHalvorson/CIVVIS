@@ -5270,7 +5270,7 @@ def start_task(args: argparse.Namespace) -> int:
     if shared:
         print(shared)
     for line in (*red_on_main(), *site_not_publishing(), *site_published_without(),
-                 *site_behind_pace(), *site_near_budget(), *disk_low_space(root)):
+                 *site_near_budget(), *disk_low_space(root)):
         print(line)
     return 0
 
@@ -5618,105 +5618,6 @@ def site_published_without() -> List[str]:
     except Exception:  # whatever GitHub answered, a task still starts
         pass
     return []
-
-
-#: The publish's first job, and what it prints of the month's deploys on every
-#: run: how many went out, how many its pace allows by now, and how many it
-#: stretches to when a change to the site is waiting. `tools/test_civvis_collab.py`
-#: holds the workflow to these words.
-PUBLISH_GATE_JOB = "gate"
-PUBLISH_PACE_SAID = re.compile(
-    r"deploys used this month: (\d+); pace allows: (\d+); with a site change waiting: (\d+)")
-
-#: How old the run that says it may be. The publish runs every half hour, and
-#: a count from hours ago, or from the month before, is not where this month
-#: stands. And how long its log is waited for.
-PUBLISH_PACE_HOURS = 3
-PUBLISH_LOG_SECONDS = 10.0
-
-
-def site_behind_pace(now: Optional[dt.datetime] = None) -> List[str]:
-    """One line when civvis.ai/test is not following `main`, by design.
-
-    ★ A MERGE THAT IS NOT ON THE SITE HOURS LATER IS NOT ALWAYS A FAULT. The
-    publish paces itself against a number of deploys a month
-    (`.github/workflows/to-test-auto-30.yml`, at "Budget"). Ahead of that
-    pace a half-hourly run deploys only when a change under `web/` or
-    `beta/`, or a promotion, is waiting; past a second, higher line it
-    deploys nothing at all until the allowance has grown. Every such run is
-    green, and nothing but its own log says it did nothing.
-
-    On 2026-12-15 the month was at 223 deploys where the pace allowed 154.
-    From 12:40Z to 18:46Z no change to the site was waiting, no run deployed,
-    and the 49 pull requests merged in those hours reached /test a median of
-    three hours after they merged (forty minutes, the same morning). A task
-    that looks for its merge on /test would have looked for six hours.
-
-    The newest scheduled run that tried says where the month stands: one
-    line of its first job's log. Three requests, made only at the start of a
-    task, and none of them of the site. A run from another month, or older
-    than `PUBLISH_PACE_HOURS` hours, says nothing of now and is not read
-    (a publish that has stopped running is `site_not_publishing`'s to say).
-
-    Past the second line the half-hourly runs send nothing. A promotion's
-    own run does not ask this gate, and still goes out.
-
-    Empty when the month is within its pace, and empty when GitHub could not
-    be asked or the line was not found: a word at the start of a task, never
-    a reason to refuse one.
-    """
-    try:
-        status, listed = gh_api_optional(
-            f"repos/{REPOSITORY}/actions/workflows/{PUBLISH_WORKFLOW}/runs"
-            "?event=schedule&status=completed&per_page=5"
-        )
-        runs = [] if status else (listed or {}).get("workflow_runs") or []
-        tried = [run for run in runs if run.get("conclusion") in ("success", "failure")]
-        # Each id goes into the next request's path: one that is not a number
-        # names no run or job, and is not asked about.
-        if not tried or type(tried[0].get("id")) is not int:
-            return []
-        now = now or dt.datetime.now(dt.timezone.utc)
-        if now.tzinfo is None:
-            now = now.replace(tzinfo=dt.timezone.utc)
-        began = dt.datetime.fromisoformat(str(tried[0].get("created_at")).replace("Z", "+00:00"))
-        if began.tzinfo is None:
-            # A time with no zone would be read in this machine's own, and
-            # be another moment on every machine.
-            return []
-        began = began.astimezone(dt.timezone.utc)
-        now = now.astimezone(dt.timezone.utc)
-        if (began.year, began.month) != (now.year, now.month) or not (
-                dt.timedelta(0) <= now - began <= dt.timedelta(hours=PUBLISH_PACE_HOURS)):
-            return []
-        status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{tried[0]['id']}/jobs?per_page=50")
-        gate = [job for job in ([] if status else (listed or {}).get("jobs") or [])
-                if job.get("name") == PUBLISH_GATE_JOB and job.get("conclusion") == "success"]
-        if not gate or type(gate[0].get("id")) is not int:
-            return []
-        log = run(("gh", "api", f"repos/{REPOSITORY}/actions/jobs/{gate[0]['id']}/logs"),
-                  check=False, timeout=PUBLISH_LOG_SECONDS)
-        said = PUBLISH_PACE_SAID.findall("" if log.returncode else log.stdout or "")
-        if not said:
-            return []
-        used, allowed, stretch = (int(number) for number in said[-1])
-        if used < allowed:
-            return []
-        if used < stretch:
-            how = ("so /test is published only when a change under web/ or beta/, or a promotion, is waiting "
-                   f"(and that up to {stretch}). A merge that changes neither is on the site with the next one "
-                   "that does")
-        else:
-            how = (f"and {stretch} for a change to the site, so the half-hourly publish sends nothing, a change "
-                   "under web/ or beta/ included, until that second line has passed what was used (it rises by "
-                   "one about every hour and a half; a promotion still goes out)")
-        return [
-            f"note: civvis.ai has made {used} deploys this month where its pace allows {allowed} by now, {how}: "
-            "do not wait on /test for a merge. "
-            f"`.github/workflows/{PUBLISH_WORKFLOW}`, at \"Budget\", has the pace and why."
-        ]
-    except Exception:  # whatever GitHub answered, a task still starts
-        return []
 
 
 #: The stamp every published lane carries (`beta/publish.sh` writes it), the
@@ -6192,8 +6093,8 @@ def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
     return result
 
 
-#: `git status` runs at once over the worktrees of one clone. Each already reads
-#: its files on several threads, so a few are enough.
+#: Scan separate worktrees in parallel. Keep the status processes from
+#: each starting another pool of workers to read one index.
 STATUS_AT_ONCE = 6
 
 
@@ -6252,7 +6153,12 @@ def worktree_freshness(repo: Path, origin_main: str, *, check_other_changes: boo
             return row
         row["head"] = registration.get("HEAD") or git(path, "rev-parse", "HEAD")
         if check_other_changes or path == repo or ref == f"refs/heads/{DEFAULT_BRANCH}":
-            row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
+            # A background refresh must not take the index lock from a
+            # writer in another worktree, even to record a changed mtime.
+            row["dirty"] = bool(git(
+                path, "--no-optional-locks", "-c", "core.preloadIndex=false",
+                "-c", "index.threads=1", "status", "--porcelain", check=False,
+            ))
         if row["head"] in distances:
             row["ahead"], row["behind"] = distances[row["head"]]
         else:

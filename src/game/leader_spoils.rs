@@ -121,8 +121,8 @@ impl Game {
         self.led_by_caesar(pid)
     }
 
-    /// Gold off each unit's upkeep, from the policy cards in play and the
-    /// leader. The host reports the sum as `unit_maintenance_discount`. Elite
+    /// Gold off each unit's upkeep from cards, the leader and the league
+    /// Warlord's Throne. The host reports `unit_maintenance_discount`. Elite
     /// Forces is a discount of -2 (`ELITEFORCES_EXTRA_MAINTENANCE`), so the sum
     /// can be below zero. [`Self::upkeep_after`] applies it.
     pub(crate) fn unit_maintenance_discount(&self, pid: usize) -> f64 {
@@ -134,6 +134,7 @@ impl Game {
         self.policy_effect(pid, crate::name!("unit_maintenance_discount"))
             - self.policy_effect(pid, crate::name!("unit_maintenance_surcharge"))
             + leader
+            + self.league_throne_effect(pid, crate::name!("unit_maintenance_discount"))
     }
 
     /// What a unit with a `bill` of its own costs a turn. The host passes over a

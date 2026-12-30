@@ -258,17 +258,20 @@ impl AdvancedAi {
         Game::upkeep_after(new, discount) - Game::upkeep_after(old, discount)
     }
 
+    /// Whether `bankruptcy-exits-the-drain-2` is active: explicitly armed, or
+    /// auto-armed on large No-Barbarians planning boards.
+    fn drain_v2_active(&self, g: &Game) -> bool {
+        self.bankruptcy_exits_the_drain_2 || self.large_no_barbarians_planning_game(g)
+    }
+
     /// `bankruptcy-exits-the-drain`: income is negative and the treasury holds
-    /// less than one turn of it; under version two, less than
-    /// [`DRAIN_RUNWAY_TURNS`] turns.
+    /// less than one turn of it; under version two (and large No-Barbarians
+    /// planning boards), less than [`DRAIN_RUNWAY_TURNS`] turns.
     pub(super) fn drained(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        let runway = if self.bankruptcy_exits_the_drain_2 {
-            DRAIN_RUNWAY_TURNS
-        } else {
-            1.0
-        };
-        (self.bankruptcy_exits_the_drain || self.bankruptcy_exits_the_drain_2)
+        let v2 = self.drain_v2_active(g);
+        let runway = if v2 { DRAIN_RUNWAY_TURNS } else { 1.0 };
+        (self.bankruptcy_exits_the_drain || v2)
             && player.gold_per_turn < 0.0
             && player.gold < -player.gold_per_turn * runway
     }
@@ -277,7 +280,7 @@ impl AdvancedAi {
     /// visible soldier of an empire at war with `pid` within
     /// [`DRAIN_FRONT_RADIUS`]. Always false under version one.
     pub(super) fn drain_spares_the_front(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.bankruptcy_exits_the_drain_2 {
+        if !self.drain_v2_active(g) {
             return false;
         }
         let at = g.units[&uid].pos;
@@ -342,6 +345,48 @@ impl AdvancedAi {
         }
         if deal.item == "uranium" && g.victory_conditions.domination {
             return false;
+        }
+        if self.plays_planning_rules() {
+            let item = deal.item.as_str();
+            if matches!(item, "coal" | "oil" | "uranium") {
+                let needs_grid_fuel = g.player_city_ids(pid).into_iter().any(|cid| {
+                    let city = &g.cities[&cid];
+                    g.city_power_demand(city) > g.city_power_supply(city)
+                        || (item == "coal"
+                            && (city.buildings.iter().any(|b| {
+                                g.building_is_family(*b, crate::name!("factory"))
+                                    || g.building_is_family(*b, crate::name!("coal_power_plant"))
+                            })))
+                        || (item == "oil"
+                            && city
+                                .buildings
+                                .iter()
+                                .any(|b| g.building_is_family(*b, crate::name!("oil_power_plant"))))
+                        || (item == "uranium"
+                            && city.buildings.iter().any(|b| {
+                                g.building_is_family(*b, crate::name!("nuclear_power_plant"))
+                            }))
+                });
+                if needs_grid_fuel {
+                    return false;
+                }
+            }
+            if item == "aluminum" && g.victory_conditions.science {
+                let spaceport = crate::name!("spaceport");
+                let own_space_race = g.players[pid].techs.contains(&crate::name!("rocketry"))
+                    || g.player_city_ids(pid).into_iter().any(|cid| {
+                        let city = &g.cities[&cid];
+                        g.city_has_district_family(city, spaceport)
+                            || city.queue.iter().any(|queued| {
+                                matches!(queued, Item::District { district, .. }
+                                    if g.district_family(*district) == spaceport)
+                            })
+                    });
+                let rival_in_space_race = !g.players[deal.partner].science_projects.is_empty();
+                if own_space_race || rival_in_space_race {
+                    return false;
+                }
+            }
         }
         let modern_fuel = matches!(deal.item.as_str(), "oil" | "aluminum" | "uranium");
         if !modern_fuel {

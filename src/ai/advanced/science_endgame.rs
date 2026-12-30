@@ -16,7 +16,7 @@ impl AdvancedAi {
     /// An expedition already committed before a target switch still needs
     /// its existing research and acceleration support.
     fn science_endgame_allowed(&self, g: &Game, pid: usize) -> bool {
-        !self.space_race_excluded()
+        !self.space_race_excluded_for(g)
             || (self.victory_target == Some(VictoryTarget::Culture)
                 && (g.players[pid]
                     .science_projects
@@ -61,8 +61,15 @@ impl AdvancedAi {
     /// idle after the Moon. This priority sits below immediate defences in
     /// advanced_research and drops out during a city emergency.
     fn launch_research_underway(&self, g: &Game, pid: usize) -> bool {
-        self.science_victory_drive_2
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+        let science_driver = self.active_victory_target(g) == Some(VictoryTarget::Science)
+            || (self.plays_planning_rules()
+                && self.victory_target.is_none()
+                && (self.science_drive_active() || self.space_race_lane(g, pid)))
+            || (self.large_no_barbarians_planning_game(g)
+                && self.raced_target() == Some(VictoryTarget::Science));
+        (self.science_victory_drive_2
+            || (self.plays_planning_rules() && self.science_drive_enabled_for(g)))
+            && science_driver
             && g.players[pid].techs.contains(&crate::name!("rocketry"))
             && !Self::our_cities_falling(g, pid)
             && self.threatened_city(g, pid).is_none()

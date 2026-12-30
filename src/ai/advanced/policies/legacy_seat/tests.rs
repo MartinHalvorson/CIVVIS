@@ -278,3 +278,185 @@ fn future_era_victory_wildcards_keep_their_seat_on_their_own_lane() {
         "future_victory_science"
     ));
 }
+
+#[test]
+fn legacy_protects_victory_cards_during_recovery_war_and_spaceport_gaps() {
+    let takes = |ai: &AdvancedAi, g: &mut Game, objective, card| {
+        let now = ai.policy_outlook(g, 0, objective);
+        let mut deck = ai.wanted_cards(g, &now);
+        ai.measure_the_legacy(g, &now, &mut deck);
+        AdvancedAi::legacy_takes_the_seat(&deck, card).unwrap()
+    };
+
+    // Science seat at war (Recovery) with a standing Spaceport must keep
+    // Integrated Space Cell even between launch projects.
+    let science = science_seat(true);
+    let mut g = one_amenity_short("integrated_space_cell");
+    let cid = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, cid, "spaceport");
+    g.board_written();
+    assert!(!takes(
+        &science,
+        &mut g,
+        GrandStrategy::Recovery,
+        "integrated_space_cell"
+    ));
+
+    // Culture seat at war (Recovery) must keep Heritage Tourism.
+    let culture = culture_seat();
+    let mut g_cul = one_amenity_short("heritage_tourism");
+    assert!(!takes(
+        &culture,
+        &mut g_cul,
+        GrandStrategy::Recovery,
+        "heritage_tourism"
+    ));
+
+    // Religion seat with an extinct faith must not slot -25% Science Inquisition.
+    let mut rel = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel.enable_republican_legacy_claims_its_seat();
+    let mut g_rel = one_amenity_short("strategos");
+    g_rel.players[0].religion = Some("Hinduism".to_string());
+    g_rel.players[0].age = "dark".to_string();
+    g_rel.world_era = 2;
+    let rcid = g_rel.player_city_ids(0)[0];
+    g_rel
+        .cities
+        .get_mut(&rcid)
+        .unwrap()
+        .pressure
+        .insert("Buddhism".to_string(), 600.0);
+    g_rel.board_written();
+    let now = rel.policy_outlook(&g_rel, 0, GrandStrategy::Religion);
+    let deck = rel.wanted_cards(&g_rel, &now);
+    assert!(
+        !deck.wants("inquisition"),
+        "extinct founder must not ask for -25% Science inquisition card"
+    );
+}
+
+/// The card costs a quarter of all Science. Only the launch it cheapens, with
+/// an Apostle to make it and a rival faith to answer, is worth that.
+#[test]
+fn the_inquisition_card_waits_for_a_launch_that_answers_a_threat() {
+    let mut rel = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel.enable_republican_legacy_claims_its_seat();
+    let mut g = one_amenity_short("strategos");
+    g.players[0].religion = Some("Hinduism".to_string());
+    g.players[1].religion = Some("Buddhism".to_string());
+    g.players[0].age = "dark".to_string();
+    g.world_era = 2;
+    let cid = g.player_city_ids(0)[0];
+    let pos = g.cities[&cid].pos;
+    let faiths = &mut g.cities.get_mut(&cid).unwrap().pressure;
+    faiths.clear();
+    faiths.insert("Hinduism".to_string(), 1000.0);
+    let apostle = g.spawn_unit("apostle", 0, pos);
+    g.units.get_mut(&apostle).unwrap().religion = Some("Hinduism".to_string());
+    let wants = |g: &mut Game| {
+        g.board_written();
+        let now = rel.policy_outlook(g, 0, GrandStrategy::Religion);
+        rel.wanted_cards(g, &now).wants("inquisition")
+    };
+    assert!(!wants(&mut g), "no rival faith near");
+    let faiths = &mut g.cities.get_mut(&cid).unwrap().pressure;
+    faiths.insert("Buddhism".to_string(), 700.0);
+    assert!(wants(&mut g), "a rival faith at 70% of ours");
+    g.players[0].counters.insert("inquisition".to_string(), 1);
+    assert!(!wants(&mut g), "launched already");
+    g.players[0].counters.remove("inquisition");
+    g.remove_unit(apostle);
+    assert!(!wants(&mut g), "no Apostle to launch it");
+}
+
+#[test]
+fn religion_founder_protects_simultaneum_and_scripture_from_builder_cards_orders_and_legacy() {
+    let mut g = one_amenity_short("simultaneum");
+    g.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let cid = g.player_city_ids(0)[0];
+    let pos = g.cities[&cid].pos;
+    crate::game::install_test_district(&mut g, cid, "holy_site");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    g.cities.get_mut(&cid).unwrap().queue.push(Item::Unit {
+        unit: crate::name!("builder"),
+    });
+    g.players[0].religion = Some("Buddhism".to_string());
+    g.players[0].civics.extend(
+        [
+            "theology",
+            "feudalism",
+            "civil_service",
+            "reformed_church",
+            "recorded_history",
+        ]
+        .into_iter()
+        .map(Name::new),
+    );
+    let apostle = g.spawn_unit("apostle", 0, pos);
+    g.units.get_mut(&apostle).unwrap().religion = Some("Buddhism".to_string());
+    g.board_written();
+
+    let mut rel = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel.enable_republican_legacy_claims_its_seat();
+    rel.wide_map_capacity = true;
+    rel.research_economy = true;
+
+    let mut frozen = rel.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. Queuing a Builder must not push Simultaneum / Scripture behind
+    //    Serfdom / Urban Planning on a planning Religion founder.
+    let now = rel.policy_outlook(&g, 0, GrandStrategy::Religion);
+    let deck = rel.wanted_cards(&g, &now);
+    let sim_pos = deck
+        .cards
+        .iter()
+        .position(|c| *c == "simultaneum")
+        .expect("simultaneum wanted");
+    let serf_pos = deck
+        .cards
+        .iter()
+        .position(|c| *c == "serfdom")
+        .expect("serfdom wanted");
+    assert!(
+        sim_pos < serf_pos,
+        "Simultaneum ({sim_pos}) must outrank queued Builder card Serfdom ({serf_pos})"
+    );
+
+    // 2. Religious Orders must never evict Simultaneum when a Holy Site
+    //    building stands, while frozen retains legacy ordering behavior.
+    assert!(
+        !rel.religion_orders_may_displace(&g, 0, &deck.cards, "religious_orders", "simultaneum"),
+        "Religious Orders must not displace Simultaneum"
+    );
+
+    // 3. Republican Legacy must not evict Simultaneum or Scripture on a
+    //    planning Religion founder.
+    let mut deck_for_legacy = deck;
+    rel.measure_the_legacy(&mut g, &now, &mut deck_for_legacy);
+    assert_eq!(
+        AdvancedAi::legacy_takes_the_seat(&deck_for_legacy, "simultaneum"),
+        Some(false),
+        "Republican Legacy must not evict Simultaneum"
+    );
+    let mut frozen_deck = frozen.wanted_cards(&g, &now);
+    frozen.measure_the_legacy(&mut g, &now, &mut frozen_deck);
+    let f_sim = frozen_deck
+        .cards
+        .iter()
+        .position(|c| *c == "simultaneum")
+        .unwrap();
+    let f_serf = frozen_deck
+        .cards
+        .iter()
+        .position(|c| *c == "serfdom")
+        .unwrap();
+    assert!(
+        f_serf < f_sim,
+        "frozen rival preserves legacy Builder-ahead-of-Simultaneum ordering"
+    );
+}

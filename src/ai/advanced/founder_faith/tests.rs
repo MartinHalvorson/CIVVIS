@@ -46,6 +46,7 @@ fn found_on_the_board(g: &mut Game) -> String {
         &Action::FoundReligion {
             follower: crate::name!("work_ethic"),
             founder: crate::name!("tithe"),
+            third: None,
             city: None,
         },
     )
@@ -54,6 +55,20 @@ fn found_on_the_board(g: &mut Game) -> String {
     let pressure = &mut g.cities.get_mut(&holy).unwrap().pressure;
     pressure.insert("Hinduism".into(), 300.0);
     g.players[0].religion.clone().unwrap()
+}
+
+#[test]
+fn league_gandhi_uses_an_available_third_belief_in_the_empire_pass() {
+    let (mut g, _, _) = g186_turn_48();
+    g.base_ruleset = crate::setup::BaseRuleset::CplPractice;
+    g.rules = crate::rules::Rules::base(g.base_ruleset);
+    g.players[0].civ = "India".into();
+    g.players[1]
+        .religion_beliefs
+        .push(crate::name!("holy_order"));
+    crate::ai::BasicAi::new().research_with_government(&mut g, 0, false, None);
+    assert_eq!(g.religion_belief_count(0), 3);
+    assert_eq!(g.players[0].religion_beliefs[2], "mosque");
 }
 
 fn religious_units(g: &Game) -> usize {

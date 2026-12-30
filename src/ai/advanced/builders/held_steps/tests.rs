@@ -130,3 +130,51 @@ fn held_builder_falls_back_to_safe_unworked_tile_when_no_worked_tile_is_free() {
     assert!(ai.work_after_held_step(&mut g, 0, uid, PLAN, &FastSet::default()));
     assert_eq!(g.units[&uid].pos, WEST);
 }
+
+#[test]
+fn a_held_builder_can_repair_the_other_farm_without_spending_a_charge() {
+    let (mut g, mut ai, uid) = scenario();
+    let farm = g.map.tiles.get_mut(&WEST).unwrap();
+    farm.improvement = Some(crate::name!("farm"));
+    farm.pillaged = true;
+    assert_eq!(g.repairable_improvement_owner(WEST), Some(0));
+    let charges = g.units[&uid].charges;
+    let retry = |ai: &mut AdvancedAi, game: &mut Game| {
+        ai.work_after_held_step(game, 0, uid, PLAN, &FastSet::default())
+    };
+    assert!(!retry(&mut ai, &mut g));
+    hold(&mut ai, &g, uid, ID, EAST);
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(!retry(&mut frozen, &mut g.clone()));
+    let mut both_held = ai.clone();
+    both_held
+        .held_builder_steps
+        .get_mut(&uid)
+        .unwrap()
+        .1
+        .insert(WEST);
+    assert!(!retry(&mut both_held, &mut g.clone()));
+    let mut flooded = g.clone();
+    flooded.map.tiles.get_mut(&WEST).unwrap().flooded = true;
+    assert!(!retry(&mut ai, &mut flooded));
+    let mut refused = g.clone();
+    Arc::make_mut(&mut refused.blocked_improvements)
+        .entry(WEST)
+        .or_default()
+        .insert(crate::name!("repair"));
+    assert!(!retry(&mut ai, &mut refused));
+    let mut unseen = g.clone();
+    Arc::make_mut(&mut unseen.host_observed).remove(&WEST);
+    assert!(!retry(&mut ai, &mut unseen));
+    assert!(!ai.work_after_held_step(&mut g, 0, uid, PLAN, &FastSet::from_iter([WEST])));
+    let mut danger = g.clone();
+    danger.at_war.extend([(0, 1), (1, 0)]);
+    danger.spawn_test_unit("warrior", 1, (3, 5));
+    assert!(!retry(&mut ai, &mut danger));
+    assert!(retry(&mut ai, &mut g));
+    assert_eq!(g.units[&uid].pos, WEST);
+    assert_eq!(g.units[&uid].charges, charges);
+    assert!(!g.map.tiles[&WEST].pillaged);
+    assert!(!ai.builder_targets.contains_key(&uid));
+}

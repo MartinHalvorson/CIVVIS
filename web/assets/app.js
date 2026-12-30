@@ -839,12 +839,18 @@ const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 const ERA_NAMES = ["ancient", "classical", "medieval", "renaissance",
                    "industrial", "modern", "atomic", "information", "future"];
 const VICTORY_TRACKS = [
-  { id:"science", label:"Science", icon:"🔬", color:"#76cde4" },
-  { id:"culture", label:"Culture", icon:"🎭", color:"#c49be8" },
-  { id:"religious", label:"Religion", icon:"✦", color:"#eee7cf" },
-  { id:"diplomatic", label:"Diplomacy", icon:"⚜", color:"#8dd6b1" },
-  { id:"domination", label:"Domination", icon:"⚔", color:"#f2a09b" },
-  { id:"score", label:"Score", icon:"♛", color:"#f0d28c" },
+  { id:"science", label:"Science", icon:"🔬", color:"#76cde4",
+    tip:"Science Victory: complete Earth Satellite, Moon Landing, Mars Colony, and the Exoplanet Expedition space race projects" },
+  { id:"culture", label:"Culture", icon:"🎭", color:"#c49be8",
+    tip:"Culture Victory: attract more visiting foreign tourists than every other civilization’s domestic tourists" },
+  { id:"religious", label:"Religion", icon:"✦", color:"#eee7cf",
+    tip:"Religious Victory: convert over half of the cities in every living civilization to your founded religion" },
+  { id:"diplomatic", label:"Diplomacy", icon:"⚜", color:"#8dd6b1",
+    tip:"Diplomatic Victory: reach 20 Diplomatic Victory points through World Congress votes, competitions, and diplomatic wonders" },
+  { id:"domination", label:"Domination", icon:"⚔", color:"#f2a09b",
+    tip:"Domination Victory: control the original capital of every civilization in the game" },
+  { id:"score", label:"Score", icon:"♛", color:"#f0d28c",
+    tip:"Score Victory: highest empire score if nobody achieves another victory before the turn limit" },
 ];
 // ---------------------------------------------------------------- state
 let state = null, sel = null, selCity = null, RULES = null;
@@ -1885,6 +1891,24 @@ function clampMapAreaInsets(insets, width, height) {
   }
   return out;
 }
+// The ground a result card may stand on: the map, less the standings and the
+// tracker where a map area set by hand runs under them. A phone's, or a window
+// so short that they leave less than a card can be read in, is all of it.
+const RESULT_ROOM_MIN = 320;
+function syncResultRoom(insets, width, height) {
+  const card = document.getElementById("winner");
+  if (!card) return;
+  const open = MAP_AREA.auto ? null : uncoveredMapBox(area.getBoundingClientRect(), width, height);
+  let left = Math.max(insets.left, open ? open.left : 0), top = Math.max(insets.top, open ? open.top : 0);
+  let right = width - Math.max(insets.right, open ? width - open.right : 0);
+  let bottom = height - Math.max(insets.bottom, open ? height - open.bottom : 0);
+  if (right - left < Math.min(RESULT_ROOM_MIN, width) || bottom - top < Math.min(RESULT_ROOM_MIN, height))
+    [left, top, right, bottom] = [0, 0, width, height];
+  setCssProp(card.style, "--result-x", `${Math.round((left + right) / 2)}px`);
+  setCssProp(card.style, "--result-y", `${Math.round((top + bottom) / 2)}px`);
+  setCssProp(card.style, "--result-width", `${Math.floor(right - left)}px`);
+  setCssProp(card.style, "--result-height", `${Math.floor(bottom - top)}px`);
+}
 // Put the canvas where the map area says and republish its geometry for the
 // renderers. Returns true when the viewport actually moved or changed size.
 function syncMapViewport() {
@@ -1903,6 +1927,7 @@ function syncMapViewport() {
   setCssProp(style, "--map-area-left", `${left}px`); setCssProp(style, "--map-area-top", `${top}px`);
   setCssProp(style, "--map-area-right", `${right}px`); setCssProp(style, "--map-area-bottom", `${bottom}px`);
   setCssProp(style, "--map-area-width", `${viewWidth}px`); setCssProp(style, "--map-area-height", `${viewHeight}px`);
+  syncResultRoom(insets, width, height);
   const insetOn = left > 0 || top > 0 || right > 0 || bottom > 0;
   if (document.body.classList.contains("map-area-inset") !== insetOn) document.body.classList.toggle("map-area-inset", insetOn);
   // The backing store belongs to the viewport rather than to the container
@@ -2267,6 +2292,8 @@ const PLAYER_HUD_COLUMNS = [
   {key:"win_start", label:"Win odds · start", block:"identity", min:"--hud-odds-min", width:.55},
   {key:"win_delta", label:"Win odds trend", block:"identity", min:"--hud-odds-trend-min", width:.2},
   {key:"win", label:"Win odds · now", block:"identity", min:"--hud-odds-min", width:.55},
+  {key:"game_elo", label:"Game ELO est", block:"stats", min:"--hud-game-elo-min", width:1.4,
+   exists:worldStandingsInPlay},
   {key:"plan", label:"Plan", block:"identity", min:"--hud-ident-min", width:2.035},
   // The soonest road to a win and how far away it is, as the victory planner
   // prices it: "science-39". The server sends every road it can put a clock
@@ -2379,6 +2406,10 @@ try {
         rest.splice(at < 0 ? rest.length : at, 0, key);
         merged = rest;
       }
+    if (!known.includes("game_elo")) {
+      merged = merged.filter(key => key !== "game_elo");
+      merged.splice(merged.indexOf("win") + 1, 0, "game_elo");
+    }
     // Tourism joined after Culture, which is where it goes in a layout saved
     // before it existed, wherever that viewer has put Culture.
     if (!known.includes("tourism")) {
@@ -2487,10 +2518,10 @@ function playerHudEloValue(player) {
 function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
-// A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
+// Include the unrated controllers in a game you play and the mirror of a
+// Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
 function namedTableInPlay() {
-  return Boolean(state?.players?.some(player => player.ai_username));
+  return Boolean(state?.players?.some(player => player.ai_username || player.ai_controller));
 }
 
 // Both classes of device, as one arsenal.
@@ -2561,9 +2592,8 @@ const PLAYER_HUD_SHED_ORDER = [
 // holds each civilization, what it is rated, and the odds that rating gave
 // it. Those four columns are the last to step aside there, the name last of
 // all, and everything else gives way in the order above (so the leader's
-// name goes first). The mirror of a Civilization VI game holds them too: its
-// names say which seats are that game's own AI. At any other table a player's
-// name is a handle generated for the one game and is the first to go.
+// name goes first). The mirror of a Civilization VI game and a person's
+// game hold the names of the AIs they play against too.
 const PLAYER_HUD_RATED_TABLE_HOLDS = ["win_delta", "win_start", "elo", "player"];
 function playerHudShedOrder() {
   if (!namedTableInPlay()) return PLAYER_HUD_SHED_ORDER;
@@ -2901,6 +2931,7 @@ const PLAYER_HUD_HEAD_LABELS = {
   win_start:["START", "Win odds at the start of the game", "numeric"],
   win_delta:["Δ", "Change in win odds", "odds-trend-head"],
   win:["NOW", "Current win odds", "numeric"],
+  game_elo:["Game ELO est", "Estimated playing strength this game", "numeric"],
   age:["AGE", "Civilization age"], plan:["PLAN", "AI active strategy"],
   closest_victory:["CLOSEST", "Closest victory and the estimated turns to it"],
   cities:["CITY", "Cities controlled"], loyalty:["LOY", "Average loyalty per turn"],
@@ -2964,10 +2995,21 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// A column's floor is the stylesheet's own, raised to any content-fitted
-// pixel floor the viewer has asked for by double-clicking its seam.
+// MoonshotMaven needs 82px in Verdana at the 9px minimum, or 89px
+// with the star for a customized agent. Allow for the cell's insets and
+// rounding without changing saved widths or widening other games.
+function playerHudContentFloor(key) {
+  let floor = playerHudColumnMinPx.get(key) || 0;
+  if (key !== "civ" || !playerHudShedColumns.has("player")) return floor;
+  for (const player of state?.players || []) {
+    const name = compactStrategyName(player);
+    if (name) floor = Math.max(floor, name.endsWith("*") ? 98 : 92);
+  }
+  return floor;
+}
+
 function playerHudColumnMinExpr(column) {
-  const fitted = playerHudColumnMinPx.get(column.key);
+  const fitted = playerHudContentFloor(column.key);
   return fitted > 0 ? `max(var(${column.min}), ${fitted}px)` : `var(${column.min})`;
 }
 
@@ -3165,7 +3207,7 @@ function syncPlayerHudColumnGrips() {
 // any content-fitted pixel floor the viewer has pinned on it.
 function playerHudColumnFloor(column, style) {
   return Math.max(8, parseFloat(style.getPropertyValue(column.min)) || 8,
-    playerHudColumnMinPx.get(column.key) || 0);
+    playerHudContentFloor(column.key));
 }
 
 // Both sides of a seam as they are rendering right now, with the floors
@@ -3644,6 +3686,7 @@ const RESPONSIVE_TEXT_RULES = [
   // city's name reuses .diplomacy-civ under its seat and is fitted on its
   // own, or one long city would shrink every civilization on the table.
   {selector:"#playerhud .diplomacy-civ-link .diplomacy-civ", min:9, max:13, exact:true, together:true},
+  {selector:"#playerhud .civ-strategy-name", min:9, max:10, exact:true, together:true},
   {selector:"#playerhud .hud-city-name .diplomacy-civ", min:9, max:13, exact:true},
   {selector:"#playerhud .diplomacy-leader-name", min:9, max:13, exact:true, together:true},
   // Two lines to a name (`seatPlayerLines`), and 26px of row to hold them.
@@ -4122,13 +4165,19 @@ function syncDefaultMinimapGeometry() {
         HUD_LAYOUT.minimap.width = Math.round(side);
         HUD_LAYOUT.minimap.height = Math.round(side);
         area.style.setProperty("--minimap-height", `${Math.round(side)}px`);
+        miniCssSize = null;
         saveHudLayout();
       }
     }
     return;
   }
-  setCssProp(area.style, "--world-minimap-width", `${geometry.minimapWidth}px`);
-  setCssProp(area.style, "--minimap-height", `${geometry.minimapHeight}px`);
+  const nextWidth = `${geometry.minimapWidth}px`, nextHeight = `${geometry.minimapHeight}px`;
+  if (area.style.getPropertyValue("--world-minimap-width") !== nextWidth ||
+      area.style.getPropertyValue("--minimap-height") !== nextHeight) {
+    setCssProp(area.style, "--world-minimap-width", nextWidth);
+    setCssProp(area.style, "--minimap-height", nextHeight);
+    miniCssSize = null;
+  }
 }
 
 function hudWidgetMetrics(element) {
@@ -5127,7 +5176,7 @@ function updateCompass() {
   const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north"
     : found ? "Face north"
     : unlocks ? `Turn the map to face north, for the rest of this game (your civilization finds north with ${northTechLabel()})`
-    : around ? `Square the chart to the world's axis · ${northTechLabel()} finds north`
+    : around ? `Square the chart to the world’s axis · ${northTechLabel()} finds north`
     : `Bearing unknown · a way round the world squares the chart · ${northTechLabel()} finds north`;
   if (compassButton.title === title) return;
   compassButton.title = title;
@@ -5562,7 +5611,16 @@ function hash2(q, r) {
 // forces a layout of whatever the turn has just written.
 let miniCssSize = null;
 if (typeof ResizeObserver === "function")
-  new ResizeObserver(() => { miniCssSize = null; }).observe(mini);
+  new ResizeObserver(entries => {
+    const box = entries?.[entries.length - 1]?.contentRect;
+    const w = box && box.width > 0 ? Math.round(box.width) : 0;
+    const h = box && box.height > 0 ? Math.round(box.height) : 0;
+    miniCssSize = null;
+    if (state && w > 0 && h > 0 &&
+        (mini.width !== Math.max(1, Math.round(w * DPR)) ||
+         mini.height !== Math.max(1, Math.round(h * DPR))))
+      drawMini();
+  }).observe(mini);
 function syncMiniCanvas() {
   if (!miniCssSize || typeof ResizeObserver !== "function")
     miniCssSize = {width:Math.max(1, Math.round(mini.clientWidth || 200)),
@@ -6403,7 +6461,7 @@ function updatePerformanceStatsDisplay(now = performance.now(), force = false) {
   setTextIfChanged(canvasValue, performanceCanvasText());
   const workload = viewerPerformance.workload;
   setTextIfChanged(workloadValue, workload
-    ? `${performanceInteger(workload.tiles)} tiles · ${performanceInteger(workload.units)} units · ${performanceInteger(workload.cities)} cities`
+    ? `${performanceInteger(workload.tiles)} tile${Math.round(Number(workload.tiles)) === 1 ? "" : "s"} · ${performanceInteger(workload.units)} unit${Math.round(Number(workload.units)) === 1 ? "" : "s"} · ${performanceInteger(workload.cities)} ${Math.round(Number(workload.cities)) === 1 ? "city" : "cities"}`
     : "Waiting for a map…");
   updateSimulationStatsDisplay(now);
 }
@@ -6668,7 +6726,7 @@ function updateMachineMetricsDisplay() {
     : cpuOver ? "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below."
     : memoryOver ? "Memory is over its warning threshold. Prefer the Balanced or Fast preset and hide unneeded overlays below."
     : cpuNear || memoryNear ? "Near a selected warning threshold. Lower render resolution or optional map detail below before load rises further."
-    : "Within the selected warning thresholds. High quality — this display's native resolution — and optional map detail are available.";
+    : "Within the selected warning thresholds. High quality — this display’s native resolution — and optional map detail are available.";
   if (advice.textContent !== words) advice.textContent = words;
 }
 function setDisplayResourceCap(kind, value) {
@@ -6765,6 +6823,7 @@ function syncBuildMarkerPosition() {
   area.style.setProperty("--buildmark-clearance", clearance);
   syncResponsivePanelGeometry();
   refitMapAreaToChrome();
+  if (typeof placeLivePause === "function") placeLivePause();
 }
 function formatBuildSize(bytes) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0) return "";
@@ -7852,6 +7911,7 @@ function placeLiveControls(box) {
   const frame = box.offsetParent.getBoundingClientRect();
   const home = box.getBoundingClientRect();
   const edge = Math.max(0, frame.right - home.right);
+  const floor = Math.max(edge, Math.round(frame.bottom - home.bottom));
   const gap = 8;
   // The masthead is one of them: with nothing else free, the most height used
   // to be the strip above the victory band, which is the standings.
@@ -7868,9 +7928,9 @@ function placeLiveControls(box) {
     return obstacles.some((o) =>
       o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top);
   };
-  const spots = [[edge, edge]];
+  const spots = [[edge, floor]];
   for (const o of obstacles) {
-    spots.push([Math.ceil(frame.right - o.left + gap), edge]);
+    spots.push([Math.ceil(frame.right - o.left + gap), floor]);
     spots.push([edge, Math.ceil(frame.bottom - o.top + gap)]);
   }
   spots.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
@@ -7900,9 +7960,9 @@ function placeLiveControls(box) {
     if (tracking && Number.isFinite(room))
       tracker.style.maxHeight = `${Math.max(LIVE_TRACKER_MIN_HEIGHT, Math.floor(room - rest))}px`;
   }
-  const [right, bottom] = spot ?? [edge, edge];
+  const [right, bottom] = spot ?? [edge, floor];
   if (right !== edge) box.style.right = `${right}px`;
-  if (bottom !== edge) box.style.bottom = `${bottom}px`;
+  if (bottom !== floor) box.style.bottom = `${bottom}px`;
   return fits;
 }
 // The camera composes into the ground the live controls leave open, so when
@@ -9538,7 +9598,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <span class="winner-verdict">${verdict}</span>${howItWasWon(st, winnerIds)}`;
       w.innerHTML = `<div class="winner-content">
         ${headline}
-        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
+        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}${playedGameElo(st)}</span>`}
         ${reignSummary(st)}
         ${winnerActions}
         ${SPEC ? "" : finaleCountdownChoiceMarkup()}
@@ -26971,7 +27031,7 @@ function victoryDescription(victory, metric, team = false) {
       `${metric.capitals || 0} of ${metric.target || 0} original capitals ` +
       (team ? "held by its team, its own included" : "controlled, their own counted");
   }
-  return `${compactStat(metric.points || 0)} points${team ? " for its whole team" : ""} · ` +
+  return `${compactStat(metric.points || 0)} ${(metric.points || 0) === 1 ? "point" : "points"}${team ? " for its whole team" : ""} · ` +
     `the highest ${team ? "team " : ""}score at the turn limit wins; ` +
     `the bar fills as turns are played, less for those behind the leader`;
 }
@@ -27351,8 +27411,8 @@ function hudTurnPlate() {
     (liveLevel ? `difficulty level ${liveLevel.level}, ${liveLevel.name}; ` : ``) +
     `game speed ${speedName}; ` +
     (fogRow ? `in-game fog ${state.tactics.fog ? "on" : "off"}; ` : ``) +
-    `${civCount} civilizations remaining, ${civsLost} eliminated; ` +
-    `${cityStateCount} city states remaining, ${cityStatesLost} eliminated; ` +
+    `${civCount} ${civCount === 1 ? "civilization" : "civilizations"} remaining, ${civsLost} eliminated; ` +
+    `${cityStateCount} ${cityStateCount === 1 ? "city-state" : "city-states"} remaining, ${cityStatesLost} eliminated; ` +
     `mode ${plateMode[0]}${plateMode[2] ? `, ${plateMode[2]}` : ""}; point of view ${platePov[0]}`;
   // A count and the toll it was taken out of are one reading, so they share a
   // row: the survivors keep the value's weight and colour, the fallen follow in
@@ -27484,7 +27544,7 @@ function playerHudOverview() {
           || b.score - a.score || a.id - b.id;
       });
     return `<section class="victory-track" data-key="${track.id}" style="--track:${track.color}" aria-label="${track.label} victory leaders">` +
-      `<div class="victory-heading"><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
+      `<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
       `<div class="victory-subheading${track.id === "score" ? " score" : ""}">${victoryTrackerSubheading(track.id)}</div></div>` +
       `<div class="victory-body">` +
       `<div class="victory-list">` + ranked.map((player, index) => {
@@ -27744,6 +27804,7 @@ function playerHudStats(player, rank) {
   const y = player.yields || {};
   const goldPerTurn = Number.isFinite(+player.gold_per_turn) ? +player.gold_per_turn : +(y.gold || 0);
   return [
+    gameEloRow(player),
     ["cities", "CITY", player.cities, `Cities controlled: ${exactStat(player.cities)}`],
     averageRow("loyalty", "LOY", player.avg_loyalty_per_turn, "Average loyalty per turn"),
     ["population", "POP", player.population, `Total population: ${exactStat(player.population)}`],
@@ -28042,7 +28103,13 @@ function drawPlayerHud() {
       const agendaText = p.agenda
         ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
         : "";
-      const civTitle = `${empireTitle}${teamWord && ` · ${teamWord}`}${shownStance ? ` · ${leader} ${shownStance} of ${whom}` : ""}`;
+      const playerName = seatPlayerName(p);
+      const compactName = compactStrategyName(p);
+      const playerTitle = p.ai_controller
+        ? [playerName, p.ai_strat_label, p.ai_name && `Nickname ${p.ai_name}`].filter(Boolean).join(" · ")
+        : playerName;
+      const civTitle = empireTitle + (compactName ? ` · ${playerTitle}` : "") +
+        (teamWord && ` · ${teamWord}`) + (shownStance ? ` · ${leader} ${shownStance} of ${whom}` : "");
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
       const ageTitle = age ? `${ageLabel} Age` : "Age unavailable";
@@ -28053,21 +28120,20 @@ function drawPlayerHud() {
       // live grand strategy selected inside this particular match.
       const startPct = oddsPct(p.odds_start);
       const nowPct = oddsPct(p.odds_now);
-      // A seat somebody is playing is a player of its own: this game
-      // registered a new one for it rather than lending it an agent's name,
-      // so the row says who you are and what you are defending.
-      const playerName = seatPlayerName(p);
       // A Civ AI Agent brings its published rating to the seat and nothing
       // rates a person, so the tooltip says who is here and, for an agent,
       // what it is rated and what that was worth when the table sat down.
       const isPerson = Boolean(p.player_username);
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
+      const strategyBlurb = seatStrategyBlurb(p);
       const leagueTitle = isPerson
         ? `You · ${playerName} · no rating changes in this game`
+        : p.ai_controller ? playerTitle
         : p.ai_username
         ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
-          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}`
+          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}` +
+          `${strategyBlurb ? ` — ${strategyBlurb}` : ""}`
         : `${playerName}` +
           ` · ${strategy ? `${titleCase(strategy)} active strategy` : "no active strategy"}`;
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
@@ -28109,8 +28175,9 @@ function drawPlayerHud() {
           case "civ":
             return `<button class="diplomacy-identity diplomacy-civ-link" data-hud-col="civ" data-hud-action="capital" data-hud-civ="${p.id}" ` +
               `title="${escapeAttr(civTitle)}" aria-label="${escapeAttr(civTitle)}"${capital ? "" : " disabled"}>` +
-              `<span class="diplomacy-identity-field">${agendaGlyph}` +
-              `<span class="diplomacy-civ">${p.id === acting && highlightActing ? "◉ " : ""}${p.civ}</span></span></button>`;
+              `<span class="diplomacy-identity-field${compactName ? " with-strategy" : ""}">${agendaGlyph}` +
+              `<span class="diplomacy-civ">${p.id === acting && highlightActing ? "◉ " : ""}${p.civ}</span>` +
+              (compactName ? `<span class="civ-strategy-name">${escapeAttr(compactName)}</span>` : "") + "</span></button>";
           case "leader":
             return `<button class="diplomacy-identity diplomacy-leader-link" data-hud-col="leader" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field"><span class="diplomacy-leader-name">${leader}</span></span>` +
@@ -28120,7 +28187,7 @@ function drawPlayerHud() {
               `title="${escapeAttr(watchTitle)}" aria-label="Watch as ${escapeAttr(p.civ)}">Watch as</button>`;
           case "player":
             return `<button class="diplomacy-identity" data-hud-col="player" ${dossierAttrs}>` +
-              `<span class="diplomacy-identity-field" title="${leagueTitle}">${seatPlayerLines(playerName)}</span></button>`;
+              `<span class="diplomacy-identity-field" title="${escapeAttr(leagueTitle)}">${seatPlayerLines(playerName)}</span></button>`;
           case "elo":
             return `<button class="diplomacy-identity${leads("elo")}" data-hud-col="elo" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field diplomacy-elo" title="${escapeAttr(playerEloTitle(p))}">` +
@@ -28203,7 +28270,7 @@ function drawPlayerHud() {
           `data-hud-action="${answers}" data-hud-civ="${p.id}" ` +
           `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · ${escapeAttr(does)}" ` +
           `aria-label="${label}; ${escapeAttr(does[0].toLowerCase() + does.slice(1))}">` +
-          `<b>${kind === "score" ? ribbonScore(value)
+          `<b>${kind === "game_elo" ? value ?? "-" : kind === "score" ? ribbonScore(value)
             : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : ribbonStat(value)}</b>${markerHtml}</button>`;
       };
       const citiesOpen = openCityPlayer?.id === p.id;
@@ -28806,9 +28873,13 @@ function drawDossierWindows(majors, rankById, relationById) {
 // setting up a game was shown it: a visitor who watched asked on 2026-11-13
 // that "leaders and civs should have abilities", which they had.
 function civAbilityLine(civ, leader) {
-  const ability = typeof fdAbility === "function" ? fdAbility(civ, leader) : null; // that script may still be coming
-  if (!ability?.text) return "";
-  return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
+  const abilities = typeof fdAbilities === "function" ? fdAbilities(civ, leader)
+    : (typeof fdAbility === "function" ? [fdAbility(civ, leader)] : []); // that script may still be coming
+  const parts = abilities.filter(ability => ability?.text);
+  if (!parts.length) return "";
+  return `<p class="dossier-ability">${parts.map(ability =>
+    `<span class="dossier-ability-part">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</span>`
+  ).join(" ")}</p>`;
 }
 
 // A dossier answers "what is this civilization actually trying to do", which
@@ -28826,7 +28897,7 @@ function civDossier(p, rank, relation) {
   const planAge = plan ? Math.max(0, (state.turn || 0) - (plan.assessed_turn || 0)) : null;
   const forces = plan?.forces || [];
   const forceChips = forces.slice(0, 6).map(force =>
-    `<span class="force-chip ${force.posture}" title="${titleCase(force.posture)} · ${force.units} ${force.domain === "sea" ? "naval" : "land"} units` +
+    `<span class="force-chip ${force.posture}" title="${titleCase(force.posture)} · ${force.units} ${force.domain === "sea" ? "naval" : "land"} unit${force.units === 1 ? "" : "s"}` +
     ` · objective ${force.objective?.[0]},${force.objective?.[1]} · local strength ${Math.round((force.strength_ratio || 0) * 100)}%` +
     ` of the defenders · readiness ${Math.round((force.readiness || 0) * 100)}%">` +
     `${force.domain === "sea" ? "⚓" : "⚔"} ${titleCase(force.posture)} ×${force.units}</span>`).join("");
@@ -28853,7 +28924,7 @@ function civDossier(p, rank, relation) {
         noVictoryPath
           ? "No victory condition was enabled, so no seat could win when the game began"
           : "Worked out before the first turn from " +
-            (ratedPrior ? "each player's Elo rating, " : "") +
+            (ratedPrior ? "each player’s Elo rating, " : "") +
             "the number of players, " +
             "their civilizations and the bonuses the difficulty setting gives each. " +
             "Nothing that happens in the game changes it" +
@@ -28867,13 +28938,18 @@ function civDossier(p, rank, relation) {
           ? noVictoryPath
             ? "No victory condition is enabled, so this game cannot produce a winner"
             : "Out of the game: an empire with no cities and no settler to found one cannot win"
-          : "The odds at the start, corrected by how the game stands: Score, military " +
-            "strength, cities held and how close this player is to its nearest " +
-            "victory, with its tech lead counting toward Science. The correction " +
-            "counts for more as the turn limit nears" +
+          : (p.game_elo
+              ? `How often a player stood like this in ${state.players.some(seat => seat.game_elo?.level)
+                  ? "recorded games of Civ VI" : "CIVVIS’s own games"} and won: its Score, cities, ` +
+                "output, research, army and nearest victory against its rivals’, and the ratings"
+              : "The odds at the start, corrected by how the game stands: Score, military " +
+                "strength, cities held and how close this player is to its nearest " +
+                "victory, with its tech lead counting toward Science. The correction " +
+                "counts for more as the turn limit nears") +
             (Number.isFinite(dossierStanding) && dossierStanding !== 0
               ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against its rivals`
-              : "") + teamOdds);
+              : "") + teamOdds) +
+    (p.game_elo ? row("Game Elo", p.game_elo.elo, escapeAttr(gameEloNote(p))) : "");
   const leagueRows = isPerson
     ? row("Player", `${seatPlayerName(p)} (you)`,
         "A handle for this game only: nothing is being rated, so it goes no further") +
@@ -28884,6 +28960,9 @@ function civDossier(p, rank, relation) {
       (playerHudEloValue(p) === null ? ""
         : row("Elo", playerEloLabel(p), escapeAttr(playerEloTitle(p)))) +
       oddsRows
+    : p.ai_controller
+    ? row("Agent", escapeAttr(p.ai_strat_label || p.ai_controller), "Which AI plays this seat") +
+      row("Nickname", escapeAttr(p.ai_name), "Generated for this AI seat") + oddsRows
     : p.ai_name
     ? row("AI player", seatPlayerName(p),
         strategy ? `Generated from this AI's ${titleCase(strategy)} strategy` : "Generated for this AI seat") +
@@ -29086,7 +29165,7 @@ function drawQuickDeals() {
   document.querySelectorAll(".trade-filter").forEach(button =>
     button.classList.toggle("active", button.dataset.filter === tradeFilter));
   document.getElementById("tradecount").textContent = `${visible.length} ${visible.length === 1 ? "offer" : "offers, the best for you first"}`;
-  balance.innerHTML = `<span>🪙 ${compactStat(state.me.gold)} Gold</span>` +
+  balance.innerHTML = `<span>🪙 ${compactStat(state.me.gold)} Gold</span> ` +
     `<span>⚜ ${compactStat(state.me.diplomatic_favor || 0)} Favor</span>`;
   if (!visible.length) {
     list.innerHTML = `<div class="trade-empty"><b>No ${tradeFilter === "all" ? "" : tradeFilter.replace("_", " ") + " "}deal that both sides would accept right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`;
@@ -29101,7 +29180,7 @@ function drawQuickDeals() {
       <div class="deal-icon">${tradeItemIcon(deal.item)}</div>
       <div class="deal-main"><div class="deal-name">${direction} ${workKindWords(deal.item)}</div>
         <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · <span class="mutual-gain" title="How much more, in Gold, each side values what it gets than what it gives">gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}</span></div>
-        <div class="deal-terms">${give.join("")}<span class="term-arrow">→</span>${get.join("")}</div></div>
+        <div class="deal-terms">${give.join(" ")} <span class="term-arrow">→</span> ${get.join(" ")}</div></div>
       <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button></div>
     </article>`;
   }).join("");
@@ -29863,7 +29942,7 @@ async function sendFromEmpire(action) {
 }
 function empireGroup(heading, note, body) {
   return `<div class="empire-group"><div class="empire-heading">${heading}` +
-    (note ? `<span>${note}</span>` : "") + `</div>${body}</div>`;
+    (note ? ` <span>${note}</span>` : "") + `</div>${body}</div>`;
 }
 function empireGrid(cards, empty) {
   return cards.length ? `<div class="empire-grid">${cards.join("")}</div>`
@@ -29893,7 +29972,7 @@ function empireCities() {
       const left = turns === Infinity ? null : turns;
       const trouble = [];
       if (city.hp !== undefined && city.hp < 200) trouble.push(`damaged, ${Math.round(city.hp)} of 200 health`);
-      if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenities short`);
+      if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenit${city.amenity_surplus === -1 ? "y" : "ies"} short`);
       if (city.housing !== undefined && city.pop >= city.housing) trouble.push("out of housing");
       if (city.loyalty_state && city.loyalty_state !== "loyal") trouble.push(titleCase(city.loyalty_state));
       return empireCard({
@@ -30033,6 +30112,7 @@ function empireGovernment() {
   const others = Object.entries(RULES.governments || {})
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
   const inHand = hand.length;
+  const unlocked = (me.available_policies || []).length;
   return empireGroup("Government", current, empireGrid(govs, over ||
       (others ? me.government_change_cost > 0
         ? `Changing government costs ${Math.round(me.government_change_cost)} Gold now, more than you have. It is free on a turn you finish a civic.`
@@ -30041,14 +30121,16 @@ function empireGovernment() {
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "none right now"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
-    empireGroup("Cards in hand", `${inHand} unlocked`,
-      empireGrid(slottable, over || (inHand
-        ? "Every slot that could take one is full. Remove a card to choose another."
-        : "Every unlocked card is already slotted.")));
+    empireGroup("Cards in hand", unlocked ? `${inHand} unlocked` : "none unlocked yet",
+      empireGrid(slottable, over || (!unlocked
+        ? "No policy cards unlocked yet."
+        : inHand
+          ? "Every slot that could take one is full. Remove a card to choose another."
+          : "Every unlocked card is already slotted.")));
 }
 
 // `Game::pantheon_faith_cost`: 25, at the game speed's price.
-const pantheonFaith = () => Math.floor(25 * ({online: 50, quick: 67, epic: 150, marathon: 300}[state.game_speed] || 100) / 100);
+const pantheonFaith = () => Math.floor(25 * gameSpeedPercent() / 100);
 function empireReligion() {
   const me = state.me;
   const beliefs = RULES.beliefs || {};
@@ -30140,7 +30222,7 @@ function empireGreatPeople() {
         : `Great ${titleCase(kind)}`,
       cls: recruit.has(kind) ? "filled" : "",
       note: `<div class="empire-meter"><b>${points}</b>` +
-        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") + greatPersonPace(kind, offer) +
+        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : points === 1 ? " point" : " points") + greatPersonPace(kind, offer) +
         ` · you have recruited <b>${claimed}</b></div>` +
         (offer && greatPersonWords(offer.id).length
           ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
@@ -30152,7 +30234,7 @@ function empireGreatPeople() {
           ? `<div class="empire-meter" style="color:var(--danger)">${escapeAttr(offer.blocked.replace(/^./, c => c.toUpperCase()))}</div>`
           : ""),
       actions: (recruit.has(kind) ? [empireAct(recruit.get(kind), "Recruit", "primary")] : [])
-        .concat(pass.has(kind) && offer ? [empireAct(pass.get(kind), `Pass · ${Math.round(offer.pass)} points`, "",
+        .concat(pass.has(kind) && offer ? [empireAct(pass.get(kind), `Pass · ${Math.round(offer.pass)} point${Math.round(offer.pass) === 1 ? "" : "s"}`, "",
           `You give up ${offer.name} for good. The price falls by ${Math.round(offer.pass)} for everyone else, and you keep the rest of your points`)] : [])
         .concat(offers),
     });
@@ -30221,7 +30303,7 @@ function empireGovernors() {
     });
   });
   const plain = assign.map(a => empireCard({
-    title: cityName(a.city), kind: "Assign a governor",
+    title: cityName(a.city), kind: "Assign a Governor",
     note: "Send the next available Governor to this city.",
     actions: [empireAct(a, "Assign", "primary")],
   }));
@@ -30334,7 +30416,7 @@ function empireSpies() {
       .concat(missions.filter(a => a.spy === spy.id)
         .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
-        .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)}<small>${escapeAttr((RULES.promotions?.[a.promotion] || {}).note || "")}</small>`, "worded")));
+        .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)} <small>${escapeAttr((RULES.promotions?.[a.promotion] || {}).note || "")}</small>`, "worded")));
     return empireCard({
       title: `Agent #${spy.id}`,
       kind: `${spyRank(spy)}${(spy.promotions || []).length
@@ -30438,7 +30520,7 @@ function empireClimate() {
           ` · until turn ${drought.ends}`,
         actions: tiles.length && Array.isArray(tiles[0]) ? [go(tiles[0])] : []});
     }));
-  return empireGroup("The world's climate",
+  return empireGroup("The world’s climate",
       "Phases advance as the world burns fuel, and each one hits harder",
       empireGrid(overview, "")) +
     empireGroup("Weather in sight", `${weather.length} event${weather.length === 1 ? "" : "s"}`,
@@ -30475,7 +30557,7 @@ function empireHistory() {
   });
   const score = Math.round(Number(me.era_score) || 0);
   return empireGroup("Timeline",
-    `your latest ${events.length === 1 ? "event" : `${events.length} events`} · era score ${score}`,
+    `${events.length ? `your latest ${events.length === 1 ? "event" : `${events.length} events`}` : "no events yet"} · era score ${score}`,
     empireGrid(cards, "Nothing has happened to you yet. Found a city."));
 }
 
@@ -30508,7 +30590,7 @@ function empireEra() {
     `<div class="empire-card-note">${score} era score · Dark below ${normal} · ` +
     `Normal from ${normal} · Golden from ${golden}</div>`;
   const overview = [empireCard({title: `${titleCase(me.age || "normal")} Age`, kind: `${era} Era`,
-    note: `Heading for a ${heading}` + meter})];
+    note: `Heading for a ${heading} ` + meter})];
   const taken = (me.dedications || []).map(name => empireCard({
     title: `✦ ${escapeAttr(titleCase(name))}`, kind: "Dedicated", note: escapeAttr(dedicationWords(name))}));
   const choices = legalFor("choose_dedication").map(action => empireCard({
@@ -30688,10 +30770,11 @@ function drawDiplomacy() {
     const expiry = pending && pending.expires > state.turn
       ? `Expires turn ${pending.expires}` : "";
     const stuck = actions.some(action => action.type === "accept_deal") ? "" : ". You cannot accept it as things stand.";
+    const summary = pending ? dealWords(pending, true) + stuck : "";
     inbox += `<div class="diplo-proposal">` +
       `<div class="diplo-proposal-title">${from ? `${from.civ} proposes` : `Proposal #${id}`}` +
-      `<span class="diplo-subtitle" style="margin-left:8px">${expiry}</span></div>` +
-      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending, true) + stuck)}</div>` : "") +
+      (expiry ? ` <span class="diplo-subtitle" style="margin-left:8px">${expiry}</span>` : "") + `</div>` +
+      (summary ? `<div class="leader-agenda">${escapeAttr(summary.charAt(0).toUpperCase() + summary.slice(1))}</div>` : "") +
       `<div class="leader-actions">` +
       actions.map(action => diploButton(action,
         action.type === "accept_deal" ? "✔ Accept" : "✕ Reject",
@@ -30773,7 +30856,7 @@ function drawDiplomacy() {
           diploButton(action, "☒ Denounce", "",
             denounceWords())));
       const meter = (label, value, tone = "") =>
-        `<div class="leader-meter"><span>${label}</span><b class="${tone}">${value}</b></div>`;
+        `<div class="leader-meter"><span>${label}</span> <b class="${tone}">${value}</b></div>`;
       const missionName = mission => mission ? titleCase(mission.kind || "delegation") : "none";
       // A city-state has no leader, no agenda and no opinion of anyone. Its
       // relationship is envoys and suzerainty, so say that instead of six
@@ -30801,9 +30884,9 @@ function drawDiplomacy() {
       return `<div class="leader ${atWar ? "at-war" : ""} ${player.allied ? "allied" : ""}" ` +
         `data-seat="${player.id}">` +
         `<div class="leader-head">${player.is_minor ? "" : fdCrest(player.civ, "fd-crest-small")}` +
-        `<span class="leader-name">${player.leader || player.civ}</span>` +
+        `<span class="leader-name">${player.leader || player.civ}</span> ` +
         `<span class="leader-civ">${player.is_minor
-          ? `${player.cs_type ? titleCase(player.cs_type) + " city" : "City"}-state` : player.civ}</span>` +
+          ? `${player.cs_type ? titleCase(player.cs_type) + " city" : "City"}-state` : player.civ}</span> ` +
         `<span class="leader-stance ${stance}">${stanceWord}</span></div>` +
         (player.agenda ? `<div class="leader-agenda"><b>${player.agenda.name}</b> — ` +
           `${player.agenda.description}</div>` : "") +
@@ -30988,7 +31071,7 @@ function beginCitizenPick(cityId, said) {
   closeCityScreen();
   sel = null; selCity = city;
   document.getElementById("site-pick-text").textContent = said ||
-    `${city.name}: ${city.citizens.worked_tiles.length} of ${city.pop} citizens on the land` +
+    `${city.name}: ${city.citizens.worked_tiles.length} of ${city.pop} ${city.pop === 1 ? "citizen" : "citizens"} on the land` +
     (inDistricts ? `, ${inDistricts} in districts` : "") +
     (placed.size ? `, ${placed.size} placed by hand (ringed)` : "") +
     ` · press a tile to place a citizen there or release one` +
@@ -31167,7 +31250,7 @@ function yieldWords(yields) {
   return Object.entries(yields)
     .filter(([, amount]) => amount)
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
-      `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
+      `${YIELD_MARKS[kind] ? `${YIELD_MARKS[kind]} ` : ""}${titleCase(kind)}`);
 }
 // What the open city sells for more Gold or Faith than the player has. The legal
 // orders cannot name it, so a player could not learn what a Missionary costs until
@@ -31213,7 +31296,7 @@ function itemNote(item, takes = 0) {
     if (spec.ranged_strength) parts.push(`${Math.round(spec.ranged_strength + more)} ranged`);
     if (spec.bombard_strength) parts.push(`${Math.round(spec.bombard_strength + more)} bombard`);
     if (spec.moves) parts.push(`${Math.round(spec.moves)} movement`);
-    if (spec.charges) parts.push(`${spec.charges} charges`);
+    if (spec.charges) parts.push(`${spec.charges} charge${spec.charges === 1 ? "" : "s"}`);
     // What it takes to train, as this city is asked for it, and to keep.
     const resource = titleCase(spec.requires_resource || "");
     if (resource) parts.push(`needs ${takes ? `${Math.round(takes)} ` : ""}${resource}`);
@@ -31222,7 +31305,7 @@ function itemNote(item, takes = 0) {
     return parts.join(" · ");
   }
   if (item.repair) return "Pillaged. It pays nothing until it is mended.";
-  if (item.product) return "A product of this city's corporation.";
+  if (item.product) return "A product of this city’s corporation.";
   if (item.project) {
     const words = (RULES.project_words || {})[item.project] || [];
     const resource = titleCase((RULES.projects[item.project] || {}).requires_resource || "");
@@ -31425,9 +31508,9 @@ const CITY_BUILD_TABS = [["production", "⚙ Production"], ["gold", "💰 Buy ·
 function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
   return (onclick ? `<button class="build-item${current ? " current" : ""}" type="button" ` +
     `title="${escapeAttr(title)}" onclick='${onclick}'>` : `<div class="build-item dear" title="${escapeAttr(title)}">`) +
-    `<span class="build-glyph">${glyph}</span>` +
+    `<span class="build-glyph">${glyph}</span> ` +
     `<span class="build-text"><span class="build-name">${name}</span>` +
-    (note ? `<span class="build-note">${note}</span>` : "") + `</span>` +
+    (note ? ` <span class="build-note">${note}</span>` : "") + `</span> ` +
     `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
 function drawCityScreen() {
@@ -31470,7 +31553,7 @@ function drawCityScreen() {
     const each = `${titleCase(kind)} per turn${kind === "food" ? foodWords() : ""}`;
     const body =
       `<i class="city-yield-icon" style="--cell:${CIV6_YIELD_ICON_INDEX.get(kind)};--fill:${YPIP[kind]}"></i>` +
-      `<b>${Math.round((yields[kind] || 0) * 10) / 10}</b><span>${titleCase(kind)}</span>`;
+      `<b>${Math.round((yields[kind] || 0) * 10) / 10}</b> <span>${titleCase(kind)}</span>`;
     if (!emphasis)
       return `<div class="city-yield" title="${each}">${body}</div>`;
     const stance = cityFocusStance(Number(emphasis[kind]) || 0);
@@ -31483,10 +31566,10 @@ function drawCityScreen() {
       (stance ? `<em class="city-focus-mark">${favoured ? "✓" : "✕"}</em>` : "") + `</button>`;
   };
   const meter = (label, note, bar) =>
-    `<div class="city-meter"><div class="row"><span class="small">${label}</span>` +
+    `<div class="city-meter"><div class="row"><span class="small">${label}</span> ` +
     `<b>${note}</b></div>${bar}</div>`;
   const fact = (label, value) =>
-    `<div class="city-fact"><span class="small">${label}</span><b>${value}</b></div>`;
+    `<div class="city-fact"><span class="small">${label}</span> <b>${value}</b></div>`;
   const growth = cityGrowth(city);
   const queueCost = current ? city.queue_cost || itemCost(current) : 0;
   const queueTurns = current ? buildTurns(city) : null;
@@ -31509,7 +31592,7 @@ function drawCityScreen() {
     fact("Amenities", `${city.amenities} of ${city.amenities_required} needed`) +
     fact("Loyalty", `${Math.round(city.loyalty)} · ${titleCase(city.loyalty_state || "")}` +
       ` (${city.loyalty_per_turn >= 0 ? "+" : ""}${Math.round(city.loyalty_per_turn)})`) +
-    (governor ? `<div class="city-fact wide"><span class="small">Governor</span>` +
+    (governor ? `<div class="city-fact wide"><span class="small">Governor</span> ` +
       `<b>${governor.name} · ${governor.title} · ${governorStatus(governor)}</b></div>` : "") +
     `</div>`;
 
@@ -31521,14 +31604,14 @@ function drawCityScreen() {
   dossier += `<div class="city-tools">` +
     (plotBuys.length
       ? `<button type="button" title="Every plot the treasury can afford is priced on the map" ` +
-        `onclick="beginPlotPick(${city.id})">⬡ Purchase tile` +
+        `onclick="beginPlotPick(${city.id})">⬡ Purchase tile ` +
         `<small>from ${Math.round(plotBuys[0].cost)} Gold</small></button>` : "") +
     // Placing citizens needs a server that says which are placed.
     (city.citizens && Array.isArray(city.citizens.locked)
       ? `<button type="button" title="See who works which tile, and place a citizen by hand" ` +
         `onclick="beginCitizenPick(${city.id})">☻ Manage citizens` +
         (city.citizens.locked.length
-          ? `<small>${city.citizens.locked.length} placed</small>` : "") + `</button>` : "") +
+          ? ` <small>${city.citizens.locked.length} placed</small>` : "") + `</button>` : "") +
     `<button type="button" aria-expanded="${cityDetailsOpen}" ` +
     `onclick="toggleCityDetails()">${cityDetailsOpen ? "▾" : "▸"} City details</button></div>`;
   const strikes = cityStrikeButtons(city.id);
@@ -31543,19 +31626,19 @@ function drawCityScreen() {
           `<span class="city-tag ${cls}">${titleCase(name)}</span>`).join("")}</div>`
       : `<div class="empty-state">None yet.</div>`;
     dossier +=
-      `<div class="city-group"><div class="city-group-head">Districts<span>${districts.length}</span></div>` +
+      `<div class="city-group"><div class="city-group-head">Districts <span>${districts.length}</span></div>` +
       tags(districts, "district") + `</div>` +
-      `<div class="city-group"><div class="city-group-head">Buildings<span>${buildings.length}</span></div>` +
+      `<div class="city-group"><div class="city-group-head">Buildings <span>${buildings.length}</span></div>` +
       tags(buildings, "") + `</div>`;
     if (wonders.length) {
-      dossier += `<div class="city-group"><div class="city-group-head">Wonders<span>${wonders.length}</span></div>` +
+      dossier += `<div class="city-group"><div class="city-group-head">Wonders <span>${wonders.length}</span></div>` +
         tags(wonders, "wonder") + `</div>`;
     }
     if (city.citizens) {
       const specialists = city.citizens.specialists || [];
-      dossier += `<div class="city-group"><div class="city-group-head">Citizens` +
-        `<span>${city.citizens.worked_tiles.length} tiles · ${specialists.length} specialists</span></div>` +
-        `<div class="row"><span class="small">Focus</span><b>${titleCase(city.citizens.focus)}</b></div>` +
+      dossier += `<div class="city-group"><div class="city-group-head">Citizens ` +
+        `<span>${city.citizens.worked_tiles.length} tile${city.citizens.worked_tiles.length === 1 ? "" : "s"} · ${specialists.length} specialist${specialists.length === 1 ? "" : "s"}</span></div>` +
+        `<div class="row"><span class="small">Focus</span> <b>${titleCase(city.citizens.focus)}</b></div>` +
         (specialists.length
           ? `<div class="city-tags">${specialists.map(job =>
               `<span class="city-tag">${titleCase(job)}</span>`).join("")}</div>` : "") +
@@ -31567,7 +31650,7 @@ function drawCityScreen() {
     document.getElementById("cityscreen-build").innerHTML =
       `<div class="build-head"><div class="build-title">${escapeAttr(
         titleCase(state.players[city.owner]?.civ || "Rival"))} city</div></div>` +
-      `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing` +
+      `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing ` +
       `<span>${!current ? "nothing" : queueTurns === Infinity ? "stalled" : `${turnsWord(queueTurns)} left`}</span></div>` +
       (current ? `<div class="build-item current"><span class="build-glyph">` +
         `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
@@ -31623,33 +31706,33 @@ function drawCityScreen() {
     `</div></div><div class="build-scroll">`;
   if (purchasing) {
     const purse = cityBuildTab === "faith" ? state.me.faith : state.me.gold;
-    build += `<div class="city-group"><div class="city-group-head">Treasury` +
+    build += `<div class="city-group"><div class="city-group-head">Treasury ` +
       `<span>${Math.round(purse)} ${titleCase(cityBuildTab)}</span></div></div>`;
   } else if (current) {
-    build += `<div class="city-group"><div class="city-group-head">Producing` +
+    build += `<div class="city-group"><div class="city-group-head">Producing ` +
       `<span>${queueTurns === Infinity ? "stalled" : `${turnsWord(queueTurns)} left`}</span></div>` +
       `<div class="build-item current"><span class="build-glyph">` +
-      `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
+      `${current.unit ? "⚔" : prodGlyph(current)}</span> ` +
       `<span class="build-text"><span class="build-name">${escapeAttr(itemPlainName(current))}</span>` +
       prog(banked, queueCost, "#d7b66a") + `</span></div></div>`;
   } else {
-    build += `<div class="city-group"><div class="city-group-head">Producing<span>nothing</span></div>` +
+    build += `<div class="city-group"><div class="city-group-head">Producing <span>nothing</span></div>` +
       `<div class="empty-state">${Math.round(banked) ? `${Math.round(banked)} ⚙ saved for the next build.` : "Choose what to build below."}</div></div>`;
   }
   if (!purchasing) {
     const queued = cityQueueFor(city.id);
-    build += `<div class="city-group"><div class="city-group-head">Queue` +
+    build += `<div class="city-group"><div class="city-group-head">Queue ` +
       `<span>${queued.length ? `${queued.length} to follow` : "empty"}</span></div>` +
       (queued.length ? `<div class="build-list">` + queued.map((held, index) =>
-        `<div class="build-item queued"><span class="build-glyph">${index + 1}</span>` +
-        `<span class="build-text"><span class="build-name">${escapeAttr(held.name)}</span></span>` +
+        `<div class="build-item queued"><span class="build-glyph">${index + 1}</span> ` +
+        `<span class="build-text"><span class="build-name">${escapeAttr(held.name)}</span></span> ` +
         `<button type="button" class="build-unqueue" title="Take it off the queue" ` +
         `aria-label="Take ${escapeAttr(held.name)} off the queue" ` +
         `onclick="unqueueCityItem(${city.id},${index})">✕</button></div>`).join("") + `</div>` : "") +
       `<button type="button" class="build-queue-mode" aria-pressed="${cityQueueMode}" ` +
       `title="While this is on, a row is added after what the city is building instead of replacing it. Shift-click does the same for one row." ` +
       `onclick="toggleCityQueueMode()">☰ ${cityQueueMode
-        ? "Adding to the queue" : "Add to queue"}<small class="by-mouse">or Shift-click a row</small></button></div>`;
+        ? "Adding to the queue" : "Add to queue"} <small class="by-mouse">or Shift-click a row</small></button></div>`;
   }
   let listed = 0;
   for (const category of order) {
@@ -31678,7 +31761,7 @@ function drawCityScreen() {
       group.sort((a, b) => rank(a) - rank(b) || home(a).localeCompare(home(b)) ||
         priced(a) - priced(b));
     }
-    build += `<div class="city-group"><div class="city-group-head">${category}` +
+    build += `<div class="city-group"><div class="city-group-head">${category} ` +
       `<span>${group.length}</span></div><div class="build-list">` +
       group.map((entry, index) => {
         const district = home(entry);
@@ -31713,8 +31796,8 @@ function drawCityScreen() {
         const several = entry.sites.length > 1;
         return lead + cityBuildRow({glyph, name, current: isCurrent,
           note: (several ? `<span class="build-sites">Choose a tile · ${entry.sites.length} sites</span>` : "") +
-            (note || ""),
-          cost: `<b>${turns === Infinity ? "—" : turnsWord(turns)}</b>` +
+            (several && note ? " " : "") + (note || ""),
+          cost: `<b>${turns === Infinity ? "—" : turnsWord(turns)}</b> ` +
             `<small>${Math.round(cost)} ⚙</small>`,
           onclick: several ? `pickSiteFromCity(event,${city.id},${itemId})`
             : `orderFromCity(event,${JSON.stringify(entry.sites[0])})`,
@@ -31974,7 +32057,7 @@ function drawUbar() {
     h += `<button title="Keep exploring by itself, turn after turn, until you stop it (E)" onclick='exploreHere()'>🧭 Explore</button>`;
   if (standing)
     h += `<button title="Take this unit off standing orders" onclick='unitOrders.delete(${u.id});drawUbar();drawTurnLoop()'>⏻ ${standing === "goto" || standing === "explore" ? "Halt" : "Wake"}</button>`;
-  h += `<button onclick='sel=null;draw();drawUbar();drawTurnLoop()'>✕</button>`;
+  h += `<button type="button" aria-label="Deselect unit" title="Deselect unit" onclick='sel=null;draw();drawUbar();drawTurnLoop()'>✕</button>`;
   if (standing) {
     const travel = unitTravelOrder(u);
     h += `<div class="small" style="margin-top:6px">${
@@ -31995,8 +32078,8 @@ function prog(v, total, color) {
   return `<div class="bar"><div style="width:${pct}%;background:${color}"></div></div>` +
          `<span class="small">${Math.round(v)}/${Math.round(total)}</span>`;
 }
-function sel1(id, opts, boosted) {
-  return `<select id="${id}"><option value="">— choose —</option>` +
+function sel1(id, opts, boosted, label) {
+  return `<select id="${id}"${label ? ` aria-label="${escapeAttr(label)}"` : ""}><option value="">— choose —</option>` +
     opts.map(o => `<option value="${o}">${o.replaceAll("_"," ")}${boosted.includes(o) ? " ⚡" : ""}</option>`).join("") +
     `</select>`;
 }
@@ -32167,7 +32250,7 @@ function drawResearchSlot(el, kind, name, progress, total, perTurn, boosted) {
       const id = kind === "science" ? "rsel" : "csel";
       const action = kind === "science" ? "research" : "civic";
       const options = legalFor(action).map(a => a[kind === "science" ? "tech" : "civic"]);
-      el.innerHTML = sel1(id, options, boosted);
+      el.innerHTML = sel1(id, options, boosted, kind === "science" ? "Choose technology" : "Choose civic");
       hook(id, v => send(kind === "science" ? {type: "research", tech: v} : {type: "civic", civic: v}));
     }
     return;
@@ -32287,7 +32370,7 @@ function strategyPlanHtml(p) {
       ? `<span class="ai-plan ${reasonEscape(strategy)}">${titleCase(strategy)}</span>` : "",
       DOCTRINE_STORY[strategy] || "The medium-term plan research, production, treasury and armies are all serving") +
     (plan ? row("Campaign", target,
-        target ? "The rival this plan's armies are aimed at. This does not mean war has been declared" : "") +
+        target ? "The rival this plan’s armies are aimed at. This does not mean war has been declared" : "") +
       row("Defending", plan.threatened_city ? reasonEscape(plan.threatened_city.name) : "",
         plan.threatened_city ? "The city under the most pressure right now" : "") +
       (chips ? `<div class="dossier-row dossier-chips"><span>Forces</span><b>${chips}</b></div>` : "") +
@@ -32316,9 +32399,10 @@ const SITE_AGENT_STORY = "CIVVIS's own rule-based agent, written in Rust and run
 function siteAgentName(p) {
   return p?.ai_username
     ? `${reasonEscape(seatPlayerName(p))}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
+    : p?.ai_controller ? reasonEscape(p.ai_strat_label || p.ai_controller)
     : "CIVVIS Advanced AI";
 }
-const LIVE_SEAT_STORY = "CIVVIS's rule-based agent gives every order for this seat inside a real game of Civilization VI";
+const LIVE_SEAT_STORY = "CIVVIS’s rule-based agent gives every order for this seat inside a real game of Civilization VI";
 
 // What each doctrine asks of the empire, in the terms the assessment that
 // picks it uses (`src/ai/advanced/assessment.rs`).
@@ -32447,7 +32531,7 @@ function tacticsSideHtml(p, picked) {
   const forces = plan?.forces || [];
   const chips = forces.slice(0, 6).map(force =>
     `<span class="force-chip ${force.posture}" title="${reasonEscape(`${titleCase(force.posture)} · ` +
-      `${force.units} ${force.domain === "sea" ? "naval" : "land"} units · objective ` +
+      `${force.units} ${force.domain === "sea" ? "naval" : "land"} unit${force.units === 1 ? "" : "s"} · objective ` +
       `${force.objective?.[0]},${force.objective?.[1]} · local strength ` +
       `${Math.round((force.strength_ratio || 0) * 100)}% of the defenders · readiness ` +
       `${Math.round((force.readiness || 0) * 100)}%`)}">` +
@@ -32473,8 +32557,8 @@ function tacticsSideHtml(p, picked) {
       "The doctrine this AI is fighting under — the plan its orders serve") +
     row("Objective", objective,
       plan?.target_civ && plan?.target_city && plan.target_civ !== plan.target_city.owner_civ
-        ? `The city this side's fighting is aimed at, in a campaign against ${plan.target_civ}`
-        : "The city or civilization this side's fighting is aimed at") +
+        ? `The city this side’s fighting is aimed at, in a campaign against ${plan.target_civ}`
+        : "The city or civilization this side’s fighting is aimed at") +
     row("Defending", plan?.threatened_city ? reasonEscape(plan.threatened_city.name) : "",
       "The city this side expects to lose first") +
     (chips
@@ -32493,7 +32577,7 @@ function tacticsSideHtml(p, picked) {
     row("Damage dealt", dealt ? String(dealt) : "",
       "Battle damage dealt by the units still standing — losses take their tally with them") +
     row("Researching", researchValue,
-      "What this side is researching at the arena's tech pace") +
+      "What this side is researching at the arena’s tech pace") +
     `</div>`;
 }
 
@@ -32610,7 +32694,7 @@ function drawGeneProgram() {
   const seats = program.ranking?.seats || 0;
   const through = geneRankingDate(program.ranking?.newest_end);
   sum.textContent = `${inForce.length} on`;
-  sum.title = `${inForce.length} genes are steering ` + (live ? "this player" : "every major civilization in this game") + ".";
+  sum.title = `${inForce.length} ${inForce.length === 1 ? "gene is" : "genes are"} steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
       `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
@@ -33147,7 +33231,7 @@ function drawEvents() {
   const nextScope = narrowed ? `${events.length} of ${held.length}` : "";
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
-    ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
+    ? `${view} — ${events.length} of ${held.length} ${held.length === 1 ? "entry" : "entries"} matching this filter` : view;
   if (scope.title !== nextTitle) scope.title = nextTitle;
   if (inClosedSidebarSection(el)) return;
   const signature = `${eventViewKey(state)}|${eventFilters.player}|${eventFilters.kind}|` +
@@ -33167,8 +33251,8 @@ function drawEvents() {
     el.innerHTML = `<div class="empty-state">${held.length
       ? "Nothing in this log matches that filter."
       : (playerView
-        ? `Waiting for ${player.civ}'s next turn…`
-        : "The world is quiet—for now.")}</div>`;
+        ? `Waiting for ${player.civ}’s next turn…`
+        : "The world is quiet — for now.")}</div>`;
     return;
   }
   writeListRows(el, events.map(e =>
@@ -33970,7 +34054,7 @@ function drawWarLog() {
     // engine has already combined and deduplicated all fronts in the conflict.
     const moments = [...(war.highlights || [])].sort((a, b) => a.turn - b.turn).map(moment =>
       `<div class="war-moment ${WAR_MOMENT_TONE[moment.kind] || ""}">` +
-      `<em>Turn ${moment.turn}</em><span>${warMomentText(moment)}</span></div>`).join("");
+      `<em>Turn ${moment.turn}</em> <span>${warMomentText(moment)}</span></div>`).join("");
     const settlements = (war.peace_terms || []).map(peace =>
       `<div class="war-settlement"><b>Turn ${peace.turn} · ${warEntityLink(peace.first)}–${warEntityLink(peace.second)}</b>` +
       `<ul>${(peace.terms || []).map(term => `<li>${term}</li>`).join("")}</ul></div>`
@@ -33998,13 +34082,13 @@ function drawWarLog() {
     const mapActionTitle = watched
       ? "Held in place while the rest of the log moves around it — click to release"
       : (over
-        ? "View what became of this war's final battlefield, and hold this entry in place"
-        : "Focus the map on this war's active theater, and hold this entry in place");
+        ? "View what became of this war’s final battlefield, and hold this entry in place"
+        : "Focus the map on this war’s active theater, and hold this entry in place");
     return `<div class="war-card${over ? " ended" : ""}${conquest ? " conquest" : ""}` +
       `${detonations ? " nuclear" : ""}${watched ? " watched" : ""}" ` +
       `data-war-key="${escapeAttr(warLogKey(war))}">` +
-      `<div class="war-period"><span>Started<b>Turn ${war.started}</b></span>` +
-      `<span>${over ? "Ended" : "Status"}<b>${over ? `Turn ${war.ended}` : `Ongoing · ${length} turn${length === 1 ? "" : "s"}`}</b>${nuclearBadge}</span>` +
+      `<div class="war-period"><span>Started <b>Turn ${war.started}</b></span> ` +
+      `<span>${over ? "Ended" : "Status"} <b>${over ? `Turn ${war.ended}` : `Ongoing · ${length} turn${length === 1 ? "" : "s"}`}</b>${nuclearBadge ? ` ${nuclearBadge}` : ""}</span> ` +
       `<button type="button" class="war-map-action${over ? " aftermath" : ""}${watched ? " watching" : ""}" ` +
       `data-war-key="${escapeAttr(warLogKey(war))}" aria-pressed="${watched ? "true" : "false"}" ` +
       `title="${escapeAttr(mapActionTitle)}" ` +
@@ -34073,7 +34157,7 @@ function drawSide(force = true) {
       : titleCase(me.government || "None yet");
     const tried = new Set(me.past_governments || []);
     let politics =
-      `<div class="row"><span class="muted">Current</span><b>${current}</b></div>` +
+      `<div class="row"><span class="muted">Current</span> <b>${current}</b></div>` +
       (SPEC ? "" : govs.map(a => `<button title='${tried.has(a.government)
         ? "You have held it before: 2 turns of Anarchy." : "New to you: no Anarchy."} ${escapeAttr(((RULES.governments || {})[a.government] || {}).note || "").replaceAll("'", "&#39;")}' ` +
         `onclick='send({type:"government",government:"${a.government}"})'>` +
@@ -34084,24 +34168,24 @@ function drawSide(force = true) {
     politics += activeEmergencies.map(emergency => emergencyRow(emergency, seat)).join("") +
       competitions.map(running => competitionRow(running, seat)).join("");
     if (!SPEC && dedications.length) {
-      politics += `<div class="row"><span class="muted">Dedicate this ${titleCase(me.age)} Age</span><b>${me.dedication_choices || 1} to choose</b></div>` +
-        dedications.map(a => `<button class="worded" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}` +
+      politics += `<div class="row"><span class="muted">Dedicate this ${titleCase(me.age)} Age</span> <b>${me.dedication_choices || 1} to choose</b></div>` +
+        dedications.map(a => `<button class="worded" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)} ` +
           `<small>${escapeAttr(dedicationWords(a.dedication))}</small></button>`).join("");
     }
     if (!SPEC && societies.length) {
-      politics += `<div class="row"><span class="muted">Secret Society</span><b>Choose membership</b></div>` +
+      politics += `<div class="row"><span class="muted">Secret Society</span> <b>Choose membership</b></div>` +
         societies.map(a => `<button onclick='send(${JSON.stringify(a)})'>◈ ${titleCase(a.society)}</button>`).join("");
     }
     if (!SPEC && congressVotes.length) {
-      politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
+      politics += `<div class="row"><span class="muted">World Congress</span> <b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
         congressBallots();
     }
     if (!SPEC && sessionCalls.length) {
-      politics += `<div class="row"><span class="muted">Call a Special Session</span><b>30 Favor each</b></div>` +
+      politics += `<div class="row"><span class="muted">Call a Special Session</span> <b>30 Favor each</b></div>` +
         sessionCalls.map(a => {
           const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
           const target = state.players[request.target]?.civ || `player ${request.target}`;
-          return `<button class="worded" onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}` +
+          return `<button class="worded" onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)} ` +
             `<small>${escapeAttr(sessionWords(request))}</small></button>`;
         }).join("");
     }
@@ -34109,7 +34193,7 @@ function drawSide(force = true) {
       const requests = new Map((state.active_emergencies || [])
         .filter(emergency => emergency.kind === "aid" || emergency.kind === "military_aid")
         .map(emergency => [emergency.id, emergency]));
-      politics += `<div class="row"><span class="muted">Aid Requests</span><b>${aidActions.length} options</b></div>` +
+      politics += `<div class="row"><span class="muted">Aid Requests</span> <b>${aidActions.length} option${aidActions.length === 1 ? "" : "s"}</b></div>` +
         aidActions.map(a => {
           const target = requests.get(a.emergency)?.target;
           const civilization = target === undefined ? "recipient" : (state.players[target]?.civ || `player ${target}`);
@@ -34117,11 +34201,11 @@ function drawSide(force = true) {
         }).join("");
     }
     if (!SPEC && levies.length) {
-      politics += `<div class="row"><span class="muted">Suzerain militaries</span><b>${levies.length} available</b></div>` +
+      politics += `<div class="row"><span class="muted">Suzerain militaries</span> <b>${levies.length} available</b></div>` +
         levies.map(a => `<button title="${LEVY_WORDS}" onclick='send(${JSON.stringify(a)})'>⚔ Levy ${(state.players[a.player] || {}).civ || `city-state #${a.player}`}${levyPrice(a)}</button>`).join("");
     }
     if (!SPEC && dealReplies.length) {
-      politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${new Set(dealReplies.map(a => a.deal)).size}</b></div>` +
+      politics += `<div class="row"><span class="muted">Diplomatic proposals</span> <b>${new Set(dealReplies.map(a => a.deal)).size}</b></div>` +
         dealReplies.map((a, index) => {
           const deal = (state.pending_deals || []).find(pending => pending.id === a.deal);
           const first = dealReplies.findIndex(other => other.deal === a.deal) === index;
@@ -34189,7 +34273,7 @@ function drawPedia() {
   pediaListTo(list);
   const entry = (PEDIA || []).find(e => e.key === pediaKey) || best;
   const detail = document.getElementById("pediadetail");
-  if (!entry) { detail.innerHTML = `<div class="empty-state">Nothing matches.</div>`; return; }
+  if (!entry) { detail.innerHTML = `<div class="empty-state">Try another term — a unit, district, wonder, tech, or civic.</div>`; return; }
   const byKey = new Map((PEDIA || []).map(e => [e.key, e]));
   // The boost in the tree's words: the entry carries the engine's trigger.
   const study = RULES && (entry.category === "techs" ? RULES.techs : entry.category === "civics" ? RULES.civics : null);
@@ -34197,7 +34281,7 @@ function drawPedia() {
   detail.innerHTML =
     `<h3>${entry.name}</h3><div class="pedia-summary">${entry.summary || titleCase(entry.category)}</div>` +
     entry.facts.map(([label, value], i) =>
-      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") + pediaSpeedNote(entry) +
+      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span> <span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") + pediaSpeedNote(entry) +
     (entry.links.length
       ? `<div class="pedia-links">` + entry.links.map(link => {
           const target = byKey.get(link);
@@ -34249,19 +34333,19 @@ const BOOST_PHRASES = {
   airbase_foreign_continent: n => `Build an Aerodrome or Airstrip on another continent`,
   alliance_level: n => `Have a level ${n} alliance`,
   alliances: n => `Form ${boostCount(n, "alliance")}`,
-  armies: n => `Form ${n} Armies or Armadas`,
+  armies: n => n === 1 ? `Form an Army or Armada` : `Form ${n} Armies or Armadas`,
   artifacts: n => `Excavate ${boostCount(n, "artifact")}`,
   barbs_killed: n => `Kill ${boostCount(n, "barbarian")}`,
   camps: n => `Clear ${boostCount(n, "barbarian camp")}`,
   casus_belli: n => `Declare a war with a casus belli`,
   coastal_city: n => `Found a coastal city`,
-  corps: n => `Form ${n} Corps or Fleets`,
+  corps: n => n === 1 ? `Form a Corps or Fleet` : `Form ${n} Corps or Fleets`,
   discover_continent: n => `Discover a second continent`,
   government_tier: n => `Adopt ${{ 2: "Monarchy, Merchant Republic or Theocracy", 3: "Communism, Democracy or Fascism",
     4: "Corporate Libertarianism, Digital Democracy or Synthetic Technocracy" }[n]}`,
-  great_people: n => `Recruit ${n} Great People`,
+  great_people: n => n === 1 ? `Recruit a Great Person` : `Recruit ${n} Great People`,
   improvements: n => `Build ${boostCount(n, "improvement")}`,
-  land_units: n => `Have ${n} land combat units`,
+  land_units: n => `Have ${boostCount(n, "land combat unit")}`,
   met_city_states: n => `Meet ${boostCount(n, "city-state")}`,
   met_civ: n => `Meet another civilization`,
   national_park: n => `Found a National Park`,
@@ -34270,7 +34354,7 @@ const BOOST_PHRASES = {
   pop: n => `Grow a city to ${n} population`,
   received_dow: n => `Have war declared on you`,
   religion: n => `Found a religion`,
-  religion_cities: n => `Convert ${n} cities to your religion`,
+  religion_cities: n => `Convert ${boostCount(n, "city")} to your religion`,
   specialty_districts: n => n === 1 ? `Build a specialty district` : `Build ${n} different specialty districts`,
   themed_buildings: n => `Have ${boostCount(n, "themed building")}`,
   total_pop: n => `Reach ${n} total population`,
@@ -34424,7 +34508,7 @@ function openTree(kind, redraw = false) {
   const turnsText = turns => turns ? `${turns} turn${turns === 1 ? "" : "s"}` : "";
   const changeWords = name => {
     const change = known.has(name) ? 0 : studyChange(kind, name);
-    return change ? ` (${Math.abs(change)}% ${change < 0 ? "less, as its era is before the world's" : "more, as its era is after the world's"})` : "";
+    return change ? ` (${Math.abs(change)}% ${change < 0 ? "less, as its era is before the world’s" : "more, as its era is after the world’s"})` : "";
   };
   const studied = current ? Math.min(100, Math.round(100 * progress /
     Math.max(1, specs[current] ? studyCost(kind, current) : 1))) : 0;
@@ -34810,12 +34894,12 @@ const GOVERNMENT_LENS_COLORS = {
   digital_democracy:"#5a9faf", synthetic_technocracy:"#6676b9",
 };
 const MAP_LENS_INFO = {
-  religion:"RELIGION LENS — land has the color of its city's main religion · the ring on a city shows each religion's share of the pressure there",
+  religion:"RELIGION LENS — land has the color of its city’s main religion · the ring on a city shows each religion’s share of the pressure there",
   continent:"CONTINENT LENS — each continent has its own color",
   appeal:"APPEAL LENS — dark green Breathtaking · green Charming · gray Average · orange Uninviting · red Disgusting",
   settler:"SETTLER LENS — tile edges show the water: dark green fresh, +3 Housing · light green coast, +1 · gray none · dashed red: you cannot settle · a dot: a recommended site",
-  government:"GOVERNMENT LENS — land has the color of its owner's government · point at a tile to read which",
-  political:"POLITICAL LENS — land has its civilization's color · city-states are dark",
+  government:"GOVERNMENT LENS — land has the color of its owner’s government · point at a tile to read which",
+  political:"POLITICAL LENS — land has its civilization’s color · city-states are dark",
   tourism:"TOURISM LENS — the number is the Tourism a tile makes each turn · purple is little, gold the most",
   empire:"EMPIRE LENS — each civilization's land, with dashed lines between its cities · squares are districts, with their adjacency bonus · wonders",
   loyalty:"LOYALTY LENS — under a city: its Loyalty and the change each turn · green holds, orange falls, red is in danger · arrows: rival cities pulling on it",
@@ -35665,6 +35749,7 @@ function toggleLensPicker(open) {
   if (!picker || !button) return;
   picker.hidden = !(open ?? picker.hidden);
   button.setAttribute("aria-expanded", String(!picker.hidden));
+  document.body.classList.toggle("lens-picker-open", !picker.hidden);
   drawLensPicker();
 }
 document.getElementById("lenspicker-toggle").onclick = () => toggleLensPicker();
@@ -35774,9 +35859,17 @@ function clampCameraY(y, scale = cam.scale) {
 // East and west had no bound at all on a flat board that does not wrap: the
 // camera walked off into the background and kept going. Under the veil there
 // is now something to hold it, at a distance that is not the world's own edge.
+// Portals is held as `cameraYBounds` holds the rows, so that its zones close on
+// the middle of the frame from every side as the camera pulls back.
 function clampCameraX(x) {
-  const bounds = mapVeilPanBounds()?.x;
+  const bounds = state?.map?.zones ? zoneSheetXBounds(cam.scale) : mapVeilPanBounds()?.x;
   return bounds ? Math.max(bounds.min, Math.min(bounds.max, x)) : x;
+}
+function zoneSheetXBounds(scale) {
+  if (Math.abs(SINR) > .001) return null;
+  const focus = mapFocusBounds(), left = -S * SQ3, right = S * SQ3 * state.map.width;
+  const min = left + (MAPW / 2 - focus.left) / scale, max = right - (focus.right - MAPW / 2) / scale;
+  return min < max ? {min, max} : {min:(min + max) / 2, max:(min + max) / 2};
 }
 // How the soft bound behaves when it is pushed. A drag past it is resisted and
 // resisted harder the further it goes, so the chart can be pulled a little way
@@ -36026,8 +36119,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
-  cam.scale = planetMap() ? planetScaleClamp(scale)
-                          : Math.max(.25, Math.min(3.2, scale));
+  cam.scale = planetMap() ? planetScaleClamp(scale) : flatScaleClamp(scale);
   if (mobiusMainIsStrip()) return;
   const vx = (sx - MAPW / 2) / cam.scale;
   const vy = (sy - MAPH / 2) / cam.scale / mapProjectionY();
@@ -36047,7 +36139,7 @@ function flyCameraTo(pos, scale = cam.scale) {
     cam.x = x; cam.y = clampCameraY(y, scale); cam.scale = scale;
     cameraFlight = null; repaintMap(); return;
   }
-  cameraFlight = {x, y:clampCameraY(y, scale), scale:Math.max(.25, Math.min(3.2, scale))};
+  cameraFlight = {x, y:clampCameraY(y, scale), scale:flatScaleClamp(scale)};
   // On a globe the flight walks the great circle to the cell; x and y stay as
   // the arrival reading for whoever compares a pending flight to a new goal.
   const cell = planetReady() && PLANET.cells.get(key(pos));
@@ -36143,13 +36235,31 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
   }
   if (sx === undefined) { sx = MAPW / 2; sy = MAPH / 2; }
   const [wx, wy] = screenToWorld(sx, sy);
-  const base = cameraZoom?.scale || cam.scale;
+  const base = cameraZoom?.scale || (cameraFlight?.everyZone ? cameraFlight.scale : cam.scale);
+  if (zoomsOutToEveryZone(base * f)) { draw(); drawMini(); return; }
   cameraFlight = null; clearCameraInertia();
-  cameraZoom = {wx, wy, sx, sy, scale:Math.max(.25, Math.min(3.2, base * f))};
+  cameraZoom = {wx, wy, sx, sy, scale:flatScaleClamp(base * f)};
   if (REDUCED_MOTION_QUERY.matches) {
     applyCameraAnchor(wx, wy, sx, sy, cameraZoom.scale);
     cameraZoom = null; draw(); drawMini();
   }
+}
+// How far a flat board zooms. Portals goes out to the shot it opens on, every
+// zone in the frame: six of them need a scale of about .18.
+function flatScaleClamp(scale) {
+  const floor = state?.map?.zones ? wholeBoardShot().scale : .25;
+  return Math.max(floor, Math.min(3.2, scale));
+}
+// The last step out on Portals lands on that shot wherever the pointer was, or
+// the far zones could be left outside the frame. Says whether this was it.
+function zoomsOutToEveryZone(scale) {
+  if (!state?.map?.zones) return false;
+  const shot = wholeBoardShot();
+  if (scale > shot.scale) return false;
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  if (REDUCED_MOTION_QUERY.matches) Object.assign(cam, shot);
+  else cameraFlight = {...shot, everyZone:true};
+  return true;
 }
 // Whether the last step moved the camera only because the world turns by itself.
 let worldTurnsAlone = false;
@@ -36737,9 +36847,9 @@ cv.addEventListener("pointermove", ev => {
         // the edge of everything. Everything past the inner system was unreachable by
         // pinch, which is to say by touch at all.
         zoomAt(want / Math.max(1e-30, base), mx, my, touchGesture.skyAnchor);
-      } else {
-        applyCameraAnchor(touchGesture.wx, touchGesture.wy, mx, my,
-                          Math.max(.25, Math.min(3.2, want)));
+      } else if (!zoomsOutToEveryZone(want)) {
+        cameraFlight = null;
+        applyCameraAnchor(touchGesture.wx, touchGesture.wy, mx, my, want);
       }
       draw(); drawMini();
     }
@@ -37328,7 +37438,7 @@ function tileTipLines(t, pos, tileKey) {
     const owner = state.players[city.owner];
     if (!SPEC && city.owner !== 0 && owner && !owner.is_minor && !owner.is_barbarian)
       lines.push(cityCanBeRead(city) ? "Click the city's name to view its details"
-        : "Increase Access Level to view this city's details");
+        : "Increase Access Level to view this city’s details");
     if (mapLens === "religion") {
       const entries = religiousPressureEntries(city);
       const total = entries.reduce((sum, entry) => sum + entry.pressure, 0);
@@ -37955,7 +38065,7 @@ function turnBlockers() {
   const me = state.me, out = [];
   const legal = type => state.legal_actions.filter(a => a.type === type);
   if (legal("keep_city").length || legal("raze_city").length || legal("liberate_city").length)
-    out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city's fate",
+    out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city’s fate",
       button: "Keep city?",
       detail: `A ${legal("refuse_city").length ? "Free City" : "captured city"} is waiting on you.`, act: () => {}});
   // An offer the player cannot take as things stand, for want of the Gold, waits on the
@@ -37991,7 +38101,7 @@ function turnBlockers() {
   if (!watchingBattlefield() && emptyPolicySlots() > 0 && legal("slot_policy").length)
     out.push({kind: "policy", icon: "⚿", tone: "action", label: "Fill your policy slots",
       button: "Choose policies", hint: `${emptyPolicySlots()} empty`,
-      detail: "Choose cards for your government's empty slots.", act: () => openEmpire("government")});
+      detail: "Choose cards for your government’s empty slots.", act: () => openEmpire("government")});
   // The engine recruits for whoever ends the turn without an answer.
   const people = watchingBattlefield() ? [] : legal("recruit_great_person");
   if (people.length)
@@ -38024,7 +38134,7 @@ function turnBlockers() {
       label: waiting.length === 1 ? "A unit needs orders" : `${waiting.length} units need orders`,
       button: "Unit needs orders",
       hint: waiting.length === 1 ? "1 waiting" : `${waiting.length} waiting`,
-      detail: "Move it, fortify it, or skip its turn.", act: () => advanceToNextActionUnit(true)});
+      detail: waiting.length === 1 ? "Move it, fortify it, or skip its turn." : "Move them, fortify them, or skip their turn.", act: () => advanceToNextActionUnit(true)});
   return out;
 }
 
@@ -38048,11 +38158,11 @@ function standingNotices() {
       label: "A Great Prophet awaits", detail: "Found a religion with them."});
   if (empire && me.governor_titles_available > 0)
     out.push({kind: "governor", icon: "♜", tone: "good", topic: "governor",
-      label: "A Governor Title is unspent",
+      label: me.governor_titles_available === 1 ? "A Governor Title is unspent" : "Governor Titles are unspent",
       detail: `${me.governor_titles_available} title${me.governor_titles_available === 1 ? "" : "s"} available.`});
   if (empire && me.envoys_free > 0)
     out.push({kind: "envoy", icon: "◈", tone: "good", topic: "envoy",
-      label: "Envoys are waiting",
+      label: me.envoys_free === 1 ? "An Envoy is waiting" : "Envoys are waiting",
       detail: `${me.envoys_free} envoy${me.envoys_free === 1 ? "" : "s"} to send to a city-state.`});
   for (const alert of state.barbarian_alerts || []) {
     if (!Array.isArray(alert.camp)) continue;
@@ -38924,14 +39034,28 @@ document.addEventListener("keydown", ev => {
   // and the one the person meant is the one they had just tabbed to.
   if ((ev.key === " " || ev.key === "Enter") && (tag === "BUTTON" || tag === "A" ||
       (document.activeElement || {}).getAttribute?.("role") === "button")) return;
+  // The front door sits above every screen, so Escape unwinds it even if
+  // focus fell to the backdrop outside its card.
+  if (ev.key === "Escape" && typeof frontDoorHandleEscape === "function" && frontDoorHandleEscape()) {
+    ev.preventDefault(); return;
+  }
   if (ev.key === "Escape" && sitePick) { cancelSitePick(); ev.preventDefault(); return; }
   // A modal screen owns the keyboard while it is up. Escape closes the
   // topmost one before any global action is considered.
   if (ev.key === "Escape" && closeTopmostScreen()) { ev.preventDefault(); return; }
+  // Open AI Debugger panels and popovers unwind on Escape before map modes or
+  // the game menu, regardless of which element currently holds focus.
+  if (ev.key === "Escape" && typeof closeDebuggerOverlay === "function" && closeDebuggerOverlay()) {
+    ev.preventDefault(); return;
+  }
   // Setting the map area is a mode over the map rather than a screen of its
   // own, and Escape leaves it exactly as it was found.
   if (ev.key === "Escape" && mapAreaEditorOpen()) {
     closeMapAreaEditor(false); ev.preventDefault(); return;
+  }
+  const lensPicker = document.getElementById("lens-picker");
+  if (ev.key === "Escape" && lensPicker && !lensPicker.hidden) {
+    toggleLensPicker(false); ev.preventDefault(); return;
   }
   if (screenHoldsKeyboard(ev)) return;
 
@@ -38980,6 +39104,11 @@ const SCREEN_CLOSERS = {pedia: () => closePedia(), trade: () => closeTrade(), em
   tree: () => document.getElementById("tree").classList.remove("open")};
 let screenOrder = [];
 function bringToFront(id) {
+  // Below 720px the command deck floats at z-index 35 over the map; dismiss it
+  // (without touching the saved desktop preference) so opening a screen never
+  // leaves it hidden behind the drawer.
+  if (typeof window !== "undefined" && window.innerWidth <= 720 && typeof togglePanel === "function" &&
+      !document.body?.classList?.contains("sidebar-hidden")) togglePanel(true, false);
   screenOrder = screenOrder.filter(other => other !== id && screenIsOpen(other)).concat(id);
   screenOrder.forEach((screen, at) => {
     document.getElementById(screen).style.zIndex = 20 - screenOrder.length + at;
@@ -38998,6 +39127,8 @@ function closeTopmostScreen() {
 }
 // A visible screen keeps global action keys out of its controls.
 function screenHoldsKeyboard() {
+  const door = document.getElementById("frontdoor");
+  if (door && !door.hidden) return true;
   return anyScreenOpen();
 }
 document.getElementById("endturn").onclick = ev => advanceTurn(ev.shiftKey);
@@ -39183,7 +39314,7 @@ async function autoplay(turns) {
       sel = null;
       await autoplayFrame(next);
     }
-    setAutoplayNote(autoplayStop && left > 0 ? `Stopped · ${left} turns unplayed` : "");
+    setAutoplayNote(autoplayStop && left > 0 ? `Stopped · ${left} turn${left === 1 ? "" : "s"} unplayed` : "");
   } catch (e) {
     const errEl = document.getElementById("err");
     errEl.textContent = `auto-play failed: ${e.message || e}`;

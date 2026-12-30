@@ -12,7 +12,7 @@
     "address": "https://www.cpubenchmark.net/",
     "single_thread": "Single Thread Rating",
     "multithread": "Multithread Rating",
-    "from": "PassMark's CPU benchmark charts at cpubenchmark.net. A processor's page there gives its Single Thread Rating and its Multithread Rating, each the average over the machines whose owners ran PassMark's PerformanceTest on that processor and sent in the result. The samples are the machines behind the average, and the margin for error is the one the page gives it. Read from each processor's own page on the day shown."
+    "from": "PassMark’s CPU benchmark charts at cpubenchmark.net. A processor’s page there gives its Single Thread Rating and its Multithread Rating, each the average over the machines whose owners ran PassMark’s PerformanceTest on that processor and sent in the result. The samples are the machines behind the average, and the margin for error is the one the page gives it. Read from each processor’s own page on the day shown."
   },
   "measured": "m5_max",
   "processors": [

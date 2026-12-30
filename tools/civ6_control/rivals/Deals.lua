@@ -57,7 +57,9 @@ local function positionOf(player, id)
     -- `GameConfiguration.GetMaxTurns` is only the box for a chosen limit: 500 at every speed.
     local left = (Game.GetGameEndTurn and Game.GetGameEndTurn() or 0) - Game.GetCurrentGameTurn()
     local stats, treasury, stock = read(player, "GetStats"), read(player, "GetTreasury"), read(player, "GetResources")
-    local seen = {lane = laneOf(player, id), speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier,
+    local speedRow = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local speedMult = speedRow and tonumber(speedRow.CostMultiplier)
+    local seen = {lane = laneOf(player, id), speed = speedMult and speedMult > 0 and speedMult or 100,
         era = read(Game.GetEras and Game.GetEras(), "GetCurrentEra") or read(player, "GetEra", 0), turnsLeft = left > 0 and left or 100,
         gold = math.max(read(treasury, "GetGoldBalance", 0), 0), income = read(treasury, "GetGoldYield", 0) - read(treasury, "GetTotalMaintenance", 0),
         favor = math.max(read(player, "GetFavor", 0), 0), military = read(stats, "GetMilitaryStrength", 0), tourism = read(stats, "GetTourism", 0),
@@ -491,6 +493,11 @@ function quickDeal(op, from, to, deal, mode, opts)
         return evaluate(p, give, get, other) == true
     end
     if op == "quote" then return quoteQuickDeal(from, to, deal, mode, opts) end
+    -- The most it lends this person, nil without a limit.
+    if op == "credit" then
+        local p = contextOf(from, to)
+        return p and p.credit
+    end
     return false
 end
 

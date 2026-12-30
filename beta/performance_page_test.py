@@ -1127,7 +1127,7 @@ class ThePage(unittest.TestCase):
         self.assertIn('"https://www.youtube-nocookie.com/embed/" + record.id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + record.id;', press)
         # A press that asks for a new tab is the link it is.
         self.assertIn("if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;", press)
-        self.assertIn('<a class="perf-poster" id="perf-poster" target="_blank" rel="noreferrer">', PAGE)
+        self.assertIn('<a class="perf-poster" id="perf-poster" aria-label="Play the fastest game on video" target="_blank" rel="noreferrer">', PAGE)
         self.assertIn("poster.href = watch(record);", PAGE)
 
     def test_the_video_then_the_times_with_one_control_over_them(self):
@@ -1141,7 +1141,7 @@ class ThePage(unittest.TestCase):
         for gone in ('id="perf-path-steps"', 'id="perf-spans-plot"', 'id="perf-spans-table"', 'id="perf-batches"', "drawSpans", "drawBatches"):
             self.assertNotIn(gone, PAGE)
         # The page opens on the newest benchmark hour, then the batches.
-        buttons = re.findall(r'<button type="button" data-window="(\w+)" aria-pressed="(\w+)">([^<]+)</button>', PAGE)
+        buttons = re.findall(r'<button type="button" data-window="(\w+)" aria-pressed="(\w+)" title="[^"]+">([^<]+)</button>', PAGE)
         self.assertEqual(buttons, [("hour", "true", "Newest hour"), ("latest", "false", "Newest batch"), ("7", "false", "7 days of batches"),
                                    ("all", "false", "Every batch")])
         self.assertEqual([key for key, _, _ in buttons], ["hour", *performance_page.WINDOWS])
@@ -1164,7 +1164,7 @@ class ThePage(unittest.TestCase):
         # not another machine's.
         speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [older, read, held, elsewhere]}
         self.assertEqual(performance_page.newest_hour(ROOT), {
-            "taken": "2026-12-22", "games": 11105, "minutes": 60, "p": [3.8, 5.0, 6.4], "cpu": 4.9, "turns": 201, "workers": 16,
+            "taken": "2026-12-22", "games": 11105, "minutes": 60.3, "p": [3.8, 5.0, 6.4], "cpu": 4.9, "turns": 201, "workers": 16,
             "build": "60eb43fec", "machine": performance_page.SELF_PLAY_CHIP})
         # How the hour's games were spread goes with it once an hour says it.
         speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [older, {**read, "spans": {"13": 11105}}]}
@@ -1308,7 +1308,7 @@ class TheSiteList(unittest.TestCase):
                 [("./" if name == own else f"{under}{address}/", name) for address, name in order],
             )
         menu = VIEWER[VIEWER.index('<div class="home-menu">'):VIEWER.index('<span class="home-group">')]
-        self.assertEqual(re.findall(r'<a class="home-link" href="/charts/([^"]+)" target="_top">([^<]+)</a>', menu), order)
+        self.assertEqual(re.findall(r'<a class="home-link" href="/charts/([^"]+)" target="_top"[^>]*>([^<]+)</a>', menu), order)
         self.assertNotIn(">AI Insights</a>", VIEWER)
         for gone in ("perflink", "under-watch", "opens-watching", "sub-link"):
             self.assertNotIn(gone, VIEWER)
@@ -1336,6 +1336,32 @@ class TheSiteList(unittest.TestCase):
         verify = (BETA / "verify.py").read_text(encoding="utf-8")
         self.assertIn("""    "charts/civvis-performance": b'id="performance-data"',\n""", verify)
         self.assertIn("""    "performance": "charts/civvis-performance",\n""", verify)
+
+    def test_meta_description_and_table_header_tooltips_are_accurate(self):
+        desc = re.search(r'<meta name="description" content="([^"]+)">', PAGE).group(1)
+        self.assertLessEqual(len(desc), 155)
+        self.assertIn("build and test", desc)
+        self.assertNotIn("train", desc)
+        for col in (
+            "Other seats",
+            "Orders",
+            "Deciding",
+            "One in ten faster than",
+            "A walk as one step",
+            "Instructions for the path alone",
+            "Faster than by hand",
+            "Games an hour",
+            "Simulator and throughput",
+            "Games a minute",
+            "The run reaches",
+            "Rented",
+            "Speedup it adds",
+            "Machines",
+            "An hour, list price",
+            "An hour, spot price",
+            "A year, list price",
+        ):
+            self.assertRegex(PAGE, rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>')
 
 
 if __name__ == "__main__":

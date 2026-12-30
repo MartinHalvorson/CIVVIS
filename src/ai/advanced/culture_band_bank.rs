@@ -68,9 +68,25 @@ const BAND_BANK_STANDARD: f64 = 3_000.0;
 const BAND_BANK_UNDER_FIRE_TURNS: u32 = 4;
 
 impl AdvancedAi {
-    /// Whether the bank is open, so a Naturalist waits for the bands.
+    /// Whether the bank is open, so a Naturalist waits for the bands. Under
+    /// planning rules, surplus Faith above `bank + naturalist_price` may still
+    /// buy a Naturalist for National Parks while leaving the full Rock Band
+    /// bank untouched (critical under BBG 7.5.1 where Space Race lands late).
     pub(super) fn culture_band_bank_holds_naturalists(&self, g: &Game, pid: usize) -> bool {
-        self.culture_band_bank(g, pid) > 0.0
+        let bank = self.culture_band_bank(g, pid);
+        if bank <= 0.0 {
+            return false;
+        }
+        if !self.plays_planning_rules() {
+            return true;
+        }
+        let naturalist_price = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| g.unit_purchase_cost(pid, cid, "naturalist", "faith"))
+            .min_by(f64::total_cmp)
+            .unwrap_or_else(|| g.naturalist_purchase_cost(pid));
+        g.players[pid].faith + f64::EPSILON < bank + naturalist_price
     }
 
     /// The Faith the Great Person, worship-building and religious-unit passes
@@ -84,25 +100,40 @@ impl AdvancedAi {
     /// that release exists for the defence, and the Great Person pass buys
     /// none. Equal to [`culture_band_bank`](Self::culture_band_bank) off.
     pub(super) fn culture_band_bank_for_people(&self, g: &Game, pid: usize) -> f64 {
-        self.culture_band_bank_held(g, pid, self.band_bank_bars_people_under_fire)
+        self.culture_band_bank_held(
+            g,
+            pid,
+            self.band_bank_bars_people_under_fire || self.large_no_barbarians_planning_game(g),
+        )
     }
 
     fn culture_band_bank_held(&self, g: &Game, pid: usize, through_fire: bool) -> f64 {
-        if !(self.culture_banks_for_the_bands || self.culture_bank_opens_at_nationalism)
+        let banks_for_bands =
+            self.culture_banks_for_the_bands || self.large_no_barbarians_planning_game(g);
+        if !(banks_for_bands || self.culture_bank_opens_at_nationalism)
             || self.lane_lost
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
         {
             return 0.0;
         }
         let player = &g.players[pid];
-        if player.civics.contains(&crate::name!("cold_war")) {
+        let band_civic = Self::rock_band_civic(g);
+        if player.civics.contains(&band_civic) {
             return 0.0;
         }
-        let nearing = (self.culture_banks_for_the_bands
-            && (player.civics.contains(&crate::name!("ideology"))
-                || matches!(player.civic.as_deref(), Some("ideology" | "cold_war"))))
-            || (self.culture_bank_opens_at_nationalism
-                && player.civics.contains(&crate::name!("nationalism")));
+        let nearing = if Self::rock_bands_unlock_at_cold_war(g) {
+            (banks_for_bands
+                && (player.civics.contains(&crate::name!("ideology"))
+                    || matches!(player.civic.as_deref(), Some("ideology" | "cold_war"))))
+                || (self.culture_bank_opens_at_nationalism
+                    && player.civics.contains(&crate::name!("nationalism")))
+        } else {
+            // Under BBG 7.5.1 Rock Bands unlock at Space Race (Information Era)
+            // rather than Cold War; do not freeze Faith at Nationalism/Ideology
+            // while National Parks and Great Creators still drive Tourism.
+            player.civics.contains(&crate::name!("cold_war"))
+                || player.civic.as_deref() == Some(band_civic.as_str())
+        };
         let under_fire = g.player_city_ids(pid).iter().any(|cid| {
             let city = &g.cities[cid];
             city.last_attacked > 0
@@ -125,12 +156,18 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         kind: &str,
     ) -> bool {
+        let is_creator = matches!(kind, "writer" | "artist" | "musician");
+        let spare_creator_recovery = strategy == GrandStrategy::Recovery
+            && is_creator
+            && self.plays_planning_rules()
+            && !self.faith_buys_a_soldier(g, pid)
+            && self.threatened_city(g, pid).is_none()
+            && g.players[pid].faith >= g.game_speed.scale(2_000.0);
         self.culture_bank_opens_at_nationalism
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && g.players[pid].civics.contains(&crate::name!("nationalism"))
-            && (strategy == GrandStrategy::Recovery
-                || !matches!(kind, "writer" | "artist" | "musician"))
+            && ((strategy == GrandStrategy::Recovery && !spare_creator_recovery) || !is_creator)
     }
 
     /// `culture-bank-holds-the-counterweight`: whether a Culture seat's home
@@ -559,5 +596,52 @@ mod tests {
         // With the gene off, nothing is held.
         let off = AdvancedAi::targeting(VictoryTarget::Culture);
         assert!(!off.culture_bank_holds_secondary_religion(&g, 0));
+    }
+
+    #[test]
+    fn unthreatened_recovery_with_deep_faith_bank_allows_creator_patronage() {
+        let mut g = board();
+        known(&mut g, "nationalism");
+        g.players[0].faith = g.game_speed.scale(2_500.0);
+        let ai = nationalism_seat();
+        assert!(
+            !ai.culture_bank_bars_faith_great_person(&g, 0, GrandStrategy::Recovery, "artist"),
+            "surplus Faith in unthreatened non-Chapel Recovery allows Great Artist patronage"
+        );
+        assert!(
+            ai.culture_bank_bars_faith_great_person(&g, 0, GrandStrategy::Recovery, "scientist"),
+            "non-creator Great People remain barred"
+        );
+        let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+        frozen.victory_planning = false;
+        frozen.enable_culture_bank_opens_at_nationalism();
+        assert!(frozen.culture_bank_bars_faith_great_person(
+            &g,
+            0,
+            GrandStrategy::Recovery,
+            "artist"
+        ));
+    }
+
+    #[test]
+    fn surplus_faith_above_band_bank_unfreezes_naturalist_purchases() {
+        let mut g = board();
+        known(&mut g, "nationalism");
+        let ai = nationalism_seat();
+        let bank = ai.culture_band_bank(&g, 0);
+        let nat_price = g.naturalist_purchase_cost(0);
+        assert!(bank > 0.0 && nat_price > 0.0);
+
+        g.players[0].faith = bank + nat_price - 10.0;
+        assert!(
+            ai.culture_band_bank_holds_naturalists(&g, 0),
+            "Faith that would dip into the Rock Band bank still holds Naturalists"
+        );
+
+        g.players[0].faith = bank + nat_price + 10.0;
+        assert!(
+            !ai.culture_band_bank_holds_naturalists(&g, 0),
+            "surplus Faith above band_bank + naturalist_price buys Naturalists without draining the bank"
+        );
     }
 }

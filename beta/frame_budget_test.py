@@ -2524,6 +2524,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "let cameraFlight = null, cameraZoom = null, cam = {x: 0, y: 0, scale: 1};\n"
             "state = { map: { width: 4, height: 4, tiles: [{pos:[0,0]}, {pos:[2,0]}, {pos:[0,2]}, {pos:[2,2]}] } };\n"
             + function("app_camera.js", "fitFullWorldView") + "\n}\n"
+            + function("app_camera.js", "wholeBoardShot") + "\n}\n"
             "fitFullWorldView();\n"
             "const fitOk = Number.isFinite(cam.x) && Number.isFinite(cam.y) && cam.scale > 0;\n"
             # 5. app_camera.js: mainLandmassTiles cached topology + flooding invalidation

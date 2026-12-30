@@ -43,7 +43,7 @@ const SIM_STATS_VIEW_KEY = "civvis-sim-stats-view-v1";
 const SIM_STATS_VIEWS = {
   victories: {label: "Victory types", title: "Wins by victory type"},
   strategies: {label: "Strategies", table: "agents",
-    title: "Win–loss record by player strategy: each Civ AI Agent, and anyone who sat down to play"},
+    title: "Win–loss record by player strategy: each Civ AI Agent, and anyone who sat down to play (hover a CIVVIS strategy for its playbook)"},
   civs: {label: "Civs", title: "Win–loss record by civilization"},
 };
 let simulationStats = (() => {
@@ -194,12 +194,18 @@ function simulationStatsSection() {
     ? `<span>${games} game${games === 1 ? "" : "s"}, avg ${Math.round(bucket.turns / games)} turns</span>`
     : "No finished games yet";
   const table = bucket?.[SIM_STATS_VIEWS[simStatsView].table || simStatsView] || {};
-  // A Civ AI Agent's row carries the rating it plays at beside its record.
+  // A Civ AI Agent's row carries the rating it plays at beside its record, and
+  // surfaces its plain-English playbook on hover.
   const ratingByHandle = simStatsView !== "strategies" ? null
     : new Map((strategies || [])
       .filter(entry => entry.elo !== null && entry.elo !== undefined)
       .map(entry => [entry.username, Math.round(Number(entry.elo))]));
+  const blurbByHandle = simStatsView !== "strategies" ? null
+    : new Map((strategies || [])
+      .filter(entry => entry.username && entry.blurb)
+      .map(entry => [entry.username, String(entry.blurb).trim()]));
   const strategyRating = name => ratingByHandle?.get(name) ?? null;
+  const strategyBlurb = name => blurbByHandle?.get(name) || "";
   const rows = simStatsView === "victories"
     ? Object.entries(table)
       .sort(([aName, a], [bName, b]) => Number(b) - Number(a) || aName.localeCompare(bName))
@@ -215,8 +221,10 @@ function simulationStatsSection() {
       .sort(compareSimulationRecords)
       .map(([name, row]) => {
         const rating = strategyRating(name);
+        const blurb = strategyBlurb(name);
         return `<div class="sim-stat-row" title="${escapeAttr(`${name}` +
-          `${rating === null ? "" : ` (Elo ${rating})`} — ${describeSimulationRecord(row)}`)}">` +
+          `${rating === null ? "" : ` (Elo ${rating})`} — ${describeSimulationRecord(row)}` +
+          `${blurb ? ` · ${blurb}` : ""}`)}">` +
           `<span class="sim-stat-name">${name}` +
           `${rating === null ? "" : `<span class="sim-stat-elo">${rating}</span>`}</span>` +
           `<span class="sim-stat-record">${formatSimulationRecord(row)}</span></div>`;

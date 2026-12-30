@@ -202,7 +202,7 @@ function warWords(kind, target) {
     : `${cost ? `They gain ${cost} Grievances against you` : "Gives them no Grievances against you"}. A surprise war gives them ${surprise}`;
 }
 function denounceWords() {
-  const wait = {epic: 10, marathon: 15}[state.game_speed] || 5;
+  const wait = {epic: 10, marathon: 15, ultramarathon: 34, super_ultramarathon: 65}[state.game_speed] || 5;
   return `They gain 25 Grievances against you. From ${wait} turns later you may declare a Formal War on them, ` +
     `which gives them ${WAR_GRIEVANCES.formal_war} Grievances; a surprise war gives ${surpriseGrievances()}`;
 }
@@ -320,7 +320,7 @@ function victoryThreats() {
     const {name, cities, of, needs, leads, founder, help} = faith, whose = founder ? `${founder.civ}'s` : "its founder's";
     nearest.set("faith", {lane: "faith", rival: name, subject: founder?.id, last: leads, passing: true, kicker: "A rival's religion spreads",
       label: leads ? `${name} leads in your civilization` : `${name} is one city from leading in your civilization`,
-      detail: `${cities} of your ${of} cities follow${cities === 1 ? "s" : ""} it. ${leads ? "You now count" : `With ${needs} you count`} toward ${whose} Religious Victory. ${help}`});
+      detail: `${of === 1 ? "Your only city follows it" : `${cities} of your ${of} cities follow${cities === 1 ? "s" : ""} it`}. ${leads ? "You now count" : `With ${needs} you count`} toward ${whose} Religious Victory. ${help}`});
   }
   for (const rival of rivals) {
     const {religious, science, culture, diplomatic, domination} = rival.victories, name = rival.civ;
@@ -378,7 +378,7 @@ function howItWasWon(st, winnerIds) {
   const [faith, following] = [...abroad].sort((a, b) => b[1] - a[1])[0] || [];
   const [did, stop] = ({
     // The one that leads in the player's own cities is the winner's: it leads everywhere.
-    religious: () => [`${their} religion${2 * following > cities.length ? `, ${faith}, leads in every civilization, and in ${following} of your ${cities.length} cities` : " leads in every civilization"}.`,
+    religious: () => [`${their} religion${2 * following > cities.length ? `, ${faith}, leads in every civilization, and ${cities.length === 1 ? "in your city" : `in ${following} of your ${cities.length} cities`}` : " leads in every civilization"}.`,
       "Missionaries of another religion, Inquisitors or a war"],
     science: () => [`${They} finished the space projects, and the expedition reached another star.`,
       "a Spy at the Spaceport, or an army that pillages it"],
@@ -690,7 +690,7 @@ function gameStatsButton(st) {
   gameStatsView = null; gameStatsFrame = null; gameStatsDrawn = ""; gameStatsHoverKey = "";
   return gameStatsAvailable(st)
     ? `<button class="winner-again winner-playon" id="finale-charts" onclick="toggleGameStats()"
-        aria-expanded="false" title="Graphs of every civilization's yields and cities over the whole game.">Charts</button>`
+        aria-expanded="false" title="Graphs of every civilization’s yields and cities over the whole game.">Charts</button>`
     : ``;
 }
 // A watched game's count belongs to the simulation, and five seconds is no
@@ -731,16 +731,22 @@ function gameStatsMarkup(st) {
       score: Number(player.score) || 0, wonders: player.wonder_count ?? 0,
       population: player.population ?? 0, held: player.cities ?? 0,
       // A watched table is a contest between Civ AI Agents, so each chart
-      // names the one that played it, and its rating.
+      // names the one that played it, its rating, and its playbook on hover.
       by: SPEC && player.ai_username
         ? seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`) : "",
+      byTitle: (() => {
+        if (!SPEC || !player.ai_username) return "";
+        const label = seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`);
+        const blurb = typeof seatStrategyBlurb === "function" ? seatStrategyBlurb(player) : "";
+        return blurb ? `${label} — ${blurb}` : label;
+      })(),
       out: player.alive === false && played >= 0 && played < last ? stats.turns[played] : null};
   }).sort((a, b) => b.won - a.won || b.score - a.score || a.id - b.id);
   gameStatsView = {turns: stats.turns, rows};
   const layout = gameStatsLayout(rows.length);
   const key = GAME_STATS_SERIES.map(series =>
-    `<span><i style="--c:${series.color}"></i>${series.label}</span>`).join("") +
-    `<span><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</span>`;
+    `<span title="${escapeAttr(`${series.label} per turn over the course of the game`)}"><i style="--c:${series.color}"></i>${series.label}</span>`).join("") +
+    `<span title="Total cities owned over the course of the game"><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</span>`;
   const charts = gameStatsCharts(gameStatsView, gameStatsLogScale(), GAME_STATS_UNMEASURED.w, GAME_STATS_UNMEASURED.h);
   gameStatsDrawn = "";
   // The card's markup is in the page by the time this runs, and can be measured.
@@ -752,7 +758,7 @@ function gameStatsMarkup(st) {
     <div class="game-stats-head">
       <span class="game-stats-title">Game stats <small>per turn</small></span>
       <span class="game-stats-key" aria-label="Key">${key}</span>
-      <label class="game-stats-log"><input type="checkbox" id="game-stats-log"
+      <label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read"><input type="checkbox" id="game-stats-log"
         ${gameStatsLogScale() ? "checked" : ""} onchange="setGameStatsLogScale(this.checked)">Log scale</label>
     </div>
     <div class="game-stats-grid" style="--gs-cols:${layout.cols};--gs-rows:${layout.rows}">${rows.map((row, i) =>
@@ -773,6 +779,11 @@ function gameStatsMarkup(st) {
 function gameStatsMount() {
   const grid = document.querySelector("#winner .game-stats-grid");
   if (!grid || !gameStatsView) return;
+  const byId = new Map(gameStatsView.rows.map(row => [String(row.id), row]));
+  for (const el of grid.querySelectorAll(".gs-by")) {
+    const row = byId.get(el.closest("[data-player]")?.dataset.player);
+    el.title = row?.byTitle || el.textContent;
+  }
   if (typeof ResizeObserver !== "function") { gameStatsFit(); return; }
   if (!gameStatsObserver) gameStatsObserver = new ResizeObserver(gameStatsFit);
   gameStatsObserver.disconnect();
@@ -822,24 +833,35 @@ function gameStatsStep(value) {
 // holds the strip's own ceiling label, the cities strip, then the turn labels.
 // The left margin fits the widest axis label and the right one a line's last
 // figure.
-function gameStatsBox(w, h, widest) {
+function gameStatsBox(w, h, widest, widestRight = 3) {
   const font = w >= 620 && h >= 340 ? 12 : w >= 430 && h >= 220 ? 11 : 10;
-  const left = Math.max(22, Math.ceil(widest * font * 0.6) + 8), right = w - Math.ceil(font * 3.2);
-  const axis = font + 6, strip = Math.round(Math.min(48, Math.max(18, h * 0.14))), gap = font + 8;
+  const left = Math.max(22, Math.ceil(widest * font * 0.6) + 8);
+  const right = w - Math.max(Math.ceil(font * 3.2), Math.ceil(widestRight * font * 0.62) + 8);
+  const compact = h < 105;
+  const axis = font + (compact ? 3 : 6);
+  const strip = Math.round(Math.min(48, Math.max(compact ? 12 : 18, h * 0.14)));
+  const gap = font + (compact ? 4 : 8);
   const top = Math.ceil(font / 2) + 2, stripTop = h - axis - strip;
   return {w, h, font, left, right, top, bottom: stripTop - gap, stripTop, stripBottom: stripTop + strip};
 }
 
 // One scale for every chart, so the same height means the same amount in each.
 function gameStatsScales(view, log, w, h) {
-  let high = 1, low = 0, cities = 1;
+  let high = 1, low = 0, cities = 1, widestRight = 3;
   for (const row of view.rows) {
-    for (const series of GAME_STATS_SERIES)
-      for (const value of row[series.key] || []) if (value !== null) {
+    for (const series of GAME_STATS_SERIES) {
+      const vals = row[series.key] || [];
+      for (const value of vals) if (value !== null) {
         if (value > high) high = value;
         if (value < low) low = value;
       }
-    for (const value of row.cities || []) if (value !== null && value > cities) cities = value;
+      const last = gameStatsLastPlayed(vals);
+      if (last >= 0) widestRight = Math.max(widestRight, compactStat(vals[last]).length);
+    }
+    const cityVals = row.cities || [];
+    for (const value of cityVals) if (value !== null && value > cities) cities = value;
+    const lastCity = gameStatsLastPlayed(cityVals);
+    if (lastCity >= 0) widestRight = Math.max(widestRight, compactStat(cityVals[lastCity]).length);
   }
   const t0 = view.turns[0], t1 = view.turns[view.turns.length - 1];
   // Enough rules to read a height from, never so many that their labels
@@ -865,7 +887,7 @@ function gameStatsScales(view, log, w, h) {
     if (!ticks.includes(bottom)) ticks.push(bottom);
   }
   const cityTicks = log ? [1, cities] : [0, cities];
-  const box = gameStatsBox(w, h, Math.max(...[...ticks, ...cityTicks].map(tick => compactStat(tick).length)));
+  const box = gameStatsBox(w, h, Math.max(...[...ticks, ...cityTicks].map(tick => compactStat(tick).length)), widestRight);
   const x = turn => box.left + (box.right - box.left) * (turn - t0) / Math.max(1, t1 - t0);
   // Log: anything under 1 (a deficit, a turn of anarchy) sits on the floor.
   const logY = (value, ceiling, y0, y1) =>
@@ -957,10 +979,11 @@ function gameStatsEnds(turns, row, scale) {
   };
   const ends = GAME_STATS_SERIES.map(series => end(row[series.key], series.color, series.label, scale.y))
     .filter(Boolean).sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + room);
   const floor = box.bottom + 2;
+  const step = ends.length > 1 ? Math.min(room, Math.max(0, (floor - box.top) / (ends.length - 1))) : room;
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + step);
   for (let i = ends.length - 1; i >= 0; i--)
-    ends[i].y = Math.min(ends[i].y, i === ends.length - 1 ? floor : ends[i + 1].y - room);
+    ends[i].y = Math.min(ends[i].y, i === ends.length - 1 ? floor : ends[i + 1].y - step);
   const cities = end(row.cities, GAME_STATS_CITIES, "Cities", scale.cy);
   return cities ? [...ends, cities] : ends;
 }
@@ -1295,11 +1318,11 @@ const ORDER_TIPS = {
   repair_improvement: "Mend what was pillaged here, so that it pays again. Uses no charge",
   clear_contamination: "Clean the nuclear fallout off this tile. Uses 1 charge",
   coastal_raid: "Wreck what stands on that tile from the sea and take loot",
-  air_rebase: "Fly to another base. Ends this unit's turn",
+  air_rebase: "Fly to another base. Ends this unit’s turn",
   air_strike: "Attack that tile from the air. Fighters and anti-air guns near it can hit back",
   air_pillage: "Wreck what stands on that tile from the air. It brings no loot",
   priority_target: "Strike the support unit there, and not the unit that guards it",
-  air_patrol: "Guard the sky here against enemy aircraft that come near. Ends this unit's turn",
+  air_patrol: "Guard the sky here against enemy aircraft that come near. Ends this unit’s turn",
   swap: "The two units change places",
   build_railroad: "The fastest way over land. Takes 1 Iron and 1 Coal",
   build_road: "Units walk faster along roads. Uses 1 charge",
@@ -1313,7 +1336,7 @@ const ORDER_TIPS = {
   upgrade_unit: "Becomes the newer unit and keeps its promotions",
   upgrade: "Becomes the newer unit and keeps its promotions",
   spread: "Preach here, so that more of this city follows your religion. Uses 1 charge",
-  theological_attack: "Fight that unit with words. The loser's religion fades in the cities around, and the winner's grows",
+  theological_attack: "Fight that unit with words. The loser’s religion fades in the cities around, and the winner’s grows",
   condemn_heretic: "Destroys that religious unit",
   heal_religious: "Heals 40 health of each of your religious units here and beside it. Uses 1 charge",
   remove_heresy: "Drives most of the other religions out of this city. Uses 1 charge",

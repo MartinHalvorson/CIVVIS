@@ -276,3 +276,192 @@ fn a_rival_production_reading_needs_the_host_figure_on_a_partial_board() {
         Some(native + 40.0)
     );
 }
+
+#[test]
+fn distant_or_blocked_culture_runaway_declares_no_front_embargo_even_under_capture_gates() {
+    let mut g = Game::new_full(3, 48, 24, 370_109, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    // Player 0 on the west, player 1 blocking the corridor in the middle,
+    // player 2 (Culture runaway) far to the east (> 18 tiles away).
+    let home = g.found_city_for(0, (4, 10), None);
+    let _mid = g.found_city_for(1, (16, 10), None);
+    let _far = g.found_city_for(2, (28, 10), None);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    g.at_war.clear();
+    g.current = 0;
+    g.turn = 128;
+    // Rival 2 has much stronger military power, yet sits far away across the map.
+    g.spawn_test_unit("musketman", 0, (4, 10));
+    for dy in 0..4 {
+        g.spawn_test_unit("musketman", 2, (28, 8 + dy));
+    }
+    let observed = Arc::make_mut(&mut g.observed_public_empire_stats);
+    observed.entry(0).or_default().domestic_tourists = Some(100);
+    observed.entry(1).or_default().domestic_tourists = Some(100);
+    observed.entry(2).or_default().foreign_tourists = Some(92);
+
+    // Enable both capture/objective gates that previously vetoed embargo wars.
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_declaration_needs_a_capture();
+    ai.enable_napoleon_war_needs_its_objective();
+    assert_eq!(ai.culture_embargo_target(&g, 0), Some(2));
+    assert!(ai.culture_embargo_war(&mut g, 0));
+    assert!(
+        g.is_at_war(0, 2),
+        "ungated embargo war should open immediately"
+    );
+    assert!(
+        ai.no_front_rivals(&g, 0).contains(&2),
+        "embargo war must stay no-front so no army marches across the map"
+    );
+    assert!(
+        ai.culture_leader_war_is_kept(&g, 0, 2),
+        "embargo war must hold peace while rival culture race stays high"
+    );
+
+    // A threatened home city suppresses the distant embargo war, and legacy stays quiet.
+    let mut g_threat = Game::new_full(3, 48, 24, 370_109, 250, 0, false);
+    for uid in g_threat.units.keys().copied().collect::<Vec<_>>() {
+        g_threat.remove_unit(uid);
+    }
+    for tile in g_threat.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let home2 = g_threat.found_city_for(0, (4, 10), None);
+    let _mid2 = g_threat.found_city_for(1, (16, 10), None);
+    let _far2 = g_threat.found_city_for(2, (28, 10), None);
+    g_threat.record_contact(0, 1);
+    g_threat.record_contact(0, 2);
+    g_threat.at_war.insert((0, 1));
+    g_threat.spawn_test_unit("musketman", 1, (5, 10));
+    g_threat.cities.get_mut(&home2).unwrap().hp = 120;
+    let obs = Arc::make_mut(&mut g_threat.observed_public_empire_stats);
+    obs.entry(0).or_default().domestic_tourists = Some(100);
+    obs.entry(2).or_default().foreign_tourists = Some(92);
+    let ai2 = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        ai2.culture_embargo_target(&g_threat, 0),
+        None,
+        "threatened home city suppresses distant embargo war"
+    );
+    let _ = home;
+    let legacy = AdvancedAi::legacy();
+    assert_eq!(legacy.culture_embargo_target(&g_threat, 0), None);
+}
+
+#[test]
+fn large_nobarb_embargoes_unlocated_runaway_despite_unrelated_war_and_reachable_tourism_feeder() {
+    let make_board = || {
+        let mut g = Game::new_full(8, 84, 54, 370_209, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+        }
+        let home = g.found_city_for(0, (6, 10), None);
+        let _neighbor = g.found_city_for(1, (15, 10), None);
+        for pid in 2..8 {
+            if pid != 2 {
+                g.found_city_for(pid, (12 + pid as i32 * 8, 30), None);
+            }
+        }
+        for other in 1..8 {
+            g.record_contact(0, other);
+        }
+        g.at_war.clear();
+        g.current = 0;
+        g.turn = 112;
+        (g, home)
+    };
+
+    // Case 1: Rival 2 has no located cities at 75% Culture while we are outgunned
+    // and threatened in an unrelated war against Rival 1 (Game 4 p2 vs Mapuche).
+    let (mut g, home) = make_board();
+    g.at_war.insert((0, 1));
+    g.spawn_test_unit("musketman", 0, (6, 10));
+    for dy in 0..4 {
+        g.spawn_test_unit("musketman", 1, (7, 9 + dy));
+    }
+    g.cities.get_mut(&home).unwrap().hp = 120;
+    let obs = Arc::make_mut(&mut g.observed_public_empire_stats);
+    obs.entry(0).or_default().domestic_tourists = Some(100);
+    obs.entry(2).or_default().foreign_tourists = Some(75);
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        ai.culture_embargo_target(&g, 0),
+        Some(2),
+        "large No-Barbarians seat still embargoes an unlocated >=70% Culture runaway despite unrelated war"
+    );
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(8);
+    assert_eq!(
+        ai.culture_embargo_target(&with_barbs, 0),
+        None,
+        "Barbarian-active board preserves threatened-city embargo veto"
+    );
+
+    // Case 2: Rival 2 is reachable by land 9 tiles away with stronger military,
+    // no army on our border, and active Open Borders feeding them Tourism at 68%.
+    let (mut g2, _home2) = make_board();
+    let _rival_city = g2.found_city_for(2, (15, 18), None);
+    g2.players[0].civics.insert(crate::name!("early_empire"));
+    g2.players[2].civics.insert(crate::name!("early_empire"));
+    g2.spawn_test_unit("musketman", 0, (6, 10));
+    for dy in 0..4 {
+        g2.spawn_test_unit("musketman", 2, (15, 18 + dy));
+    }
+    let obs2 = Arc::make_mut(&mut g2.observed_public_empire_stats);
+    obs2.entry(0).or_default().domestic_tourists = Some(100);
+    obs2.entry(2).or_default().foreign_tourists = Some(68);
+    g2.board_written();
+
+    assert_eq!(
+        ai.culture_embargo_target(&g2, 0),
+        None,
+        "reachable 68% Culture rival without active Tourism ties does not trigger early embargo"
+    );
+
+    g2.players[0].open_borders_until.insert(2, g2.turn + 20);
+    g2.board_written();
+
+    assert_eq!(
+        ai.culture_embargo_target(&g2, 0),
+        Some(2),
+        "reachable >=65% Culture runaway with active Open Borders and no border army gets embargoed"
+    );
+
+    // If Rival 2 has a visible military unit right on our border, hold off.
+    let mut border_threat = g2.clone();
+    border_threat.spawn_test_unit("musketman", 2, (8, 10));
+    border_threat.board_written();
+    assert_eq!(
+        ai.culture_embargo_target(&border_threat, 0),
+        None,
+        "visible rival army on our border suppresses reachable Culture embargo"
+    );
+
+    // Frozen rival stays off.
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.culture_embargo_target(&g2, 0),
+        None,
+        "frozen rival preserves pre-fix embargo gate"
+    );
+}

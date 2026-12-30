@@ -77,6 +77,18 @@
 //! had won the race by turn 160 in 39% of live games and in 3% of simulated ones.
 //! Each game is dealt a level in Science and one in Culture ([`LEVELS`]), and the
 //! field follows the curve times that.
+//!
+//! **And in some games one rival runs away (2026-12-28).** With all of the above
+//! the nearest rival's share of the visitors it needs matched the median live game
+//! and never its upper tenth, so a rival had won by Culture by turn 150 in 1% of
+//! simulated Deity games where live RHAI had in 11% (6 wins in 55 games). The live
+//! winners held 14 to 24 cities, and their Tourism took off at about turns 70, 75,
+//! 80, 122 and 133. Widening every game's level instead gave the share its tail
+//! but no win before turn 130, where live has three. So a game is dealt one of
+//! [`RUNAWAY_STARTS`]: from that turn the rival that makes the most Culture goes up
+//! to [`RUNAWAY`] times its Tourism, on top of the field and not at its neighbours'
+//! cost, and the field of a game without one goes down to [`NO_RUNAWAY`] of its
+//! Tourism, which keeps the median game where it was read.
 use super::Game;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
@@ -110,6 +122,17 @@ pub struct RivalYieldCurve {
     /// `rival_space_prices`. `None`: every rival pays the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space_deal: Option<u32>,
+    /// The Online turn on which a rival starts to run away with the Culture race.
+    /// `None`: none does in this game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runaway_from: Option<u8>,
+    /// That rival, once it runs: the one that made the most Culture that turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runaway: Option<u8>,
+    /// How far it has run, none to all of it; in a game without one, how far the
+    /// field has gone down to [`NO_RUNAWAY`].
+    #[serde(default, skip_serializing_if = "is_none_of_it")]
+    pub run: f64,
 }
 
 fn is_none_of_it(parted: &f64) -> bool {
@@ -136,6 +159,9 @@ impl Default for RivalYieldCurve {
             levels: [0.0; 2],
             parted: 0.0,
             space_deal: None,
+            runaway_from: None,
+            runaway: None,
+            run: 0.0,
         }
     }
 }
@@ -150,14 +176,16 @@ impl RivalYieldCurve {
     }
 
     /// This curve for rivals that differ, from each other in Culture and in the
-    /// price of a space project, and from the next game's in Science and Culture,
-    /// dealt by the game's `seed`.
+    /// price of a space project, and from the next game's in Science and Culture
+    /// and in whether one runs away, dealt by the game's `seed`.
     pub fn with_unlike_rivals(self, seed: u64) -> Self {
         Self {
             // `rival_cities` deals the sizes by `seed % 5`.
             culture_place: Some((seed / 5 % 5) as u8),
             levels: [0x5c1e_4ce5_0000_0001, 0xc017_04e5_0000_0002].map(|salt| level(seed ^ salt)),
             space_deal: Some(mixed(seed ^ 0x59ac_e000_0003) as u32),
+            runaway_from: RUNAWAY_STARTS
+                [(mixed(seed ^ 0x4a3a_3a40_0000_0004) % RUNAWAY_STARTS.len() as u64) as usize],
             ..self
         }
     }
@@ -202,6 +230,27 @@ const CULTURE_SHARES: [f64; 5] = [0.59, 0.81, 1.0, 1.24, 1.69];
 
 /// The Online turns the rivals part in Culture over.
 const PARTING: (f64, f64) = (40.0, 110.0);
+
+/// The Online turn a rival starts to run away with Culture on, a tenth of the
+/// Deity games against RHAI v5 each.
+const RUNAWAY_STARTS: [Option<u8>; 10] = [
+    Some(70),
+    Some(100),
+    Some(130),
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+];
+/// The Online turns it takes, and the field of a game without one from turn 70.
+const RUNNING: f64 = 30.0;
+/// What a runaway's Tourism is of what the field and its share give it.
+const RUNAWAY: f64 = 3.5;
+/// What the field's Tourism is of the curve in a game without a runaway.
+const NO_RUNAWAY: f64 = 0.75;
 
 /// `(Online turn, Production, Science, Culture)` a citizen.
 type Marks = [(f64, [f64; 3]); 10];
@@ -307,6 +356,36 @@ const RHAI_TOURISM: [(f64, f64); 8] = [
     (175.0, 3.41),
 ];
 
+/// The yields a citizen of a live RHAI v5.224 rival at a filmed table of ten ("Series 4" and "Series 5": Large Pangaea, Emperor,
+/// Online speed, no Barbarians, five CIVVIS seats): six games of 2026-12-28 and
+/// 12-29, 30 rivals to turn 100, 22 at turn 130 and 10 at turn 150, where it
+/// stays flat.
+const RHAI_AMONG_TEN: Marks = [
+    (30.0, [4.17, 1.21, 0.87]),
+    (40.0, [4.40, 1.25, 0.85]),
+    (50.0, [4.46, 1.42, 0.81]),
+    (60.0, [4.65, 1.45, 0.92]),
+    (80.0, [5.48, 1.62, 1.09]),
+    (100.0, [7.39, 1.63, 1.49]),
+    (125.0, [9.45, 2.28, 2.30]),
+    (150.0, [10.65, 3.24, 3.01]),
+    (175.0, [10.65, 3.24, 3.01]),
+    (225.0, [10.65, 3.24, 3.01]),
+];
+
+/// Their Tourism, the same six games, at what [`RHAI_TOURISM`] reads.
+const RHAI_TOURISM_AMONG_TEN: [(f64, f64); 9] = [
+    (40.0, 0.30),
+    (50.0, 0.32),
+    (60.0, 0.40),
+    (80.0, 0.50),
+    (100.0, 0.93),
+    (110.0, 1.28),
+    (120.0, 1.81),
+    (130.0, 2.82),
+    (140.0, 4.90),
+];
+
 /// What the yields a citizen of RHAI v5 in a two-player game are of the curve
 /// for its level, King to Deity: the median over 57 duels of 2026-12-16 to
 /// 12-22, 49 of them still played at turn 100, 34 at turn 150 and 24 at turn
@@ -384,9 +463,12 @@ fn live_yields(order: usize, turn: f64, rhai: bool) -> Option<[f64; 3]> {
 
 /// The live yields a citizen of a game's rivals, [`live_yields`], and in a
 /// `duel` against RHAI from King up what they are there.
-fn live_yields_of(order: usize, turn: f64, rhai: bool, duel: bool) -> Option<[f64; 3]> {
+fn live_yields_of(order: usize, turn: f64, rhai: bool, majors: usize) -> Option<[f64; 3]> {
+    if rhai && a_table_of_ten(order, majors) {
+        return at(&RHAI_AMONG_TEN, turn);
+    }
     let six = live_yields(order, turn, rhai)?;
-    if !(rhai && duel && order >= 4) {
+    if !(rhai && majors == 2 && order >= 4) {
         return Some(six);
     }
     let share = at(&RHAI_IN_A_DUEL, turn)?;
@@ -397,13 +479,26 @@ fn live_yields_of(order: usize, turn: f64, rhai: bool, duel: bool) -> Option<[f6
 /// Deity alone, straight between two marks and flat past the last. `None`
 /// below Deity and before the first mark.
 fn rhai_tourism(order: usize, turn: f64) -> Option<f64> {
-    if order < 7 || turn < RHAI_TOURISM[0].0 {
+    (order >= 7)
+        .then(|| on_marks(&RHAI_TOURISM, turn))
+        .flatten()
+}
+
+/// Whether a table is the filmed one of ten: Emperor, eight majors or more.
+fn a_table_of_ten(order: usize, majors: usize) -> bool {
+    order == 5 && majors >= 8
+}
+
+/// `marks` on `turn`, straight between two and flat past the last; `None`
+/// before the first.
+fn on_marks(marks: &[(f64, f64)], turn: f64) -> Option<f64> {
+    if turn < marks[0].0 {
         return None;
     }
-    let Some(next) = RHAI_TOURISM.iter().position(|mark| mark.0 > turn) else {
-        return Some(RHAI_TOURISM[RHAI_TOURISM.len() - 1].1);
+    let Some(next) = marks.iter().position(|mark| mark.0 > turn) else {
+        return Some(marks[marks.len() - 1].1);
     };
-    let ((from, low), (to, high)) = (RHAI_TOURISM[next - 1], RHAI_TOURISM[next]);
+    let ((from, low), (to, high)) = (marks[next - 1], marks[next]);
     Some(low + (high - low) * (turn - from) / (to - from))
 }
 
@@ -438,13 +533,24 @@ impl Game {
         1.0 + (share - 1.0) * curve.parted
     }
 
+    /// What rival `pid`'s Tourism is of what the field and its share give it: up
+    /// to [`RUNAWAY`] for the runaway of a game dealt one, else one.
+    fn runaway_factor(&self, pid: usize) -> f64 {
+        match self.ai_yield_curve {
+            Some(curve) if curve.runaway.is_some_and(|run| usize::from(run) == pid) => {
+                1.0 + (RUNAWAY - 1.0) * curve.run
+            }
+            _ => 1.0,
+        }
+    }
+
     /// The factor on `pid`'s Tourism: the field's for a handicapped rival, one
     /// for every other seat and in every game without the curve.
     pub(super) fn live_tourism_factor(&self, pid: usize) -> f64 {
         match self.ai_yield_curve {
             Some(curve) if self.calibrated_rival_seat(pid) => {
                 let share = self.culture_share(pid);
-                curve.tourism * share * share
+                curve.tourism * share * share * self.runaway_factor(pid)
             }
             _ => 1.0,
         }
@@ -458,21 +564,30 @@ impl Game {
         };
         let online_turn = f64::from(self.turn) * 100.0 / f64::from(self.standard_duration(150));
         let majors = self.players.iter().filter(|p| p.is_major()).count();
-        let duel = majors == 2;
         let order = self.difficulty_spec().order;
-        let Some(mut live) = live_yields_of(order, online_turn, curve.rhai, duel) else {
+        let Some(mut live) = live_yields_of(order, online_turn, curve.rhai, majors) else {
             return;
         };
+        let ten = curve.rhai && a_table_of_ten(order, majors);
         let mut tourism_level = 1.0;
-        // Read at Deity among six.
-        if curve.rhai && order >= 7 && majors >= 4 {
+        // Read at Deity among six; at Emperor among ten the five filmed rivals
+        // lie as far apart.
+        if curve.rhai && majors >= 4 && (order >= 7 || ten) {
             let along = (online_turn - PARTING.0) / (PARTING.1 - PARTING.0);
             curve.parted = along.clamp(0.0, 1.0);
             let [science, culture, tourism] = curve.field_levels();
             live[1] *= science;
             live[2] *= culture;
             tourism_level = tourism;
+            if curve.culture_place.is_some() {
+                let from = curve.runaway_from.unwrap_or(70);
+                curve.run = ((online_turn - f64::from(from)) / RUNNING).clamp(0.0, 1.0);
+                if curve.runaway_from.is_none() {
+                    tourism_level *= 1.0 - (1.0 - NO_RUNAWAY) * curve.run;
+                }
+            }
         }
+        let mut culture_of = vec![0.0; self.players.len()];
         let (mut citizens, mut made) = (0.0, [0.0; 3]);
         {
             // One reading of the board for the whole pass: what a city reads of
@@ -485,8 +600,15 @@ impl Game {
                     made[0] += yields.production;
                     made[1] += yields.science;
                     made[2] += yields.culture;
+                    culture_of[city.owner] += yields.culture;
                 }
             }
+        }
+        if curve.runaway_from.is_some() && curve.runaway.is_none() && curve.run > 0.0 {
+            curve.runaway = (0..culture_of.len())
+                .filter(|&pid| culture_of[pid] > 0.0)
+                .max_by(|&a, &b| culture_of[a].total_cmp(&culture_of[b]))
+                .map(|pid| pid as u8);
         }
         let factors = [
             &mut curve.production,
@@ -499,17 +621,20 @@ impl Game {
                 *factor = (*factor * crate::math::powf(gap, STEP)).clamp(BOUNDS.0, BOUNDS.1);
             }
         }
-        // RHAI's own Tourism is read at Deity: below it, its field keeps what
-        // the chairs make.
-        let live = if curve.rhai {
+        // RHAI's own Tourism is read at Deity and at Emperor among ten: at any
+        // other table its field keeps what the chairs make.
+        let live = if ten {
+            on_marks(&RHAI_TOURISM_AMONG_TEN, online_turn)
+        } else if curve.rhai {
             rhai_tourism(order, online_turn)
         } else {
             live_tourism(order, online_turn)
         };
         if let Some(live) = live {
+            // A runaway runs on top of the field, not at its neighbours' cost.
             let tourism: f64 = (0..self.players.len())
                 .filter(|&pid| self.calibrated_rival_seat(pid) && self.players[pid].alive)
-                .map(|pid| self.tourism_per_turn(pid))
+                .map(|pid| self.tourism_per_turn(pid) / self.runaway_factor(pid))
                 .sum();
             if tourism > 0.0 {
                 let gap = live * tourism_level * citizens / tourism;

@@ -89,6 +89,7 @@ fn a_religion_needs_a_pantheon_first() {
     let found = Action::FoundReligion {
         follower: crate::name!("work_ethic"),
         founder: crate::name!("tithe"),
+        third: None,
         city: None,
     };
     assert!(!game.legal_actions(0).contains(&found));
@@ -316,6 +317,7 @@ fn a_religion_is_founded_where_the_prophet_stands() {
     let found = |city: Option<u32>| Action::FoundReligion {
         follower: crate::name!("work_ethic"),
         founder: crate::name!("tithe"),
+        third: None,
         city,
     };
     let offered = |game: &Game| -> Vec<Action> {

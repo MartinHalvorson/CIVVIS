@@ -29,6 +29,8 @@ pub(super) struct GameSer {
     difficulty: String,
     #[serde(default = "default_barbarian_difficulty")]
     barbarian_difficulty: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fixed_barbarian_level: bool,
     #[serde(default = "default_speed")]
     speed: String,
     #[serde(default)]
@@ -236,6 +238,10 @@ pub(super) struct GameSer {
     barb_pid: Option<usize>,
     #[serde(default)]
     barb_camps: Vec<(Pos, u32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_techs: Vec<Name>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_civics: Vec<Name>,
     #[serde(default)]
     barb_naval_camps: Vec<Pos>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -400,6 +406,7 @@ impl From<GameSer> for Game {
             seed: s.seed,
             difficulty: s.difficulty,
             barbarian_difficulty: s.barbarian_difficulty,
+            fixed_barbarian_level: s.fixed_barbarian_level,
             speed: game_speed.id().to_string(),
             human_seats: s.human_seats,
             handicap_exempt: s.handicap_exempt,
@@ -461,6 +468,8 @@ impl From<GameSer> for Game {
             },
             barb_pid: s.barb_pid,
             barb_camps: s.barb_camps.into_iter().collect(),
+            barb_techs: s.barb_techs.into_iter().collect(),
+            barb_civics: s.barb_civics.into_iter().collect(),
             barb_naval_camps: s.barb_naval_camps.into_iter().collect(),
             barb_foot_camps: s.barb_foot_camps.into_iter().collect(),
             barb_camp_guards: s.barb_camp_guards.into_iter().collect(),
@@ -738,6 +747,7 @@ impl From<Game> for GameSer {
             visibility_memory_version: 1,
             difficulty: g.difficulty,
             barbarian_difficulty: g.barbarian_difficulty,
+            fixed_barbarian_level: g.fixed_barbarian_level,
             // `game_speed` is the live, typed setting used by every rules
             // calculation.  Keep the compatibility string in lockstep so a
             // save cannot preserve two conflicting speeds.
@@ -875,6 +885,8 @@ impl From<Game> for GameSer {
             unit_move_trails: Arc::unwrap_or_clone(g.chronicle.unit_move_trails).into_vec(),
             barb_pid: g.barb_pid,
             barb_camps: g.barb_camps.into_iter().collect(),
+            barb_techs: g.barb_techs.into_iter().collect(),
+            barb_civics: g.barb_civics.into_iter().collect(),
             barb_naval_camps: g.barb_naval_camps.into_iter().collect(),
             barb_foot_camps: g.barb_foot_camps.into_iter().collect(),
             barb_camp_guards: g.barb_camp_guards.into_iter().collect(),

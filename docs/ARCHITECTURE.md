@@ -1,5 +1,7 @@
 # Architecture
 
+> **Just want to play against CIVVIS AI in Civilization VI?** Get the free Steam Workshop mod via [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/). This document describes the simulator and AI engine's internal Rust and browser architecture.
+
 ## Layers
 
 ```text
@@ -14,24 +16,24 @@ observations / scripted agents / search experiments
 CLI / HTTP server / browser / WASM / evaluation tools
 ```
 
-- **Rules and content** — `src/rules.rs`, `src/validate.rs`, and `data/*.json`.
+- **Rules and content** — `crates/civvis-rules/src/rules.rs`, `crates/civvis-rules/src/validate.rs`, and `data/*.json`.
   Units, technologies, civics, buildings, districts, projects, governments,
   policies, leaders, civilizations, map settings, and other catalogues are data.
   The canonical ruleset is embedded in the binary; tools can load a data
   directory for validation and mod work.
-- **World generation** — `src/mapgen.rs`, `src/world.rs`, `src/fractal.rs`, and
-  `src/sphere.rs`. Flat maps and geodesic Planet worlds share the same `Pos` and
+- **World generation** — `crates/civvis-mapgen/src/mapgen.rs`, `crates/civvis-world/src/world.rs`, `crates/civvis-foundation/src/fractal.rs`, and
+  `crates/civvis-foundation/src/sphere.rs`. Flat maps and geodesic Planet worlds share the same `Pos` and
   adjacency-facing game APIs. A closed world is a lattice cut from a solid
   (`sphere::Solid`): the icosahedron is the Planet, and the tetrahedron is a
   world of four flat faces with a three-sided tile at each corner. Rules ask
   either one only for neighbours, distances and directions. The six world types Civilization VI ships are
-  drawn by a port of its own map scripts in `src/mapgen/shipped/`, held to the
+  drawn by a port of its own map scripts in `crates/civvis-mapgen/src/mapgen/shipped/`, held to the
   scripts' output by the fixtures beside it. Rivers, sea ice, coastal lowlands
   and resources follow the game's map utilities on every world type
-  (`src/mapgen/rivers.rs`, `ice.rs`, `lowlands.rs`, `resources.rs`), and
-  `src/mapgen/rows.rs` gives those passes the rows and latitudes a script
+  (`crates/civvis-mapgen/src/mapgen/rivers.rs`, `ice.rs`, `lowlands.rs`, `resources.rs`), and
+  `crates/civvis-mapgen/src/mapgen/rows.rs` gives those passes the rows and latitudes a script
   expects on any shape; a stock globe's are those of the Mercator chart its
-  script drew on (`src/mapgen/stock.rs`).
+  script drew on (`crates/civvis-mapgen/src/mapgen/stock.rs`).
 - **Game** — `src/game.rs`, with `src/game/` beside it. `Game` owns
   authoritative state: players, map,
   units, cities, diplomacy, victory state, event log, and the serialized RNG.
@@ -87,10 +89,16 @@ CLI / HTTP server / browser / WASM / evaluation tools
   holds no game logic of its own: it writes the same setup controls and calls
   the same start.
   The same Rust engine is compiled for native and WASM use.
-- **Civilization VI bridges** — `tools/civ6_control/` is a Lua controller
-  driven by the Rust decider over a mirror; it does not embed the Rust agent
-  in-process. (`tools/civ6_strategy.py`, which exported a league genome's
-  economic subset to the grounding mod, left with the league — #2357.)
+- **Civilization VI bridges** — `tools/civ6_control/rivals/` packages the free
+  Steam Workshop mod (**CIVVIS AI fix**), which since version 13 translates the
+  Rust deployment planner directly into pure Lua (`tools/workshop_planner.py`) so
+  Single Player opponents run completely offline inside Civ VI with no external
+  app. The optional desktop controller (`tools/civ6_hotseat.py`,
+  `tools/civ6_solo.py`, `tools/civ6_play.py`) drives the Lua control mod over a
+  mirror using the native Rust decider for Hot Seat play, faster native
+  Gathering Storm turns, and automated benchmarking. (`tools/civ6_strategy.py`,
+  which exported a league genome's economic subset to the grounding mod, left
+  with the league — #2357.)
 
 The former Python `rules.py`, `game.py`, `hexgrid.py`, `CivEnv`, and
 `ai/basic_ai.py` architecture no longer exists.
@@ -102,7 +110,7 @@ state. `Game::apply` consumes the same enum, so internal agents, the HTTP API,
 replay tools, and tests do not maintain separate rule paths. Serde gives each
 action its tagged JSON representation.
 
-The enum currently has 77 variants across these families:
+The enum currently has 106 variants across these families:
 
 - movement, attacks, air operations, fortification, pillaging, upgrades, and
   formations;

@@ -615,6 +615,59 @@ fn version_two_spares_the_unit_holding_the_front() {
 }
 
 #[test]
+fn large_nobarb_board_auto_arms_bankruptcy_exits_the_drain_2() {
+    let make_board = |barb: bool| {
+        let mut g = Game::new_full(6, 74, 46, 366_401, 250, 0, barb);
+        for pid in 0..6 {
+            let pos = g.units[&g.player_unit_ids(pid)[0]].pos;
+            g.found_city_for(pid, pos, None);
+        }
+        g.at_war.insert((0, 1));
+        g.players[0].gold = 240.0;
+        g.players[0].gold_per_turn = -76.0;
+        let home = g.cities[&g.player_city_ids(0)[0]].pos;
+        let front = g
+            .nbrs(home)
+            .into_iter()
+            .find(|pos| g.unit_ids_at(*pos).is_empty())
+            .unwrap();
+        let enemy_pos = g
+            .nbrs(front)
+            .into_iter()
+            .find(|pos| *pos != home && g.unit_ids_at(*pos).is_empty())
+            .unwrap();
+        let front_knight = g.spawn_test_unit("knight", 0, front);
+        g.spawn_test_unit("warrior", 1, enemy_pos);
+        (g, front_knight)
+    };
+
+    let ai = AdvancedAi::new();
+    let (g, front_knight) = make_board(false);
+    assert!(
+        ai.drained(&g, 0),
+        "large No-Barbarians planning board auto-arms drain-2 at 3.2-turn runway"
+    );
+    assert!(
+        ai.drain_spares_the_front(&g, 0, front_knight),
+        "large No-Barbarians planning board spares units near a visible enemy soldier"
+    );
+
+    let (barb_g, barb_knight) = make_board(true);
+    assert!(
+        !ai.drained(&barb_g, 0),
+        "Barbarian board keeps bankruptcy-exits-the-drain-2 opt-in"
+    );
+    assert!(!ai.drain_spares_the_front(&barb_g, 0, barb_knight));
+
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.drained(&g, 0),
+        "frozen rival keeps bankruptcy-exits-the-drain-2 opt-in"
+    );
+}
+
+#[test]
 fn military_strategic_deal_blocks_uranium_and_duel_or_target_modern_fuel() {
     use crate::game::{DealItems, QuickDeal};
 
@@ -706,6 +759,64 @@ fn military_strategic_deal_blocks_uranium_and_duel_or_target_modern_fuel() {
         0,
         &make_deal(2, "strategic", "aluminum", "sell")
     ));
+
+    // Planning seats keep Coal when holding a Factory/unpowered city, and keep
+    // Aluminum once Rocketry or a rival Space Race project is underway; frozen
+    // rival chairs preserve historical sales.
+    let mut powered_world = Game::new(3, 28, 18, 42, 250, 0);
+    powered_world.victory_conditions.science = true;
+    let settler = powered_world
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| powered_world.units[uid].kind == "settler")
+        .unwrap();
+    let pos = powered_world.units[&settler].pos;
+    let cap = powered_world.found_city_for(0, pos, None);
+    crate::game::install_test_district(&mut powered_world, cap, "industrial_zone");
+    powered_world
+        .cities
+        .get_mut(&cap)
+        .unwrap()
+        .buildings
+        .push(crate::name!("factory"));
+    let live_sci = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(
+        !live_sci.military_strategic_deal_allowed(
+            &powered_world,
+            0,
+            &make_deal(2, "strategic", "coal", "sell")
+        ),
+        "planning seat does not sell Coal while holding a Factory"
+    );
+    powered_world.players[0]
+        .techs
+        .insert(crate::name!("rocketry"));
+    assert!(
+        !live_sci.military_strategic_deal_allowed(
+            &powered_world,
+            0,
+            &make_deal(2, "strategic", "aluminum", "sell")
+        ),
+        "planning seat does not sell Aluminum after Rocketry"
+    );
+    let mut frozen_sci = live_sci;
+    frozen_sci.set_rival_rules_frozen();
+    assert!(
+        frozen_sci.military_strategic_deal_allowed(
+            &powered_world,
+            0,
+            &make_deal(2, "strategic", "coal", "sell")
+        ),
+        "frozen rival chair preserves legacy Coal sales"
+    );
+    assert!(
+        frozen_sci.military_strategic_deal_allowed(
+            &powered_world,
+            0,
+            &make_deal(2, "strategic", "aluminum", "sell")
+        ),
+        "frozen rival chair preserves legacy Aluminum sales"
+    );
 }
 
 /// Conscription is worth what the host would take off each unit's own bill,

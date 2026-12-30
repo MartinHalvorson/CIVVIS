@@ -52,10 +52,15 @@ use super::*;
 pub(super) const PAD_HOLD_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
+    fn launch_pad_holds_its_queue_on(&self, g: &Game) -> bool {
+        self.launch_pad_holds_its_queue || self.large_no_barbarians_planning_game(g)
+    }
+
     /// Whether `cid` carries a first pad that the Spy trainers leave alone.
     pub(super) fn launch_pad_holds_city(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let first = Self::city_has_spaceport_commitment(g, cid)
-            && if self.launch_pad_holds_its_queue && !self.committed_first_launch_race(g, pid) {
+            && if self.launch_pad_holds_its_queue_on(g) && !self.committed_first_launch_race(g, pid)
+            {
                 Self::unfinished_launch_pad_site(g, pid) == Some(cid)
             } else {
                 self.launch_pad_hold(g, pid)
@@ -146,12 +151,13 @@ impl AdvancedAi {
             return None;
         }
         let race = self.committed_first_launch_race(g, pid);
-        if !race && !self.launch_pad_holds_its_queue {
+        let armed = self.launch_pad_holds_its_queue_on(g);
+        if !race && !armed {
             return None;
         }
         let (cid, item) = Self::first_launch_pad_item(g, pid)?;
         (g.can_produce(pid, cid, &item)
-            && (self.launch_pad_holds_its_queue || Self::paid_spaceport_foundation(g, cid, &item))
+            && (armed || Self::paid_spaceport_foundation(g, cid, &item))
             && (!race || Self::first_launch_beats_the_deadline(g, pid, cid, &item)))
         .then_some((cid, item))
     }
@@ -173,10 +179,24 @@ impl AdvancedAi {
                 g.host_production_turns(cid, head)
                     .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 1.0)
             });
+            // Never overwrite an active defensive build (repair_outer_defenses,
+            // Walls, or a defender in an under-fire city) with the Spaceport
+            // (prevents same-turn thrash between Spaceport hold and besieged-
+            // city repair/defender claims).
+            let under_fire_or_defending = self.plays_planning_rules()
+                && displaced.as_ref().is_some_and(|head| match head {
+                    Item::Project { project } if project == "repair_outer_defenses" => true,
+                    Item::Building { building } if g.rules.is_wall(*building) => true,
+                    _ => {
+                        Self::active_queue_is_defensive(g, head)
+                            && self.city_under_fire_for_the_hold(g, pid, cid)
+                    }
+                });
             if displaced.as_ref() != Some(&pad)
                 && plan.threatened_city != Some(cid)
                 && !attacked
                 && !finishing
+                && !under_fire_or_defending
                 && !Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid))
             {
                 let turns = g
@@ -387,3 +407,51 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod pad_defense_hold_tests {
+    use super::*;
+
+    #[test]
+    fn launch_pad_hold_does_not_overwrite_repair_outer_defenses() {
+        let mut g = Game::new_full(2, 24, 16, 88_901, 250, 0, false);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let cid = g.player_city_ids(0)[0];
+        g.players[0].techs.insert(crate::name!("rocketry"));
+        let pad_pos = *g
+            .district_sites(cid, crate::name!("spaceport"))
+            .first()
+            .expect("the city can place a Spaceport");
+        g.map.tiles.get_mut(&pad_pos).unwrap().district_foundation =
+            Some(crate::world::DistrictFoundation {
+                district: crate::name!("spaceport"),
+                cost: 900.0,
+            });
+        let repair = Item::Project {
+            project: crate::name!("repair_outer_defenses"),
+        };
+        g.cities.get_mut(&cid).unwrap().queue = vec![repair.clone()];
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.enable_launch_pad_holds_its_queue();
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        ai.claim_launch_pad_holds_its_queue(&mut g, 0, &plan);
+        assert_eq!(
+            g.cities[&cid].queue.first(),
+            Some(&repair),
+            "Spaceport queue hold must not overwrite an active repair_outer_defenses queue"
+        );
+    }
+}

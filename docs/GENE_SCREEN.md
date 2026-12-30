@@ -1,5 +1,15 @@
 # Gene screen: pricing every gene from one batch of random-genome games
 
+> **Plain-English overview:** Every strategy behavior inside CIVVIS AI (such as
+> settling priorities, district timing, or military tactics) is controlled by a
+> toggleable "gene." Instead of guessing whether a rule helps, CIVVIS runs large
+> randomized tournaments where each AI randomly turns rules on or off and
+> measures which rules actually raise win rate — powering the
+> [Civ AI Interpretability](https://civvis.ai/charts/civ-ai-interpretability/)
+> and [Tournaments](https://civvis.ai/charts/tournaments/) charts. To play
+> against the winning strategies inside Civilization VI, subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+
 ## The genome doctrine (operator, 2026-08-20, restated 2026-08-23)
 
 The controller is treated as a **genome**: every behaviour flag is a gene, a
@@ -70,10 +80,69 @@ The standing cadence this implies:
    (`--genes tag`) on disjoint seeds before it moves a default — see *Two
    stages* below.
 
+## ⭐ Two tables: 70% CPL free-for-all, 30% standard (operator, 2026-12-29)
+
+*"lets actually run a mix of games. we can start with 70% cpl tournament
+settings and 30% of games under the existing rules"*
+
+The continuous batch passes `gene_screen --table-mix cpl:70,standard:30`. Each
+game is dealt one table by its seed:
+
+| | CPL table | standard table |
+|---|---|---|
+| share of games | **70%** | **30%** |
+| majors, city-states | 10, 15 | 6, 9 |
+| map | Large, one of the league's nine or Highlands, ten seeds each in turn | Continents 74×46 |
+| rules | `cpl_practice` with the FFA trade terms, Balanced start, New World age, no disasters | Gathering Storm |
+| barbarians | none | Deity |
+| turns | simultaneous, each seat planning on what it can see | one seat after another |
+| victories | all six in every game | the `--victory-mask` cycle |
+| chance of a win | 1 in 10 | 1 in 6 |
+
+Both play Online speed for 250 turns at Prince with no bonuses. The CPL table is
+the one `civvis ffa` practises on ([CPL_FFA.md](CPL_FFA.md)), not the 4v4 of the
+Premier League. The screen prices a gene by the seat that carries it, and in a
+team game that seat's win is mostly its three teammates' doing.
+`civvis ffa` also makes a seat separate stacked units before its other orders;
+the screen does not.
+
+**It is still the standard shape.** The header's map legs describe the standard
+table, `table_mix` and `tables` say the rest, and a CPL seat's row carries
+`table: "cpl"` and `table_map`. A standard game of a mixed batch is the game its
+seed always played, though its genomes are drawn afresh. The ledger pools mixed
+batches with the standard ones before them, so the defaults move toward the CPL
+table as mixed batches fill the evidence window.
+
+**How the two are read together.**
+
+- A gene's win Δ is over all seats. Each table's own average is taken out
+  first, so sitting at a table of ten is not a gene's fault. About 80% of the
+  seats are CPL ones, so the pooled column is mostly the CPL reading.
+- A batch's column is read against its own chance: games over seats, one win in
+  8.8 seats at 70:30 (`seats_per_game` in `tools/genes.py`).
+- `by_table` in the `--json` summary has every gene at each table alone, and
+  `--analyze` prints the genes the two tell apart most. Look there before
+  calling a gene good at both.
+- The victory-mask readings, the lane census, the live-drift meter and the
+  site's self-play charts read standard games only.
+- A gene's cost is fitted within each table, in units of one seat of six.
+- Genes about barbarians act only in the standard games.
+
+**What it costs.** On one binary (2026-12-29, `games` profile) a CPL game took
+24.4 CPU-seconds (50 games) and a standard one 7.3 (40 games). A batch of
+10,000 mixed games is about 2.7 times the work of a standard one.
+
+To change the shares, pass the scheduler `--table-mix`
+([CONTINUOUS_BATCH_OPERATIONS.md](CONTINUOUS_BATCH_OPERATIONS.md)).
+`cpl:100` plays the CPL table alone. A mix that repeats in step with the victory
+masks is refused (2:1 beside three masks), since one mask would then never meet
+a standard game. The replay tools (`gene_replay_plan.py`, `gene_replay_pairs.py`)
+read standard batches only.
+
 ## ⚠⚠ What the screen measures: Prince self-play, not the live seat (2026-11-27)
 
-Every reporting batch in `docs/gene_ledger.json` is **six CIVVIS seats
-playing each other at Prince**. The live seat is one CIVVIS agent against
+Every reporting batch in `docs/gene_ledger.json` is **CIVVIS seats playing
+each other at Prince**, six to a table and since 2026-12-29 ten at most. The live seat is one CIVVIS agent against
 five Firaxis AIs, mostly at Deity. A ledger verdict says how a gene does
 against our own agents. It is not evidence against the Firaxis Deity AI,
 and the ranking, the strategy panel and the Interpretability page now say
@@ -143,7 +212,7 @@ Continents, a game counted once by its best run) with what the simulator
 predicts for the same table. Read 2026-11-27 at 05:20Z, main d07b91fb:
 
 - **Elo**: our lane's twin against five copies of `civ6:<level>`, on the
-  fit's own model, with `beta/elo_page`'s twins and fit. Two stand-ins are
+  fit's own model, with `beta/elo_page.py`'s twins and fit. Two stand-ins are
   priced: the published `stock` one, and `oldguard` from a 40-table-a-rung
   calibration run (`docs/ELO.md`, "A candidate that agrees").
 - **Native**: one measured seat (`--deployment-genome --target-mix
@@ -666,7 +735,8 @@ such a source and records it.
 
 A continuous JSONL file is **not** one line per game: each segment starts with
 one `header` record, then every completed all-seats game writes one `game`
-record for each major seat — six records per standard game. Never report
+record for each major seat — six records per standard game, ten per CPL one.
+Never report
 `wc -l`, a nonblank-line count, or a raw JSONL record count as games. Use the
 validated reader instead:
 
@@ -809,6 +879,7 @@ pairs collided, all of them on that line.
 | `--genes a,b,c` | screen only these; the rest are held at the deployment default. This is the single-gene run that confirms a flag |
 | `--p-on`, `--p-default-on` | the draw: ¼ and 0.75 by default (a default-off gene turns on one time in four, a default-on gene turns off one time in four), both strictly inside (0, 1) so every gene keeps both arms |
 | `--victories a,b,…` | **all six, and a batch that changes them is a probe.** The lanes decide which genes can act at all |
+| `--table-mix cpl:N,standard:N` | deal each game the ten-seat CPL table or the standard one from its seed, in these shares (*Two tables*, above). Still the standard shape. Refuses any flag that would change the standard table |
 | `--stock-civs` | stop shuffling every seat's civilization per map (a probe); stock seating is a FIXED civ per seat, and on the first 250-pair run seats 0 and 2 won twice as often as seat 3 whoever sat there |
 | `--players`, `--width`, `--height`, `--city-states`, `--speed`, `--map`, `--turns` | probe legs; the ledger refuses a batch that moved one |
 
@@ -2197,9 +2268,13 @@ target/ci/gene_screen --analyze target/<tag>.jsonl \
 Make the record before the first push that has the rule in the registry: ten
 seconds of games once `gene_screen` is built. The pre-push hook names a rule
 that lacks it, with these commands filled in (`gene_fires.record_advice`). A
-push without it is red at this gate whatever else it holds, and the gate's
-other jobs run all the same: on 2026-12-26 that was 47 of 80 red gate runs in
-six hours, 36 of them with nothing else red (`AGENTS.md`).
+push without it is red at this gate whatever else it holds: on 2026-12-26 that
+was 47 of 80 red gate runs in six hours, 36 of them with nothing else red.
+Since 2026-12-28 the gate's five Rust jobs therefore begin with the question
+(`gene_fires.py --added-since`, in `.github/actions/rust-gate-scope`) and stop
+there, so such a push gets no Rust results at all. That step judges only rules
+the pull request adds, by the files it brings. A rule that was here before, and
+whatever it cannot tell, it leaves to `--max 0`.
 
 The current independent treatment draw requires care: a nonzero contrast can
 come from different seeds or seats even when the candidate changes no action.
@@ -3585,7 +3660,7 @@ the header says `rivals: "firaxis-faithful"`, so `tools/genes.py` records it
 and `--analyze` refuses to merge it with a `firaxis-mix` source.
 
 **The live shape.** Since 2026-10-31 the live lane is six players on Continents
-`MAPSIZE_SMALL` — 74x46 and 9 city-states (`CIV6_MAP_SIZES` in `src/setup.rs`,
+`MAPSIZE_SMALL` — 74x46 and 9 city-states (`CIV6_MAP_SIZES` in `crates/civvis-rules/src/setup.rs`,
 `(6, 9)` in `tools/civ6_play.py`) — which is **the screen's own default board**,
 so no shape flag is needed:
 
@@ -4004,6 +4079,37 @@ than live, because the live winners ran away with 14 to 24 cities and the larges
 chair holds 16.5 at turn 150: 7 of 200 games end in a rival's Culture
 victory, on turns 146 to 190.
 
+**A rival runs away with the Culture race in three Deity games of ten (2026-12-28).**
+The rivals of a game were dealt unlike each other and each game a level of its own
+(#11689), and still a rival had won by Culture by turn 150 in none of 300 simulated
+games, where live RHAI had in 11% (55 games, 6 such wins in all). The typical game matched; the
+runaways were missing. The live winners held 14 to 24 cities, and their Tourism took
+off at about turns 70, 75, 80, 122 and 133. So a tenth of the games each is dealt a
+start on turn 70, 100 or 130: from it, over 30 turns, the rival that makes the most
+Culture goes up to 3.5 times its Tourism. In the other games the field makes 0.75 of
+the curve's (`RUNAWAY_STARTS`, `RUNAWAY` and `NO_RUNAWAY` in
+`src/game/rival_yield_curve.rs`). `rhai-5-live-whole` with `--rival-victory-pace 280`
+and the live Diplomatic list, 300 fresh maps from seed 989500000, `956613d341`
+against the change:
+
+| 300 maps | Live | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| Nearest rival's share of its visitors, turn 125, middle game / upper quarter / upper tenth | .20 / .35 / .49 | .25 / .33 / .41 | **.21 / .32 / .46** |
+| The same, turn 150 | .32 / .53 / .67 | .34 / .46 / .64 | **.30 / .43 / .65** |
+| Tourism a turn a rival makes, turn 125 / 150 | 160 / 285 | 151 / 320 | **143 / 309** |
+| A rival has won by Culture by turn 130 / 150 / 160 / 170 | 8 / 11 / 20 / 20% | 0 / 0 / 0 / 1% | **4 / 8 / 9 / 11%** |
+| A rival has won by Science by turn 150 / 160 / 170 | 7 / 16 / 33% | 1 / 7 / 24% | **2 / 9 / 26%** |
+| Our seat wins, every leader | | 160 | **140** |
+| Our seat wins, as Canada, on the same maps | | 268 | **243** |
+
+⚠ **The upper quarter is a little further from live than it was**, .43 against .46
+where live has .53, and the change was to bring it nearer. The other six marks set
+beforehand hold. Live's own upper quarter on turn 150 is read from 23 games (.35 to
+.67, nine times in ten). Milder and more common runaways (2.5 or 3 times, in four or
+five games of ten; 100 maps each) bring it to between .55 and .60, but the middle game
+then stands 14 to 35% too high, the Tourism 26 to 32%, and a rival has won by Culture
+by turn 150 in 1 to 3%.
+
 **A bench seat lost games to its own war on the Culture leader.** A bench seat
 refuses friendship with a rival that runs away with the Culture race and goes to
 war with it at a quarter of the race (`culture_leader_war.rs`); a live seat does
@@ -4339,7 +4445,7 @@ At `--difficulty deity` the chairs add the Deity opening rush (2026-12-15).
 The logit gains `OPENING` (+2.1, about eight times the odds) through raw
 turn 45. The live 6-player Deity ladder had a rival at war with our seat by
 turn 45 in 21% of games, against 3% in the proxy without the term. Later
-turns were already in step. See `src/bin/gene_screen/rival_war_pace.rs`.
+turns were already in step. See `src/rival_war_pace.rs`.
 
 #### ⭐ The field races for the Great Prophet (2026-12-16)
 

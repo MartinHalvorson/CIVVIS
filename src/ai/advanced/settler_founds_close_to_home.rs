@@ -190,6 +190,41 @@ impl AdvancedAi {
         })
     }
 
+    /// A live Settler walked out from its guard and straight back toward
+    /// shelter five turns running. When the route spends only one step this
+    /// turn and leaves movement for that reversal, let the ordinary safety
+    /// routine consider shelter before committing the step.
+    fn home_walk_faces_a_return(&self, g: &Game, pid: usize, uid: u32, site: Pos) -> bool {
+        let unit = &g.units[&uid];
+        let here = unit.pos;
+        if !self.settler_shelters_from_the_war_3
+            || !g.host_observed.contains(&here)
+            || self.settler_home_sites.get(&uid) != Some(&site)
+            || self.settler_targets.get(&uid) != Some(&site)
+            || g.wdist(here, site) <= 1
+            || !g.at_war_with_a_major(pid)
+        {
+            return false;
+        }
+        let Some(walk) = g.route_preview(uid, site) else {
+            return false;
+        };
+        let [(step, 0), rest @ ..] = walk.as_slice() else {
+            return false;
+        };
+        // After shelter takes the first step, do not let this same walk
+        // immediately undo it on the next pass through the unit planner.
+        let undo = self.base.revisits_this_turn(g.turn, uid, *step, false);
+        let exposed = g.city_at(here).is_none()
+            && matches!(rest, [(_, later), ..] if *later > 0)
+            && unit.moves_left > g.step_cost_for(uid, here, *step);
+        (undo || exposed)
+            && matches!(
+                self.war_soldier_reaching_the_walk(g, pid, uid, site),
+                Some(Some(_))
+            )
+    }
+
     /// `settler-founds-close-to-home`: `Some(true)` when the Settler founded or
     /// walked, `None` to leave its turn to the ordinary routine.
     pub(super) fn settler_founds_close_to_home_step(
@@ -222,6 +257,12 @@ impl AdvancedAi {
             .or(named.filter(|site| g.wdist(here, *site) <= CLOSE_TO_HOME_KEEPS_ITS_SITE))
             .filter(|site| self.close_to_home_site_stands(g, pid, uid, *site, &visible));
         let site = match kept {
+            Some(site) if self.home_walk_faces_a_return(g, pid, uid, site) => {
+                think!(self.journal(), Expansion, Detail,
+                       "Settler checks shelter before stepping toward {site:?}";
+                       "settler-founds-close-to-home: a visible soldier can reach the walk and the two orders risk cancelling"; here);
+                return None;
+            }
             Some(site) => site,
             None => {
                 self.settler_home_sites.remove(&uid);

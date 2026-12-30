@@ -1,5 +1,13 @@
 # The headless benchmark
 
+> **Plain-English overview:** This benchmark measures how fast the CIVVIS
+> simulator plays full games in the background (with no graphics drawn) on one
+> CPU core and across all cores, powering the speed charts on
+> [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/#perf-headless).
+> Want to watch a game live or play against the AI in Civ VI? Open
+> [civvis.ai](https://civvis.ai/) or
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+
 How fast the simulator plays one game, and how many games a second one
 machine plays, with no screen to draw.
 
@@ -76,7 +84,7 @@ CIVVIS agent with a drawn genome, all victories on.
 
 The standard game is the one every other benchmark on the Performance page
 plays. The two smaller ones are Civilization VI's own rows for four players
-and for two (`CIV6_MAP_SIZES` in `src/setup.rs`: Tiny and Duel), on maps the
+and for two (`CIV6_MAP_SIZES` in `crates/civvis-rules/src/setup.rs`: Tiny and Duel), on maps the
 site already plays them on: the fastest game on video is 4P Tennis Ball, and
 the scoreboard's duels are 2P Pangaea. `tools/test_headless_benchmark.py`
 holds the arguments to those rows.
