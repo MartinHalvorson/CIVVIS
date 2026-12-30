@@ -727,6 +727,83 @@ class TrainDecisionRankerTests(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertFalse(out_file.exists())
 
+    def test_mid_late_prod_queue_trains_and_persists_horizon(self):
+        rng = random.Random(987)
+        true_w = [0.0] * tdr.MID_LATE_PROD_FEATURE_COUNT
+        true_w[15] = 1.6  # ix_space_x_late_turn
+        true_w[18] = 1.1  # ix_spy_x_rival_space_threat
+        true_w[27] = -0.9  # ix_turns_x_urgency
+
+        def write_corpus(path: Path, seeds: range, signal: bool) -> None:
+            with path.open("w", encoding="utf-8") as handle:
+                for map_seed in seeds:
+                    for turn in (85, 130):
+                        candidates = []
+                        for idx in range(5):
+                            feats = [
+                                rng.uniform(-1.0, 1.0)
+                                for _ in range(tdr.MID_LATE_PROD_FEATURE_COUNT)
+                            ]
+                            feats[0] = 1.0 if idx == 0 else 0.0
+                            feats[1] = 1.0 / (1.0 + idx)
+                            if signal:
+                                linear = sum(w * x for w, x in zip(true_w, feats))
+                                payoff = 0.5 + 0.25 * linear + rng.gauss(0.0, 0.04)
+                            else:
+                                payoff = rng.uniform(0.0, 1.0)
+                            candidates.append(
+                                {
+                                    "item": f"item_{idx}",
+                                    "role": "expert_building:university"
+                                    if idx == 0
+                                    else f"cand_{idx}",
+                                    "heuristic_score": 1.0 if idx == 0 else 0.5 / (1 + idx),
+                                    "features": feats,
+                                    "survived": True,
+                                    "payoff": payoff,
+                                }
+                            )
+                        record = {
+                            "schema": tdr.MID_LATE_PROD_CORPUS_SCHEMA,
+                            "profile": "deity-6p-science",
+                            "seed": map_seed,
+                            "turn": turn,
+                            "city_id": 10 + (turn % 3),
+                            "own_cities": 7,
+                            "horizon": 25,
+                            "feature_names": list(tdr.MID_LATE_PROD_FEATURE_NAMES),
+                            "candidates": candidates,
+                        }
+                        handle.write(json.dumps(record) + "\n")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tr = root / "mid_late_tr.jsonl"
+            va = root / "mid_late_va.jsonl"
+            out = root / "mid_late_ranker.json"
+            write_corpus(tr, range(20000, 20045), signal=True)
+            write_corpus(va, range(21000, 21020), signal=True)
+            rc = tdr.main(
+                [
+                    "--domain",
+                    "mid-late-prod-queue",
+                    "--train-data",
+                    str(tr),
+                    "--val-data",
+                    str(va),
+                    "--out",
+                    str(out),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            artifact = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(artifact["schema"], tdr.MID_LATE_PROD_SCHEMA_V2)
+            self.assertEqual(
+                artifact["feature_names"], list(tdr.MID_LATE_PROD_FEATURE_NAMES)
+            )
+            self.assertEqual(artifact["horizon_turns"], 25)
+            self.assertGreater(artifact["weights"][15], 0.3)
+
 
 if __name__ == "__main__":
     unittest.main()
