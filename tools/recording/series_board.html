@@ -7,9 +7,10 @@
 body{width:1920px;height:1080px;background:#04060f;color:#eef2f4;font:600 15px/1.25 "Avenir Next","Helvetica Neue",Arial,sans-serif;position:relative;overflow:hidden;font-variant-numeric:tabular-nums}
 .l{display:flex;justify-content:space-between;align-items:baseline}
 #head{position:absolute;left:1280px;top:0;width:640px;height:122px;padding:12px 20px 0}
+#match{white-space:nowrap;gap:12px}
 #brand{font:500 30px/1 Optima,Georgia,serif;letter-spacing:1px}#brand i{font-size:15px;font-style:normal}
 #name{color:#ffd577;font-size:23px;font-weight:700;margin-left:12px}
-#tally{font-size:20px;font-weight:800;color:#64e4ce}#tally i{font:700 15px "Avenir Next",Arial;color:#bdcdd1;letter-spacing:1px;margin-right:9px}#tally u{text-decoration:none;color:#bdcdd1;margin:0 7px}#tally b{color:#ffbf71}
+#tally{font-size:20px;font-weight:800;color:#64e4ce}#tally u{text-decoration:none;color:#bdcdd1;margin:0 7px}#tally b{color:#ffbf71}
 #turn{font-size:19px;color:#cdd6da;letter-spacing:1.5px}#turn b{font:700 36px/1 Palatino,"Times New Roman",serif;color:#ffe3a1;margin:0 4px}
 #era{font-size:20px;font-weight:700}
 #war{font-size:14.5px;font-weight:600;white-space:nowrap;height:20px;overflow:hidden}#war b{color:#ff7a6c;margin-right:8px}#war span{margin-right:13px}#war.calm b{color:#7fe0a0}#war.won{color:#ffdb85;font-size:17px;font-weight:700}
@@ -53,7 +54,7 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
   <div id="orders"><h3 class="l">RECORDED ORDERS <span>Newest first</span></h3><div id="moves"></div></div>
 </div>
 <div id="head">
-  <div class="l"><span><span id="brand">CIVVIS<i>.ai</i></span><span id="name"></span></span><span id="tally"></span></div>
+  <div id="match" class="l"><span><span id="brand">CIVVIS<i>.ai</i></span><span id="name"></span></span><span id="tally" title="Series score"></span></div>
   <div class="l" style="margin-top:4px"><span id="turn"></span><span id="era"></span></div>
   <div id="war" style="margin-top:3px"></div>
 </div>
@@ -230,14 +231,23 @@ function showOrders(s) {
   }).join('');
 }
 
+function drawTurn(s) {
+  $('name').textContent = `Series ${s.series} ${s.title}`;
+  $('tally').innerHTML = `CIVVIS ${s.score[0]}<u>–</u><b>${s.score[1]} RHAI</b>`;
+  // Keep long match numbers and the series score on one line.
+  const line = $('match');
+  $('name').style.fontSize = '';
+  for (let size = 22; size >= 16 && line.scrollWidth > line.clientWidth; size--)
+    $('name').style.fontSize = size + 'px';
+  $('turn').innerHTML = s.over ? `TURN <b>${s.turn}</b>FINAL` : `TURN <b>${s.turn}</b>/ ${s.max}`;
+  $('era').textContent = s.era;
+}
+
 function draw(s) {
   showOrders(s);
   for (const p of s.plots) plots.set(p.x + ',' + p.y, p);
   W = s.width || W;
-  $('name').textContent = s.title;
-  $('tally').innerHTML = `<i>SERIES ${s.series}</i>CIVVIS ${s.score[0]}<u>–</u><b>${s.score[1]} RHAI</b>`;
-  $('turn').innerHTML = s.over ? `TURN <b>${s.turn}</b>FINAL` : `TURN <b>${s.turn}</b>/ ${s.max}`;
-  $('era').textContent = s.era;
+  drawTurn(s);
   const w = $('war'); w.className = s.over ? 'won' : s.wars.length ? '' : 'calm';
   w.innerHTML = s.over ? esc(s.over) : s.wars.length ? '<b>AT WAR</b>' + s.wars.map(([a, b]) => `<span>${esc(a)} × ${esc(b)}</span>`).join('') : '<b>NO WARS</b>';
   for (let hid = 1; w.scrollWidth > w.clientWidth && w.querySelectorAll('span:not(.more)').length > 1; hid++) {
