@@ -1,7 +1,7 @@
 name: exp-compare-games
 # TEMPORARY, on this branch only: random whole games on a base and on the same base
 # with changes merged into it, which must play the same (tools/compare_games.py).
-# .github/lab/compare-games.txt holds BASE CHANGE [CHANGE ..], revisions.
+# .github/lab/compare-games.txt holds a line of NAME BASE CHANGE [CHANGE ..] for each job.
 on:
   push:
     branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [11, 12]
+        line: [1, 2, 3, 4]
     env:
       CARGO_INCREMENTAL: 0
     steps:
@@ -25,7 +25,7 @@ jobs:
           sparse-checkout: .github/lab
       - id: l
         run: |
-          read -r base changes < .github/lab/compare-games.txt
+          read -r name base changes < <(sed -n '${{ matrix.line }}p' .github/lab/compare-games.txt); echo "$name"
           echo "base=$base" >> "$GITHUB_OUTPUT"; echo "changes=$changes" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -47,4 +47,4 @@ jobs:
           for change in $CHANGES; do git fetch -q origin "$change"; git merge -q --no-edit "$change"; done
           git diff --stat ${{ steps.l.outputs.base }} -- src crates
           cargo build --features developer-tools --profile ci --bin gene_screen && cp target/ci/gene_screen ../new-screen
-      - run: python3 tools/compare_games.py ../old-screen ../new-screen --games 120 --seed ${{ matrix.seed }} --jobs 4
+      - run: python3 tools/compare_games.py ../old-screen ../new-screen --games 120 --seed 11 --jobs 4
