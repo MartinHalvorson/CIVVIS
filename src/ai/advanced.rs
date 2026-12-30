@@ -2308,6 +2308,12 @@ pub struct AdvancedAi {
     /// Runtime counters `(decisions_evaluated, overrides_applied)` when
     /// `early_prod_ranker` is attached.
     early_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Optional schema-validated fog-honest turns `61+` mid/late production
+    /// queue ranker (`ai/decision_ranker.rs`). `None` by default (`0.0%` overhead).
+    mid_late_prod_ranker: Option<Arc<crate::ai::decision_ranker::MidLateProdRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `mid_late_prod_ranker` is attached.
+    mid_late_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
     /// Cached per-turn early-prod decisions `((turn, city_id) -> chosen_override)`
     /// so multi-frame observed turns never double-count or flip mid-turn. Past
     /// overrides stay, so the next one can wait out `EarlyProdRanker::horizon_turns`.
@@ -11536,6 +11542,24 @@ impl AdvancedAi {
     /// [`crate::ai::decision_ranker::EarlyProdRanker`] is attached.
     pub fn early_prod_ranker_stats(&self) -> (u64, u64) {
         self.early_prod_ranker_stats.get()
+    }
+
+    /// Attach or clear an optional schema-validated fog-honest turns `61+`
+    /// mid/late production queue ranker (`ai::decision_ranker::MidLateProdRanker`).
+    /// Resets the decision/override diagnostic counters.
+    pub fn set_mid_late_prod_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::MidLateProdRanker>>,
+    ) {
+        self.mid_late_prod_ranker = ranker;
+        self.mid_late_prod_ranker_stats.set((0, 0));
+        self.early_prod_turn_decisions.borrow_mut().clear();
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while a
+    /// [`crate::ai::decision_ranker::MidLateProdRanker`] is attached.
+    pub fn mid_late_prod_ranker_stats(&self) -> (u64, u64) {
+        self.mid_late_prod_ranker_stats.get()
     }
 
     /// Pin one city's production (`(city_id, start_turn, item)`) until
