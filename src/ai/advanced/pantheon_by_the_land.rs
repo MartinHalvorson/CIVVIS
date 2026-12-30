@@ -2,11 +2,11 @@
 //!
 //! The standing order names six pantheons and leaves the rest in the order of
 //! their names. With ten players the six go fast, and the seats that come
-//! after took what the alphabet left them: of 1,194 pantheons our seats
-//! founded at the ten-player table, 17% were Dance of the Aurora and 13%
-//! Desert Folklore, which pay a Holy Site beside tundra or desert and pay most
-//! of our cities nothing. The order also never asked what the land holds, so a
-//! seat among Cattle and Horses could take God of the Sea.
+//! after took what the alphabet left them: in 40 maps at the ten-player table
+//! 17% of our 199 pantheons were Dance of the Aurora and 13% Desert Folklore,
+//! which pay a Holy Site beside tundra or desert and pay most of our cities
+//! nothing. The order also never asked what the land holds, so a seat among
+//! Cattle and Horses could take God of the Sea.
 //!
 //! This rule prices each pantheon in points of Production: Culture at five,
 //! Food and Production at two, Gold and Faith at 0.7, for every plot in the
