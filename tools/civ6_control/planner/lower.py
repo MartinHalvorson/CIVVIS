@@ -124,6 +124,12 @@ THREE = re.compile(r"((?:[^<>|=~]|\|)+)>([^<>|=~]+)\|\1<\2")
 
 INVERSE = {"==": "~=", "~=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 COMPARE = {"eq": "==", "ne": "~=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
+# Of two floats. Lua 5.1 says no to every comparison with a NaN but `~=`. The
+# game's own Lua says yes to every one but `~=`. With its opposite beside it
+# each holds in both exactly when WebAssembly's does.
+REAL = {"eq": "({a}=={b} and not({a}<{b}))", "ne": "({a}~={b} or {a}<{b})",
+        "lt": "({a}<{b} and not({a}>={b}))", "gt": "({a}>{b} and not({a}<={b}))",
+        "le": "({a}<={b} and not({a}>{b}))", "ge": "({a}>={b} and not({a}<{b}))"}
 ATOMIC = re.compile(r"[\w.%()\[\]/*+-]+(==|~=|<=|>=|<|>)[\w.%()\[\]/*+-]+")
 
 
@@ -1502,13 +1508,13 @@ class Function:
         # Floating point
         kind = F32 if ty == "f32" else F64
         if op in COMPARE:
+            self.atom(2)
+            self.atom(1)
             a, b = self.stack[-2:]
             del self.stack[-2:]
-            v = flag(f"{a.lo}{COMPARE[op]}{b.lo}", a.deps | b.deps, a.mem or b.mem)
             # In parentheses of its own: with a NaN neither a comparison nor
             # its opposite holds, so negating it needs `not`.
-            v.cond = f"({v.cond})"
-            self.push(v)
+            self.push(flag(REAL[op].format(a=a.lo, b=b.lo), a.deps | b.deps, a.mem or b.mem))
             return
         if NUMERIC_ARITY[name] == 2:
             a, b = self.stack[-2:]

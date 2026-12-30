@@ -338,9 +338,16 @@ do
 
     -- Floats. Lua shows neither a NaN's payload nor its sign, so every NaN
     -- leaves here as the positive quiet one.
+    -- The game's Lua finds a NaN less than, equal to and greater than any
+    -- number, itself included. So `x ~= x or x < x` tells one in either Lua.
 
-    local function minus(x) return x < 0 or (x == 0 and 1 / x < 0) end
-    N.f64_abs, N.f64_ceil, N.f64_floor, N.f64_sqrt = abs, math.ceil, floor, sqrt
+    local function minus(x)
+        if x < x then return false end
+        return x < 0 or (x == 0 and 1 / x < 0)
+    end
+    N.f64_abs, N.f64_floor, N.f64_sqrt = abs, floor, sqrt
+    -- The game's math.ceil loses the sign of a zero.
+    function N.f64_ceil(x) return -floor(-x) end
     function N.f64_trunc(x) if x < 0 then return -floor(-x) end return floor(x) end
     function N.f64_nearest(x)
         local a = abs(x)
@@ -349,10 +356,12 @@ do
         return x < 0 and -a or a
     end
     function N.f64_min(a, b)
+        if b ~= b or b < b then return b end
         if a ~= a or a < b or (a == 0 and b == 0 and minus(a)) then return a end
         return b
     end
     function N.f64_max(a, b)
+        if b ~= b or b < b then return b end
         if a ~= a or a > b or (a == 0 and b == 0 and not minus(a)) then return a end
         return b
     end
@@ -395,7 +404,7 @@ do
     end
     N.f32 = f32
     function N.bits32(x)
-        if x ~= x then return 2143289344 end
+        if x ~= x or x < x then return 2143289344 end
         local sign, a = minus(x) and 2147483648 or 0, abs(x)
         if a >= LIMIT then return sign + 2139095040 end
         if a < 2 ^ -126 then return sign + a * 2 ^ 149 end
@@ -436,10 +445,13 @@ do
         return v
     end
     function N.bits64(x)
-        if x == 0 then return 0, 1 / x < 0 and 2147483648 or 0 end
+        if x == 0 then
+            if x < 0 then return 0, 2146959360 end -- a NaN in the game's Lua
+            return 0, 1 / x < 0 and 2147483648 or 0
+        end
         local known = high_of[x]
         if known then return 0, known end
-        if x ~= x then return 0, 2146959360 end
+        if x ~= x or x < x then return 0, 2146959360 end
         local sign = 0
         if x < 0 then sign, x = 2147483648, -x end
         if x == huge then return 0, sign + 2146435072 end
@@ -476,7 +488,7 @@ do
         local least = sign and -limit or 0
         return function(x)
             local n
-            if x ~= x then
+            if x ~= x or x < x then
                 if not sat then error("invalid conversion to integer") end
                 n = 0
             else

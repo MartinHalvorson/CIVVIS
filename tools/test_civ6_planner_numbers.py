@@ -7,13 +7,17 @@ into Lua the same way as the planner itself.
 """
 from __future__ import annotations
 
+from math import isnan
+import operator
 from pathlib import Path
 import random
+import re
 import struct
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from civ6_control.planner.lower import REAL  # noqa: E402
 from civ6_control.planner.wasm import NUMERIC  # noqa: E402
 import test_workshop_planner as bench  # noqa: E402
 from test_workshop_planner import F32, F64, I32, I64, ROOT, const, get, put  # noqa: E402
@@ -103,6 +107,49 @@ def answer(ty: int) -> bytes:
 class Numbers(unittest.TestCase):
     def test_the_list_is_complete(self):
         self.assertEqual(len(list(instructions())), 136)
+
+    def test_comparisons_with_a_nan_also_hold_in_the_games_own_lua(self):
+        # Civ VI runs Havok Script. There a NaN is less than, equal to and
+        # greater than every number, itself included, and never unequal.
+        class Game(float):
+            def __lt__(self, other):
+                return isnan(self) or isnan(other) or float(self) < float(other)
+
+            def __gt__(self, other):
+                return isnan(self) or isnan(other) or float(self) > float(other)
+
+            def __le__(self, other):
+                return isnan(self) or isnan(other) or float(self) <= float(other)
+
+            def __ge__(self, other):
+                return isnan(self) or isnan(other) or float(self) >= float(other)
+
+            def __eq__(self, other):
+                return isnan(self) or isnan(other) or float(self) == float(other)
+
+            def __ne__(self, other):
+                return not self == other
+
+        nan = float("nan")
+        self.assertTrue(Game(nan) < Game(1) and Game(nan) == Game(nan) and not Game(nan) != Game(1))
+        for name, text in REAL.items():
+            code = compile(text.format(a="a", b="b").replace("~=", "!="), name, "eval")
+            for a in (-1.0, 0.0, 2.0, float("inf"), nan):
+                for b in (-1.0, 0.0, 2.0, float("inf"), nan):
+                    want = getattr(operator, name)(a, b)
+                    for lua in (float, Game):
+                        with self.subTest(op=name, a=a, b=b, lua=lua.__name__):
+                            self.assertEqual(eval(code, {"a": lua(a), "b": lua(b)}), want)
+
+    def test_every_check_for_a_nan_works_in_the_games_own_lua(self):
+        source = (Path(bench.planner.__file__).parent / "Numbers.lua").read_text(encoding="utf-8")
+        checks = [line.strip() for line in source.splitlines()
+                  if re.search(r"\b(\w+) ~= \1\b", line) and not line.strip().startswith("--")]
+        self.assertGreater(len(checks), 5)
+        for line in checks:
+            # Alone it is enough only where the NaN goes back as it came.
+            self.assertTrue(re.search(r"\b(\w+) ~= \1 or \1 < \1\b", line) or "then return x end" in line
+                            or line.startswith("if a ~= a or a "), line)
 
     @bench.TOOLS
     def test_bitwise_masks_in_either_register_and_both_halves(self):
