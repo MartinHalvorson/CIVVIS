@@ -90,6 +90,33 @@ fn a_rivals_encampment_beside_stanislaws_land_parts_the_two() {
     assert!(takes(&game, &view, home));
 }
 
+/// A Stadium pays the Ice Hockey Rinks beside it, and the view knows no other player's.
+#[test]
+fn a_rivals_stadium_beside_a_rink_parts_the_two() {
+    let (mut game, home, abroad) = two_empires();
+    let plot = plot_of(&game, home);
+    let site = (game.nbrs(plot).into_iter())
+        .find(|at| !game.cities[&home].owned_tiles.contains(at))
+        .unwrap();
+    let complex = crate::name!("entertainment_complex");
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    (tile.owner_city, tile.district) = (Some(abroad), Some(complex));
+    let rival = game.cities.get_mut(&abroad).unwrap();
+    rival.owned_tiles.push(site);
+    rival.districts.insert(complex, site);
+    rival.buildings.push(crate::name!("stadium"));
+    game.cities.get_mut(&home).unwrap().pop = 12;
+    // The view knows the city and none of its buildings.
+    game.spawn_unit("scout", 0, (25, 12));
+    let view = game.player_decision_view(0);
+    assert!(view.cities[&abroad].buildings.is_empty());
+    assert!(takes(&game, &view, home));
+
+    game.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("ice_hockey_rink"));
+    let view = game.player_decision_view(0);
+    assert!(!takes(&game, &view, home));
+}
+
 #[test]
 fn a_resource_the_view_should_show_parts_the_two() {
     let (mut game, home, _) = two_empires();

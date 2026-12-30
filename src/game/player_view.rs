@@ -246,6 +246,7 @@ impl TerrainFlagsTable {
         let entertainment_complex = crate::name!("entertainment_complex");
         let water_park = crate::name!("water_park");
         let government_plaza = crate::name!("government_plaza");
+        let preserve = crate::name!("preserve");
         let district_fam = |dname: Name| -> Name {
             let mut cur = dname;
             for _ in 0..rules.districts.len() {
@@ -264,12 +265,14 @@ impl TerrainFlagsTable {
                     let f = district_fam(d);
                     f == industrial_zone || f == entertainment_complex || f == water_park
                 });
+            // A Grove pays the land beside its Preserve in every city of its empire.
             let is_reg = is_regional_power
                 || name == market
                 || !spec.great_work_slots.is_empty()
-                || spec
-                    .district
-                    .is_some_and(|d| district_fam(d) == government_plaza);
+                || spec.district.is_some_and(|d| {
+                    let f = district_fam(d);
+                    f == government_plaza || f == preserve
+                });
             if is_reg {
                 let id = name.id() as usize;
                 if id >= building_is_regional_candidate.len() {

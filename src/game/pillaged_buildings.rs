@@ -60,16 +60,17 @@ impl Game {
             .techs
             .contains(&crate::name!("electricity"));
         let rules = self.rules.clone();
-        let city = self.cities.get_mut(&city).unwrap();
         for building in fallen {
-            if !city.pillaged_buildings.insert(building) {
+            let held = self.cities.get_mut(&city).unwrap();
+            if !held.pillaged_buildings.insert(building) {
                 continue;
             }
             if electricity && building == crate::name!("electronics_factory") {
-                city.keepsakes.electronics_left += 1;
+                held.keepsakes.electronics_left += 1;
             }
             let slots = rules.buildings[building].effects.get("air_slots");
-            city.keepsakes.air_slots += slots.map_or(0, |slots| *slots as i16);
+            held.keepsakes.air_slots += slots.map_or(0, |slots| *slots as i16);
+            self.tell_the_rinks_beside(city, building);
         }
     }
 }

@@ -199,3 +199,104 @@ fn a_city_whose_luxuries_were_not_known_is_not_one_without_any() {
     g.store_own_city_cache(0, stamps, &[(home, signature)], None, &[home], &[yields]);
     assert_eq!(kept(&g).1 .2, None);
 }
+
+/// A plot of `city`'s that is not its center, bare, and a plot beside it for `builder`'s
+/// district, which stands there with `buildings`.
+fn next_door(g: &mut Game, city: u32, builder: u32, kind: &str, buildings: &[&str]) -> (Pos, Pos) {
+    let center = g.cities[&city].pos;
+    let plots = g.cities[&city].owned_tiles.clone();
+    let plot = plots.into_iter().find(|&plot| plot != center).unwrap();
+    let site = (g.nbrs(plot).into_iter())
+        .find(|at| *at != center && g.wdist(*at, center) == 2)
+        .unwrap();
+    for at in [plot, site] {
+        let tile = g.map.tiles.get_mut(&at).unwrap();
+        tile.terrain = crate::name!("tundra");
+        (tile.hills, tile.feature, tile.resource) = (false, None, None);
+        tile.improvement = None;
+    }
+    let tile = g.map.tiles.get_mut(&site).unwrap();
+    (tile.owner_city, tile.district) = (Some(builder), Some(Name::new(kind)));
+    let holder = g.cities.get_mut(&builder).unwrap();
+    holder.owned_tiles.push(site);
+    holder.districts.insert(Name::new(kind), site);
+    holder
+        .buildings
+        .extend(buildings.iter().copied().map(Name::new));
+    // Every plot is worked.
+    g.cities.get_mut(&city).unwrap().pop = 12;
+    (plot, site)
+}
+
+/// The census of 2026-12-30: a city-state held an Ice Hockey Rink that Canada had built, and
+/// went on with the Culture it had before the Stadium beside it.
+#[test]
+fn a_view_pays_a_rink_for_the_stadium_a_neighbour_builds_beside_it() {
+    let (mut g, home, _, minor) = board();
+    let city = g.player_city_ids(minor)[0];
+    let (plot, _) = next_door(
+        &mut g,
+        city,
+        home,
+        "entertainment_complex",
+        &["arena", "zoo"],
+    );
+    g.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("ice_hockey_rink"));
+    let culture = |g: &Game| {
+        let view = g.player_decision_view(0);
+        let told = view.public_science_and_culture(minor).1
+            + view.observed_yield_adjustments[&minor].culture;
+        let now = fresh(g, city).culture;
+        assert!((told - now).abs() < 1e-9, "told {told}, pays {now}");
+        now
+    };
+    let stadium = crate::name!("stadium");
+    let before = culture(&g);
+    assert!(g.complete_item(0, home, &Item::Building { building: stadium }));
+    let paid = culture(&g);
+    assert!(paid > before, "built: {before} {paid}");
+    g.pillage_buildings(home, [stadium]);
+    assert_eq!(culture(&g), before, "pillaged");
+    let pos = g.cities[&home].pos;
+    assert!(g.complete_item(
+        0,
+        home,
+        &Item::Repair {
+            repair: stadium,
+            pos
+        }
+    ));
+    assert_eq!(culture(&g), paid, "repaired");
+}
+
+/// A Grove pays the land beside its Preserve in every city of its empire.
+#[test]
+fn a_view_pays_a_city_for_the_grove_its_sister_builds_beside_its_land() {
+    let (mut g, _, away, _) = board();
+    let center = g.cities[&away].pos;
+    let far = (g.wring(center, 6).into_iter())
+        .find(|at| g.city_at(*at).is_none())
+        .unwrap();
+    let sister = g.place_city(1, far, None);
+    let (plot, site) = next_door(&mut g, away, sister, "preserve", &[]);
+    for at in g.nbrs(plot) {
+        if at != site && at != center {
+            let tile = g.map.tiles.get_mut(&at).unwrap();
+            tile.terrain = crate::name!("mountain");
+            (tile.hills, tile.feature, tile.resource) = (false, None, None);
+            (tile.improvement, tile.district) = (None, None);
+        }
+    }
+    let culture = |g: &Game| {
+        let view = g.player_decision_view(0);
+        let told =
+            view.public_science_and_culture(1).1 + view.observed_yield_adjustments[&1].culture;
+        let now = g.clone().public_science_and_culture(1).1;
+        assert!((told - now).abs() < 1e-9, "told {told}, pays {now}");
+        now
+    };
+    let before = culture(&g);
+    let building = crate::name!("grove");
+    assert!(g.complete_item(1, sister, &Item::Building { building }));
+    assert!(culture(&g) > before, "fixture: the plot is breathtaking");
+}
