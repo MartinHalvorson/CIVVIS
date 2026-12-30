@@ -56,8 +56,8 @@ fresh tables (`--log` to a new file).
 Every page uses the same **Level-Player-Version** format. The name shows
 which bonuses a player gets, who made the AI and which version played.
 Renamed strategies keep their full rating records (`LeapOfFaith` was formerly
-`HolyRoller`, `CultureShock` was `TouristTrap`, and `HammerTime` was
-`ProdMaxxer`).
+`HolyRoller`, `CultureShock` was `TouristTrap`, `HammerTime` was
+`ProdMaxxer`, and `RunUpTheScore` was `ScoreToSettle`).
 
 - **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
   none, so for every person and every CIVVIS agent given none. The two steps
@@ -719,7 +719,7 @@ seat is rated as the roster agent that plays it (`elo_page.TWINS`,
 `ADAPTIVE`): Science is MoonshotMaven, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other six,
-ScoreToSettle, ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
+RunUpTheScore, ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
 Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
 the graph, in Firaxis play or in self-play. The record leaves them out of
@@ -731,7 +731,7 @@ each one from its first rating run on, and the game's own lists of agents (below
 roster. A strategy joins the tables the day a seat in Civilization VI is
 rated as it, which is a row in `TWINS`.
 
-**ScoreToSettle** (`tally`, 2026-12-30) plays for the highest score at the turn
+**RunUpTheScore** (`tally`, 2026-12-30) plays for the highest score at the turn
 limit, on the deployment genome as it is. 920 tables of six on new maps, Prince,
 Online, 250 turns, the roster dealt as `strategy_elo` deals it:
 
