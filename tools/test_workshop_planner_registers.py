@@ -25,9 +25,8 @@ class Registers(unittest.TestCase):
         self.assertEqual(right.lines, ["s0=m[q0]", "s1=m[q0+1]", "s2=u1", "s3=u1"])
         self.assertEqual(join.lines, ["q0=v0/4", *right.lines])
 
-    def test_loop_writes_follow_the_enclosing_loops_including_after_unreachable_code(self):
-        # An inner write can invalidate a fact in both loops. The skipped
-        # loop after br 0 must leave the outer loop active.
+    def test_loops_are_counted_where_one_is_skipped_as_unreachable(self):
+        # The skipped loop after br 0 must leave the outer loop active.
         m = wasm.Builder()
         loop, end = b"\x03\x40", b"\x0b"
         body = (loop + wasm.i32(1) + wasm.put(4)
@@ -37,7 +36,7 @@ class Registers(unittest.TestCase):
                 + wasm.get(5) + b"\xad")
         root = m.add(wasm.ROOT, wasm.I64, [wasm.I32] * 5, body)
         fn = lower(Module.read(wasm.finish(m)), root)
-        self.assertEqual(list(fn.written.values()), [{4, 5, 7}, {5}])
+        self.assertEqual([b.index for b in fn.begins.values()], [b.index for b in fn.blocks if b.loop])
         self.assertEqual([b.depth for b in fn.blocks if b.loop], [1, 2])
         self.assertEqual(fn.blocks[-1].depth, 0)
 

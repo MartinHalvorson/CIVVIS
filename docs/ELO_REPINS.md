@@ -4268,3 +4268,17 @@ The engine before this change measures **17,187 decisions /
 `0x3f3d_e8d9_c219_7a12`**. The legacy planning
 configuration and the five anchor profiles are unchanged. This re-pin records a rules
 boundary and does not establish stronger play.
+
+## v168 (2026-12-30) — two computer players settle on a fair price
+
+A Luxury, a strategic resource and Diplomatic Favor are worth what the player needs them for,
+a price settles halfway between what the two would take and pay, and a computer player turns
+down a trade that leaves either side less than a quarter of the gain. A fogged player has the
+rivals' quotes on every turn it may trade. The owner asked for it. The rules are in
+`MECHANICS.md`, "The price two computer players settle on".
+
+The engine before this change measures **17,460 decisions /
+`0x3f3d_e8d9_c219_7a12`**. The corrected engine measures **17,445 decisions /
+`0xf117_d1dd_9446_f686`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.

@@ -557,7 +557,7 @@ impl BasicAi {
         }
     }
 
-    /// `deals_at_the_ceiling`: the same quote with its Gold moved to the
+    /// `deals_at_the_ceiling`, on a board that mirrors a host: the same quote with its Gold moved to the
     /// counterparty's walk-away less the margin. A sale asks for more, as far
     /// as their treasury (less the reserve `quoted_payment` keeps) goes; a
     /// purchase pays less, down to nothing in lump Gold. `None` when the gene
@@ -569,7 +569,9 @@ impl BasicAi {
         pid: usize,
         deal: &crate::game::QuickDeal,
     ) -> Option<crate::game::QuickDeal> {
-        if !self.deals_at_the_ceiling {
+        // Two players of a simulated board settle on a fair price
+        // (`game/fair_trade.rs`); Civilization VI's own leaders name theirs.
+        if !self.deals_at_the_ceiling || g.settles_fair_prices() {
             return None;
         }
         let (_, partner_net) = g.trade_utilities(pid, deal.partner, &deal.offer, &deal.request);
