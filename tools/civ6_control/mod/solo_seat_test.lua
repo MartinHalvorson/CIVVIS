@@ -937,7 +937,7 @@ end
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
 	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle",
-		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup"}) do
+		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup", "queued", "jammed"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
 		settings.changes, settings.quiet, settings.society = true, true, (mode == "society" or mode == "societyString")
@@ -1048,6 +1048,9 @@ for _, embedded in ipairs({true, false}) do
 		local slow, idle = mode == "hiccup" and 0, shared.UI.IsGameCoreBusy
 		-- The core is busy for a quarter of a second first, and the Governor comes only after that.
 		if mode == "placingLate" then shared.UI.IsGameCoreBusy = function() return open.close == "agent" and (open.rest or 0) < .25 or idle() end end
+		-- The last orders take two seconds to go through. Or they do not, and End Turn gets its try.
+		local jam = mode == "queued" and 2 or mode == "jammed" and 2.5
+		if jam then shared.UI.IsGameCoreBusy = function() return open.close == "agent" and (open.rest or 0) < jam or idle() end end
 		if slow then shared.UI.IsGameCoreBusy = function() return open.close == "agent" and slow < 2 or idle() end end
 		for _ = 1, 300 do
 			local dt = .01
@@ -1076,10 +1079,11 @@ for _, embedded in ipairs({true, false}) do
 			return now.presses == nil
 		end
 		if mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "societyString" or mode == "mission"
-				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" or mode == "placing" or mode == "placingLate" or mode == "hiccup" then
+				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" or mode == "placing" or mode == "placingLate" or mode == "hiccup" or mode == "queued" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch: " .. mode)
 			if mode == "placing" or mode == "placingLate" then assert(looks > 3, "asked again after the Governor arrived") end
 			if mode == "hiccup" then assert(spent > 1.2, "the long frame came before the end") end
+			if mode == "queued" then assert(spent > 2 and spent < 2.5, spent) end
 			assert(repaints == 0 and mixer == 0 and not h.cover and not h.X.CivvisSoloViewer,
 				"quiet handoff disturbed the HUD, resources, yields or mixer: " .. mode)
 			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or mode == "alone" and "1>1" or mode == "met" and "1>5" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)

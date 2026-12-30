@@ -1625,7 +1625,10 @@ local function quietly(open, dt)
 			-- Counted apart: a core that was busy first must not use up the Governor's wait.
 			local wait = busy and "rest" or "placing";
 			open[wait] = (open[wait] or 0) + dt;
-			return open[wait] < (busy and 0.5 or 0.2);
+			-- The switch costs three seconds and more late in a game, so the last orders get
+			-- time to go through first. In 23 of the 27 turns of Playtest 12 that ended by it
+			-- they had all gone through within two seconds of the last one.
+			return open[wait] < (busy and 2.5 or 0.2);
 		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
