@@ -1278,6 +1278,63 @@ class LiveGenomeTest(unittest.TestCase):
         self.assertEqual([tag for tag in tags if tag in ladder], [], "none the ladder's list already arms")
         self.assertFalse({"founding-voyage", "founding-voyage-2"} <= set(tags), "one founding-voyage only")
 
+    def test_a_large_free_for_all_plays_its_own_genes_and_drops_the_deciders(self) -> None:
+        # large-table-force-on.txt adds; a withheld gene the decider plays by itself
+        # (`garrison-under-fire`) needs `--without`, one that is off already does not,
+        # and a seat keeps its own lane's gene.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            off, on, none = root / "off.txt", root / "on.txt", root / "none.txt"
+            off.write_text("garrison-under-fire\nmonument-first\nscience-seat-monuments\nsettle-sooner\n")
+            on.write_text("naval-recon-2\n")
+            none.write_text("")
+            asked = []
+
+            def run(command, **_):
+                asked.append(command)
+                without = [command[i + 1] for i, flag in enumerate(command) if flag == "--without"]
+                bad = next((tag for tag in without if tag in ("monument-first", "settle-sooner")), None)
+                return argparse.Namespace(
+                    returncode=2 if bad else 0, stdout="",
+                    stderr=f'civvis-orders: unknown --without treatment "{bad}"; this binary can' if bad else "")
+
+            def armed(**game):
+                args = game_args(genome="live", **game)
+                with patch.object(hotseat, "LARGE_TABLE_OFF_FILE", off), \
+                        patch.object(hotseat, "LARGE_TABLE_FORCE_FILE", on), \
+                        patch.object(hotseat, "HOTSEAT_FORCE_FILE", none), \
+                        patch.object(hotseat, "live_treatments",
+                                     return_value=(["recon-replacement", "monument-first"], "live")), \
+                        patch.object(hotseat.subprocess, "run", side_effect=run):
+                    return args, hotseat.live_genome(args, Path("/bin/civvis_orders"), root, lambda _: None)
+
+            args, record = armed(players=10, free_for_all=True)
+            self.assertEqual(args.treatments, ["recon-replacement", "naval-recon-2"])
+            self.assertEqual(args.withheld, ["garrison-under-fire", "science-seat-monuments"])
+            self.assertEqual(record["source"], "live + deploy/large-table-force-on.txt (1)"
+                                               " - deploy/large-table-force-off.txt (1)")
+            again = argparse.Namespace()
+            hotseat.kept_genome(again, root)
+            self.assertEqual(again.withheld, args.withheld, "--attach restarts the same seats")
+            lanes = {"science": ["science-seat-monuments"]}
+            self.assertEqual(hotseat.seat_withheld(args.withheld, lanes, "science"), ["garrison-under-fire"])
+            self.assertEqual(hotseat.seat_withheld(args.withheld, lanes, "culture"), args.withheld)
+            command = hotseat.brain_command(root, root / "o", Path("/bin/x"), "culture", ["a"], withheld=["b"])
+            self.assertEqual(command[command.index("--without") + 1], "b")
+
+            asked.clear()
+            args, record = armed(players=6, free_for_all=True)
+            self.assertEqual((args.treatments, args.withheld), (["recon-replacement", "monument-first"], []))
+            self.assertFalse([c for c in asked if "--without" in c])
+
+    def test_a_decider_that_cannot_say_what_it_withholds_withholds_nothing(self) -> None:
+        # A refused list would kill the seat's worker for the whole game.
+        with tempfile.TemporaryDirectory() as tmp:
+            for reply in (argparse.Namespace(returncode=2, stderr="no idea", stdout=""), OSError("gone")):
+                run = Mock(side_effect=[reply])
+                self.assertEqual(hotseat.withheld_from_decider(
+                    Path("/bin/x"), ["a"], ["b"], Path(tmp), run), [])
+
     def test_a_large_free_for_all_leaves_the_withheld_genes_off(self) -> None:
         # deploy/large-table-force-off.txt: measured at ten players on a Large map,
         # so a six-player table and a team game keep the ladder's whole list.
@@ -1293,6 +1350,7 @@ class LiveGenomeTest(unittest.TestCase):
             def armed(**game):
                 args = game_args(genome="live", **game)
                 with patch.object(hotseat, "LARGE_TABLE_OFF_FILE", off), \
+                        patch.object(hotseat, "LARGE_TABLE_FORCE_FILE", Path(tmp) / "no-file"), \
                         patch.object(hotseat, "HOTSEAT_FORCE_FILE", top), \
                         patch.object(hotseat, "live_treatments",
                                      return_value=(["recon-replacement", "monument-first"],
@@ -1313,13 +1371,15 @@ class LiveGenomeTest(unittest.TestCase):
                 self.assertEqual(args.treatments, whole, game)
                 self.assertNotIn("large-table", record["source"])
 
-    def test_the_shipped_withheld_list_names_genes_some_list_arms(self) -> None:
-        # A misspelt tag withholds nothing and says nothing.
+    def test_the_shipped_large_table_lists_name_registered_genes_once(self) -> None:
+        # A misspelt tag turns nothing on or off and says nothing.
+        genes = (hotseat.HERE.parent / "src" / "ai" / "advanced" / "genes.rs").read_text(encoding="utf-8")
+        registered = set(re.findall(r'Gene \{ tag: "([^"]+)"', genes))
         withheld = hotseat.hotseat_treatments(hotseat.LARGE_TABLE_OFF_FILE)
-        self.assertTrue(withheld, hotseat.LARGE_TABLE_OFF_FILE)
-        armed = {*hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8")),
-                 *hotseat.hotseat_treatments()}
-        self.assertEqual([tag for tag in withheld if tag not in armed], [])
+        played = hotseat.hotseat_treatments(hotseat.LARGE_TABLE_FORCE_FILE)
+        self.assertTrue(withheld and played)
+        self.assertEqual([tag for tag in withheld + played if tag not in registered], [])
+        self.assertEqual(set(withheld) & set(played), set(), "a gene is on or off")
 
     def test_live_is_the_default_and_stock_is_asked_for(self) -> None:
         for flags, want in (([], "live"), (["--genome", "stock"], "stock")):
@@ -1691,6 +1751,57 @@ class RivalDifficultyTest(unittest.TestCase):
         self.assertIn("unread", fault(self.table(), None)[0])
         # A table with one difficulty is recorded, never stopped over it.
         self.assertEqual(fault(self.table(rival_difficulty=None), asked), (None, asked))
+
+    def test_a_league_table_stops_unless_the_game_says_it_is_one(self) -> None:
+        def fault(league, event):
+            with tempfile.TemporaryDirectory() as tmp:
+                monitor = hotseat.Monitor(Path(tmp), "hs", [0, 1, 2], self.table(league=league), lambda m: None)
+                monitor.read_back_league(0, event)
+                monitor.close()
+                return monitor.setup_fault
+        on = {**dict.fromkeys(hotseat.cpl.LEAGUE_SIGNS, True), "disasters": 1}
+        self.assertIsNone(fault("ffa", on))
+        self.assertIn("no_barbarians", fault("ffa", {**on, "no_barbarians": None}))
+        self.assertIn("bbg", fault("ffa", {}))
+        self.assertIn("disaster intensity 1", fault("ffa", {**on, "disasters": None}))
+        self.assertIsNone(fault(None, {}))
+
+    def test_a_league_table_is_unattended_and_stays_one_on_a_resume(self) -> None:
+        config = hotseat.hotseat_config(self.table(league="ffa"), Path("/tmp/hs"), Path("/tmp/hs/o.sqlite"))
+        self.assertEqual(config["League"], "ffa")
+        self.assertEqual(hotseat.settings_from_config(config)["league"], "ffa")
+        self.assertIn("league", hotseat.SAVE_OWN)
+        self.assertNotIn("League", hotseat.hotseat_config(self.table(), Path("/tmp/hs"), Path("/tmp/hs/o.sqlite")))
+        with patch.object(hotseat.cpl, "problem", return_value=None):
+            self.assertIsNone(hotseat.league_problem(self.table(league="ffa")))
+            self.assertIn("unattended", hotseat.league_problem(self.table(league="ffa", civvis_seats=None)))
+
+    def test_a_screen_read_by_quarters_has_every_line_once(self) -> None:
+        window = (0, 40, 1000, 800)
+        # Text, and where it stands: one in a corner, one on the line between two
+        # quarters, one where all four meet.
+        lines = [("Hot Seat", 100, 100), ("Computer", 300, 440), ("Pangaea", 500, 440)]
+
+        def recognize(shot, area):
+            return [{"text": text, "at": (x / 1000, y / 840)} for text, x, y in lines
+                    if area[0] <= x <= area[0] + area[2] and area[1] <= y <= area[1] + area[3]]
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(hotseat.play, "game_window", return_value=window), \
+                patch.object(hotseat.play, "screenshot", return_value=True), \
+                patch.object(hotseat.play, "desktop_size", return_value=(1000, 840)), \
+                patch.object(hotseat.play, "_observation_point", side_effect=lambda o: o["at"]), \
+                patch.object(hotseat.play, "recognize_once", side_effect=recognize) as reads:
+            for on, looks in ((False, 1), (True, 4)):
+                reads.reset_mock()
+                with patch.dict(hotseat.READ_QUARTERS, {"on": on}):
+                    _, rows = hotseat.read_screen(Path(tmp), "look")
+                self.assertEqual(sorted(r["text"] for r in rows), sorted(t for t, _, _ in lines))
+                self.assertEqual(reads.call_count, looks)
+
+    def test_ten_seats_fit_a_large_map(self) -> None:
+        parsed = hotseat.build_parser("x\ny", "--manual-lobby").parse_args(
+            ["--players", "10", "--map-size", "MAPSIZE_LARGE", "--league", "ffa"])
+        self.assertEqual((parsed.players, parsed.map_size, parsed.league), (10, "MAPSIZE_LARGE", "ffa"))
 
     def test_it_needs_a_row_civ_vis_own_ai_plays(self) -> None:
         for command in (["--players", "4", "--civvis-seats", "4"], ["--players", "4"]):
@@ -3363,13 +3474,24 @@ class WatchTest(unittest.TestCase):
         self.assertIn("HotseatWatchRound = false,", self.head(self.install(config) / "CivvisWatch.lua"))
         self.assertNotIn("side by side", hotseat.watch_note(game_args(watch=1.5, no_watch_round=True), config))
 
+    def test_a_watched_table_shows_one_civvis_window_unless_asked_for_all(self) -> None:
+        config = self.config(watch=self.started_with("--watch").watch)
+        self.assertIs(config["HotseatWatchOneWindow"], True)
+        self.assertIn("HotseatWatchOneWindow = true,", self.head(self.install(config) / "CivvisWatch.lua"))
+        self.assertIn("in one CIVVIS window", hotseat.watch_note(game_args(watch=1.5), config))
+        args = self.started_with("--watch", "--watch-all-panels")
+        config = self.config(watch=args.watch, watch_all_panels=args.watch_all_panels)
+        self.assertIs(config["HotseatWatchOneWindow"], False)
+        said = hotseat.watch_note(game_args(watch=1.5, watch_all_panels=True), config)
+        self.assertIn("policy changes show what was swapped", said)
+        self.assertIn("side by side", said)
+
     def test_the_log_says_what_the_watch_does_and_when_it_is_off(self) -> None:
         self.assertIsNone(hotseat.watch_note(game_args(), self.config()))
         said = hotseat.watch_note(game_args(watch=2.0), self.config(watch=2.0))
         self.assertIn("one action at a time, about 2 s each", said)
         self.assertIn("near 75 s", said)
-        self.assertIn("policy changes show what was swapped", said)
-        self.assertIn("each round ends with every seat's turn side by side", said)
+        self.assertIn("every action named in one CIVVIS window", said)
         self.assertNotIn("set aside", said)
         both = game_args(watch=1.5, fast_animations=3.0, see_through=True)
         self.assertIn("(--fast-animations, --see-through set aside: they hurry or hide those turns)",
@@ -4285,6 +4407,19 @@ class StartGameTest(unittest.TestCase):
         # The orb above the label, once; the unreadable first frame pressed nothing.
         self.assertEqual(clicks, [(855, 1040 - int(0.02 * 1074))])
 
+    def test_a_loaded_save_is_given_time_before_the_room_is_read_again(self) -> None:
+        staging, loading = text("STAGING ROOM", "START GAME"), text("Loading, Please Wait...")
+        slept = []
+        reads = iter([staging, loading])
+        with patch.object(hotseat, "read_screen", side_effect=lambda *a, **k: (self.BOUNDS, next(reads))), \
+                patch.object(hotseat, "click") as click, patch.object(hotseat, "wait_for_hands_off"), \
+                patch.object(hotseat.play, "ensure_game_frontmost"), \
+                patch.object(hotseat.time, "sleep", side_effect=slept.append):
+            self.assertTrue(hotseat.start_game(Path("/tmp/r"), self.BOUNDS, lambda line: None,
+                                               wait=hotseat.SAVE_START_WAIT))
+        self.assertEqual(click.call_count, 1)
+        self.assertIn(hotseat.SAVE_START_WAIT, slept)
+
     def test_a_press_that_did_not_take_is_made_again_on_the_label_itself(self) -> None:
         staging = text("STAGING ROOM", "START GAME")
         answer, clicks, _ = self.start([staging, staging, [], text("Gilgamesh")])
@@ -5138,7 +5273,13 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
         self.assertEqual(len(args.civvis_slots), 3)
         self.assertEqual(len(set(args.civvis_slots)), 3)
         self.assertTrue(all(0 <= s < 6 for s in args.civvis_slots))
+        with patch.object(hotseat.cpl, "problem", return_value=None):  # the mods are not on every host
+            drawn = [self.parse("--players", "10", "--civvis-seats", "5", "--randomize-seats",
+                                "--league", "ffa").civvis_slots for _ in range(40)]
+        self.assertTrue(all(0 in slots and len(set(slots)) == 5 for slots in drawn))
+        self.assertGreater(len({slots.index(0) for slots in drawn}), 1, "any strategy can host")
         for bad in (
+            ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "1,2,3", "--league", "ffa"],
             ["--players", "6", "--civvis-slots", "0,1,2"],
             ["--players", "6", "--randomize-seats"],
             ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "0,1,2", "--randomize-seats"],

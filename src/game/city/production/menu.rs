@@ -1026,6 +1026,13 @@ impl<'a> Menu<'a> {
         }
     }
 
+    /// Whether the player builds a district of this family anywhere. No menu of
+    /// its cities has one before.
+    pub(super) fn may_have_one_of(&self, family: Name) -> bool {
+        (self.tables.districts(self.rules))
+            .any(|district| district.row.family == family && self.may_have(&district))
+    }
+
     /// Whether the player builds this district anywhere.
     fn may_have(&self, district: &District) -> bool {
         let (spec, row) = (district.spec, district.row);

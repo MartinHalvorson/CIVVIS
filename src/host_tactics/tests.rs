@@ -334,6 +334,14 @@ fn a_chair_at_rhais_rates_starts_an_assault_rarely_and_goes_on() {
     let (rhai, firaxis) = (struck(RHAI_RATES, true), struck(FIRAXIS_RATES, true));
     assert!((rhai - expected).abs() < 25.0, "{rhai} against {expected}");
     assert!(rhai > 1.4 * firaxis, "{rhai} against {firaxis}");
+    // At the ten-player table an assault starts five times as often.
+    let expected = RHAI_SIEGE_RATES.assault[0] * RHAI_SIEGE_RATES.assault_factor * 400.0;
+    let sieges = struck(RHAI_SIEGE_RATES, false);
+    assert!(
+        (sieges - expected).abs() < 25.0,
+        "{sieges} against {expected}"
+    );
+    assert!(sieges > 3.0 * fresh, "{sieges} against {fresh}");
 }
 
 #[test]

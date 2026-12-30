@@ -31,6 +31,39 @@ Two things here are for it:
   rectangle of the film first shows another picture: where the CIVVIS page
   turns from the game before to this one, which is where a master opens).
 
+## A series game
+
+Every series game is filmed (`docs/SERIES.md`). `film_table.py` starts the table
+and films the Civ VI window in 4K from the main menu to the end:
+
+```
+python3 tools/recording/film_table.py --check
+python3 tools/recording/film_table.py TAG -- python3 tools/civ6_hotseat.py ... --watch 0.5 --tag TAG
+```
+
+It refuses to start a game it could not film: macOS has to let the terminal record
+the screen, the disk needs 80 GB free, and the table needs `--watch`, because
+without it a cover hides the CIVVIS seats' turns. It builds `match_recorder.swift`
+the first time. The window may be covered, moved, resized or full screen. Keep the
+run's folder beside the film: the CIVVIS view and the standings are drawn from it.
+
+`series_video.py` makes the video when the game is over, on any Mac with Chrome and
+Xcode's command line tools:
+
+```
+python3 tools/recording/series_video.py TAG --series 5 --game 7 --score 3-3
+python3 tools/recording/series_video.py TAG --series 5 --game 7 --score 3-3 --minutes 5
+```
+
+`--score` is the series before the game, CIVVIS first. The second line makes only the
+first minutes, to look at. The video goes to `Desktop/Series 5` under the series' title,
+with a description and chapters beside it. It is 4K without sound, about 3.5 GB an hour.
+It opens with the filmed setup, puts the map, the news, the victory race and all
+players' numbers round the game (`series_board.html`), and cuts waits of more than four
+seconds short. `series_mix.swift` puts film and panels together. A game that went on
+from a save is found by its `-cont1`, `-cont2` runs; name other runs after the first,
+in order. Nothing is uploaded and the film is kept.
+
 `repair_victory_endings.py VIDEO... --renderer PATH --joiner PATH` preserves
 original videos and sidecars under `~/civvis-civ6-runs/clips/repairs/`, remuxes
 the existing gameplay prefix, and renders the ending (starting before victory) plus a

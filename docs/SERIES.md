@@ -20,6 +20,15 @@ screens filmed before it started.
 **When you start a series or change one, change this file in the same pull
 request.** After each game, add its row.
 
+**Every series game gets a video** (operator, 2026-12-29). A film cannot be made
+afterwards, so start the table through `tools/recording/film_table.py`
+([how](../tools/recording/README.md#a-series-game)). `tools/recording/series_video.py`
+turns the film and the run's folder into the finished video on the same computer.
+
+**Each new game plays RHAI's newest release** (operator, 2026-12-29: "we should use
+the latest version always"). Name it in the game's row and in the video's title. A
+game under way keeps the release it started with.
+
 | | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) |
 |---|---|---|---|---|---|
 | Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 |
@@ -27,7 +36,7 @@ request.** After each game, add its row.
 | Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself |
 | CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
 | RHAI level | 4, Prince | 4, Prince | 6, Emperor | 7, Immortal | 6, Emperor |
-| RHAI release | v5.222 Beta | v5.222 Beta | v5.222 Beta | v5.224 Beta | v5.224 Beta (Games 1 to 6) |
+| RHAI release | v5.222 Beta | v5.222 Beta | v5.222 Beta | v5.224 Beta | v5.224 Beta (Games 1 to 6), v5.227 Beta (from Game 7) |
 | Map | Small Continents | Small Continents | Small Continents | Large Pangaea | Large Pangaea |
 | Speed, last turn | Online, 250 | Online, 250 | Quick, 330 | Online, 250 | Online, 250 |
 | City-states | 9 | 9 | 9 | 15 | 15 |
@@ -64,6 +73,7 @@ started one again from them. The launcher has no seed option.
 |---|---|---|
 | RHAI v5.222 Beta | Workshop 3840533557, 2026-11-29 | `rhai-5` in `tools/civ6_control/rival_mods.py` |
 | RHAI v5.224 Beta | Workshop 3840533557, 2026-12-23, manifest 1527149517826749320 | digest `8dc96db0005b745768b85d0c59c4543f1af972f779728829e8ea123833f07da7` |
+| RHAI v5.227 Beta | Workshop 3840533557, 2026-12-30 (UTC) | `rhai-5-227` in `tools/civ6_control/rival_mods.py` |
 | Better Balanced Game (BBG) | 7.5.1 | `tools/civ6_control/cpl.py` |
 | Better Balanced Map (BBM) | 1.40.1 | `tools/civ6_control/cpl.py` |
 | Multiplayer Helper (MPH) | 1.8.0 | `tools/civ6_control/cpl.py` |
@@ -139,6 +149,19 @@ seat, and each seat plays one of its five at random. The five CIVVIS seats and w
 sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
 HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven and SiegeTheDay. SwingVote sits out, because
 the Diplomatic Victory is off.
+
+**From Series 5 Game 7 on** another computer plays, with
+[`tools/ops/series5.sh`](../tools/ops/series5.sh). `tools/civ6_hotseat.py --league ffa`
+installs the three league mods and sets the lobby above by itself, with these
+differences:
+
+- RHAI is v5.227, because the Workshop no longer serves v5.224.
+- The game draws the leaders, with *No Duplicate Civilizations* on. There is no draft.
+- Seat 0 is always a CIVVIS seat: Multiplayer Helper never lets the host's seat be
+  the computer's. The other four CIVVIS seats and the strategies are still drawn.
+- *Victory requirements* stays at BBG's own default (`BBGVictorySpeedSlider` = 5).
+  It gives the same victories, and Diplomatic is off as before.
+- `CPL_SMARTTIMER` is 0, the preset's value. No turn timer runs in Hot Seat.
 
 **What a CIVVIS seat knows.** What a person in that seat could see. It gets no
 extra information on RHAI, no rule of its own against RHAI, no sight of other
@@ -239,3 +262,5 @@ played on another computer.
 | 4 | `024cadd639` | -2096250111 | 0 TAMAR · 1 THEODORA · 2 SULEIMAN **Tourist** · 3 SALADIN_ALT **Jack** · 4 SULEIMAN_ALT · 5 MATTHIAS_CORVINUS **Moonshot** · 6 DIDO **Holy** · 7 GITARJA **Siege** · 8 TOMYRIS · 9 LAUTARO | RHAI, Mapuche, Culture, turn 126 |
 | 5 | `e093f19d2a` | 844796417 | 0 SEONDEOK · 1 MVEMBA **Holy** · 2 POUNDMAKER · 3 DIDO · 4 AMANITORE **Jack** · 5 ELIZABETH **Moonshot** · 6 PETER_GREAT · 7 MANSA_MUSA · 8 GANDHI **Siege** · 9 PEDRO **Tourist** | CIVVIS TouristTrap, Science, turn 140 |
 | 6 | `3aa85ed114` | 1975973761 | 0 CATHERINE_DE_MEDICI_ALT · 1 SHAKA **Holy** · 2 AMANITORE **Tourist** · 3 GITARJA **Jack** · 4 TAMAR **Moonshot** · 5 ELIZABETH · 6 KUBLAI_KHAN_CHINA · 7 LUDWIG · 8 MENELIK **Siege** · 9 BASIL | CIVVIS MoonshotMaven, Science, turn 149 |
+| 7 | `11ccfb71e` | -1967619967 | 0 KUBLAI_KHAN_CHINA **Holy** · 1 LADY_TRIEU **Tourist** · 2 BARBAROSSA · 3 ROBERT_THE_BRUCE · 4 SEONDEOK · 5 AMANITORE **Jack** · 6 POUNDMAKER · 7 MANSA_MUSA **Siege** · 8 JOAO_III · 9 GILGAMESH **Moonshot** | RHAI v5.227, Korea, Science, turn 165 (no film) |
+| 8 | `d91735927` | 1303034113 | 0 QIN_ALT **Moonshot** · 1 AMBIORIX · 2 GILGAMESH **Holy** · 3 CHANDRAGUPTA · 4 TAMAR · 5 ELEANOR_ENGLAND · 6 SALADIN **Jack** · 7 HARALD_ALT **Tourist** · 8 JAYAVARMAN **Siege** · 9 HOJO | RHAI v5.227, Georgia, Culture, turn 157 |

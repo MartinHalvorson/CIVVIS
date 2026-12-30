@@ -1764,6 +1764,10 @@ pub struct StateRival {
     /// Missing means unknown. An empty Lua table means nothing is offered.
     #[serde(default, deserialize_with = "map_or_empty_sequence")]
     pub our_tradeable_resources: Option<BTreeMap<String, i64>>,
+    /// The Hot Seat seller menu came from an empty working deal and
+    /// omitted no usable luxury. Older snapshots cannot say that.
+    #[serde(default)]
+    pub our_luxury_menu_complete: bool,
     /// Strategic quantities offered on this met rival's public trade screen.
     /// These are current available offers, not total stockpiles or income.
     /// Unknown API/deal data is `None`; a queried empty catalogue is `Some({})`.
@@ -2202,6 +2206,10 @@ pub struct StateSnapshot {
     /// that does not exist is an uninformed decision, not a bad one.
     #[serde(default)]
     pub policy_slots: i64,
+    /// The same slots by kind (`SLOT_MILITARY`: 2). Read only under a
+    /// government the ruleset does not know, whose slots it cannot look up.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub policy_slot_types: Option<BTreeMap<String, i64>>,
     #[serde(default)]
     pub gold: i64,
     /// Firaxis's own NET income, `GetGoldYield() - GetTotalMaintenance()` — the

@@ -75,10 +75,10 @@
         },
         {
           "@type": "Question",
-          "name": "Does CIVVIS AI fix work with other Civ VI mods?",
+          "name": "Does CIVVIS AI fix work with other Civ VI mods (like Quick Deals, BBG, CQUI, or custom civs)?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RomanHoliday’s AI Rework / RHAI, Real Strategy, or AI+)."
+            "text": "Yes — popular UI mods (Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report Screen, Better Trade Screen, CQUI, and Sukritact’s Simple UI Adjustments) work alongside CIVVIS, and the built-in planner understands Better Balanced Game (BBG) (with Gathering Storm) and Tech and Civic Shuffle. It adapts around modded tech and civic trees and leaves unfamiliar modded items for you and city-states. Avoid stacking another AI overhaul (disable RomanHoliday’s AI Rework / RHAI, Real Strategy, or AI+, as RHAI 5’s scripts can issue conflicting orders to CIVVIS opponents)."
           }
         },
         {
@@ -91,10 +91,10 @@
         },
         {
           "@type": "Question",
-          "name": "Turns feel slow late game or HUD flashes between turns — what should I change?",
+          "name": "How does CIVVIS handle large/giant maps, late-game turn speed, and HUD flashing?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Version 17+ ends opponent turns without map flicker or opponent unit sounds and spreads late-game scans to avoid freezes. On large maps, enable Faster CIVVIS turns and/or Hide HUD between turns in Advanced Setup, or use the optional desktop app in Gathering Storm."
+            "text": "Version 17+ ends opponent turns without map flicker or opponent unit sounds and spreads late-game scans to avoid freezes. On giant maps with 12+ opponents, the first 11 CIVVIS opponents run the full built-in planner and extra opponents use lighter strategy scripts. For quicker turns on large maps, enable Faster CIVVIS turns and/or Hide HUD between turns in Advanced Setup, or use the optional desktop app in Gathering Storm."
           }
         },
         {
@@ -783,6 +783,16 @@
   .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; font-weight: 600; }
   .bt-workshop .bt-check a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .bt-workshop .bt-sep { color: #5f86a4; }
+  @media (max-width: 559px) {
+    .bt-workshop .bt-check { gap: 8px; }
+    .bt-workshop .bt-sep { display: none; }
+    .bt-workshop .bt-check a {
+      display: inline-flex; align-items: center; min-height: 34px; padding: 4px 12px;
+      border: 1px solid rgba(102, 192, 244, 0.24); border-radius: 999px;
+      background: rgba(18, 30, 44, 0.72); font-size: 12.5px; line-height: 1.25; text-decoration: none;
+    }
+    .bt-workshop .bt-check a:hover, .bt-workshop .bt-check a:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
+  }
   .bt-compare {
     margin: 0 0 22px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: linear-gradient(180deg, var(--panel-raised), var(--panel) 140px); box-shadow: var(--shadow-card);
@@ -1071,6 +1081,7 @@
   .site-foot p a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (pointer: coarse) {
     .bt-workshop .bt-check a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; }
+    @media (max-width: 559px) { .bt-workshop .bt-check a { padding: 6px 12px; } }
     .bt-copy, .foot-link { min-height: 36px; }
     .bt-more summary { padding: 8px 0; }
   }
@@ -1323,7 +1334,7 @@
             <div class="bt-mini-ui" aria-label="Example leader portrait tooltip and offline Your Elo estimate">
               <div class="bt-mini-hover">
                 <span class="bt-mini-badge"><span class="bt-mini-crest" aria-hidden="true">R</span>Rome</span>
-                <div class="bt-mini-tip"><b>Trajan (Rome)</b><span>Lv 4 (Prince) CIVVIS MoonshotMaven</span></div>
+                <div class="bt-mini-tip"><b>Trajan (Rome)</b><span>Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven</span></div>
               </div>
               <div class="bt-mini-elo"><b>Your Elo · 1580</b><span>Closest to Emperor · Win 1720 / Loss 1390</span></div>
             </div>
@@ -1345,12 +1356,12 @@
           <li><b>Finding the menu:</b> In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. Because the Steam Workshop mod is pure SQL/Lua inside Civ VI, it runs on Windows, macOS, and Linux / Steam Deck with Standard Rules, Rise and Fall, and Gathering Storm (primarily tested on macOS). If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</li>
           <li><b>Mod versions &amp; defaults:</b> Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</li>
           <li><b>Built-in planner (version 13+):</b> In Single Player, the mod runs cities, research, deals and unit orders inside Civ VI — leave the app closed to use it. If the report says <b>CIVVIS stopped</b>, Civ VI takes over moves; reload the save to try again.</li>
-          <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights opponents toward the highest-ranked strategies on this site, and each opponent keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>Strongest</b> to focus opponents on Science and Culture (in Single Player with three, five, or seven opponents and all victories enabled, one can also pursue Religion). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
+          <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights opponents toward the highest-ranked strategies on this site, and each opponent keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>Strongest</b> to focus opponents on Science and Culture (in Single Player with three, five, seven, or nine opponents and all victories enabled, one can also pursue Religion). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
           <li><b>Bonuses &amp; difficulty:</b> <b>CIVVIS bonuses</b> defaults to <b>Match game difficulty</b>. From Prince up, it gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
           <li><b>Built-in victory warnings:</b> Stock Civ VI only warns about Culture Victory. CIVVIS AI fix also adds fair World-Rankings alerts when an opponent nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital.</li>
           <li><b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings).</li>
           <li><b>CIVVIS last sightings</b> (optional in Advanced Setup) lets CIVVIS opponents remember plot details and foreign cities as they last saw them under fog of war — after reloading a save, they must scout those places again.</li>
-          <li><b>Show CIVVIS strategies</b> is on by default in new Single Player and Hot Seat games. Hover over the portrait of a CIVVIS leader you&#8217;ve met to see their strategy and bonuses. To hide them, uncheck the box below <b>Choose AI</b>. If your version leaves it off, check it before starting. To see recent decisions in Reports, turn on <b>CIVVIS open playbooks</b> in Advanced Setup.</li>
+          <li><b>Show CIVVIS strategies</b> is on by default in new Single Player and Hot Seat games. Hover over the portrait of a CIVVIS leader you&#8217;ve met to see their strategy and bonuses (showing <code>Prince, no bonuses</code> when using <b>Lv 4 (Prince) - No bonuses</b>). To hide them, uncheck the box below <b>Choose AI</b>. If your version leaves it off, check it before starting. To see recent decisions in Reports, turn on <b>CIVVIS open playbooks</b> in Advanced Setup.</li>
           <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> estimate with live win/loss stakes (starts turn 10 on Online speed or turn 20 on Standard), see your final match Elo on the <b>Victory/Defeat</b> screen, or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
           <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game (for full native CIVVIS turns in Hot Seat, use the <a href="#desktop-app">optional desktop app</a> below). From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
         </ul>
@@ -1465,9 +1476,9 @@
           <li><b>Which rulesets, expansions &amp; game modes work?</b> The Steam Workshop mod runs inside Civ VI on <b>Windows, macOS, and Linux / Steam Deck</b> with <b>Standard Rules</b>, <b>Rise and Fall</b>, and <b>Gathering Storm</b> (no expansion required — only the optional desktop app below requires Apple silicon Mac or 64-bit Windows with Gathering Storm). Official game modes such as Barbarian Clans, Secret Societies, Heroes &amp; Legends, and Monopolies work alongside CIVVIS; scenarios and the tutorial keep stock AI.</li>
           <li><b>Missing Choose AI menu?</b> Open <b>Additional Content → Mods</b> from Civ VI&#8217;s main menu, confirm <b>CIVVIS AI fix</b> is enabled, and start a standard ruleset game (scenarios and the tutorial keep stock AI).</li>
           <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save — Workshop updates are tested so existing CIVVIS saves keep loading cleanly. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
-          <li><b>Other mods:</b> UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RomanHoliday&#8217;s AI Rework / RHAI, Real Strategy, or AI+).</li>
+          <li><b>Other mods, BBG &amp; custom content:</b> Popular UI mods (Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report Screen, Better Trade Screen, CQUI, Sukritact&#8217;s Simple UI Adjustments) work alongside CIVVIS, and the built-in planner understands <b>Better Balanced Game (BBG)</b> (with Gathering Storm) and <b>Tech and Civic Shuffle</b>. It adapts around modded tech/civic trees and leaves unfamiliar modded units, buildings, or wonders for you and city-states. Avoid stacking another AI overhaul at once (disable RomanHoliday&#8217;s AI Rework / RHAI, Real Strategy, or AI+ — RHAI 5&#8217;s scripts can issue conflicting orders to CIVVIS opponents).</li>
           <li><b>Report shows CIVVIS ready, CIVVIS partial, or CIVVIS stopped?</b> Seeing <b>CIVVIS ready</b> (or <b>Waiting</b>) is normal on turn 1 before the first computer turn finishes — reopen Reports after ending turn 1 to see <b>CIVVIS active</b>. If it reads <b>CIVVIS partial</b>, one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine. If <b>CIVVIS stopped</b> appears, Civ VI safely continues with CIVVIS priorities — reload your save to restart the built-in engine, or let Steam finish updating and restart Civ VI.</li>
-          <li><b>Turns feel slow late game or HUD flashes between turns?</b> Version 17+ ends opponent turns without map flicker or opponent unit sounds and spreads late-game scans to avoid freezes. For even quicker turns on large maps, check <b>Faster CIVVIS turns</b> (skips extra exploration re-checks while keeping full combat planning) and/or <b>Hide HUD between turns</b> in <b>Advanced Setup</b> — or try the optional desktop app below in Gathering Storm.</li>
+          <li><b>Turns feel slow late game or HUD flashes between turns?</b> Version 17+ ends opponent turns without map flicker or opponent unit sounds and spreads late-game scans to avoid freezes. On giant maps with 12+ opponents, the first 11 CIVVIS opponents run the full built-in planner and any extra computer opponents use the mod&#8217;s lighter strategy scripts. For quicker turns on large maps, check <b>Faster CIVVIS turns</b> (skips extra exploration re-checks while keeping full combat planning) and/or <b>Hide HUD between turns</b> in <b>Advanced Setup</b> — or try the optional desktop app below in Gathering Storm.</li>
           <li><b>Workshop mod vs. Desktop App:</b> The Steam Workshop mod runs everything offline inside Civ VI with no extra download for Single Player. Install the optional desktop app below only if you want faster native turn speeds in Gathering Storm or Hot Seat play.</li>
         </ul>
       </details>
@@ -1813,7 +1824,7 @@
     for (const link of document.querySelectorAll('a[href^="#"]')) {
       link.addEventListener("click", () => {
         const hash = link.getAttribute("href").slice(1);
-        if (hash && location.hash === `#${hash}`) openTarget(hash);
+        if (hash) openTarget(hash);
       });
     }
     // A phone or tablet, an iPad too (it says it is a Mac, and has a touch

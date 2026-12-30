@@ -339,6 +339,13 @@ impl Game {
         }
         None
     }
+
+    /// `uid` asked for another road and was answered without a search: the one kept for it is no
+    /// longer the last it asked for, and it goes on by none but that.
+    pub(crate) fn forget_road(&self, uid: u32) {
+        let mut routing = self.routing.borrow_mut();
+        routing.paths.retain(|route| route.unit != uid);
+    }
 }
 
 #[cfg(test)]

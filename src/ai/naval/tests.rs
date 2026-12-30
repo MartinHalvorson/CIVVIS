@@ -115,3 +115,48 @@ fn paid_work_a_walled_town_active_war_and_peaceful_relations_keep_the_hull() {
         );
     }
 }
+
+#[test]
+fn pooled_waterway_charts_reuses_same_board_and_invalidates_on_explore_or_tile_change() {
+    let mut g = Game::new_full(2, 20, 14, 20261230, 120, 0, false);
+    g.units.clear();
+    g.players[0].explored.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let sea_tiles = [(4, 5), (5, 5), (6, 5), (7, 5), (8, 5)];
+    for pos in sea_tiles {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    // Unexplored 5-tile open coast: chartable across separate WaterwayCharts instances.
+    assert!(WaterwayCharts::new(&g, 0).can_chart_from(&g, [(4, 5)]));
+    let first_gen = {
+        let mut c = WaterwayCharts::new(&g, 0);
+        assert!(c.can_chart_from(&g, [(8, 5)]));
+        c.active_comp_gen
+    };
+    let reused_gen = {
+        let mut c = WaterwayCharts::new(&g, 0);
+        assert!(c.can_chart_from(&g, [(6, 5)]));
+        c.active_comp_gen
+    };
+    assert_eq!(
+        first_gen, reused_gen,
+        "unchanged board and explored set should reuse the cached component generation"
+    );
+
+    // Exploring all 5 sea tiles must invalidate the stamp and report false.
+    g.players[0].explored.extend(sea_tiles);
+    let after_explore_gen = {
+        let mut c = WaterwayCharts::new(&g, 0);
+        assert!(!c.can_chart_from(&g, [(4, 5)]));
+        c.active_comp_gen
+    };
+    assert_ne!(reused_gen, after_explore_gen);
+    assert!(!WaterwayCharts::new(&g, 0).can_chart_from(&g, [(8, 5)]));
+
+    // Opening an adjacent unexplored coast tile must invalidate via TileGridWeak and report true.
+    g.map.tiles.get_mut(&(9, 5)).unwrap().terrain = crate::name!("coast");
+    assert!(WaterwayCharts::new(&g, 0).can_chart_from(&g, [(4, 5)]));
+}

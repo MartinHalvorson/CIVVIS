@@ -1,0 +1,149 @@
+<!doctype html>
+<!-- The side panels of a series video (series_video.py): 1920x1080, drawn at twice that, with the
+     upper left 1280x720 left for the game. draw(board) puts one moment of the game on the page. -->
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1080px;background:#04060f;color:#eef2f4;font:600 15px/1.25 "Avenir Next","Helvetica Neue",Arial,sans-serif;position:relative;overflow:hidden;font-variant-numeric:tabular-nums}
+.l{display:flex;justify-content:space-between;align-items:baseline}
+#head{position:absolute;left:1280px;top:0;width:640px;height:122px;padding:12px 20px 0}
+#brand{font:500 30px/1 Optima,Georgia,serif;letter-spacing:1px}#brand i{font-size:15px;font-style:normal}
+#name{color:#ffd577;font-size:23px;font-weight:700;margin-left:12px}
+#tally{font-size:20px;font-weight:800;color:#64e4ce}#tally i{font:700 15px "Avenir Next",Arial;color:#bdcdd1;letter-spacing:1px;margin-right:9px}#tally u{text-decoration:none;color:#bdcdd1;margin:0 7px}#tally b{color:#ffbf71}
+#turn{font-size:19px;color:#cdd6da;letter-spacing:1.5px}#turn b{font:700 36px/1 Palatino,"Times New Roman",serif;color:#ffe3a1;margin:0 4px}
+#era{font-size:20px;font-weight:700}
+#war{font-size:14.5px;font-weight:600;white-space:nowrap;height:20px;overflow:hidden}#war b{color:#ff7a6c;margin-right:8px}#war span{margin-right:13px}#war.calm b{color:#7fe0a0}#war.won{color:#ffdb85;font-size:17px;font-weight:700}
+#map{position:absolute;left:1280px;top:124px;width:640px;height:366px}
+#news,#race{position:absolute;left:1286px;width:628px;border:1px solid #1c2a3b;border-radius:6px;background:#070c18;padding:10px 16px}
+#news{top:496px;height:164px}#race{top:666px;height:408px;padding:8px 16px}
+h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bottom:5px}
+#news p{font-size:17px;line-height:24.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#news p i{font-style:normal;color:#8fa3ad;display:inline-block;width:58px;font-weight:700}
+.war{color:#ff9d8f}.peace{color:#8fe6ad}.take{color:#ffc77d}.faith{color:#d9e2ff}.wonder{color:#ffe9a6}
+#race h2{font-size:14px;letter-spacing:2.6px;text-align:center;font-weight:700;margin-bottom:2px}
+#grid{display:grid;grid-template-columns:1fr 1fr;column-gap:26px;row-gap:8px}
+.c{height:118px}.c .t{font-size:14px;letter-spacing:1.6px;font-weight:700;border-bottom:1px solid #26364a;padding-bottom:2px;margin-bottom:2px}.c .t span{font-size:11.5px;color:#c3ced3;letter-spacing:1px}
+.r{position:relative;display:flex;justify-content:space-between;font-size:15.5px;line-height:22px}
+.r u{position:absolute;left:14px;bottom:0;height:2.5px;border-radius:2px}.r em{font-style:normal}.r em::before{content:"";display:inline-block;width:8px;height:8px;border-radius:5px;margin-right:7px;background:var(--k);box-shadow:0 0 0 1px #fff5}
+#table{position:absolute;left:0;top:722px;width:1280px;height:358px;padding:4px 8px}
+.row{display:grid;grid-template-columns:44px 136px 80px 318px repeat(12,1fr);align-items:center;height:31px;font-size:16.5px;font-weight:700;border-radius:4px;margin-bottom:2px;text-align:center}
+.row.h{height:21px;font-size:12px;letter-spacing:.8px;color:#dfe7ea;margin:0}
+.row>:nth-child(-n+4){text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:7px}
+.row.p{background:linear-gradient(90deg,var(--k) 0 578px,#0a1120 578px);box-shadow:inset 0 0 0 1px var(--k)}.row.p>:nth-child(-n+4){color:var(--i)}
+.row.gone{opacity:.55}.row .s{font-size:12.5px}.row .s b{background:#c0241d;color:#fff;border-radius:3px;padding:1px 5px}.row .who{font-size:13.5px;letter-spacing:-.1px}
+.row .best{box-shadow:0 0 0 1.5px #fff9;border-radius:4px;margin:0 6px;line-height:22px}
+</style>
+<div id="head">
+  <div class="l"><span><span id="brand">CIVVIS<i>.ai</i></span><span id="name"></span></span><span id="tally"></span></div>
+  <div class="l" style="margin-top:4px"><span id="turn"></span><span id="era"></span></div>
+  <div id="war" style="margin-top:3px"></div>
+</div>
+<canvas id="map" width="1280" height="732"></canvas>
+<div id="news"></div>
+<div id="race"><h2>VICTORY RACE</h2><div id="grid"></div></div>
+<div id="table"></div>
+<script>
+const $ = id => document.getElementById(id), esc = t => String(t).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
+const plots = new Map();          // "x,y" -> plot, everything the CIVVIS seats have seen between them
+let W = 96;
+const LAND = {GRASS: '#5c8f3c', PLAINS: '#a29a45', DESERT: '#d9bd72', TUNDRA: '#9a9a86', SNOW: '#e6ecef', COAST: '#2f7fa8', OCEAN: '#174c78'};
+const COVER = {FOREST: '#3f6f33', JUNGLE: '#3c7a45', MARSH: '#5f8a6a', ICE: '#dfeef5'};
+function ground(p) {
+  const t = (p.t || '').replace('TERRAIN_', ''), f = p.f || '';
+  if (t.includes('MOUNTAIN')) return '#6d6660';
+  const over = Object.keys(COVER).find(k => f.includes(k)), under = Object.keys(LAND).find(k => t.startsWith(k));
+  return over ? COVER[over] : p.lk ? '#3b8fb5' : LAND[under] || '#444';
+}
+const light = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return .299 * r + .587 * g + .114 * b; };
+
+function drawMap(s) {
+  const cv = $('map'), g = cv.getContext('2d');
+  g.fillStyle = '#0a1220'; g.fillRect(0, 0, cv.width, cv.height);
+  if (!plots.size) return;
+  // Fit what is known, cutting the round world at its widest unknown gap, and never closer than 30 columns.
+  const cols = new Set(); let y0 = 1e9, y1 = -1;
+  for (const p of plots.values()) { cols.add(p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+  let x0 = 0, n = W, run = 0, gap = 0;
+  for (let i = 0; i < 2 * W; i++) if (cols.has(i % W)) run = 0; else if (++run > gap && run <= W) { gap = run; x0 = (i + 1) % W; n = W - gap; }
+  const wide = Math.max(n + 3, 30), tall = Math.max(y1 - y0 + 4, 18);
+  const R = Math.min(cv.width / ((wide + .5) * Math.sqrt(3)), cv.height / ((tall + .35) * 1.5)), dx = R * Math.sqrt(3), dy = R * 1.5, cx = x0 + n / 2, cy = (y0 + y1) / 2;
+  const at = (x, y) => { const d = ((x - cx) % W + W + W / 2) % W - W / 2; return [cv.width / 2 + (d + .5 + (y & 1 ? .5 : 0)) * dx - dx / 4, cv.height / 2 - (y - cy) * dy]; };
+  const hex = (X, Y, r) => { g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); g[i ? 'lineTo' : 'moveTo'](X + r * Math.cos(a), Y + r * Math.sin(a)); } g.closePath(); };
+  for (const p of plots.values()) {
+    const [X, Y] = at(p.x, p.y), k = s.colors[p.o];
+    hex(X, Y, R + .6); g.fillStyle = ground(p); g.fill();
+    if ((p.t || '').includes('HILLS')) { g.fillStyle = '#0002'; g.fill(); }
+    if (p.o >= 0 && k) { g.globalAlpha = .45; g.fillStyle = k[0]; g.fill(); g.globalAlpha = 1; }
+  }
+  // A border is an edge between two owners.
+  const beside = y => y & 1 ? [[1, 0], [1, 1], [0, 1], [-1, 0], [0, -1], [1, -1]] : [[1, 0], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1]];
+  const EDGE = [[-30, 30], [-90, -30], [-150, -90], [150, 210], [90, 150], [30, 90]].map(e => e.map(d => d * Math.PI / 180));
+  g.lineCap = 'round'; g.lineWidth = Math.max(1.6, R * .2);
+  for (const p of plots.values()) {
+    const k = s.colors[p.o]; if (!(p.o >= 0 && k)) continue;
+    const [X, Y] = at(p.x, p.y), r = R * .93;
+    beside(p.y).forEach(([a, b], i) => {
+      if (plots.get((p.x + a + W) % W + ',' + (p.y + b))?.o === p.o) return;
+      g.beginPath(); g.moveTo(X + r * Math.cos(EDGE[i][0]), Y + r * Math.sin(EDGE[i][0])); g.lineTo(X + r * Math.cos(EDGE[i][1]), Y + r * Math.sin(EDGE[i][1]));
+      g.strokeStyle = k[1]; g.stroke();
+    });
+  }
+  for (const u of s.units) {
+    const [X, Y] = at(u.x, u.y), k = s.colors[u.o] || ['#c22', '#fff'];
+    g.beginPath(); g.arc(X, Y, Math.max(3, R * .42), 0, 7); g.fillStyle = k[0]; g.fill(); g.strokeStyle = k[1]; g.lineWidth = Math.max(1.2, R * .14); g.stroke();
+  }
+  const F = Math.max(15, Math.min(24, R * 1.1)), put = [];
+  g.font = `700 ${F}px "Avenir Next",Arial`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const c of [...s.cities].sort((a, b) => (b.cap ? 1 : 0) - (a.cap ? 1 : 0) || b.pop - a.pop)) {
+    const [X, Y] = at(c.x, c.y), k = s.colors[c.o] || ['#ddd', '#222'], r = Math.max(5, R * .62);
+    g.beginPath(); c.minor ? g.rect(X - r * .75, Y - r * .75, r * 1.5, r * 1.5) : g.arc(X, Y, r, 0, 7);
+    g.fillStyle = k[0]; g.fill(); g.strokeStyle = k[1]; g.lineWidth = Math.max(2, R * .2); g.stroke();
+    if (c.minor && R < 13) continue;
+    const w = g.measureText(c.name).width + 10, b = [X - w / 2, Y - r - F - 3, w, F + 3];
+    if (b[1] < 0) b[1] = Y + r + 3;
+    if (put.some(q => b[0] < q[0] + q[2] && q[0] < b[0] + b[2] && b[1] < q[1] + q[3] && q[1] < b[1] + b[3])) continue;
+    put.push(b); g.fillStyle = 'rgba(4,8,16,.72)'; g.beginPath(); g.roundRect(...b, 4); g.fill();
+    g.fillStyle = c.minor ? '#dfe6e9' : light(k[1]) > .33 ? k[1] : light(k[0]) > .33 ? k[0] : '#fff'; g.fillText(c.name, b[0] + w / 2, b[1] + b[3] / 2 + 1);
+  }
+}
+
+const num = v => v == null ? '–' : Math.abs(v) >= 9999.5 ? (v / 1000).toFixed(1) + 'k' : String(Math.round(v));
+function race(title, colour, sub, share, show, rows) {
+  const top = [...rows].filter(r => r.met && !r.gone && share(r) != null).sort((a, b) => share(b) - share(a)).slice(0, 4);
+  return `<div class="c"><div class="t l" style="color:${colour}">${title}<span>${sub}</span></div>` + top.map(r => `<div class="r" style="--k:${r.colors[0]}"><em>${esc(r.name)}</em>${show(r)}` +
+    `<u style="width:calc(${Math.max(0, Math.min(1, share(r)))} * (100% - 14px));background:${colour}"></u></div>`).join('') + '</div>';
+}
+const COLS = [['CITY', 'city', '#fff'], ['POP', 'pop', '#a9f08f'], ['TECH', 'techs', '#7fd0ff'], ['CIVIC', 'civics', '#dcaaff'], ['SCI', 'science', '#7fd0ff'], ['CUL', 'culture', '#dcaaff'],
+  ['TOUR', 'tour', '#dcaaff'], ['FAITH', 'faith', '#fff'], ['GOLD', 'gold', '#ffe07a'], ['MIL', 'mil', '#ff9a8f'], ['WNDR', 'wonder', '#fff'], ['SCORE', 'score', '#ffe9a6']];
+const ink = ([a, b]) => light(a) > .6 ? '#0b111b' : Math.abs(light(b) - light(a)) > .3 ? b : '#fff';
+
+function draw(s) {
+  for (const p of s.plots) plots.set(p.x + ',' + p.y, p);
+  W = s.width || W;
+  $('name').textContent = s.title;
+  $('tally').innerHTML = `<i>SERIES ${s.series}</i>CIVVIS ${s.score[0]}<u>–</u><b>${s.score[1]} RHAI</b>`;
+  $('turn').innerHTML = s.over ? `TURN <b>${s.turn}</b>FINAL` : `TURN <b>${s.turn}</b>/ ${s.max}`;
+  $('era').textContent = s.era;
+  const w = $('war'); w.className = s.over ? 'won' : s.wars.length ? '' : 'calm';
+  w.innerHTML = s.over ? esc(s.over) : s.wars.length ? '<b>AT WAR</b>' + s.wars.map(([a, b]) => `<span>${esc(a)} × ${esc(b)}</span>`).join('') : '<b>NO WARS</b>';
+  for (let hid = 1; w.scrollWidth > w.clientWidth && w.querySelectorAll('span:not(.more)').length > 1; hid++) {
+    w.querySelector('.more')?.remove(); [...w.querySelectorAll('span')].pop().remove(); w.insertAdjacentHTML('beforeend', `<span class="more">+${hid} more</span>`);
+  }
+  $('news').innerHTML = s.rules ? '<h3>GAME SETUP</h3>' + s.rules.map(l => `<p>${esc(l)}</p>`).join('') : '<h3>LATEST EVENTS</h3>' + s.news.map(l => `<p class="${l.kind}"><i>T${l.turn}</i>${esc(l.text)}</p>`).join('');
+  const most = k => Math.max(1, ...s.rows.map(r => r[k] ?? 0)), all = s.rows.length;
+  $('grid').innerHTML =
+    race('SCIENCE', '#69c8ff', 'TECHS · LAUNCHES', r => r.techs == null ? null : (r.techs / 77 + r.launches + r.flown) / 6, r => `${num(r.techs)} · ${r.launches}/4${r.flown ? ` · ${Math.round(r.flown * 100)}%` : ''}`, s.rows) +
+    race('RELIGION', '#f3f0d8', 'CITIES · CIVS', r => r.faiths == null ? null : (r.converted + r.faiths / 1000) / all, r => `${num(r.faiths)} · ${r.converted}/${all}`, s.rows) +
+    race('CULTURE', '#d59bff', 'TOURISTS NEEDED', r => r.needed ? r.tourists / r.needed + (r.culture || 0) / 1e6 : null, r => `${num(r.tourists)}/${num(r.needed)}`, s.rows) +
+    race('DOMINATION', '#ff8080', 'CAPITALS HELD', r => r.capitals == null ? null : (r.capitals + (r.mil || 0) / most('mil') / 100) / all, r => `${r.capitals}/${all}`, s.rows) +
+    race('SCORE', '#ffe07a', `TURN ${s.turn}/${s.max}`, r => r.score == null ? null : r.score / most('score'), r => num(r.score), s.rows) +
+    race('MILITARY', '#ff9a8f', 'STRENGTH', r => r.mil == null ? null : r.mil / most('mil'), r => num(r.mil), s.rows);
+  const best = Object.fromEntries(COLS.map(([, k]) => [k, Math.max(...s.rows.map(r => r[k] ?? -1e9))]));
+  $('table').innerHTML = '<div class="row h"><span>#</span><span>CIV</span><span>STATUS</span><span>PLAYER</span>' + COLS.map(c => `<span>${c[0]}</span>`).join('') + '</div>' +
+    s.rows.map((r, i) => `<div class="row p ${r.gone ? 'gone' : ''}" style="--k:${r.colors[0]};--i:${ink(r.colors)}"><span>#${i + 1}</span><span>${esc(r.name)}</span>` +
+      `<span class="s">${r.won ? '<b style="background:#c79a2b">WINNER</b>' : r.gone ? 'eliminated' : !r.met ? 'not met' : r.war ? '<b>AT WAR</b>' : 'at peace'}</span><span class="who">${esc(r.player)}</span>` +
+      COLS.map(([, k, c]) => `<span style="color:${c}" class="${best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
+  drawMap(s);
+  return document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(plots.size)))));
+}
+</script>

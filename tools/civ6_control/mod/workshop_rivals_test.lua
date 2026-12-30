@@ -255,6 +255,25 @@ do
     for _, id in ipairs(seven) do
         assert(noReligion[id] == prior[id] and nobody[id] == prior[id], "keep the original five-seat rotation")
     end
+    local nine = {4,7,3,9,2,8,6,1,5}
+    local amount, freshNine = deal(seeded({}, 10), nine)
+    assert(amount.moonshot == 7 and amount.tourist == 1 and amount.holy == 1)
+    assert(freshNine[8] == "tourist" and freshNine[9] == "holy")
+    local _, skip = deal(seeded({9,1}, 10), nine)
+    assert(skip[8] == "tourist" and skip[2] == "holy" and skip[9] == "moonshot" and skip[1] == "moonshot")
+    local savedNine, closedNine = seeded({}, 10), seeded({}, 10)
+    for _, id in ipairs(nine) do
+        local goal = (id == 4 or id == 9) and "tourist" or "moonshot"
+        savedNine.players[id].properties.CivvisRivalsMemory1 = goal.."|"..goal.."|38|0"
+    end
+    closedNine.off.VICTORY_DIPLOMATIC = true
+    local previous, before = deal(savedNine, nine)
+    assert(previous.moonshot == 7 and previous.tourist == 2 and not previous.holy)
+    local _, closedGoals = deal(closedNine, nine)
+    local _, noProphet = deal(seeded({1,2,3,4,5,6,7,9}, 10), nine)
+    for _, id in ipairs(nine) do
+        assert(closedGoals[id] == before[id] and noProphet[id] == before[id], "preserve both Culture seats")
+    end
     local disabled = world("strong")
     disabled.off.VICTORY_DIPLOMATIC = true
     local counts = deal(disabled, all)
@@ -2001,7 +2020,7 @@ local function reportUI(row)
             t[id]=setmetatable({},{__index=controls[id]})
             t[id].SetOffsetX=function(_,x) assert(x>=103 and x<=343) end
             t[id].SetSizeX=function(_,x) assert(x>0 and x<=240) end
-            t[id].SetToolTipString=function() end
+            t[id].SetToolTipString=function(self, tip) self.tip = tip end
         end
     end
     controls.ClockRows.CalculateSize=function() end
@@ -2144,6 +2163,30 @@ local function strategyNames()
     assert(civvis.tip == plain.."[NEWLINE]Lv 4 (Prince) CIVVIS SiegeTheDay"..suffix, civvis.tip)
     assert(firaxis.tip == plain, "Firaxis copy of the same leader")
     assert(jack.tip:find("CIVVIS JackOfAllTrades",1,true))
+
+    -- Lv 4 (Prince) - No bonuses (fair4) distinguishes itself from Prince with Firaxis bonuses (ai4)
+    -- right on the leader portrait tooltip.
+    local fair = world("site")
+    fair.showStrategies = true
+    fair.properties.CivvisRivalsSite1 = "1=moonshot,2=holy"
+    fair.players[0].met = {[1]=2,[2]=3}
+    fair.players[1].properties.CivvisHandicapDifficulty = 4
+    fair.players[2].properties.CivvisHandicapDifficulty = 4
+    fair.players[2].properties.CivvisHandicapLevel = 0
+    local _, fairIcon, paidIcon = ribbon(fair, 0, 1, 2)
+    local fairEvents = load(fair)
+    local fairExpected = "Leader 1 / Known empire 1[NEWLINE]Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven"..suffix
+    local paidExpected = "Leader 2 / Known empire 2[NEWLINE]Lv 4 (Prince) CIVVIS LeapOfFaith"..suffix
+    assert(fairIcon.tip == fairExpected, fairIcon.tip)
+    assert(paidIcon.tip == paidExpected, paidIcon.tip)
+    fairEvents.LocalPlayerTurnBegin()
+    assert(fairIcon.tip == fairExpected, "duplicate fair4 badge on repeated refresh")
+
+    -- Elo pace table headers in CivvisReport.xml expose hover tooltips explaining the benchmarks.
+    local xml = source("CivvisReport.xml")
+    for _, heading in ipairs({"PACE", "YOU", "PRINCE", "DEITY"}) do
+        assert(xml:find('ConsumeMouse="1"%s+ToolTip="[^"]+"%s+String="'..heading..'"'), "missing tooltip on "..heading)
+    end
 
     local hot = world("mixed",true,true)
     hot.showStrategies = true
@@ -2377,7 +2420,10 @@ local function screen()
     assert(controls.Status.text:find("Diplomacy only"))
     local dip=row.windows.continents6_diplomacy.swing
     assert(#chart==5 and chart[2].Range.text=="Disabled" and chart[2].Band.hidden)
+    assert(chart[2].Row.tip == "Culture victory is disabled in this game.")
+    assert(controls.Title.tip:find("middle 50%% of simulated wins") and controls.Close.tip == "Close this report (Esc)")
     assert(chart[4].Range.text=="T"..(2*dip.early).." - "..(2*dip.late) and not chart[4].Band.hidden)
+    assert(chart[4].Row.tip:find("simulated wins"))
     row.info.GameSpeeds[1].CostMultiplier=50
     buttons.RivalsButton()
     assert(chart[4].Range.text=="T"..dip.early.." - "..dip.late,"pace at Online speed")
@@ -2385,22 +2431,29 @@ local function screen()
     buttons.RivalsButton()
     if not row.windows.continents6_domination.siege then
         assert(chart[5].Range.text=="Too few wins" and chart[5].Band.hidden)
+        assert(chart[5].Row.tip:find("Not enough simulated wins"))
         assert(chart[4].Band.hidden and chart[4].Range.text=="Disabled")
+        assert(chart[4].Row.tip == "Diplomacy victory is disabled in this game.")
     end
     row.off={}
     buttons.Previous()
     assert(controls.Title.text=="HammerTime" and controls.Status.text=="Industry")
+    assert(controls.Title.tip:find("formerly ProdMaxxer", 1, true) and controls.Title.tip:find("Choose AI", 1, true))
     -- The Mac report font draws a box for a right arrow. Use its existing divider.
     assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
     local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "CultureShock", "LeapOfFaith"}
     for _, name in ipairs(expectedBooks) do
         buttons.Previous()
         assert(controls.Title.text == name and controls.HistoryLabel.text == "COUNTERPLAY" and #controls.History.text > 0, name)
+        assert(controls.Title.tip:find(name, 1, true) and controls.Title.tip:find("Choose AI", 1, true), name)
+        if name == "CultureShock" then assert(controls.Title.tip:find("formerly TouristTrap", 1, true)) end
+        if name == "LeapOfFaith" then assert(controls.Title.tip:find("formerly HolyRoller", 1, true)) end
     end
     buttons.Close()
     row.open=true
     buttons.RivalsButton()
     assert(controls.Title.text=="Known empire 1" and controls.History.text:find("Build theaters"))
+    assert(controls.Title.tip:find("CIVVIS open playbooks", 1, true) and controls.Title.tip:find("fog of war", 1, true))
     assert(controls.Summary.text:find("cultural core"))
     row.p.met[0],row.p.atWar[0]=true,true
     row:next()
@@ -2597,9 +2650,13 @@ local function handoff()
         buttons.RivalsButton()
         assert(controls.Connection.text=="Mixed AI Strategies   /   Connected")
         assert(controls.Title.text==(id==0 and "Known empire 1" or "Known empire 3"))
+        assert(controls.Next.tip=="Next: Victory pace")
+        assert(controls.Previous.tip=="Previous: HammerTime (Industry)")
         assert(controls.History.text:find(id==0 and "Accelerate the expedition" or "Reinforce defenses"))
         buttons.Next()
         assert(controls.Title.text=="Victory pace" and controls.Page.text=="2  /  10")
+        assert(controls.Previous.tip=="Previous: "..(id==0 and "Known empire 1 (Leader 1)" or "Known empire 3 (Leader 3)"))
+        assert(controls.Next.tip=="Next: LeapOfFaith (Religion)")
         events.LocalPlayerTurnEnd()
         assert(ctx.hidden and controls.Report.hidden)
         seat=-1
@@ -2675,6 +2732,8 @@ local function eloFollowsTheGame()
     local function read(row)
         local buttons, c, _, _, events = reportUI(row)
         buttons.RivalsButton()
+        assert(c.Next.tip == "Next: Victory pace")
+        assert(c.Previous.tip == "Previous: HammerTime (Industry)")
         local now = assert(tonumber(c.Title.text:match("(%d+)$")))
         local win, loss = c.Summary.text:match("A win makes it (%d+), a loss from here (%d+)%.")
         return now, assert(tonumber(win)), assert(tonumber(loss)), events, c
@@ -2753,7 +2812,7 @@ local function playerElo()
     buttons.Next()
     assert(c.EloTable.hidden and c.Title.text=="Victory pace" and not c.ClockRows.hidden)
     buttons.Previous()
-    assert(not c.EloTable.hidden and c.Title.tip:find("chance of winning") and c.Title.tip:find("never uploaded", 1, true))
+    assert(not c.EloTable.hidden and c.Title.tip:find("chance of winning") and c.Title.tip:find("opponents you are ahead of", 1, true) and not c.Title.tip:find("rivals", 1, true) and c.Title.tip:find("never uploaded", 1, true))
     for _, v in ipairs({{400,57.2,47,"Score is"}, {338.5,80,47,"Science is"}, {338.5,57.2,66,"Culture is"},
             {338.5,144.6,153.2,"Science and Culture are"}}) do
         row:pace(0, unpack(v))
@@ -2787,7 +2846,7 @@ local function playerElo()
     events.TeamVictory(10)
     local first = tonumber(c.FinalElo.text:match("^Est%. Elo    (%d+)$"))
     assert(ctx.hidden and c.FinalElo.parent==row.endPanel and first>before)
-    assert(c.FinalElo.tip:find("Victory") and c.FinalElo.tip:find("5 AI opponents"))
+    assert(c.FinalElo.tip:find("Victory") and c.FinalElo.tip:find("5 AI opponents") and c.FinalElo.tip:find("never uploaded", 1, true))
     row.turn=150
     row:empire(0, 3, true)
     lua.EndGameMenu_Shown()

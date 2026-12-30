@@ -496,3 +496,57 @@ fn a_capital_lead_respects_the_explorers_retired_goals() {
         .insert(goal, g.turn + 5);
     assert_eq!(ai.rival_lead_goal(&g, 0, scout), None);
 }
+
+#[test]
+fn racer_chart_buys_transit_neighbor_passage_past_the_opening_without_the_passage_gate() {
+    let mut g = Game::new_full(3, 20, 12, 79_008, 200, 0, false);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    g.turn = 120;
+    // Seat 2 is the leading Science racer with 3 unseen cities; seat 1 is a
+    // third-party met major neighbour whose capital is irrelevant on Culture
+    // (`unfound_capital_rivals` is empty), blocking transit to seat 2.
+    g.players[2].techs.insert(crate::name!("writing"));
+    g.players[2].techs.insert(crate::name!("education"));
+    std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(2)
+        .or_default()
+        .city_count = Some(3);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_denial_charts_the_racer();
+    // Notice `passage-waits-past-the-opening` is OFF (the live-seat default).
+    assert!(!ai.passage_waits_past_the_opening_enabled());
+    assert_eq!(ai.denial_racer(&g, 0), Some(2));
+    // With `racer-chart-buys-the-passage` off, only the racer itself (seat 2)
+    // gets `FIND_CAPITAL_PASSAGE_GOLD`; the blocking neighbour (seat 1) stays
+    // at `None` (the 28 Gold book, dropped under `unseen-capital-is-unseen`).
+    assert_eq!(
+        ai.find_the_capital_passage_gold(&g, 0, 2),
+        Some(FIND_CAPITAL_PASSAGE_GOLD)
+    );
+    assert_eq!(ai.find_the_capital_passage_gold(&g, 0, 1), None);
+
+    // With `racer-chart-buys-the-passage` on, seat 1's transit border is also
+    // priced at `FIND_CAPITAL_PASSAGE_GOLD` past Online turn 80.
+    ai.enable_racer_chart_buys_the_passage();
+    assert_eq!(
+        ai.find_the_capital_passage_gold(&g, 0, 1),
+        Some(FIND_CAPITAL_PASSAGE_GOLD)
+    );
+    // Inside the opening (< turn 80 Online, even if a rival were already on
+    // the Science clock), the opening hold stays intact.
+    g.turn = 79;
+    g.players[2].techs.insert(crate::name!("rocketry"));
+    assert_eq!(ai.find_the_capital_passage_gold(&g, 0, 1), None);
+
+    // Once all of seat 2's cities are known, the chart closes and seat 1
+    // returns to the ordinary book (`None`).
+    g.turn = 120;
+    std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(2)
+        .or_default()
+        .city_count = Some(0);
+    assert_eq!(ai.find_the_capital_passage_gold(&g, 0, 1), None);
+}

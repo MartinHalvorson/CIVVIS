@@ -8,7 +8,9 @@ stays an expression for as long as nothing it reads can change.
 
 Loads and stores whose encoding promises natural alignment index the word
 table directly. The compiler emits a lower hint for a pointer it cannot vouch
-for, and those take the helpers of Memory.lua, as do bytes and half words.
+for, and those take the helpers of Memory.lua. Bytes and half words claim
+nothing of their record. A field some way from the pointer is still read as if
+the record were aligned: `Function.guess` says when, and what happens if not.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ EXACT = 2**53
 LIMIT = 2**30        # the largest memory a seat gets
 NONE = frozenset()
 NAME = re.compile(r"\b[vwst]\d+\b")
+WORD_READ = re.compile(r"m\[[^\[\]]*\]")      # a word of memory, taken as it is
 
 
 def real(value: float) -> str:
@@ -124,6 +127,12 @@ THREE = re.compile(r"((?:[^<>|=~]|\|)+)>([^<>|=~]+)\|\1<\2")
 
 INVERSE = {"==": "~=", "~=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 COMPARE = {"eq": "==", "ne": "~=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
+# Of two floats. Lua 5.1 says no to every comparison with a NaN but `~=`. The
+# game's own Lua says yes to every one but `~=`. With its opposite beside it
+# each holds in both exactly when WebAssembly's does.
+REAL = {"eq": "({a}=={b} and not({a}<{b}))", "ne": "({a}~={b} or {a}<{b})",
+        "lt": "({a}<{b} and not({a}>={b}))", "gt": "({a}>{b} and not({a}<={b}))",
+        "le": "({a}<={b} and not({a}>{b}))", "ge": "({a}>={b} and not({a}<{b}))"}
 ATOMIC = re.compile(r"[\w.%()\[\]/*+-]+(==|~=|<=|>=|<|>)[\w.%()\[\]/*+-]+")
 
 
@@ -688,8 +697,12 @@ class Function:
         ty = {"i32": I32, "i64": I64, "f32": F32, "f64": F64}[name[:3]]
         what = name[4:]
         self.proved(self.pointer(1), offset, size_of(name), hint)
+        word = hint >= 2
+        if not word:
+            field = self.guess(self.stack[-1], offset, 32, 0 if hint else 16)
+            word = field is not None and field[1] == 0
         if what == "load" and ty in (I64, F64):
-            if hint >= 2:
+            if word:
                 a = self.atom(1)
                 self.stack.pop()
                 lo = f"m[{self.index_of(self.address(a, offset))}]"
@@ -712,14 +725,14 @@ class Function:
         text = self.address(a, offset)
         mem = dict(deps=a.deps, mem=True)
         if what in ("load", "load32_u", "load32_s"):
-            lo = f"m[{self.index_of(text)}]" if hint >= 2 else f"M.load32(m,{text})"
+            lo = f"m[{self.index_of(text)}]" if word else f"M.load32(m,{text})"
             if ty == F32:
                 self.push(Value(F32, f"N.f32_bits({lo})", **mem))
                 return
             v = Value(I32, lo, **mem)
         else:
             bits = int(what[4:].split("_")[0])
-            if bits == 8 or hint:
+            if bits == 8 or hint or self.guess(a, offset, bits):
                 v = self.narrow(a, offset, bits)
             else:
                 v = Value(I32, f"M.load16(m,{text})", top=65535, **mem)
@@ -754,12 +767,34 @@ class Function:
             return (a.const + offset) % 4
         return offset % 4 if a.zeros >= 2 else None
 
+    @staticmethod
+    def guess(a: Value, offset: int, bits: int, least: int = 16) -> tuple[str, int] | None:
+        """The word that holds a field and which of its bytes, if the pointer
+        to the record is aligned. A wrong guess is only slow: the index then has
+        a fraction, and `Memory.lua` reads the word that starts there. Bytes at
+        the start of a text come at any alignment, so the field has to lie
+        `least` bytes from its pointer."""
+        if a.base is not None:
+            name, far = local_names(a.base[0])[0], a.base[1] + offset
+        elif WORD_READ.fullmatch(a.lo):
+            name, far = a.lo, offset
+        else:
+            return None
+        t = far % 4
+        if not least <= far <= 65536 or 8 * t + bits > 32:
+            return None
+        return f"{name}+{far - t}" if far > t else name, t
+
     def narrow(self, a: Value, offset: int, bits: int) -> Value:
         """A byte, or a half word in one piece, taken out of its word."""
         size = 1 << bits
         t = self.within(a, offset)
         if t is not None:
-            w = f"m[{self.index_of(self.address(a, offset - t))}]"
+            where = self.address(a, offset - t)
+        elif field := self.guess(a, offset, bits, 4 if bits == 16 else 16):
+            where, t = field
+        if t is not None:
+            w = f"m[{self.index_of(where)}]"
             if t == 0:
                 return Value(I32, f"({w}%{size})", deps=a.deps, mem=True, top=size - 1)
             low = 1 << 8 * t
@@ -915,6 +950,13 @@ class Function:
                  base=base)
             return
         if op == "sub" and a.cond and b.cond:
+            # The ordering of strings uses (x > 0) - (x < 0) on the same
+            # signed word. Select -1, 0 or 1 without forming two flags.
+            if (negative := re.fullmatch(rf"([vstw]\d+)>={S}", b.cond)):
+                x = negative[1]
+                if a.cond == f"({x}>=1 and {x}<{S})":
+                    done(f"({x}>={S} and {W-1} or {x}~=0 and 1 or 0)")
+                    return
             m = THREE.fullmatch(a.cond + "|" + b.cond)
             if m:
                 self.temps = True
@@ -1239,6 +1281,34 @@ class Function:
         self.stack = keep
         return r
 
+    def bit_test(self) -> bool:
+        """A variable right shift followed by a test of its least significant bit."""
+        r = self.r
+        if self.here.count + 3 > 512:
+            return False
+        if r.data.startswith(b"\xa7\x41\x01\x71", r.pos):    # wrap, i32.const 1, and
+            test = ">="
+        elif r.data.startswith(b"\x42\x01\x83\x50", r.pos):  # i64.const 1, and, eqz
+            test = "<"
+        else:
+            return False
+        r.pos += 4
+        self.here.count += 3
+        self.atom(2)
+        self.atom(1)
+        v, shift = self.stack[-2:]
+        del self.stack[-2:]
+        out = self.result_slot(I32)
+        # A word read past the end of memory is nil. Both halves must
+        # be valid even when we only want a bit in the other half.
+        self.emit(f"if not ({v.lo} and {v.hi} and {shift.lo} and {shift.hi}) then M.trap() end")
+        # Division by a power of two is exact. The selected bit is the
+        # units bit of the quotient, regardless of the fractional part.
+        n = shift.lo
+        self.emit(f"{out.lo}=({n}%64<32 and {v.lo} or {v.hi})/P[{n}%32]%2")
+        self.push(flag(f"{out.lo}{test}1", out.deps))
+        return True
+
     def binary64(self, op: str) -> None:
         # Keep the XORs visible to zero_pair until the following i64.eqz.
         # Their arguments were already put in registers by the XOR itself.
@@ -1314,6 +1384,8 @@ class Function:
             self.push(flag(cond, deps))
             return
         a, b = self.stack[-2], self.stack[-1]
+        if op == "shr_u" and not b.lo.isdigit() and self.bit_test():
+            return
         if name in ("shl", "shr", "rotl", "rotr") and b.lo.isdigit():
             n = int(b.lo) % 64
             self.stack.pop()
@@ -1359,6 +1431,19 @@ class Function:
                     hi = self.both("shr_s", h, word(n)).lo
             self.stack.pop()
             self.push(Value(I64, lo, hi))
+            return
+        if op == "shl" and a.lo == "1" and a.hi == "0":
+            # A one-bit mask needs a power of two in just one word.
+            # Capture the count before overwriting either result slot.
+            b = self.atom(1)
+            del self.stack[-2:]
+            out = self.result_slot(I64)
+            if b.hi != "0":
+                self.emit(f"if not ({b.lo} and {b.hi}) then M.trap() end")
+            self.emit(f"{out.lo}={b.lo}%64")
+            self.emit(f"if {out.lo}<32 then {out.lo}=P[{out.lo}] {out.hi}=0 "
+                      f"else {out.hi}=P[{out.lo}-32] {out.lo}=0 end")
+            self.stack.append(out)
             return
         # For a known small factor the carry fits exactly, as in N.mul64.
         # The high sum is at most (W-1)*(bl+bh) + bl <= 2**53. Read both
@@ -1452,13 +1537,13 @@ class Function:
         # Floating point
         kind = F32 if ty == "f32" else F64
         if op in COMPARE:
+            self.atom(2)
+            self.atom(1)
             a, b = self.stack[-2:]
             del self.stack[-2:]
-            v = flag(f"{a.lo}{COMPARE[op]}{b.lo}", a.deps | b.deps, a.mem or b.mem)
             # In parentheses of its own: with a NaN neither a comparison nor
             # its opposite holds, so negating it needs `not`.
-            v.cond = f"({v.cond})"
-            self.push(v)
+            self.push(flag(REAL[op].format(a=a.lo, b=b.lo), a.deps | b.deps, a.mem or b.mem))
             return
         if NUMERIC_ARITY[name] == 2:
             a, b = self.stack[-2:]

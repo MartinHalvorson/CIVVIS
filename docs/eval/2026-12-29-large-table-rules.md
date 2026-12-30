@@ -62,3 +62,32 @@ of the third row and that one.
   sieges that never closed. A live seat may take fewer cities without them. At
   this table the list took 0.8 cities a game and lost 5.7; the decider's own
   genome took 0.25 and lost 3.8.
+
+## 2026-12-30: a converting rival may be asked for friendship
+
+`friendship-spares-the-converter` joins the off list. It offers no friendship to a
+rival whose faith a seat must fight; a Religion or Domination seat holds to that
+all game. No rival has won by Religion in Series 5, and the wars cost more there.
+
+Series 5 Game 9 (`rhai5-ffa-20261230T124207Z`), Georgia (RHAI) and our five
+seats, to turn 71:
+
+| Seat | Asked Georgia for friendship | Georgia after |
+| --- | --- | --- |
+| Tourist | at the peace, turn 54 | declared friend from 55 |
+| Jack | at the peace, turn 53 | declared friend from 54, ally from 70 |
+| Moonshot | no | denounced it on turn 66 |
+| Holy | held by the rule, turns 42 to 53 | declared war on turn 63 |
+| Siege | held by the rule, turns 35 to 47 | declared war on turn 67 |
+
+Five seats of one game are a hint, not a measurement.
+
+In Games 7 to 9 a rival that read Friendly took 17 of 23 asks, a Neutral one 14 of
+76, and one whose war with us had just ended 2 of 2. None that read Unfriendly was
+ever asked: the only two seats that saw one at war with another of our seats in
+Game 9 were these two.
+
+Replayed on the boards of Games 7 to 9 without the rule, the seats ask 26 more
+times. The simulator's moods let no Unfriendly rival accept, so it prices only the
+side effects: 192 ten-player maps, 57 wins from 60, three maps with another
+winner.

@@ -161,7 +161,7 @@ from hotseat_rating_profiles import ratings_for_setup  # noqa: E402
 import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
-from civ6_control import player_mods, rival_mods  # noqa: E402
+from civ6_control import cpl, player_mods, rival_mods  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
 from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import mod_path, reset_orders_db  # noqa: E402
@@ -783,6 +783,8 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     # their own deciders whatever the database says.
     settings.rival_mods = list(getattr(args, "rival_mods", None) or [])
     config = play.build_config(settings)
+    if getattr(args, "league", None):
+        config["League"] = args.league
     civvis_seats = getattr(args, "civvis_seats", None)
     slots = civvis_slots_of(args) if civvis_seats else None
     seats = jack_seats(args.players, civvis_seats, firaxis_of(args), slots)
@@ -900,6 +902,8 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
             "HotseatWatchBudget": WATCH_BUDGET,
             "HotseatWatchMinPace": WATCH_MIN_PACE,
             "HotseatWatchRound": not getattr(args, "no_watch_round", False),
+            # One CIVVIS window on screen, the list of the turn so far.
+            "HotseatWatchOneWindow": not getattr(args, "watch_all_panels", False),
             "HotseatCover": False,
             "HotseatCoverTimer": False,
             "HotseatCoverSound": "all",
@@ -1049,9 +1053,11 @@ def watch_note(args: argparse.Namespace, config: dict) -> str | None:
     return (f"watch: every CIVVIS seat's turn is played one action at a time, about "
             f"{config['HotseatWatchPace']:g} s each (a seat's turn kept near "
             f"{config['HotseatWatchBudget']:g} s), from that seat's own view, the camera on "
-            f"each action and every action named; policy changes show what was swapped"
-            + ("; each round ends with every seat's turn side by side"
-               if config.get("HotseatWatchRound") else "") + extra)
+            f"each action and every action named"
+            + (" in one CIVVIS window" if config.get("HotseatWatchOneWindow") else
+               "; policy changes show what was swapped"
+               + ("; each round ends with every seat's turn side by side"
+                  if config.get("HotseatWatchRound") else "")) + extra)
 
 
 # --------------------------------------------------------------- the decider
@@ -1207,8 +1213,10 @@ LIVE_FORCE_FILE = DEPLOY_DIR / "live-force-on.txt"
 #: Genes armed for a person's hotseat game on top of the ladder's list
 #: (`hotseat_treatments`): read only here, never by the ladder.
 HOTSEAT_FORCE_FILE = DEPLOY_DIR / "hotseat-force-on.txt"
-#: Live genes no seat of a large free-for-all plays (`withheld_treatments`).
+#: Live genes no seat of a large free-for-all plays (`withheld_treatments`), and
+#: the genes only its seats play (`large_table_treatments`).
 LARGE_TABLE_OFF_FILE = DEPLOY_DIR / "large-table-force-off.txt"
+LARGE_TABLE_FORCE_FILE = DEPLOY_DIR / "large-table-force-on.txt"
 #: The fewest players of the table `LARGE_TABLE_OFF_FILE` was measured at: ten,
 #: on a Large map. Six-player tables, the ladder's, keep the whole list.
 LARGE_TABLE_PLAYERS = 8
@@ -1216,6 +1224,10 @@ LARGE_TABLE_PLAYERS = 8
 #: file here (`science.txt` for `moonshot`) plays its genes on top of the rest.
 LANE_FORCE_DIR = DEPLOY_DIR / "lane-force-on"
 LOCAL_FORCE_FILE = Path.home() / ".civvis-live-force-on"
+#: What a package of the planner arms, as `args.environ` of `live_genome`: the checkout's
+#: own lists, which `src/bin/civvis_orders/embedded.rs` compiles in, whatever this host
+#: arms or turns off for its own games.
+PACKAGED_LISTS = {"CIVVIS_WITH_FILE": str(LIVE_FORCE_FILE), lane_force.SWITCH: "1"}
 #: The ladder's mod arms (`civ6_play.TREE_MOD_ARMS_FILE`, the same file from a checkout).
 MOD_ARMS_FILE = DEPLOY_DIR / "live-mod-arms.txt" if FROZEN else play.TREE_MOD_ARMS_FILE
 #: In the run directory: what the seats were armed with, for `--attach`.
@@ -1275,13 +1287,22 @@ def hotseat_treatments(path: Path | None = None) -> list[str]:
     return force_tags("\n".join(line.split("#", 1)[0] for line in text.splitlines()))
 
 
+def large_table(args: argparse.Namespace) -> bool:
+    """A free-for-all of `LARGE_TABLE_PLAYERS` or more. The ladder's list is
+    tuned on six-player games."""
+    return bool(getattr(args, "free_for_all", False)) and (args.players or 0) >= LARGE_TABLE_PLAYERS
+
+
 def withheld_treatments(args: argparse.Namespace, path: Path | None = None) -> list[str]:
     """The live genes the seats of this game leave off: those of
-    `deploy/large-table-force-off.txt` at a free-for-all of `LARGE_TABLE_PLAYERS`
-    or more, else none. The ladder's list is tuned on six-player games."""
-    if not getattr(args, "free_for_all", False) or (args.players or 0) < LARGE_TABLE_PLAYERS:
-        return []
-    return hotseat_treatments(LARGE_TABLE_OFF_FILE if path is None else path)
+    `deploy/large-table-force-off.txt` at a large table, else none."""
+    return hotseat_treatments(LARGE_TABLE_OFF_FILE if path is None else path) if large_table(args) else []
+
+
+def large_table_treatments(args: argparse.Namespace, path: Path | None = None) -> list[str]:
+    """The genes the seats of this game play on top of the rest: those of
+    `deploy/large-table-force-on.txt` at a large table, else none."""
+    return hotseat_treatments(LARGE_TABLE_FORCE_FILE if path is None else path) if large_table(args) else []
 
 
 def genome_forced(stderr: str) -> list[str] | None:
@@ -1363,6 +1384,42 @@ def armed_treatments(binary: Path, wanted: list[str], scratch: Path, run=None) -
                     + "); its stock genome plays"}
 
 
+#: The tag `civvis_orders` names when it cannot turn a gene off.
+UNWITHHELD_TAG = re.compile(r'--without treatment "([^"]+)"')
+
+
+def withheld_from_decider(binary: Path, treatments: list[str], tags: list[str], scratch: Path,
+                          run=None) -> list[str]:
+    """The `tags` this decider plays by itself and can leave off: its `--without`
+    list. Leaving a tag off the `--with` list is not enough for a gene its own
+    genome holds. The decider refuses `--without` for a gene that is off already,
+    and each such tag is dropped. Any other refusal withholds nothing, so no seat
+    is started with a list its decider would die on."""
+    run = run or subprocess.run
+    keep, probe = list(tags), scratch / "genome-check"
+    for _ in range(len(tags)):
+        probe.mkdir(parents=True, exist_ok=True)
+        command = [str(binary), "--mirror", str(probe)]
+        for flag, names in (("--with", treatments), ("--without", keep)):
+            for tag in names:
+                command += [flag, tag]
+        try:
+            extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+            done = run(command, capture_output=True, text=True, timeout=60, check=False,
+                       stdin=subprocess.DEVNULL, **extra)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        finally:
+            shutil.rmtree(probe, ignore_errors=True)
+        if done.returncode == 0:
+            return keep
+        named = UNWITHHELD_TAG.search(done.stderr or "")
+        if not named or named[1] not in keep:
+            return []
+        keep.remove(named[1])
+    return []
+
+
 def _binary_fingerprint(binary: Path) -> dict | None:
     """Fast fingerprint for caching verified `live_genome` probes: source path,
     size, mtime_ns, and head/tail sample of the binary (under 0.1 ms)."""
@@ -1389,7 +1446,7 @@ def _binary_fingerprint(binary: Path) -> dict | None:
     return {"source": source, "size": st.st_size, "mtime_ns": st.st_mtime_ns, "sample": sample}
 
 
-def _genome_probe_key(binary: Path, wanted: list[str], *,
+def _genome_probe_key(binary: Path, wanted: list[str], without: list[str] = (), *,
                       lane_directory: Path | None = None,
                       environ=None, policy_path: Path | None = None) -> str | None:
     fingerprint = _binary_fingerprint(binary)
@@ -1402,6 +1459,7 @@ def _genome_probe_key(binary: Path, wanted: list[str], *,
         "v": 1,
         "binary": fingerprint,
         "wanted": list(wanted),
+        "without": list(without),
         "lane_off": off,
         "lanes": lanes,
     }
@@ -1448,13 +1506,15 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
     log and kept in the run directory (`GENOME_RECORD`); `args.treatments` is
     then the `--with` list for every seat's worker and the mod's keys."""
     cached: dict | None = None
+    # A check of the packaged planner names its lists here (`PACKAGED_LISTS`).
+    environ = getattr(args, "environ", None)
     cache_path = run_dir.parent / GENOME_PROBE_CACHE
     cache_key: str | None = None
     if getattr(args, "genome", "live") == "stock":
         record = {"genome": "stock", "source": "--genome stock", "listed": 0, "hotseat": [],
-                  "with": [], "forced": [], "dropped": [], "note": ""}
+                  "with": [], "without": [], "forced": [], "dropped": [], "note": ""}
     else:
-        wanted, source = live_treatments()
+        wanted, source = live_treatments(environ)
         if roster:
             wanted = list(dict.fromkeys([*wanted, *roster]))
             source += " + Single Player roster"
@@ -1463,22 +1523,30 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
         if extra:
             wanted = wanted + extra
             source = f"{source} + deploy/hotseat-force-on.txt ({len(extra)})"
-        withheld = [tag for tag in withheld_treatments(args) if tag in wanted]
+        table = [tag for tag in large_table_treatments(args) if tag not in wanted]
+        if table:
+            wanted = wanted + table
+            source = f"{source} + deploy/large-table-force-on.txt ({len(table)})"
+        without = withheld_treatments(args)
+        withheld = [tag for tag in without if tag in wanted]
         if withheld:
             wanted = [tag for tag in wanted if tag not in withheld]
             extra = [tag for tag in extra if tag not in withheld]
             source = f"{source} - deploy/large-table-force-off.txt ({len(withheld)})"
-        cache_key = _genome_probe_key(binary, wanted)
+        cache_key = _genome_probe_key(binary, wanted, without, environ=environ)
         if cache_key is not None:
             cached = _read_genome_cache(cache_path, cache_key)
         if cached is not None:
             record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
                       "with": list(cached["with"]), "forced": list(cached["forced"]),
+                      "without": list(cached.get("without") or []),
                       "dropped": list(cached.get("dropped") or []),
                       "note": str(cached.get("note") or "")}
         else:
             record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
                       **armed_treatments(binary, wanted, run_dir)}
+            record["without"] = (withheld_from_decider(binary, record["with"], without, run_dir)
+                                 if without and not record["note"] else [])
     if record["genome"] == "stock":
         log("decider genome: stock (--genome stock): the deployment genome with no live genes "
             "and no live mod arms")
@@ -1489,7 +1557,8 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
         hit = " (cached)" if cached is not None else ""
         log(f"decider genome: the live ladder's, from {source}: {len(record['with'])} of "
             f"{record['listed']} listed genes armed, {len(record['forced'])} of them beyond this "
-            f"decider's deployment genome{hit}; and the live mod arms")
+            f"decider's deployment genome{hit}; and the live mod arms"
+            + (f"; {len(record['without'])} of its own genes off" if record["without"] else ""))
     if record["dropped"]:
         log(f"⚠ this decider cannot play {len(record['dropped'])} listed gene(s), so they are off: "
             + ", ".join(record["dropped"][:12]) + (" ..." if len(record["dropped"]) > 12 else ""))
@@ -1510,10 +1579,11 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
             lane_logs.append(line)
             log(line)
 
-        record["lane_forced"] = lane_genome(binary, record["with"], record_lane_log)
+        record["lane_forced"] = lane_genome(binary, record["with"], record_lane_log, environ=environ)
         if cache_key is not None and not record["note"]:
             _write_genome_cache(cache_path, cache_key, {
                 "with": record["with"],
+                "without": record["without"],
                 "forced": record["forced"],
                 "dropped": record["dropped"],
                 "note": record["note"],
@@ -1521,6 +1591,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
                 "lane_logs": lane_logs,
             })
     args.treatments = record["with"]
+    args.withheld = record["without"]
     args.lane_treatments = record["lane_forced"]
     args.genome_record = {key: record[key] for key in GENOME_RECORD_KEYS}
     # The decider these seats play, for `hotseat_config` to ask which mod-key
@@ -1531,7 +1602,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
 
 
 #: What a game's record keeps of `GENOME_RECORD` (`args.genome_record`).
-GENOME_RECORD_KEYS = ("genome", "source", "listed", "hotseat", "forced", "dropped", "note",
+GENOME_RECORD_KEYS = ("genome", "source", "listed", "hotseat", "forced", "without", "dropped", "note",
                       "lane_forced")
 
 
@@ -1569,6 +1640,11 @@ def seat_treatments(treatments: list[str], lane_treatments: dict | None, lane: s
                                if tag not in treatments]
 
 
+def seat_withheld(withheld: list[str], lane_treatments: dict | None, lane: str) -> list[str]:
+    """One seat's `--without` list: every seat's, but for its own lane's genes."""
+    return [tag for tag in withheld if tag not in (lane_treatments or {}).get(lane, [])]
+
+
 def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
     """`--attach`: the workers it restarts play what the run's first workers
     did. A run from before `GENOME_RECORD` played the stock genome."""
@@ -1579,6 +1655,7 @@ def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
                   "with": [], "forced": [], "dropped": [], "note": ""}
     args.genome = record.get("genome") or "stock"
     args.treatments = list(record.get("with") or [])
+    args.withheld = list(record.get("without") or [])
     # A run from before lane files played none.
     args.lane_treatments = {str(lane): list(tags) for lane, tags
                             in (record.get("lane_forced") or {}).items()}
@@ -1589,7 +1666,7 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
                   treatments: list[str] | None = None, poll_s: float | None = None,
                   *, wake_stdin: bool = False, prewarm: bool = False,
                   explain: bool = True, workshop_agent: str | None = None,
-                  table: str | None = None) -> list[str]:
+                  table: str | None = None, withheld: list[str] | None = None) -> list[str]:
     """One jack seat's decision worker: the live seat's brain, pinned binary,
     with the live genes it is armed with (`--with`, as the ladder's
     `civ6_play.civvis_brain_command` passes them).
@@ -1616,6 +1693,8 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
                "--seconds", str(14 * 24 * 3600)]
     for tag in treatments or []:
         command += ["--with", tag]
+    for tag in withheld or []:
+        command += ["--without", tag]
     # `--fast-turns`: the worker reads its journal every `FAST_POLL_S`.
     if poll_s:
         command += ["--poll-seconds", f"{poll_s:g}"]
@@ -1706,6 +1785,8 @@ class Brains:
         self.run_dir, self.tag, self.seats = run_dir, tag, seats
         self.orders_db, self.binary, self.victory, self.log = orders_db, binary, victory, log
         self.treatments = list(treatments or [])
+        #: The decider's own genes these seats leave off (`withheld_from_decider`).
+        self.withheld: list[str] = []
         # Lane -> the genes a seat playing that lane adds (`lane_genome`).
         self.lane_treatments: dict[str, list[str]] = {}
         self.workshop_agents: dict[int, str] = {}
@@ -1742,7 +1823,8 @@ class Brains:
                           seat_treatments(self.treatments, self.lane_treatments, self.lane(seat)),
                           self.poll_s, wake_stdin=self.wake_stdin, prewarm=self.prewarm,
                           explain=self.explain, workshop_agent=self.workshop_agents.get(seat),
-                          table=self.tables.get(seat)),
+                          table=self.tables.get(seat),
+                          withheld=seat_withheld(self.withheld, self.lane_treatments, self.lane(seat))),
             cwd=str(HERE.parent), stdin=stdin_pipe, stdout=out,
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
@@ -1837,6 +1919,27 @@ def _norm(text: str) -> str:
 LAST_WINDOW: dict = {"bounds": None}
 
 
+#: Whether the setup screens are read a quarter at a time. The reader drops small
+#: text from a whole laptop screen: "Hot Seat" stood in the open menu for eight
+#: looks and was never seen, and was in every reading by quarters (2026-12-29).
+READ_QUARTERS = {"on": False}
+
+
+def quarters(bounds: tuple) -> list[tuple[tuple, tuple]]:
+    """The window in four: each quarter, and the larger area to read for it, so
+    that a line on the edge between two is whole in both."""
+    x, y, w, h = bounds
+    out = []
+    for top in (0, 1):
+        for left in (0, 1):
+            own = (x + left * w / 2, y + top * h / 2, w / 2, h / 2)
+            x0, y0 = max(x, int(own[0] - 0.06 * w)), max(y, int(own[1] - 0.06 * h))
+            x1 = min(x + w, int(own[0] + own[2] + 0.06 * w))
+            y1 = min(y + h, int(own[1] + own[3] + 0.06 * h))
+            out.append((own, (x0, y0, x1 - x0, y1 - y0)))
+    return out
+
+
 def read_screen(run_dir: Path, name: str,
                 fallback: tuple | None = None) -> tuple[tuple | None, list[dict]]:
     """The game window and every text line in it, in screen points. `fallback`
@@ -1861,14 +1964,18 @@ def read_screen(run_dir: Path, name: str,
     if screen is None:
         return bounds, []
     rows = []
-    for observation in play.recognize_once(shot, bounds):
-        point = play._observation_point(observation)
-        if point is None:
-            continue
-        x, y = int(point[0] * screen[0]), int(point[1] * screen[1])
-        if bounds[0] <= x <= bounds[0] + bounds[2] and bounds[1] <= y <= bounds[1] + bounds[3]:
-            rows.append({"text": str(observation.get("text", "")), "x": x, "y": y,
-                         "norm": _norm(observation.get("text", ""))})
+    for own, area in quarters(bounds) if READ_QUARTERS["on"] else [(bounds, bounds)]:
+        for observation in play.recognize_once(shot, area):
+            point = play._observation_point(observation)
+            if point is None:
+                continue
+            x, y = int(point[0] * screen[0]), int(point[1] * screen[1])
+            if not (own[0] <= x <= own[0] + own[2] and own[1] <= y <= own[1] + own[3]):
+                continue  # another quarter's line, or another window's
+            norm = _norm(observation.get("text", ""))
+            if any(r["norm"] == norm and abs(r["x"] - x) <= 8 and abs(r["y"] - y) <= 5 for r in rows):
+                continue  # on the edge itself, read by both
+            rows.append({"text": str(observation.get("text", "")), "x": x, "y": y, "norm": norm})
     return bounds, rows
 
 
@@ -2410,7 +2517,16 @@ def set_difficulties(run_dir: Path, bounds: tuple, difficulties: list[str], log:
     return False
 
 
-def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10) -> bool:
+#: How long a press of START GAME on a loaded save is given before the room is
+#: read again. A save keeps the staging room up while it loads: on 2026-12-29 ten
+#: presses 6 s apart never started one, and one press left alone did
+#: (Series 5 game 8, from turn 40).
+SAVE_START_WAIT = 40.0
+SAVE_START_ATTEMPTS = 6
+
+
+def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10,
+               wait: float = 6.0) -> bool:
     """Press START GAME (the orb above its label) and see the staging room go.
 
     Gone is something read, never something not read. Live 2026-11-27
@@ -2442,7 +2558,7 @@ def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10) -> bo
         x, y = label[0]["x"], label[0]["y"]
         click(log, (x, y) if pressed % 2 else (x, y - int(0.02 * h)))
         pressed += 1
-        time.sleep(6.0)
+        time.sleep(wait)
     _, rows = read_screen(run_dir, "start-final", bounds)
     return bool(rows and pressed) and not find(rows, "STAGING ROOM") \
         and not find(rows, "START GAME")
@@ -2565,7 +2681,7 @@ TABLE = "table.json"
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "rival_difficulty", "leader",
             "victories_off", "agent_cheat_level", "firaxis_cheat_level", "rival_mods",
-            "free_for_all", "civvis_slots")
+            "free_for_all", "civvis_slots", "league")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2632,6 +2748,7 @@ def settings_from_config(config: dict) -> dict:
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
         "free_for_all": bool(config.get("HotseatFreeForAll")),
+        "league": config.get("League"),
         "name": config.get("HotseatPersonName") or None,
         "agents": [agents[seat] for seat in ordered_agent_seats] or None,
         "victory": config.get("VictoryLane"),
@@ -3100,7 +3217,7 @@ def set_up_game(run_dir: Path, args: argparse.Namespace, log: Log) -> bool:
         if len(kinds) != args.players or any(k not in ("host", "player") for k in kinds):
             log(f"[setup] ⚠ the save does not read as {args.players} hotseat humans; "
                 "the CIVVIS seats are the seats after yours")
-        if not start_game(run_dir, bounds, log):
+        if not start_game(run_dir, bounds, log, attempts=SAVE_START_ATTEMPTS, wait=SAVE_START_WAIT):
             log("[setup] START GAME did not start the saved game")
             return failed("start")
         log("[setup] saved game starting")
@@ -4025,6 +4142,7 @@ class Monitor:
             self.read_back_victories(seat, event)
             self.read_back_rival_mods(seat, event)
             self.read_back_difficulties(seat, event)
+            self.read_back_league(seat, event)
             if getattr(self.args, "free_for_all", False):
                 teams = event.get("free_for_all_teams")
                 self.seat_info[seat].update(free_for_all=event.get("free_for_all"), teams=teams)
@@ -4113,6 +4231,23 @@ class Monitor:
                                 f"asked for {', '.join(want)}")
             self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
 
+    def read_back_league(self, seat: int, event: dict) -> None:
+        """A `--league` table is one only when the running game says so: Better
+        Balanced Game on, and each lobby switch the mod reports as the preset
+        has it. Anything else, an unread switch too, stops the table."""
+        if not getattr(self.args, "league", None):
+            return
+        off = [name for name in cpl.LEAGUE_SIGNS if event.get(name) is not True]
+        disasters = int(cpl.SERIES_OWN["Game"]["GAME_REALISM"])
+        if event.get("disasters") != disasters:
+            off.append(f"disaster intensity {disasters}")
+        if off:
+            if self.setup_fault is None:
+                self.setup_fault = "not the league's table, the game does not have: " + ", ".join(off)
+                self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
+        else:
+            self.say(f"{self.name(seat)}: the league's rules are on, read back from the game")
+
     def read_back_rival_mods(self, seat: int, event: dict) -> None:
         """The rival AI mods asked for are the ones the game has on only when
         the game says so: the seat's `seat` event lists every known rival mod
@@ -4124,7 +4259,7 @@ class Monitor:
         reported = event.get("rival_mods")
         if not isinstance(reported, list):
             return
-        self.rival_mods_active = rival_mods.names_for_ids(reported)
+        self.rival_mods_active = rival_mods.names_for_ids(reported, self.args.rival_mods)
         drift = play.rival_mods_drift(event, self.args)
         if drift:
             if self.setup_fault is None:
@@ -4254,6 +4389,7 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
         "rival_mods_active": monitor.rival_mods_active,
         "free_for_all": bool(getattr(args, "free_for_all", False)),
+        **({"league": args.league} if getattr(args, "league", None) else {}),
         "setup_fault": monitor.setup_fault,
         "seat_stalls": monitor.seat_stalls,
         # What the CIVVIS seats played: the live ladder's genes or the stock
@@ -5508,6 +5644,7 @@ class HotseatRun:
         args = self.args
         self.brains = Brains(self.run_dir, args.tag, self.seats, self.orders_db, self.binary, lanes,
                              self.log, treatments=args.treatments)
+        self.brains.withheld = list(getattr(args, "withheld", None) or [])
         self.brains.lane_treatments = dict(getattr(args, "lane_treatments", None) or {})
         self.brains.poll_s = poll_seconds(args)
 
@@ -6098,6 +6235,7 @@ def ready_scripted_table(args: argparse.Namespace, parser: argparse.ArgumentPars
     refuse_if(read_people_flags(args))
     seat_the_table(args)
     refuse_if(read_rival_mods(args))
+    refuse_if(league_problem(args))
     check_cheat_levels(args)
     refuse_a_second_harness()
 
@@ -6186,7 +6324,16 @@ def seat_the_table(args: argparse.Namespace) -> None:
             )
         args.civvis_slots = parsed
     elif randomize:
-        args.civvis_slots = random.SystemRandom().sample(range(args.players), args.civvis_seats)
+        # Multiplayer Helper leaves the host's row alone: its list never opens,
+        # so in a league table the host is always one of ours (live 2026-12-29).
+        host = [0] if getattr(args, "league", None) else []
+        draw = random.SystemRandom()
+        slots = host + draw.sample(range(len(host), args.players), args.civvis_seats - len(host))
+        draw.shuffle(slots)
+        args.civvis_slots = slots
+    if getattr(args, "league", None) and args.civvis_seats and 0 not in (args.civvis_slots or [0]):
+        raise Refused("--league: Multiplayer Helper keeps the host's row a person's, so "
+                      "--civvis-slots needs seat 0")
 
 
 def check_cheat_levels(args: argparse.Namespace) -> None:
@@ -6253,6 +6400,15 @@ def read_rival_mods(args: argparse.Namespace) -> str | None:
         if why:
             return why
     return None
+
+
+def league_problem(args: argparse.Namespace) -> str | None:
+    """Why `--league` cannot be played here, or None."""
+    if not getattr(args, "league", None):
+        return None
+    if not getattr(args, "civvis_seats", None):
+        return "--league is for an unattended table (--civvis-seats or --self-play)"
+    return cpl.problem()
 
 
 def attached_table(config: dict) -> tuple[int, int | None]:
@@ -6403,7 +6559,10 @@ class ScriptedTable(HotseatRun):
         # The verification seat's half-screen window leaves room for its
         # viewer; a person playing wants the whole screen. The stub test
         # keeps the seat's layout.
-        if self.nobody_there:
+        # The league mods put forty more options on the setup page: at half a
+        # laptop's screen its text is too small to read (live 2026-12-29).
+        READ_QUARTERS["on"] = bool(getattr(self.args, "league", None))
+        if self.nobody_there and not getattr(self.args, "league", None):
             play.place_game(play.GAME_SIDE, play.GAME_FRACTION, play.GAME_VFRACTION)
         else:
             play.place_game("left", 1.0, 1.0)
@@ -6555,6 +6714,7 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     args.victories_off = list(config.get("VictoriesOff") or [])
     args.rival_mods = list(config.get("RivalMods") or [])
     args.free_for_all = bool(config.get("HotseatFreeForAll"))
+    args.league = config.get("League")
     args.agent_cheat_level = settings["agent_cheat_level"]
     args.firaxis_cheat_level = settings.get("firaxis_cheat_level")
     args.rival_difficulty = settings.get("rival_difficulty")
@@ -6570,6 +6730,7 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     args.watch = (config.get("HotseatWatchPace") or WATCH_PACE
                   if config.get("HotseatWatch") is True else None)
     args.no_watch_round = config.get("HotseatWatchRound") is False
+    args.watch_all_panels = args.watch is not None and config.get("HotseatWatchOneWindow") is not True
     args.person_board = config.get("HotseatPersonBoard") is True
 
 

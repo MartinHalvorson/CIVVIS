@@ -2039,7 +2039,98 @@ With a seat on Religion the games end seven turns later, by Culture or in the
 World Congress. Of the default seats the one on Diplomacy gains, from 24% to 33%
 of its games, and the one that opens on Religion loses, from 24% to 18%: the
 others now defend against it as well. A team is left alone, since its founder
-already holds its faith for all of them. So are tables of five or more.
+already holds its faith for all of them. So were tables of five or more until
+2026-12-30 (the next part).
+
+### Nor is a table of any size, and a converter gets no pact (2026-12-30)
+
+Tables of five or more were left out because "on level terms one rarely decides so
+large a game". One seat that keeps to Religion does. Nobody with a bonus, our
+strategies in every other seat, Continents at Online speed; games the Religion seat
+won, the same maps, chosen before a game was played on them:
+
+| Players | Games | Before | With both rules | An even share |
+|---|---:|---:|---:|---:|
+| 4 | 300 | 196 | **75** | 75 |
+| 6 | 200 | 163 | **48** | 33 |
+| 10 | 100 | 49 | **4** | 10 |
+
+No defender was eliminated. With no Religion seat at the table and the rules in
+half the seats, those seats won 1.0 more of 100 games at six players (standard error
+1.2, 800 games) and 0.8 fewer at four (2.5, 400 games): no cost that shows.
+
+Two rules:
+
+- **Every table answers a founder** with `faith-war-at-match-point-2`, as three and
+  four players did. Alone that took 50 wins of 60 to 39.
+- **A founder whose faith holds a third of the other civilizations gets no
+  friendship and no alliance** (`converter-gets-no-pact`; one of three, two of
+  five, three of nine). A pact makes the war that condemns its Missionaries
+  illegal. In 23 of 25 games lost with the first rule the last civilization the
+  faith lacked was the founder's friend. The offers of the coalition and of the
+  alliance shield never asked the bar the other offers ask; at four players that
+  alone was 34 wins of 80 against 22.
+
+When the bar starts matters. From the first convert it costs friendships over
+faiths that were never going to win. From three fifths it is late: 111 wins of 300
+against 74 at six players, and no game changed at four. A last civilization that
+goes to war sooner, without waiting for its own majority to be in danger, changed
+nothing (35 of 80 against 34).
+
+**The third counts converts we have never met (#12985).** Counted by name, the bar
+missed them: of 29 last civilizations that lost a four-player game behind a pact, 20
+had signed it with the faith at one of three, and the four replayed had each met the
+founder before its convert. World Rankings shows a met founder's "converted / living"
+civilizations with the unmet ones counted and unnamed (`WorldRankings.lua:2011-2070`).
+Live seats had that number from the mod; a simulated seat's view now carries it too
+(`RivalReader::religious_conversion`). The Religion seat's wins on maps nobody had used:
+
+| Players | Maps | Before | Now | An even share |
+|---:|---:|---:|---:|---:|
+| 4 | 600 | 160 | **116** | 150 |
+| 6 | 300 | 58 | **45** | 50 |
+| 10 | 100 | 3 | **2** | 10 |
+
+At 200 four-player tables without a Religion seat 171 games ended as before.
+
+Beside a person, five or more still leave the crusade of their own table's Religion
+seat alone. A live Civilization VI board, and so the Steam mod, keeps the genes it
+was given.
+
+### How close a Culture seat is, is public too (2026-12-30)
+
+World Rankings prints every met rival's visiting tourists and how many it needs. A
+simulated seat had the first number and worked the second out, wrongly: it knew no
+tourists of civilizations it had not met, and it counted its own tourists abroad as
+at home. Once everybody had met, a rival's need read 1.03 to 1.19 times too high at
+the median and up to 1.95. At ten players from turn 150, 395 readings had a rival
+past half of its need and the seats saw 295. The view now carries the number (#12990),
+as live seats had it from the mod.
+
+One Culture seat at each table, every other seat another goal, maps nobody had used:
+
+| Players | Maps | Culture seat's wins before | Now | An even share |
+|---:|---:|---:|---:|---:|
+| 4 | 400 | 202 | **176** | 100 |
+| 6 | 400 | 127 | **125** | 67 |
+| 10 | 150 | 8 | **7** | 15 |
+
+Together 337 to 308 of 950 (41 games lost before and not now, 12 the other way,
+p = 0.00008). Space-race seats took most of them, 26.2 to 28.6% of all games.
+
+**Our own tourists too (#12997).** What a seat still misread most was its own tourists
+at home: rivals' Tourism against it is not shown, so it counted those abroad as at home,
+in 71 to 87% of the readings once everybody had met. The view now carries its own two
+numbers as well, from the first major it meets. The same kind of table, unused maps:
+
+| Players | Maps | Culture seat's wins before | Now |
+|---:|---:|---:|---:|
+| 4 | 800 | 361 | **346** |
+| 6 | 400 | 126 | **117** |
+| 10 | 150 | 6 | 9 |
+
+Together 493 to 472 of 1,350 (53 games lost before and not now, 32 the other way,
+p = 0.029).
 
 ### And against more bonuses it answers at once (2026-12-25)
 

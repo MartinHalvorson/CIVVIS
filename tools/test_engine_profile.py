@@ -276,6 +276,19 @@ class TheJobsAgree(unittest.TestCase):
         self.assertIn("        if: steps.first-record.outputs.made == 'true'\n        uses: actions/cache/save@v4\n        with:\n"
                       f"          path: engine-profile\n          key: {self.KEY}${{{{ github.run_id }}}}\n", publish[keeps:builds])
 
+        # wasm-qualify makes an uncached profile when Cargo.lock or rustc has
+        # none in cache yet, without writing unmerged pull-request profiles.
+        qualify = self.read("wasm-qualify.yml")
+        q_looks = qualify.index("      - name: The newest record of a game this compiler can read\n")
+        q_makes = qualify.index("      - name: A new compiler's first record of a game\n")
+        q_builds = qualify.index("      - name: Build one lane with its function map\n")
+        self.assertEqual([q_looks, q_makes, q_builds], sorted([q_looks, q_makes, q_builds]))
+        q_making = qualify[q_makes:q_builds]
+        self.assertIn("        if: hashFiles('engine-profile/engine.profdata') == ''\n        continue-on-error: true\n", q_making)
+        self.assertIn("          CARGO_TARGET_DIR: ${{ runner.temp }}/", q_making)
+        self.assertIn('--commit "$QUAL_SOURCE_SHA" --make-engine-profile "$PWD/engine-profile/engine.profdata"', q_making)
+        self.assertNotIn("actions/cache/save", qualify)
+
     def test_the_first_record_is_a_new_engines_reason_to_be_built(self):
         """An engine kept without a record is not taken once there is one:
         the limits are words of the command, and the command is its name."""

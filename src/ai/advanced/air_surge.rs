@@ -267,6 +267,15 @@ pub(super) struct AirSurgeProduction {
     bomber_goal: usize,
 }
 
+/// What one scoring batch has asked so far; see
+/// `AdvancedAi::air_surge_status_frame`.
+#[derive(Clone, Copy, Default)]
+pub(super) struct AirSurgeBatch {
+    status: Option<AirSurgeProduction>,
+    /// The city that keeps a slot for the airfield, `Some(None)` for none.
+    field_slot: Option<Option<u32>>,
+}
+
 impl AirSurgeProduction {
     fn metal_ready(self) -> bool {
         self.bomber_goal >= AIR_SURGE_LAUNCH_BOMBERS
@@ -469,7 +478,10 @@ impl AdvancedAi {
     }
 
     pub(super) fn air_surge_is_bomber(g: &Game, unit: Name) -> bool {
-        let spec = &g.rules.units[unit];
+        Self::is_bomber(&g.rules.units[unit])
+    }
+
+    fn is_bomber(spec: &crate::rules::UnitSpec) -> bool {
         spec.domain.as_deref() == Some("air") && spec.promotion_class == "air_bomber"
     }
 
@@ -1009,12 +1021,13 @@ impl AdvancedAi {
         pid: usize,
         plan: &AirSurge,
     ) -> AirSurgeProduction {
-        if let Some(Some(status)) = self.air_surge_status_frame.borrow().as_ref() {
-            return *status;
+        let kept = (self.air_surge_status_frame.borrow()).and_then(|batch| batch.status);
+        if let Some(status) = kept {
+            return status;
         }
         let status = self.air_surge_production_counts(g, pid, plan);
-        if let Some(frame) = self.air_surge_status_frame.borrow_mut().as_mut() {
-            *frame = Some(status);
+        if let Some(batch) = self.air_surge_status_frame.borrow_mut().as_mut() {
+            batch.status = Some(status);
         }
         status
     }
@@ -1289,9 +1302,7 @@ impl AdvancedAi {
                 if !coverage
                     .get_or_insert_with(|| AirSurgeCoverage::planning(g, pid))
                     .reaches(g, city.pos)
-                    || self
-                        .war_staging_route(g, pid, target.id, city.pos)
-                        .is_none()
+                    || !self.army_reaches_staging(g, pid, target.id, city.pos)
                 {
                     continue;
                 }
@@ -2137,9 +2148,7 @@ impl AdvancedAi {
             || self.capture_opportunity_city(g, pid, next.objective_city, plan.strategy)
                 != Some(city.id)
             || !Self::air_surge_in_range(g, pid, city.pos)
-            || self
-                .war_staging_route(g, pid, city.owner, city.pos)
-                .is_none()
+            || !self.army_reaches_staging(g, pid, city.owner, city.pos)
         {
             return;
         }
@@ -2316,9 +2325,7 @@ impl AdvancedAi {
             || (fought && city.owner != surge.target_player)
             || (!g.is_at_war(pid, city.owner) && !self.campaign_target_legal(g, pid, city.owner))
             || !Self::air_surge_in_range(g, pid, city.pos)
-            || self
-                .war_staging_route(g, pid, city.owner, city.pos)
-                .is_none()
+            || !self.army_reaches_staging(g, pid, city.owner, city.pos)
         {
             return;
         }
@@ -2425,18 +2432,40 @@ impl AdvancedAi {
         let Item::District { district, pos } = item else {
             return false;
         };
-        let Some(field) = self.air_surge_field_slot_requirement(g, pid) else {
+        if !self.surge_plays_domination(g) {
+            return false;
+        }
+        let Some(field) = Self::air_surge_field(g, pid) else {
             return false;
         };
+        // The item and the city's slots are a few reads. Finding the city that
+        // keeps the slot prices the danger to every one.
         Self::air_surge_field_slot_item(g, pid, cid, *district, *pos, field)
-            && self.air_surge_field_slot_city(g, pid, field) == Some(cid)
+            && self.air_surge_field_slot_framed(g, pid, field) == Some(cid)
     }
 
-    fn air_surge_field_slot_requirement(&self, g: &Game, pid: usize) -> Option<Name> {
-        if !self.surge_plays_domination(g) {
-            return None;
-        }
-        let needs_field = self.air_surge_plan.as_ref().map_or_else(
+    /// The city that keeps its last slot for the airfield, if the wing still
+    /// waits for one: through the scoring batch's frame, which asks it for one
+    /// district of the menu after another.
+    fn air_surge_field_slot_framed(&self, g: &Game, pid: usize, field: Name) -> Option<u32> {
+        let kept = self
+            .air_surge_status_frame
+            .borrow()
+            .and_then(|batch| batch.field_slot);
+        kept.unwrap_or_else(|| {
+            let slot = self
+                .air_surge_waits_for_its_field(g, pid)
+                .then(|| self.air_surge_field_slot_city(g, pid, field))
+                .flatten();
+            if let Some(batch) = self.air_surge_status_frame.borrow_mut().as_mut() {
+                batch.field_slot = Some(slot);
+            }
+            slot
+        })
+    }
+
+    fn air_surge_waits_for_its_field(&self, g: &Game, pid: usize) -> bool {
+        self.air_surge_plan.as_ref().map_or_else(
             || {
                 self.domination_air_readiness_active(g, pid)
                     && Self::domination_air_readiness_counts(g, pid).0 == 0
@@ -2446,11 +2475,7 @@ impl AdvancedAi {
                     .aerodromes_committed
                     == 0
             },
-        );
-        if !needs_field {
-            return None;
-        }
-        Self::air_surge_field(g, pid)
+        )
     }
 
     fn air_surge_field_slot_item(
@@ -2724,8 +2749,19 @@ impl AdvancedAi {
         if !self.air_surge_2 || !self.surge_plays_domination(g) {
             return false;
         }
+        let cities = g.player_city_ids(pid);
+        // The surge waits for its airfield from long before Flight. No menu has
+        // one until then, and a whole menu is dear.
+        if wants_field
+            && !(cities.first()).is_some_and(|cid| {
+                Self::air_surge_field(g, pid)
+                    .is_some_and(|field| g.player_may_have_district_of(pid, *cid, field))
+            })
+        {
+            return false;
+        }
         let mut best: Option<(f64, u32, Item, f64)> = None;
-        for cid in g.player_city_ids(pid) {
+        for cid in cities {
             if held.contains(&Some(cid)) || self.air_surge_skips_spaceport_city(g, cid) {
                 continue;
             }
@@ -2738,15 +2774,22 @@ impl AdvancedAi {
             {
                 continue;
             }
-            for item in g.producible_items(pid, cid) {
-                let wanted = match &item {
-                    Item::District { .. } => wants_field,
-                    Item::Unit { .. } => !wants_field,
-                    _ => false,
-                };
-                if !wanted
-                    || !Self::air_surge_slow_sensitive(g, pid, &item)
-                    || !self.air_resource_item_preserves_wing(g, pid, cid, &item)
+            let wanted: Vec<Item> = if wants_field {
+                let mut menu = g.producible_items(pid, cid);
+                menu.retain(|item| {
+                    matches!(item, Item::District { .. })
+                        && Self::air_surge_slow_sensitive(g, pid, item)
+                });
+                menu
+            } else {
+                let bombers = g.matching_trainable_units(pid, cid, Self::is_bomber);
+                bombers
+                    .into_iter()
+                    .map(|(unit, _)| Item::Unit { unit })
+                    .collect()
+            };
+            for item in wanted {
+                if !self.air_resource_item_preserves_wing(g, pid, cid, &item)
                     || self.air_surge_city_too_slow(g, pid, cid, &item, held)
                 {
                     continue;
@@ -2895,6 +2938,11 @@ impl AdvancedAi {
         {
             return true;
         }
+        // What follows is for an idle queue alone.
+        let is_free = |cid: u32| g.cities[&cid].queue.is_empty() && !held.contains(&Some(cid));
+        if !g.player_city_ids(pid).into_iter().any(is_free) {
+            return false;
+        }
         let launch_missing = AIR_SURGE_LAUNCH_BOMBERS.saturating_sub(status.bombers_committed);
         let wing_turns = |city| {
             let item = Item::Unit { unit: bomber? };
@@ -2975,7 +3023,7 @@ impl AdvancedAi {
         let remaining = g.max_turns.saturating_sub(g.turn) as f64;
         let mut best: Option<(u8, f64, u32, String, Item, f64)> = None;
         for cid in g.player_city_ids(pid) {
-            if !g.cities[&cid].queue.is_empty() || held.contains(&Some(cid)) {
+            if !is_free(cid) {
                 continue;
             }
             let production = g.city_yields(cid).production.max(0.1);

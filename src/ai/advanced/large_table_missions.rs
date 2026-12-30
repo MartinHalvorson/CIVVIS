@@ -23,6 +23,16 @@
 //! (z 2.0) and our five seats together 38.1% against 33.1% (z 1.9).
 //!
 //! Every other board keeps the older order.
+//!
+//! **Tried and taken out (#12904, 2026-12-30): the Missionary cap counting the
+//! cities we have not seen.** It let a seat buy more Missionaries out of the
+//! same Faith its Apostles need. Over 600 paired games of that table the five
+//! seats won 37.5% with it and 37.7% without, and the Religion seat's score
+//! against the best rival's fell 1.0 point (z -1.7); over 480 against a stronger
+//! field, 31.9% against 32.3% and 2.1 points (z -2.5). Keeping it only until the
+//! first Temple won no more (36.2%). The simulated seats plan on what they have
+//! seen, as a live one does (10.5 rival cities known at turn 60 against 12.2),
+//! so these games do price it.
 
 use super::*;
 

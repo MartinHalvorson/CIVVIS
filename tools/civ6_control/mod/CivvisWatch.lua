@@ -19,7 +19,10 @@
 --    the agent issues it): a wide shot holds nearby moves together on AI tables.
 --    The `Caption` names the action ("Archer fires on Barbarian Spearman",
 --    "Settler heads for a spot 3 tiles away").
---  * `Ticker`: the seat's turn so far, newest last.
+--  * `Ticker`: the seat's turn so far, newest last. ★ The only panel on screen
+--    unless `HotseatWatchOneWindow` is off (`ONE_WINDOW`).
+--  * The map's yield icons, on in every CIVVIS seat's turn (the operator,
+--    2026-12-29), whatever the Map Options box says.
 --  * `Round`: every seat's turn read the same way side by side, the person's
 --    own turn included (research, civic, policies, production, cities, units
 --    moved, new, lost), at the person's turn begin; with nobody at the Mac,
@@ -229,6 +232,9 @@ CivvisWatch.VERBS = {
 	GREAT_PERSON = "is activated", EVANGELIZE = "evangelizes a belief", RETIRE = "retires",
 	CONDEMN = "condemns a heretic", PROMOTE = "is promoted", COASTAL_RAID = "raids the coast",
 	WMD_STRIKE = "launches a strike", AIR_ATTACK = "strikes", DEPLOY = "deploys",
+	FORM_CORPS = "forms a corps", FORM_ARMY = "forms an army", ENTER_FORMATION = "joins a formation",
+	ACTIVATE_GREAT_PERSON = "is activated", CLEAR_CONTAMINATION = "clears the fallout",
+	TELEPORT_TO_CITY = "moves to another city",
 }
 
 -- The agent's `CivvisPace.QUIET`: shown in passing.
@@ -249,7 +255,15 @@ function CivvisWatch.say(pid, unitId, verb, ux, uy, tx, ty)
 	end
 	if verb == "ATTACK" then return unit .. " attacks " .. (target or "the enemy"); end
 	if verb == "RANGE_ATTACK" then return unit .. " fires on " .. (target or "the enemy"); end
-	local said = W.VERBS[verb];
+	-- `IMPROVE:IMPROVEMENT_FARM`: the order names what is built.
+	local order, what = verb:match("^([A-Z_]+):(IMPROVEMENT_[A-Z0-9_]+)$");
+	if order == "IMPROVE" or order == "REMOVE_IMPROVEMENT" then
+		local name = W.infoName("Improvements", what)
+			or string.lower((what:gsub("^IMPROVEMENT_", ""):gsub("_", " ")));
+		return unit .. (order == "IMPROVE" and " builds " or " removes ")
+			.. (name:match("^[AEIOUaeiou]") and "an " or "a ") .. name;
+	end
+	local said = W.VERBS[verb] or W.VERBS[verb:match("^([A-Z_]+):") or ""];
 	if said == nil then said = string.lower((verb:gsub("_", " "))); end
 	return unit .. " " .. said;
 end
@@ -514,7 +528,14 @@ end
 
 -- ------------------------------------------------------------- the screen
 
+-- ONE CIVVIS WINDOW (the operator, 2026-12-29: "show one and only one civvis
+-- window while running civ games"): the list on the right is the only panel. Its
+-- head says whose turn it is, and every action, city choice and policy change is
+-- a line in it, so nothing the other panels said is lost. `--watch-all-panels`
+-- brings the banner, the caption, the card and the round panel back.
+local ONE_WINDOW = cfg.HotseatWatchOneWindow == true;
 local function show(name, on)
+	if ONE_WINDOW and name ~= "Ticker" then on = false; end
 	pcall(function() Controls[name]:SetHide(not on); end);
 end
 local function text(name, value)
@@ -670,7 +691,8 @@ end
 function CivvisWatch.addLine(line)
 	W.lines[#W.lines + 1] = "- " .. line;
 	while #W.lines > W.MAX_LINES do table.remove(W.lines, 1); end
-	text("TickerText", table.concat(W.lines, "[NEWLINE]"));
+	local lines = table.concat(W.lines, "[NEWLINE]");
+	text("TickerText", W.player ~= nil and (W.player .. "[NEWLINE]" .. lines) or lines);
 	fit("Ticker", "TickerBack", "TickerText", 34, 12, 60, 420);
 	show("Ticker", true);
 end
@@ -727,9 +749,23 @@ function CivvisWatch.readMine(dt)
 	end
 end
 
+-- A seat change goes back to the "Default" lens (SelectedUnit.lua:407-422),
+-- which drops the yield icons even with "Show Yield Icons" ticked: ticked in one
+-- seat's turn of Series 5 Game 8, they were gone in the next seat's. So the layer
+-- is looked at twice a second and put back. The person's own turn is left alone.
+local YIELDS_EVERY = 0.5;
+function CivvisWatch.showYields(dt)
+	W.yieldsIn = (W.yieldsIn or 0) - dt;
+	if W.seat == nil or W.yieldsIn > 0 then return; end
+	W.yieldsIn = YIELDS_EVERY;
+	local layer = UILens.CreateLensLayerHash("Yield_Icons");
+	if not UILens.IsLayerOn(layer) then UILens.ToggleLayerOn(layer); end
+end
+
 function CivvisWatch.tick(dt)
 	dt = math.max(0, math.min(tonumber(dt) or 0, 0.5));
 	W.clock = W.clock + dt;
+	pcall(W.showYields, dt);
 	pcall(W.readMine, dt);
 	pcall(W.settle, false);
 	if W.roundLeft > 0 then
@@ -885,6 +921,7 @@ function CivvisWatch.onTurnBegin()
 	W.mine = nil;
 	W.turnStart[pid] = W.snapshot(pid);
 	W.queue, W.current, W.lines, W.pending = {}, nil, {}, nil;
+	W.player = nil;
 	W.publishBusy();
 	show("Card", false);
 	show("Caption", false);
@@ -903,8 +940,13 @@ function CivvisWatch.onTurnBegin()
 			if primary ~= nil then Controls.BannerStripe:SetColor(primary); end
 		end);
 		show("Banner", true);
-		text("TickerHead", "Turn " .. tostring(turn) .. " · " .. W.shortName(pid));
-		text("TickerText", "");
+		text("TickerHead", "Turn " .. tostring(turn) .. " · " .. (ONE_WINDOW and who or W.shortName(pid)));
+		-- The list says which CIVVIS player it is when the banner does not.
+		if ONE_WINDOW then
+			W.player = tostring(seat) .. ((agent ~= nil and agent ~= "") and (" (" .. agent .. ")") or "");
+		end
+		text("TickerText", W.player);
+		fit("Ticker", "TickerBack", "TickerText", 34, 12, 60, 420);
 		show("Ticker", true);
 		W.report("watch_seat_begin", { { "pid", pid }, { "turn", turn }, { "banner", banner } });
 		-- Nobody at the Mac: the last round goes up as the first seat starts.

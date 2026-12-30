@@ -179,6 +179,14 @@ WORKSHOP_MODS: tuple[RivalMod, ...] = (
              digest="de3ec512ecd24e5b33ca1ff770a0c09178dfc43f5d8db7ebb86e6a56812a2e3e",
              release="v5.222 Beta (Workshop 2026-11-29)", workshop_id=3840533557, workshop_updated=1795991417,
              label="RHAI v5.222 Beta"),
+    # The Workshop serves one version of an item. By 2026-12-29 it held this one, so
+    # a host without a copy of v5.222 can only play this. It has the same mod ID:
+    # `names_for_ids` needs to be told which of the two a game asked for.
+    RivalMod(name="rhai-5-227", title="RomanHoliday's AI Rework v5.227 (RHAI)", kind="ai",
+             mod_id="7c2356d0-dec0-476d-9e7b-02d697dde6b2", modinfo="RHAI_V5_Beta.modinfo",
+             digest="2ba2c011271a677b7fa69ce0c7cb6f967b2b6171b066caa762a5f1b5da93cebc",
+             release="v5.227 Beta (Workshop 2026-12-30)", workshop_id=3840533557, workshop_updated=1798591712,
+             label="RHAI v5.227 Beta"),
     RivalMod(name="dootoon-ai-2024", title="Dootoon's AI 2024", kind="ai",
              mod_id="5d668ab2-38fd-400a-8784-7f1e3072c06f", modinfo="dootoon_AI_2024.modinfo",
              digest="7d48539c3fcabf393e935db382a804a3237dba762364a392beb7c04d47ae65ca",
@@ -468,8 +476,14 @@ def own_subscribed(workshop_dirs: "list[Path] | None" = None) -> Path | None:
     return None
 
 
+def _replace(source: Path, target: Path) -> None:
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+
+
 def sync(parent: Path, names: list[str], own: bool = False,
-         trial: "bool | str" = False) -> bool:
+         trial: "bool | str" = False, *, remove_dir=shutil.rmtree, replace_dir=_replace) -> bool:
     """Make `parent` hold exactly the named rival mods; True when anything changed.
 
     Each named mod is copied from its fetched source into
@@ -483,6 +497,9 @@ def sync(parent: Path, names: list[str], own: bool = False,
     played (`ai_fix_build`), which says whose files those were. `trial` adds
     this checkout's build under its own ID, whatever Steam keeps; `"levers"`
     puts the lever screen (`rivals/levers.py`) there instead.
+
+    `remove_dir` and `replace_dir` are the installer's (`install.py`), which
+    can write where macOS refuses a Terminal.
     """
     names = parse_names(names)
     for name in names:
@@ -498,7 +515,7 @@ def sync(parent: Path, names: list[str], own: bool = False,
     if parent.is_dir():
         for folder in sorted(parent.iterdir()):
             if folder.name.startswith(INSTALLED_PREFIX) and folder.name not in wanted:
-                shutil.rmtree(folder)
+                remove_dir(folder)
                 changed = True
     for folder, name in wanted.items():
         if name in (OWN_NAME, TRIAL_NAME):
@@ -513,11 +530,12 @@ def sync(parent: Path, names: list[str], own: bool = False,
             if target.is_dir() and {path.name: path.read_bytes()
                                     for path in target.iterdir() if path.is_file()} == built:
                 continue
-            if target.exists():
-                shutil.rmtree(target)
-            target.mkdir(parents=True)
-            for rel, data in built.items():
-                (target / rel).write_bytes(data)
+            with tempfile.TemporaryDirectory(prefix="civvis-rival-built-") as staging_dir:
+                copy = Path(staging_dir) / folder
+                copy.mkdir()
+                for rel, data in built.items():
+                    (copy / rel).write_bytes(data)
+                replace_dir(copy, target)
             changed = True
             continue
         mod = REGISTRY[name]
@@ -531,9 +549,7 @@ def sync(parent: Path, names: list[str], own: bool = False,
                                encoding="utf-8")
             if target.is_dir() and content_digest(target) == content_digest(copy):
                 continue
-            if target.exists():
-                shutil.rmtree(target)
-            shutil.copytree(copy, target)
+            replace_dir(copy, target)
             changed = True
         finally:
             shutil.rmtree(staging, ignore_errors=True)
@@ -557,9 +573,17 @@ def label_for_ids(ids) -> str | None:
     return " + ".join(sorted({labels[name] for name in names_for_ids(ids)})) or None
 
 
-def names_for_ids(ids) -> list[str]:
-    """Registry names for the mod ids a game reported active (case-insensitive)."""
-    by_id = {mod.mod_id.upper(): mod.name for mod in REGISTRY.values()}
+def names_for_ids(ids, asked=()) -> list[str]:
+    """Registry names for the mod ids a game reported active (case-insensitive).
+
+    Two releases of one mod share its id. The one in `asked` (what the game was
+    started with) is the answer; without it, the release pinned first."""
+    by_id: dict[str, str] = {}
+    for mod in REGISTRY.values():
+        by_id.setdefault(mod.mod_id.upper(), mod.name)
+    for name in asked or ():
+        if name in REGISTRY:
+            by_id[REGISTRY[name].mod_id.upper()] = name
     by_id[OWN_MOD_ID.upper()] = OWN_NAME
     by_id[TRIAL_MOD_ID.upper()] = TRIAL_NAME
     return sorted({by_id[str(mod_id).upper()] for mod_id in ids or []
@@ -567,7 +591,7 @@ def names_for_ids(ids) -> list[str]:
 
 
 def known_ids() -> list[str]:
-    return sorted([OWN_MOD_ID, TRIAL_MOD_ID, *(mod.mod_id for mod in REGISTRY.values())])
+    return sorted({OWN_MOD_ID, TRIAL_MOD_ID, *(mod.mod_id for mod in REGISTRY.values())})
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -64,6 +64,9 @@ use super::{AdvancedAi, BarbarianCaptureThreat};
 use crate::game::Game;
 use crate::Pos;
 
+mod safe_steps;
+pub(super) use safe_steps::SafeSteps;
+
 /// How far version one of the exploring gene looks for fog. Ten tiles is
 /// two and a half turns of Missionary movement on open ground.
 pub(super) const MISSIONARY_EXPLORE_RADIUS: i32 = 10;
@@ -276,8 +279,19 @@ impl AdvancedAi {
 pub(super) struct ReligiousMarchContext {
     pub(super) apostle: super::apostle_evasion::ApostleMarchContext,
     pub(super) field_active: bool,
-    pub(super) field_safe_legal_nbrs: Vec<Pos>,
+    pub(super) field_safe_legal_nbrs: SafeSteps,
     pub(super) field_threats: Vec<BarbarianCaptureThreat>,
+}
+
+impl ReligiousMarchContext {
+    /// The steps the march in hand goes by.
+    pub(super) fn safe_steps(&mut self) -> &mut SafeSteps {
+        if self.apostle.active {
+            &mut self.apostle.safe_legal_nbrs
+        } else {
+            &mut self.field_safe_legal_nbrs
+        }
+    }
 }
 
 impl AdvancedAi {
@@ -292,7 +306,7 @@ impl AdvancedAi {
             return ReligiousMarchContext {
                 apostle,
                 field_active: false,
-                field_safe_legal_nbrs: Vec::new(),
+                field_safe_legal_nbrs: SafeSteps::default(),
                 field_threats: Vec::new(),
             };
         }
@@ -304,7 +318,7 @@ impl AdvancedAi {
             return ReligiousMarchContext {
                 apostle,
                 field_active: false,
-                field_safe_legal_nbrs: Vec::new(),
+                field_safe_legal_nbrs: SafeSteps::default(),
                 field_threats: Vec::new(),
             };
         }
@@ -320,7 +334,7 @@ impl AdvancedAi {
         ReligiousMarchContext {
             apostle,
             field_active: true,
-            field_safe_legal_nbrs,
+            field_safe_legal_nbrs: SafeSteps::new(field_safe_legal_nbrs),
             field_threats: threats,
         }
     }
@@ -334,22 +348,33 @@ impl AdvancedAi {
     ) -> Option<Pos> {
         let current = g.units[&uid].pos;
         let here = g.wdist(current, target);
-        if here <= stop_range || ctx.field_safe_legal_nbrs.is_empty() {
+        if here <= stop_range || ctx.field_safe_legal_nbrs.tiles.is_empty() {
             return None;
         }
-        if let Some(next) = g
-            .route_step(uid, target, stop_range)
-            .filter(|next| ctx.field_safe_legal_nbrs.contains(next))
-        {
-            return Some(next);
-        }
-        ctx.field_safe_legal_nbrs
-            .iter()
-            .copied()
-            .map(|position| (g.wdist(position, target), position))
-            .filter(|(distance, _)| *distance < here)
-            .min()
-            .map(|(_, position)| position)
+        (ctx.field_safe_legal_nbrs).toward(g, uid, target, stop_range)
+    }
+
+    /// Whether `uid`, on a quiet march, stays where it is whatever its target, unless it walks
+    /// past somebody on the way there.
+    pub(super) fn cornered(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        self.spread_worth_taking_here(g, pid, uid).is_none() && self.base.steps_nowhere(g, uid)
+    }
+
+    /// The march would not take `step`. Neither will it take another that `path_move` refuses,
+    /// unless it spreads before it goes there.
+    pub(super) fn march_refused(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        step: Pos,
+        safe: &mut SafeSteps,
+    ) {
+        let here = g.units[&uid].pos;
+        let spreads = self.spread_worth_taking_here(g, pid, uid).is_some();
+        safe.refuse(step, |tile| {
+            !spreads && !(self.base).path_step_allowed(g, uid, here, tile, false)
+        });
     }
 
     /// `missionary_evades_raiders`, the march: `BasicAi::step_toward_range`

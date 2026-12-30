@@ -4,6 +4,7 @@ pub mod decision_ranker;
 pub mod ffa_tactics;
 pub mod finishing;
 pub mod player;
+pub mod saved_memory;
 use crate::fast_map::{FastMap, FastSet};
 use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::game::{
@@ -17,6 +18,7 @@ use crate::rng::Rng;
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
+pub use saved_memory::SavedAiMemory;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -738,6 +740,15 @@ pub trait Ai {
     fn kept_yields_mode(&self) -> player::ViewYields {
         player::ViewYields::Kept
     }
+
+    /// Snapshot cross-turn planning memory so saving and reloading a match
+    /// preserves campaigns, Settler/Builder targets, livelock history and fog sightings.
+    fn save_memory(&self) -> Option<SavedAiMemory> {
+        None
+    }
+
+    /// Restore cross-turn planning memory captured by [`Ai::save_memory`].
+    fn restore_memory(&mut self, _memory: SavedAiMemory) {}
 }
 
 impl<T: Ai + ?Sized> Ai for Box<T> {
@@ -786,6 +797,14 @@ impl<T: Ai + ?Sized> Ai for Box<T> {
 
     fn kept_yields_mode(&self) -> player::ViewYields {
         (**self).kept_yields_mode()
+    }
+
+    fn save_memory(&self) -> Option<SavedAiMemory> {
+        (**self).save_memory()
+    }
+
+    fn restore_memory(&mut self, memory: SavedAiMemory) {
+        (**self).restore_memory(memory);
     }
 }
 
@@ -4434,6 +4453,15 @@ impl Ai for BasicAi {
             envelopes_across_own_moves: self.envelope_cache_across_own_moves,
         }
     }
+
+    fn save_memory(&self) -> Option<SavedAiMemory> {
+        let saved = self.save_basic_memory();
+        (!saved.is_empty()).then_some(saved)
+    }
+
+    fn restore_memory(&mut self, memory: SavedAiMemory) {
+        self.restore_basic_memory(&memory);
+    }
 }
 
 impl BasicAi {
@@ -7304,10 +7332,29 @@ impl BasicAi {
         }
     }
 
+    /// Whether [`Self::step_toward_range`] leaves `uid` where it is, whatever its target, unless it
+    /// walks past somebody: every tile beside it is shut to it, or it has been there this turn, and
+    /// there is none that it would wait for until tomorrow.
+    pub(crate) fn steps_nowhere(&self, g: &Game, uid: u32) -> bool {
+        let unit = &g.units[&uid];
+        if unit.kind == crate::name!("settler") || self.live_livelock_route_escape(uid) {
+            return false;
+        }
+        let last_turn = (g.turn.wrapping_sub(1), unit.pos);
+        let waits = unit.moves_left > 0.0 && self.waited.borrow().get(&uid) != Some(&last_turn);
+        !g.first_steps(uid).into_iter().any(|to| {
+            if g.can_move(uid, to) {
+                self.path_step_allowed(g, uid, unit.pos, to, false)
+            } else {
+                waits && g.step_movement_shortfall(uid, to).is_some()
+            }
+        })
+    }
+
     /// Every refusal a pathed move owes to the controller rather than to the
     /// rules: a minor leaving its defense area, a same-turn reversal, and a
     /// route that keeps re-proposing a tile the unit has been standing on.
-    fn path_step_allowed(
+    pub(crate) fn path_step_allowed(
         &self,
         g: &Game,
         uid: u32,

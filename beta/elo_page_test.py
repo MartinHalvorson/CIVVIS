@@ -478,7 +478,7 @@ class Verified(unittest.TestCase):
         kin, level, agent = elo_page.kin, lambda n: ("level", n), lambda name, cheat=0: ("agent", name, cheat)
         mod = lambda name, n: ("mod", name, n)  # noqa: E731
         apart = lambda p, q: kin(p, p) + kin(q, q) - 2 * kin(p, q)  # noqa: E731
-        everyone = [level(n) for n in range(4, 9)] + [mod(m, n) for m in ("rhai", "ai-plus") for n in (4, 6, 8)] \
+        everyone = [level(n) for n in range(4, 9)] + [mod(m, n) for m in ("rhai", "rhai-fair", "rhai-5-fair", "ai-plus") for n in (4, 6, 8)] \
             + [agent(a) for a in ("holy", "jack")] + [agent("holy", 2)]
         for p in everyone:
             for q in everyone:
@@ -487,6 +487,12 @@ class Verified(unittest.TestCase):
                 self.assertLessEqual(kin(p, q) ** 2, kin(p, p) * kin(q, q), (p, q))
         self.assertLess(apart(level(7), level(8)), apart(level(4), level(8)))
         self.assertLess(apart(mod("rhai", 6), mod("rhai", 8)), apart(mod("rhai", 6), mod("ai-plus", 8)))
+        # A mod without its bonuses is near the mod it is made from, not the
+        # other version, and no other two mods are any nearer for it.
+        self.assertLess(apart(mod("rhai-fair", 4), mod("rhai", 4)), apart(mod("rhai-fair", 4), mod("rhai-5", 4)))
+        self.assertEqual(apart(mod("rhai", 4), mod("rhai-5", 4)), apart(mod("rhai", 4), mod("ai-plus", 4)))
+        self.assertLessEqual(set(elo_page.BONUS_FREE_OF) | set(elo_page.BONUS_FREE_OF.values()), set(elo_page.MODS))
+        self.assertEqual(set(elo_page.BONUS_FREE_OF), set(elo_page.MODS_AT_PRINCE))
         self.assertLess(apart(agent("holy"), agent("jack")), apart(agent("holy"), level(4)))
         # How far our strategies stand from the AIs is the games' to say.
         self.assertEqual(kin(agent("holy"), level(4)), 0)
@@ -1016,8 +1022,13 @@ class Scoreboard(unittest.TestCase):
             return {r["id"]: r["elo"]["continents6_no_diplo"] for r in board["rows"]
                     if r["kind"] == "mod" and r["level"] == 4}
 
+        alone = cells(rows[:2])
+        self.assertEqual(alone["rhai-fair"], alone["rhai-5-fair"])
+        # RHAI v5 beats us with its bonuses: that tells on the same planner
+        # without them, and on the other version hardly at all.
         first = cells(rows[:3])
-        self.assertEqual(first["rhai-fair"], first["rhai-5-fair"])
+        moved = {mod: first[mod]["elo"] - alone[mod]["elo"] for mod in mods[:2]}
+        self.assertGreater(moved["rhai-5-fair"], 5 * abs(moved["rhai-fair"]))
         fair = first["rhai-5-fair"]
         self.assertEqual((fair["games"], fair["wins"], fair["bound"]), (1, 1, "upper"))
         self.assertEqual(fair["matchup"], "5 seats against CIVVIS LeapOfFaith")
@@ -2039,8 +2050,10 @@ class TheLevelsAreToldApart(unittest.TestCase):
         self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
 
     def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
-        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry"):
+        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry", "stock", "oldguard", "wheels"):
             self.assertIn(f"{key}: ", PAGE)
+        for former in ("formerly HolyRoller", "formerly TouristTrap", "formerly ProdMaxxer"):
+            self.assertIn(former, PAGE)
         self.assertIn("const lineNote = (line) =>", PAGE)
         self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)
         self.assertIn('if (note) th.title = line.name + " \\u2014 " + note;', PAGE)

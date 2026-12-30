@@ -2,25 +2,33 @@
 
 From **version 13 onward**, subscribing to [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
 gives you the full CIVVIS AI engine running offline inside *Civilization VI*
-Single Player — no external app required. After Steam finishes downloading, open
+Single Player — fast deterministic game AI (not an LLM) with no external app,
+account, or API key required. After Steam finishes downloading, open
 **Single Player → Create Game**, leave **Choose AI** on **CIVVIS - civvis.ai
-lineup** (or pick a named strategy), keep rivals set to **Computer**, and after
-a rival plays confirm **CIVVIS active** under **Reports → Global → CIVVIS AI
-fix**. (For visual setup steps and the optional desktop app for faster
-Gathering Storm turns, see
+lineup** (or pick any of the [8 named strategies](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies)),
+keep opponents set to **Computer**, and after the first computer turn confirm
+**CIVVIS active** under **Reports → Global** (shows **CIVVIS ready** on turn
+1 before opponents move). For visual setup steps and the optional desktop app
+for faster Gathering Storm turns, see
 [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
-the [Workshop player guide](CIV6_WORKSHOP.md#playing).)
+the [Workshop player guide](CIV6_WORKSHOP.md#playing).
 
 **In plain English**
-* **Full custom AI engine:** Runs the same CIVVIS deployment strategies ranked
-  at [civvis.ai](https://civvis.ai) — choosing technologies, civics, city
-  builds, fair deals, and every unit move/attack inside Single Player.
-* **Zero hidden cheats:** Each rival observes only what it can legally see
-  under fog of war, pays normal costs, and has every order checked by Civ VI.
-* **Two key Advanced Setup toggles:** **CIVVIS competition tactics** (on by
-  default for sharper competitive economy and warfare while keeping each
-  rival's victory goal) and **Faster CIVVIS turns** (optional for quicker
-  late-game turns on large maps).
+* **Full custom AI engine (not an LLM):** Runs the same deterministic CIVVIS
+  deployment strategies ranked at [civvis.ai](https://civvis.ai) — choosing
+  technologies, civics, city builds, fair deals, and every unit move/attack
+  offline inside Single Player.
+* **Zero hidden cheats & independent bonuses:** Each opponent observes only
+  what it can legally see under fog of war, pays normal costs, and has every
+  order checked by Civ VI. For a fair first match, open **Advanced Setup →
+  CIVVIS bonuses** and pick **Lv 4 (Prince) - No bonuses** (or scale up to
+  **Lv 10 (Deity+2)**; see [bonus tiers](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)).
+* **Smooth between-turns & optional switches:** From version 17 onward,
+  opponents finish turns without map flicker or opponent unit sounds. Advanced
+  Setup also offers **CIVVIS competition tactics** (on by default for sharper
+  competitive economy and warfare while keeping each opponent's victory goal),
+  **Faster CIVVIS turns** (quicker late-game turns on large maps), **Hide HUD
+  between turns**, **CIVVIS last sightings**, and **CIVVIS open playbooks**.
 
 > Everything below documents how the built-in engine works under the hood and
 > how maintainers verify it against the website and desktop app.
@@ -323,7 +331,7 @@ python3 -m unittest discover -s tools -p 'test_civ6_solo_embedded.py'
 ### Changing the translator
 
 `tools/civ6_control/planner/` turns WebAssembly into Lua 5.1, which has no
-integers, no bit operators and no `goto`. Five rules keep the result fast:
+integers, no bit operators and no `goto`. These rules keep the result fast:
 
 * A register is one Lua local for an i32 and two for an i64. Nothing is boxed.
   `lower.py` keeps track of how large each value can be and which low bits
@@ -331,20 +339,45 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   from what a branch has just tested and from addresses that were just used.
 * Each seat has one Lua table with a word for every four bytes. An aligned
   word is read in place as `m[a/4]`, a byte or half word as a part of it.
-  The initial image is dense. When memory grows beyond 192 Wasm pages,
-  untouched new words read as zero without filling the table. This can save
-  a seat from doubling its allocation when it crosses 256 pages. A missing
-  word outside that seat's memory still reads as `nil`.
+  The initial image is dense. A word takes 16 bytes, and Lua doubles a table
+  that is full: a seat's grew from 64 MB to 128 MB on its way past 256 Wasm
+  pages. In the game a seat therefore starts with a table of all the zeros it
+  will need for some turns, made in one call, and Lua makes that one exactly
+  as large. `M.fit` moves the seat to a larger one before a decision when
+  fewer than 8 pages are left. Standard Lua refuses a call with more than
+  8,000 results. There a seat keeps an ordinary table, whose pages beyond 192
+  read as zero without being filled. A missing word outside that seat's
+  memory still reads as `nil`.
+* A byte or half word promises nothing about the alignment of the record it is
+  in. Fields 16 bytes or more from their pointer, and half words 4 or more, are
+  read as if the record were aligned: `m[a/4+4]%256` instead of a remainder, a
+  subtraction and a lookup. On ten recorded stretches that was right 99.7% of
+  the time. A wrong guess gives an index with a fraction, which the table never
+  holds, and its `__index` in `Memory.lua` puts the word together from its two
+  neighbors. Only reads may guess: a write at such an index would add an entry.
+* Civ VI does not run standard Lua but Havok Script, and that one gets a NaN
+  wrong: it is less than, equal to and greater than every number, itself
+  included, and `~=` never holds. The planner marks what it has not worked
+  out yet with a NaN. So a comparison of floats is written with its opposite
+  beside it, `(a<b and not(a>=b))`, which is right in both, and a check for a
+  NaN is `x ~= x or x < x`. Its `math.ceil(-0.5)` is `0`, not `-0`. Every
+  other number instruction gives the same result in both.
 * `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
   change, and computes it in front of a loop that never changes it.
 * `emit.py` writes nested `if` and `while` blocks, with a small number that
   tells a path what to pass over. A function that would be too long for one
   chunk or nest too deeply gets a dispatch over its blocks instead.
+* AND, OR and XOR of two registers are calls into `Numbers.lua`. Three of four
+  calls to the OR had a zero operand, so the page tests for that itself. The same
+  test in front of AND and XOR gained nothing.
 * The release build keeps Wasm function names on the build machine so the
-  translator can select the `memchr`, `memmem`, `memcmp`, `skip_to_escape`
-  and `link_words` routines in `Natives.lua`. A missing name or a changed
-  signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
-  see which routines were selected. Only the generated scripts go into the mod.
+  translator can select the routines in `Natives.lua`: text searches such as
+  `memchr`, `memmem` and `skip_to_escape`, comparisons and `roundf`. The
+  compiler sometimes drops an argument that never changes. The routine then
+  runs in ordinary translated Lua, and the build prints a warning: add the new
+  signature to `NATIVE`. In December 2026 `skip_to_escape` had been lost that
+  way and took 2% of the planner's time. `search_helpers` in the build receipt
+  lists what was selected. Only the generated scripts go into the mod.
 * The board of a turn is JSON text. `Tape.lua` turns it into numbers, one for
   most names and values, with Lua's own string search, and `src/mirror/json_tape.rs`
   reads the board from those. A name keeps its number from one board to the

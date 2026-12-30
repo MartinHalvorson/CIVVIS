@@ -2228,6 +2228,21 @@ class ProtectedInstallTest(unittest.TestCase):
                 self.assertFalse(install.clear_run_tag(), "tag already clear")
 
 
+class LeagueVictoriesTest(unittest.TestCase):
+    def test_a_victory_switched_off_is_written_after_the_leagues_own_rows(self) -> None:
+        table = {"RunTag": "l", "League": "ffa", "Hotseat": True, "HotseatSeats": [0, 1],
+                 "Play": True, "CivvisDecides": True}
+        for off in ([], ["VICTORY_DIPLOMATIC"]):
+            with self.subTest(off=off), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(install.cpl, "lobby_rows", return_value=""):
+                target = Path(tmp) / "mod"
+                install._write_mod(target, dict(table, VictoriesOff=off))
+                front = (target / "CivvisControl.modinfo").read_text().split("</FrontEndActions>")[0]
+                self.assertEqual("<LoadOrder>100000</LoadOrder></Properties>\n"
+                                 "\t\t\t<File>CivvisLeagueVictories.sql" in front, bool(off))
+                self.assertEqual((target / "CivvisLeagueVictories.sql").is_file(), bool(off))
+
+
 class UserModsFolderInstallTest(unittest.TestCase):
     """A person's game installs outside the app on a Mac (measured 2026-12-04:
     the documents directory's `Mods` folder is scanned); everything else, and
@@ -2286,6 +2301,18 @@ class UserModsFolderInstallTest(unittest.TestCase):
         self.assertTrue(install.uninstall())
         self.assertEqual(self.drops.call_count, 2)
         self.assertFalse(self.dlc.exists())
+
+    def test_a_league_table_and_its_mods_go_in_the_user_folder(self) -> None:
+        league = {"RunTag": "l", "League": "ffa"}
+        self.assertEqual(install.install_dir(league), self.user)
+        with patch.object(install.cpl, "sync", return_value=True) as mods:
+            self.assertEqual(install.install(league), self.user)
+        self.assertEqual({call.args for call in mods.call_args_list},
+                         {(self.mods, True), (self.dlc.parent, False)})
+        self.assertFalse(self.dlc.exists(), "nothing was written inside the app")
+        self.drops.assert_called_once()  # a stale copy in the install's tree went
+        self.assertTrue(install.uninstall())
+        self.assertFalse(self.user.exists())
 
     def test_one_mod_id_is_never_left_in_two_scanned_folders(self) -> None:
         install.install(self.UNATTENDED)  # an older build's install, or an unattended run's

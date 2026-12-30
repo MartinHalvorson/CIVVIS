@@ -4469,6 +4469,10 @@
   }
   .overlay-menu-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; padding: 8px; }
   .overlay-menu-help { min-width: 0; line-height: 1.35; }
+  #game-elo-source { min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--type-small); }
+  #game-elo-source legend { padding: 0; color: var(--gold); font-weight: 750; }
+  #game-elo-source label { display: flex; gap: 7px; align-items: center; min-height: 28px; cursor: pointer; }
+  #game-elo-source input { flex: none; margin: 0; accent-color: var(--gold); }
   .overlay-menu-reset, .overlay-layout-reset { justify-self: start; max-width: 100%; white-space: normal; text-align: left; }
   /* The standings' column roster: check a column in or out of the table,
      drag a row to put the columns in a different order. */
@@ -7735,6 +7739,8 @@
     .lens-choice { min-height: 36px; box-sizing: border-box; }
     .overlay-menu > summary { min-height: 36px; }
     .overlay-menu > summary > input[type="checkbox"] { width: 22px; height: 22px; }
+    #game-elo-source label { min-height: 44px; }
+    #game-elo-source input { width: 20px; height: 20px; }
     .empire-tabs button { min-height: 36px; box-sizing: border-box; }
     #pediaq { min-height: 36px; box-sizing: border-box; }
     #pedialist button { min-height: 36px; box-sizing: border-box; }
@@ -8078,7 +8084,7 @@
       <p class="fd-tagline">Watch or play smarter, no-cheat <cite>Civilization VI</cite> AI — free in your browser or inside Civ VI.</p>
     </header>
     <nav class="fd-nav" aria-label="Main menu">
-      <button type="button" class="fd-entry" id="fd-continue" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
+      <button type="button" class="fd-entry" id="fd-continue" title="Resume your active game or most recent saved game" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
       <button type="button" class="fd-entry fd-primary" id="fd-play" title="Play one civilization or use AI Debugger mode to rewind turns and branch timelines"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
       <button type="button" class="fd-entry" id="fd-watch" title="Return to the live AI-vs-AI simulation running right now in your browser"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
       <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
@@ -8087,11 +8093,11 @@
   </section>
   <section class="fd-pause" id="fd-pause" aria-label="Game menu" hidden>
     <h2>Game menu</h2>
-    <button type="button" class="fd-entry fd-primary" id="fd-resume"><b>Back to the game</b></button>
-    <button type="button" class="fd-entry" id="fd-save"><b>Save game</b><small id="fd-save-note">Your game also saves itself every turn</small></button>
-    <button type="button" class="fd-entry" id="fd-settings"><b>Settings and logs</b></button>
-    <button type="button" class="fd-entry" id="fd-sound"><b id="fd-sound-label">Sound</b></button>
-    <button type="button" class="fd-entry" id="fd-exit"><b>Main menu</b><small>This game is kept: Continue brings you back</small></button>
+    <button type="button" class="fd-entry fd-primary" id="fd-resume" title="Close this menu and resume your current game"><b>Back to the game</b></button>
+    <button type="button" class="fd-entry" id="fd-save" title="Save a named snapshot of your current game"><b>Save game</b><small id="fd-save-note">Your game also saves itself every turn</small></button>
+    <button type="button" class="fd-entry" id="fd-settings" title="Open Display Settings, Game setup, and AI decision logs"><b>Settings and logs</b></button>
+    <button type="button" class="fd-entry" id="fd-sound" title="Mute or unmute game sound effects"><b id="fd-sound-label">Sound</b></button>
+    <button type="button" class="fd-entry" id="fd-exit" title="Return to the main menu (your current game stays saved under Continue)"><b>Main menu</b><small>This game is kept: Continue brings you back</small></button>
   </section>
   <section class="fd-begin-card" id="fd-intro" aria-live="polite" hidden>
     <div id="fd-intro-crest"></div>
@@ -8099,11 +8105,11 @@
     <h2 id="fd-intro-leader"></h2>
     <p class="fd-intro-ability" id="fd-intro-ability"></p>
     <p class="fd-intro-goal" id="fd-intro-goal"></p>
-    <button type="button" id="fd-intro-go">Begin your journey</button>
+    <button type="button" id="fd-intro-go" title="Enter the world map and begin Turn 1">Begin your journey</button>
   </section>
   <section class="fd-create" id="fd-create" aria-label="Create a game" hidden>
     <div class="fd-create-head">
-      <button type="button" class="fd-back" id="fd-back">‹ Back</button>
+      <button type="button" class="fd-back" id="fd-back" title="Return to the main menu">‹ Back</button>
       <h2>Create game</h2>
       <input id="fd-search" type="search" placeholder="Search civilizations" aria-label="Search civilizations and leaders" autocomplete="off">
     </div>
@@ -8168,14 +8174,14 @@
   <aside id="playerhud" data-layout-widget="players" aria-label="Player stats"></aside>
   <div id="dossier-windows" aria-label="Open player dossiers"></div>
   <div id="lens-picker" aria-label="Map lenses" hidden></div>
-  <div id="site-pick" role="status" hidden><span id="site-pick-text"></span><button type="button" id="site-pick-cancel">Back to the city</button></div>
+  <div id="site-pick" role="status" hidden><span id="site-pick-text"></span><button type="button" id="site-pick-cancel" title="Cancel tile placement and return to the city view">Back to the city</button></div>
   <div id="map-hint" role="status" hidden></div>
   <div id="combat-forecast" aria-live="polite" hidden></div>
   <div id="phonebar">
     <button id="phone-standing" type="button" data-phone-sheet="players" aria-controls="playerhud" aria-expanded="false" title="Player standings">
       <span id="phone-turn"></span><i id="phone-leader-mark" aria-hidden="true"></i><span id="phone-leader"></span><span id="phone-odds"></span><span id="phone-odds-word">to win</span>
     </button>
-    <button id="phone-pause" type="button" aria-label="Pause simulation">⏸&#xFE0E;</button>
+    <button id="phone-pause" type="button" aria-label="Pause simulation" title="Pause or resume the live AI simulation">⏸&#xFE0E;</button>
   </div>
   <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
   <div id="map-controls-dock">
@@ -8243,9 +8249,9 @@
         <label title="Move the edges out to whatever the panels and overlays leave free, and keep them there as those move">
           <input type="checkbox" id="map-area-auto" checked>Fit to panels automatically
         </label>
-        <button type="button" id="map-area-reset">Reset</button>
-        <button type="button" id="map-area-cancel">Cancel</button>
-        <button type="button" id="map-area-apply">Set</button>
+        <button type="button" id="map-area-reset" title="Restore the default full map viewport area">Reset</button>
+        <button type="button" id="map-area-cancel" title="Discard changes and close the map-area editor">Cancel</button>
+        <button type="button" id="map-area-apply" title="Save this custom map framing area">Set</button>
       </div>
     </div>
   </div>
@@ -8277,7 +8283,7 @@
     </div>
     <span id="livepause-note" aria-live="polite" hidden></span>
     <div class="livepause-buttons">
-      <button id="livepause-button" type="button" aria-pressed="false">⏸&#xFE0E; Pause game</button>
+      <button id="livepause-button" type="button" aria-pressed="false" title="Pause or resume the live Civilization VI match">⏸&#xFE0E; Pause game</button>
       <button id="livenewgame-button" type="button">↻ New game</button>
     </div>
   </div>
@@ -8337,7 +8343,7 @@
     <div id="pediahead">
       <b id="pediatitle">Civilopedia</b>
       <input id="pediaq" type="search" placeholder="Search…" aria-label="Search Civilopedia" autocomplete="off">
-      <button class="ghost" onclick='closePedia()'>✕ Close</button>
+      <button class="ghost" onclick='closePedia()' title="Close Civilopedia (Esc)">✕ Close</button>
     </div>
     <div id="pediabody">
       <div id="pedialist"></div>
@@ -8346,7 +8352,7 @@
   </div>
   <div id="tree">
     <div id="treehead"><b id="treetitle"></b>
-      <button class="ghost" onclick='document.getElementById("tree").classList.remove("open")'>✕ Close</button>
+      <button class="ghost" onclick='document.getElementById("tree").classList.remove("open")' title="Close tech/civic tree (Esc)">✕ Close</button>
     </div>
     <div id="treecols"></div>
   </div>
@@ -8354,7 +8360,7 @@
     <div class="empire-head">
       <div class="empire-title" id="empire-title">Government</div>
       <div class="empire-tabs" id="empire-tabs"></div>
-      <button class="ghost" onclick="closeEmpire()">✕ Close</button>
+      <button class="ghost" onclick="closeEmpire()" title="Close Government and Empire panels (Esc)">✕ Close</button>
     </div>
     <div class="empire-body" id="empire-body"></div>
   </section>
@@ -8362,7 +8368,7 @@
     <div class="diplo-head">
       <div><div class="diplo-title" id="diplomacy-title">Diplomacy</div>
         <div class="diplo-subtitle" id="diplomacy-subtitle"></div></div>
-      <button class="ghost" style="margin-left:auto" onclick="closeDiplomacy()">✕ Close</button>
+      <button class="ghost" style="margin-left:auto" onclick="closeDiplomacy()" title="Close Diplomacy (Esc)">✕ Close</button>
     </div>
     <div class="diplo-body" id="diplomacy-body"></div>
   </section>
@@ -8384,15 +8390,15 @@
       <div><div class="trade-title" id="tradetitle">Quick Deals</div>
         <div class="trade-subtitle">Every offer listed is one both civilizations accept</div></div>
       <div class="trade-balance" id="tradebalance"></div>
-      <button class="ghost" onclick="closeTrade()">✕ Close</button>
+      <button class="ghost" onclick="closeTrade()" title="Close Quick Deals (Esc)">✕ Close</button>
     </div>
     <div class="trade-toolbar">
-      <button class="trade-filter active" data-filter="all" onclick="setTradeFilter('all')">All offers</button>
-      <button class="trade-filter" data-filter="sell" onclick="setTradeFilter('sell')">Sell</button>
-      <button class="trade-filter" data-filter="buy" onclick="setTradeFilter('buy')">Buy</button>
-      <button class="trade-filter" data-filter="luxury" onclick="setTradeFilter('luxury')">Luxuries</button>
-      <button class="trade-filter" data-filter="strategic" onclick="setTradeFilter('strategic')">Strategic</button>
-      <button class="trade-filter" data-filter="great_work" onclick="setTradeFilter('great_work')">Great Works</button>
+      <button class="trade-filter active" data-filter="all" onclick="setTradeFilter('all')" title="Show every mutually acceptable trade offer">All offers</button>
+      <button class="trade-filter" data-filter="sell" onclick="setTradeFilter('sell')" title="Show items you can sell to other civilizations for Gold">Sell</button>
+      <button class="trade-filter" data-filter="buy" onclick="setTradeFilter('buy')" title="Show resources and works you can buy from other civilizations">Buy</button>
+      <button class="trade-filter" data-filter="luxury" onclick="setTradeFilter('luxury')" title="Filter to Luxury resources (Amenities)">Luxuries</button>
+      <button class="trade-filter" data-filter="strategic" onclick="setTradeFilter('strategic')" title="Filter to Strategic resources (Horses, Iron, Niter, Coal, Oil, Aluminum, Uranium)">Strategic</button>
+      <button class="trade-filter" data-filter="great_work" onclick="setTradeFilter('great_work')" title="Filter to Great Works of Writing, Art, Music, Relics, and Artifacts">Great Works</button>
       <span id="tradecount"></span>
     </div>
     <div id="tradelist"></div>
@@ -8576,14 +8582,14 @@
       <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to build and test CIVVIS&#8217;s deterministic, no-cheat AI opponents (not an LLM) &#8212; no install needed.</p>
       <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan and reasoning. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
-      <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top">AI Debugger</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
+      <p><a href="/battle-civvis-ai-in-civ-6" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">AI Debugger</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
     </details>
     <details class="sim-guide play">
       <summary title="Expand or collapse a quick guide to playing, delegating turns, and branching timelines">AI Debugger · First steps</summary>
       <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
       <p>Jump back to any earlier turn and choose <b>Branch</b> to compare two AI strategies side by side from the exact same board.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
-      <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="./" target="_top">Watch AI vs. AI</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
+      <p><a href="/battle-civvis-ai-in-civ-6" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="./" target="_top" title="Watch CIVVIS AI strategies play full games live in your browser">Watch AI vs. AI</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
     </details>
     <div class="side-actions" aria-label="Simulation controls">
       <div id="specbar" style="display:none">
@@ -8964,7 +8970,7 @@
           <div class="small custom-leader-help">Choose the team, civilization and leader of every player. City-states are not listed.</div>
           <div class="custom-leader-table-wrap">
             <table class="custom-leader-table" id="custom-leader-table">
-              <thead><tr><th scope="col">Team</th><th scope="col">Civ — leader</th></tr></thead>
+              <thead><tr><th scope="col" title="Team number (civilizations on the same team share victory and map vision)">Team</th><th scope="col" title="Civilization and leader assigned to this seat">Civ — leader</th></tr></thead>
               <tbody id="custom-leader-rows"><tr><td class="custom-leader-empty" colspan="2">Choose Custom selection to build the table.</td></tr></tbody>
             </table>
           </div>
@@ -9016,7 +9022,7 @@
           <option value="">Random</option>
         </select></label>
         <label class="small human-setting">Difficulty<select id="difficulty" style="margin-top:4px"
-          title="Difficulty tier: Prince gives AI opponents zero extra bonuses (fair play); King through Deity add standard Civ VI AI yield, combat, and starting-unit handicaps."></select></label>
+          title="Difficulty tier: choose No difficulty bonuses for pure zero-bonus fair play; Prince includes Civ VI’s small AI bonus (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP), and King through Deity add higher yield, combat, and starting-unit handicaps."></select></label>
         <!-- Who the rivals are. Difficulty is what the rules hand them; this
              is how well they play, on an Elo scale pinned to Civilization
              VI's own levels (docs/ELO.md). -->
@@ -9131,7 +9137,7 @@
             </label>
           </div>
           <div id="reasoning" class="reason-list"><div class="empty-state">No decision factors have been recorded yet.</div></div>
-          <button type="button" id="reasonmore" class="mini reason-more" hidden onclick="showMoreReasoning()">Show earlier factors</button>
+          <button type="button" id="reasonmore" class="mini reason-more" title="Load older AI decision factors from earlier turns" hidden onclick="showMoreReasoning()">Show earlier factors</button>
         </div>
       </div>
     </details>
@@ -9254,6 +9260,12 @@
                 </summary>
                 <div class="overlay-menu-body">
                   <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window’s width steps aside until there is room.</div>
+                  <fieldset id="game-elo-source" aria-describedby="game-elo-source-help">
+                    <legend>Game ELO est</legend>
+                    <label title="Starts at each player’s published Elo rating and shifts with live win odds; winners finish above their starting rating"><input type="radio" name="game-elo-source" value="forecast" checked> Forecast</label>
+                    <label title="Measures empire growth pace and handicap from turn 10 (Online equivalent) onward, ignoring prior Elo ratings and win odds"><input type="radio" name="game-elo-source" value="performance"> Performance only</label>
+                    <div class="small overlay-menu-help" id="game-elo-source-help">Performance only uses this game’s pace and handicap. It ignores ratings and win odds.</div>
+                  </fieldset>
                   <div class="hud-column-list" id="hud-column-list" role="group" aria-label="Player standings columns"></div>
                   <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button" title="Restore the default standings columns, order, and column widths">Reset columns, order &amp; widths</button>
                 </div>

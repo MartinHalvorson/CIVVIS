@@ -309,6 +309,38 @@ class HandicapSQLTest(unittest.TestCase):
                                       (f"CIVVIS_HANDICAP_RAISE_{base}_TO_{level}_{mod_id}",)).fetchone()
                     self.assertEqual(got, (level - base) * step, (mod_id, base, level))
 
+    def test_argtype_identity_override_is_preserved(self):
+        """A balance mod flattening HIGH_DIFFICULTY_COMBAT_SCALING to ARGTYPE_IDENTITY Value='0'
+        keeps 0 across all cloned levels and raises."""
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE TraitModifiers (TraitType, ModifierId);
+            CREATE TABLE Modifiers (ModifierId PRIMARY KEY, ModifierType,
+               RunOnce, Permanent, OwnerRequirementSetId, SubjectRequirementSetId);
+            CREATE TABLE ModifierArguments (ModifierId, Name, Type, Value TEXT, Extra, SecondExtra,
+                PRIMARY KEY (ModifierId, Name));
+            CREATE TABLE ModifierStrings (ModifierId, Context, Text);
+        """)
+        for id_, kind, val, extra in (
+            ("HIGH_DIFFICULTY_SCIENCE_SCALING", "LinearScaleFromDefaultHandicap", "0", "10"),
+            ("HIGH_DIFFICULTY_COMBAT_SCALING", "ARGTYPE_IDENTITY", "0", None),
+        ):
+            db.execute("INSERT INTO Modifiers VALUES (?, 'STOCK', 0, 0, 'AI', NULL)", (id_,))
+            db.execute("INSERT INTO ModifierArguments VALUES (?, 'Amount', ?, ?, ?, NULL)",
+                       (id_, kind, val, extra))
+            db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", (id_,))
+        db.executescript((install.MOD_SOURCE / "CivvisHotseatHandicap.sql").read_text())
+        combat = {row[0]: int(row[1]) for row in db.execute(
+            "SELECT ModifierId, Value FROM ModifierArguments "
+            "WHERE Name = 'Amount' AND ModifierId LIKE 'CIVVIS_HANDICAP_%_HIGH_DIFFICULTY_COMBAT_SCALING'")}
+        self.assertEqual(len(combat), 27)
+        self.assertTrue(all(v == 0 for v in combat.values()), combat)
+        deity_sci, = db.execute(
+            "SELECT CAST(Value AS INTEGER) FROM ModifierArguments "
+            "WHERE Name = 'Amount' AND ModifierId = 'CIVVIS_HANDICAP_4_HIGH_DIFFICULTY_SCIENCE_SCALING'"
+        ).fetchone()
+        self.assertEqual(deity_sci, 50)
+
 
 class HandicapReadbackTest(unittest.TestCase):
     """What the bonus script did reaches the person (`hotseat_handicap`,

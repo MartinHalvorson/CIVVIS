@@ -80,21 +80,24 @@ impl AdvancedAi {
     /// Rank by the known flight deadline, then space progress, Science a
     /// turn and the lower seat.
     pub(crate) fn racer_cover_ranked(g: &Game, racers: &BTreeSet<usize>) -> Vec<usize> {
-        let mut ranked: Vec<(usize, Option<f64>, f64, f64)> = racers
+        // The Science of a seat is the sum of all its cities' yields: read it
+        // only where the first two leave a tie, and once.
+        let _memo = g.query_memo();
+        let science = |rival: usize| Self::seat_science_per_turn(g, rival);
+        let mut ranked: Vec<(usize, Option<f64>, f64)> = racers
             .iter()
             .map(|rival| {
                 (
                     *rival,
                     Self::science_expedition_clock(g, *rival),
                     Self::racer_space_progress(g, *rival),
-                    Self::seat_science_per_turn(g, *rival),
                 )
             })
             .collect();
         ranked.sort_by_shared(|left, right| {
             Self::compare_expedition_clocks(left.1, right.1)
                 .then_with(|| right.2.total_cmp(&left.2))
-                .then_with(|| right.3.total_cmp(&left.3))
+                .then_with(|| science(right.0).total_cmp(&science(left.0)))
                 .then_with(|| left.0.cmp(&right.0))
         });
         ranked.into_iter().map(|(rival, ..)| rival).collect()

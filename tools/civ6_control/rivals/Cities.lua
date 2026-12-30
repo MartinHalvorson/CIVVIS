@@ -244,7 +244,11 @@ local function sameWork(city, hash)
     -- A Corps or an Army bears the number of its unit: a city that trains one is left to it.
     if GameInfo.Units[hash] and read(city:GetBuildQueue(), "GetCurrentProductionTypeModifier", 0) ~= 0 then return nil end
     for kind, rows in pairs({UNIT = GameInfo.Units, BUILDING = GameInfo.Buildings, DISTRICT = GameInfo.Districts, PROJECT = GameInfo.Projects}) do
-        if rows[hash] then return buildOrder(rows[hash], kind) end
+        if rows[hash] then
+            -- Two cities can work on a project that is done only once. When the first is through, the second could not take it up again.
+            if kind == "PROJECT" and not canMake(city:GetBuildQueue(), rows[hash]) then return nil end
+            return buildOrder(rows[hash], kind)
+        end
     end
 end
 local function placeNext(city, current, order, plan)
@@ -833,8 +837,15 @@ end
 -- city builds first the Harbor, then the Statue: the city that is done with it first.
 function claimStatue(player, taken, atWar, finish)
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
-    local civic = statue and GameInfo.Civics[statue.PrereqCivic]
-    if not civic or not player:GetCulture():HasCivic(civic.Index) then return end
+    if not statue then return end
+    if statue.PrereqCivic then
+        local civic = GameInfo.Civics and GameInfo.Civics[statue.PrereqCivic]
+        if not civic or not player:GetCulture():HasCivic(civic.Index) then return end
+    end
+    if statue.PrereqTech then
+        local tech = GameInfo.Technologies and GameInfo.Technologies[statue.PrereqTech]
+        if not tech or not player:GetTechs():HasTech(tech.Index) then return end
+    end
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         for _, city in other:GetCities():Members() do
             if city:GetBuildings():HasBuilding(statue.Index) then return end

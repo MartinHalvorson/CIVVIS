@@ -231,13 +231,28 @@ jobs:
           rustc --version
           wasm-opt --version
       # The same record of a game the publish job compiles from, so that what is
-      # qualified is what would be published.
+      # qualified is what would be published. When a pull request adds or
+      # updates a crate in Cargo.lock (or runs on a newly released compiler
+      # before to-test-auto-30 has saved its first record), make an uncached
+      # record from the qualified source so the module is built with the same
+      # profile-guided inlining and size budget that main will publish.
       - name: The newest record of a game this compiler can read
         uses: actions/cache/restore@v4
         with:
           path: engine-profile
           key: engine-profile-${{ steps.compiler.outputs.key }}-
           restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
+      - name: A new compiler's first record of a game
+        if: hashFiles('engine-profile/engine.profdata') == ''
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/engine-profile-target
+          QUAL_SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          rustup component add llvm-tools
+          ./beta/publish.sh --commit "$QUAL_SOURCE_SHA" --make-engine-profile "$PWD/engine-profile/engine.profdata" \
+            || { echo "::warning::no engine profile could be made: the engine is built without one, larger and slower"; exit 1; }
       - name: Build one lane with its function map
         env:
           QUAL_SOURCE_SHA: ${{ steps.source.outputs.sha }}

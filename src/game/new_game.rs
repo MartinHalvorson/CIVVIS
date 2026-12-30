@@ -64,6 +64,25 @@ impl Game {
         Ok(game.finish_opening(&options))
     }
 
+    /// Of a board that has been decided on, keep only who was on it: the players,
+    /// cities and units, and what the host said of them. The next board needs those
+    /// to tell which of its ids is whose. It is built while this one is still held,
+    /// and the map and all that was worked out on it are most of a board.
+    pub fn keep_only_who_was_there(&mut self) {
+        self.map.tiles = Default::default();
+        self.vision = Default::default();
+        self.vision_frames = Default::default();
+        self.routing = Default::default();
+        self.route_scratch = Default::default();
+        self.memo = Default::default();
+        self.query_memo = Default::default();
+        self.attack_reach_cache = Default::default();
+        self.remembered_under = Default::default();
+        self.visibility_batch = Default::default();
+        self.spy_menus = Default::default();
+        self.log = Default::default();
+    }
+
     /// Both decision workers rebuild the same host board. Generating a game
     /// first leaves the opening units' sight, travel and discoveries behind
     /// even after erasing every tile. Start with player slots and unknown

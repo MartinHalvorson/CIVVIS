@@ -5,7 +5,8 @@ const THEIRS: &str = "Orthodoxy";
 
 /// A board of `majors` civilizations where the second has founded a religion.
 fn board(majors: usize) -> Game {
-    let mut g = Game::new_full(majors, 48, 24, 581144, 250, 0, false);
+    let width = 48.max(8 * majors as i32 + 8);
+    let mut g = Game::new_full(majors, width, 24, 581144, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -37,8 +38,8 @@ fn seat(g: &Game, on: bool) -> AdvancedAi {
 }
 
 #[test]
-fn a_small_table_with_religion_open_is_the_only_game_it_reads() {
-    for majors in 2..=4 {
+fn a_table_of_any_size_with_religion_open_is_the_only_game_it_reads() {
+    for majors in 2..=6 {
         let mut g = board(majors);
         assert!(
             seat(&g, true).fights_the_converter(),
@@ -48,7 +49,6 @@ fn a_small_table_with_religion_open_is_the_only_game_it_reads() {
         g.victory_conditions.religious = false;
         assert!(!seat(&g, true).fights_the_converter());
     }
-    assert!(!seat(&board(5), true).fights_the_converter());
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn a_founder_with_more_bonuses_is_met_early_at_three_and_more() {
 fn a_bench_seat_that_plays_as_a_live_one_does_not_meet_it_early() {
     let g = board_with_a_stronger_founder(5);
     let mut ai = seat(&g, true);
-    assert!(ai.meets_the_converter_early(&g, 0, 1));
+    assert!(ai.fights_the_converter() && ai.meets_the_converter_early(&g, 0, 1));
     ai.set_keeps_its_assignment();
     ai.reads_the_table(&g, 0);
     assert!(!ai.fights_the_converter());
@@ -117,7 +117,6 @@ fn a_discount_on_our_own_yields_makes_nobody_else_stronger() {
     assert!(g.handicap_yield_pct(0).production < 0.0);
     assert_eq!(g.handicap_yield_pct(1).production, 0.0);
     let ai = seat(&g, true);
-    assert!(!ai.fights_the_converter());
     assert!(!ai.meets_the_converter_early(&g, 0, 1));
     assert!(!ai.culture_leader_bars_pact(&g, 0, 1));
 }
@@ -161,21 +160,15 @@ fn the_war_opens_at_the_first_city_that_turns() {
 }
 
 #[test]
-fn a_larger_table_answers_only_the_stronger_founder() {
+fn a_larger_table_answers_every_founder_and_meets_only_the_stronger_early() {
     let mut g = board_with_a_stronger_founder(5);
     g.players[2].religion = Some("Islam".into());
     let ai = seat(&g, true);
-    assert!(ai.answers_the_faith_of(&g, 0, 1));
-    assert!(!ai.answers_the_faith_of(&g, 0, 2), "on level terms with us");
-    assert!(!seat(&g, false).answers_the_faith_of(&g, 0, 1));
-    let four = seat(&board_with_a_stronger_founder(4), true);
-    assert!(four.answers_the_faith_of(&board_with_a_stronger_founder(4), 0, 2));
-
-    g.players[1].religion = None;
-    assert!(
-        !seat(&g, true).fights_the_converter(),
-        "the stronger rival has founded nothing"
-    );
+    for founder in [1, 2] {
+        assert!(ai.answers_the_faith_of(&g, 0, founder));
+        assert_eq!(ai.meets_the_converter_early(&g, 0, founder), founder == 1);
+        assert!(!seat(&g, false).answers_the_faith_of(&g, 0, founder));
+    }
 }
 
 #[test]
@@ -188,8 +181,92 @@ fn a_seat_with_only_stronger_rivals_keeps_the_later_answer() {
             !ai.meets_the_converter_early(&g, 0, 1),
             "{majors} civilizations"
         );
-        assert_eq!(ai.answers_the_faith_of(&g, 0, 1), majors <= SMALL_TABLE);
+        assert!(ai.answers_the_faith_of(&g, 0, 1));
     }
+}
+
+#[test]
+fn beside_a_person_a_larger_table_leaves_its_own_religion_seat_alone() {
+    for majors in 4..=6 {
+        let mut g = level_board(majors);
+        let mut ai = seat(&g, true);
+        assert!(ai.answers_the_faith_of(&g, 0, 1), "{majors} computers");
+        ai.table_has_one_faith = true;
+        ai.reads_the_table(&g, 0);
+        assert_eq!(ai.answers_the_faith_of(&g, 0, 1), majors <= SMALL_TABLE);
+        g.human_seats = [1].into();
+        ai.reads_the_table(&g, 0);
+        assert!(ai.answers_the_faith_of(&g, 0, 1), "the person's");
+    }
+}
+
+/// Every city of the first `convert` rivals of the founder, seat 1, turned to it.
+fn turn_others(g: &mut Game, convert: usize) {
+    for pid in (2..).take(convert) {
+        for cid in g.player_city_ids(pid) {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pressure.clear();
+            city.pressure.insert(THEIRS.into(), 1000.0);
+        }
+        assert!(g.civ_follows_religion(pid, THEIRS));
+    }
+}
+
+#[test]
+fn a_faith_that_holds_a_third_of_the_others_gets_no_pact() {
+    // Majors, and the converts among the founder's rivals that make a third.
+    for (majors, third) in [(4, 1), (6, 2), (7, 2)] {
+        for converts in 0..=third {
+            let mut g = level_board(majors);
+            turn_others(&mut g, converts);
+            let barred = converts == third;
+            let ai = seat(&g, true);
+            assert_eq!(
+                ai.faith_war_v2_bars_pact(&g, 0, 1),
+                barred,
+                "{converts} of {majors}"
+            );
+            assert_eq!(ai.converter_bars_pact(&g, 0, 1), barred);
+            assert!(!ai.converter_bars_pact(&g, 0, 2), "a rival with no faith");
+            assert!(!seat(&g, false).converter_bars_pact(&g, 0, 1));
+        }
+    }
+}
+
+/// World Rankings counts a convert we have never met without naming it, so the
+/// founder met today is no friend for it.
+#[test]
+fn a_convert_we_have_never_met_counts_toward_the_third() {
+    let mut g = level_board(4);
+    turn_others(&mut g, 1);
+    let stranger = 2;
+    g.players[0].met.remove(&stranger);
+    g.players[stranger].met.remove(&0);
+    let view = g.player_decision_view(0);
+    assert_eq!(view.religious_conversion_from_host(1), Some((1, 4)));
+    assert_eq!(view.majority_religion_of(stranger), None, "not whose it is");
+    assert_eq!(view.religious_conversion_from_host(3), None, "no founder");
+    assert!(seat(&view, true).faith_war_v2_bars_pact(&view, 0, 1));
+
+    // A founder we have not met shows nothing at all.
+    g.players[0].met.remove(&1);
+    g.players[1].met.remove(&0);
+    let view = g.player_decision_view(0);
+    assert_eq!(view.religious_conversion_from_host(1), None);
+}
+
+#[test]
+fn a_live_seat_asks_the_third_only_with_the_gene() {
+    let mut g = level_board(6);
+    turn_others(&mut g, 2);
+    Arc::make_mut(&mut g.host_observed).insert((4, 8));
+    let mut ai = seat(&g, true);
+    ai.enable_faith_war_at_match_point_2();
+    assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.converter_bars_pact(&g, 0, 1));
+    ai.enable_converter_gets_no_pact();
+    assert!(ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(ai.converter_bars_pact(&g, 0, 1));
 }
 
 /// Seat 0 of a live board with `faith-war-at-match-point-2`, told `table`, once
@@ -315,4 +392,30 @@ fn large_no_barbarians_board_skips_handicap_only_early_converter_pact_bar() {
         ai.meets_the_converter_early(&with_barbs, 0, 1),
         "Barbarian-active board preserves legacy handicap early-converter bar"
     );
+}
+
+/// The rules of `--rival-mod rhai-5-live` are frozen, so the defence our own
+/// seats got at larger tables does not reach the chairs that stand for RHAI.
+#[test]
+fn a_chair_that_stands_for_rhai_keeps_the_rules_it_was_measured_with() {
+    let frozen = |g: &Game| {
+        let mut rhai = seat(g, true);
+        rhai.set_rival_rules_frozen();
+        rhai.reads_the_table(g, 0);
+        rhai
+    };
+    for majors in [6, 10] {
+        let mut g = level_board(majors);
+        turn_others(&mut g, majors / 2);
+        let ours = seat(&g, true);
+        assert!(ours.answers_the_faith_of(&g, 0, 1), "{majors} players");
+        assert!(ours.faith_war_v2_bars_pact(&g, 0, 1), "{majors} players");
+        let rhai = frozen(&g);
+        assert!(!rhai.guards_its_faith, "{majors} players");
+        assert!(!rhai.answers_the_faith_of(&g, 0, 1), "{majors} players");
+        assert!(!rhai.faith_war_v2_bars_pact(&g, 0, 1), "{majors} players");
+    }
+    // With four civilizations or fewer they had it already.
+    let g = level_board(4);
+    assert!(frozen(&g).answers_the_faith_of(&g, 0, 1));
 }

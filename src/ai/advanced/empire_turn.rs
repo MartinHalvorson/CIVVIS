@@ -35,6 +35,7 @@ struct HostReviews {
     builder: Option<builder_policy::BuilderReview>,
     upkeep: Option<host_government_deck::UpkeepReview>,
     campus: Option<campus_policy::CampusReview>,
+    opening_finishes: outgunned_seat_opens_armed::OpeningFinishes,
 }
 
 /// The queues the war holds, read before diplomacy can end it.
@@ -75,6 +76,7 @@ impl AdvancedAi {
             builder: self.native_builder_review.take(),
             upkeep: self.host_upkeep_review(g, pid),
             campus: self.host_campus_review(g, pid),
+            opening_finishes: self.take_opening_finishes(g, pid),
         };
         self.forget_the_last_turn(g, pid);
         self.notice_what_happened(g, pid);
@@ -86,6 +88,7 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        self.take_simultaneous_turn_initiative(g, pid);
         let prev_prod_builders = self.base.prod_tiles_call_the_builders;
         let prev_band_stage = self.base.band_plays_its_stage;
         let prev_band_bar = self.base.bands_draw_from_the_bar;
@@ -615,6 +618,7 @@ impl AdvancedAi {
     fn modernize_the_army(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !self.fund_native_duel_emergency_ranged_upgrade(g, pid, plan) {
             self.fund_domination_upgrades(g, pid, plan);
+            self.fund_timing_push_upgrades(g, pid, plan);
         }
         self.modernize_science_core(g, pid);
         // Modernization normally waits until after every purchase. A defender
@@ -754,6 +758,7 @@ impl AdvancedAi {
                 // near the Spaceport once Royal Society stands. Exact no-op while
                 // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
                 self.buy_royal_society_builder(g, pid, plan);
+                self.buy_magnus_chop_builder(g, pid, plan);
             }
         }
         if self.victory_planning && defense == DefensePurchase::None && !fresh_war_chest {
@@ -821,7 +826,9 @@ impl AdvancedAi {
         mut war: WarQueues,
         continents_shooter: Option<(u32, Item)>,
     ) -> Openings {
-        let early_prod_hook = self.early_prod_ranker.is_some() || self.forced_early_prod.is_some();
+        let early_prod_hook = self.early_prod_ranker.is_some()
+            || self.mid_late_prod_ranker.is_some()
+            || self.forced_early_prod.is_some();
         let idle_cities_before: Vec<u32> = if early_prod_hook {
             g.player_city_ids(pid)
                 .into_iter()
@@ -1600,12 +1607,15 @@ impl AdvancedAi {
         self.compare_route_income(g, pid);
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
-        self.claim_opening_archer(g, pid);
+        self.claim_opening_archer(g, pid, &reviews.opening_finishes);
         // `duel-grows-first-then-guards`: the Colosseum's three builds, and
         // the end of the turn's hold on Walls. No-op with the gene off.
         self.claim_the_colosseum(g, pid);
         Self::release_the_early_walls(g, early_walls);
-        if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
+        if self.early_prod_ranker.is_some()
+            || self.mid_late_prod_ranker.is_some()
+            || self.forced_early_prod.is_some()
+        {
             self.reassert_early_prod_override(g, pid);
         }
         self.review_queue_production_cards(g, pid);

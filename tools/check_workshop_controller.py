@@ -35,7 +35,8 @@ def relevant(changes: set[str] | None) -> bool:
         "tools/test_workshop_worker_ci.py", ".github/scripts/workshop-worker-ci.sh",
         ".github/workflows/tests.yml", "src/strategies.rs", "src/bin/civvis_orders/embedded.rs",
         "deploy/live-mod-arms.txt", "deploy/live-force-on.txt", "deploy/hotseat-force-on.txt",
-        "deploy/large-table-force-off.txt", "deploy/lane-force-on/", "docs/gene_ledger.json",
+        "deploy/large-table-force-off.txt", "deploy/large-table-force-on.txt",
+        "deploy/lane-force-on/", "docs/gene_ledger.json",
         "src/ai/advanced/genes.rs",
     )) for path in changes)
 

@@ -1,4 +1,4 @@
-//! With four civilizations or fewer the computer defends its cities against
+//! At a table of our own seats the computer defends its cities against
 //! conversion.
 //!
 //! A Religious Victory needs every other civilization to follow the faith. The
@@ -10,8 +10,15 @@
 //! spreaders at our cities, open a defensive war when they are about to turn
 //! our majority, keep two soldiers at home for it. It is off by default because
 //! the screen that sets defaults seats six, where one rival's faith rarely
-//! decides a game. This turns it on for the whole of a small one, unless it is
+//! decides a game. This turns it on for the whole of a table, unless it is
 //! played in teams. `docs/VICTORY_GENES.md`, section 12, has the tables.
+//!
+//! It did so with four civilizations or fewer until 2026-12-30: "on level terms
+//! one rarely decides so large a game". One seat that keeps to Religion does.
+//! Against five of our strategies it won 238 of 300 games, against nine 64 of
+//! 150. The war alone does not stop it: the last civilization it lacked was its
+//! friend or its ally, so the seat also refuses a founder whose faith holds a
+//! third of the others every pact (`converter-gets-no-pact`).
 //!
 //! That answer waits until the faith is one civilization from winning. Against
 //! a computer with a higher level's bonuses it comes too late: at King one such
@@ -23,10 +30,10 @@
 //! turns, and there is a soldier at home for each city while its spreaders are
 //! near. On level terms that costs more than it saves and nothing changes.
 //!
-//! With five or more nobody else's faith is answered: on level terms one rarely
-//! decides so large a game. A person's is, at once and at any size, where the
-//! other seats leave Religion to one of theirs (`one_faith_at_the_table`): with
-//! fewer founders about, theirs spreads faster.
+//! Where the other seats leave Religion to one of theirs beside a person
+//! (`one_faith_at_the_table`), five or more still leave that seat's crusade
+//! alone and answer the person's faith, at once and at any size: with fewer
+//! founders about, theirs spreads faster.
 //!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, and so does a bench seat that stands for one
@@ -36,7 +43,8 @@
 //! answer the person's faith.
 use super::*;
 
-/// The most civilizations, ourselves included, one faith soon converts.
+/// The most civilizations, ourselves included, at which a seat answers every
+/// founder even beside a person whose table leaves Religion to one of its own.
 const SMALL_TABLE: usize = 4;
 
 impl AdvancedAi {
@@ -53,13 +61,15 @@ impl AdvancedAi {
                     && Self::another_is_no_stronger(g, pid, rival.id)
             })
         };
-        let live = self.plays_as_a_live_seat(g, pid);
         self.guards_its_faith = self.adaptive_early_victory
             && g.victory_conditions.religious
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
                 rivals > 0
                     && (self.has_met_the_persons_faith(g, pid)
-                        || (!live && (rivals < SMALL_TABLE || stronger_founder())))
+                        || (!self.plays_as_a_live_seat(g, pid)
+                            && (rivals < SMALL_TABLE
+                                || self.answers_founders_at_a_large_table()
+                                || stronger_founder())))
             });
     }
 
@@ -74,19 +84,31 @@ impl AdvancedAi {
     }
 
     /// Whether this seat answers the faith `rival` founded: with the gene or at
-    /// a small table anybody's, at a larger one only a stronger rival's. Never the
-    /// faith our own table plays for.
+    /// a table anybody's. On a larger live board, and beside a person at a larger
+    /// table that leaves Religion to one of its own, only the person's or a
+    /// stronger rival's. Never the faith our own table plays for.
     pub(super) fn answers_the_faith_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
         !self.is_our_tables_faith(g, rival)
             && (self.faith_war_at_match_point_2
                 || (self.guards_its_faith
-                    && (Self::rivals_without_teams(g, pid)
-                        .is_some_and(|rivals| rivals < SMALL_TABLE)
+                    && ((self.answers_founders_at_a_large_table()
+                        && !self.plays_as_a_live_seat(g, pid))
+                        || Self::rivals_without_teams(g, pid)
+                            .is_some_and(|rivals| rivals < SMALL_TABLE)
                         || self.meets_the_converter_early(g, pid, rival))))
     }
 
+    /// Whether five civilizations or more are a table that answers every founder.
+    /// Not where Religion is left to one of the table's own seats, and not for
+    /// the chairs that stand for RHAI (`set_rival_rules_frozen`): they keep the
+    /// rules they were measured with. It reached them for some hours on
+    /// 2026-12-30, and our Religion seat won 9 of 192 Series 5 tables, not 21.
+    fn answers_founders_at_a_large_table(&self) -> bool {
+        !self.table_has_one_faith && !self.rival_rules_frozen
+    }
+
     /// Whether this seat plays `faith-war-at-match-point-2` against anybody:
-    /// with the gene, at a small table, or for a founder with more bonuses.
+    /// with the gene, at a table, or for a person's faith.
     pub(super) fn fights_the_converter(&self) -> bool {
         self.faith_war_at_match_point_2 || self.guards_its_faith
     }
@@ -103,13 +125,14 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether `rival` is met before its faith is close to winning: it plays
-    /// with more bonuses than we do, and we are not alone against it, or it is
-    /// the person whose table plays for one faith. The early
-    /// war won no more duels, and cost a seat among three King rivals games and
-    /// cities.
+    /// Whether `rival`, once we know it, is answered before its faith is close
+    /// to winning: it plays with more bonuses than we do, and we are not alone
+    /// against it, or it is the person whose table plays for one faith. The
+    /// early war won no more duels, and cost a seat among three King rivals
+    /// games and cities.
     pub(super) fn meets_the_converter_early(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.guards_its_faith
+            && g.has_met(pid, rival)
             && (self.is_the_persons_faith(g, rival)
                 || (!self.large_no_barbarians_planning_game(g)
                     && Self::has_more_bonuses(g, pid, rival)

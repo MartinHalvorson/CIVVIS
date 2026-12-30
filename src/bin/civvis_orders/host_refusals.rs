@@ -19,6 +19,8 @@ use super::*;
 mod discarded_rebase;
 #[path = "host_refusals/empty_queue.rs"]
 mod empty_queue;
+#[path = "host_refusals/focus_rollback.rs"]
+mod focus_rollback;
 
 /// Plots the host will not walk a unit onto, learned from moves that went
 /// nowhere.
@@ -111,6 +113,7 @@ pub(super) struct HostMoveRefusals {
     /// A release on the opening board can reflect changes since last turn.
     /// Only a focus tried and released in this turn tests today's workers.
     same_turn_focus: std::collections::BTreeMap<i64, ProductionFocus>,
+    focus_trials: focus_rollback::Trials,
     /// A failed long route gets individually planned steps on the next turn.
     /// This does not label known terrain impassable after a transient failure.
     pub(super) local_retry: std::collections::BTreeMap<i64, (u32, (i32, i32))>,
@@ -199,6 +202,7 @@ impl HostMoveRefusals {
             self.same_turn_deal_orders.clear();
             self.same_turn_museum_swap_sent = false;
             self.same_turn_focus.clear();
+            self.focus_trials.begin_turn(state.turn);
             self.same_turn_production_orders.clear();
         }
         // A planner may revise a queue several times before this batch is
@@ -475,6 +479,7 @@ impl HostMoveRefusals {
                         && city.food_surplus < 0.0
                 }) {
                     *attempt = ProductionFocus::Starved;
+                    self.focus_trials.release(state, id);
                 }
                 false
             }
@@ -492,13 +497,20 @@ impl HostMoveRefusals {
                     true
                 }
             }
-            Some("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_CAPPED" | "FAVOR_PRODUCTION_WONDER") => {
-                matches!(
-                    self.same_turn_focus
-                        .entry(id)
-                        .or_insert(ProductionFocus::Requested),
-                    ProductionFocus::Starved
-                )
+            Some(
+                verb @ ("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_CAPPED" | "FAVOR_PRODUCTION_WONDER"),
+            ) => {
+                if matches!(
+                    self.same_turn_focus.get(&id),
+                    Some(ProductionFocus::Starved)
+                ) || self.focus_trials.repeat(state, id, verb)
+                {
+                    return true;
+                }
+                self.same_turn_focus
+                    .entry(id)
+                    .or_insert(ProductionFocus::Requested);
+                false
             }
             _ => false,
         }
@@ -1007,7 +1019,10 @@ impl HostOrderRefusals {
                         reason: reason.clone(),
                         until: None,
                     });
-                    if record.reason == *reason && !after_a_quiet_spell {
+                    if refusal_cause_key(&record.reason) == refusal_cause_key(reason)
+                        && !after_a_quiet_spell
+                    {
+                        record.reason = reason.clone();
                         if !struck_this_turn {
                             record.strikes += 1;
                         }
@@ -1572,6 +1587,95 @@ mod production_focus_tests {
     }
 
     #[test]
+    fn the_same_workers_do_not_retry_yesterdays_starving_spaceport_for_no_gain() {
+        let mut memory = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let mut attempt = |turn, frame, active, production| {
+            let state = StateSnapshot {
+                turn,
+                frame,
+                cities: vec![StateCity {
+                    pop: 14,
+                    housing: Some(15.0),
+                    food_focus_managed: Some(false),
+                    production,
+                    producing: Some("DISTRICT_SPACEPORT".into()),
+                    ..city(262147, active, if active { -5.0 } else { 5.0 })
+                }],
+                ..Default::default()
+            };
+            let mut orders = Vec::new();
+            append_citizen_growth_orders(
+                &Default::default(),
+                &state,
+                false,
+                citizen_growth::ProductionLeans {
+                    space_city: true,
+                    ..Default::default()
+                },
+                &mut orders,
+            );
+            assert_eq!(orders.len(), 1);
+            let verb = if active {
+                "RELEASE_PRODUCTION"
+            } else {
+                "FAVOR_PRODUCTION"
+            };
+            assert_eq!(orders[0].verb.as_deref(), Some(verb));
+            memory.suppress_same_turn_replays(&mut orders, &state, &mut ours)
+        };
+        assert_eq!(attempt(164, 1, false, 71.0), 0);
+        assert_eq!(attempt(164, 2, true, 71.0), 0);
+        assert_eq!(attempt(165, 0, false, 71.0), 1);
+        assert_eq!(attempt(165, 1, false, 71.0), 1);
+        assert_eq!(attempt(166, 0, false, 71.0), 0);
+        assert_eq!(attempt(166, 1, true, 71.0), 0);
+        assert_eq!(attempt(167, 0, false, 72.0), 0);
+    }
+
+    #[test]
+    fn a_wonder_retries_when_the_work_changed_or_the_switch_gained_production() {
+        let temple = "BUILDING_MAHABODHI_TEMPLE";
+        let attempt = |gain: f64, next: &str, new_food: f64, frame: u32| {
+            let mut memory = HostMoveRefusals::default();
+            let mut ours = std::collections::BTreeMap::new();
+            let mut send = |turn, frame, build: &str, prod, food, active| {
+                let state = StateSnapshot {
+                    turn,
+                    frame,
+                    cities: vec![StateCity {
+                        production: prod,
+                        producing: Some(build.to_owned()),
+                        food_focus_managed: Some(false),
+                        ..city(12, active, food)
+                    }],
+                    ..Default::default()
+                };
+                let verb = if active {
+                    "RELEASE_PRODUCTION"
+                } else {
+                    "FAVOR_PRODUCTION_WONDER"
+                };
+                let mut orders = vec![Order {
+                    kind: "city_focus",
+                    subject: Some(12),
+                    verb: Some(verb.into()),
+                    pos: None,
+                }];
+                memory.suppress_same_turn_replays(&mut orders, &state, &mut ours)
+            };
+            assert_eq!(send(92, 0, temple, 14.0, 5.0, false), 0);
+            assert_eq!(send(92, frame, temple, 14.0 + gain, -3.0, true), 0);
+            send(93, 0, next, 14.0, new_food, false)
+        };
+        assert_eq!(attempt(0.0, temple, 5.0, 1), 1);
+        assert_eq!(attempt(0.0, temple, 5.0, 0), 0);
+        assert_eq!(attempt(1.0, temple, 5.0, 1), 0);
+        assert_eq!(attempt(0.0, temple, 6.0, 1), 0);
+        assert_eq!(attempt(0.0, "BUILDING_POTALA_PALACE", 5.0, 1), 0);
+    }
+
+    #[test]
     fn a_shorter_finish_is_tried_once_per_city_and_turn() {
         let mut memory = HostMoveRefusals::default();
         let mut ours = std::collections::BTreeMap::new();
@@ -1757,5 +1861,79 @@ mod production_focus_tests {
             0
         );
         assert_eq!(next_turn.len(), 1);
+    }
+
+    #[test]
+    fn dynamic_readback_values_accumulate_refusal_strikes_without_merging_distinct_causes() {
+        let order = Order {
+            kind: "produce",
+            subject: Some(65536),
+            verb: Some("BUILDING_WATER_MILL".to_string()),
+            pos: None,
+        };
+        let issued = IssuedOrder {
+            kind: "produce".to_string(),
+            subject: Some(65536),
+            verb: Some("BUILDING_WATER_MILL".to_string()),
+            pos: None,
+        };
+        let check = |why: &str| OrderCheck {
+            order: issued.clone(),
+            verdict: Verdict::Failed(why.to_string()),
+        };
+
+        let mut refusals = HostOrderRefusals::default();
+        // Background queue shifts across three consecutive turns while the same
+        // Water Mill request keeps failing (`producing=*`).
+        refusals.observe(&[check("producing=BUILDING_GRANARY")], 40);
+        assert!(refusals.withheld(&order, 41).is_none());
+        refusals.observe(&[check("producing=UNIT_BUILDER")], 41);
+        assert!(refusals.withheld(&order, 42).is_none());
+        refusals.observe(&[check("producing=nothing")], 42);
+        assert_eq!(
+            refusals.withheld(&order, 43),
+            Some("producing=nothing"),
+            "third consecutive producing=* failure must trigger cooldown with latest readback"
+        );
+
+        // Distinct structural causes without shared key=value prefix must NOT merge.
+        let war_order = Order {
+            kind: "war",
+            subject: Some(2),
+            verb: Some("DECLARE_FORMAL_WAR".to_string()),
+            pos: None,
+        };
+        let war_issued = IssuedOrder {
+            kind: "war".to_string(),
+            subject: Some(2),
+            verb: Some("DECLARE_FORMAL_WAR".to_string()),
+            pos: None,
+        };
+        let war_check = |why: &str| OrderCheck {
+            order: war_issued.clone(),
+            verdict: Verdict::Failed(why.to_string()),
+        };
+        let mut war_refusals = HostOrderRefusals::default();
+        war_refusals.observe(&[war_check("not_at_war")], 50);
+        war_refusals.observe(&[war_check("not_at_war")], 51);
+        war_refusals.observe(&[war_check("cannot_declare")], 52);
+        assert!(
+            war_refusals.withheld(&war_order, 53).is_none(),
+            "switching to a genuinely different static cause resets the strike counter"
+        );
+    }
+}
+
+/// Strip volatile host-state suffixes (`producing=*`, `research=*`, `civic=*`,
+/// `government=*`, `missing=*`, `palace_rehang_not_moved:left=*,arrived=*`) so
+/// consecutive failures of the same order do not reset their strike counter
+/// when the background queue, research, or deck changes between turns.
+fn refusal_cause_key(reason: &str) -> &str {
+    match reason.split_once(':') {
+        Some((head, tail)) if tail.contains('=') => head,
+        _ => match reason.split_once('=') {
+            Some((key, _)) if !key.is_empty() => key,
+            _ => reason,
+        },
     }
 }

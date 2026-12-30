@@ -135,7 +135,7 @@ STANDARD_MODS_SUMMARY = (
 SETUPS = (
     ("quick", "Quick game: it starts by itself"),
     ("crowded", "Crowded 7/4P Pangaea"),
-    ("single", "Single Player: CIVVIS plays your computer rivals"),
+    ("single", "Single Player: CIVVIS plays your computer opponents"),
     ("mine", "I choose the map and my leader in Civ VI"),
     ("resume", "Resume a saved Hot Seat game"),
 )
@@ -1371,8 +1371,9 @@ def ended_text(reason: str | None, mod_installed: bool, civ_running: bool,
     """How a Play ended, for a person, from the harness's `reason`."""
     reason = reason or ""
     if single and not reason.startswith("Civ VI closed"):
-        return ("Civilization VI's own AI plays your rivals from here. Press Play, then load "
-                "your game again, to have CIVVIS take them back.")
+        return ("Civilization VI's own AI plays your opponents from here. Save and reload with "
+                "CIVVIS AI fix enabled to switch to the built-in mod engine, or press Play and "
+                "load your game again to have this app take them back.")
     if reason.startswith("Civ VI closed"):
         said = "Civilization VI was closed, so CIVVIS stopped with it."
     elif reason.startswith("another game"):
@@ -1443,15 +1444,15 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
     if now.get("phase") == "playing" and snapshot.civ_running:
         seats, turn = now.get("seats") or [], now.get("turn")
         if now.get("all_defeated"):
-            return View("single_none", "All CIVVIS rivals have been defeated",
-                        "Keep this window open if you want CIVVIS to play any rival that returns to the game.",
+            return View("single_none", "All CIVVIS opponents have been defeated",
+                        "Keep this window open if you want CIVVIS to play any opponent that returns to the game.",
                         secondary=stop)
         if not seats:
-            return View("single_none", "CIVVIS has no rival in this game",
+            return View("single_none", "CIVVIS has no opponent in this game",
                         "Choose AI gives this game's computer players to Civilization VI's own "
                         "AI. Start a game with another choice and CIVVIS joins it by itself.",
                         secondary=stop, tone="warn")
-        rivals = "your computer rival" if len(seats) == 1 else f"your {len(seats)} computer rivals"
+        opponents = "your computer opponent" if len(seats) == 1 else f"your {len(seats)} computer opponents"
         levels = now.get("levels") or {}
 
         def name(level):
@@ -1461,23 +1462,23 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
             return label
 
         selected = name(now.get("requested"))
-        # Older saves can have different levels. Only living rivals count.
+        # Older saves can have different levels. Only living opponents count.
         reported = {name(levels.get(str(seat))) for seat in seats}
         known = reported - {""}
         detail = ""
         if len(known) > 1:
-            detail = "CIVVIS rivals reported different bonus levels."
+            detail = "CIVVIS opponents reported different bonus levels."
         elif selected and known and selected not in known:
             detail = f"You selected {selected}. The game reported {next(iter(known))}."
         elif now.get("bonus_error"):
-            detail = f"The game could not verify {selected or 'the selected bonuses'} for every rival."
+            detail = f"The game could not verify {selected or 'the selected bonuses'} for every opponent."
         if detail:
             return View("single_playing", "Check CIVVIS bonuses",
                         f"Turn {turn}. {detail} To change bonuses, start a new game "
                         "with the standard starting rules.", secondary=stop, tone="warn")
         if now.get("pending_units"):
             return View("single_playing", "Waiting for room for bonus units",
-                        f"Turn {turn}. CIVVIS plays {rivals}. The game will retry "
+                        f"Turn {turn}. CIVVIS plays {opponents}. The game will retry "
                         "each turn until there is space.",
                         secondary=stop, tone="warn")
         confirmed = ""
@@ -1485,9 +1486,9 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
             # Older Workshop saves report the level even when a unit is still waiting.
             confirmed = f" CIVVIS bonus level confirmed at {next(iter(known))}."
         elif selected:
-            confirmed = f" Checking {selected} as each rival takes a turn."
-        return View("single_playing", "CIVVIS is playing your rivals",
-                    f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} Keep this window open. "
+            confirmed = f" Checking {selected} as each opponent takes a turn."
+        return View("single_playing", "CIVVIS is playing your opponents",
+                    f"Turn {turn}. CIVVIS plays {opponents}.{confirmed} Keep this window open. "
                     "Save, load or start another game as usual.",
                     secondary=stop, tone="good")
     return (starting_screen(snapshot, want, stop)
@@ -1560,7 +1561,7 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
             # `civ6_solo.py --person` names its own runs so: started with Civ VI
             # (`start_with_civ.py`) or from a terminal, and no window's.
             return View("other", "CIVVIS is already playing",
-                        "It is running beside Civilization VI and plays the computer rivals of "
+                        "It is running beside Civilization VI and plays the computer opponents of "
                         "your Single Player games. It needs nothing from this window, and ends "
                         "when you quit the game. For a Hot Seat game, stop it here first.",
                         primary=("Look again", "refresh"),
@@ -2488,7 +2489,8 @@ def closing_loss(snapshot: Snapshot) -> str | None:
         return "Civilization VI stays open, and every seat becomes a person's."
     now = snapshot.single or {}
     if snapshot.civ_running and now.get("phase") == "playing" and now.get("seats"):
-        return "Civilization VI stays open, and its own AI plays your rivals from here."
+        return ("Civilization VI stays open, and its own AI plays your opponents from here "
+                "(save and reload with CIVVIS AI fix enabled to switch to the built-in mod engine).")
     return None
 
 

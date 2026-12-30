@@ -15,6 +15,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
+use super::modifiers::SeatSight;
 use super::*;
 use crate::game::city_roster::CityVisionStamps;
 use crate::shared_sort::SharedSort;
@@ -87,24 +88,10 @@ pub(super) struct PrecomputedVisionKey {
     city_stamps: Option<Arc<CityVisionStamps>>,
 }
 
-const UNIT_SIGHT_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-
-#[inline(always)]
-fn mix2(a: u64, b: u64) -> u64 {
-    let mut key = (UNIT_SIGHT_SEED ^ a).wrapping_mul(UNIT_SIGHT_SEED);
-    key ^= key >> 29;
-    key = (key ^ b).wrapping_mul(UNIT_SIGHT_SEED);
-    key ^ (key >> 29)
-}
-
-#[inline(always)]
-fn mix3(a: u64, b: u64, c: u64) -> u64 {
-    mix2(mix2(a, b), c)
-}
-
 /// One unit's addend in its owner's sight stamp: what it is, where it
 /// stands, where it patrols, and what it was promoted with. Avalanched
-/// before it is summed; see [`super::vision_avalanche`].
+/// before it is summed; see [`UnitKey::done`]. `bonus` is what the
+/// seat's bundles add to its sight, if anything.
 #[inline]
 fn unit_sight_key(
     id: u32,
@@ -112,22 +99,25 @@ fn unit_sight_key(
     pos: Pos,
     patrol: Option<Pos>,
     promotions: impl Iterator<Item = u32>,
+    bonus: Option<i64>,
 ) -> u64 {
-    let mut key = mix2(
+    let mut key = UnitKey::of(
         (u64::from(id) << 32) | u64::from(kind),
         (u64::from(pos.0 as u32) << 32) | u64::from(pos.1 as u32),
     );
     if let Some(patrol) = patrol {
-        key = mix3(
-            key,
+        key = key.and(
             1,
             (u64::from(patrol.0 as u32) << 32) | u64::from(patrol.1 as u32),
         );
     }
     for promotion in promotions {
-        key = mix3(key, 2, u64::from(promotion));
+        key = key.and(2, u64::from(promotion));
     }
-    super::vision_avalanche(key)
+    if let Some(bonus) = bonus {
+        key = key.and(3, bonus as u64);
+    }
+    key.done()
 }
 
 /// How many boards a store of derived maps remembers on one thread: the
@@ -676,32 +666,36 @@ impl Game {
     /// entry in `vision_frames.unit_stamps` acts as the uncomputed sentinel, so
     /// computed stamps map `0` to `1` (stamps are only ever compared with each
     /// other).
+    ///
+    /// Beside it, for a seat with bundles that speak of sight, whether it holds
+    /// until a unit moves all the same: no unit of the seat has a sight that
+    /// its wounds or its embarking would change.
     fn compute_viewer_unit_vision_stamp(
         &self,
         viewer: usize,
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
-    ) -> u64 {
-        let has_unit_sight_mods = self.player_has_unit_sight_modifiers(viewer);
+    ) -> (u64, bool) {
+        let seat_sight = self.seat_sight(viewer);
+        let mut settled = seat_sight.as_ref().is_some_and(SeatSight::has_bundles);
         let mut sum = 0u64;
         let mut fold_uids = |uids: &[u32]| {
             for &uid in uids {
                 let Some(unit) = self.units.get(&uid) else {
                     continue;
                 };
-                let mut unit_key = unit_sight_key(
+                let bonus = seat_sight.as_ref().and_then(|seat| {
+                    settled = settled && seat.is_settled_for(unit.kind);
+                    let bonus = self.unit_sight_from_seat(seat, unit);
+                    (bonus != 0).then_some(i64::from(bonus))
+                });
+                sum = sum.wrapping_add(unit_sight_key(
                     unit.id,
                     unit.kind.id(),
                     unit.pos,
                     unit.air_patrol_pos,
                     unit.promotions.iter().map(|promotion| promotion.id()),
-                );
-                if has_unit_sight_mods {
-                    let bonus = self.unit_conditional_sight(unit);
-                    if bonus != 0 {
-                        unit_key = mix2(unit_key, bonus as i64 as u64);
-                    }
-                }
-                sum = sum.wrapping_add(unit_key);
+                    bonus,
+                ));
             }
         };
         if let Some(roster) = by_owner.as_ref() {
@@ -711,12 +705,16 @@ impl Game {
         } else {
             self.units.with_owner_ids(viewer, fold_uids);
         }
-        let stamp = mix2(viewer as u64, sum);
-        if stamp == 0 {
-            1
-        } else {
-            stamp
-        }
+        let stamp = vision_key(&[viewer as u64, sum]);
+        (if stamp == 0 { 1 } else { stamp }, settled)
+    }
+
+    /// Whether what is kept of the units' sight of `pid`, a seat with bundles
+    /// that speak of it, holds as long as `epoch` does.
+    #[inline]
+    pub(super) fn sight_is_settled(&self, pid: usize, epoch: u64) -> bool {
+        let settled = self.vision_frames.settled_sight_epochs.borrow();
+        settled.get(pid).copied().flatten() == Some(epoch)
     }
 
     /// Read or lazily populate one viewer's unit-source stamp for its current
@@ -729,9 +727,11 @@ impl Game {
     ) -> u64 {
         // The epoch already includes Discipline's Recon bonus and Leif's
         // naval bonus. Only unit modifiers can change the range independently
-        // of it, for example when an otherwise stationary unit is wounded.
+        // of it, for example when an otherwise stationary unit is wounded, and
+        // only for a unit they ask that of.
         let epoch = self.kept_sight_epoch(viewer);
-        if !self.player_has_unit_effect_modifiers(viewer, "sight")
+        if (!self.player_has_unit_effect_modifiers(viewer, "sight")
+            || self.sight_is_settled(viewer, epoch))
             && self
                 .vision_frames
                 .unit_stamp_epochs
@@ -748,7 +748,20 @@ impl Game {
                 }
             }
         }
-        let computed = self.compute_viewer_unit_vision_stamp(viewer, by_owner);
+        let (computed, settled) = self.compute_viewer_unit_vision_stamp(viewer, by_owner);
+        {
+            let mut epochs = self.vision_frames.settled_sight_epochs.borrow_mut();
+            if epochs.len() <= viewer {
+                epochs.resize(viewer + 1, None);
+            }
+            let now = settled.then_some(epoch);
+            if settled && epochs[viewer] != now {
+                // The union kept under this epoch may be from before the seat
+                // had these bundles. From here on it is read again.
+                self.vision.borrow_mut().clear_unit_union(viewer);
+            }
+            epochs[viewer] = now;
+        }
         {
             let mut slot = self.vision_frames.unit_stamps.borrow_mut();
             let vision_epoch = self.units.vision_epoch();
@@ -1398,7 +1411,8 @@ mod owner_sight_epoch_tests {
     #[test]
     fn units_stepping_apart_do_not_cancel_in_the_sight_stamp() {
         let kind = 7;
-        let key = |uid: u32, pos: Pos| unit_sight_key(uid, kind, pos, None, std::iter::empty());
+        let key =
+            |uid: u32, pos: Pos| unit_sight_key(uid, kind, pos, None, std::iter::empty(), None);
         for a in 50..64u32 {
             for b in a + 1..a + 60 {
                 for xa in (1..60).step_by(2) {
@@ -1425,7 +1439,7 @@ mod owner_sight_epoch_tests {
         game.spawn_test_unit("scout", 0, (8, 12));
         game.spawn_test_unit("galley", 0, (9, 12));
         let read = |g: &Game| {
-            let expected = g.compute_viewer_unit_vision_stamp(0, &mut None);
+            let (expected, _) = g.compute_viewer_unit_vision_stamp(0, &mut None);
             for _ in 0..2 {
                 assert_eq!(g.unit_vision_stamp_for_viewer(0, &mut None), expected);
             }
@@ -1450,6 +1464,66 @@ mod owner_sight_epoch_tests {
         }
     }
 
+    /// Portugal's units see one tile further whatever they do, so what is kept
+    /// of their sight holds until one moves. A Phoenician Settler's sight
+    /// changes where it stands, so a seat with one is looked at every time.
+    #[test]
+    fn a_seats_kept_sight_follows_its_bundles() {
+        for (civ, settles) in [("Portugal", true), ("Phoenicia", false)] {
+            let mut game = Game::new_full(2, 26, 16, 86_114, 100, 0, false);
+            game.players[0].civ = civ.to_string();
+            let settler = game
+                .player_unit_ids(0)
+                .into_iter()
+                .find(|uid| game.units[uid].kind == "settler")
+                .unwrap();
+            let sight = |game: &Game| {
+                let seen =
+                    game.with_tls_height_field(None, |heights| game.player_vision(heights, 0));
+                (0..game.map.tiles.len())
+                    .filter(|&slot| seen.contains(slot))
+                    .collect::<BTreeSet<usize>>()
+            };
+            // The stamp and the sight that go with it, as they are kept and as
+            // a game that keeps nothing works them out.
+            let look = |game: &Game| {
+                let kept = (game.unit_vision_stamp_for_viewer(0, &mut None), sight(game));
+                let mut forgets = game.clone();
+                let silent = "observation_increased_sight_range";
+                forgets.attach_modifier_to_player(0, silent).unwrap();
+                assert!(!forgets.sight_is_settled(0, forgets.kept_sight_epoch(0)));
+                let (stamp, _) = forgets.compute_viewer_unit_vision_stamp(0, &mut None);
+                assert_eq!(kept, (stamp, sight(&forgets)), "{civ}");
+                kept
+            };
+            let settled = |game: &Game| game.sight_is_settled(0, game.kept_sight_epoch(0));
+            let ashore = look(&game);
+            assert_eq!(settled(&game), settles, "{civ}");
+            assert_eq!(look(&game), ashore, "{civ}");
+            // The host says that it embarked where it stands: no epoch moves.
+            let epoch = game.kept_sight_epoch(0);
+            game.units
+                .update_in_place(&settler, |unit| unit.host_embarked = Some((unit.pos, true)))
+                .unwrap();
+            assert_eq!(game.kept_sight_epoch(0), epoch);
+            let at_sea = look(&game);
+            assert_eq!(at_sea == ashore, settles, "{civ}");
+            assert!(at_sea.1.is_superset(&ashore.1), "{civ}");
+            // Without its Settler Phoenicia is as settled as Portugal.
+            game.remove_unit(settler);
+            let without = look(&game);
+            assert!(settled(&game), "{civ}");
+            assert_eq!(look(&game), without, "{civ}");
+            // Another bundle, attached and gone again.
+            let further = "porta_do_cerco_extra_sight";
+            game.attach_modifier_to_player(0, further).unwrap();
+            assert!(!settled(&game), "{civ}: a new bundle is a new look");
+            assert!(look(&game).1.len() > without.1.len(), "{civ}");
+            assert!(game.detach_modifier_from_player(0, further));
+            assert_eq!(look(&game), without, "{civ}");
+        }
+    }
+
     #[test]
     fn a_wounds_based_sight_bonus_needs_a_fresh_look_even_without_motion() {
         let mut game = Game::new_full(2, 26, 16, 86_014, 100, 0, false);
@@ -1471,7 +1545,8 @@ mod owner_sight_epoch_tests {
             .update_in_place(&scout, |unit| unit.hp = 60)
             .unwrap();
         assert_eq!(game.kept_sight_epoch(0), epoch);
-        let wounded = game.compute_viewer_unit_vision_stamp(0, &mut None);
+        let (wounded, settled) = game.compute_viewer_unit_vision_stamp(0, &mut None);
+        assert!(!settled);
         assert_ne!(wounded, plain);
         assert_eq!(stamp(&game), wounded);
         assert!(game.detach_modifier_from_player(0, "wounded_lookout"));

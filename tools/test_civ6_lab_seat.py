@@ -343,6 +343,47 @@ class LabSeat(unittest.TestCase):
             seat.main(["d1", "--label", "base", "--home", "7", "--bin", str(self.binary)])
         claim.assert_not_called()
 
+    def test_with_without_rival_mods_and_economy_marks(self):
+        from civ6_control import rival_mods
+
+        self.args.with_genes = ["settle-sooner", "free-shot-is-taken"]
+        self.args.without_genes = ["one"]
+        self.args.rival_mods = ["rhai-5"]
+        treated = seat.Seat(self.args, self.binary)
+        self.assertEqual(treated.args.civvis_with, ["settle-sooner", "free-shot-is-taken"])
+        self.assertEqual(treated.args.civvis_without, ["one"])
+        self.assertEqual(treated.args.rival_mods, ["rhai-5"])
+        self.assertEqual(treated.report["with_genes"], ["settle-sooner", "free-shot-is-taken"])
+        self.assertEqual(treated.report["without_genes"], ["one"])
+        self.assertEqual(treated.report["rival_mods"], ["rhai-5"])
+        cmd = play.supervised_brain_command(treated.args, treated.out, treated.db, self.binary)
+        self.assertIn("--without", cmd)
+        self.assertEqual(cmd[cmd.index("--without") + 1], "one")
+
+        # Overlapping --with and --without is refused.
+        self.args.without_genes = ["settle-sooner"]
+        with self.assertRaisesRegex(ValueError, "force and withhold"):
+            seat.Seat(self.args, self.binary)
+        self.args.without_genes = ["one"]
+
+        # prepare() syncs rival_mods into the private scratch Mods folder and clears Mods.sqlite.
+        mods_sqlite = treated.root / lab.OPTIONS / "Mods.sqlite"
+        mods_sqlite.parent.mkdir(parents=True, exist_ok=True)
+        mods_sqlite.write_text("cached")
+        with mock.patch.object(lab.Game, "prepare"), mock.patch.object(lab, "BROKEN_OFF", threading.Event()), \
+                mock.patch.object(rival_mods, "sync") as sync_mods:
+            treated.prepare()
+        sync_mods.assert_called_once_with(treated.root / lab.DOCUMENTS / "Mods", ["rhai-5"])
+        self.assertFalse(mods_sqlite.exists())
+
+        # seat event validates active rival_mods against requested mod IDs.
+        rhai_id = rival_mods.REGISTRY["rhai-5"].mod_id
+        treated.event("base", self.good)
+        self.assertIn("wrong seat", treated.fault)
+        treated.fault = None
+        treated.event("base", {**self.good, "rival_mods": [rhai_id]})
+        self.assertIsNone(treated.fault)
+
 
 if __name__ == "__main__":
     unittest.main()

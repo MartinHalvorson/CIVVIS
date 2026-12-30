@@ -331,8 +331,8 @@ impl Changed {
             any: old.rest != new.rest,
             // What is water has no river, and only a shore has a cliff.
             edges: terrain || old.edges != new.edges,
-            // Ice closes a sea.
-            frontier: terrain || before.f != now.f,
+            // Ice closes a sea, and impassability alters terrain traversal.
+            frontier: terrain || before.f != now.f || before.i != now.i,
             resource: before.r != now.r,
             continent: before.ct != now.ct,
         };
@@ -381,6 +381,7 @@ impl<'a> Facts<'a> {
             fw,
             // Compared by [`Changed::between`].
             f: _,
+            i: _,
             r: _,
             ct: _,
             // Where it is, and what the later passes read.
@@ -388,7 +389,6 @@ impl<'a> Facts<'a> {
             y: _,
             o: _,
             oc: _,
-            i: _,
             fa: _,
             io: _,
             d: _,

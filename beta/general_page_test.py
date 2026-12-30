@@ -1332,6 +1332,19 @@ class Drawn(unittest.TestCase):
             matches = re.findall(rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>', PAGE)
             self.assertEqual(len(matches), 6, col)
 
+    def test_chart_pages_have_consistent_mobile_pill_ctas_and_tooltips(self):
+        for filename, selector, link_pat in (
+            ("civs.html", ".civ-play-link", r'<a class="civ-play-link" href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">'),
+            ("interpretability.html", ".int-cta", r'<a class="int-cta" href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">'),
+            ("performance.html", ".speed-aim a:not(.is-quiet)", r'<a href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">Play the AI in Civ VI'),
+            ("general.html", ".gen-play-cta", r'<a class="gen-play-cta" href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">'),
+            ("chronology.html", ".chr-cta a", r'<p class="chr-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">'),
+        ):
+            src = (BETA / filename).read_text(encoding="utf-8")
+            with self.subTest(page=filename):
+                self.assertIn(f"{selector} {{ padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;", src)
+                self.assertRegex(src, link_pat)
+
 
 if __name__ == "__main__":
     unittest.main()

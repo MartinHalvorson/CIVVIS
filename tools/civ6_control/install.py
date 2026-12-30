@@ -20,7 +20,8 @@ Where the mod goes is established by measurement, and there are two places:
 - The modding database indexes that tree by path and mtime, so a newly
   written mod folder is not noticed until ``Mods.sqlite`` is dropped. Without
   that the scan reports the previous contents and the new script never runs.
-- The mod of a game a PERSON plays (``RequireHarness``, the hot seat window) goes
+- The mod of a game a PERSON plays (``RequireHarness``, the hot seat window), and
+  of a league table (``League``, `in_the_user_folder`), goes
   in the one user ``Mods`` folder this build does scan on macOS
   (``civ6_env.scanned_user_mods_dir``, measured 2026-12-04; the two folders an
   earlier note here called unscanned are different folders, and still are). It is
@@ -48,7 +49,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
-from civ6_control import lua_names, player_mods, rival_mods  # noqa: E402
+from civ6_control import cpl, lua_names, player_mods, rival_mods  # noqa: E402
 
 MOD_SOURCE = Path(__file__).resolve().parent / "mod"
 MOD_NAME = "CivvisControl"
@@ -296,6 +297,12 @@ def _frontend_defaults_xml(source: str, config: dict) -> str:
             f"\t<MapSizes>\n\t\t<Update>\n\t\t\t<Where MapSizeType=\"{xml_escape(size)}\"/>\n"
             f"\t\t\t<Set DefaultPlayers=\"{majors}\"/>\n\t\t</Update>\n\t</MapSizes>\n</GameInfo>", 1)
 
+    # `--league`: the lobby switches of a CPL table (no Barbarians, what may be
+    # traded, which alliances exist, resources and starts), from MPH's preset.
+    if config.get("League"):
+        rendered = rendered.replace("\t</ConfigurationUpdates>",
+                                    cpl.lobby_rows(config["League"], ruleset) + "\t</ConfigurationUpdates>", 1)
+
     unresolved = re.findall(r"CIVVIS_DEFAULT_[A-Z_]+", rendered)
     if unresolved:
         raise ValueError(f"unresolved FrontEnd defaults: {sorted(set(unresolved))}")
@@ -327,6 +334,14 @@ def person_facing(config: dict) -> bool:
     return bool(config.get("RequireHarness"))
 
 
+def in_the_user_folder(config: dict) -> bool:
+    """Whether an install of `config` goes in the scanned user `Mods` folder of a
+    Mac that has one: a person's game, and a league table (`--league`). That
+    table brings three other mods, and macOS can ask for a password for each
+    folder changed inside the game's application (live 2026-12-29)."""
+    return person_facing(config) or bool(config.get("League"))
+
+
 def user_install_dir() -> Path | None:
     """The mod's folder in the scanned user `Mods` folder, where there is one."""
     mods = env.scanned_user_mods_dir()
@@ -348,15 +363,15 @@ def _use_finder() -> bool:
 def install_dir(config: dict | None = None) -> Path:
     """Where an install of `config` goes; with no config, where the mod IS.
 
-    The user folder for a person's game on a Mac that has one, the install's
-    `DLC` tree for everything else. Asked without a config (status, uninstall,
+    The user folder for a person's game or a league table on a Mac that has one,
+    the install's `DLC` tree for everything else. Asked without a config (status, uninstall,
     the installed settings) the answer is the user folder while the mod sits
     there (including the Windows non-admin fallback folder) and the `DLC` tree
     otherwise, so the question "is it installed, and as what" needs no memory
     of which kind of run installed it.
     """
     user = user_install_dir()
-    if user is not None and (person_facing(config) if config is not None
+    if user is not None and (in_the_user_folder(config) if config is not None
                              else mod_present(user)):
         return user
     if config is None:
@@ -1545,6 +1560,9 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
             for name, script in scripts.items():
                 (target / name).write_bytes(script)
         modinfo.write_text(text)
+        if config.get("League") and config.get("VictoriesOff"):
+            _bench_database(target, "FrontEndActions", "CivvisLeagueVictories", 100000,
+                            cpl.victories_off_sql(config["VictoriesOff"]))
     else:
         # A lone CIVVIS seat also answers leaders on their turns. In the
         # dRome lab game Quick Deals took DiplomacyActionView at order 99999
@@ -1784,6 +1802,8 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     """
     target = install_dir(config)
     rivals = rival_mods.parse_opponents(config.get("RivalMods"))
+    if config.get("League") and person_facing(config):
+        raise SystemExit("League is for an unattended table's install, not a game a person plays")
     if rivals and person_facing(config):
         raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
     # Our own mod is built or subscribed, not fetched: `own` below installs it.
@@ -1860,7 +1880,8 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
             raise
     rivals_reindex = sync_rival_mods(target, rivals, own, trial)
     companion_reindex = sync_player_mods(target, companion)
-    if drop_index and (_indexed_by_mtime(target) or rivals_reindex or companion_reindex):
+    league_reindex = sync_league_mods(target, bool(config.get("League")))
+    if drop_index and (_indexed_by_mtime(target) or rivals_reindex or companion_reindex or league_reindex):
         _drop_mod_index()
     return target
 
@@ -1904,7 +1925,19 @@ def sync_rival_mods(target: Path, names: list[str], own: bool = False,
     reindex = False
     for place in _copies(target):
         changed = rival_mods.sync(place.parent, names if place == target else [],
-                                  own and place == target, trial if place == target else False)
+                                  own and place == target, trial if place == target else False,
+                                  remove_dir=_remove, replace_dir=_replace_dir)
+        reindex = reindex or (changed and _indexed_by_mtime(place))
+    return reindex
+
+
+def sync_league_mods(target: Path, wanted: bool) -> bool:
+    """The CPL league's mods (`cpl.HOTSEAT_MODS`) beside `target` when the table
+    is a league one, and beside no copy otherwise: they change the rules."""
+    reindex = False
+    for place in _copies(target):
+        changed = cpl.sync(place.parent, wanted and place == target,
+                           remove_dir=_remove, replace_dir=_replace_dir)
         reindex = reindex or (changed and _indexed_by_mtime(place))
     return reindex
 
@@ -1917,7 +1950,10 @@ def uninstall() -> bool:
     """
     removed = False
     for target in _copies(install_dir()):
-        if rival_mods.sync(target.parent, []) and _indexed_by_mtime(target):
+        if (rival_mods.sync(target.parent, [], remove_dir=_remove, replace_dir=_replace_dir)
+                and _indexed_by_mtime(target)):
+            _drop_mod_index()
+        if cpl.sync(target.parent, False, remove_dir=_remove) and _indexed_by_mtime(target):
             _drop_mod_index()
         if player_mods.uninstall(target.parent, remove_dir=_remove):
             if _indexed_by_mtime(target):

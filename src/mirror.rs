@@ -1126,6 +1126,13 @@ pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String
 /// All readers see the same prefix until the host submits another frame.
 #[cfg(any(target_arch = "wasm32", test))]
 pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) {
+    append_embedded_board(path, lines, reset, 0);
+}
+
+/// The same for the board of `turn`. A sweep of the map in it is merged here
+/// and stays out of the log (`EventsRead::merge_sweep`).
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn append_embedded_board(path: &std::path::Path, lines: &str, reset: bool, turn: u32) {
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         if reset || slot.as_ref().is_none_or(|read| read.path != path) {
@@ -1152,21 +1159,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 requested_state: None,
             });
         }
-        let read = slot.as_mut().unwrap();
-        let text = std::rc::Rc::make_mut(&mut read.text);
-        let from = text.len();
-        // Settled turns leave the log, so it soon stops growing. Doubling it
-        // would hold twice the room, and the game never gives memory back.
-        if text.capacity() - from <= lines.len() {
-            text.reserve_exact(lines.len() + (256 << 10));
-        }
-        text.push_str(lines);
-        if !lines.is_empty() && !lines.ends_with('\n') {
-            text.push('\n');
-        }
-        if text.len() > from {
-            read.recent.append(text, from);
-        }
+        slot.as_mut().unwrap().append(lines, turn);
     });
 }
 
@@ -3592,6 +3585,7 @@ const RIVAL_KEYS: &[&str] = &[
     "tradeable_luxuries",
     "luxury_asks_unpriced",
     "our_tradeable_resources",
+    "our_luxury_menu_complete",
     "tradeable_strategics",
     "captives_of_ours",
     "opinion_modifiers",
@@ -3668,7 +3662,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "founded_religion", "founded_religions", "religion_beliefs",
         "holy_city", "inquisition_launched",
         "taken_religion_beliefs", "religions", "prophet_pending",
-        "policies", "available_policies", "policy_slots", "policy_change", "gold", "gold_per_turn",
+        "policies", "available_policies", "policy_slots", "policy_slot_types", "policy_change", "gold", "gold_per_turn",
         "unit_maintenance_total", "building_maintenance_total", "district_maintenance_total",
         "faith", "faith_per_turn",
         "faith_sources", "science",
@@ -4236,6 +4230,50 @@ fn apply_host_research(
     apply_research_quotes(game, state, unmapped);
     research_tree::apply(game, state, unmapped);
     civic_tree::apply(game, state, unmapped);
+}
+
+/// The policy slots the host shows, by kind. A kind another mod added holds no
+/// card the planner knows, so it is not counted. None when no kind came across.
+fn host_policy_slots(state: &StateSnapshot) -> Option<crate::rules::PolicySlots> {
+    let kinds = state.policy_slot_types.as_ref()?;
+    let count = |kind: &str| kinds.get(kind).copied().unwrap_or(0).max(0);
+    let slots = crate::rules::PolicySlots {
+        military: count("SLOT_MILITARY"),
+        economic: count("SLOT_ECONOMIC"),
+        diplomatic: count("SLOT_DIPLOMATIC"),
+        wildcard: count("SLOT_WILDCARD"),
+    };
+    (slots.military + slots.economic + slots.diplomatic + slots.wildcard > 0).then_some(slots)
+}
+
+/// Keep what sets the host's policy slots apart from ours. The plan fills the
+/// slots there are, so one too many of ours costs a card of the deck, and one
+/// too few stays empty for the whole game.
+fn step_policy_slots(ctx: &mut HostStepCtx<'_>) {
+    let game = &mut *ctx.game;
+    game.players[0].host_slot_shift = None;
+    let Some(government) = game.players[0].government.as_deref().map(Name::new) else {
+        return;
+    };
+    let Some(host) = host_policy_slots(ctx.state).filter(|_| !game.in_anarchy(0)) else {
+        return;
+    };
+    let ours = game.ruled_slots_under(0, Some(government.as_str()));
+    let shift = crate::rules::PolicySlots {
+        military: host.military - ours.military,
+        economic: host.economic - ours.economic,
+        diplomatic: host.diplomatic - ours.diplomatic,
+        wildcard: host.wildcard - ours.wildcard,
+    };
+    if [
+        shift.military,
+        shift.economic,
+        shift.diplomatic,
+        shift.wildcard,
+    ] != [0; 4]
+    {
+        game.players[0].host_slot_shift = Some((government, shift));
+    }
 }
 
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.
@@ -8104,6 +8142,8 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
         &[
             ("player_ages", BOTH, step_player_ages),
             ("district_progress", BOTH, step_district_progress),
+            // After the wonders, dedications and resolutions that give slots.
+            ("policy_slots", BOTH, step_policy_slots),
             ("record_host_observed", BOTH, step_record_host_observed),
         ],
     ),
@@ -8977,13 +9017,21 @@ pub fn rebuild_from_state(
                 // Potala Palace or its like: civvis-20261223T054123Z lost
                 // Scripture, Wars of Religion and Raj from turn 138 on.
                 game.players[0].government = Some(name);
+                game.players[0].host_unmapped_government = false;
+                game.players[0].host_policy_slots = None;
             }
             None => {
+                game.players[0].government = None;
+                game.players[0].host_unmapped_government = true;
+                game.players[0].host_policy_slots = host_policy_slots(state);
                 if !unmapped.contains(civ6) {
                     unmapped.push(civ6.clone());
                 }
             }
         }
+    } else {
+        game.players[0].host_unmapped_government = false;
+        game.players[0].host_policy_slots = None;
     }
     // The seat's government HISTORY, not just its present. Returning to a
     // used government costs Anarchy and `do_government` charges it — but only
@@ -10482,9 +10530,19 @@ impl LiveMirror {
             if let Some(name) = civvis_node_name(&self.game.rules.governments, civ6, "GOVERNMENT_")
             {
                 self.game.players[0].government = Some(name);
-            } else if !self.unmapped.contains(civ6) {
-                self.unmapped.push(civ6.clone());
+                self.game.players[0].host_unmapped_government = false;
+                self.game.players[0].host_policy_slots = None;
+            } else {
+                self.game.players[0].government = None;
+                self.game.players[0].host_unmapped_government = true;
+                self.game.players[0].host_policy_slots = host_policy_slots(state);
+                if !self.unmapped.contains(civ6) {
+                    self.unmapped.push(civ6.clone());
+                }
             }
+        } else {
+            self.game.players[0].host_unmapped_government = false;
+            self.game.players[0].host_policy_slots = None;
         }
         // History too, same as the rebuild path: without it the planner prices
         // a return switch as Anarchy-free and re-proposes it forever.

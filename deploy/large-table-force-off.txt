@@ -34,7 +34,6 @@ campus-building-claims-the-queue
 capital-campus-before-the-plaza
 science-seat-campus-before-the-settler
 science-seat-writes-first
-science-threat-denial
 
 # Settlers and Builders
 builders-cover-the-worked-backlog
@@ -75,3 +74,37 @@ outgunned-seat-opens-armed
 retainers-garrison-the-short-cities
 shared-danger
 wall-sortie-skips-the-encampment
+
+# Rules that cost Production and Science at a table of ten
+# (docs/eval/2026-12-29-large-table-genome.md). The decider plays 20 of these by
+# itself; the launcher turns them off with `--without`.
+army-upgrade-materials
+campus-buildings-first
+culture-seat-builds-past-the-deterrent
+defeated-majors-leave-the-board
+denial-spies-cover-every-racer
+diplo-seat-wonder-claim
+diplomatic-contender-eliminated
+domination-joins-the-race
+domination-specializes-earlier
+enter-the-prophet-race-2
+faith-bank-raises-the-chapel
+founding-voyage-3
+friendship-spares-the-converter
+garrison-under-fire
+industry-before-the-army
+pass-picket-2
+racer-spies-steal-while-they-wait
+raided-city-builds-its-walls
+relief-column-marches
+religion-seat-enhances-before-the-inquisition
+religion-seat-founds-first
+religion-seat-seeks-the-unseen-rival
+retainers-leads-an-amenity-crisis
+saved-work-is-seen
+science-denial-every-pad
+science-denounce-names-the-leader
+science-seat-monuments
+score-seat-fills-its-district-slots
+tribute-buys-the-friendship-2
+upkeep-waits-for-the-income

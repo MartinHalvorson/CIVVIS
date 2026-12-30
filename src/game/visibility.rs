@@ -13,6 +13,7 @@
 
 use std::sync::OnceLock;
 
+use super::modifiers::{SeatSight, SightBundle};
 use super::*;
 
 mod first_meeting;
@@ -251,6 +252,8 @@ pub(crate) struct UnitVisionTable {
     promo_sight: Vec<f64>,
     promo_see_through_woods: Vec<f64>,
     promo_camouflage: Vec<f64>,
+    /// What bundles say of how far units see: see `Game::seat_sight`.
+    pub(super) bundles: Vec<SightBundle>,
 }
 
 impl UnitVisionTable {
@@ -379,6 +382,7 @@ impl UnitVisionTable {
             promo_sight,
             promo_see_through_woods,
             promo_camouflage,
+            bundles: SightBundle::all(rules),
         }
     }
 
@@ -523,6 +527,9 @@ struct UnitVisionSig {
 
 #[inline]
 fn hash_unit_vision_sig(acc: u64, sig: UnitVisionSig) -> u64 {
+    if !LISTS_ARE_HASHED {
+        return acc;
+    }
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
     let a = (u64::from(sig.uid) << 32) | u64::from(sig.kind_id);
     let b = (u64::from(sig.origin.0 as u32) << 32) | u64::from(sig.origin.1 as u32);
@@ -2259,10 +2266,6 @@ impl Game {
         );
     }
 
-    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_RAY_CACHE_AUDIT` set, every unit ray
-    /// the cache answers is cast again and compared, and a difference panics
-    /// naming the unit: the way to find a sight input the ray cache's stamp
-    /// (`Game::height_field`) does not fold.
     /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_MEMORY_AUDIT` set, every tile in
     /// sight that the memory pass keeps as already reconciled is compared
     /// with its memory, and a difference panics.
@@ -2285,22 +2288,43 @@ impl Game {
         }
     }
 
+    /// How many reads of a kept answer the self-check `switch` lets by for each one
+    /// it works out again, that one included: 0 while it is off, the number it is set
+    /// to, or 1. Large tables read so many that all of them would cost hours.
+    pub(crate) fn self_check_one_in(switch: &str) -> u64 {
+        std::env::var_os(switch).map_or(0, |asked| {
+            let number = asked.to_str().and_then(|number| number.parse().ok());
+            number.unwrap_or(1).max(1)
+        })
+    }
+
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_RAY_CACHE_AUDIT` set, every unit ray
+    /// the cache answers is cast again and compared, and a difference panics
+    /// naming the unit: the way to find a sight input the ray cache's stamp
+    /// (`Game::height_field`) does not fold. A number above 1 in the switch
+    /// checks one read in that many, and this says whether it is this one.
     #[inline]
     fn ray_cache_audit_enabled() -> bool {
         use std::sync::atomic::{AtomicU8, Ordering};
+        /// 0 before the switch is read, then one more than what it says.
         static STATE: AtomicU8 = AtomicU8::new(0);
+        #[cold]
+        fn asked(state: u8) -> bool {
+            use std::sync::atomic::AtomicU64;
+            static READS: AtomicU64 = AtomicU64::new(0);
+            let every = if state == 0 {
+                let every = Game::self_check_one_in("CIVVIS_RAY_CACHE_AUDIT").min(254);
+                STATE.store(every as u8 + 1, Ordering::Relaxed);
+                every
+            } else {
+                u64::from(state) - 1
+            };
+            every > 0 && READS.fetch_add(1, Ordering::Relaxed).is_multiple_of(every)
+        }
         match STATE.load(Ordering::Relaxed) {
             1 => false,
             2 => true,
-            _ => {
-                #[cold]
-                fn init() -> bool {
-                    let on = std::env::var_os("CIVVIS_RAY_CACHE_AUDIT").is_some();
-                    STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
-                    on
-                }
-                init()
-            }
+            state => asked(state),
         }
     }
 
@@ -2531,13 +2555,17 @@ impl Game {
         let tiles = grid.values().as_slice();
         let tiles_len = tiles.len();
         let owner_epoch = self.kept_sight_epoch(pid);
+        let seat_sight = self.seat_sight(pid);
+        // What is kept of a seat's sight is kept under its epoch. A bundle may
+        // let a unit see further with that standing still.
+        let kept_holds = !seat_sight.as_ref().is_some_and(SeatSight::has_bundles)
+            || self.sight_is_settled(pid, owner_epoch);
         self.units.with_owner_ids(pid, |owner_uids| {
             if owner_uids.is_empty() {
                 return;
             }
             if !audit {
-                let has_unit_sight_mods = self.player_has_unit_sight_modifiers(pid);
-                if !has_unit_sight_mods {
+                if kept_holds {
                     if let Some(seen) =
                         self.vision
                             .borrow()
@@ -2563,15 +2591,13 @@ impl Game {
                             continue;
                         };
                         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
+                        let promo_packed = if unit.promotions.is_empty() && seat_sight.is_none() {
                             0
                         } else {
                             let sight_delta = unit_vis.promo_sight(unit)
-                                + if has_unit_sight_mods {
-                                    self.unit_conditional_sight(unit)
-                                } else {
-                                    0
-                                };
+                                + seat_sight
+                                    .as_ref()
+                                    .map_or(0, |seat| self.unit_sight_from_seat(seat, unit));
                             let stw_promo = unit_vis.promo_see_through_woods(unit);
                             ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
                         };
@@ -2585,10 +2611,12 @@ impl Game {
                         bucket_hashes[b] = hash_unit_vision_sig(bucket_hashes[b], sig);
                         whole_sigs.push(sig);
                     }
-                    whole_hash ^= whole_sigs.len() as u64;
-                    for &bh in &bucket_hashes {
-                        whole_hash = (whole_hash ^ bh).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-                        whole_hash ^= whole_hash >> 29;
+                    if LISTS_ARE_HASHED {
+                        whole_hash ^= whole_sigs.len() as u64;
+                        for &bh in &bucket_hashes {
+                            whole_hash = (whole_hash ^ bh).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                            whole_hash ^= whole_hash >> 29;
+                        }
                     }
                 } else {
                     for &uid in owner_uids {
@@ -2596,15 +2624,13 @@ impl Game {
                             continue;
                         };
                         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
+                        let promo_packed = if unit.promotions.is_empty() && seat_sight.is_none() {
                             0
                         } else {
                             let sight_delta = unit_vis.promo_sight(unit)
-                                + if has_unit_sight_mods {
-                                    self.unit_conditional_sight(unit)
-                                } else {
-                                    0
-                                };
+                                + seat_sight
+                                    .as_ref()
+                                    .map_or(0, |seat| self.unit_sight_from_seat(seat, unit));
                             let stw_promo = unit_vis.promo_see_through_woods(unit);
                             ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
                         };
@@ -2996,9 +3022,9 @@ impl Game {
                 .vision
                 .borrow()
                 .unit_union(stamp, pid, tiles_len, owner_epoch)
-                // Never read, above, for a seat whose units a modifier lets see
-                // further: one kept from before the modifier is not wrong.
-                .filter(|_| !self.player_has_unit_sight_modifiers(pid))
+                // Never read, above, where a modifier may have let units see
+                // further since: one kept from before that is not wrong.
+                .filter(|_| kept_holds)
                 .map(|s| Arc::clone(s.bits()));
             self.rebase_ray_cache(stamp);
             let names = VisibilityNames::get();

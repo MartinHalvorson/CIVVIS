@@ -150,7 +150,12 @@ impl AdvancedAi {
     /// The one city a Missionary with charges to spare would spread to from
     /// where it stands on a live board, when our faith still wants that city
     /// and no earlier charge this turn already covers it.
-    fn spread_worth_taking_here(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
+    pub(in crate::ai::advanced) fn spread_worth_taking_here(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<u32> {
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
             || !g.victory_conditions.religious

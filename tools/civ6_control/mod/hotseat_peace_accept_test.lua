@@ -180,7 +180,16 @@ local function deal(dir, a, b)
 	function d:RemoveItemByID(id)
 		for i, item in ipairs(list) do if item.id == id then table.remove(list, i); return end end
 	end
-	function d:Validate() note("validate") end
+	function d:Validate()
+		note("validate")
+		-- `lose(item)`: what the engine leaves of an item on OUR copy of a
+		-- deal: false drops it, a number is its amount.
+		if opts.lose == nil or dir ~= DealDirection.OUTGOING or a ~= 2 then return end
+		for i = #list, 1, -1 do
+			local left = opts.lose(list[i])
+			if left == false then table.remove(list, i) elseif type(left) == "number" then list[i].amount = left end
+		end
+	end
 	function d:IsValid() return opts.dealValid ~= false end
 	return d
 end
@@ -755,6 +764,93 @@ check("at peace: written down as landed", field(last("peace_ai_offer"), "phase")
 check("for the turn it was sent", field(last("peace_ai_offer"), "accepted_turn"), tostring(turn))
 war[4] = true
 
+-- ★★ Our copy of their package loses a gift. rhai5-ffa-20261230T124207Z turn
+-- 72: Georgia's peace for 29 Gold with two gifts to seat 3 stopped at
+-- `mirror_differs`, was refused, and a city fell two turns later.
+local paid = { { kind = DealItemTypes.GOLD, from = 2, amount = 29, duration = 0 }, gifts[2], gifts[3] }
+local function short(extra, lose)
+	trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = {}, nil, nil, nil
+	turn = turn + 5
+	package(extra)
+	opts.lose = lose
+	order("peace", 4)
+	opts.lose = nil
+end
+local function silkless(item) if item.kind == DealItemTypes.RESOURCES then return false end end
+short(paid, silkless)
+check("a copy one gift short is accepted", field(last("peace_ai_offer"), "phase"), "accepted")
+check("ACCEPTED sent once", logged("send:ACCEPTED:2>4"), 1)
+check("nothing refused", logged("send:REJECTED"), 0)
+sent = items("outgoing", 2, 4)
+check("with everything but that gift", #sent, 4)
+check("our 29 Gold in it", sent[3] and sent[3].from == 2 and sent[3].amount, 29)
+check("the gift is written down",
+	last("peace_ai_offer"):find('"mirror_lacks":["get|RESOURCE|RESOURCE_DYES||30|1>none"]', 1, true) ~= nil, true)
+
+short(paid, function(item) if item.kind == DealItemTypes.GOLD and item.from == 4 then return 1 end end)
+check("so is one with a smaller gift", field(last("peace_ai_offer"), "phase"), "accepted")
+check("and both amounts are written down",
+	last("peace_ai_offer"):find("get|GOLD|||30|2>1", 1, true) ~= nil, true)
+
+for _, case in ipairs({
+	{ "our Gold is missing", function(item) if item.kind == DealItemTypes.GOLD and item.from == 2 then return false end end },
+	{ "we pay less", function(item) if item.kind == DealItemTypes.GOLD and item.from == 2 then return 28 end end },
+	{ "we would get more", function(item) if item.kind == DealItemTypes.GOLD and item.from == 4 then return 3 end end },
+	{ "no peace is left in it", function(item)
+		if item.kind == DealItemTypes.AGREEMENTS then return false end end },
+}) do
+	short(paid, case[2])
+	check("not when " .. case[1], logged("send:ACCEPTED"), 0)
+	check("which is written down", field(last("peace_ai_offer"), "accept_why"), "mirror_differs")
+end
+
+CivvisControlConfig.HotseatAiPeaceShortGifts = false
+short(paid, silkless)
+check("switched off, a copy one gift short is not accepted", logged("send:ACCEPTED"), 0)
+check("but still written down", last("peace_ai_offer"):find("mirror_lacks", 1, true) ~= nil, true)
+CivvisControlConfig.HotseatAiPeaceShortGifts = nil
+
+-- A peace binds both sides whichever lists it.
+short(paid, function(item) if item.kind == DealItemTypes.AGREEMENTS and item.from == 4 then return false end end)
+check("a copy with our peace item alone is accepted", field(last("peace_ai_offer"), "phase"), "accepted")
+
+-- ★★ An AI's peace that lists its own side only. rhai5-ffa-20261230T124207Z:
+-- the Cree's peace for nothing stood from turn 76, three turns after our own
+-- last ask, and priced as no peace.
+local function onesided(extra, since)
+	trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = nil, nil, nil
+	turn = turn + 5
+	package(extra, true)
+	table.remove(working.outgoing[4][2], 2)
+	trade.aiPeaceTried = { [4] = since and turn - since or nil }
+	return order("peace", 4)
+end
+onesided()
+check("their one-sided peace is accepted", field(last("peace_ai_offer"), "phase"), "accepted")
+check("ACCEPTED sent once", logged("send:ACCEPTED:2>4"), 1)
+check("nothing refused or withdrawn", logged("send:REJECTED") + logged("send:CLOSED"), 0)
+sent = items("outgoing", 2, 4)
+check("with their peace item alone", #sent == 1 and sent[1].from, 4)
+onesided(nil, 3)
+check("also inside our own retry window", logged("send:ACCEPTED:2>4"), 1)
+onesided({ paid[1] }, 3)
+check("but not one that costs us Gold", logged("send:"), 0)
+onesided({ paid[1] })
+check("which waits for the window", logged("send:ACCEPTED:2>4"), 1)
+-- Our copy cannot be sent: the window stands and nothing is refused.
+opts.lose = function() return false end
+onesided(nil, 3)
+opts.lose = nil
+check("inside the window a failed accept refuses nothing", logged("send:"), 0)
+check("and leaves the window as it was", trade.aiPeaceTried[4], turn - 3)
+CivvisControlConfig.HotseatOneSidedPeace = false
+onesided()
+check("switched off, it is no peace", logged("send:"), 0)
+CivvisControlConfig.HotseatOneSidedPeace = nil
+offer(1, {})
+table.remove(working.outgoing[1][2], 2)
+check("a CIVVIS seat's one-sided peace is not taken", order("peace", 1) ~= "peace_accepted", true)
+
 -- Turns 48 to 63: peace for 3 Gold and 1 a turn of ours, inside the budget.
 trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
 pending, working = { [2] = { [4] = true } }, {}
@@ -778,8 +874,46 @@ package({ { kind = DealItemTypes.GOLD, from = 2, amount = 20, duration = 30 } })
 check("past the budget: the tick takes nothing", tick(player, 2, turn), 0)
 check("nothing accepted", logged("send:ACCEPTED"), 0)
 
--- Our own ask still pending beside it: withdrawn, their package kept, and
+-- A deal of ours beside it (rhai5-ffa-20261230T043713Z, Korea's free peace
+-- to seat 9 at turn 66): accepted all the same, nothing withdrawn first.
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+pending, working = { [2] = { [4] = true } }, {}
+turn = turn + 6
+order("peace", 4)
+package(nil, true)
+opts.sticky = true
+check("a free peace beside a deal of ours is taken at once", tick(player, 2, turn), 1)
+check("ACCEPTED once", logged("send:ACCEPTED:2>4"), 1)
+check("nothing of ours withdrawn first", logged("send:CLOSED"), 0)
+check("theirs not refused", logged("send:REJECTED"), 0)
+check("no proposal", logged("send:PROPOSED"), 0)
+check("written down as accepted", field(last("peace_ai_offer"), "phase"), "accepted")
+check("over a deal of ours", field(last("peace_ai_offer"), "ours_pending"), "true")
+check("nothing kept for later", (trade.aiPeaceQueued or {})[4], nil)
+opts.sticky = nil
+-- The war over with our ask still pending: the ask is withdrawn.
+war[4] = nil
+pending = { [2] = { [4] = true } }
+tick(player, 2, turn)
+check("at peace: landed", field(last("peace_ai_offer"), "phase"), "accept_landed")
+check("our leftover ask is withdrawn", logged("send:CLOSED:2>4"), 1)
+check("and that is written down", field(last("peace_ai_offer"), "withdrawn"), "true")
+war[4] = true
+-- An empty deal of ours that went with the peace: nothing to withdraw.
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+pending, working = { [2] = { [4] = true } }, {}
+turn = turn + 6
+order("peace", 4)
+package(nil, true)
+tick(player, 2, turn)
+war[4], pending = nil, {}
+tick(player, 2, turn)
+check("nothing pending at peace: nothing withdrawn", logged("send:CLOSED"), 0)
+war[4] = true
+
+-- With that switched off, our own ask is withdrawn, their package kept, and
 -- accepted on the frame ours is gone.
+CivvisControlConfig.HotseatAiPeaceOverOurs = false
 trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
 pending, working = { [2] = { [4] = true } }, {}
 turn = turn + 6
@@ -822,6 +956,8 @@ working.outgoing[4][2][3] = { kind = DealItemTypes.GOLD, from = 2, amount = 25, 
 check("moved past the budget: nothing accepted", tick(player, 2, turn), 0)
 check("written down", field(last("peace_ai_offer"), "accept_why"), "price_moved")
 check("no ACCEPTED", logged("send:ACCEPTED"), 0)
+
+CivvisControlConfig.HotseatAiPeaceOverOurs = nil
 
 -- An accept that does not land: still at war a turn on. One miss is not
 -- the end of accepts; after two that war goes back to the offer back.
