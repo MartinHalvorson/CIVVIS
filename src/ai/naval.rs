@@ -885,6 +885,16 @@ impl BasicAi {
 /// only valid for the `&Game` they were built against, so a `WaterwayCharts`
 /// lives for one question and is dropped with it.
 /// `naval_recon_early_exit_agrees_with_the_full_walk` asserts the agreement.
+struct WaterwayCacheStamp {
+    grid: crate::world::TileGridWeak,
+    topology: crate::world::Topology,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    pid: usize,
+    can_cross_ocean: bool,
+    explored_state_id: u64,
+    explored_len: usize,
+}
+
 struct WaterwayBuffers {
     /// Per map tile: generation tag for `component_of`.
     comp_gen: Vec<u32>,
@@ -895,6 +905,9 @@ struct WaterwayBuffers {
     /// Reusable BFS buffers across walks.
     members: Vec<usize>,
     frontier: VecDeque<usize>,
+    components: Vec<WaterwayTotals>,
+    cached_stamp: Option<WaterwayCacheStamp>,
+    cached_comp_gen: u32,
     next_comp_gen: u32,
     next_walk_gen: u32,
 }
@@ -907,6 +920,9 @@ impl WaterwayBuffers {
             queued_by: Vec::new(),
             members: Vec::new(),
             frontier: VecDeque::new(),
+            components: Vec::new(),
+            cached_stamp: None,
+            cached_comp_gen: 0,
             next_comp_gen: 0,
             next_walk_gen: 0,
         }
@@ -1006,9 +1022,11 @@ impl WaterwayRulesInfo {
     }
 }
 
+const WATERWAY_POOL_WAYS: usize = 4;
+
 thread_local! {
-    static WATERWAY_POOL: std::cell::RefCell<Option<WaterwayBuffers>> =
-        const { std::cell::RefCell::new(None) };
+    static WATERWAY_POOL: std::cell::RefCell<[Option<WaterwayBuffers>; WATERWAY_POOL_WAYS]> =
+        const { std::cell::RefCell::new([const { None }; WATERWAY_POOL_WAYS]) };
 }
 
 #[inline]
@@ -1040,19 +1058,19 @@ pub(super) struct WaterwayCharts {
     /// Generation tag marking entries in `buf.component_of` that belong to this instance.
     active_comp_gen: u32,
     buf: Option<WaterwayBuffers>,
-    components: Vec<WaterwayTotals>,
 }
 
 impl Drop for WaterwayCharts {
     fn drop(&mut self) {
         if let Some(buf) = self.buf.take() {
             WATERWAY_POOL.with(|cell| {
-                if let Ok(mut slot) = cell.try_borrow_mut() {
-                    if slot.as_ref().is_none_or(|existing| {
-                        buf.component_of.capacity() >= existing.component_of.capacity()
-                    }) {
-                        *slot = Some(buf);
-                    }
+                if let Ok(mut slots) = cell.try_borrow_mut() {
+                    let victim = slots
+                        .iter()
+                        .position(Option::is_none)
+                        .unwrap_or(WATERWAY_POOL_WAYS - 1);
+                    slots[..=victim].rotate_right(1);
+                    slots[0] = Some(buf);
                 }
             });
         }
@@ -1104,7 +1122,6 @@ impl WaterwayCharts {
             lake,
             active_comp_gen: 0,
             buf: None,
-            components: Vec::new(),
         }
     }
 
@@ -1131,17 +1148,78 @@ impl WaterwayCharts {
         }
     }
 
-    fn ensure_buffers(&mut self, tile_count: usize) {
-        if self.buf.is_none() {
-            let mut buf = WATERWAY_POOL
-                .with(|cell| cell.borrow_mut().take())
-                .unwrap_or_else(WaterwayBuffers::new);
-            buf.next_comp_gen = buf.next_comp_gen.wrapping_add(1);
-            if buf.next_comp_gen == 0 {
-                buf.comp_gen.fill(0);
-                buf.next_comp_gen = 1;
+    fn ensure_buffers(&mut self, g: &Game, tile_count: usize) {
+        let exp = &g.players[self.pid].explored;
+        let exp_state = exp.state_id();
+        let exp_len = exp.len();
+        let rules_ptr = std::sync::Arc::as_ptr(&g.rules);
+        let matches_now = |s: &WaterwayCacheStamp| {
+            s.pid == self.pid
+                && s.can_cross_ocean == self.can_cross_ocean
+                && s.explored_state_id == exp_state
+                && s.explored_len == exp_len
+                && s.topology == g.map.topology
+                && s.grid.matches(&g.map.tiles)
+                && s.rules_weak.strong_count() > 0
+                && std::ptr::eq(s.rules_weak.as_ptr(), rules_ptr)
+        };
+        if let Some(buf) = self.buf.as_mut() {
+            if !buf.cached_stamp.as_ref().is_some_and(matches_now) {
+                buf.next_comp_gen = buf.next_comp_gen.wrapping_add(1);
+                if buf.next_comp_gen == 0 {
+                    buf.comp_gen.fill(0);
+                    buf.next_comp_gen = 1;
+                }
+                buf.components.clear();
+                buf.cached_comp_gen = buf.next_comp_gen;
+                buf.cached_stamp = Some(WaterwayCacheStamp {
+                    grid: g.map.tiles.weak_token(),
+                    topology: g.map.topology,
+                    rules_weak: std::sync::Arc::downgrade(&g.rules),
+                    pid: self.pid,
+                    can_cross_ocean: self.can_cross_ocean,
+                    explored_state_id: exp_state,
+                    explored_len: exp_len,
+                });
+                self.active_comp_gen = buf.cached_comp_gen;
             }
-            self.active_comp_gen = buf.next_comp_gen;
+        } else {
+            let (mut buf, hit) = WATERWAY_POOL.with(|cell| {
+                if let Ok(mut slots) = cell.try_borrow_mut() {
+                    if let Some(idx) = slots.iter().position(|slot| {
+                        slot.as_ref()
+                            .and_then(|b| b.cached_stamp.as_ref())
+                            .is_some_and(matches_now)
+                    }) {
+                        return (slots[idx].take().unwrap(), true);
+                    }
+                    if let Some(buf) = slots.iter_mut().rev().find_map(Option::take) {
+                        return (buf, false);
+                    }
+                }
+                (WaterwayBuffers::new(), false)
+            });
+            if hit {
+                self.active_comp_gen = buf.cached_comp_gen;
+            } else {
+                buf.next_comp_gen = buf.next_comp_gen.wrapping_add(1);
+                if buf.next_comp_gen == 0 {
+                    buf.comp_gen.fill(0);
+                    buf.next_comp_gen = 1;
+                }
+                buf.components.clear();
+                buf.cached_comp_gen = buf.next_comp_gen;
+                buf.cached_stamp = Some(WaterwayCacheStamp {
+                    grid: g.map.tiles.weak_token(),
+                    topology: g.map.topology,
+                    rules_weak: std::sync::Arc::downgrade(&g.rules),
+                    pid: self.pid,
+                    can_cross_ocean: self.can_cross_ocean,
+                    explored_state_id: exp_state,
+                    explored_len: exp_len,
+                });
+                self.active_comp_gen = buf.cached_comp_gen;
+            }
             self.buf = Some(buf);
         }
         let buf = self.buf.as_mut().unwrap();
@@ -1158,7 +1236,7 @@ impl WaterwayCharts {
         I: IntoIterator<Item = Pos>,
     {
         let grid_tiles = g.map.tiles.values().as_slice();
-        self.ensure_buffers(grid_tiles.len());
+        self.ensure_buffers(g, grid_tiles.len());
         let comp_gen = self.active_comp_gen;
         let mut union = WaterwayTotals::default();
         let mut counted = SmallList::<u32, 8>::new(0);
@@ -1186,7 +1264,11 @@ impl WaterwayCharts {
                     Some(known) => known,
                 };
                 if counted.push_new(id) {
-                    union = union.with(self.components[id as usize]);
+                    let part = self.buf.as_ref().unwrap().components[id as usize];
+                    union = union.with(part);
+                    if union.can_chart() {
+                        return true;
+                    }
                 }
             }
             union.can_chart()
@@ -1267,8 +1349,8 @@ impl WaterwayCharts {
                 // so far already licenses the whole component: mark what was
                 // reached (visited and queued) as one chartable component.
                 if totals.can_chart() {
-                    let id = self.components.len() as u32;
-                    self.components.push(totals);
+                    let id = buf.components.len() as u32;
+                    buf.components.push(totals);
                     for &member in &buf.members {
                         buf.comp_gen[member] = comp_gen;
                         buf.component_of[member] = id;
@@ -1314,7 +1396,7 @@ impl WaterwayCharts {
                 // chartable part kept above: this water is that water.
                 if buf.comp_gen[next] == comp_gen {
                     let known = buf.component_of[next];
-                    if self.components[known as usize].can_chart() {
+                    if buf.components[known as usize].can_chart() {
                         for &member in &buf.members {
                             buf.comp_gen[member] = comp_gen;
                             buf.component_of[member] = known;
@@ -1330,8 +1412,8 @@ impl WaterwayCharts {
                 buf.frontier.push_back(next);
             }
         }
-        let id = self.components.len() as u32;
-        self.components.push(totals);
+        let id = buf.components.len() as u32;
+        buf.components.push(totals);
         for &member in &buf.members {
             buf.comp_gen[member] = comp_gen;
             buf.component_of[member] = id;

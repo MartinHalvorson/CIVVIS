@@ -1072,5 +1072,46 @@ class RandomEventsAreAudited(unittest.TestCase):
                 self.assertIn("naval_units", row, key)
 
 
+class TreeEffectsAreAudited(unittest.TestCase):
+    def test_shipped_tree_effects_pass_structural_audit(self):
+        self.assertEqual(civ6_fidelity.check_tree_effects(), [])
+
+    def test_orphaned_or_duplicated_tree_effects_are_refused(self):
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            (data / "techs.json").write_text(
+                json.dumps({"sailing": {"modifiers": ["SAILING_BUNDLE"]}}),
+                encoding="utf-8",
+            )
+            (data / "civics.json").write_text(
+                json.dumps({"state_workforce": {"governor_title": 1, "repeatable": False}}),
+                encoding="utf-8",
+            )
+            (data / "modifiers.json").write_text(
+                json.dumps({"SAILING_BUNDLE": {"effects": {"embark_builders": True}}}),
+                encoding="utf-8",
+            )
+            (data / "tree_effects.json").write_text(
+                json.dumps({
+                    "techs": {
+                        "ghost_tech": {"naval_movement": 1},
+                        "sailing": {"embark_builders": True},
+                    },
+                    "civics": {
+                        "state_workforce": {"governor_titles": 1},
+                    },
+                }),
+                encoding="utf-8",
+            )
+            problems = civ6_fidelity.check_tree_effects(data)
+            self.assertEqual(len(problems), 3, problems)
+            self.assertTrue(any("ghost_tech" in p for p in problems), problems)
+            self.assertTrue(any("embark_builders" in p for p in problems), problems)
+            self.assertTrue(any("governor_titles" in p for p in problems), problems)
+
+
 if __name__ == "__main__":
     unittest.main()

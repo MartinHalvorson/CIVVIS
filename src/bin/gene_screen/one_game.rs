@@ -5,7 +5,7 @@ use super::readings::{cities_lost_and_taken, counter, Readings, Seating};
 use super::*;
 use civvis::ai::{run_game_until, Ai};
 use civvis::host_tactics::{
-    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, RHAI_RATES,
+    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, RHAI_RATES, RHAI_SIEGE_RATES,
 };
 use civvis::reasoning::Journal;
 use std::sync::atomic::Ordering;
@@ -132,6 +132,8 @@ struct Table<'a> {
     rhai_live: bool,
     /// And hold its opinions of the measured seats ([`RHAI_MOODS`]).
     rhai_moods: bool,
+    /// And take our cities as often as at the ten-player table ([`RHAI_SIEGES`]).
+    rhai_sieges: bool,
 }
 
 impl<'a> Table<'a> {
@@ -143,7 +145,7 @@ impl<'a> Table<'a> {
         genomes: &'a [Vec<bool>],
         change: Option<&'a replay::Target>,
     ) -> Table<'a> {
-        let rhai_moods = profile.rival_mod.as_deref() == Some(RHAI_MOODS);
+        let rival_mod = profile.rival_mod.as_deref();
         Table {
             profile,
             genes,
@@ -158,8 +160,9 @@ impl<'a> Table<'a> {
                 .to_string(),
             pinned: pinned_seats(profile.players, game, &profile.field),
             kind: batch_rival_mode_kind(profile.faithful, profile.oldguard, seed),
-            rhai_live: rhai_moods || profile.rival_mod.as_deref() == Some(RHAI_LIVE),
-            rhai_moods,
+            rhai_live: rival_mod.is_some_and(fights_as_live_rhai),
+            rhai_moods: rival_mod == Some(RHAI_MOODS),
+            rhai_sieges: rival_mod == Some(RHAI_SIEGES),
         }
     }
 
@@ -443,7 +446,9 @@ impl<'a> Table<'a> {
                 seed: self.seed,
                 victims: seating.measured.clone(),
                 gate: profile.rival_host_tactics,
-                rates: if self.rhai_live {
+                rates: if self.rhai_sieges {
+                    RHAI_SIEGE_RATES
+                } else if self.rhai_live {
                     RHAI_RATES
                 } else {
                     FIRAXIS_RATES
@@ -758,6 +763,7 @@ mod tests {
         };
         assert!(!chair_of(Some(RHAI_LIVE)).plays_planning_rules());
         assert!(!chair_of(Some(RHAI_MOODS)).plays_planning_rules());
+        assert!(!chair_of(Some(RHAI_SIEGES)).plays_planning_rules());
         assert!(chair_of(None).plays_planning_rules());
         assert!(seat_with_genome(&genes, &faithful_genome(&genes)).plays_planning_rules());
     }

@@ -51,8 +51,9 @@ local civvisGame = lineup ~= "firaxis" and (localGame or networkLineup())
 local function originalMajors()
     if PlayerManager.GetWasEverAliveMajors then return PlayerManager.GetWasEverAliveMajors() end
     local result = {}
-    for _, player in pairs(Players) do
-        if player:IsMajor() and (player:IsAlive() or read(player, "WasEverAlive", false)) then
+    for id = 0, 62 do
+        local player = Players and Players[id]
+        if player and player:IsMajor() and (player:IsAlive() or read(player, "WasEverAlive", false)) then
             result[#result+1] = player
         end
     end

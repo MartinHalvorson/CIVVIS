@@ -96,7 +96,7 @@ local function enemyNear(player, plot)
             if at and sight and sight:IsVisible(at:GetX(), at:GetY()) then
                 for _, unit in ipairs(Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
                     local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-                    if owner ~= id and sight:IsUnitVisible(unit) and kind and (kind.Combat > 0 or kind.RangedCombat > 0)
+                    if owner ~= id and sight:IsUnitVisible(unit) and kind and ((kind.Combat or 0) > 0 or (kind.RangedCombat or 0) > 0)
                         and (Players[owner]:IsBarbarian() or diplo:IsAtWarWith(owner)) then return true end
                 end
             end
@@ -170,7 +170,7 @@ end
 function holds(player, plot)
     for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
         local kind = GameInfo.Units[unit:GetType()]
-        if unit:GetOwner() == player:GetID() and kind and kind.Combat > 0 and unit:GetDamage() < 50 then return true end
+        if unit:GetOwner() == player:GetID() and kind and (kind.Combat or 0) > 0 and unit:GetDamage() < 50 then return true end
     end
     return false
 end

@@ -2308,6 +2308,12 @@ pub struct AdvancedAi {
     /// Runtime counters `(decisions_evaluated, overrides_applied)` when
     /// `early_prod_ranker` is attached.
     early_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Optional schema-validated fog-honest turns `61+` mid/late production
+    /// queue ranker (`ai/decision_ranker.rs`). `None` by default (`0.0%` overhead).
+    mid_late_prod_ranker: Option<Arc<crate::ai::decision_ranker::MidLateProdRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `mid_late_prod_ranker` is attached.
+    mid_late_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
     /// Cached per-turn early-prod decisions `((turn, city_id) -> chosen_override)`
     /// so multi-frame observed turns never double-count or flip mid-turn. Past
     /// overrides stay, so the next one can wait out `EarlyProdRanker::horizon_turns`.
@@ -5898,6 +5904,11 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `converter-gets-no-pact`: no friendship or alliance with a founder
+    /// whose faith holds a third of the other majors. A seat that guards its
+    /// faith at a table plays it without the gene. See
+    /// `advanced/faith_war_at_match_point_2.rs`. Off by default.
+    converter_gets_no_pact: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friendship-asks-the-embattled`: a cold rival at war with another
     /// person is asked for a friendship every few turns. See
@@ -8176,6 +8187,11 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `simultaneous-turn-initiative`: urgent stationary defensive shots,
+    /// one-step threatened civilian retreats, and CPL-FFA local frontier
+    /// assault volleys at the start of a simultaneous turn before slow empire
+    /// economy orders. See `advanced/simultaneous_initiative.rs`. Off by default.
+    simultaneous_turn_initiative: bool,
     /// `siege-assault-turn-solver`: joint same-turn city capture, river-aware
     /// ZoC siege ring seal, and 2-ply counter-fire survival inside
     /// `plan_battle`. See `advanced/siege_assault_solver.rs`. Off by default.
@@ -11094,6 +11110,8 @@ mod siege_assault_solver;
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
 mod siege_response;
+/// `simultaneous-turn-initiative`: see `advanced/simultaneous_initiative.rs`.
+mod simultaneous_initiative;
 /// `staged-siege-keeps-its-breakers`: see
 /// `advanced/staged_siege_keeps_its_breakers.rs`.
 mod staged_siege_keeps_its_breakers;
@@ -11536,6 +11554,24 @@ impl AdvancedAi {
     /// [`crate::ai::decision_ranker::EarlyProdRanker`] is attached.
     pub fn early_prod_ranker_stats(&self) -> (u64, u64) {
         self.early_prod_ranker_stats.get()
+    }
+
+    /// Attach or clear an optional schema-validated fog-honest turns `61+`
+    /// mid/late production queue ranker (`ai::decision_ranker::MidLateProdRanker`).
+    /// Resets the decision/override diagnostic counters.
+    pub fn set_mid_late_prod_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::MidLateProdRanker>>,
+    ) {
+        self.mid_late_prod_ranker = ranker;
+        self.mid_late_prod_ranker_stats.set((0, 0));
+        self.early_prod_turn_decisions.borrow_mut().clear();
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while a
+    /// [`crate::ai::decision_ranker::MidLateProdRanker`] is attached.
+    pub fn mid_late_prod_ranker_stats(&self) -> (u64, u64) {
+        self.mid_late_prod_ranker_stats.get()
     }
 
     /// Pin one city's production (`(city_id, start_turn, item)`) until

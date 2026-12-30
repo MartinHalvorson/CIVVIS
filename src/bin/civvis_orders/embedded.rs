@@ -206,15 +206,10 @@ impl Worker {
         }
         let worker = slot.as_mut().unwrap();
         let path = std::path::Path::new("/seat/events.jsonl");
+        mirror::append_embedded_board(path, lines, worker.last.is_none(), stamp.0);
         if ahead {
-            // Only the board itself can be taken back. The rest are facts.
-            let lines = lines.trim_end_matches('\n');
-            let (facts, board) = lines.split_at(lines.rfind('\n').map_or(0, |at| at + 1));
-            mirror::append_embedded_events(path, facts, false);
+            // Only the board, its last row, can be taken back. The rest are facts.
             worker.session.set_aside()?;
-            mirror::append_embedded_events(path, board, false);
-        } else {
-            mirror::append_embedded_events(path, lines, worker.last.is_none());
         }
         // The journal has them now. Lua keeps every byte this memory ever grew
         // to, times four, so nothing stays that the decision does not need.

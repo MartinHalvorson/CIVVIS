@@ -3723,6 +3723,18 @@ def audits(database: Database) -> list[tuple[str, dict, dict]]:
     ]
 
 
+def check_tree_effects(
+    data_dir: Path = REPO / "data",
+    modifiers: object | None = None,
+) -> list[str]:
+    """Audit ``data/tree_effects.json`` structurally and, when loaded, against Civ VI."""
+    import civ6_modifiers
+
+    if modifiers is None:
+        return civ6_modifiers.check_tree_effects_structural(data_dir)
+    return civ6_modifiers.check_tree_effects_database(modifiers, data_dir)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--civ6", help="path to the Civilization VI install")
@@ -3756,6 +3768,14 @@ def main() -> int:
     parser.add_argument("--table", action="append", help="limit the audit to these tables")
     args = parser.parse_args()
 
+    audit_tree_effects = not args.table or "treeeffects" in {
+        name.lower() for name in args.table
+    }
+    if audit_tree_effects and (problems := check_tree_effects(REPO / "data")):
+        for problem in problems:
+            print(f"FAIL: {problem}", file=sys.stderr)
+        return 1
+
     if args.check and find_cache_database(args.cache or None) is None:
         print(skip_notice(), file=sys.stderr)
         return 0
@@ -3785,6 +3805,19 @@ def main() -> int:
     if unaccounted:
         print(f"Units columns with no recorded answer: {unaccounted}", file=sys.stderr)
         return 1
+
+    if audit_tree_effects:
+        import civ6_modifiers
+
+        loaded_modifiers = (
+            civ6_modifiers.load_cache(install)
+            if (args.cache is not None or args.check)
+            else civ6_modifiers.load(install)
+        )
+        if problems := check_tree_effects(REPO / "data", loaded_modifiers):
+            for problem in problems:
+                print(f"FAIL: {problem}", file=sys.stderr)
+            return 1
 
     if args.table:
         wanted = {name.lower() for name in args.table}

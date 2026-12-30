@@ -164,6 +164,17 @@ const ROCK_BAND_STAGE_FUTURE_BASE: f64 = 700.0;
 impl Game {
     // ------------------------------------------------------- action layer
 
+    #[inline]
+    pub(super) fn has_pending_city_capture(&self, pid: usize) -> bool {
+        let mut pending = false;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            pending = cids
+                .iter()
+                .any(|cid| self.cities[cid].captured_from.is_some());
+        });
+        pending
+    }
+
     pub(super) fn pending_city_capture_actions(&self, pid: usize) -> Vec<Action> {
         let mut actions = Vec::new();
         self.cities.with_ids_for_owner(pid, |cids| {

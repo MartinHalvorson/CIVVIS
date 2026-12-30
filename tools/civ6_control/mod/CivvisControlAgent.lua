@@ -10290,7 +10290,7 @@ CivvisMenus.catalog = function(source, kindField)
 	if source == nil then return {}; end
 	local byField = menuCatalogCache[source];
 	if byField and byField[kindField] then return byField[kindField]; end
-	local rows, clean = {}, true;
+	local rows, clean = { limited = {} }, true;
 	local ok = pcall(function()
 		for row in source() do
 			local kind = row[kindField];
@@ -10304,6 +10304,11 @@ CivvisMenus.catalog = function(source, kindField)
 				purchaseYield = row.PurchaseYield,
 				resourceClass = row.ResourceClassType,
 			};
+			-- What a player, or the world, may have only so many of.
+			if row.MakeTradeRoute == true or (tonumber(row.MaxPlayerInstances) or -1) >= 0
+					or (tonumber(row.MaxWorldInstances) or -1) >= 0 or (tonumber(row.MaxPerPlayer) or -1) >= 0 then
+				rows.limited[row.Hash] = true;
+			end
 		end
 	end);
 	if not clean then return {}; end
@@ -10314,6 +10319,9 @@ CivvisMenus.catalog = function(source, kindField)
 	end
 	return rows;
 end;
+
+-- What a city can work on, and the field that names it.
+CivvisMenus.kinds = { Districts = "DistrictType", Buildings = "BuildingType", Units = "UnitType", Projects = "ProjectType" };
 
 CivvisMenus.yieldIndices = function(yields)
 	if yields == nil then return nil, nil; end
@@ -11059,10 +11067,24 @@ function CivvisK.empireMenuStamps(player, cities)
 			end
 		end
 	end
+	local routeBase = table.concat(parts, "|");
+	-- The last Trader, the Government Plaza or a wonder leaves the menus of the
+	-- other cities as soon as one city works on it.
+	pcall(function()
+		for _, city in player:GetCities():Members() do
+			local hash = city:GetBuildQueue():GetCurrentProductionTypeHash();
+			for name, field in pairs(CivvisMenus.kinds) do
+				local limited = CivvisMenus.catalog(GameInfo and GameInfo[name], field).limited;
+				if limited and limited[hash] then
+					parts[#parts + 1] = "w" .. city:GetID() .. ":" .. hash;
+				end
+			end
+		end
+	end);
 	local buildBase = table.concat(parts, "|");
 	local goldBal = aheadNum(function() return player:GetTreasury():GetGoldBalance(); end, -1);
 	local faithBal = aheadNum(function() return player:GetReligion():GetFaithBalance(); end, -1);
-	return buildBase, string.format("%s|G%.2f|F%.2f", buildBase, goldBal, faithBal), unitCoords;
+	return buildBase, string.format("%s|G%.2f|F%.2f", buildBase, goldBal, faithBal), unitCoords, routeBase;
 end
 
 function CivvisK.cityMenuStamp(city, unitCoords)
@@ -11119,13 +11141,13 @@ function CivvisK.cityMenuStamp(city, unitCoords)
 	return table.concat(parts, ";");
 end
 
-function CivvisK.routeStamp(player, pid, active, buildBase)
+function CivvisK.routeStamp(player, pid, active, base)
 	if type(pid) ~= "number" or player == nil then return nil; end
 	local trade = try(function() return player:GetTrade(); end);
 	if trade == nil then return nil; end
 	local cap = aheadNum(function() return trade:GetOutgoingRouteCapacity(); end, nil);
 	if cap == nil then return nil; end
-	local parts = { string.format("R%d:%d:%d|%s", pid, active, cap, buildBase or "") };
+	local parts = { string.format("R%d:%d:%d|%s", pid, active, cap, base or "") };
 	for _, tag in ipairs({ "FOOD", "PRODUCTION", "GOLD", "SCIENCE", "CULTURE", "FAITH" }) do
 		local idx = YieldTypes and YieldTypes[tag];
 		if type(idx) == "number" then
@@ -11209,7 +11231,7 @@ function CivvisK.readAhead(player)
 		cache = { seat = open.seat, turn = read.turn, menus = {} };
 		open.aheadCache = cache;
 	end
-	local buildBase, buyBase, unitCoords = CivvisK.empireMenuStamps(player, cities);
+	local buildBase, buyBase, unitCoords, routeBase = CivvisK.empireMenuStamps(player, cities);
 	-- Count the tail of the map scan against this same draw.
 	local asked = 0;
 	-- `weight` is in pairs of cities. The clock is read after every 16.
@@ -11234,7 +11256,7 @@ function CivvisK.readAhead(player)
 		local own = table.concat(cities, ",");
 		local kept = CivvisK.keptSurvey[seat];
 		local age = kept and turn and turn - kept.turn;
-		local rStamp = cache and CivvisK.routeStamp(player, open.seat, active, buildBase) or nil;
+		local rStamp = cache and CivvisK.routeStamp(player, open.seat, active, routeBase) or nil;
 		if not idle and age and age >= 0 and age <= 2 and kept.cities == own then
 			read.routes = kept.survey;
 		elseif cache and rStamp ~= nil and cache.routeStamp == rStamp and cache.routes ~= nil then

@@ -4567,6 +4567,107 @@ class ClaimsBeforeThePushTests(unittest.TestCase):
             claim({**view, "state": "MERGED"}, "web/app.js")
 
 
+class DeletionsBeforeThePushTests(unittest.TestCase):
+    """A push that deletes another pull request's recent lines without saying
+    so, told on this machine and not by a red check and a mail."""
+
+    TIP = "2" * 40
+    SAID = ("deletes 39 recent lines from #10534 (Run the order planner in memory (#10534)). If "
+            "replacing that work is intended, add 'Supersedes: #10534' to the PR body; otherwise "
+            "rebuild on top of it.")
+
+    def refusal(self, *verdicts, rows=None, answer=0):
+        """What the push is told when the guard says `verdicts[0]` of an empty
+        description and `verdicts[1]` of the real one; and what was asked."""
+        asked, ran = [], []
+
+        def verdict(repo, description, tip, seconds):
+            asked.append(description)
+            self.assertEqual((tip, seconds), (self.TIP, collab.OVERWRITE_PUSH_SECONDS))
+            return verdicts[len(asked) - 1], ""
+
+        def run(args, **kwargs):
+            ran.append(tuple(args))
+            self.assertEqual(kwargs["timeout"], collab.CLAIM_READ_SECONDS)
+            told = json.dumps([{"number": 9, "body": "the description"}] if rows is None else rows)
+            return subprocess.CompletedProcess(args, answer, stdout=told, stderr="")
+
+        with mock.patch.object(collab, "overwrite_verdict", verdict), \
+                mock.patch.object(collab, "run", run):
+            said = collab.overwrite_refusal(Path("/repo"), BRANCH, self.TIP)
+        return said, asked, ran
+
+    def test_a_push_that_deletes_nothing_recent_asks_github_nothing(self):
+        self.assertEqual(self.refusal([]), ("", [""], []))
+
+    def test_a_refusal_names_the_work_and_the_command(self):
+        other = self.SAID.replace("#10534", "#10746").replace("39", "26")
+        said, asked, ran = self.refusal([self.SAID], [self.SAID, other])
+        self.assertEqual(asked, ["", "the description"])
+        self.assertIn("fetch", ran[-1])
+        self.assertTrue(said.startswith(
+            "PR #9 deletes 39 recent lines from #10534 (Run the order planner in memory (#10534)); "
+            "it deletes 26 recent lines from #10746 ("), said)
+        self.assertNotIn("PR body", said)
+        self.assertTrue(said.endswith("civvis_collab.py supersedes 10534 10746"), said)
+
+    def test_a_refusal_in_words_it_does_not_know_is_still_one(self):
+        said, _, _ = self.refusal(["something new"], ["something new"])
+        self.assertTrue(said.startswith("PR #9 something new. "), said)
+        self.assertTrue(said.endswith("supersedes <number>"), said)
+
+    def test_a_description_that_says_so_is_taken(self):
+        said, asked, _ = self.refusal([self.SAID], [])
+        self.assertEqual((said, asked), ("", ["", "the description"]))
+
+    def test_nothing_is_refused_when_it_cannot_be_told(self):
+        for case in ({"answer": 1}, {"rows": []}, {"rows": [{"number": n, "body": ""} for n in (9, 10)]},
+                     {"rows": [{"number": 9, "body": "", "isCrossRepository": True}]}):
+            with self.subTest(case=case):
+                self.assertEqual(self.refusal([self.SAID], [self.SAID], **case)[:2], ("", [""]))
+
+    def test_the_line_goes_above_the_checklist_and_nothing_else_changes(self):
+        text = "```\n## Validation\n```\n## What changed\n\nA lens.\n\n## Validation\n\n- [ ] x\n"
+        told = collab.with_replaced_work(text, ["10534", "#10746", "10534", "0123abcde"])
+        said = "Supersedes: #10534, #10746, 0123abcde\n\n"
+        self.assertEqual(told, text.replace("A lens.\n\n", "A lens.\n\n" + said))
+        self.assertEqual(collab.with_replaced_work(told, ["#10746"]), told)
+        # A longer number is another pull request, as it is to the guard.
+        self.assertIn("Supersedes: #1053\n", collab.with_replaced_work(told, ["1053"]))
+        self.assertEqual(collab.with_replaced_work("", ["7"]), "Supersedes: #7\n")
+        self.assertEqual(collab.with_replaced_work("A lens.", ["7"]), "A lens.\n\nSupersedes: #7\n")
+        for wrong in ("all", "#", "12345678901234567890x", "#12 34"):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(collab.CommandError, "neither"):
+                collab.with_replaced_work(text, [wrong])
+
+    def test_the_line_is_the_one_the_guard_takes(self):
+        import overwrite_guard
+
+        for name, subject in (("10534", "A lens (#10534)"), ("0123abcde", "A lens")):
+            told = collab.with_replaced_work("## What changed\n", [name])
+            self.assertTrue(overwrite_guard.acknowledged(told, "0123abcdef", subject), told)
+        self.assertFalse(overwrite_guard.acknowledged("## What changed\n", "0123abcdef", "A lens (#10534)"))
+
+    def test_the_command_edits_this_tasks_pull_request(self):
+        def supersedes(view, *work):
+            with mock.patch.object(collab, "repo_root", return_value=Path("/repo")), \
+                    mock.patch.object(collab, "git", return_value=BRANCH), \
+                    mock.patch.object(collab, "gh_json", return_value=view), \
+                    mock.patch.object(collab, "run") as ran, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                args = collab.build_parser().parse_args(["supersedes", *work])
+                self.assertEqual(args.func(args), 0)
+            return [call.args[0] for call in ran.call_args_list]
+
+        view = {"number": 9, "body": "Replaces #7.\n", "state": "OPEN"}
+        self.assertEqual(supersedes(view, "7"), [])
+        (sent,) = supersedes(view, "10534")
+        self.assertEqual(sent[:4], ("gh", "pr", "edit", "9"))
+        self.assertEqual(sent[-1], "Replaces #7.\n\nSupersedes: #10534\n")
+        with self.assertRaisesRegex(collab.CommandError, "not open"):
+            supersedes({**view, "state": "MERGED"}, "10534")
+
+
 class MergeCurrentMainTests(unittest.TestCase):
     """`ship` merges `main` and compiles nothing: the gate does, at once."""
 

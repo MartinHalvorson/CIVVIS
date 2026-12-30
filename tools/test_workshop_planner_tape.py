@@ -229,6 +229,27 @@ local row='{"units":['..('{"x":12,"y":-3,"name":"UNIT_WARRIOR"},'):rep(2000).."0
 steps=0
 M.write(m,4096,row)
 assert(X.json_tape(m,4096,#row,131072,#row/4,1,0)>16000 and steps>=#row/4/8+2000*4*2)
+-- Appending new field names onto the same dictionary in memory reuses the
+-- prefix without poisoning later rows after a rejected row or unterminated tail.
+local dictAt, tapeAt = 8192, 65536
+M.write(m,dictAt,'turn"kind"')
+local bad='{"fresh":tru}'
+M.write(m,4096,bad)
+assert(X.json_tape(m,4096,#bad,tapeAt,64,dictAt,10)==0)
+local ok1='{"turn":1,"fresh":2}'
+M.write(m,4096,ok1)
+assert(X.json_tape(m,4096,#ok1,tapeAt,64,dictAt,10)>0 and m[tapeAt/4]==1)
+M.write(m,dictAt,'turn"kind"fresh"')
+local ok2='{"turn":1,"fresh":2,"later":3}'
+M.write(m,4096,ok2)
+assert(X.json_tape(m,4096,#ok2,tapeAt,64,dictAt,16)>0 and m[tapeAt/4]==1)
+-- Unterminated trailing bytes in `names` must not split the next appended name.
+M.write(m,dictAt,'turn"ab')
+assert(X.json_tape(m,4096,#ok2,tapeAt,64,dictAt,7)>0)
+M.write(m,dictAt,'turn"abc"')
+local ok3='{"abc":9}'
+M.write(m,4096,ok3)
+assert(X.json_tape(m,4096,#ok3,tapeAt,64,dictAt,9)>0 and m[tapeAt/4]==0 and m[tapeAt/4+2]==1*8+4)
 """
 
 

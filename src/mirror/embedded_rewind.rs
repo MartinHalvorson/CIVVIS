@@ -21,12 +21,16 @@ pub struct Mark {
     dedications: dedication_history::Kept,
 }
 
-/// Remember this place. Send the early board next, and nothing with it.
+/// Remember the place before the log's last row, an early board that nobody has read yet.
+/// The log is not cut down until it is taken back or its turn has opened.
 pub fn mark_embedded_events() -> Option<Mark> {
-    EVENTS_READ.with_borrow(|slot| {
-        let read = slot.as_ref()?;
+    EVENTS_READ.with_borrow_mut(|slot| {
+        let read = slot.as_mut()?;
+        let rows = read.text.strip_suffix('\n')?;
+        let end = rows.rfind('\n')? + 1;
+        read.history.marked = true;
         Some(Mark {
-            end: read.text.len(),
+            end,
             deaths: read.deaths.clone(),
             people: read.people.clone(),
             climate: read.climate.clone(),
@@ -37,7 +41,7 @@ pub fn mark_embedded_events() -> Option<Mark> {
     })
 }
 
-/// Go back to `mark`. The log may only have grown since.
+/// Go back to `mark`.
 pub fn rewind_embedded_events(mark: Mark) {
     EVENTS_READ.with_borrow_mut(|slot| {
         let Some(read) = slot.as_mut().filter(|read| read.text.len() >= mark.end) else {
@@ -63,6 +67,6 @@ pub fn rewind_embedded_events(mark: Mark) {
                 std::rc::Rc::make_mut(&mut hit.lines).truncate(keep);
             }
         }
-        read.recent.replace_suffix(text, end);
+        read.recent.rewind(text);
     });
 }

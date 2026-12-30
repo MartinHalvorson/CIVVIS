@@ -27,15 +27,39 @@ impl Game {
             return;
         }
         let mut quotes = BTreeMap::new();
+        let mut blocked = BTreeSet::new();
         for origin in self.player_city_ids(pid) {
+            let origin_pos = self.cities[&origin].pos;
             for dest in self.trade_route_destinations(pid, origin) {
                 if view.cities.contains_key(&dest) {
                     quotes.insert((origin, dest), self.quoted_route_yields(pid, origin, dest));
                 }
             }
+            // Unexplored tiles on `view` carry passable unknown terrain, so a
+            // destination absent from `quotes` because hidden ocean, mountains,
+            // ice, or coastal embarkation rules block the route would otherwise
+            // pass `view.validate_trade_route`'s fallback range search and be
+            // refused by the authoritative board. Leave war and already-active
+            // routes to `validate_trade_route`'s own live checks so same-frame
+            // peace still reopens legal trade.
+            for (&dest, dest_city) in &view.cities {
+                if dest != origin
+                    && !quotes.contains_key(&(origin, dest))
+                    && !self.is_at_war(pid, dest_city.owner)
+                    && !self
+                        .routes
+                        .iter()
+                        .any(|r| r.owner == pid && r.origin == origin && r.dest == dest)
+                {
+                    blocked.insert((origin_pos, dest_city.pos));
+                }
+            }
         }
         if !quotes.is_empty() {
             view.observed_route_options = Arc::new(quotes);
+        }
+        if !blocked.is_empty() {
+            Arc::make_mut(&mut view.blocked_trade_routes).extend(blocked);
         }
     }
 

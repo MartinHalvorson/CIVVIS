@@ -92,8 +92,7 @@ pub(super) struct Foreseen {
 }
 
 impl Session {
-    /// Remember everything before an early look. Its board goes into the log
-    /// next, as one line and with nothing else.
+    /// Remember everything before an early look. Its board is the log's last row.
     pub(in super::super) fn set_aside(&mut self) -> Result<(), String> {
         let log = mirror::mark_embedded_events().ok_or("no board to plan ahead from")?;
         self.before = Some(Box::new(Before {

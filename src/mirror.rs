@@ -1130,6 +1130,13 @@ pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String
 /// All readers see the same prefix until the host submits another frame.
 #[cfg(any(target_arch = "wasm32", test))]
 pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) {
+    append_embedded_board(path, lines, reset, 0);
+}
+
+/// The same for the board of `turn`. A sweep of the map in it is merged here
+/// and stays out of the log (`EventsRead::merge_sweep`).
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn append_embedded_board(path: &std::path::Path, lines: &str, reset: bool, turn: u32) {
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         if reset || slot.as_ref().is_none_or(|read| read.path != path) {
@@ -1156,21 +1163,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 requested_state: None,
             });
         }
-        let read = slot.as_mut().unwrap();
-        let text = std::rc::Rc::make_mut(&mut read.text);
-        let from = text.len();
-        // Settled turns leave the log, so it soon stops growing. Doubling it
-        // would hold twice the room, and the game never gives memory back.
-        if text.capacity() - from <= lines.len() {
-            text.reserve_exact(lines.len() + (256 << 10));
-        }
-        text.push_str(lines);
-        if !lines.is_empty() && !lines.ends_with('\n') {
-            text.push('\n');
-        }
-        if text.len() > from {
-            read.recent.append(text, from);
-        }
+        slot.as_mut().unwrap().append(lines, turn);
     });
 }
 
