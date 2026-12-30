@@ -483,6 +483,9 @@
      wants their account name on it. */
   .report-dialog {
     width: min(560px, calc(100vw - 32px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0;
     border: 1px solid var(--border-strong);
     border-radius: 12px;
@@ -496,7 +499,7 @@
   /* The title yields width instead of forcing Close to wrap under it, including on narrow phones. */
   .report-heading > div:first-child { flex: 1 1 0; min-width: 0; }
   .report-heading h2 { margin: 0; color: #fff; font-size: 20px; }
-  .eyebrow { margin: 0 0 4px; color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .report-close,
   .report-choice {
     min-height: 34px;
@@ -518,7 +521,7 @@
   /* `display: grid` above outranks the hidden attribute's own display rule,
      so the pen-name field needs this to stay shut until it is chosen. */
   .report-field[hidden] { display: none; }
-  .report-field span { color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .report-field span { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .report-field input,
   .report-field textarea {
     width: 100%;
@@ -533,7 +536,12 @@
   .report-field textarea { min-height: 132px; resize: vertical; }
   .report-field input:focus-visible,
   .report-field textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(102, 192, 244, 0.16); outline: none; }
-  .report-hint { margin: 0; color: var(--faint); font-size: 12px; line-height: 1.5; }
+  .report-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  @media (max-height: 520px) {
+    .report-form { gap: 10px; padding: 14px 16px; }
+    .report-heading h2 { font-size: 18px; }
+    .report-field textarea { min-height: 84px; }
+  }
   /* The consent line: a checkbox, not a form field — device details ride
      along only when the reporter ticks it, and only a bug report asks. */
   .report-consent { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 12.5px; line-height: 1.45; cursor: pointer; }
@@ -828,6 +836,7 @@
     .home-bench-more a, .games-visual-cta, .watch-tile figcaption a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; }
     .foot-link, .report-close, .report-choice { min-height: 36px; }
     .report-consent { padding: 4px 0; }
+    .report-consent input { width: 20px; height: 20px; }
   }
 </style>
 </head>
