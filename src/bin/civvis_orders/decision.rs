@@ -720,8 +720,10 @@ impl Turn<'_> {
         // for its research buildings.
         native_laser_power::support(ai, &mirror.game, state, orders, notes);
         resource_asks::science_power_fuel(ai, mirror, state, orders, notes);
+        let round = orders.len();
         resource_asks::luxury_swap(ai, mirror, state, orders, notes);
         self.buy_luxuries();
+        resource_asks::order_luxury_round(state, &mut self.orders[round..]);
         self.sell_a_great_work();
 
         let gold = self.gold_after_the_plan().floor() as i64;
