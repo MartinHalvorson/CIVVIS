@@ -786,6 +786,7 @@ pub(crate) fn forget_boards() {
     BOARD_ZONES_CACHE.with_borrow_mut(|boards| *boards = Vec::new());
     UNREACHABLE_COMPONENT_CACHE.with_borrow_mut(|parts| *parts = Vec::new());
     BOARD_OWNER_CITY_TILES_CACHE.with_borrow_mut(|boards| *boards = Vec::new());
+    ROADS.with_borrow_mut(Roads::forget_prices);
 }
 
 /// Flood output that preserves dense tile indices directly for `keep_stops_indexed`,
