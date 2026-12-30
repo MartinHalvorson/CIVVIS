@@ -69,10 +69,46 @@ pub(super) fn cities_lost_and_taken(game: &Game, pid: usize) -> (usize, usize) {
 
 /// Experiment: beside each launch, the first turn a technology was known
 /// (`tech:`), a Spaceport more stood (`pads:`) and a space project was at the head
-/// of a queue (`start:`), and that city's Production then (`rate:`).
+/// of a queue (`start:`), and that city's Production then (`rate:`). Of each
+/// technology and civic with a boost, whether it was in hand when the node was
+/// learned (`boosted:`), how much the trigger lacked if not (`short:`), and the
+/// turn it was met after all (`late:`).
 fn note_space_road(turns: &mut BTreeMap<String, u32>, game: &Game, pid: usize) {
-    for tech in game.players[pid].techs.iter() {
-        turns.entry(format!("tech:{tech}")).or_insert(game.turn);
+    let p = &game.players[pid];
+    for (kind, known, boosted) in [
+        ("tech", &p.techs, &p.boosted_techs),
+        ("civic", &p.civics, &p.boosted_civics),
+    ] {
+        for node in known.iter() {
+            let first = !turns.contains_key(&format!("{kind}:{node}"));
+            if first {
+                turns.insert(format!("{kind}:{node}"), game.turn);
+            } else if !turns.contains_key(&format!("short:{node}"))
+                || turns.contains_key(&format!("late:{node}"))
+            {
+                continue;
+            }
+            let boost = if kind == "tech" {
+                game.rules.techs[node].boost.as_ref()
+            } else {
+                game.rules.civics[node].boost.as_ref()
+            };
+            let Some(boost) = boost else {
+                continue;
+            };
+            if boosted.contains(node) {
+                if first {
+                    turns.insert(format!("boosted:{node}"), game.turn);
+                }
+                continue;
+            }
+            let (have, need) = game.boost_progress(pid, boost);
+            if first {
+                turns.insert(format!("short:{node}"), (need - have).max(0) as u32);
+            } else if have >= need {
+                turns.insert(format!("late:{node}"), game.turn);
+            }
+        }
     }
     let mut pads = 0;
     for id in game.player_city_ids(pid) {
