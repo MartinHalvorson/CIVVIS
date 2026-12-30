@@ -324,7 +324,7 @@ impl AdvancedAi {
                 continue;
             };
             let next_unit = g.player_unit_replacement(pid, base_next);
-            let Some(next_spec) = g.rules.units.get(&next_unit) else {
+            let Some(next_spec) = g.rules.units.get(next_unit) else {
                 continue;
             };
             if !next_spec.buildable
