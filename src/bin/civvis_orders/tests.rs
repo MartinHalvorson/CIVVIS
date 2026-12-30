@@ -7754,7 +7754,9 @@ fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
         }],
         ..Default::default()
     };
-    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    // The seat sees some of the map, as in every live game.
+    std::sync::Arc::make_mut(&mut mirror.game.host_observed).insert((4, 4));
     let purchase = |s: &StateSnapshot, name: &str, amount: i32, price: f64| {
         translate(
             &Action::Trade {

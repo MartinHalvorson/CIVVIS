@@ -2069,15 +2069,17 @@ impl Game {
         self.quoted_payment(payer, price)
     }
 
+    /// Gold of its treasury `payer` puts into one deal: it keeps a little back.
+    pub(in crate::game) fn gold_to_spend(&self, payer: usize) -> f64 {
+        let gold = self.players[payer].gold;
+        (gold - (gold * 0.30).min(40.0)).max(0.0)
+    }
+
     pub(in crate::game) fn quoted_payment(&self, payer: usize, price: f64) -> Option<DealItems> {
         if !price.is_finite() || price <= 0.0 {
             return None;
         }
-        let reserve = (self.players[payer].gold * 0.30).min(40.0);
-        let lump = (self.players[payer].gold - reserve)
-            .max(0.0)
-            .min(price)
-            .floor();
+        let lump = self.gold_to_spend(payer).min(price).floor();
         let remaining = (price - lump).max(0.0);
         let gpt = ((remaining / 25.0) * 10.0).ceil() / 10.0;
         if gpt > self.available_deal_gpt(payer) + 1e-9 {
@@ -2092,16 +2094,18 @@ impl Game {
 
     pub(in crate::game) fn quote_asset_trade(
         &self,
-        viewer: usize,
+        market: &crate::game::fair_trade::Market,
         partner: usize,
         category: &str,
         item: &str,
         direction: &str,
         asset: DealItems,
-        market: &crate::game::fair_trade::Market,
     ) -> Option<QuickDeal> {
+        let viewer = market.viewer;
         let price = |minimum: f64, maximum: f64, seller, buyer| {
-            minimum + (maximum - minimum) * self.sellers_share(market, seller, buyer, &asset)
+            let gain = maximum - minimum;
+            let fair = minimum + gain * self.sellers_share(market, seller, buyer, &asset);
+            self.price_within_means(buyer, fair, minimum + LEAST_SHARE * gain)
         };
         let (offer, request) = if direction == "sell" {
             let minimum = self.give_items_cost(viewer, partner, &asset);
@@ -2202,7 +2206,7 @@ impl Game {
         // walks each city once for the whole round of offers rather than once
         // per resource per counterparty.
         let viewer_holdings = self.holdings(viewer);
-        let market = self.market(resources.iter().map(|&(resource, _)| resource));
+        let market = self.market(viewer, resources.iter().map(|&(resource, _)| resource));
         let viewer_holds: Vec<i32> = (resources.iter())
             .map(|&(resource, _)| viewer_holdings.available(resource))
             .collect();
@@ -2251,13 +2255,12 @@ impl Game {
                     let mut asset = DealItems::default();
                     asset.resources.insert(resource.to_string(), quantity);
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         class,
                         resource.as_str(),
                         "sell",
                         asset,
-                        &market,
                     ) {
                         deals.push(deal);
                     }
@@ -2266,13 +2269,12 @@ impl Game {
                     let mut asset = DealItems::default();
                     asset.resources.insert(resource.to_string(), quantity);
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         class,
                         resource.as_str(),
                         "buy",
                         asset,
-                        &market,
                     ) {
                         deals.push(deal);
                     }
@@ -2288,30 +2290,18 @@ impl Game {
                 if viewer_works[slot] > 1 {
                     let mut asset = DealItems::default();
                     asset.great_works.insert(kind.to_string(), 1);
-                    if let Some(deal) = self.quote_asset_trade(
-                        viewer,
-                        partner,
-                        "great_work",
-                        kind,
-                        "sell",
-                        asset,
-                        &market,
-                    ) {
+                    if let Some(deal) =
+                        self.quote_asset_trade(&market, partner, "great_work", kind, "sell", asset)
+                    {
                         deals.push(deal);
                     }
                 }
                 if partner_works[slot] > 1 {
                     let mut asset = DealItems::default();
                     asset.great_works.insert(kind.to_string(), 1);
-                    if let Some(deal) = self.quote_asset_trade(
-                        viewer,
-                        partner,
-                        "great_work",
-                        kind,
-                        "buy",
-                        asset,
-                        &market,
-                    ) {
+                    if let Some(deal) =
+                        self.quote_asset_trade(&market, partner, "great_work", kind, "buy", asset)
+                    {
                         deals.push(deal);
                     }
                 }
@@ -2330,13 +2320,12 @@ impl Game {
                     let mut asset = DealItems::default();
                     asset.captured_spies.push(spy.id);
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         category,
                         &spy.id.to_string(),
                         direction,
                         asset,
-                        &market,
                     ) {
                         deals.push(deal);
                     }
@@ -2349,13 +2338,12 @@ impl Game {
                     ..DealItems::default()
                 };
                 if let Some(deal) = self.quote_asset_trade(
-                    viewer,
+                    &market,
                     partner,
                     "favor",
                     "diplomatic_favor",
                     "sell",
                     favor,
-                    &market,
                 ) {
                     deals.push(deal);
                 }
@@ -2366,13 +2354,12 @@ impl Game {
                     ..DealItems::default()
                 };
                 if let Some(deal) = self.quote_asset_trade(
-                    viewer,
+                    &market,
                     partner,
                     "favor",
                     "diplomatic_favor",
                     "buy",
                     favor,
-                    &market,
                 ) {
                     deals.push(deal);
                 }
@@ -2385,13 +2372,12 @@ impl Game {
                         ..DealItems::default()
                     };
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         "agreement",
                         "open_borders",
                         "sell",
                         borders,
-                        &market,
                     ) {
                         deals.push(deal);
                     }
@@ -2402,13 +2388,12 @@ impl Game {
                         ..DealItems::default()
                     };
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         "agreement",
                         "open_borders",
                         "buy",
                         borders,
-                        &market,
                     ) {
                         deals.push(deal);
                     }

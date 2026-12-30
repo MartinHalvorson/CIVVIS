@@ -42,6 +42,8 @@ const ROUNDING: f64 = 2.5;
 
 /// Who else would sell, and who else would buy, in one round of quotes.
 pub(in crate::game) struct Market {
+    /// The player that asks.
+    pub(in crate::game) viewer: usize,
     /// Each luxury and strategic resource, and how much of it every player holds.
     held: Vec<(Name, Vec<i32>)>,
 }
@@ -180,8 +182,12 @@ impl Game {
         1.0 + (self.players[other].dvp - half_way).clamp(0, half_way) as f64
     }
 
-    /// What every player holds of what the two could trade.
-    pub(in crate::game) fn market(&self, resources: impl Iterator<Item = Name>) -> Market {
+    /// What every player holds of what `viewer` could trade.
+    pub(in crate::game) fn market(
+        &self,
+        viewer: usize,
+        resources: impl Iterator<Item = Name>,
+    ) -> Market {
         let holdings: Vec<_> = self
             .players
             .iter()
@@ -194,6 +200,7 @@ impl Game {
             (resource, held.collect())
         };
         Market {
+            viewer,
             held: resources.map(held).collect(),
         }
     }
@@ -224,6 +231,18 @@ impl Game {
             share -= PRESSED;
         }
         share.clamp(0.35, 0.65)
+    }
+
+    /// What `buyer` pays where `fair` is the price: all it can, when that is less, as
+    /// long as it is no less than `least`. A seller would rather have what the buyer
+    /// has than no trade, and the buyer who needs it most is often short of Gold.
+    pub(in crate::game) fn price_within_means(&self, buyer: usize, fair: f64, least: f64) -> f64 {
+        if !self.settles_fair_prices() {
+            return fair;
+        }
+        let turnly = (self.available_deal_gpt(buyer).max(0.0) * 10.0).floor() / 10.0;
+        let means = self.gold_to_spend(buyer).floor() + TURNLY * turnly;
+        fair.min(means).max(least)
     }
 
     /// How many others would sell `buyer` as good a thing as `good`, and how many

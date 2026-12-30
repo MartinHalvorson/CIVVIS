@@ -6631,14 +6631,12 @@ fn a_quote_is_chosen_by_our_gain_only_with_the_gene() {
 #[test]
 fn a_sale_is_priced_at_the_counterpartys_ceiling_only_on_a_hosts_board() {
     let game = deal_board();
-    let quotes = game.quick_deals(0);
-    let quoted = |direction: &str, item: &str| {
-        let mut quotes = quotes.iter();
+    let quoted = |game: &Game, direction: &str, item: &str| {
+        let mut quotes = game.quick_deals(0).into_iter();
         let deal = quotes.find(|deal| deal.direction == direction && deal.item == item);
-        deal.cloned().expect("fixture: a luxury to trade")
+        deal.expect("fixture: a luxury to trade")
     };
-    let sale = quoted("sell", "silk");
-    let purchase = quoted("buy", "wine");
+    let sale = quoted(&game, "sell", "silk");
     let off = AdvancedAi::new();
     let mut on = AdvancedAi::new();
     on.enable_deals_at_the_ceiling();
@@ -6656,6 +6654,8 @@ fn a_sale_is_priced_at_the_counterpartys_ceiling_only_on_a_hosts_board() {
     let seen = live.cities.values().map(|city| city.pos).collect();
     live.host_observed = std::sync::Arc::new(seen);
     live.board_written();
+    let sale = quoted(&live, "sell", "silk");
+    let purchase = quoted(&live, "buy", "wine");
     assert_eq!(
         off.base.deal_at_the_ceiling(&live, 0, &sale),
         None,

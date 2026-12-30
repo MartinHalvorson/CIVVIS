@@ -179,6 +179,8 @@ price is one both can live with:
   Amenities or lacks the resource in a war, and falls by a tenth when the
   seller is about to run out of Gold. The seller's part of the gain stays
   between 35% and 65%.
+- **A buyer short of Gold pays what it has**, as long as the seller still gets a
+  quarter of the gain. The ones that need a good most are often the poorest.
 - **Nobody is fobbed off.** A computer player refuses a trade for Gold with
   another that leaves either side less than a quarter of the gain.
 - **Nobody sells the game.** Favor costs a rival more with every Diplomatic

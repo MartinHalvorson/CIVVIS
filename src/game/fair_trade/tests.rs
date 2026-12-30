@@ -136,6 +136,7 @@ fn the_price_leans_toward_who_can_do_without_the_trade() {
     let silk = goods("silk", 1);
     // Seat 0 sells to seat 1. Of the other two, how many hold silk, and wine.
     let market = |silk: [i32; 4], wine: [i32; 4]| Market {
+        viewer: 0,
         held: vec![(crate::name!("silk"), silk), (crate::name!("wine"), wine)]
             .into_iter()
             .map(|(kind, held)| (kind, held.to_vec()))
@@ -161,11 +162,32 @@ fn the_price_leans_toward_who_can_do_without_the_trade() {
 fn a_buyer_short_of_amenities_pays_more_of_the_gain() {
     let wine = goods("wine", 1);
     let share = |game: &Game| {
-        let market = game.market([crate::name!("wine")].into_iter());
+        let market = game.market(0, [crate::name!("wine")].into_iter());
         game.sellers_share(&market, 1, 0, &wine)
     };
     assert_eq!(share(&with_citizens(2)), 0.5, "its city is content");
     assert_eq!(share(&with_citizens(14)), 0.6, "its city is not");
+}
+
+#[test]
+fn a_buyer_short_of_gold_pays_what_it_has_if_that_is_enough() {
+    let mut game = with_citizens(12);
+    let paid = |game: &Game| {
+        let quotes = game.quick_deals(0);
+        let wine = quotes.iter().find(|deal| deal.item == "wine");
+        wine.map(|deal| deal.offer.gold + TURNLY * deal.offer.gold_per_turn)
+    };
+    let usual = paid(&game).unwrap();
+    let wine = goods("wine", 1);
+    let cost = game.give_items_cost(1, 0, &wine);
+    let gain = game.receive_items_value(0, 1, &wine) - cost;
+    game.players[0].gold_per_turn = 0.0;
+    game.players[0].gold = ((cost + 0.4 * gain) / 0.7).ceil();
+    let less = paid(&game).unwrap();
+    assert!(less < usual, "{less} instead of {usual}");
+    assert!(less >= cost + LEAST_SHARE * gain - 1.0);
+    game.players[0].gold = 5.0;
+    assert_eq!(paid(&game), None, "the seller would rather keep it");
 }
 
 #[test]
