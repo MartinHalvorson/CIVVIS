@@ -14652,10 +14652,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 						if promotionSet.GovernorType == definition.GovernorType then
 							local promotion = GameInfo.GovernorPromotions[
 								promotionSet.GovernorPromotion];
-							if promotion ~= nil
-									and not (promotion.BaseAbility == true
-										or promotion.BaseAbility == 1)
-									and try(function()
+							-- A base ability counts too: the planner knows the shipped ones
+							-- and drops them. A mod can make another promotion the base one
+							-- (Harmony in Diversity's HD_Governors.sql: Magnus starts with
+							-- Provision). Left out here, the planner takes it for missing.
+							if promotion ~= nil and try(function()
 								return governor:HasPromotion(promotion.Hash);
 							end, false) then
 								promotions[#promotions + 1] = promotion.GovernorPromotionType;

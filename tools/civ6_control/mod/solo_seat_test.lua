@@ -1117,6 +1117,40 @@ for _, embedded in ipairs({true, false}) do
 	end
 end
 
+-- The End Turn button never says whose turn it is, not even between two frames: a screen reader speaks it at once.
+do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local function control()
+		local c = {}
+		function c:SetText(text) self.text = text end
+		function c:GetText() return self.text end
+		function c:SetToolTipString(text) self.tip = text end
+		function c:GetToolTipString() return self.tip end
+		return c
+	end
+	local text, button, playing, named = control(), control(), {}, 0
+	h.hudControls = {["/InGame/ActionPanel/EndTurnText"]=text, ["/InGame/ActionPanel/EndTurnButton"]=button}
+	local env = setmetatable({ContextPtr={GetID=function() return "ActionPanel" end}, ExposedMembers=h.X,
+		LuaEvents={CivvisSoloPlaying=event(playing)}}, {__index=_G})
+	local name = "ToolTipLoader_CivvisProduction.lua"
+	run(name, env); run(name, env)
+	function env.SetEndTurnWaiting()
+		named = named + 1
+		text:SetText("WAITING FOR JOHN CURTIN"); button:SetToolTipString("(John Curtin)")
+	end
+	fire(h.hooks.loaded); fire(playing); fire(playing)
+	h.toFirst()
+	assert(h.X.CivvisSoloOpen)
+	env.SetEndTurnWaiting()
+	assert(named == 1 and text.text == "LOC_ACTION_PANEL_PLEASE_WAIT" and button.tip == "LOC_ACTION_PANEL_PLEASE_WAIT_TOOLTIP")
+	-- In a game this script no longer runs the panel's words stand.
+	local mark = h.X.CivvisSoloMark
+	h.X.CivvisSoloMark = function() end
+	env.SetEndTurnWaiting()
+	assert(button.tip == "(John Curtin)")
+	h.X.CivvisSoloMark = mark
+end
+
 -- The slot table can be a network message ahead of the game core.
 -- The restored seat stays human until deactivation. Its release needs
 -- to reach gameplay by the next turn, when the close is recorded.
@@ -4987,6 +5021,59 @@ do
 	local laid2 = g.table(2, 1)
 	assert(#laid2 == 3 and laid2[3].kind == "city" and laid2[3].from == 1 and laid2[3].to == 2
 		and laid2[3].sub == 1 and laid2[3].value == 131072, "5-arg CEDE_OCCUPIED item preserved between rivals")
+end
+
+-- Active unit movement, combat playback and multi-frame board reads refresh
+-- CivvisSoloMark's 45 s watchdog up to the per-turn ceiling, while another
+-- rival's stray movement event or a stalled post-combat pause still times out.
+for _, embedded in ipairs({ true, false }) do
+	local set = embedded and { embedded = true, lineup = "site", changes = true, quiet = true, response = "7\t0\t0\n" }
+		or { app = true, age = 1, lineup = "mixed", changes = true, quiet = true }
+	local h = game(0, set)
+	h.now = 100
+	fire(h.hooks.loaded); h.toFirst()
+	local open = h.X.CivvisSoloOpen
+	h.frame(0.05)
+	assert(open and not open.close)
+	local function passSeconds(seconds)
+		for _ = 1, seconds do
+			h.now = h.now + 1
+			h.frame(1.0)
+		end
+	end
+	-- 80 s of own-seat moves, combats and suspended map slices (> 45 s SoloTurnSeconds).
+	for step = 1, 8 do
+		passSeconds(10)
+		if step % 3 == 1 then
+			fire(h.hooks.moved, 1, 12, 10 + step, 20, true)
+			fire(h.hooks.move, 1, 12, 10 + step, 20)
+			h.frame(0.05)
+		elseif step % 3 == 2 then
+			fire(h.hooks.attack, { [1] = { playerID = 1 } })
+			h.frame(0.5)
+			fire(h.hooks.done)
+			h.frame(0.05)
+		else
+			open.reading = true
+			local sliceHook = function() if open.polling then open.readSlice = 50 end end
+			h.hooks.peek[#h.hooks.peek + 1] = sliceHook
+			h.frame(0.5)
+			h.hooks.peek[#h.hooks.peek] = nil
+			open.reading = nil
+		end
+		assert(not open.close, "active wartime playback timed out at step " .. step)
+		if embedded then assert(not h.scheduler.rests(1)) end
+	end
+	-- A move from seat 2 must NOT refresh seat 1's watchdog; 46 s of silence times out.
+	passSeconds(25)
+	fire(h.hooks.moved, 2, 99, 5, 5, true)
+	fire(h.hooks.move, 2, 99, 5, 5)
+	h.frame(0.5)
+	assert(not open.close)
+	passSeconds(21)
+	assert(open.close == "timeout" or (embedded and open.close == "planner"),
+		"stalled seat failed to time out after 46 s of silence: " .. tostring(open.close))
+	if embedded then assert(h.scheduler.rests(1)) end
 end
 
 print(packageRoot and "solo_seat_test: packaged handoffs ok" or "solo_seat_test: ok")

@@ -1,0 +1,22 @@
+# Genes only the seats of a large free-for-all (8 or more players) play.
+# Read only by tools/civ6_hotseat.py (`large_table_treatments`), after
+# deploy/live-force-on.txt and deploy/hotseat-force-on.txt; the ladder and every
+# smaller table play none of them. One tag a line; `#` starts a note.
+#
+# Chosen with the second part of deploy/large-table-force-off.txt and tested only
+# together with it: docs/eval/2026-12-29-large-table-genome.md.
+capital-founds-before-it-flees
+claimed-holy-site-keeps-its-queue
+duel-lead-holds-the-handed-lane
+falling-city-calls-the-takers
+granary-before-the-army-2
+industry-before-the-army-3
+napoleon-carries-the-entrenching-tool
+napoleon-masses-before-the-walls
+naval-recon-2
+power-the-laboratory-2
+science-seat-races-the-congress
+science-threat-denial
+settle-sooner
+spies-take-machiavellianism
+trade-production-to-launch

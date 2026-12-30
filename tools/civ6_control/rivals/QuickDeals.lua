@@ -126,6 +126,10 @@ if context == "qd_offerautomator" then
     local drafts, quoted, accepting = {}, {}, {}
     -- `opened`: the terms of the row whose trade screen the person has asked for.
     local sessionToken, openingFor, opened = 0, nil, nil
+    -- Another mod can have its own panels in place of Quick Deals' three, as the accessibility mod Civ VI Access has. Ours are
+    -- not loaded then, and what a panel asks for is answered here. `book`: the rows of the last search, `taken` by our panel.
+    -- `told`: our panel has shown the row whose Gold was changed. `closed`: what was agreed when the window closed.
+    local book, told, closed = nil, false, nil
 
     local function clearOurDrafts(pid, keepOther)
         for pair, fp in pairs(drafts) do
@@ -143,17 +147,17 @@ if context == "qd_offerautomator" then
         end
     end
 
-    local function invalidateSession(keepOther)
+    local function invalidateSession(keepOther, keepDrafts)
         sessionToken = sessionToken + 1
         quoted, accepting = {}, {}
         fetchJob, exchangeJob, mtgJob, hasPending = nil, nil, nil, false
-        named, converted = false, nil
+        named, converted, book = false, nil, nil
         if ExposedMembers then
             ExposedMembers.CivvisRivalsQDFetch = nil
             ExposedMembers.CivvisRivalsQDExchange = nil
         end
         local pid = Game and Game.GetLocalPlayer and Game.GetLocalPlayer() or -1
-        if pid ~= -1 then clearOurDrafts(pid, keepOther) end
+        if pid ~= -1 and not keepDrafts then clearOurDrafts(pid, keepOther) end
     end
 
     local function prepareDraft(pid, other)
@@ -265,7 +269,7 @@ if context == "qd_offerautomator" then
         isManaged = isManaged,
         takeConverted = function()
             local offer = converted
-            converted = nil
+            converted, told = nil, true
             return offer
         end,
         -- The trade screen asks Civ VI's AI once more, and that may now refuse what it has just offered for a luxury.
@@ -333,7 +337,8 @@ if context == "qd_offerautomator" then
             return endFetch(...)
         end
         if isCurrent(job) and ExposedMembers then
-            ExposedMembers.CivvisRivalsQDFetch = rowsOf(job, job.asking, function() return true end)
+            book = rowsOf(job, job.asking, function() return true end)
+            ExposedMembers.CivvisRivalsQDFetch = book
         end
         return endFetch(...)
     end
@@ -401,9 +406,10 @@ if context == "qd_offerautomator" then
             return endExchange(...)
         end
         if isCurrent(job) and ExposedMembers then
-            ExposedMembers.CivvisRivalsQDExchange = rowsOf(job, true, function(offer)
+            book = rowsOf(job, true, function(offer)
                 return offer.OfferedItems and #offer.OfferedItems == 1
             end)
+            ExposedMembers.CivvisRivalsQDExchange = book
         end
         return endExchange(...)
     end
@@ -429,7 +435,7 @@ if context == "qd_offerautomator" then
             return
         end
         converted = nil
-        mtgJob = {pid = pid, other = other, turn = turn, token = sessionToken, opts = {
+        mtgJob = {pid = pid, other = other, turn = turn, token = sessionToken, row = controlInstance, opts = {
             delta = delta,
             isPlayerMTG = isPlayerMTG == true,
             isGoldExchange = isGoldExchange == true,
@@ -477,21 +483,26 @@ if context == "qd_offerautomator" then
     EndMultiTurnGoldUpdate = function(...)
         local job = mtgJob
         mtgJob = nil
-        if job then
-            local pid, other = job.pid, job.other
-            local deal = outgoing(pid, other)
-            local offer = isCurrent(job) and takes(job, other)
-                and GetPlayerOfferInDeal(deal, pid, other, job.opts.isPlayerMTG or job.opts.isGoldExchange)
-            if offer then
-                offer.Civvis = true
-                offer.CivvisKey, offer.CivvisTurn, offer.CivvisToken = termsKey(deal), job.turn, job.token
-                converted = offer
-            else
-                restore(job)
-            end
-            askedIn[pairKey(pid, other)] = job.session
+        if not job then return endMtg(...) end
+        local pid, other = job.pid, job.other
+        local deal = outgoing(pid, other)
+        local isAISelling = job.opts.isPlayerMTG or job.opts.isGoldExchange
+        local offer = isCurrent(job) and takes(job, other) and GetPlayerOfferInDeal(deal, pid, other, isAISelling)
+        if offer then
+            offer.Civvis = true
+            offer.CivvisKey, offer.CivvisTurn, offer.CivvisToken = termsKey(deal), job.turn, job.token
+            converted = offer
+        else
+            offer = GetPlayerOfferInDeal(restore(job), pid, other, isAISelling)
         end
-        return endMtg(...)
+        askedIn[pairKey(pid, other)] = job.session
+        told = false
+        endMtg(...)
+        -- Quick Deals has told the panel what Civ VI's AI said. The row of another mod's panel gets what is on the table.
+        if not told and offer and not HasJobRunning() then
+            converted = nil
+            LuaEvents.QD_EndMultiTurnGoldUpdate({offer}, job.row)
+        end
     end
 
     LuaEvents.QD_StartAIOfferAccept.Remove(startAccept)
@@ -519,11 +530,27 @@ if context == "qd_offerautomator" then
     LuaEvents.QDDealPopup_CloseRequest.Remove(popupClose)
     OnPopupCloseRequested = function(...)
         local keep = openingFor
-        openingFor = nil
-        invalidateSession(keep)
+        openingFor, closed = nil, nil
+        -- The window closes before it asks for the trade screen (qd_dealpopup.lua:202), and only our panel says so first.
+        if keep == nil and book and not book.taken then
+            closed = {pid = Game.GetLocalPlayer(), turn = Game.GetCurrentGameTurn(), quoted = quoted}
+        end
+        invalidateSession(keep, closed ~= nil)
         return popupClose(...)
     end
     LuaEvents.QDDealPopup_CloseRequest.Add(OnPopupCloseRequested)
+
+    -- "View deal" in another mod's panel: these are the terms both sides have agreed to, and the other drafts go.
+    LuaEvents.QD_RequestDealScreen.Add(function(other)
+        local was, pid = closed, Game.GetLocalPlayer()
+        closed = nil
+        if not was or was.pid ~= pid or not isManaged(other, pid) then return end
+        local q = was.quoted[pairKey(pid, other)]
+        clearOurDrafts(pid, other)
+        if q and q.turn == was.turn and termsKey(outgoing(pid, other)) == q.key then
+            opened = {pid = pid, other = other, key = q.key, turn = was.turn}
+        end
+    end)
 
     LuaEvents.QD_OnSurpriseSession.Remove(surpriseSession)
     OnSurpriseSession = function(...)
@@ -588,6 +615,7 @@ local function onMergedOffers(offers, ...)
     end
     local book = ExposedMembers and (isExchange and ExposedMembers.CivvisRivalsQDExchange or ExposedMembers.CivvisRivalsQDFetch)
     if api() and not ContextPtr:IsHidden() and book and book.pid == pid and book.turn == turn then
+        book.taken = true
         for _, row in ipairs(book.rows or {}) do
             reviewable[row.offer.PlayerId] = { key = row.key, turn = turn, token = book.token }
             both[#both + 1] = row.offer

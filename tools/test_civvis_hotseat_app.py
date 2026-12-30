@@ -232,11 +232,12 @@ class BundleInputsTest(unittest.TestCase):
         shipped = package_hotseat.deploy_files()
         self.assertEqual([path.name for path in shipped],
                          ["live-force-on.txt", "live-mod-arms.txt", "hotseat-force-on.txt",
-                          "large-table-force-off.txt"])
+                          "large-table-force-off.txt", "large-table-force-on.txt"])
         self.assertTrue(all(path.is_file() for path in shipped))
         self.assertEqual({path.name for path in shipped},
                          {hotseat.LIVE_FORCE_FILE.name, hotseat.MOD_ARMS_FILE.name,
-                          hotseat.HOTSEAT_FORCE_FILE.name, hotseat.LARGE_TABLE_OFF_FILE.name},
+                          hotseat.HOTSEAT_FORCE_FILE.name, hotseat.LARGE_TABLE_OFF_FILE.name,
+                          hotseat.LARGE_TABLE_FORCE_FILE.name},
                          "under the names the harness reads")
         with tempfile.TemporaryDirectory() as temporary:
             gone = package_hotseat.REPO / "deploy" / "no-such-list.txt"

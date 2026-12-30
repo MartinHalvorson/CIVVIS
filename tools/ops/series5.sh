@@ -11,6 +11,10 @@
 # mod, `deploy/` lists and harness all come from one checkout of it. OVERLAY
 # names a branch merged on top until main has it.
 #
+# Every game is filmed (docs/SERIES.md) while the disk has FILM_ROOM_GB free. A
+# filmed game shows each CIVVIS turn and takes about twice as long. Without the
+# room the game is played all the same, and the log says so.
+#
 # `~/civvis-series5/gap` holds the start of the next game while it exists, for
 # another session that needs the installation between two games.
 set -u
@@ -18,7 +22,7 @@ game=${1:?the number of the first game to play}
 root=${CIVVIS_SERIES_HOME:-$HOME/civvis-series5}
 runtime=$root/runtime
 runs=$HOME/civvis-civ6-runs/hotseat
-rival=${RIVAL:-rhai-5-227}
+film_room=${FILM_ROOM_GB:-50}
 overlay=${OVERLAY:-}
 export CARGO_TARGET_DIR=$root/target
 mkdir -p "$root"
@@ -66,10 +70,26 @@ PY
     )
 }
 
-play() {  # the harness on this game, with whatever the caller adds
-    (cd "$runtime" && caffeinate -dims python3 -u tools/civ6_hotseat.py \
+# The newest RHAI release the harness knows (docs/SERIES.md).
+newest_rival() {
+    (cd "$runtime/tools" && python3 -c '
+from civ6_control import rival_mods
+releases = [n for n in rival_mods.REGISTRY if n.startswith("rhai-5-") and n[7:].isdigit()]
+print(max(releases, key=lambda n: int(n[7:])))')
+}
+
+play() {  # the harness on the game TAG, with whatever the caller adds
+    local tag=$1 film=() watch=() why
+    shift
+    if why=$(cd "$runtime" && python3 tools/recording/film_table.py --check --room-gb "$film_room" 2>&1); then
+        film=(python3 tools/recording/film_table.py "$tag" --room-gb "$film_room" --)
+        watch=(--watch 0.5)
+    else
+        say "$tag is not filmed: ${why##*film: }"
+    fi
+    (cd "$runtime" && caffeinate -dims ${film[@]+"${film[@]}"} python3 -u tools/civ6_hotseat.py \
         --orders-bin "$CARGO_TARGET_DIR/games/civvis_orders" --genome live \
-        --fast-turns --no-notify "$@") >> "$root/game-$game.log" 2>&1
+        --fast-turns --no-notify ${watch[@]+"${watch[@]}"} --tag "$tag" "$@") >> "$root/game-$game.log" 2>&1
 }
 
 failures=0
@@ -87,8 +107,9 @@ while [ ! -e "$root/halt" ]; do
     free_seat || continue
     tag=rhai5-ffa-$(date -u +%Y%m%dT%H%M%SZ)
     agents=$(python3 -c 'import random; a = "jack moonshot siege holy tourist".split(); random.shuffle(a); print(",".join(a))')
-    say "$tag on main $(git -C "$runtime" rev-parse --short origin/main), agents $agents"
-    play --tag "$tag" --civvis-seats 5 --players 10 --randomize-seats --free-for-all \
+    rival=${RIVAL:-$(newest_rival)}
+    say "$tag on main $(git -C "$runtime" rev-parse --short origin/main), $rival, agents $agents"
+    play "$tag" --civvis-seats 5 --players 10 --randomize-seats --free-for-all \
         --map Pangaea.lua --map-size MAPSIZE_LARGE --speed GAMESPEED_ONLINE \
         --difficulty DIFFICULTY_PRINCE --rival-difficulty DIFFICULTY_EMPEROR \
         --victories-off VICTORY_DIPLOMATIC --rival-mods "$rival" --league ffa \
@@ -103,7 +124,7 @@ while [ ! -e "$root/halt" ]; do
         say "ended without a result (exit $code); going on from $(basename "$save")"
         until free_seat; do sleep 15; done
         last=$tag-cont$part
-        play --tag "$last" --resume "$save"
+        play "$last" --resume "$save"
         code=$?
     done
     result=$(result_of "$last")

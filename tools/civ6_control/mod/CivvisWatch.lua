@@ -20,6 +20,8 @@
 --    The `Caption` names the action ("Archer fires on Barbarian Spearman",
 --    "Settler heads for a spot 3 tiles away").
 --  * `Ticker`: the seat's turn so far, newest last.
+--  * The map's yield icons, on in every CIVVIS seat's turn (the operator,
+--    2026-12-29), whatever the Map Options box says.
 --  * `Round`: every seat's turn read the same way side by side, the person's
 --    own turn included (research, civic, policies, production, cities, units
 --    moved, new, lost), at the person's turn begin; with nobody at the Mac,
@@ -727,9 +729,23 @@ function CivvisWatch.readMine(dt)
 	end
 end
 
+-- A seat change goes back to the "Default" lens (SelectedUnit.lua:407-422),
+-- which drops the yield icons even with "Show Yield Icons" ticked: ticked in one
+-- seat's turn of Series 5 Game 8, they were gone in the next seat's. So the layer
+-- is looked at twice a second and put back. The person's own turn is left alone.
+local YIELDS_EVERY = 0.5;
+function CivvisWatch.showYields(dt)
+	W.yieldsIn = (W.yieldsIn or 0) - dt;
+	if W.seat == nil or W.yieldsIn > 0 then return; end
+	W.yieldsIn = YIELDS_EVERY;
+	local layer = UILens.CreateLensLayerHash("Yield_Icons");
+	if not UILens.IsLayerOn(layer) then UILens.ToggleLayerOn(layer); end
+end
+
 function CivvisWatch.tick(dt)
 	dt = math.max(0, math.min(tonumber(dt) or 0, 0.5));
 	W.clock = W.clock + dt;
+	pcall(W.showYields, dt);
 	pcall(W.readMine, dt);
 	pcall(W.settle, false);
 	if W.roundLeft > 0 then
