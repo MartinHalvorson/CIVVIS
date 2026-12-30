@@ -30,7 +30,7 @@ const START: [u32; 8] = [
 type Compress = fn(&mut [u32; 8], &[[u8; 64]]);
 
 /// The SHA-256 of `bytes`, lowercase hex.
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+pub fn sha256_hex(bytes: &[u8]) -> String {
     hex_by(fastest(), bytes)
 }
 
