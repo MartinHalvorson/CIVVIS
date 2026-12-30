@@ -132,6 +132,8 @@ its profile is not turn 100's scaled up. When a change plausibly touches
 late-game code, run a full-clock reading by hand before believing the gate:
 
     tools/speed_ab.py --baseline B --candidate C --turns 250 --games 4
+    tools/speed_ab.py --baseline B --candidate C --late-slice --games 4
+    tools/speed_ab.py --baseline B --candidate C --from-turn 120 --turns 250 --games 4
 
 ## It runs in CI, because reading this file was never the failure
 
@@ -690,7 +692,11 @@ def compare(baseline: Path, candidate: Path, seeds: list[int], opts: dict,
             interleaves: int = 1) -> dict:
     """Alternate the arms seed by seed. Never all of A and then all of B."""
     binaries = {"baseline": baseline, "candidate": candidate}
+    from_turn = int(opts.get("from_turn") or 0)
+    prefix_opts = dict(opts, turns=from_turn) if from_turn > 0 else None
     pairs: list[dict] = []
+    skipped_early: list[int] = []
+    early_mismatched: list[int] = []
     load = {"start": load_average(), "peak": load_average(), "end": 0.0}
     for interleave in range(max(1, interleaves)):
         for seed in seeds:
@@ -699,6 +705,46 @@ def compare(baseline: Path, candidate: Path, seeds: list[int], opts: dict,
             forward = (seed + interleave) % 2 == 0
             order = ("baseline", "candidate") if forward else ("candidate", "baseline")
             load["peak"] = max(load["peak"], load_average())
+            if prefix_opts is not None:
+                prefix, prefix_digests = {}, {}
+                for arm in order:
+                    elapsed, digest, played, *counts = run_once(binaries[arm], seed, prefix_opts)
+                    prefix[arm] = {"cpu": elapsed, "turns": played,
+                                   "counts": counts[0] if counts else {}}
+                    prefix_digests[arm] = digest
+                full, full_digests = {}, {}
+                for arm in order:
+                    elapsed, digest, played, *counts = run_once(binaries[arm], seed, opts)
+                    full[arm] = {"cpu": elapsed, "turns": played,
+                                 "counts": counts[0] if counts else {}}
+                    full_digests[arm] = digest
+                agree = (prefix_digests["baseline"] == prefix_digests["candidate"]
+                         and full_digests["baseline"] == full_digests["candidate"])
+                sliced = {}
+                for arm in ("baseline", "candidate"):
+                    late_turns = full[arm]["turns"] - prefix[arm]["turns"]
+                    late_cpu = max(0.0, full[arm]["cpu"] - prefix[arm]["cpu"])
+                    fc, pc = full[arm]["counts"], prefix[arm]["counts"]
+                    late_counts = ({k: fc[k] - pc[k] for k in COUNTS}
+                                   if all(k in fc and k in pc and fc[k] > pc[k] for k in COUNTS)
+                                   else {})
+                    sliced[arm] = {"cpu": late_cpu, "turns": late_turns, "counts": late_counts}
+                if sliced["baseline"]["turns"] <= 0 or sliced["candidate"]["turns"] <= 0:
+                    skipped_early.append(seed)
+                    if not agree:
+                        early_mismatched.append(seed)
+                    continue
+                pairs.append({
+                    "seed": seed,
+                    "interleave": interleave,
+                    "baseline": sliced["baseline"],
+                    "candidate": sliced["candidate"],
+                    "agree": agree,
+                    "delta_pct": pct(
+                        sliced["baseline"]["cpu"] / sliced["baseline"]["turns"],
+                        sliced["candidate"]["cpu"] / sliced["candidate"]["turns"]),
+                })
+                continue
             measured, digests = {}, {}
             for arm in order:
                 elapsed, digest, played, *counts = run_once(binaries[arm], seed, opts)
@@ -717,7 +763,17 @@ def compare(baseline: Path, candidate: Path, seeds: list[int], opts: dict,
             })
     load["end"] = load_average()
     load["peak"] = max(load["peak"], load["end"])
-    return summarise(pairs, seeds, max(1, interleaves), load)
+    if from_turn > 0 and not pairs:
+        raise SystemExit(
+            f"no seed played turns after turn {from_turn}: every game ended by "
+            f"turn {from_turn}")
+    summary = summarise(pairs, seeds, max(1, interleaves), load)
+    if from_turn > 0:
+        summary["from_turn"] = from_turn
+        summary["skipped_early_seeds"] = sorted(set(skipped_early))
+        if early_mismatched:
+            summary["mismatched"] = sorted(set(summary["mismatched"]) | set(early_mismatched))
+    return summary
 
 
 def verdict(result: dict, floor: float = NOISE_FLOOR_PCT) -> str:
@@ -1056,6 +1112,15 @@ def build_parser() -> argparse.ArgumentParser:
     for name, value in DEFAULTS.items():
         parser.add_argument(f"--{name.replace('_', '-')}",
                             type=type(value), default=None if name == "turns" else value)
+    parser.add_argument("--from-turn", type=int, default=0, metavar="TURN",
+                        help="isolate turns strictly after TURN ((TURN, --turns]) "
+                             "by subtracting each seed's 1..TURN prefix CPU, "
+                             "completed turns, and hardware counters. Stays off "
+                             "the whole-game ledger.")
+    parser.add_argument("--late-slice", action="store_true",
+                        help="measure the post-gate late-game slice (--from-turn "
+                             "120, defaulting --turns to 250) that the 120-turn "
+                             "CI gate leaves unread.")
     parser.add_argument("--workload", choices=WORKLOADS, default="screen",
                         help="'screen' runs civvis simulate, 'site' runs civvis "
                              "site-bench (only --turns applies). 'tournament' takes "
@@ -1096,13 +1161,27 @@ def transcribe(args: argparse.Namespace, shape: dict) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.late_slice and args.from_turn == 0:
+        args.from_turn = DEFAULTS["turns"]
     if args.turns is None:
-        args.turns = 250 if args.workload in ("tournament", "deity") else DEFAULTS["turns"]
+        args.turns = (250 if args.late_slice or args.workload in ("tournament", "deity")
+                      else DEFAULTS["turns"])
+    if args.from_turn < 0 or args.from_turn >= args.turns:
+        raise SystemExit(
+            f"--from-turn ({args.from_turn}) must be >= 0 and strictly less "
+            f"than --turns ({args.turns})")
     opts = {name: getattr(args, name) for name in DEFAULTS}
     shape = ledger_shape(args.seeds, args.games, args.interleaves, opts)
     # After the ledger's shape is taken, so a screen reading's row is the row
     # it always was.
     opts["workload"] = args.workload
+    if args.from_turn > 0:
+        opts["from_turn"] = args.from_turn
+        if (args.record_ledger or args.ledger_cpu is not None
+                or args.ledger_turns is not None or args.ledger_machine):
+            raise SystemExit(
+                "the ledger holds whole-game 1..120t screen readings and "
+                "cannot take a --from-turn / --late-slice reading")
     if args.workload != "screen" and (args.record_ledger or args.ledger_cpu is not None
                                       or args.ledger_turns is not None
                                       or (args.workload in ("tournament", "deity")
@@ -1134,20 +1213,25 @@ def main(argv: list[str] | None = None) -> int:
     result = compare(args.baseline, args.candidate, seeds, opts, args.interleaves)
 
     busy_after = civvis_processes()
-    world = (f"the site's stock opening world, {opts['turns']}t, a state "
+    turn_label = (f"turns {args.from_turn + 1}..{opts['turns']}"
+                  if args.from_turn > 0 else f"{opts['turns']}t")
+    world = (f"the site's stock opening world, {turn_label}, a state "
              f"document every frame"
              if args.workload == "site" else
              f"{opts['players']}p {opts['width']}x{opts['height']} "
-             f"{opts['city_states']}CS {opts['turns']}t {opts['speed']} "
+             f"{opts['city_states']}CS {turn_label} {opts['speed']} "
              f"{opts['map']}, --jobs 1")
     if args.workload == "tournament":
         world = f"gene_screen, independent genomes, {TOURNAMENT_ROTATION}, {world}"
     if args.workload == "deity":
         world = (f"gene_screen, the live rules against the field of "
-                 f"`deity_gene_screen.py --profile {DEITY_PROFILE}`, {opts['turns']}t, --jobs 1")
+                 f"`deity_gene_screen.py --profile {DEITY_PROFILE}`, {turn_label}, --jobs 1")
+    skipped_note = (f" ({len(result['skipped_early_seeds'])} early-finish seed(s) "
+                    f"<=t{args.from_turn} omitted)"
+                    if result.get("skipped_early_seeds") else "")
     print(f"seeds {seeds[0]}..{seeds[-1]} ({len(seeds)} games x "
           f"{result['interleaves']} interleave(s) = {len(result['deltas'])} "
-          f"pairs), {world}")
+          f"pairs{skipped_note}), {world}")
     print(f"  load average {result['load']['start']:.2f} at start, "
           f"{result['load']['peak']:.2f} peak, {result['load']['end']:.2f} at end"
           + (f"; {busy_before}/{busy_after} other CIVVIS process(es) before/after"
