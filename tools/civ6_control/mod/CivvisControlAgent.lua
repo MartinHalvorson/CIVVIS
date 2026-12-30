@@ -35735,6 +35735,18 @@ CivvisBoard.admiralShip = function(pid, unit, x, y, row, rows)
 	return { sail = sail, ship = ship };
 end;
 
+-- Series 5 Game 4, Indonesia, turn 100. The Caravel at (16,41) sailed
+-- before Santa Cruz could activate. Only reorder a fresh reply for the
+-- open CIVVIS seat, never a person's turn or an older batch.
+CivvisBoard.admiralFFA = function(pid, turn)
+	if cfg.Hotseat ~= true or cfg.HotseatFreeForAll ~= true or cfg.SoloSeat == true
+			or cfg.CivvisDecides ~= true or awaiting.source ~= "civvis" or awaiting.turn ~= turn then return false; end
+	return try(function()
+		return CivvisSeat.seat == pid and CivvisSeat.mine() and not CivvisClock.personSeat(pid)
+			and CivvisTrade.seatKind(pid) == "civvis" and UI.HasSentTurnComplete() == false;
+	end, false);
+end;
+
 -- At (39,25) the Caravel and Santa Cruz shared the activation plot.
 -- Civ VI accepted Activate, but by execution time the Caravel had sailed
 -- and the Admiral still had the charge. Submit the existing activation
@@ -39289,7 +39301,8 @@ local function applyOrders(player, pid, turn, rows)
 	CivvisBoard.holdActiveFireCivilianLegs(pid, turn, rows);
 	for i, row in ipairs(rows) do
 		if row.kind == "unit" and row.verb == "ACTIVATE_GREAT_PERSON"
-				and cfg.GreatPeopleUse ~= false and CivvisFrames.activeRival(pid) then
+				and cfg.GreatPeopleUse ~= false
+				and (CivvisFrames.activeRival(pid) or CivvisBoard.admiralFFA(pid, turn)) then
 			local sail = CivvisBoard.admiralFirst(pid, row, rows);
 			if sail and sail < i then
 				table.insert(rows, sail, table.remove(rows, i));
