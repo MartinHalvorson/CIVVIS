@@ -6492,11 +6492,17 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("train and test", page)
         watch = page.split('<details class="sim-guide watch">', 1)[1].split("</details>", 1)[0]
-        for phrase in ("build and test", "deterministic, no-cheat AI", "(not an LLM)", "<b>Watch as</b>", "fog of war", "<b>AI strategy</b>"):
+        for phrase in ("build and test", "deterministic, no-cheat AI", "(not an LLM)",
+                       "proven beating Lv 8 Deity with zero AI bonuses", "no rule or unit changes",
+                       "<b>Watch as</b>", "fog of war", "<b>AI strategy</b>"):
             self.assertIn(phrase, watch)
         play = page.split('<details class="sim-guide play">', 1)[1].split("</details>", 1)[0]
-        for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war", "<b>Civ AI</b>", "<b>Branch</b>"):
+        for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war",
+                       "exact same AI brain inside our free Steam Workshop mod", "<b>Civ AI</b>", "<b>Branch</b>"):
             self.assertIn(phrase, play)
+        fd_menu = page.split('<section class="fd-menu" id="fd-menu">', 1)[1].split("</section>", 1)[0]
+        self.assertIn("without changing game rules", fd_menu)
+        self.assertIn("beats Lv 8 Deity with zero bonuses", fd_menu)
         self.assertRegex(page, r'<select id="viewplayer"[^>]+title="[^"]*fog-of-war[^"]*"')
 
     def test_strategy_playbook_tooltips_in_standings_debugger_and_moneyball(self):
