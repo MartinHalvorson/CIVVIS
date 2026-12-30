@@ -102,7 +102,7 @@ class EveryPublishedPageSharesOneVisualFoundation(unittest.TestCase):
         for href in ('/battle-civvis-ai-in-civ-6/', '/home/', '/', '/debugger', '/charts/elo-rankings/', '/charts/general/', '/download/'):
             self.assertIn(f'href="{href}"', not_found)
         self.assertIn('<b>Downloads</b>', not_found)
-        self.assertIn('Civ&nbsp;VI Desktop App', not_found)
+        self.assertIn('Standalone offline simulator binaries', not_found)
         self.assertIn('document.querySelectorAll("nav a")', not_found)
 
     def test_static_pages_stay_self_contained_and_lightweight(self):

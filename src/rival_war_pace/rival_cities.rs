@@ -209,6 +209,49 @@ pub(super) fn filmed(g: &Game) -> bool {
         && g.players.iter().filter(|p| p.is_major()).count() >= 4
 }
 
+/// The mean city count of a live RHAI v5.224 rival in a filmed game of ten
+/// ("Series 4" and "Series 5": Large Pangaea, Emperor, Online speed, no
+/// Barbarians, five CIVVIS seats), by raw turn: 6 games of 2026-12-28 and
+/// 12-29, 22 to 30 rivals a point from turn 30 to 130, 10 at turn 150.
+const TEN_CITIES: [(u32, f64); 16] = [
+    (1, 2.0),
+    (10, 2.0),
+    (20, 3.2),
+    (30, 5.2),
+    (40, 7.5),
+    (50, 9.3),
+    (60, 11.0),
+    (70, 12.6),
+    (80, 13.9),
+    (90, 15.1),
+    (100, 16.3),
+    (110, 17.6),
+    (120, 19.1),
+    (130, 20.4),
+    (140, 22.6),
+    (150, 24.6),
+];
+
+/// The five rivals of a filmed game of ten over their mean, by rank, in cities
+/// (turn 100 of 6 games) and in army.
+const TEN_SHARES: [f64; 5] = [0.79, 0.90, 1.0, 1.09, 1.22];
+const TEN_ARMY_SHARES: [f64; 5] = [0.58, 0.75, 0.94, 1.09, 1.64];
+
+/// Whether this is a filmed game of ten: Emperor, Online, eight majors or more.
+pub(crate) fn of_ten(g: &Game) -> bool {
+    g.difficulty == "emperor"
+        && g.speed == "online"
+        && g.players.iter().filter(|p| p.is_major()).count() >= 8
+}
+
+fn ten_share(g: &Game, pid: usize) -> f64 {
+    share_of(g, pid, &TEN_SHARES, (20, 100))
+}
+
+pub(super) fn ten_army_share(g: &Game, pid: usize) -> f64 {
+    share_of(g, pid, &TEN_ARMY_SHARES, (20, 100))
+}
+
 /// The share of the filmed mean this chair grows to: all of it to turn 40, its
 /// own of [`FILMED_SHARES`] from turn 100.
 pub(super) fn filmed_share(g: &Game, pid: usize) -> f64 {
@@ -254,6 +297,9 @@ pub fn live_count(g: &Game, turn: u32) -> Option<f64> {
     }
     if filmed(g) {
         return Some(on_the_line(&FILMED_CITIES, turn));
+    }
+    if of_ten(g) {
+        return Some(on_the_line(&TEN_CITIES, turn));
     }
     let order = g.difficulty_spec().order;
     (is_a_duel(g) && g.speed == "online" && order >= 3)
@@ -483,6 +529,7 @@ fn wanted(g: &Game, pid: usize) -> Option<usize> {
         true if g.turn >= FILMED_LAND_FILLS => 1.15 * filmed_share(g, pid),
         true => filmed_share(g, pid),
         false if follows(g) => live_share(g, pid),
+        false if of_ten(g) => ten_share(g, pid),
         false => 1.0,
     };
     live_count(g, g.turn + LEAD).map(|cities| (cities * share).round() as usize)
@@ -563,6 +610,25 @@ mod tests {
         g.cities.get_mut(&city).unwrap().pop = 6;
         g.turn = turn;
         g
+    }
+
+    #[test]
+    fn a_table_of_ten_grows_as_the_filmed_one() {
+        let mut g = Game::new_full(10, 96, 60, 5_600_000, 250, 0, false);
+        g.speed = "online".into();
+        g.difficulty = "emperor".into();
+        assert!(of_ten(&g));
+        assert_eq!(live_count(&g, 100), Some(16.3));
+        // The five shares are of their own mean, so the field keeps it.
+        for shares in [TEN_SHARES, TEN_ARMY_SHARES] {
+            assert!((shares.iter().sum::<f64>() / 5.0 - 1.0).abs() < 0.01);
+        }
+        g.difficulty = "deity".into();
+        assert!(!of_ten(&g), "read at Emperor alone");
+        let mut six = Game::new_full(6, 74, 46, 5_600_000, 250, 0, false);
+        six.speed = "online".into();
+        six.difficulty = "emperor".into();
+        assert!(!of_ten(&six));
     }
 
     #[test]

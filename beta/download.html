@@ -5,8 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#07110f">
 <title>Download · CIVVIS.ai</title>
-<meta name="description" content="Play CIVVIS AI inside Civilization VI via the free Steam Workshop mod, watch in your browser, or download the standalone offline CIVVIS simulator for Windows, macOS, and Linux.">
+<meta name="description" content="Play CIVVIS AI in Civ VI via the free Steam Workshop mod, watch in your browser, or download the offline simulator for Windows, macOS, and Linux.">
 <link rel="canonical" href="https://civvis.ai/download/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "CIVVIS Offline Simulator",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "url": "https://civvis.ai/download/",
+  "downloadUrl": "https://civvis.ai/github/releases",
+  "license": "https://opensource.org/licenses/MIT",
+  "description": "Standalone offline Civilization VI AI simulator binary for Windows, macOS, and Linux. Free and open source under the MIT license; for playing inside Civilization VI itself, subscribe to CIVVIS AI fix on Steam Workshop.",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='16' fill='%2307110f'/%3E%3Ccircle cx='16' cy='16' r='12.5' fill='%23d7b66a' stroke='%23f6e4ac'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='Georgia,serif' font-size='15' font-weight='700' fill='%2315221c'%3EV%3C/text%3E%3C/svg%3E">
 <style>
   :root { color-scheme: dark; }
@@ -185,10 +203,10 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 6px 20px;
+    gap: 6px 14px;
     text-align: center;
     font-size: 12px;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
   }
   nav.back a { color: #8aa095; text-decoration: none; }
@@ -233,10 +251,10 @@
         for setup steps and the optional desktop app.
       </p>
       <p>
-        <b>Explore before installing:</b>
-        <a href="../battle-civvis-ai-in-civ-6/#strategies">Meet all 8 AI strategies</a> ·
+        <b>Explore first:</b>
+        <a href="../battle-civvis-ai-in-civ-6/#strategies">Meet the 8 strategies</a> ·
         <a href="../battle-civvis-ai-in-civ-6/#bonus-levels">Compare bonus tiers</a> ·
-        <a href="../charts/elo-rankings/">Live ELO Rankings (vs. Firaxis &amp; RHAI)</a>
+        <a href="../charts/elo-rankings/" title="Compare CIVVIS against Firaxis AI and AI mods such as RomanHoliday&#8217;s AI Rework (RHAI)">Live ELO Rankings (vs.&nbsp;Firaxis &amp; AI mods)</a>
       </p>
     </div>
     <div class="path-card">
@@ -264,19 +282,19 @@
   <h2>Simulator downloads</h2>
   <p>Standalone offline simulator binaries — not needed to play CIVVIS inside Civilization&nbsp;VI (use the Steam Workshop mod above).</p>
   <div class="downloads">
-    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-windows-x86_64.exe">
+    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-windows-x86_64.exe" title="Standalone offline CIVVIS simulator binary for 64-bit Windows (Intel or AMD)">
       <b>Windows</b> <span>Intel or AMD</span>
     </a>
-    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-windows-aarch64.exe">
+    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-windows-aarch64.exe" title="Standalone offline CIVVIS simulator binary for 64-bit Windows on ARM (Snapdragon / Copilot+ PCs)">
       <b>Windows</b> <span>ARM</span>
     </a>
-    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-macos-aarch64">
+    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-macos-aarch64" title="Standalone offline CIVVIS simulator binary for Apple silicon macOS (M1 or later)">
       <b>macOS</b> <span>Apple M1 or later</span>
     </a>
-    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-macos-x86_64">
+    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-macos-x86_64" title="Standalone offline CIVVIS simulator binary for Intel macOS">
       <b>macOS</b> <span>Intel</span>
     </a>
-    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-linux-x86_64">
+    <a class="get" href="https://civvis.ai/github/releases/latest/download/civvis-linux-x86_64" title="Standalone offline CIVVIS simulator binary for 64-bit Linux (Intel or AMD)">
       <b>Linux</b> <span>Intel or AMD</span>
     </a>
   </div>
@@ -322,7 +340,7 @@
   <div class="code-box">
     <div class="code-head">
       <span>Terminal</span>
-      <button type="button" class="code-copy" id="build-copy">Copy</button>
+      <button type="button" class="code-copy" id="build-copy" aria-live="polite" title="Copy the build commands to your clipboard">Copy</button>
     </div>
 <pre>git clone --depth 1 --filter=blob:none --no-checkout https://civvis.ai/github CIVVIS
 cd CIVVIS
@@ -337,17 +355,19 @@ cargo build --release
     history, which are many gigabytes.
   </p>
 
+  <footer>
   <!-- Lane-relative, like every link between the site's pages: the test
        lane's download page sends you to the test home and test viewer. -->
   <nav class="back" aria-label="Back to CIVVIS">
     <a href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a>
     <a href="../charts/elo-rankings/">ELO Rankings</a>
     <a href="../home/">Home</a>
-    <a href="../">Play in the browser</a>
+    <a href="../">Live simulator</a>
     <a href="https://www.youtube.com/@civvis">YouTube</a>
     <a href="https://civvis.ai/github">GitHub</a>
   </nav>
   <p class="fine">CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
 </main>
 <script>

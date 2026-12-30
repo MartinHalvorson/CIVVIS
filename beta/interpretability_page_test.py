@@ -1185,6 +1185,12 @@ class Drawn(unittest.TestCase):
                 ("score", "Expansion throughout.", "Expansion throughout.")):
             self.read(f"""document.querySelector('#int-target button[data-target="{target}"]').click()""")
             self.assertEqual(self.read(said).split("|"), [f"Most of these players are on {told}" for told in (by_turn, through)], target)
+        tips = json.loads(self.read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#int-target button')].map(b => [b.dataset.target, b.title])))"))
+        for key, name in (("civvis", "JackOfAllTrades"), ("science", "MoonshotMaven"), ("culture", "CultureShock"),
+                          ("diplomatic", "SwingVote"), ("religious", "LeapOfFaith"), ("domination", "SiegeTheDay")):
+            if key in tips:
+                self.assertIn(name, tips[key])
+        self.assertIn('href="../../battle-civvis-ai-in-civ-6/#strategies"', PAGE)
 
     def test_the_phases_of_a_plan_are_told_in_order(self):
         # Religious seats open on Religion, turn to Expansion and come back:
@@ -1576,6 +1582,17 @@ class TheSiteList(unittest.TestCase):
         # name Civ AI Interpretability on 2026-11-24.
         self.assertIn("""    "interpretability": "charts/ai-interpretability",\n""", verify)
         self.assertIn("""    "charts/ai-interpretability": "charts/civ-ai-interpretability",\n""", verify)
+
+    def test_acronyms_and_dynamic_control_tooltips_are_defined(self):
+        self.assertIn("ten-player CPL (Civilization Players League) free-for-alls", PAGE)
+        self.assertIn("const RULE_TIPS = {", PAGE)
+        self.assertIn("const STATUS_TIPS = {", PAGE)
+        self.assertIn('gSort.title = "Choose how to order matching rules";', PAGE)
+        self.assertIn('gMoreBtn.title = "Expand or collapse the full list of matching rules";', PAGE)
+        desc = re.search(r'<meta name="description" content="([^"]+)">', PAGE).group(1)
+        self.assertLessEqual(len(desc), 155)
+        for col in ("Aiming for", "Win rate", "95% range", "Rule", "Win-rate points", "Sure it helps", "Sure it hurts", "On now"):
+            self.assertRegex(PAGE, rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>')
 
 
 if __name__ == "__main__":

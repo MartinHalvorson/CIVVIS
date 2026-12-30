@@ -45,7 +45,7 @@
   .fair-elo-sub b { display: block; color: var(--text); font-size: 13px; font-weight: 600; }
   .fair-elo-hint { margin: 0 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
   .fair-elo-hint[hidden] { display: none; }
-  .fair-elo-hint-btn { display: inline; margin: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .fair-elo-hint-btn { display: inline; margin: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
   .fair-elo-hint-btn:hover, .fair-elo-hint-btn:focus-visible { color: #fff; }
   .fair-elo-hint-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   /* The table's card. It is no wider than the block whatever the page
@@ -177,7 +177,7 @@
   .fair-elo-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 2px 6px 0; padding: 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; list-style: none; }
   .fair-elo-key:empty { display: none; }
   .fair-elo-key b { color: var(--muted); font-weight: 600; }
-  .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
+  .fair-elo-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 8px; color: var(--muted); font-size: 13px; }
   .fair-elo-empty[hidden] { display: none; }
   /* A name in full on one line, "Lv 4 (Prince) CIVVIS JackOfAllTrades
      20261224", takes more than Home's card has beside the four kinds of game:
@@ -260,13 +260,13 @@
   @container fair-elo (max-width: 339px) {
     .fair-elo-card { padding: 2px 2px 8px; }
     .fair-elo-table { font-size: 10.5px; }
-    .fair-elo-table th, .fair-elo-table td { padding: 0 2.5px; }
-    .fair-elo-table .is-ident { overflow-wrap: anywhere; }
+    .fair-elo-table th, .fair-elo-table td { padding: 0 2px; }
+    .fair-elo-table .is-ident { overflow-wrap: break-word; }
     .fair-elo-table .fair-elo-medal { width: 16px; height: 16px; font-size: 9.5px; }
     .fair-elo-table td.is-value small, .fair-elo-table td.is-sorted.is-value small { font-size: 9px; }
     .fair-elo-table td.is-sorted.is-value { font-size: 11.5px; }
     .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 9px; }
-    .fair-elo-name span { white-space: normal; }
+    .fair-elo-name span:not(.fair-elo-version) { white-space: normal; }
   }
   @media (pointer: coarse) {
     .fair-elo-guide summary { padding: 9px 0; }

@@ -7,8 +7,24 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Project Chronology · CIVVIS.ai</title>
-<meta name="description" content="Follow CIVVIS along a milestone timeline from its first lines of code in July 2026 to beating Lv 8 Deity in Civilization VI and shipping CIVVIS AI fix on the Steam Workshop.">
+<meta name="description" content="Milestone timeline of CIVVIS from its first lines of code in July 2026 to beating Lv 8 Deity in Civ VI and shipping CIVVIS AI fix on Steam Workshop.">
 <link rel="canonical" href="https://civvis.ai/charts/project-chronology/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Project Chronology · CIVVIS.ai",
+  "url": "https://civvis.ai/charts/project-chronology/",
+  "description": "Milestone timeline of CIVVIS from its first lines of code in July 2026 to beating Lv 8 Deity in Civilization VI with zero AI bonuses and shipping CIVVIS AI fix on the Steam Workshop.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "publisher": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -48,6 +64,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -364,6 +381,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -393,6 +411,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -458,7 +483,7 @@
   .chr-seg button:hover { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .chr-seg button[aria-pressed="true"] { border-color: rgba(108, 179, 240, 0.45); background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
   .chr-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .chr-seg .chr-n { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .chr-seg .chr-n { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
   .chr-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .chr-tools button {
     display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 5px 12px;
@@ -618,12 +643,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -632,6 +665,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -664,7 +702,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -675,7 +713,7 @@
          "there is too much text on pages ... should be a more visual
          experience. some text ok. just not too much"). -->
     <p class="intro">
-      Follow CIVVIS from its first lines of code to beating Deity and shipping on the Steam Workshop. Filter by category or keyword.
+      Follow CIVVIS from its first lines of code to beating Deity with zero AI bonuses and shipping on the Steam Workshop.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -707,7 +745,7 @@
         <div class="chr-list-head">
           <div>
             <h2 class="chr-card-title" id="chr-chart-title">Milestones along the timeline</h2>
-            <p class="chr-counted" id="chr-counted"></p>
+            <p class="chr-counted" id="chr-counted" aria-live="polite"></p>
           </div>
           <p class="chr-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play CIVVIS AI fix in Civ VI →</a></p>
         </div>
@@ -721,8 +759,8 @@
         <div class="chr-list-head">
           <h2 class="chr-card-title" id="chr-list-title">Every milestone</h2>
           <div class="chr-seg" id="chr-order" role="group" aria-label="Order of the list">
-            <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
-            <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
+            <button type="button" data-order="oldest" aria-pressed="true" title="List milestones chronologically from project start to today">Oldest first</button>
+            <button type="button" data-order="newest" aria-pressed="false" title="List the most recent milestones first">Newest first</button>
           </div>
         </div>
         <div id="chr-months"></div>
@@ -834,7 +872,7 @@
       button.setAttribute("aria-pressed", String(key === state.category));
       if (key !== "all") button.append(swatch(key));
       button.append(el("span", "", name), el("span", "chr-n", String(count)));
-      if (key !== "all") button.title = named.get(key).says;
+      button.title = key === "all" ? "Show milestones across every category" : named.get(key).says;
       cats.append(button);
     };
     pick("all", "All", milestones.length);

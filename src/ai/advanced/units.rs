@@ -506,8 +506,10 @@ impl AdvancedAi {
         // A lost core city is more urgent than another enhancer or worship
         // belief. Preserve this Apostle until it reaches the Holy City, then
         // launch the inquisition before the rival can close out the match.
+        // One with too few spreads left could only walk home for nothing.
         let wants_inquisition = unit.kind == "apostle"
             && unit.religion == g.players[pid].religion
+            && (unit.charges >= g.inquisition_launch_charges(pid) || !self.plays_planning_rules())
             && g.players[pid]
                 .counters
                 .get("inquisition")
@@ -516,9 +518,13 @@ impl AdvancedAi {
                 == 0
             && (self.defensive_inquisition_ready(g, pid)
                 || religion.as_ref().is_some_and(|faith| {
-                    g.player_city_ids(pid)
-                        .iter()
-                        .any(|city| g.city_religion(&g.cities[city]) != Some(faith.as_str()))
+                    // A city without a religion is ours to convert, not lost.
+                    g.player_city_ids(pid).iter().any(|city| {
+                        match g.city_religion(&g.cities[city]) {
+                            Some(held) => held != faith.as_str(),
+                            None => !self.plays_planning_rules(),
+                        }
+                    })
                 }));
         // `religion-seat-enhances-before-the-inquisition`: with no rival faith
         // in our cities, the religion's missing beliefs come first. See
@@ -566,6 +572,11 @@ impl AdvancedAi {
                 .filter_map(|action| match action {
                     Action::EvangelizeBelief { unit, belief } if *unit == uid => {
                         let lane = match (objective, belief.as_str()) {
+                            (GrandStrategy::Religion, name)
+                                if self.zeal_before_holy_order(g, name) =>
+                            {
+                                320
+                            }
                             (GrandStrategy::Science, "wat")
                             | (GrandStrategy::Culture, "cathedral")
                             | (GrandStrategy::Diplomacy, "pagoda")

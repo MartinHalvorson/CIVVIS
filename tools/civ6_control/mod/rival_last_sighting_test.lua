@@ -21,9 +21,13 @@ local function observer(id)
     }
 end
 PlayersVisibility = { [1]=observer(1), [2]=observer(2) }
-local result, raw
+local result, raw, closing
 Automation = { Log = function() error("private board sent to a log") end }
-CivvisSolo = { channel = { emit = function(_, row, encoded) result, raw = row, encoded end } }
+CivvisSolo = { channel = { emit = function(kind, row, encoded)
+    if kind=="state" and closing then return end
+    result, raw = row, encoded
+    return kind=="state"
+end } }
 setmetatable(_G, {__index=function() return stub() end})
 local function load(option)
     enabled = option
@@ -81,9 +85,20 @@ for _, option in ipairs({1,true}) do
     assert(result.plots[1].im=="KNOWN")
     seen.plots[1].yl[1]=50
     local previous=board(4)
+    previous.rivals[1].cities[1].faiths={{pressure=267}}
     emit("state", previous)
     assert(not result.rivals[1].public_stats.population, "one visible city does not reveal the rest")
     assert(result.rivals[1].cities[1].pop==4 and result.minors[1].cities[1].pop==4)
+    -- A late callback can prepare a board that the channel declines
+    -- after handoff. It must neither replace nor erase delivered records.
+    local accepted = result
+    local late = board(18)
+    late.rivals[1].cities[1].faiths={{pressure=283}}
+    late.minors[1].cities={}
+    closing=true
+    emit("state", late)
+    assert(result==accepted)
+    closing=false
     previous.rivals[1].cities[1].defenses.hp=0
     views[1][3],views[1][9]=false,false
     emit("tiles", {plots={tile(false,"SECRET")}})
@@ -95,6 +110,8 @@ for _, option in ipairs({1,true}) do
     local gone=board(37)
     gone.minors[1].cities={}
     emit("state", gone)
+    assert(result.rivals[1].cities[1].faiths[1].pressure==267, "discarded board changed pressure")
+    assert(not raw:find('"pressure":283',1,true))
     assert(not raw:find('"pop":37',1,true) and result.rivals[1].cities[1].defenses.hp==10)
     assert(result.minors[1].cities[1].pop==4, "a razed town stays until seen")
     -- A different seat looking at the same coordinates starts cold.

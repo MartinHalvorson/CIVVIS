@@ -915,3 +915,69 @@ fn trade_district_claim_spares_near_done_head_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix Market claim"
     );
 }
+
+#[test]
+fn large_nobarb_opens_adaptive_trade_anchor_and_half_city_trade_floor() {
+    let soldier = unit("crossbowman");
+    let (mut game, ranked) = empire("TRADELARGENOBARB", &soldier);
+    while game
+        .players
+        .iter()
+        .filter(|p| p.alive && p.is_major())
+        .count()
+        < 6
+    {
+        let id = game.players.len();
+        let mut rival = game.players[0].clone();
+        rival.id = id;
+        rival.alive = true;
+        rival.is_minor = false;
+        rival.is_barbarian = false;
+        rival.met.clear();
+        game.players.push(rival);
+    }
+    game.barb_pid = None;
+    game.map.width = 74;
+
+    // 1. Adaptive (`civvis`, victory_target == None) seat gets SCIENCE_TRADE_ANCHOR
+    //    on large No-Barbarians boards while Barbarian and frozen rivals keep None.
+    let mut adaptive = AdvancedAi::new();
+    adaptive.enable_trade_district_follows_the_campus();
+    assert_eq!(
+        adaptive.trade_claim_anchor(&game),
+        Some(SCIENCE_TRADE_ANCHOR)
+    );
+    let mut barb_game = game.clone();
+    barb_game.barb_pid = Some(99);
+    assert_eq!(adaptive.trade_claim_anchor(&barb_game), None);
+    let mut frozen = adaptive.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.trade_claim_anchor(&game), None);
+
+    // 2. With 6 cities and 2 standing Commercial Hubs, the legacy cities/3 floor
+    //    is closed (2/2), while large No-Barbarians lifts the floor to cities/2 (3).
+    install_test_district(&mut game, ranked[0], "commercial_hub");
+    install_test_district(&mut game, ranked[1], "commercial_hub");
+    let floor_ai = floor_controller(VictoryTarget::Religion);
+    assert!(
+        floor_ai.trade_floor_open(&game, 0),
+        "6 cities with 2 Hubs still opens the 3-Hub large No-Barbarians trade floor"
+    );
+    let mut barb_floor = game.clone();
+    barb_floor.barb_pid = Some(99);
+    assert!(
+        !floor_ai.trade_floor_open(&barb_floor, 0),
+        "Barbarian board keeps legacy cities/3 trade floor"
+    );
+    let mut frozen_floor = floor_ai.clone();
+    frozen_floor.set_rival_rules_frozen();
+    assert!(
+        !frozen_floor.trade_floor_open(&game, 0),
+        "frozen rival keeps legacy cities/3 trade floor"
+    );
+    install_test_district(&mut game, ranked[2], "commercial_hub");
+    assert!(
+        !floor_ai.trade_floor_open(&game, 0),
+        "floor closes cleanly at 3/6 Hubs"
+    );
+}

@@ -751,3 +751,64 @@ fn large_nobarb_peaceful_seats_befriend_weaker_rivals_despite_stronger_only_gene
     frozen_plain.propose_protective_friendship(&mut frozen_plain_g, 0);
     assert!(frozen_plain_g.pending_deals.is_empty());
 }
+
+#[test]
+fn large_nobarb_peaceful_seats_use_every_turn_cadence_and_befriend_unactionable_non_culture_racers()
+{
+    use crate::ai::advanced::VictoryTarget;
+
+    let mut g = Game::new_full(6, 74, 46, 7_936, 250, 0, false);
+    g.barb_pid = None;
+    g.units.clear();
+    g.record_contact(0, 1);
+    // Rival 1 is stronger than seat 0 (cannot clear 1.2x launcher bar) and has
+    // crossed the 45% race ceiling without being an urgent victory threat
+    // (10/20 DVP -> 50% Diplomacy progress, non-Culture, not yet urgent).
+    g.spawn_test_unit("warrior", 0, (10, 10));
+    g.spawn_test_unit("knight", 1, (20, 10));
+    g.spawn_test_unit("knight", 1, (21, 10));
+    g.players[1].dvp = 10;
+    // Off the 3-turn cadence (`31 % 3 != 0`).
+    g.turn = 31;
+    g.current = 0;
+
+    let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+    sci.enable_befriend_the_strongest();
+    sci.enable_friendship_ends_at_the_race();
+    assert!(sci.friend_is_racing(&g, 1));
+    assert!(!sci.urgent_victory_threat(&g, 1));
+
+    let mut live_g = g.clone();
+    sci.propose_protective_friendship(&mut live_g, 0);
+    assert!(
+        live_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "large No-Barbarians peaceful seat asks off-cadence and befriends stronger non-urgent Science racer"
+    );
+
+    // Frozen rival and Barbarian-active board keep both the 3-turn cadence and
+    // the 45% race ceiling block.
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g.clone();
+    frozen_g.turn = 30;
+    frozen.propose_protective_friendship(&mut frozen_g, 0);
+    assert!(frozen_g.pending_deals.is_empty());
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    with_barbs.turn = 30;
+    sci.propose_protective_friendship(&mut with_barbs, 0);
+    assert!(with_barbs.pending_deals.is_empty());
+
+    // Domination seat still withholds friendship from a racing rival.
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_befriend_the_strongest();
+    dom.enable_friendship_ends_at_the_race();
+    let mut dom_g = g.clone();
+    dom_g.turn = 30;
+    dom.propose_protective_friendship(&mut dom_g, 0);
+    assert!(dom_g.pending_deals.is_empty());
+}

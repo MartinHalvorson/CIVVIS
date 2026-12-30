@@ -199,8 +199,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if to == CivvisSolo.person() or type(open) ~= "table" then
 			send();
 		else
-			open.words = open.words or {};
-			open.words[#open.words + 1] = send;
+			-- A Delegation or an Embassy for another rival never arrived this way: 30 sent in
+			-- three rounds of a Huge game, none there a turn later, and the same ones sent
+			-- again. They go along when the seat is made local anyway, but do not ask for it.
+			local box = kind == "DENOUNCE" and "words" or "missions";
+			open[box] = open[box] or {};
+			open[box][#open[box] + 1] = send;
 		end
 		return true;
 	end

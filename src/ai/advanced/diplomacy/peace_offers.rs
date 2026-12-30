@@ -143,7 +143,14 @@ impl AdvancedAi {
         {
             reasons.push(PeaceReason::NotTheRecoverysWar);
         }
-        if self.religion_sues_peace && plan.strategy == GrandStrategy::Religion && !air_front {
+        let large_nobarb_religion_peace = self.large_no_barbarians_planning_game(g)
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && g.players[pid].religion.is_some()
+            && !self.culture_leader_war_is_kept(g, pid, rival);
+        if (self.religion_sues_peace || large_nobarb_religion_peace)
+            && (plan.strategy == GrandStrategy::Religion || large_nobarb_religion_peace)
+            && !air_front
+        {
             reasons.push(PeaceReason::HoldsUpTheFaith);
         }
         if self.religious_interception_handoff_peace(g, pid, rival, plan) && !air_front {
@@ -245,6 +252,18 @@ impl AdvancedAi {
         }
         // A threatened Science seat asks whatever stands to be won.
         if reasons.contains(&PeaceReason::ScienceInDanger) {
+            return false;
+        }
+        // On a large No-Barbarians planning board, a founded Religion seat
+        // must not prolong a war against an unconverted major over an open
+        // city or prey lock while its spreaders are barred from their borders.
+        if self.large_no_barbarians_planning_game(g)
+            && reasons.contains(&PeaceReason::HoldsUpTheFaith)
+            && g.players[pid]
+                .religion
+                .as_deref()
+                .is_some_and(|faith| !Self::religion_campaign_has_converted_civ(g, rival, faith))
+        {
             return false;
         }
         // An open city of theirs is ours to take within a few turns. See
@@ -368,13 +387,24 @@ impl AdvancedAi {
             PeaceReason::Outmatched { giant, .. } => Some(*giant),
             _ => None,
         });
+        let their_power = g.military_power(rival);
+        if self.large_no_barbarians_planning_game(g)
+            && reasons.contains(&PeaceReason::HoldsUpTheFaith)
+            && my_power < their_power * 1.15
+            && !self.culture_leader_war_is_kept(g, pid, rival)
+            && g.players[pid]
+                .religion
+                .as_deref()
+                .is_some_and(|faith| !Self::religion_campaign_has_converted_civ(g, rival, faith))
+        {
+            return true;
+        }
         if !self.war_policy_via_board {
             return giant.is_some();
         }
         if giant == Some(true) {
             return true;
         }
-        let their_power = g.military_power(rival);
         if my_power >= their_power * 0.62 {
             return false;
         }
@@ -384,9 +414,46 @@ impl AdvancedAi {
                 .any(|city| city.owner == rival && city.original_owner == pid)
         };
         let unchosen = || reasons.iter().any(PeaceReason::is_unchosen);
+        let large_nobarb_peaceful = self.large_no_barbarians_planning_game(g)
+            && !self.culture_leader_war_is_kept(g, pid, rival)
+            && (matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
+            ) || (self.active_victory_target(g).is_none()
+                && self
+                    .plan
+                    .as_ref()
+                    .is_none_or(|p| p.strategy != GrandStrategy::Conquest))
+                || (self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                    && self
+                        .plan
+                        .as_ref()
+                        .is_none_or(|p| p.strategy != GrandStrategy::Conquest)
+                    && (self.science_drive.is_some_and(|drive| drive.answering)
+                        || self.plan.as_ref().is_some_and(|p| {
+                            p.strategy == GrandStrategy::Recovery && p.target_player != Some(rival)
+                        }))));
+        if large_nobarb_peaceful && (giant.is_some() || unchosen()) {
+            return true;
+        }
         Self::our_cities_falling(g, pid)
             || holds_our_city()
             || ((giant.is_some() || unchosen()) && their_power >= 2.5 * my_power.max(1.0))
+    }
+
+    #[cfg(test)]
+    pub(in crate::ai::advanced) fn is_routed_for_outmatched_peace(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        my_power: f64,
+    ) -> bool {
+        let reasons = [PeaceReason::Outmatched {
+            board: Some("unfeasible".to_string()),
+            giant: false,
+        }];
+        self.is_routed_by(g, pid, rival, my_power, &reasons)
     }
 
     fn peace_reason_text(

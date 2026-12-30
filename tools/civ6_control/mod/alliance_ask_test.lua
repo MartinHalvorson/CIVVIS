@@ -47,6 +47,7 @@ print = function(line)
 			or line:find('"kind":"orphan_', 1, true)
 			or line:find('"kind":"alliance_', 1, true)
 			or line:find('"kind":"borders_', 1, true)
+			or line:find('"kind":"aid_gift_', 1, true)
 			or line:find('"kind":"counter_', 1, true)) then
 		events[#events + 1] = line
 	end
@@ -657,8 +658,8 @@ CivvisControlConfig.VictoryLane = "diplomatic"
 
 -- ── `friend-gift-grants-borders`: a gift that grants our Open Borders is an
 -- agreement too, so it goes out in a session and is held and refused as one ──
-local function bordersGift(p, subject, gold)
-	return applyOrder(p, 7, { kind = "aid_gift", subject = tostring(subject), verb = "TRIBUTE_BORDERS", x = tostring(gold) }, TURN)
+local function bordersGift(p, subject, gold, perTurn)
+	return applyOrder(p, 7, { kind = "aid_gift", subject = tostring(subject), verb = "TRIBUTE_BORDERS", x = tostring(gold), y = perTurn and tostring(perTurn) }, TURN)
 end
 TURN = 200
 CivvisControlConfig.AllianceCounterHoldSeconds = nil
@@ -693,6 +694,15 @@ check("a refused grant waits for the counter", eventField(lastEvent("deal_sessio
 onStatement(12, 7, { StatementType = "MAKE_DEAL", SessionID = 971, StatementSubType = "POSITIVE" })
 check("and refuses it", cold.sends[2] and cold.sends[2][1], "rejected")
 check("then forgets the session", trade.sessions[12], nil)
+-- Gold we do not have yet goes by the turn, for thirty turns.
+local paid, paidPlayer = fixture()
+ok, why = bordersGift(paidPlayer, 14, 0, 6)
+check("a gift by the turn is submitted", ok, true)
+check("at that much a turn", paid.items[1] and paid.items[1].kind .. paid.items[1].amount, "gold6")
+check("for thirty turns", paid.items[1] and paid.items[1].duration, 30)
+check("beside our Open Borders", paid.items[2] and paid.items[2].subType, "open_borders")
+check("and the ledger says so", eventField(lastEvent("aid_gift_request"), "per_turn"), "6")
+check("no Gold either way is no gift", select(2, bordersGift(paidPlayer, 15, 0)), "aid_gift_no_amount")
 -- The host does not offer the item: the Gold was priced beside it, so none goes.
 local barred, barredPlayer = fixture({ noBorders = true })
 local asks = #sessions.requested
