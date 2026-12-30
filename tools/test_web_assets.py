@@ -6920,8 +6920,9 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         self.assertIn("typeof seatStrategyBlurb === \"function\" ? seatStrategyBlurb(player) : \"\"", moments)
         self.assertIn('return `<span class="gs-key" data-player="${row.id}" title="${escapeAttr(about)}">', moments)
         self.assertIn("row.blurb,", moments)
-        self.assertIn('title="${escapeAttr(`${series.label} per turn over the course of the game`)}"', moments)
-        self.assertIn('title="Total cities owned over the course of the game"', moments)
+        self.assertIn('<figcaption title="${escapeAttr(`${chart.about ?? `${chart.label} ${chart.unit}, for each civilization`}, '
+                      'over the course of the game`)}">', moments)
+        self.assertIn('about: "How many cities each civilization held"', moments)
         self.assertIn(
             '<label class="game-stats-log" title="On a log scale equal steps up the side are equal multiples, so the early game is as easy to read as the late game">',
             moments,

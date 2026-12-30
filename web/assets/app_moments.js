@@ -701,14 +701,14 @@ function announceMoments(events) {
 // "default charts to log scale please"); one switch puts every chart on an
 // even scale, and the page remembers it.
 const GAME_STATS_CHARTS = [
-  {key: "cities", label: "Cities", lines: [{key: "cities", label: "Cities"}]},
+  {key: "cities", label: "Cities", about: "How many cities each civilization held", lines: [{key: "cities", label: "Cities"}]},
   {key: "production", label: "Production", unit: "per turn", lines: [{key: "production", label: "Production"}]},
   {key: "science", label: "Science", unit: "per turn", lines: [{key: "science", label: "Science"}]},
   {key: "culture", label: "Culture", unit: "per turn", lines: [{key: "culture", label: "Culture"}]},
   // A civilization's two lines share its colour, so Faith's are dashed.
   {key: "gold", label: "Gold and Faith", unit: "per turn",
     lines: [{key: "gold", label: "Gold"}, {key: "faith", label: "Faith", dashed: true}]},
-  {key: "score", label: "Score", lines: [{key: "score", label: "Score"}]},
+  {key: "score", label: "Score", about: "Each civilization’s score", lines: [{key: "score", label: "Score"}]},
 ];
 const GAME_STATS_LOG_KEY = "civvis-game-stats-log-v1";
 // The size a chart is drawn at before the card has been measured.
@@ -857,7 +857,7 @@ function gameStatsMarkup(st) {
     </div>
     <div class="game-stats-grid" style="--gs-cols:${layout.cols};--gs-rows:${layout.rows}">${drawn.map((chart, i) =>
       `<figure class="game-stats-measure" data-chart="${chart.key}">
-        <figcaption>${chart.lines.length === 1 ? chart.label : chart.lines.map(line =>
+        <figcaption title="${escapeAttr(`${chart.about ?? `${chart.label} ${chart.unit}, for each civilization`}, over the course of the game`)}">${chart.lines.length === 1 ? chart.label : chart.lines.map(line =>
           `<span class="gs-line-name"><i${line.dashed ? ' class="gs-dashed"' : ""} style="--c:currentColor"></i>${line.label}</span>`).join("")}${
           chart.unit ? `<small>${chart.unit}</small>` : ``}</figcaption>
         <div class="game-stats-plot">${charts[i]}</div>
