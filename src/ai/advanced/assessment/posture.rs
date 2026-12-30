@@ -11,6 +11,10 @@ const TAKING_THE_PAYING_CITY: &str = "a neighbour's open city pays more points t
 /// Expansion into Conquest on large maps instead of waiting until turn 125.
 const DOMINATION_MATURE_CORE_CITIES: usize = 6;
 
+/// Civilizations at the table from which a threatened city no longer turns the
+/// whole empire to defence.
+const LARGE_TABLE_PLAYERS: usize = 8;
+
 impl Posture {
     /// Whether the plan answers a rival about to win.
     fn counters_a_rival(&self) -> bool {
@@ -268,10 +272,20 @@ impl AdvancedAi {
             && !held_capital_threatened
             && my_power >= recovery_opponent_power;
         let threat_recovery = threat_recovery && !duel_lead_holds && !finish_holds_conquest;
-        if field.at_war() && (threat_recovery || power_gap) {
+        if field.at_war()
+            && (threat_recovery || power_gap)
+            && !self.large_table_keeps_the_plan(g)
+        {
             return Some("at war and losing ground at home");
         }
         impossible_denial.then_some("holding the line before an impossible counter-campaign")
+    }
+
+    /// Whether a war that threatens a city leaves the empire on its own plan:
+    /// a free-for-all of [`LARGE_TABLE_PLAYERS`] or more without Barbarians.
+    fn large_table_keeps_the_plan(&self, g: &Game) -> bool {
+        self.large_no_barbarians_planning_game(g)
+            && g.players.iter().filter(|p| p.is_major()).count() >= LARGE_TABLE_PLAYERS
     }
 
     /// Whether countering `rival` comes before our own lane.
