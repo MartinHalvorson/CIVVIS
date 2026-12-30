@@ -6,6 +6,34 @@
 <title>Wizard Chess · CIVVIS</title>
 <meta name="description" content="Chess where you command and the pieces obey: say a move and the piece walks there and smashes what it takes. The opponent plays at the Elo you pick.">
 <link rel="canonical" href="https://civvis.ai/wizard-chess/">
+<meta property="og:site_name" content="CIVVIS.ai">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://civvis.ai/wizard-chess/">
+<meta property="og:title" content="Wizard Chess · CIVVIS">
+<meta property="og:description" content="Chess where you command and the pieces obey: say a move and the piece walks there and smashes what it takes. The opponent plays at the Elo you pick.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "Wizard Chess · CIVVIS",
+  "url": "https://civvis.ai/wizard-chess/",
+  "genre": ["Chess", "Strategy"],
+  "playMode": ["SinglePlayer", "MultiPlayer"],
+  "operatingSystem": "Web",
+  "applicationCategory": "Game",
+  "description": "Free browser-based 3D Wizard Chess powered by Stockfish 18: speak, type, or click chess moves at your chosen Elo rating, or ride your own knight.",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f4f1e8'/%3E%3Crect width='8' height='8' fill='%230b0b0c'/%3E%3Crect x='8' y='8' width='8' height='8' fill='%230b0b0c'/%3E%3C/svg%3E">
 <!--
   Wizard Chess (operator, 2026-11-23: "below civ 6, add wizard chess. the
@@ -315,7 +343,7 @@
   </div>
   <div class="elo">
     <output id="elo-said" for="elo">1500<small>Elo</small></output>
-    <input type="range" id="elo" min="1320" max="3190" step="10" value="1500" aria-label="The opponent's Elo">
+    <input type="range" id="elo" min="1320" max="3190" step="10" value="1500" aria-label="The opponent's Elo" title="Set Stockfish&#8217;s target Elo rating (1320 to 3190)">
     <div class="ends"><span id="elo-min">1320</span><span id="elo-max">3190</span></div>
     <p id="elo-about">Stockfish, held to this strength. The scale is its own: a computer rating list's Elo, approximately.</p>
   </div>
@@ -357,7 +385,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
     </button>
     <input type="text" id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
-      placeholder="knight to f3" aria-label="Type a move">
+      placeholder="knight to f3" aria-label="Type a move" title="Type a move in plain English (e.g. knight to f3) or algebraic notation (e.g. Nf3) and press Enter">
   </div>
   <div id="hint"></div>
 </section>
@@ -372,14 +400,14 @@
   <div class="plate" role="dialog" aria-labelledby="ended-title">
     <h2 id="ended-title"></h2>
     <p id="ended-how"></p>
-    <div class="row"><button type="button" id="ended-again">Play again</button><button type="button" id="ended-look">Look at the board</button></div>
+    <div class="row"><button type="button" id="ended-again" title="Reset the board and start a new game">Play again</button><button type="button" id="ended-look" title="Dismiss this dialog and inspect the final board position">Look at the board</button></div>
   </div>
 </div>
 <div class="over" id="risk" hidden>
   <div class="plate" role="dialog" aria-labelledby="risk-title" aria-describedby="risk-said">
     <h2 id="risk-title">Ride on?</h2>
     <p id="risk-said"></p>
-    <div class="row"><button type="button" id="risk-go">Ride on</button><button type="button" id="risk-stay">Hold your ground</button></div>
+    <div class="row"><button type="button" id="risk-go" title="Make this move even though an enemy piece can capture your knight">Ride on</button><button type="button" id="risk-stay" title="Cancel this move and pick a safer square">Hold your ground</button></div>
   </div>
 </div>
 <div id="loading"><div><b>Wizard Chess</b>Setting the pieces…</div></div>
