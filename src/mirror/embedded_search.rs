@@ -39,13 +39,14 @@ impl Recent {
             self.newest.end = raw.len();
             self.newest.start = start;
         } else {
-            self.newest.index(raw, through);
+            self.newest.index(raw, through, line_ends(&raw[through..]));
         }
     }
 
-    pub(super) fn append(&mut self, raw: &str, from: usize) {
+    /// `ends` are the line ends of what was appended, counted from `from`.
+    pub(super) fn append(&mut self, raw: &str, from: usize, ends: Vec<usize>) {
         self.earlier = None;
-        self.newest.index(raw, from);
+        self.newest.index(raw, from, ends);
     }
 
     pub(super) fn hits(
@@ -67,7 +68,7 @@ impl Recent {
             let open = self.open;
             let earlier = self.earlier.get_or_insert_with(|| {
                 let mut frame = Frame::default();
-                frame.index(&raw[..start], open);
+                frame.index(&raw[..start], open, line_ends(&raw[open..start]));
                 frame
             });
             earlier.hits(raw.as_bytes(), from, needle.as_bytes(), out);
@@ -122,8 +123,19 @@ fn line_break(text: &[u8]) -> Option<usize> {
     memchr::memchr(b'\n', text)
 }
 
+/// Where the lines of `text` end.
+pub(super) fn line_ends(text: &str) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let mut from = 0;
+    while let Some(at) = line_break(&text.as_bytes()[from..]) {
+        ends.push(from + at);
+        from += at + 1;
+    }
+    ends
+}
+
 impl Frame {
-    fn index(&mut self, raw: &str, start: usize) {
+    fn index(&mut self, raw: &str, start: usize, newlines: Vec<usize>) {
         let bytes = &raw.as_bytes()[start..];
         self.start = start;
         self.end = raw.len();
@@ -141,12 +153,7 @@ impl Frame {
         }
         let heads = self.heads.as_mut_slice().try_into().unwrap();
         link_words(words, heads, &mut self.previous);
-        self.newlines.clear();
-        let mut from = 0;
-        while let Some(at) = line_break(&bytes[from..]) {
-            self.newlines.push(from + at);
-            from += at + 1;
-        }
+        self.newlines = newlines;
     }
 
     /// The lines from `from` on, which is where one begins.
@@ -214,7 +221,7 @@ fn recent_and_expired_frames_match_fresh_scans() {
              \"state\" \"state\"\n\"seat\" \"seat\"\n\"combat\"\n\"gp\"\n",
             "x".repeat(n)
         ));
-        index.append(&log, starts[n]);
+        index.append(&log, starts[n], line_ends(&log[starts[n]..]));
         for needle in [
             "",
             "\"gp\"",
@@ -261,7 +268,7 @@ fn a_cut_text_is_searched_as_a_fresh_one() {
                     "\"order_refused\" {n}\n\"state\" {} filling\r\n\"seat\"\n",
                     "x".repeat(300 + n)
                 ));
-                index.append(&log, starts[n]);
+                index.append(&log, starts[n], line_ends(&log[starts[n]..]));
             }
             // The boards of all appends but the last, or of that one as well.
             let mut boards = Vec::new();
@@ -284,7 +291,7 @@ fn a_cut_text_is_searched_as_a_fresh_one() {
             assert_eq!(index.newest.start, newest);
             let new = short.len();
             short.push_str("\"order_refused\"\n\"state\" filling\n");
-            index.append(&short, new);
+            index.append(&short, new, line_ends(&short[new..]));
             for needle in needles {
                 let mut fresh = vec![];
                 line_hits(&short, 0, needle, &mut fresh);

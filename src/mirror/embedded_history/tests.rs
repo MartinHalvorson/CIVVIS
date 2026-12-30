@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::mirror::{
-    append_embedded_events, events_generation, line_ranges_containing, Snapshot, SnapshotPrefix,
+    append_embedded_board, append_embedded_events, events_generation, line_ranges_containing,
+    Snapshot, SnapshotPrefix,
 };
 use std::path::Path;
 
@@ -429,7 +430,11 @@ fn look(turn: u32, frame: u32) -> String {
     if long {
         rows += &row(
             serde_json::json!({"kind":"tiles", "width":20, "height":20, "chunk":1, "delta":false,
-            "plots":(0..400).map(|n| plot(n % 20, n / 20)).collect::<Vec<_>>()}),
+            "plots":(0..400).map(|n| {
+                let mut plot = plot(n % 20, n / 20);
+                plot["p"] = (n % 150 == 7).into();
+                plot
+            }).collect::<Vec<_>>()}),
         );
     }
     if turn % 5 == 0 {
@@ -539,6 +544,19 @@ fn a_log_cut_within_the_turn_tells_a_board_the_same() {
     tell_every_board(true);
 }
 
+#[test]
+fn a_map_row_leaves_the_log_its_pillaged_plots() {
+    let row = r#"{"chunk":2,"ctx":"agent","delta":true,"frame":3,"height":9,"kind":"tiles","plots":[{"t":"TERRAIN_GRASS","x":1,"y":2,"yl":[1,0]},{"p":true,"vis":true,"x":3,"y":4},{"p":false,"x":5,"y":6},{"d":"DISTRICT_CAMPUS","p":true,"x":7,"y":8}],"run":"r","turn":12,"utc":"[}]","width":20}"#;
+    let chunk = tiles_chunk(row).unwrap();
+    assert!(pillaged_only(row, &chunk).is_none()); // Not where the plots end.
+    let row = row.replace("[}]", "now");
+    let mut told: Value = serde_json::from_str(&row).unwrap();
+    told["plots"] = serde_json::json!([{"p":true,"vis":true,"x":3,"y":4},
+        {"p":true,"vis":false,"x":7,"y":8}]);
+    let kept = pillaged_only(&row, &chunk).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), told);
+}
+
 /// The newest row that is a board.
 fn newest_board(raw: &str) -> (usize, usize) {
     *line_ranges_containing(raw, "\"state\"").last().unwrap()
@@ -572,7 +590,15 @@ fn tell_every_board(decoded: bool) {
     for turn in 1..=40u32 {
         for frame in 0..1 + turn % 3 {
             let rows = look(turn, frame);
-            append_embedded_events(seat, &rows, turn == 1 && frame == 0);
+            // The game names the turn, and the log then leaves out the map's sweeps.
+            let known = if decoded { turn } else { 0 };
+            append_embedded_board(seat, &rows, turn == 1 && frame == 0, known);
+            if frame == 1 && [20, 32].contains(&turn) {
+                let raw = log();
+                let plots = raw.matches("TERRAIN_GRASS").count();
+                assert_eq!(plots > 400, !decoded, "turn {turn}, look {frame}");
+                assert_eq!(raw.matches("\"p\":true").count(), 3);
+            }
             file.write_all(rows.as_bytes()).unwrap();
             if decoded {
                 let raw = log();

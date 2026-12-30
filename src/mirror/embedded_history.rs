@@ -13,7 +13,10 @@
 //! it is new (`climate_history::Kept`) or with the next one, or keep the field
 //! in [`Record`].
 
-use super::{json_may_have_value, EventsRead, EVENTS_READ, SNAPSHOT_PREFIX};
+use super::{
+    embedded_search::line_ends, json_may_have_value, merge_chunk, tiles_chunk, EventsRead,
+    TilesChunk, EVENTS_READ, SNAPSHOT_PREFIX,
+};
 use crate::shared_sort::SharedSort;
 use serde_json::Value;
 mod record;
@@ -188,7 +191,7 @@ struct Edit {
     text: String,
 }
 
-/// The edits of one retirement, in order. Each is a whole row.
+/// The edits of one retirement or one export, in order. Each is a whole row.
 struct Cut {
     edits: Vec<Edit>,
     /// How much shorter the log is before each edit, and after the last.
@@ -279,7 +282,130 @@ fn follow<T>(
     }
 }
 
+/// From this size on, the map rows of an export are merged before the log has
+/// them. The rows of a few plots are no trouble.
+const SWEEP: usize = 16 << 10;
+
+/// What `ArrivalLog` still reads of a map row: which plots lie pillaged. None
+/// if the row is not written as the host writes it.
+fn pillaged_only(line: &str, chunk: &TilesChunk) -> Option<String> {
+    use std::fmt::Write;
+    let first = line.find("\"plots\":[")? + "\"plots\":[".len();
+    let end = line.rfind("}]")? + 1;
+    let mut text = line.get(..first)?.to_string();
+    let pillaged: Vec<_> = chunk.plots.iter().filter(|plot| plot.p).collect();
+    for (i, plot) in pillaged.iter().enumerate() {
+        let comma = if i > 0 { "," } else { "" };
+        let (vis, x, y) = (plot.vis, plot.x, plot.y);
+        write!(text, r#"{comma}{{"p":true,"vis":{vis},"x":{x},"y":{y}}}"#).ok()?;
+    }
+    text.push_str(line.get(end..)?);
+    let kept = serde_json::from_str::<TilesChunk>(&text).ok()?;
+    let head = |chunk: &TilesChunk| (chunk.turn, chunk.width, chunk.height, chunk.chunk);
+    (head(&kept) == head(chunk) && kept.plots.len() == pillaged.len() && text.len() < line.len())
+        .then_some(text)
+}
+
 impl EventsRead {
+    /// Add an export of `turn` to the log.
+    pub(super) fn append(&mut self, lines: &str, turn: u32) {
+        let mut ends = line_ends(lines);
+        if !lines.is_empty() && !lines.ends_with('\n') {
+            ends.push(lines.len());
+        }
+        if ends.is_empty() {
+            return;
+        }
+        let sweep = Cut::new(self.merge_sweep(lines, &ends, turn));
+        let text = std::rc::Rc::make_mut(&mut self.text);
+        let from = text.len();
+        // Settled turns leave the log, so it soon stops growing. Doubling it
+        // would hold twice the room, and the game never gives memory back. A
+        // move leaves a hole behind, so take what a long game needs at once.
+        let more = sweep.moved(lines.len()) + 1;
+        if text.capacity() - from < more {
+            let long_game = (1280usize << 10).saturating_sub(from);
+            text.reserve_exact(long_game.max(more + (512 << 10)));
+        }
+        let mut at = 0;
+        for edit in &sweep.edits {
+            text.push_str(&lines[at..edit.start]);
+            text.push_str(&edit.text);
+            at = edit.end;
+        }
+        text.push_str(&lines[at..]);
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        if let Some(last) = sweep.edits.last() {
+            SNAPSHOT_PREFIX.with_borrow_mut(|slot| {
+                if let Some(prefix) = slot {
+                    prefix.covered = from + sweep.moved(last.start) + 1;
+                }
+            });
+        }
+        for end in &mut ends {
+            *end = sweep.moved(*end);
+        }
+        self.recent.append(text, from, ends);
+    }
+
+    /// Every 25 turns the host tells the whole map again: 0.3 MB on the smallest
+    /// one, five times that on the largest. In the log, and once more in its
+    /// index, that would be the most room the planner ever needs. Merge such
+    /// rows into the kept snapshot as its reader would, and leave the log what
+    /// else is read of them.
+    fn merge_sweep(&self, lines: &str, ends: &[usize], turn: u32) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        let mut start = 0;
+        let mut rows = Vec::new();
+        for &end in ends {
+            // `CivvisTiles.sweep` writes them all, with sorted members.
+            if lines[start..end].starts_with("{\"chunk\":") {
+                rows.push((start, end));
+            }
+            start = end + 1;
+        }
+        let size: usize = rows.iter().map(|row| row.1 - row.0).sum();
+        let Some(&(_, last)) = rows.last().filter(|_| size >= SWEEP) else {
+            return edits;
+        };
+        // A map row after its board counts for that frame only.
+        let after = &lines.as_bytes()[last..];
+        if memchr::memmem::find(after, b"\"kind\":\"state\"").is_none() {
+            return edits;
+        }
+        SNAPSHOT_PREFIX.with_borrow_mut(|slot| {
+            // All rows before these have to be in the snapshot.
+            let merged = |covered: usize| {
+                self.hits.get("\"tiles\"").is_some_and(|known| {
+                    known.scanned == self.text.len()
+                        && known.lines.last().is_none_or(|row| row.0 < covered)
+                })
+            };
+            let Some(prefix) = slot.as_mut().filter(|prefix| {
+                prefix.generation == self.generation
+                    && prefix.path == self.path
+                    && merged(prefix.covered)
+            }) else {
+                return;
+            };
+            for (start, end) in rows {
+                let line = &lines[start..end];
+                let Some(chunk) = tiles_chunk(line).filter(|chunk| chunk.turn <= turn) else {
+                    break;
+                };
+                let Some(text) = pillaged_only(line, &chunk) else {
+                    break;
+                };
+                merge_chunk(&mut prefix.snapshot, &text, &chunk);
+                prefix.max_turn = prefix.max_turn.max(chunk.turn);
+                edits.push(Edit { start, end, text });
+            }
+        });
+        edits
+    }
+
     /// Take a whole line out, with its end.
     fn without(&self, (start, end): (usize, usize)) -> Edit {
         let newline = if self.text[end..].starts_with("\r\n") {
