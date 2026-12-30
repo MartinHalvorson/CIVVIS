@@ -527,6 +527,9 @@ struct UnitVisionSig {
 
 #[inline]
 fn hash_unit_vision_sig(acc: u64, sig: UnitVisionSig) -> u64 {
+    if !LISTS_ARE_HASHED {
+        return acc;
+    }
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
     let a = (u64::from(sig.uid) << 32) | u64::from(sig.kind_id);
     let b = (u64::from(sig.origin.0 as u32) << 32) | u64::from(sig.origin.1 as u32);
@@ -2608,10 +2611,12 @@ impl Game {
                         bucket_hashes[b] = hash_unit_vision_sig(bucket_hashes[b], sig);
                         whole_sigs.push(sig);
                     }
-                    whole_hash ^= whole_sigs.len() as u64;
-                    for &bh in &bucket_hashes {
-                        whole_hash = (whole_hash ^ bh).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-                        whole_hash ^= whole_hash >> 29;
+                    if LISTS_ARE_HASHED {
+                        whole_hash ^= whole_sigs.len() as u64;
+                        for &bh in &bucket_hashes {
+                            whole_hash = (whole_hash ^ bh).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                            whole_hash ^= whole_hash >> 29;
+                        }
                     }
                 } else {
                     for &uid in owner_uids {
