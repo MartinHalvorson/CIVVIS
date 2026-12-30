@@ -52,3 +52,39 @@ fn our_own_tourists_abroad_do_not_raise_a_rivals_need() {
         fewer
     );
 }
+
+#[test]
+fn a_seat_counts_its_own_tourists_at_home_without_those_abroad() {
+    let mut game = tourists([50.0, 5.0, 4.0]);
+    for rival in [1, 2] {
+        game.record_contact(0, rival);
+    }
+    let visitor = game.tourism_per_visitor();
+    game.players[1].tourism_pressure.insert(0, 20.0 * visitor);
+    game.board_written();
+    let home = game.domestic_tourists(0);
+    assert!(home < 50, "{home}");
+    let view = game.player_decision_view(0);
+    assert_eq!(view.domestic_tourists(0), home);
+    assert_eq!(view.foreign_tourists(0), game.foreign_tourists(0));
+    assert_eq!(view.player_decision_view(0).domestic_tourists(0), home);
+}
+
+#[test]
+fn a_seat_still_knows_its_own_majority_religion() {
+    let mut game = tourists([3.0, 5.0, 4.0]);
+    game.record_contact(0, 1);
+    let city = game.player_city_ids(0)[0];
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .pressure
+        .insert("religion_test".into(), 1_000.0);
+    game.board_written();
+    let own = game.majority_religion_of(0).map(str::to_owned);
+    assert!(own.is_some());
+    let view = game.player_decision_view(0);
+    assert!(!view.knows_only_the_public_record_of(0));
+    assert!(view.knows_only_the_public_record_of(1));
+    assert_eq!(view.majority_religion_of(0).map(str::to_owned), own);
+}
