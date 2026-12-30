@@ -78,9 +78,14 @@ fn dealt_from(from: &[&'static str], seed: u64, index: usize, seats: usize) -> V
 /// at higher cheat levels too".
 pub const RATED_WITH_BONUSES: [&str; 6] = ["jack", "siege", "moonshot", "tourist", "holy", "swing"];
 
-/// The places on the scale of cheating they are rated at: King's bonuses to
-/// Deity's, which are 1 to 4 steps over Prince (`Game::seat_cheat_levels`).
-pub const BONUS_STEPS: std::ops::RangeInclusive<usize> = 1..=4;
+/// The bonuses they are rated with, counted in steps of the yields an AI is
+/// paid (8% Science and 20% Production each): 1 is what Prince pays its own
+/// AI, 2 is King's and 5 is Deity's. A CIVVIS strategy without bonuses has 0,
+/// so King, one step over Prince on the scale of cheating, is two over it.
+/// The page lists King's and up. Prince's own are played to measure the way
+/// there: King's against none won 180 duels of 180 and 175 six-player tables
+/// of 180, which says far ahead and not how far.
+pub const BONUS_STEPS: std::ops::RangeInclusive<usize> = 1..=5;
 
 /// Who sits at the `index`th table of the series that rates `step`, and the
 /// bonuses each plays with: every other seat has that many steps and the
@@ -1096,7 +1101,7 @@ pub struct Table {
 /// average player, one won and one lost. Without them an entrant that has
 /// never won, or never lost, has no finite rating.
 pub fn fit(entrants: usize, tables: &[Table]) -> Vec<f64> {
-    fit_from(&[], None, entrants, tables)
+    fit_from(&[], &[], entrants, tables)
 }
 
 /// [`fit`] with the first entrants held where `known` has them: the tables
@@ -1104,45 +1109,74 @@ pub fn fit(entrants: usize, tables: &[Table]) -> Vec<f64> {
 /// strategy with an AI's bonuses joins the scale: the ratings without
 /// bonuses stay what their own tables say.
 ///
-/// `peers` has the group of each of the others, their step of bonuses. The
-/// imaginary games of [`fit`] are against an average player of the group.
-/// Against an average player of all, those of every step would pull on the
-/// few tables that say how far the lowest step is from no bonuses: simulated
-/// at 191 Elo a step, Deity's four steps then read 590 of their 764 from 240
-/// tables a step and 334 from 60, and 768 and 779 this way.
+/// `peers` has the group of each of the others, their step of bonuses, and a
+/// group's rivals are the group below it and the one above; the known
+/// entrants at these tables are the lowest. The two imaginary games of
+/// [`fit`] are against an average player of the entrant's own group. Against
+/// an average player of all, those of every step would pull on the few
+/// tables that say how far the lowest step is from no bonuses: simulated at
+/// 191 Elo a step, Deity's four steps then read 590 of their 764 from 240
+/// tables a step, and 768 this way. Two groups running play two such games
+/// as well, shared out among their members, so that a group that never lost
+/// to the one below still has a finite rating.
 pub fn fit_beside(known: &[f64], peers: &[usize], tables: &[Table]) -> Vec<f64> {
-    fit_from(known, Some(peers), known.len() + peers.len(), tables)
+    let seated: BTreeSet<usize> = tables
+        .iter()
+        .flat_map(|table| table.seats.iter().copied())
+        .collect();
+    let mut steps: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (at, step) in peers.iter().enumerate() {
+        steps.entry(*step).or_default().push(known.len() + at);
+    }
+    let lowest: Vec<usize> = (0..known.len())
+        .filter(|entrant| seated.contains(entrant))
+        .collect();
+    let groups: Vec<Vec<usize>> = std::iter::once(lowest)
+        .chain(steps.into_values())
+        .filter(|group| !group.is_empty())
+        .collect();
+    fit_from(known, &groups, known.len() + peers.len(), tables)
 }
 
-fn fit_from(known: &[f64], peers: Option<&[usize]>, entrants: usize, tables: &[Table]) -> Vec<f64> {
+/// The fit of [`fit`] and [`fit_beside`]. An entrant in none of the `groups`
+/// plays its imaginary games against an average player of all.
+fn fit_from(known: &[f64], groups: &[Vec<usize>], entrants: usize, tables: &[Table]) -> Vec<f64> {
     let mut wins = vec![1.0_f64; entrants];
     for table in tables {
         wins[table.seats[table.winner]] += 1.0;
+    }
+    let beside = |at: usize| {
+        [at.checked_sub(1), Some(at + 1)]
+            .into_iter()
+            .flatten()
+            .filter(|next| *next < groups.len())
+    };
+    for (at, group) in groups.iter().enumerate() {
+        for entrant in group {
+            wins[*entrant] += beside(at).count() as f64 / group.len() as f64;
+        }
     }
     let mut strength = vec![1.0_f64; entrants];
     for (held, elo) in strength.iter_mut().zip(known) {
         *held = 10.0_f64.powf(elo / 400.0);
     }
     for _ in 0..5000 {
-        let mut average = vec![1.0_f64; entrants];
-        if let Some(peers) = peers {
-            // The strength at each group's mean Elo.
-            let mut groups: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
-            for (group, s) in peers.iter().zip(&strength[known.len()..]) {
-                let (sum, count) = groups.entry(*group).or_default();
-                *sum += s.ln();
-                *count += 1.0;
-            }
-            for (group, at) in peers.iter().zip(&mut average[known.len()..]) {
-                let (sum, count) = groups[group];
-                *at = (sum / count).exp();
+        let mut exposure: Vec<f64> = strength.iter().map(|s| 2.0 / (s + 1.0)).collect();
+        // The strength at each group's mean Elo.
+        let average: Vec<f64> = groups
+            .iter()
+            .map(|group| {
+                let sum: f64 = group.iter().map(|entrant| strength[*entrant].ln()).sum();
+                (sum / group.len() as f64).exp()
+            })
+            .collect();
+        for (at, group) in groups.iter().enumerate() {
+            for entrant in group {
+                let against = |rival: usize| 2.0 / (strength[*entrant] + average[rival]);
+                exposure[*entrant] =
+                    against(at) + beside(at).map(against).sum::<f64>() / group.len() as f64;
             }
         }
-        let mut exposure: Vec<f64> = strength
-            .iter()
-            .zip(&average)
-            .map(|(s, average)| 2.0 / (s + average))
-            .collect();
         for table in tables {
             let total: f64 = table.seats.iter().map(|seat| strength[*seat]).sum();
             for seat in &table.seats {
@@ -1828,6 +1862,36 @@ mod tests {
         assert_eq!(sd[1], 0.0, "the anchor is where the scale is set");
         // The newcomer is known through the held one, so no better than it.
         assert!(sd[2] > sd[0] && sd[0] > 0.0, "{sd:?}");
+    }
+
+    /// Each step of bonuses is as far from the one below as its own tables
+    /// say, however many steps are fitted above it, and a step that never
+    /// lost to the one below is far above it and no further.
+    #[test]
+    fn a_step_of_bonuses_is_read_from_its_own_tables() {
+        let known = [40.0, -40.0];
+        // Two strategies at four steps, entrant `2 * step + strategy`: each
+        // step beats the one below three times in four.
+        let tables = |steps: usize, lost: usize| -> Vec<Table> {
+            (1..=steps)
+                .flat_map(|step| (0..80).map(move |game| (step, game)))
+                .map(|(step, game)| Table {
+                    seats: vec![2 * step + game % 2, 2 * (step - 1) + game / 2 % 2],
+                    winner: usize::from(game / 4 % 4 < lost),
+                })
+                .collect()
+        };
+        let mean = |elo: &[f64], step: usize| (elo[2 * step] + elo[2 * step + 1]) / 2.0;
+        let four = fit_beside(&known, &[1, 1, 2, 2, 3, 3, 4, 4], &tables(4, 1));
+        let one = fit_beside(&known, &[1, 1], &tables(1, 1));
+        let expected = 400.0 * 3.0_f64.log10();
+        for step in 1..=4 {
+            let gap = mean(&four, step) - mean(&four, step - 1);
+            assert!((gap - expected).abs() < 15.0, "{step}: {gap}");
+        }
+        assert!((mean(&four, 1) - mean(&one, 1)).abs() < 15.0);
+        let unbeaten = mean(&fit_beside(&known, &[1, 1], &tables(1, 0)), 1);
+        assert!((500.0..1000.0).contains(&unbeaten), "{unbeaten}");
     }
 
     #[test]

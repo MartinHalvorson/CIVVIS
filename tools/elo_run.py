@@ -10,8 +10,8 @@ A full run is 720 tables in each six-player setup and, since a table there seats
 three times as many, 2,160 in each duel setup, plus 240 in every setup at each of
 Emperor, Immortal and Deity. For the stock game and the same one with the Diplomatic victory off, 1,920 pool tables, 360 at each rung,
 twice that at Immortal and four times at Deity. The setups the site's Elo table shows
-(`WITH_BONUSES`) also play 240 tables, or 720 of a duel, for each step of an AI's bonuses from
-King's to Deity's, which rate the strategies that have them. `--share 4`, the default, plays
+(`WITH_BONUSES`) also play 240 tables, or 720 of a duel, for each of five steps of an AI's
+bonuses, from what Prince pays its own to Deity's, which rate the strategies that have them. `--share 4`, the default, plays
 a quarter of it. Every count is a total under the run's label (`--label`, by
 default today's date and the revision), so a run that was stopped is resumed
 by the same command, and a larger share under one label plays the difference.
@@ -56,7 +56,7 @@ SETUP_SEATS, POOL_TABLES, RUNG_TABLES = 4320, 1920, 360
 SETUP_RUNGS, SETUP_RUNG_TABLES = "emperor,immortal,deity", 240
 #: The setups the site's Elo table has a column for (`elo_page.self_fit`), where the
 #: strategies are rated with an AI's bonuses too, and what a full run plays there to rate each
-#: step: a six-player table seats three strategies with it and three with one step fewer.
+#: step: 240 six-player tables, or 720 duels (`strategies::dealt_with_bonuses`).
 WITH_BONUSES = ["continents6", "continents6_no_diplo", "continents6_no_diplo_religion", "pangaea2_no_religion"]
 BONUS_SEATS = 1440
 #: The stock game, then the same one with the Diplomatic victory off.

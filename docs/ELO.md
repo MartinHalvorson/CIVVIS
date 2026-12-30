@@ -825,10 +825,18 @@ Scale of Cheating, in the four setups the table has a column for.
 - **The tables.** `strategy_elo --add-bonus-games N` adds N tables for each
   step. Every seat is one of the six. Half of them play with that step's
   bonuses and half with one step fewer, and the next table seats the same hand
-  the other way round (`strategies::dealt_with_bonuses`). So Lv 5 is measured
-  against no bonuses, Lv 6 against Lv 5, and so on up to Lv 8. Deity against
-  nothing would be won nearly every time and say little about how far apart
-  the two are.
+  the other way round (`strategies::dealt_with_bonuses`). So each level is
+  measured against the one below. Deity against nothing would be won nearly
+  every time and say little about how far apart the two are.
+- **Five steps for four levels.** Lv 5 (King) is one step over Lv 4 on the
+  Scale of Cheating and two over a CIVVIS strategy at Lv 4: it pays 40%
+  Production, Prince pays its own AI 20%, and a CIVVIS strategy without
+  bonuses gets none. The first run played Lv 5 straight against no bonuses.
+  Lv 5 won 180 duels of 180 and 175 six-player tables of 180, which says far
+  ahead and not how far. So the first step is what Prince pays its own AI
+  against nothing, and the second is Lv 5 against that
+  (`strategies::BONUS_STEPS`). The step between is fitted and not listed. The
+  360 tables of the first run stay in the fit.
 - **The fit.** The ratings without bonuses are held where their own tables put
   them, and the strategies with bonuses are placed beside them
   (`strategies::fit_beside`): no other rating moves. They are the `boosted` part
@@ -841,6 +849,9 @@ Scale of Cheating, in the four setups the table has a column for.
   the few tables that say how far Lv 5 is from no bonuses: on simulated tables
   at 191 Elo a step, Lv 8 came out 590 above no bonuses instead of 764 from a
   full run, and 334 from a quarter of one. The other way it is 768 and 779.
+  Each step as a whole also has one win and one loss against the step below.
+  A step that has not lost a real table to the one below is listed as "at
+  least" (`≥`), and so is every step above it.
 - **A window of their own.** `--keep-runs K` counts the newest K runs with
   bonus tables apart from the newest K without, so a run of either kind drops
   nothing of the other. `tools/elo_run.py play` plays both kinds, and with
