@@ -316,11 +316,12 @@ do
 		-- person sees none of it. A stretch of 24 draws without any work says how
 		-- long a draw takes here (`calm`) and how many of them come late anyway
 		-- (`rough`); then follow six of 48 with it. If those took a seventh longer
-		-- on average, or more of them came late, the share shrinks, and each time
-		-- it takes twice as long until it grows again: a display that waits for its
-		-- beat shows a late draw at once. Below 45 a second a draw may take a
-		-- quarter longer. On such a computer every plan made ahead saves the person
-		-- three times as much.
+		-- on average, or more of them came late, the share shrinks at once, and each
+		-- time it takes twice as long until it grows again: a display that waits for
+		-- its beat shows a late draw at once. What was learned holds for the next
+		-- turn as well. Below 45 a second a draw may take a quarter longer, and where
+		-- it waits for the graphics card, half of it is free for this. On such a
+		-- computer every plan made ahead saves the person three times as much.
 		local calm, rough, share, held, hold, hush = nil, 0, 0.003, 0, 4, 0.5;
 		local seen, stretches = {}, 0;
 		local function measure()
@@ -328,35 +329,38 @@ do
 			for i = 2, #seen do -- the first still belongs to the stretch before
 				if seen[i] < 0.15 then sum, count = sum + seen[i], count + 1; end
 			end
-			if count < 12 then return; end
-			local mean = sum / count;
+			local mean = count > 0 and sum / count or 0;
 			for i = 2, #seen do
 				if seen[i] < 0.15 and seen[i] > (calm or mean) * 1.6 then late = late + 1; end
 			end
-			return mean, late / count;
+			return mean, late, count;
 		end
 		local function allowance(dt, moving)
 			-- A turn opens with a burst of its own.
 			if hush > 0 then hush, seen = hush - dt, {}; return; end
 			seen[#seen + 1] = dt;
 			local resting = calm == nil or stretches >= 6;
-			if #seen >= (resting and 25 or 49) then
-				local mean, late = measure();
+			local slow = calm ~= nil and calm > 1 / 45;
+			if resting and #seen >= 25 then
+				local mean, late, count = measure();
+				if count >= 12 then calm, rough, stretches, resting = mean, late / count, 0, false; end
 				seen = {};
-				if resting then
-					if mean then calm, rough, stretches, resting = mean, late, 0, false; end
-				elseif mean then
-					stretches = stretches + 1;
-					local most = math.max(calm * (calm > 1 / 45 and 1.25 or 1.15), 0.0115);
-					if mean > most or late > rough + 0.05 then
-						share, held, hold = math.max(0.0015, share * 0.85), hold, math.min(64, hold * 2);
-					elseif held > 0 then
+			elseif not resting and #seen > 4 then
+				local mean, late, count = measure();
+				local most = math.max(calm * (slow and 1.25 or 1.15), 0.0115);
+				-- Four late ones of 48 are as many as a whole stretch may have.
+				if late > (rough + 0.05) * 48 or (count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05)) then
+					share, held, hold = math.max(0.0015, share * 0.85), hold, math.min(64, hold * 2);
+					stretches, seen = stretches + 1, {};
+				elseif #seen >= 49 then
+					stretches, seen = stretches + 1, {};
+					if held > 0 then
 						held = held - 1;
-					else
-						share = math.min(0.010, share + 0.0005);
+					elseif count >= 12 then
+						share = math.min(slow and math.min(0.020, calm / 2) or 0.010, share + math.max(0.0005, share / 8));
 					end
-					resting = stretches >= 6;
 				end
+				resting = stretches >= 6;
 			end
 			if resting then return; end
 			return moving and math.min(share, 0.004) or share;
@@ -441,7 +445,7 @@ do
 			else
 				local turn, me = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
 				if type(turn) ~= "number" or not me or me < 0 or workers[me] or not Players[me]:IsTurnActive() then
-					calm, held, hold, hush = nil, 0, 4, 0.5;
+					calm, hush = nil, 0.5;
 					return;
 				end
 				local time = allowance(dt, moving);

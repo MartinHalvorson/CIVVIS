@@ -135,7 +135,8 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
 
 1. The rival's agent reads its own board (`CivvisSolo.look`). It sees only what the
    rival may see, and orders nothing. The planner fills in rested units and the
-   income of the turn, takes a build with one turn to go for finished (`foresee` in
+   income of the turn, takes a build with one turn to go for finished and a
+   technology that the turn's science completes for known (`foresee` in
    `session/ahead.rs`), and thinks. A city's next build is so chosen before any unit
    moves, as in a turn of its own; chosen afterwards, rivals trained too many
    Builders and soldiers.
@@ -147,9 +148,17 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
 4. If not, the planner takes the plan back (`undo`) and answers as if it had never
    made one. A plan that was not ready in time is dropped the same way.
 
+Every later look costs a board to read and a plan to wait for. From turn 75 on a
+rival that planned ahead looks again only for what cannot wait: a new civic, offer or
+belief, a city without a build, an order the game refused. A new unit, Envoy or
+Governor title has its orders a turn later. After an attack a rival looks again, in
+any late turn, only while a soldier that can still move has an enemy within five
+tiles, or while a choice is open (`waits` and `hopeful` in `CivvisSoloSeat.lua`).
+
 The work must not show in your own turn. The scheduler first measures how long a
 draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws
-get slower or come late (`allowance`). It waits half a second after your turn opens,
+get slower or come late (`allowance`). Below 45 draws a second it may use up to half
+of a draw, as long as the draws do not get longer. It waits half a second after your turn opens,
 works at most 4 ms while the map moves, and does nothing while the game is busy. The
 planner's memory grows only in a rival's turn, since that takes up to 45 ms at once. A
 rival whose planner fails at this three times plans only in its own turn again.

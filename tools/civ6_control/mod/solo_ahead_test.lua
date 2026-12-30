@@ -575,9 +575,15 @@ do
 	-- A display that shows a draw a beat late once its work passes four milliseconds.
 	local late
 	most, still, late = held(3600, function(work) return work > 0.0045 and 1 / 30 or 1 / 60 end)
-	check("a late display is given way to", late < 360, true)
+	check("a late display is given way to", late < 40, true)
 	most, still, late = held(3600, function(work) return work > 0.0045 and 1 / 30 or 1 / 60 end)
-	check("and less and less is asked of it", late < 110, true)
+	check("and less and less is asked of it", late < 8, true)
+	-- What was learned holds when the person's next turn opens.
+	local seat = h.active
+	h.active = 1; h.draws_(3); h.active = seat
+	most, still, late = held(1200, function(work) return work > 0.0045 and 1 / 30 or 1 / 60 end)
+	check("in the next turn as well", late < 5, true)
+	check("and work goes on", most > 0.0025, true)
 	-- One whose draws come late now and then without us is no reason to stop.
 	local beat = 0
 	h.turn, h.next = h.turn, nil
@@ -586,6 +592,10 @@ do
 	-- A slow computer, whose draws take as much longer as we work.
 	_, _, _, mean = held(6000, function(work) return 1 / 25 + work end)
 	check("a slow one still gets on", mean > 0.005, true)
+	-- One that waits for its graphics card: half of its draw is free.
+	held(6000, function(work) return math.max(1 / 30, 0.012 + work) end)
+	most = held(400, function(work) return math.max(1 / 30, 0.012 + work) end)
+	check("a slow graphics card leaves room", most > 0.015 and most < 0.0185, true)
 end
 
 -- A game that opened in a later era counts its turns from there.
