@@ -19753,8 +19753,8 @@ if (skyNavLadder) {
 
 // How much of the picture is space rather than surface: 0 while the globe still
 // fills the stage, 1 once it is a marble among others.
-function skyDepth(radius) {
-  return Math.max(0, Math.min(1, (SKY_SURFACE - radius) / (SKY_SURFACE - skyOpenRadius())));
+function skyDepth(radius, start = SKY_SURFACE) {
+  return Math.max(0, Math.min(1, (start - radius) / (start - skyOpenRadius())));
 }
 // Who has finished what. A project is permanent, so this is the standing state
 // of the sky rather than anything that happened this turn.
@@ -24735,7 +24735,8 @@ function drawPlanetMap() {
   // chart is a sheet, not a ball in space: nothing of the sky — stars here,
   // and the bodies, orbits, satellites and launches in `drawPlanetSky` — is
   // ever painted over or around it.
-  const depth = skyDepth(radius);
+  // Start the background stars a little before the scale appears at 96px.
+  const depth = skyDepth(radius, 120);
   if (depth > 0 && !camera.chart) drawSkyStars(depth, radius);
 
   // Everything that belongs to the Earth is painted through one camera. On a

@@ -6246,6 +6246,26 @@ for (const script of ["continents", "earth"]) {
 ''')
         self.run_node(self.sky() + scenarios)
 
+    def test_background_stars_fade_in_before_the_sky_scale(self):
+        paint = self.cut("const depth = skyDepth(", "\n\n")
+        self.run_node(self.sky() + r'''
+function stars(radius, chart = false) {
+  const camera = {chart};
+  let opacity = 0;
+  const drawSkyStars = depth => { opacity = depth; };
+  ''' + paint + r'''
+  return opacity;
+}
+for (const script of ["earth", "continents"]) {
+  state = world(script);
+  expect(stars(120) === 0 && stars(108) > 0, script + ": stars should start just above the surface");
+  expect(stars(108) < stars(96) && stars(96) < 1, script + ": stars should fade in gradually");
+  expect(skyDepth(96) === 0, script + ": the scale came up early");
+  expect(stars(skyOpenRadius()) === 1, script + ": the far view lost brightness");
+  expect(stars(108, true) === 0, script + ": stars appeared over a chart");
+}
+''')
+
     def test_a_world_alone_stops_at_the_world_and_is_always_what_a_drag_turns(self):
         scenarios = r'''
 const near = (a, b) => Math.abs(a - b) < 1e-9;
