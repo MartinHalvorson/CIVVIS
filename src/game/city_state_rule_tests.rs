@@ -262,7 +262,12 @@ fn an_army_on_loan_goes_home_with_the_envoy_that_ends_the_levy() {
     assert_eq!(game.units[&warrior].owner, 0);
 
     // As many Envoys as the Suzerain has leave the city-state without one.
-    game.set_envoys(1, minor, 3);
+    game.players[1].envoys.push((minor, 2));
+    game.players[1].envoys_free = 1;
+    game.record_contact(1, minor);
+    game.current = 1;
+    let envoy = Action::SendEnvoy { player: minor };
+    game.apply(1, &envoy).unwrap();
     assert_eq!(game.suzerain_of(minor), None);
     assert_eq!(game.units[&warrior].owner, minor);
     assert_eq!(game.players[minor].levy_contract, None);
