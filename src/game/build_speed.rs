@@ -88,6 +88,7 @@ impl Game {
         };
         if matches!(item, Item::Building { building } if self.congress_forbids_building(*building))
         {
+            tally.times(PaidBy::Congress, -100.0);
             return 0.0;
         }
         let city = &self.cities[&cid];
@@ -128,17 +129,18 @@ impl Game {
             && self.owns_civ_unique(pid, "Mali")
         {
             rate += civilization / 100.0;
+            speed.tally.times(PaidBy::Civilization, civilization);
         } else {
             speed.add(PaidBy::Civilization, civilization);
         }
         // BBG limits the Governor's building rate to IsWonder=0. Apply
         // the same non-wonder rule as the building rate above.
         if self.base_ruleset.uses_bbg() && matches!(item, Item::Building { .. }) {
-            rate += self.governor_effect(pid, cid, crate::name!("building_production_pct")) / 100.0;
+            let more = self.governor_effect(pid, cid, crate::name!("building_production_pct"));
+            rate += more / 100.0;
+            speed.tally.times(PaidBy::Governors, more);
         }
-        let bonus = speed.bonus;
-        tally.part(PaidBy::Civilization, (1.0 + bonus) * (rate - 1.0) * 100.0);
-        (1.0 + bonus) * rate
+        (1.0 + speed.bonus) * rate
     }
 
     /// The percentage a kind of order adds to the city's own Production while it is
@@ -147,12 +149,25 @@ impl Game {
     /// `…_BUILDING_…` and `…_DISTRICT_PRODUCTION_MODIFIER`, read by `2f8b28`), except
     /// Mali's for buildings that are not wonders: see [`Game::item_prod_mult`].
     pub(super) fn order_production_pct(&self, city: &City, order: OrderKind) -> f64 {
+        self.order_production_pct_noted(city, order, &mut NoNotes)
+    }
+
+    /// The same, telling `tally` how many per cent each source adds.
+    pub(super) fn order_production_pct_noted<T: Tally>(
+        &self,
+        city: &City,
+        order: OrderKind,
+        tally: &mut T,
+    ) -> f64 {
         let pid = city.owner;
+        let kilwa = PaidBy::Wonder(crate::name!("kilwa_kisiwani"));
         // Only the BBG trees have a general unit or district rate.
         // Keep the stock path free of governor lookups.
-        let league_rate = |base, effect: Name| {
+        let league_rate = |base, effect: Name, tally: &mut T| {
             if self.base_ruleset.uses_bbg() {
-                base + self.governor_effect(pid, city.id, effect)
+                let more = self.governor_effect(pid, city.id, effect);
+                tally.part(PaidBy::Order, more);
+                base + more
             } else {
                 base
             }
@@ -172,18 +187,29 @@ impl Game {
                 } else {
                     0.0
                 };
+                let suzerain = self.kilwa_type_bonus_pct(pid, city, "militaristic");
+                tally.part(PaidBy::Civilization, less);
+                tally.part(kilwa, suzerain);
+                league_rate(less + suzerain, crate::name!("unit_production_pct"), tally)
+            }
+            OrderKind::Building => {
+                let suzerain = self.kilwa_type_bonus_pct(pid, city, "industrial");
+                tally.part(kilwa, suzerain);
+                suzerain
+            }
+            OrderKind::District => {
+                let suzerain = self.kilwa_type_bonus_pct(pid, city, "industrial");
+                let first = self.first_district_pct(city);
+                let plaza = self.government_plaza_district_pct(city);
+                tally.part(kilwa, suzerain);
+                tally.part(PaidBy::Beliefs, first);
+                tally.part(PaidBy::Civilization, plaza);
                 league_rate(
-                    less + self.kilwa_type_bonus_pct(pid, city, "militaristic"),
-                    crate::name!("unit_production_pct"),
+                    suzerain + first + plaza,
+                    crate::name!("all_district_production_pct"),
+                    tally,
                 )
             }
-            OrderKind::Building => self.kilwa_type_bonus_pct(pid, city, "industrial"),
-            OrderKind::District => league_rate(
-                self.kilwa_type_bonus_pct(pid, city, "industrial")
-                    + self.first_district_pct(city)
-                    + self.government_plaza_district_pct(city),
-                crate::name!("all_district_production_pct"),
-            ),
         }
     }
 

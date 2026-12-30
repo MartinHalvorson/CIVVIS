@@ -10,7 +10,7 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::emissions::Burner;
-use super::notes::{AppliedTo, NoNotes, Notes, PaidBy};
+use super::notes::{AppliedTo, NoNotes, Notes, PaidBy, Speeds};
 use super::*;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
@@ -6305,11 +6305,15 @@ impl Game {
                 faith: unrest,
             };
             notes.percent_part(PaidBy::Loyalty, paid);
-            let paid = Yields {
-                production: self.order_production_pct(city, order),
-                ..Yields::default()
-            };
-            notes.percent_part(PaidBy::Order, paid);
+            let mut toward = Speeds::default();
+            self.order_production_pct_noted(city, order, &mut toward);
+            for (by, production) in toward.added {
+                let paid = Yields {
+                    production,
+                    ..Yields::default()
+                };
+                notes.percent_part(by, paid);
+            }
         }
         pct.production += self.order_production_pct(city, order);
         pct.gold += band;
