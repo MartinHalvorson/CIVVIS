@@ -1322,28 +1322,30 @@ impl AdvancedAi {
         }
         let mut ahead = 0;
         let mut charts = crate::ai::naval::WaterwayCharts::new(g, pid);
-        for id in g.player_unit_ids(pid) {
-            if id > uid {
-                return false;
-            }
-            let unit = &g.units[&id];
-            let spec = &g.rules.units[unit.kind];
-            let passes = spec.class == "military"
-                && spec.domain.as_deref() == Some("sea")
-                && unit.moves_left > 0.0
-                && unit.linked_to.is_none()
-                && BasicAi::naval_recon_ship_can_chart_charted(g, id, &mut charts);
-            if id == uid {
-                return passes;
-            }
-            if passes {
-                ahead += 1;
-                if ahead == NAVAL_RECON_EXPLORER_MAX {
+        g.units.with_owner_ids(pid, |ids| {
+            for &id in ids {
+                if id > uid {
                     return false;
                 }
+                let unit = &g.units[&id];
+                let spec = &g.rules.units[unit.kind];
+                let passes = spec.class == "military"
+                    && spec.domain.as_deref() == Some("sea")
+                    && unit.moves_left > 0.0
+                    && unit.linked_to.is_none()
+                    && BasicAi::naval_recon_ship_can_chart_charted(g, id, &mut charts);
+                if id == uid {
+                    return passes;
+                }
+                if passes {
+                    ahead += 1;
+                    if ahead == NAVAL_RECON_EXPLORER_MAX {
+                        return false;
+                    }
+                }
             }
-        }
-        false
+            false
+        })
     }
 
     /// An explorer's turn: slip out of a visible hostile's reach first, take

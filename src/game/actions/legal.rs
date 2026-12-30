@@ -51,10 +51,7 @@ impl Game {
     /// every city's production, purchases, diplomacy, and every other unit,
     /// even though none of those actions can be selected here.
     pub(crate) fn legal_doctrine_actions(&self, pid: usize, uid: u32) -> Vec<Action> {
-        if self.is_finished()
-            || self.current != pid
-            || !self.pending_city_capture_actions(pid).is_empty()
-        {
+        if self.is_finished() || self.current != pid || self.has_pending_city_capture(pid) {
             return Vec::new();
         }
         let Some(u) = self.units.get(&uid) else {
@@ -118,10 +115,7 @@ impl Game {
     }
 
     pub(crate) fn legal_unit_upgrade_actions(&self, pid: usize) -> Vec<Action> {
-        if self.is_finished()
-            || self.current != pid
-            || !self.pending_city_capture_actions(pid).is_empty()
-        {
+        if self.is_finished() || self.current != pid || self.has_pending_city_capture(pid) {
             return Vec::new();
         }
         self.player_unit_ids(pid)
@@ -143,10 +137,7 @@ impl Game {
     /// job across the entire empire only to inspect one unit's special orders
     /// (3.8% of a site game, with plain Missionaries discarding the whole list).
     pub(crate) fn legal_religious_unit_actions(&self, pid: usize, uid: u32) -> Vec<Action> {
-        if self.is_finished()
-            || self.current != pid
-            || !self.pending_city_capture_actions(pid).is_empty()
-        {
+        if self.is_finished() || self.current != pid || self.has_pending_city_capture(pid) {
             return Vec::new();
         }
         let Some(u) = self.units.get(&uid) else {
@@ -238,10 +229,7 @@ impl Game {
     /// `PriorityTarget`) for every unit of `pid`, in the exact order
     /// [`Self::legal_actions_within`] emits them.
     pub(crate) fn legal_unit_strike_actions(&self, pid: usize) -> Vec<Action> {
-        if self.is_finished()
-            || self.current != pid
-            || !self.pending_city_capture_actions(pid).is_empty()
-        {
+        if self.is_finished() || self.current != pid || self.has_pending_city_capture(pid) {
             return Vec::new();
         }
         let _memo = self.query_memo();
@@ -270,7 +258,7 @@ impl Game {
         if spec.domain.as_deref() != Some("air") && spec.class != "military" {
             return Vec::new();
         }
-        if !self.pending_city_capture_actions(pid).is_empty() {
+        if self.has_pending_city_capture(pid) {
             return Vec::new();
         }
         let _memo = self.query_memo();
@@ -417,7 +405,7 @@ impl Game {
             || self.current != pid
             || self.is_arena()
             || self.players[pid].is_minor
-            || !self.pending_city_capture_actions(pid).is_empty()
+            || self.has_pending_city_capture(pid)
         {
             return Vec::new();
         }
@@ -454,7 +442,7 @@ impl Game {
             || self.current != pid
             || self.is_arena()
             || self.players[pid].is_minor
-            || !self.pending_city_capture_actions(pid).is_empty()
+            || self.has_pending_city_capture(pid)
         {
             return Vec::new();
         }
@@ -509,10 +497,7 @@ impl Game {
     /// distribute only city-local work without first paying for the full
     /// empire action list it intends to discard.
     pub(crate) fn purchase_action_city_ids(&self, pid: usize) -> Vec<u32> {
-        if self.is_finished()
-            || self.current != pid
-            || !self.pending_city_capture_actions(pid).is_empty()
-        {
+        if self.is_finished() || self.current != pid || self.has_pending_city_capture(pid) {
             Vec::new()
         } else {
             self.player_city_ids(pid)
