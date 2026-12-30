@@ -43,6 +43,9 @@ use crate::Pos;
 #[path = "wasm.rs"]
 pub mod wasm;
 
+#[cfg(any(test, all(target_arch = "wasm32", not(feature = "embedded-orders"))))]
+mod wasm_request;
+
 /// The site's world timed on a native build, for `civvis site-bench` and the
 /// speed tools. A child module for the same reason as `wasm` above: it plays
 /// the frame that module serves, through the same private helpers.
