@@ -9023,6 +9023,13 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `victory-clock-critical-path`: coupled Space Race critical-path DAG
+    /// bottleneck scoring, scoped vanilla standing-Theater `Amphitheater` /
+    /// `Broadcast Center` unblock, and conditional Culture-clock lane
+    /// retention. See `advanced/victory_clock_critical_path.rs`. Off by default.
+    victory_clock_critical_path: bool,
+    /// O(1) per-seat-turn cache of the `victory_portfolio` critical-path read.
+    victory_clock_path_cache: Cell<Option<victory_clock_critical_path::VictoryClockCache>>,
     /// `timing-push-upgrade-wave`: pre-tech prior-tier hull pre-builds,
     /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign power
     /// projection, and immediate wave modernization. See
@@ -11101,6 +11108,9 @@ mod timing_push_wave;
 mod unfriendly_soldiers_make_a_neighbour;
 #[cfg(test)]
 mod unfriendly_soldiers_make_a_neighbour_tests;
+/// `victory-clock-critical-path`: see
+/// `advanced/victory_clock_critical_path.rs`.
+mod victory_clock_critical_path;
 /// Optional runtime and counterfactual hook for `WarDecisionRanker`.
 mod war_decision_ranker_hook;
 
@@ -22661,12 +22671,21 @@ impl AdvancedAi {
                     || !g.players[pid]
                         .civics
                         .contains(&crate::name!("synthetic_technocracy"));
-                let bbg_non_museum_theater_culture = g.base_ruleset.uses_bbg()
+                let bbg_non_museum_theater_culture = (g.base_ruleset.uses_bbg()
                     && theater_square_building
                     && spec.yields.culture > 0.0
                     && civic_tree_open
                     && ((spec.requires.is_empty() && spec.requires_any.is_empty())
-                        || g.building_is_family(*building, crate::name!("broadcast_center")));
+                        || g.building_is_family(*building, crate::name!("broadcast_center"))))
+                    || (theater_square_building
+                        && self.vanilla_standing_theater_culture_allowed(
+                            g,
+                            pid,
+                            cid,
+                            *building,
+                            spec,
+                            civic_tree_open,
+                        ));
                 let great_work_vetoed = !spec.great_work_slots.is_empty()
                     && !(self.plays_planning_rules()
                         && (city_center_building
@@ -23065,15 +23084,19 @@ impl AdvancedAi {
         // the city wants and never argue with what it may not build; and only
         // on a positive score, so scaling can never turn a penalty into an
         // attraction by shrinking it.
-        let raw = raw
-            + self.conversion_production_adjustment(
+        let raw =
+            raw + self.conversion_production_adjustment(
                 g,
                 pid,
                 cid,
                 item,
                 plan,
                 victory_conversion::ProductionQuote { turns, raw },
-            );
+            ) + if raw > 0.0 {
+                self.critical_path_production_adjustment(g, pid, cid, item, plan, threatened)
+            } else {
+                0.0
+            };
         let raw = if raw > 0.0 {
             raw * self.production_category_gene(item)
         } else {

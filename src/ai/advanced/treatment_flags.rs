@@ -1183,6 +1183,12 @@ impl AdvancedAi {
         /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
         spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `victory-clock-critical-path`: coupled Space Race
+        /// critical-path DAG bottleneck scoring, vanilla standing-Theater
+        /// `Amphitheater` / `Broadcast Center` unblock, and conditional
+        /// Culture-clock lane retention; see
+        /// `advanced/victory_clock_critical_path.rs`.
+        victory_clock_critical_path => enable_victory_clock_critical_path, disable_victory_clock_critical_path;
         /// Opt-in gene `timing-push-upgrade-wave`: pre-tech hull pre-builds,
         /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign
         /// power projection, and wave modernization; see

@@ -154,6 +154,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `siege-assault-turn-solver` | off (unmeasured) | Opt-in gene `siege-assault-turn-solver`: joint same-turn city capture, river-aware ZoC siege ring sealing, and 2-ply counter-fire survival inside `plan_battle`; see `advanced/siege_assault_solver.rs`. | 1 \| 1 |
 | `spies-take-machiavellianism` | off (unmeasured) | Opt-in `spies-take-machiavellianism`. | 1 \| 1 |
 | `timing-push-upgrade-wave` | off (unmeasured) | Opt-in gene `timing-push-upgrade-wave`: pre-tech hull pre-builds, Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign power projection, and wave modernization; see `advanced/timing_push_wave.rs`. | 1 \| 1 |
+| `victory-clock-critical-path` | off (unmeasured) | Opt-in gene `victory-clock-critical-path`: coupled Space Race critical-path DAG bottleneck scoring, vanilla standing-Theater `Amphitheater` / `Broadcast Center` unblock, and conditional Culture-clock lane retention; see `advanced/victory_clock_critical_path.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

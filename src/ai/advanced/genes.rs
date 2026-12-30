@@ -5487,6 +5487,13 @@ pub const GENES: &[Gene] = &[
     // against a known racer. See `advanced/policies/deck/spy_time.rs`.
     Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
     // ---- append: t-z ------------------------------------------------
+    // `victory-clock-critical-path`: steer production and project queues along
+    // the coupled Space Race critical-path bottleneck (research_ready vs
+    // production_ready from victory_portfolio), unblock Tier-1 Amphitheater and
+    // Broadcast Center on vanilla standing Theater Squares while key civics are
+    // open or a rival Culture clock threatens, and hold Culture when its clock
+    // outpaces Science. See `advanced/victory_clock_critical_path.rs`.
+    Gene { tag: "victory-clock-critical-path", field: "victory_clock_critical_path", kind: Kind::OptIn, enable: AdvancedAi::enable_victory_clock_critical_path, disable: AdvancedAi::disable_victory_clock_critical_path },
     // `timing-push-upgrade-wave`: pre-build cheap prior-tier hulls in the 1-10
     // turns before a +9 CS spike tech completes, reserve their Upgrade Gold and
     // steer toward Mercenaries (Professional Army), project ready upgrade power
