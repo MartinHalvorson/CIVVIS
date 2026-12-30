@@ -233,7 +233,10 @@ pub(super) fn again(
         changed && STRUCK.get()
     } else if let Some(from) = since() {
         // `late=N`: from turn N on new ground alone opens no look.
-        changed && (game.turn < from || STRUCK.get() && useful(game, pid))
+        // `stop=N`: from turn N on nothing does.
+        changed
+            && stop().is_none_or(|end| game.turn < end)
+            && (game.turn < from || STRUCK.get() && useful(game, pid))
     } else {
         changed && !told("single")
     }
@@ -302,6 +305,13 @@ fn since() -> Option<u32> {
         .get()?
         .iter()
         .find_map(|one| one.strip_prefix("late=")?.parse().ok())
+}
+
+fn stop() -> Option<u32> {
+    SWITCHES
+        .get()?
+        .iter()
+        .find_map(|one| one.strip_prefix("stop=")?.parse().ok())
 }
 
 fn left_out(name: &str) -> bool {
