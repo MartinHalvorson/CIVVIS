@@ -174,6 +174,37 @@ class FollowTest(unittest.TestCase):
                 follow.read_events(run_dir)
                 self.assertEqual(follow.rivals_mod(run_dir), label)
 
+    def test_a_hot_seat_table_names_its_other_civvis_seats_and_the_rivals_release(self):
+        """Series 5 Game 9, 2026-12-30: five CIVVIS seats and five on RHAI
+        v5.227, and the page called all nine others RHAI v5.222."""
+        from civ6_control import rival_mods
+        with tempfile.TemporaryDirectory() as table:
+            run_dir = os.path.join(table, "rhai5-ffa-20261230T124207Z-p3")
+            os.mkdir(run_dir)
+            self.assertEqual(follow.table_seats(run_dir), {}, "no table beside the run")
+            with open(os.path.join(run_dir, "events.jsonl"), "w", encoding="utf-8") as handle:
+                handle.write(json.dumps({"kind": "seat", "players": 10, "rival_mods": [
+                    rival_mods.REGISTRY["rhai-5-227"].mod_id]}) + "\n")
+            follow.read_events(run_dir)
+            self.assertEqual(follow.rivals_mod(run_dir), "RHAI v5.222 Beta")
+            with open(os.path.join(table, "table.json"), "w", encoding="utf-8") as handle:
+                json.dump({"agents": ["moonshot", "tourist", "jack", "holy", "siege"],
+                           "civvis_slots": [7, 0, 9, 3, 1], "rival_mods": ["rhai-5-227"]}, handle)
+            # The page draws seat 3 first and the rest in the game's order.
+            seats = {1: "culture", 2: "domination", 7: "science", 9: "civvis"}
+            self.assertEqual(follow.table_seats(run_dir), seats)
+            self.assertEqual(follow.rivals_mod(run_dir), "RHAI v5.227 Beta")
+            # The mirror reads the run through a link in its own folder.
+            link = os.path.join(table, "elsewhere", os.path.basename(run_dir))
+            os.mkdir(os.path.dirname(link))
+            os.symlink(run_dir, link)
+            self.assertEqual(follow.table_seats(link), seats)
+            self.assertEqual(
+                json.loads(follow.mirror_frame_body({}, "religious", "RHAI v5.227 Beta", seats)),
+                {"game": {}, "mirror_player": 0, "mirror_strategy": "religious",
+                 "mirror_rivals": "RHAI v5.227 Beta",
+                 "mirror_seats": {str(seat): lane for seat, lane in seats.items()}})
+
     def test_the_lane_is_read_from_the_deciders_own_first_record(self):
         with tempfile.TemporaryDirectory() as run_dir:
             # Before the decider has written anything there is no lane, and

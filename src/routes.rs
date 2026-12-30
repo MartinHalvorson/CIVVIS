@@ -675,13 +675,22 @@ pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Res
             .map(str::trim)
             .filter(|label| (1..=48).contains(&label.chars().count()))
             .map(str::to_string);
+        let seats = parsed["mirror_seats"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(seat, lane)| {
+                let lane = crate::strategies::LiveLane::from_id(lane.as_str()?)?;
+                Some((seat.parse().ok()?, lane))
+            })
+            .collect();
         let standings_raw = parsed
             .get_mut("game")
             .and_then(Value::as_object_mut)
             .and_then(|g| g.remove("mirror_standings"))
             .unwrap_or(Value::Null);
         let standings = serde_json::from_value(standings_raw).unwrap_or_default();
-        Some((seat, lane, rivals_mod, standings))
+        Some((seat, lane, rivals_mod, seats, standings))
     } else {
         None
     };
@@ -712,12 +721,13 @@ pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Res
     // A mirror publishes a frame, not a playable save. Seat and pause it
     // before replacing the session so concurrent polls cannot see the full
     // world between /load and the follower's later /view request.
-    let next = if let Some((seat_res, lane, rivals_mod, standings)) = mirror_meta {
+    let next = if let Some((seat_res, lane, rivals_mod, seats, standings)) = mirror_meta {
         let seat = seat_res?;
         let table = server::MirrorTable {
             seat,
             lane,
             rivals_mod,
+            seats,
             standings,
         };
         let mut next = Session::from_mirror(params, game, table);
