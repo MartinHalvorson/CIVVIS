@@ -21,6 +21,12 @@ pub struct PerRules<T> {
     kept: RefCell<Vec<(Weak<Rules>, T)>>,
 }
 
+impl<T: Clone> Default for PerRules<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: Clone> PerRules<T> {
     pub const fn new() -> Self {
         Self {
