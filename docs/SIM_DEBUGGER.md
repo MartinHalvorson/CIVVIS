@@ -2197,8 +2197,9 @@ path). these should alert on the top section out in the distance."
     (`log10(1 + n)`), so a world with none of something still has a place at
     the foot and a number under nought stands as far below it. It runs from
     the least on it and not from nought, and is numbered 1, 2, 5, 10, 20, 50
-    and on while those fit, or by the tens alone. The button is gold while
-    the scale is a log one, the page remembers which scale it was left on
+    and on while those fit, or by the tens alone. The climb opens on it
+    (operator, 2026-12-30: "default charts to log scale please"). The button
+    is gold while the scale is a log one, the page remembers which scale it was left on
     (`civvis-strange-climb-log`), and pressed again the scale is even. On
     it: a gold line down the open turn, the followed
     world's eras, the game's last turn under its flag, a gem where a city

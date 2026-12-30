@@ -688,43 +688,69 @@ function announceMoments(events) {
 
 // The game in figures. Civ VI closes a game with graphs of how every empire
 // grew, and so does this result card: a finished world sends its whole history
-// as `game_stats` (one turn axis, a series per civilization), and each
-// civilization gets one chart. The charts fill the card in a fixed
-// arrangement, four civilizations 2 by 2 and six 3 by 2, so the whole game is
-// on screen at once with nothing to scroll. A chart is drawn for the pixels it
-// is given: its five yields share a scale with every other chart, so two
-// empires compare at a glance, each line ends in its last figure, and under
-// them sits a strip of cities on its own axis, whose ceiling is the most
-// cities any civilization held. One switch puts every chart on a log scale,
-// where an early game is readable beside a late one.
-const GAME_STATS_SERIES = [
-  // Ordered so neighbours in the key differ most; checked for colour vision
-  // deficiency against the dark card. The hues are the game's own yields.
-  {key: "science", label: "Science", color: "#3a95e0"},
-  {key: "production", label: "Production", color: "#d95926"},
-  {key: "culture", label: "Culture", color: "#a874e6"},
-  {key: "gold", label: "Gold", color: "#b88c00"},
-  {key: "faith", label: "Faith", color: "#c86e9f"},
+// as `game_stats` (one turn axis, a series per civilization), and each measure
+// gets one chart with every civilization on it, in the civilization's own
+// colour (operator, 2026-12-30: "lets have the charts be of things like:
+// cities, prod, science, culture, gpt and fpt on the same chart, and score.
+// then all civs on each graph", "in the color of the civ"). Six charts fill
+// the card 3 by 2, so the whole game is on screen at once with nothing to
+// scroll. A chart is drawn for the pixels it is given, on a scale of its own
+// measure, and each line ends in its last figure. The key over the charts
+// names the civilizations and points out one's lines. The charts open on a log
+// scale, where an early game is readable beside a late one (2026-12-30:
+// "default charts to log scale please"); one switch puts every chart on an
+// even scale, and the page remembers it.
+const GAME_STATS_CHARTS = [
+  {key: "cities", label: "Cities", lines: [{key: "cities", label: "Cities"}]},
+  {key: "production", label: "Production", unit: "per turn", lines: [{key: "production", label: "Production"}]},
+  {key: "science", label: "Science", unit: "per turn", lines: [{key: "science", label: "Science"}]},
+  {key: "culture", label: "Culture", unit: "per turn", lines: [{key: "culture", label: "Culture"}]},
+  // A civilization's two lines share its colour, so Faith's are dashed.
+  {key: "gold", label: "Gold and Faith", unit: "per turn",
+    lines: [{key: "gold", label: "Gold"}, {key: "faith", label: "Faith", dashed: true}]},
+  {key: "score", label: "Score", lines: [{key: "score", label: "Score"}]},
 ];
-const GAME_STATS_CITIES = "#cbd3ce";
 const GAME_STATS_LOG_KEY = "civvis-game-stats-log-v1";
 // The size a chart is drawn at before the card has been measured.
 const GAME_STATS_UNMEASURED = {w: 340, h: 240};
+// What the charts stand on, near enough: the card's gradient under a plot.
+const GAME_STATS_GROUND = "#0a1310";
 let gameStatsView = null, gameStatsFrame = null, gameStatsDrawn = "", gameStatsObserver = null;
 let gameStatsHoverKey = "";
 
 function gameStatsLogScale() {
-  try { return localStorage.getItem(GAME_STATS_LOG_KEY) === "1"; } catch (e) { return false; }
+  try { return localStorage.getItem(GAME_STATS_LOG_KEY) !== "0"; } catch (e) { return true; }
 }
 
-// How many charts across and down. Up to eight civilizations take two rows,
-// so four sit 2 by 2 and six sit 3 by 2; a bigger table takes a third row and
-// then a fourth. A card that is not wider than it is tall turns the
-// arrangement on its side, which keeps each chart wider than it is tall.
-function gameStatsLayout(count, upright = false) {
-  const rows = count <= 3 ? 1 : count <= 8 ? 2 : count <= 15 ? 3 : 4;
-  const cols = Math.ceil(count / rows);
-  return upright ? {cols: rows, rows: cols} : {cols, rows};
+// How many charts across and down: 3 by 2, and on a card that is not wider
+// than it is tall 2 by 3, which keeps each chart wider than it is tall.
+function gameStatsLayout(upright = false) {
+  return upright ? {cols: 2, rows: 3} : {cols: 3, rows: 2};
+}
+
+// The colour each civilization's lines are drawn in, by player: its jersey's
+// first colour, as it is wherever that shows on the card and is not all but the
+// colour of a civilization before it. The rest take what is still free, first
+// the same colour made lighter, then the jersey's other one; a black or grey
+// jersey is known by its other colour, so there that goes first. They are given
+// out in the order the players sit, never by rank, so one world always has the
+// same colours.
+function gameStatsInks(ids) {
+  const inks = new Map(), seats = [...ids].sort((a, b) => a - b);
+  const lit = (col, mix) => "#" + rgbOf(col).map(v => Math.round(v + (255 - v) * mix).toString(16).padStart(2, "0")).join("");
+  const shows = col => contrastRatio(col, GAME_STATS_GROUND) >= 3;
+  // How far a colour is from the nearest already given out.
+  const apart = col => Math.min(Infinity, ...[...inks.values()].map(taken =>
+    Math.hypot(...rgbOf(col).map((v, i) => (v - rgbOf(taken)[i]) * [.55, .77, .34][i]))));
+  for (const id of seats) if (shows(pcol(id)) && apart(pcol(id)) >= 32) inks.set(id, pcol(id));
+  for (const id of seats) if (!inks.has(id)) {
+    const lighter = col => [0, .1, .2, .3, .4, .5, .6, .7].map(mix => lit(col, mix)).filter(shows);
+    const first = rgbOf(pcol(id)), grey = Math.max(...first) - Math.min(...first) < 30;
+    const own = lighter(pcol(id)), other = lighter(pcol2(id));
+    const offers = grey ? [...other, ...own] : [...own, ...other];
+    inks.set(id, offers.find(col => apart(col) >= 32) ?? offers.reduce((best, col) => apart(col) > apart(best) ? col : best));
+  }
+  return inks;
 }
 
 // The last turn of the axis a series has a figure for, or -1.
@@ -753,7 +779,7 @@ function gameStatsButton(st) {
   gameStatsView = null; gameStatsFrame = null; gameStatsDrawn = ""; gameStatsHoverKey = "";
   return gameStatsAvailable(st)
     ? `<button class="winner-again winner-playon" id="finale-charts" onclick="toggleGameStats()"
-        aria-expanded="false" title="Graphs of every civilization’s yields and cities over the whole game.">Charts</button>`
+        aria-expanded="false" title="Graphs of every civilization’s cities, yields and score over the whole game.">Charts</button>`
     : ``;
 }
 // A watched game's count belongs to the simulation, and five seconds is no
@@ -787,50 +813,53 @@ function gameStatsMarkup(st) {
   if (!gameStatsAvailable(st)) return "";
   const winners = new Set(Array.isArray(st.winners) && st.winners.length ? st.winners : [st.winner]);
   const last = stats.turns.length - 1;
-  const rows = stats.players.filter(row => st.players?.[row.id]).map(row => {
+  const seated = stats.players.filter(row => st.players?.[row.id]);
+  const inks = gameStatsInks(seated.map(row => row.id));
+  const rows = seated.map(row => {
     const player = st.players[row.id];
     const played = gameStatsLastPlayed(row.cities);
-    return {...row, civ: player.civ, color: pcol(row.id), won: winners.has(row.id),
-      score: Number(player.score) || 0, wonders: player.wonder_count ?? 0,
+    return {...row, civ: player.civ, color: inks.get(row.id), won: winners.has(row.id),
+      points: Number(player.score) || 0, wonders: player.wonder_count ?? 0,
       population: player.population ?? 0, held: player.cities ?? 0,
-      // A watched table is a contest between Civ AI Agents, so each chart
-      // names the one that played it, its rating, and its playbook on hover.
-      by: SPEC && player.ai_username
-        ? seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`) : "",
-      byTitle: (() => {
-        if (!SPEC || !player.ai_username) return "";
-        const label = seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`);
-        const blurb = typeof seatStrategyBlurb === "function" ? seatStrategyBlurb(player) : "";
-        return blurb ? `${label} — ${blurb}` : label;
-      })(),
+      // A watched table is a contest between Civ AI Agents, so the key names
+      // the strategy that played each civilization and its rating. Its whole
+      // name and its playbook are in the hover.
+      by: SPEC && player.ai_username ? [player.ai_username.replace(/^(CIVVIS|Firaxis) (?=.)/, ""),
+        playerHudEloValue(player) === null ? "" : playerEloLabel(player)].filter(Boolean).join(" ") : "",
+      whole: SPEC && player.ai_username ? seatPlayerName(player) : "",
+      blurb: SPEC && player.ai_username && typeof seatStrategyBlurb === "function" ? seatStrategyBlurb(player) : "",
       out: player.alive === false && played >= 0 && played < last ? stats.turns[played] : null};
-  }).sort((a, b) => b.won - a.won || b.score - a.score || a.id - b.id);
-  gameStatsView = {turns: stats.turns, rows};
-  const layout = gameStatsLayout(rows.length);
-  const key = GAME_STATS_SERIES.map(series =>
-    `<span title="${escapeAttr(`${series.label} per turn over the course of the game`)}"><i style="--c:${series.color}"></i>${series.label}</span>`).join("") +
-    `<span title="Total cities owned over the course of the game"><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</span>`;
+  }).sort((a, b) => b.won - a.won || b.points - a.points || a.id - b.id);
+  // A game whose record was begun before it kept the score has none to draw.
+  const drawn = GAME_STATS_CHARTS.filter(chart =>
+    chart.lines.some(line => rows.some(row => gameStatsLastPlayed(row[line.key]) >= 0)));
+  gameStatsView = {turns: stats.turns, rows, charts: drawn};
+  const layout = gameStatsLayout();
   const charts = gameStatsCharts(gameStatsView, gameStatsLogScale(), GAME_STATS_UNMEASURED.w, GAME_STATS_UNMEASURED.h);
   gameStatsDrawn = "";
   // The card's markup is in the page by the time this runs, and can be measured.
   queueMicrotask(gameStatsMount);
-  const wholeFmt = typeof Intl === "object" ? new Intl.NumberFormat("en-US") : null;
-  const fmtInt = n => wholeFmt ? wholeFmt.format(n) : String(n);
+  const fmtInt = n => GAME_STATS_WHOLE ? GAME_STATS_WHOLE.format(n) : String(n);
   const count = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
-  return `<section class="game-stats${layout.rows === 1 ? " game-stats-one-row" : ""}" aria-label="Game stats">
+  const key = rows.map(row => {
+    const about = [`${row.civ}${row.whole ? `, played by ${row.whole}` : ""}`, row.blurb,
+      `Score ${fmtInt(Math.round(row.points))}, ${count(row.held, "city", "cities")}, ${fmtInt(row.population)} Population, ${
+        count(row.wonders, "wonder", "wonders")}`].filter(Boolean).join("\n");
+    return `<span class="gs-key" data-player="${row.id}" title="${escapeAttr(about)}"><i style="--c:${row.color}"></i>${escapeAttr(row.civ)}${
+      row.by ? `<small class="gs-by">${escapeAttr(row.by)}</small>` : ``}${
+      row.won ? `<small class="gs-won">Winner</small>` : row.out !== null ? `<small class="gs-out">Out on turn ${row.out}</small>` : ``}</span>`;
+  }).join("");
+  return `<section class="game-stats${rows.length > 8 ? " game-stats-many" : ""}" aria-label="Game stats">
     <div class="game-stats-head">
-      <span class="game-stats-title">Game stats <small>per turn</small></span>
-      <span class="game-stats-key" aria-label="Key">${key}</span>
-      <label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read"><input type="checkbox" id="game-stats-log"
+      <span class="game-stats-key" aria-label="Civilizations">${key}</span>
+      <label class="game-stats-log" title="On a log scale equal steps up the side are equal multiples, so the early game is as easy to read as the late game"><input type="checkbox" id="game-stats-log"
         ${gameStatsLogScale() ? "checked" : ""} onchange="setGameStatsLogScale(this.checked)">Log scale</label>
     </div>
-    <div class="game-stats-grid" style="--gs-cols:${layout.cols};--gs-rows:${layout.rows}">${rows.map((row, i) =>
-      `<figure class="game-stats-civ" style="--civ:${row.color}" data-player="${row.id}">
-        <figcaption><span class="gs-civ">${escapeAttr(row.civ)}</span>${
-          row.by ? `<span class="gs-by">${escapeAttr(row.by)}</span>` : ``}${
-          row.won ? `<span class="gs-won">Winner</span>` : row.out !== null ? `<span class="gs-out">Out on turn ${row.out}</span>` : ``}
-          <small><span>Score ${fmtInt(Math.round(row.score))}</span><span>${count(row.held, "city", "cities")}</span><span>${
-            fmtInt(row.population)} pop</span><span>${count(row.wonders, "wonder", "wonders")}</span></small></figcaption>
+    <div class="game-stats-grid" style="--gs-cols:${layout.cols};--gs-rows:${layout.rows}">${drawn.map((chart, i) =>
+      `<figure class="game-stats-measure" data-chart="${chart.key}">
+        <figcaption>${chart.lines.length === 1 ? chart.label : chart.lines.map(line =>
+          `<span class="gs-line-name"><i${line.dashed ? ' class="gs-dashed"' : ""} style="--c:currentColor"></i>${line.label}</span>`).join("")}${
+          chart.unit ? `<small>${chart.unit}</small>` : ``}</figcaption>
         <div class="game-stats-plot">${charts[i]}</div>
       </figure>`).join("")}</div>
     <div class="game-stats-tip" hidden></div>
@@ -842,11 +871,6 @@ function gameStatsMarkup(st) {
 function gameStatsMount() {
   const grid = document.querySelector("#winner .game-stats-grid");
   if (!grid || !gameStatsView) return;
-  const byId = new Map(gameStatsView.rows.map(row => [String(row.id), row]));
-  for (const el of grid.querySelectorAll(".gs-by")) {
-    const row = byId.get(el.closest("[data-player]")?.dataset.player);
-    el.title = row?.byTitle || el.textContent;
-  }
   if (typeof ResizeObserver !== "function") { gameStatsFit(); return; }
   if (!gameStatsObserver) gameStatsObserver = new ResizeObserver(gameStatsFit);
   gameStatsObserver.disconnect();
@@ -859,7 +883,7 @@ function gameStatsMount() {
 function gameStatsFit() {
   const grid = document.querySelector("#winner .game-stats-grid"), view = gameStatsView;
   if (!grid || !view || !grid.clientWidth || !grid.clientHeight) return;
-  const layout = gameStatsLayout(view.rows.length, grid.clientWidth < grid.clientHeight * 1.1);
+  const layout = gameStatsLayout(grid.clientWidth < grid.clientHeight * 1.1);
   grid.style.setProperty("--gs-cols", layout.cols);
   grid.style.setProperty("--gs-rows", layout.rows);
   const plots = [...grid.querySelectorAll(".game-stats-plot")];
@@ -892,74 +916,67 @@ function gameStatsStep(value) {
   return step < 10 ? Math.ceil(step) : step;
 }
 
-// Where a chart `w` by `h` pixels puts its parts: the yields plot, a gap that
-// holds the strip's own ceiling label, the cities strip, then the turn labels.
-// The left margin fits the widest axis label and the right one a line's last
-// figure.
+// Where a chart `w` by `h` pixels puts its parts: the plot, then the turn
+// labels under it. The left margin fits the widest axis label and the right
+// one a line's last figure and the stroke that leads to it.
 function gameStatsBox(w, h, widest, widestRight = 3) {
   const font = w >= 620 && h >= 340 ? 12 : w >= 430 && h >= 220 ? 11 : 10;
   const left = Math.max(22, Math.ceil(widest * font * 0.6) + 8);
-  const right = w - Math.max(Math.ceil(font * 3.2), Math.ceil(widestRight * font * 0.62) + 8);
-  const compact = h < 105;
-  const axis = font + (compact ? 3 : 6);
-  const strip = Math.round(Math.min(48, Math.max(compact ? 12 : 18, h * 0.14)));
-  const gap = font + (compact ? 4 : 8);
-  const top = Math.ceil(font / 2) + 2, stripTop = h - axis - strip;
-  return {w, h, font, left, right, top, bottom: stripTop - gap, stripTop, stripBottom: stripTop + strip};
+  const right = w - Math.max(Math.ceil(font * 3.2), Math.ceil(widestRight * font * 0.62) + GAME_STATS_LEAD + 2);
+  return {w, h, font, left, right, top: Math.ceil(font / 2) + 2, bottom: h - font - (h < 105 ? 3 : 6)};
 }
+// From a line's end to its figure.
+const GAME_STATS_LEAD = 13;
 
-// One scale for every chart, so the same height means the same amount in each.
+// Every chart's scale, in the view's order: one turn axis, at the same place
+// in each, and up the side a scale of the chart's own measure.
 function gameStatsScales(view, log, w, h) {
-  let high = 1, low = 0, cities = 1, widestRight = 3;
-  for (const row of view.rows) {
-    for (const series of GAME_STATS_SERIES) {
-      const vals = row[series.key] || [];
-      for (const value of vals) if (value !== null) {
-        if (value > high) high = value;
-        if (value < low) low = value;
-      }
-      const last = gameStatsLastPlayed(vals);
-      if (last >= 0) widestRight = Math.max(widestRight, compactStat(vals[last]).length);
-    }
-    const cityVals = row.cities || [];
-    for (const value of cityVals) if (value !== null && value > cities) cities = value;
-    const lastCity = gameStatsLastPlayed(cityVals);
-    if (lastCity >= 0) widestRight = Math.max(widestRight, compactStat(cityVals[lastCity]).length);
-  }
   const t0 = view.turns[0], t1 = view.turns[view.turns.length - 1];
   // Enough rules to read a height from, never so many that their labels
   // crowd. The plot's height does not depend on how wide its labels are.
-  const rough = gameStatsBox(w, h, 3);
-  const wanted = Math.min(6, Math.max(2, Math.floor((rough.bottom - rough.top) / 32)));
-  let top, bottom = 0, ticks = [];
-  if (log) {
-    // A little air over the highest figure; the rules are the powers of ten
-    // and, where there is room, the threes between them.
-    top = high * 1.12;
-    for (let tick = 1; tick <= top; tick *= 10) ticks.push(tick);
-    if (wanted >= 3) for (let tick = 3; tick <= top; tick *= 10) ticks.push(tick);
-  } else {
-    // The ceiling is the first half step clear of the highest figure, so the
-    // lines take the plot's height and no step is spent on empty space.
-    const step = gameStatsStep(high / wanted), half = step / 2;
-    top = Math.max(step, Math.ceil(high * 1.02 / half) * half);
-    // A deficit is rarely deep, so the floor is its own round number and not
-    // a whole step below zero.
-    bottom = low < 0 ? -gameStatsNiceCeiling(-low) : 0;
-    for (let tick = Math.ceil(bottom / step) * step; tick <= top; tick += step) ticks.push(tick);
-    if (!ticks.includes(bottom)) ticks.push(bottom);
-  }
-  const cityTicks = log ? [1, cities] : [0, cities];
-  const box = gameStatsBox(w, h, Math.max(...[...ticks, ...cityTicks].map(tick => compactStat(tick).length)), widestRight);
+  const rough = gameStatsBox(w, h, 3), tall = rough.bottom - rough.top;
+  const wanted = Math.min(6, Math.max(2, Math.floor(tall / 32)));
+  let widest = 1, widestRight = 3;
+  const reaches = view.charts.map(chart => {
+    let high = 1, low = 0;
+    for (const row of view.rows) for (const line of chart.lines) {
+      const values = row[line.key] || [];
+      for (const value of values) if (value !== null) {
+        if (value > high) high = value;
+        if (value < low) low = value;
+      }
+      const last = gameStatsLastPlayed(values);
+      if (last >= 0) widestRight = Math.max(widestRight, compactStat(values[last]).length);
+    }
+    let top, bottom = 0, ticks = [];
+    if (log) {
+      // A little air over the highest figure; the rules are the powers of ten
+      // and as many of the round numbers between them as there is room for.
+      top = Math.max(2, high * 1.12);
+      const room = ratio => tall * Math.log10(ratio) / Math.log10(top) >= 26;
+      const steps = room(2) ? [1, 2, 5] : room(3) ? [1, 3] : [1];
+      for (let power = 1; power <= top; power *= 10)
+        for (const step of steps) if (step * power <= top) ticks.push(step * power);
+    } else {
+      // The ceiling is the first half step clear of the highest figure, so the
+      // lines take the plot's height and no step is spent on empty space.
+      const step = gameStatsStep(high / wanted), half = step / 2;
+      top = Math.max(step, Math.ceil(high * 1.02 / half) * half);
+      // A deficit is rarely deep, so the floor is its own round number and not
+      // a whole step below zero.
+      bottom = low < 0 ? -gameStatsNiceCeiling(-low) : 0;
+      for (let tick = Math.ceil(bottom / step) * step; tick <= top; tick += step) ticks.push(tick);
+      if (!ticks.includes(bottom)) ticks.push(bottom);
+    }
+    for (const tick of ticks) widest = Math.max(widest, compactStat(tick).length);
+    return {top, bottom, ticks};
+  });
+  const box = gameStatsBox(w, h, widest, widestRight);
   const x = turn => box.left + (box.right - box.left) * (turn - t0) / Math.max(1, t1 - t0);
-  // Log: anything under 1 (a deficit, a turn of anarchy) sits on the floor.
-  const logY = (value, ceiling, y0, y1) =>
-    y1 - (y1 - y0) * Math.log10(Math.max(1, value)) / Math.log10(Math.max(2, ceiling));
-  return {box, x, t0, t1, cities, ticks, cityTicks, bottom,
-    y: log ? value => logY(value, top, box.top, box.bottom)
-      : value => box.bottom - (box.bottom - box.top) * (value - bottom) / (top - bottom),
-    cy: log ? value => logY(value, cities, box.stripTop, box.stripBottom)
-      : value => box.stripBottom - (box.stripBottom - box.stripTop) * value / cities};
+  return reaches.map(({top, bottom, ticks}) => ({box, x, t0, t1, ticks, bottom,
+    // Log: anything under 1 (a deficit, a turn of anarchy) sits on the floor.
+    y: log ? value => box.bottom - (box.bottom - box.top) * Math.log10(Math.max(1, value)) / Math.log10(top)
+      : value => box.bottom - (box.bottom - box.top) * (value - bottom) / (top - bottom)}));
 }
 
 // The turns to rule and label: round numbers far enough apart to read, clear
@@ -987,109 +1004,105 @@ function gameStatsPath(turns, values, x, y) {
   return path;
 }
 
-// Every civilization's chart as SVG, `w` by `h` pixels each, in the view's order.
+// Every measure's chart as SVG, `w` by `h` pixels each, in the view's order.
 function gameStatsCharts(view, log, w, h) {
-  const scale = gameStatsScales(view, log, w, h), box = scale.box, turns = view.turns;
+  const scales = gameStatsScales(view, log, w, h), turns = view.turns;
+  if (!scales.length) return [];
+  const box = scales[0].box, labelY = box.h - 3;
   gameStatsFrame = {left: box.left, right: box.right};
-  const rule = (y, label, kind = "") =>
-    `<line class="gs-grid${kind}" x1="${box.left}" x2="${box.right}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/>` +
-    (label === null ? "" : `<text x="${box.left - 5}" y="${(y + box.font * 0.35).toFixed(1)}" text-anchor="end">${label}</text>`);
-  // Zero and the ceiling are labelled first, and a rule whose label would
-  // touch one already written is drawn without it.
-  const written = [];
-  const yields = [...scale.ticks].sort((a, b) => (b === 0) - (a === 0) || b - a).map(tick => {
-    const y = scale.y(tick), clear = written.every(other => Math.abs(other - y) >= box.font + 2);
-    if (clear) written.push(y);
-    return rule(y, clear ? compactStat(tick) : null, tick === 0 && scale.bottom < 0 ? " gs-zero" : "");
-  }).join("");
-  const labelY = box.h - 3;
-  // The strip says what it counts, in the corner an empire grows away from.
-  const grid = yields + scale.cityTicks.map(tick => rule(scale.cy(tick), compactStat(tick))).join("") +
-    `<text class="gs-name" x="${box.left + 5}" y="${(box.stripTop + box.font * 0.85).toFixed(1)}">Cities</text>` +
-    gameStatsTurnTicks(scale).map(turn => { const x = scale.x(turn).toFixed(1); return (
-      `<line class="gs-grid gs-turn" x1="${x}" x2="${x}" y1="${box.top}" y2="${box.stripBottom}"/>` +
+  const axis = gameStatsTurnTicks(scales[0]).map(turn => { const x = scales[0].x(turn).toFixed(1); return (
+      `<line class="gs-grid gs-turn" x1="${x}" x2="${x}" y1="${box.top}" y2="${box.bottom}"/>` +
       `<text x="${x}" y="${labelY}" text-anchor="middle">${turn}</text>`); }).join("") +
-    `<text x="${box.left}" y="${labelY}">Turn ${scale.t0}</text>` +
-    `<text x="${box.right}" y="${labelY}" text-anchor="end">${scale.t1}</text>`;
-  return view.rows.map(row => {
-    // The strip is filled down to its floor so a count reads as an amount.
-    const area = gameStatsArea(turns, row.cities, scale, scale.cy(log ? 1 : 0).toFixed(1));
-    const lines = GAME_STATS_SERIES.map(series =>
-      `<path class="gs-line" stroke="${series.color}" d="${gameStatsPath(turns, row[series.key], scale.x, scale.y)}"/>`).join("");
-    const ends = gameStatsEnds(turns, row, scale);
-    const summary = ends.filter(end => end.label).map(end => `${end.label} ${end.text}`).join(", ");
+    `<text x="${box.left}" y="${labelY}">Turn ${scales[0].t0}</text>` +
+    `<text x="${box.right}" y="${labelY}" text-anchor="end">${scales[0].t1}</text>`;
+  // The winner's lines are drawn last, over the others.
+  const under = [...view.rows].reverse();
+  return view.charts.map((chart, index) => {
+    const scale = scales[index];
+    // Zero and the ceiling are labelled first, and a rule whose label would
+    // touch one already written is drawn without it.
+    const written = [];
+    const rules = [...scale.ticks].sort((a, b) => (b === 0) - (a === 0) || b - a).map(tick => {
+      const y = scale.y(tick), clear = written.every(other => Math.abs(other - y) >= box.font + 2);
+      if (clear) written.push(y);
+      return `<line class="gs-grid${tick === 0 && scale.bottom < 0 ? " gs-zero" : ""}" x1="${box.left}" x2="${box.right}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/>` +
+        (clear ? `<text x="${box.left - 5}" y="${(y + box.font * 0.35).toFixed(1)}" text-anchor="end">${compactStat(tick)}</text>` : "");
+    }).join("");
+    const lines = under.map(row => chart.lines.map(line =>
+      `<path class="gs-line${line.dashed ? " gs-dashed" : ""}" data-player="${row.id}" stroke="${row.color}" d="${
+        gameStatsPath(turns, row[line.key], scale.x, scale.y)}"/>`).join("")).join("");
+    const ends = gameStatsEnds(view, chart, scale);
+    const summary = view.rows.map(row => `${row.civ} ${chart.lines.map(line => {
+      const at = gameStatsLastPlayed(row[line.key]);
+      return at < 0 ? "none" : compactStat(row[line.key][at]) + (chart.lines.length > 1 ? ` ${line.label}` : "");
+    }).join(" and ")}`).join(", ");
     return `<svg class="game-stats-chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img"
       style="font-size:${box.font}px"
-      aria-label="${escapeAttr(`${row.civ}, turns ${scale.t0} to ${scale.t1}. Last turn played: ${summary}.`)}">
-      ${grid}${area}${lines}${ends.map(end =>
-        `<circle class="gs-end" cx="${end.x.toFixed(1)}" cy="${end.at.toFixed(1)}" r="2.5" fill="${end.color}"/>` +
-        `<text class="gs-last" x="${(end.x + 6).toFixed(1)}" y="${(end.y + box.font * 0.35).toFixed(1)}" fill="${end.color}">${end.text}</text>`).join("")}
-      <line class="gs-cursor" x1="0" x2="0" y1="${box.top}" y2="${box.stripBottom}" visibility="hidden"/>
+      aria-label="${escapeAttr(`${chart.label}${chart.unit ? ` ${chart.unit}` : ""}, turns ${scale.t0} to ${scale.t1}. Last turn played: ${summary}.`)}">
+      ${rules}${axis}${lines}${ends.map(end => {
+        const x = end.x.toFixed(1), at = end.at.toFixed(1);
+        return `<g class="gs-end" data-player="${end.id}"><circle cx="${x}" cy="${at}" r="2.5" fill="${end.color}"/>` +
+          (end.y === null ? "" : `<path class="gs-lead" stroke="${end.color}" d="M${x} ${at}L${(box.right + GAME_STATS_LEAD - 4).toFixed(1)} ${end.y.toFixed(1)}"/>` +
+            `<text class="gs-last" x="${(box.right + GAME_STATS_LEAD - 2).toFixed(1)}" y="${(end.y + box.font * 0.35).toFixed(1)}">${end.text}</text>`) + `</g>`;
+      }).join("")}
+      <line class="gs-cursor" x1="0" x2="0" y1="${box.top}" y2="${box.bottom}" visibility="hidden"/>
     </svg>`;
   });
 }
 
-// The last figure of each line and of the cities strip, written where it
-// ends: beside the last turn, or beside the turn a fallen civilization left
-// on. Figures that would overprint are moved apart, kept in their order.
-function gameStatsEnds(turns, row, scale) {
-  const box = scale.box, room = box.font + 1;
-  const end = (values, color, label, y) => {
-    const i = gameStatsLastPlayed(values);
+// The end of each line: a dot, and beside the last turn its figure, with a
+// stroke in the civilization's colour from the one to the other. Figures that
+// would overprint are moved apart, kept in their order. Where there are more
+// than fit, the best placed civilizations' are written, and pointing at a turn
+// gives them all. A civilization that fell on the way has the dot alone, and
+// the key says when.
+function gameStatsEnds(view, chart, scale) {
+  const {box} = scale, room = box.font + 1, last = view.turns.length - 1;
+  const ends = chart.lines.flatMap(line => view.rows.map(row => {
+    const values = row[line.key], i = gameStatsLastPlayed(values);
     if (i < 0) return null;
-    const at = y(values[i]);
-    return {label, color, text: compactStat(values[i]), x: scale.x(turns[i]), at, y: at};
-  };
-  const ends = GAME_STATS_SERIES.map(series => end(row[series.key], series.color, series.label, scale.y))
-    .filter(Boolean).sort((a, b) => a.y - b.y);
-  const floor = box.bottom + 2;
-  const step = ends.length > 1 ? Math.min(room, Math.max(0, (floor - box.top) / (ends.length - 1))) : room;
-  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + step);
-  for (let i = ends.length - 1; i >= 0; i--)
-    ends[i].y = Math.min(ends[i].y, i === ends.length - 1 ? floor : ends[i + 1].y - step);
-  const cities = end(row.cities, GAME_STATS_CITIES, "Cities", scale.cy);
-  return cities ? [...ends, cities] : ends;
-}
-
-function gameStatsArea(turns, values, scale, floor) {
-  let area = "", run = [];
-  const close = () => {
-    if (run.length) area += `M${run[0][0]} ${floor}` + run.map(([x, y]) => `L${x} ${y}`).join("") +
-      `L${run[run.length - 1][0]} ${floor}Z`;
-    run = [];
-  };
-  for (let i = 0; i < turns.length; i++) {
-    const value = values?.[i];
-    if (value === null || value === undefined) { close(); continue; }
-    run.push([scale.x(turns[i]).toFixed(1), scale.cy(value).toFixed(1)]);
-  }
-  close();
-  return area ? `<path class="gs-cities" d="${area}"/>` : "";
+    // The game can end before the rest of the table has its last turn.
+    const at = scale.y(values[i]), stayed = i >= last - 1;
+    return {id: row.id, label: line.label, color: row.color, text: compactStat(values[i]),
+      x: scale.x(view.turns[i]), at, y: stayed ? at : null};
+  })).filter(Boolean);
+  const fits = Math.floor((box.bottom + 2 - box.top) / room) + 1;
+  const written = ends.filter(end => end.y !== null);
+  for (const end of written.splice(fits)) end.y = null;
+  written.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < written.length; i++) written[i].y = Math.max(written[i].y, written[i - 1].y + room);
+  for (let i = written.length - 1; i >= 0; i--)
+    written[i].y = Math.min(written[i].y, i === written.length - 1 ? box.bottom + 2 : written[i + 1].y - room);
+  return ends;
 }
 
 const GAME_STATS_WHOLE = typeof Intl === "object" ? new Intl.NumberFormat("en-US") : null;
 let gameStatsTipSize = {key: "", w: 0, h: 0};
 
 // Hover: one turn cursor on every chart, so the same turn reads across the
-// civilizations, and that turn's figures for the chart under the pointer.
+// measures, and for the chart under the pointer every civilization's figure on
+// that turn, the most first. A civilization pointed at in the key has its
+// lines to itself: the others' fade.
 function gameStatsHover(event) {
   const view = gameStatsView, frame = gameStatsFrame;
   if (!view || !frame) return;
   const section = document.querySelector("#winner .game-stats");
   const tip = section?.querySelector(".game-stats-tip");
-  const chart = event.target.closest?.(".game-stats-chart");
+  const svg = event.target.closest?.(".game-stats-chart");
   const cursors = document.querySelectorAll("#winner .gs-cursor");
-  const row = chart && view.rows.find(entry => String(entry.id) === chart.closest("figure")?.dataset.player);
-  if (!row || !tip) {
-    if (gameStatsHoverKey) {
-      cursors.forEach(line => line.setAttribute("visibility", "hidden"));
-      if (tip) tip.hidden = true;
-      gameStatsHoverKey = "";
-    }
+  const chart = svg && view.charts.find(entry => entry.key === svg.closest("figure")?.dataset.chart);
+  if (!chart || !tip) {
+    const named = section ? event.target.closest?.(".gs-key")?.dataset.player ?? "" : "";
+    const hoverKey = named && `key|${named}`;
+    if (hoverKey === gameStatsHoverKey) return;
+    cursors.forEach(line => line.setAttribute("visibility", "hidden"));
+    if (tip) tip.hidden = true;
+    gameStatsPointOut(section, named);
+    gameStatsHoverKey = hoverKey;
     return;
   }
   // Read both container rects up front before any DOM write.
-  const rect = chart.getBoundingClientRect();
+  const rect = svg.getBoundingClientRect();
   const host = section.getBoundingClientRect();
   const turns = view.turns, lastIdx = turns.length - 1;
   const t0 = turns[0], t1 = turns[lastIdx];
@@ -1101,8 +1114,9 @@ function gameStatsHover(event) {
     if (turns[mid] < turn) lo = mid + 1; else hi = mid;
   }
   const index = lo > 0 && Math.abs(turns[lo - 1] - turn) <= Math.abs(turns[lo] - turn) ? lo - 1 : lo;
-  const hoverKey = `${row.id}|${index}`;
+  const hoverKey = `${chart.key}|${index}`;
   if (hoverKey !== gameStatsHoverKey) {
+    if (gameStatsHoverKey.startsWith("key|")) gameStatsPointOut(section, "");
     gameStatsHoverKey = hoverKey;
     const x = (frame.left + (frame.right - frame.left) * (turns[index] - t0) / Math.max(1, t1 - t0)).toFixed(1);
     cursors.forEach(line => {
@@ -1110,10 +1124,12 @@ function gameStatsHover(event) {
     });
     const figure = value => value === null || value === undefined ? "—"
       : (GAME_STATS_WHOLE ? GAME_STATS_WHOLE.format(Math.round(value)) : String(Math.round(value)));
-    tip.innerHTML = `<b>${escapeAttr(row.civ)} · Turn ${turns[index]}</b>` +
-      GAME_STATS_SERIES.map(series =>
-        `<span><em><i style="--c:${series.color}"></i>${series.label}</em>${figure(row[series.key]?.[index])}</span>`).join("") +
-      `<span><em><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</em>${figure(row.cities?.[index])}</span>`;
+    const first = chart.lines[0].key, on = row => row[first]?.[index] ?? -Infinity;
+    const rows = [...view.rows].sort((a, b) => on(b) - on(a) || a.id - b.id);
+    tip.style.setProperty("--gs-figures", chart.lines.length);
+    tip.innerHTML = `<b>Turn ${turns[index]}</b>${chart.lines.map(line => `<b class="gs-figure">${line.label}</b>`).join("")}` +
+      rows.map(row => `<em><i style="--c:${row.color}"></i>${escapeAttr(row.civ)}</em>${
+        chart.lines.map(line => `<span class="gs-figure">${figure(row[line.key]?.[index])}</span>`).join("")}`).join("");
     tip.hidden = false;
     gameStatsTipSize = {key: hoverKey, w: tip.offsetWidth, h: tip.offsetHeight};
   }
@@ -1121,6 +1137,10 @@ function gameStatsHover(event) {
   const left = event.clientX - host.left + 14;
   tip.style.left = `${Math.max(0, left + width > host.width ? left - width - 28 : left)}px`;
   tip.style.top = `${Math.max(0, Math.min(host.height - height, event.clientY - host.top - height / 2))}px`;
+}
+function gameStatsPointOut(section, player) {
+  for (const mark of section?.querySelectorAll(".gs-line, .gs-end, .gs-key") ?? [])
+    mark.classList.toggle("gs-faded", player !== "" && mark.dataset.player !== player);
 }
 document.getElementById("winner")?.addEventListener("pointermove", gameStatsHover);
 document.getElementById("winner")?.addEventListener("pointerleave", gameStatsHover);
