@@ -102,14 +102,14 @@
     const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",
       centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
     const PLAYBOOKS = {
-      holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
-      tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves (formerly HolyRoller).",
+      tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism (formerly TouristTrap).",
       moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
       swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
       siege: "Assembles a combined field army and late air power to press directly for capitals.",
       jack: "Reads the map and pivots toward whichever victory path is most open.",
       forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
-      foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+      foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory (formerly ProdMaxxer).",
     };
     const playbookOf = (r) => r.kind === "agent" && PLAYBOOKS[r.id] ? "\nPlaybook: " + PLAYBOOKS[r.id] : "";
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
