@@ -36,7 +36,7 @@ pub(super) struct DecisionArm<'a> {
 }
 
 /// What the decider carries from one turn of a game to the next.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct DecisionMemory {
     pub(super) ledger: civvis::ai::gene_ledger::LiveLedger,
     /// What each city was last asked to build, by the host's id. It tells our own plan

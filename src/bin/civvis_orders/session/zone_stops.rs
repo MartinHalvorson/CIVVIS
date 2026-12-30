@@ -122,7 +122,7 @@ enum Source {
     Religious(usize, i64),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Stops(BTreeMap<i64, Source>);
 
 /// Foreign unit ids are local to the owner. A remembered city is not

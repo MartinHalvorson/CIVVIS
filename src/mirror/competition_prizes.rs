@@ -99,6 +99,7 @@ pub struct CompetitionResults {
 /// What a prefix of the kept log says. A finished competition is on a board only
 /// while the board is whole, and the Workshop's planner cuts a board down when
 /// its turn is over. So each board is read once, while it is new.
+#[derive(Clone)]
 pub(super) struct Kept {
     results: CompetitionResults,
     /// Every board that starts before this byte has been read.

@@ -43,7 +43,7 @@ mod focus_rollback;
 /// The mirror then stops assuming only proved-dead ground is traversable, and
 /// every path — exploration, settlers, the army — routes around it. Revealed
 /// terrain is never overridden: once the plot is seen, its real terrain governs.
-#[derive(Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct HostUnitOrderKey {
     pub(super) verb: String,
     pub(super) pos: Option<(i32, i32)>,
@@ -52,19 +52,21 @@ pub(super) struct HostUnitOrderKey {
     pub(super) builder_charges: Option<i32>,
 }
 
+#[derive(Clone)]
 struct SameTurnBuilderWork {
     frame: u32,
     site: Option<(i32, i32)>,
     verb: String,
 }
 
+#[derive(Clone)]
 enum ProductionFocus {
     Requested,
     FinishRequested,
     Starved,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct HostMoveRefusals {
     /// The last `MOVE_TO` sent per host unit: where it stood, the long
     /// destination sent to Firaxis, the first unknown local step, and the turn.
@@ -160,6 +162,7 @@ pub(super) struct HostFrontierProbe {
     pub(super) target: (i32, i32),
 }
 
+#[derive(Clone)]
 pub(super) struct HostProductionLease {
     pub(super) verb: String,
     pub(super) frame: u32,
@@ -861,7 +864,7 @@ pub(super) struct RefusalRecord {
     pub(super) until: Option<u32>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct HostOrderRefusals {
     pub(super) seen: std::collections::BTreeMap<OrderIdentity, RefusalRecord>,
     /// A failed replacement gets one chance as a start while its cooldown lasts.

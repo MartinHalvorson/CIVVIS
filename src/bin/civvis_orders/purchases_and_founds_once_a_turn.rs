@@ -95,7 +95,7 @@ fn named(order: &Order) -> String {
 
 /// The Gold purchases of one host turn: the last frame that bought and the
 /// Gold its board showed.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Purchases {
     turn: Option<u32>,
     bought: Option<(u32, i64)>,
@@ -136,7 +136,7 @@ impl Purchases {
 }
 
 /// What `purchases-and-founds-go-once-a-turn` remembers of one host turn.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct PurchasesAndFounds {
     purchases: Purchases,
     founds: attack_once_a_turn::Attacks,
@@ -144,6 +144,7 @@ pub(super) struct PurchasesAndFounds {
 }
 
 /// A FOUND_CITY sent on a board with no city at the site.
+#[derive(Clone)]
 struct Foundation {
     turn: u32,
     frame: u32,

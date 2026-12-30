@@ -71,6 +71,7 @@ pub(super) struct OrderCheck {
 }
 
 /// Orders sent on one frame, held until a later turn's frame answers them.
+#[derive(Clone)]
 pub(super) struct PendingOrders {
     pub(super) turn: u32,
     /// The frame whose board these orders were decided on: 0 for the opening board, more
@@ -85,7 +86,7 @@ pub(super) struct PendingOrders {
 /// but include it once in the turn's issued and unverifiable counts.
 /// In a Single Player save a Submarine's discarded shot and its retry
 /// were both sent on turn 183. Only the retry could have fired.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct DiscardedOrders(BTreeMap<u32, Vec<IssuedOrder>>);
 
 impl DiscardedOrders {

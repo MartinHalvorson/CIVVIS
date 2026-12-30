@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use civvis::mirror::{host_major_seat_map, modeled_major_player_count, LiveMirror, StateSnapshot};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct History {
     // Host ids survive met-gated roster changes; civilization guards identity.
     strongest: BTreeMap<(usize, String), i64>,

@@ -610,3 +610,65 @@ fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
     append_embedded_events(seat, "", true);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// A rival plans its next turn while the person plays theirs. When that turn
+/// opens differently, its early board leaves the log again, and every board
+/// from then on has to read as if it had never been there.
+#[test]
+fn an_early_board_taken_back_leaves_no_trace() {
+    use crate::mirror::{
+        mark_embedded_events, rewind_embedded_events, snapshot_from_events_at, state_from_events,
+    };
+    let play = |ahead: bool| {
+        let seat = Path::new("/seat/events.jsonl");
+        let told = |turn: u32| {
+            let state = state_from_events(seat, Some(turn)).unwrap();
+            let snapshot = snapshot_from_events_at(seat, Some(turn)).unwrap();
+            format!("{state:#?}\n{snapshot:#?}")
+        };
+        let mut boards = Vec::new();
+        let mut early = 0;
+        for turn in 1..=40u32 {
+            for frame in 0..1 + turn % 3 {
+                let rows = look(turn, frame);
+                let board = rows
+                    .lines()
+                    .rfind(|row| row.contains("\"kind\":\"state\""))
+                    .unwrap();
+                if ahead && turn > 1 && frame == 0 {
+                    // Not the board of the turn: one a turn older, and longer.
+                    let mut event: Value = serde_json::from_str(board).unwrap();
+                    event["world_era"] = 9.into();
+                    event["climate"]["level"] = 7.into();
+                    event["units"] = serde_json::json!([]);
+                    event["rivals"][0]["government"] = "GOVERNMENT_FASCISM".into();
+                    event["padding"] = "early".repeat(4000).into();
+                    let before = log();
+                    let mark = mark_embedded_events().unwrap();
+                    append_embedded_events(seat, &format!("{event}\n"), false);
+                    assert!(told(turn).contains("world_era: Some(\n        9"));
+                    let kept = log();
+                    let (start, end) = *line_ranges_containing(&kept, "\"state\"").last().unwrap();
+                    embedded_ledger_state(&kept, start, end, event).unwrap();
+                    drop(kept);
+                    rewind_embedded_events(mark);
+                    assert_eq!(*log(), *before);
+                    early += 1;
+                }
+                append_embedded_events(seat, &rows, turn == 1 && frame == 0);
+                boards.push((turn, frame, told(turn)));
+                compact_embedded_history(turn, &mut []);
+            }
+        }
+        append_embedded_events(seat, "", true);
+        assert_eq!(early, if ahead { 39 } else { 0 });
+        boards
+    };
+    for (kept, plain) in play(true).into_iter().zip(play(false)) {
+        let place = (kept.0, kept.1);
+        for (kept, plain) in kept.2.lines().zip(plain.2.lines()) {
+            assert_eq!(kept, plain, "turn and look {place:?}");
+        }
+        assert_eq!(kept, plain);
+    }
+}

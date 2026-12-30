@@ -180,6 +180,7 @@ const CITY: &str = "\"original_owner\"";
 /// What a prefix of the kept log says. Whether somebody still stands is on a
 /// state row only while it is whole, and the Workshop's planner cuts a row down
 /// when its turn is over. So each row is read once, while it is new.
+#[derive(Clone)]
 pub(super) struct Kept {
     people: UsedGreatPeople,
     pub(super) read: ReadTo,

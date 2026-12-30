@@ -65,6 +65,10 @@ mod dedication_history;
 #[cfg(any(target_arch = "wasm32", test))]
 mod embedded_history;
 #[cfg(any(target_arch = "wasm32", test))]
+mod embedded_rewind;
+#[cfg(any(target_arch = "wasm32", test))]
+pub use embedded_rewind::{mark_embedded_events, rewind_embedded_events, Mark as EmbeddedMark};
+#[cfg(any(target_arch = "wasm32", test))]
 mod embedded_search;
 #[cfg(target_arch = "wasm32")]
 pub use embedded_history::{

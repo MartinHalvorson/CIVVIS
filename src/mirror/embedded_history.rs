@@ -123,6 +123,12 @@ pub fn embedded_cached_state(
 }
 
 impl History {
+    /// Forget the boards from byte `end` on: they leave the log.
+    pub(super) fn forget_from(&mut self, end: usize) {
+        self.pending.retain(|board| board.start < end);
+        self.decoded.retain(|board| board.range.0 < end);
+    }
+
     fn queue(&mut self, start: usize, end: usize, turn: u32, record: Record) {
         if start >= self.through && self.pending.last().is_none_or(|last| last.start < start) {
             self.pending.push(Board {

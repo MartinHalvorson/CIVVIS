@@ -421,7 +421,7 @@ const HOST_PEACE_RETRY_TURNS: u32 = 5;
 /// which is what live games had with fewer asks.
 const MAJOR_PEACE_RETRY_TURNS: u32 = 1;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct HostPeaceRetries {
     last_request: std::collections::BTreeMap<i64, u32>,
     /// The majors at war with us on the last frame, none at a hotseat table.

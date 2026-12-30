@@ -18,6 +18,9 @@ use civvis::reasoning::Journal;
 
 use super::*;
 
+#[cfg(target_arch = "wasm32")]
+#[path = "session/ahead.rs"]
+mod ahead;
 #[path = "session/zone_stops.rs"]
 mod zone_stops;
 
@@ -35,10 +38,13 @@ pub(super) struct Session {
     told: u64,
     /// The bytes each answer was read from, for a replay against a log that grew.
     capture: Option<InputCapture>,
+    /// What to go back to if the turn planned ahead opens differently.
+    #[cfg(target_arch = "wasm32")]
+    before: Option<Box<ahead::Before>>,
 }
 
 /// What the host did or showed on an earlier frame that this frame's export leaves out.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct HostMemory {
     discarded_orders: DiscardedOrders,
     attack_cooldowns: HostCityAttackCooldowns,
@@ -117,6 +123,8 @@ impl Session {
             journal,
             told: 0,
             capture,
+            #[cfg(target_arch = "wasm32")]
+            before: None,
         }
     }
 
@@ -190,6 +198,9 @@ impl Session {
         if (state.turn, state.frame) != stamp || u32::try_from(state.seat.local_player) != Ok(seat)
         {
             return Err("wrong seat, turn or frame".to_owned());
+        }
+        if self.before.is_some() {
+            ahead::open_the_turn(&mut state);
         }
         if !compact {
             return Ok(self.answer_frame(snapshot, state));
@@ -365,7 +376,11 @@ impl Session {
         self.carry_memory(last.as_ref(), &board, state, upgraded);
         // `gold_per_turn` is read against the last treasury; without it no answer to a
         // bankruptcy ever comes.
-        board.carry_treasury_baseline(last.and_then(|last| last.treasury_baseline()));
+        board.carry_treasury_baseline(last.as_ref().and_then(|last| last.treasury_baseline()));
+        #[cfg(target_arch = "wasm32")]
+        if let Some(before) = &mut self.before {
+            before.board = last;
+        }
         board
     }
 
