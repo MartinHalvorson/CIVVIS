@@ -7,6 +7,7 @@ use crate::game::{Action, Game, Item};
 use crate::Pos;
 
 pub mod aid;
+pub mod look_ahead;
 pub mod native_air_assault;
 pub(crate) mod policy_window;
 pub mod scripted;
@@ -243,9 +244,11 @@ impl PaceSample {
 }
 
 pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
+    let turn = game.turn;
     game.with_deferred_visibility(|game| take_turn_deferred(ai, game, pid));
     // The window is this seat's turn's; see `policy_window`.
     game.host_policy_windows.remove(&pid);
+    look_ahead::plan(ai, game, pid, turn);
 }
 
 fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
@@ -290,7 +293,8 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.view_yields.begin(&mut view);
         view
     };
-    for frame in 0..=REPLAN_FRAMES {
+    let first = look_ahead::play(ai, game, pid, &mut refused);
+    for frame in first..=REPLAN_FRAMES {
         if game.current != pid || game.winner.is_some() {
             return;
         }

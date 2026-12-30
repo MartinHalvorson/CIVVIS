@@ -191,6 +191,11 @@ impl Game {
         self.reset_player_units_after_income(pid, false);
     }
 
+    /// Experiment, see `ai/player/look_ahead.rs`.
+    pub(crate) fn rest_for_a_look_ahead(&mut self, pid: usize) {
+        self.reset_player_units_after_income(pid, false);
+    }
+
     #[inline(never)]
     fn reset_player_units_after_income(&mut self, pid: usize, lacked_iron: bool) {
         let fortify_turn_max = self.rules.parameters.fortify_turn_max;

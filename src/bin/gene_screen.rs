@@ -263,6 +263,8 @@ static HOST_JOIN_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 /// at Prince a native Religion or Science seat may leave for Culture, and an
 /// idle Domination seat does from turn 75 instead of leaving for Science at 119.
 static ASSIGNED_LANES_STAY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+/// `--look-ahead N`: see `ai/player/look_ahead.rs`.
+static LOOK_AHEAD: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 /// `--no-measured-pacts` (2026-12-25): the measured seats sign no friendship
 /// and no alliance with each other (`Game::seats_without_pacts`). At the seven

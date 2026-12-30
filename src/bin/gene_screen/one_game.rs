@@ -368,6 +368,13 @@ impl<'a> Table<'a> {
         if let Some(&permille) = AUTO_ARMS_OFF.get() {
             ai.set_auto_arms_off(auto_arm_key(self.seed, index), permille);
         }
+        if let Some(&looks) = LOOK_AHEAD.get() {
+            // A hundred more: only every other seat, so that a table of ours
+            // compares the two within one game.
+            if looks < 100 || (self.seed as usize + index).is_multiple_of(2) {
+                ai.look_ahead.looks = looks % 100;
+            }
+        }
         if ASSIGNED_LANES_STAY.get().is_some() {
             ai.set_keeps_its_assignment();
         }

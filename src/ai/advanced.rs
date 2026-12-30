@@ -2257,6 +2257,8 @@ pub struct AdvancedAi {
     /// When a production player may change its policy cards. See
     /// `player::policy_window`.
     pub(crate) policy_window: crate::ai::player::policy_window::PolicyWindow,
+    /// Experiment, see `ai/player/look_ahead.rs`.
+    pub look_ahead: crate::ai::player::look_ahead::LookAhead,
     /// Whether the last frame of this turn left every queue it chose
     /// standing. Written only by `ai::player::take_turn` and the live bridge,
     /// and used up by the frame that reads it. See

@@ -123,6 +123,11 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--no-host-join") {
         let _ = HOST_JOIN_OFF.set(());
     }
+    // See `LOOK_AHEAD`.
+    if let Some(at) = args.iter().position(|arg| arg == "--look-ahead") {
+        let looks = args.get(at + 1).and_then(|n| n.parse().ok());
+        let _ = LOOK_AHEAD.set(looks.expect("--look-ahead needs a number of looks"));
+    }
     // See `ASSIGNED_LANES_STAY`.
     if present(args, "--assigned-lanes-stay") {
         let _ = ASSIGNED_LANES_STAY.set(());
