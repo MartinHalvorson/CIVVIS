@@ -250,6 +250,8 @@ class SetupPage(unittest.TestCase):
             self.assertRegex(compare_html, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
         self.assertIn('title="Open CIVVIS AI fix (Steam Workshop ID 3859997201) in a new tab"', card)
         self.assertIn('title="Jump to the optional Windows and macOS desktop app install steps"', PAGE)
+        self.assertIn('title="Share or copy this setup link so you can open it on your computer"', PAGE)
+        self.assertIn('title="Expand platform requirements, opponent presets, companion UI mods, and building from source">Good to know</summary>', PAGE)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
         for phrase in ("How CIVVIS AI fix compares", "1. Fog of war enforced",
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
