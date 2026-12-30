@@ -3448,7 +3448,7 @@ struct MovementProfile {
 }
 
 /// The unit's half of `Game::unit_step_cost`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct StepTerms {
     /// A religious unit whose religion flattens every step to 1 MP.
     religious_flat_movement: bool,
