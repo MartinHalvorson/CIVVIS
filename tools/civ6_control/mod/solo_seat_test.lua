@@ -936,11 +936,11 @@ end
 -- change stops the game while it sends the whole known map again. The seat is let go
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
-	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle",
-		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "drag"}) do
+	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle",
+		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
-		settings.changes, settings.quiet, settings.society = true, true, mode == "society"
+		settings.changes, settings.quiet, settings.society = true, true, (mode == "society" or mode == "societyString")
 		local h = game(0, settings)
 		fire(h.hooks.loaded); h.toFirst()
 		local open, shared = h.X.CivvisSoloOpen, h.shared
@@ -991,12 +991,18 @@ for _, embedded in ipairs({true, false}) do
 		end
 		-- Civ VI's own AI would spend the title, or place the Governor.
 		if mode == "title" then h.titles = 3 end
-		if mode == "idle" or mode == "society" then h.idle = true end
+		if mode == "idle" or mode == "society" or mode == "societyString" then h.idle = true end
 		local seat = shared.Players[1]
 		if mode == "standard" or mode == "unknown" then
 			seat.GetGovernors = nil
 			if mode == "standard" then shared.GameInfo.Governors = nil end
-		elseif mode == "neutralized" or mode == "spentOut" or mode == "promotable" or mode == "appointable" then
+		elseif mode == "societyString" then
+			local governors = seat:GetGovernors()
+			seat.GetGovernors = function() return governors end
+			local _, list = governors:GetGovernorList()
+			governors.GetGovernorList = function() return true, list end
+			list[1].GetType = function() return "GOVERNOR_OWLS_OF_MINERVA" end
+		elseif mode == "neutralized" or mode == "spentOut" or mode == "promotable" or mode == "appointable" or mode == "missingRow" then
 			local governors = seat:GetGovernors()
 			seat.GetGovernors = function() return governors end
 			local _, list = governors:GetGovernorList()
@@ -1004,6 +1010,10 @@ for _, embedded in ipairs({true, false}) do
 			if mode == "neutralized" then
 				h.idle = true
 				list[1].GetNeutralizedTurns = function() return 3 end
+			elseif mode == "missingRow" then
+				h.titles = 3
+				shared.GameInfo.Governors[4] = nil
+				governors.CanAppoint = function() return false end
 			else
 				h.titles = 3
 				shared.GameInfo.Governors[4] = { Hash = 401 }
@@ -1045,7 +1055,7 @@ for _, embedded in ipairs({true, false}) do
 			h.close(1); h.open(2)
 			return now.presses == nil
 		end
-		if mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "mission"
+		if mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "societyString" or mode == "mission"
 				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch: " .. mode)
 			assert(repaints == 0 and mixer == 0 and not h.cover and not h.X.CivvisSoloViewer,
@@ -4983,6 +4993,54 @@ do
 	-- Human accepts the alliance: next PlayerTurnActivated clears prior backoff.
 	g.close(1); g.allied = { ["1+0"] = 0 }; g.turn = 116; g.toFirst(); g.frame(0.01)
 	assert(g.X.CivvisSoloAllied[1] == nil, "enacted alliance clears refusal backoff")
+end
+
+-- Alliance refusal backoff persists across .Civ6Save reloads on the game thread
+-- (CivvisSoloAllied1_<seat>) without UI-thread SetProperty writes, clears once
+-- an alliance is enacted, and governed() tolerates missing modded Governor rows.
+do
+	local save = {}
+	local function loadAllianceTurn(turn, activeAlliances)
+		g = game(0, person)
+		g.turn = turn
+		g.allied = activeAlliances or {}
+		for id, player in pairs(g.shared.Players) do
+			function player:GetProperty(key) return save[id .. "/" .. key] end
+			function player:SetProperty(key, value)
+				assert(g.core, "no game writes on the UI thread")
+				save[id .. "/" .. key] = value
+			end
+		end
+		fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	end
+	loadAllianceTurn(80)
+	local side = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+	local ally = side:AddItemOfType("agreement", 1)
+	ally:SetSubType(6); ally:SetValueType(101); ally:SetDuration(30); ally:SetLocked(true)
+	put(g, g.agent, 1, 0, "proposed")
+	theirs(g)
+	assert(save["0/CivvisSoloAllied1_1"] == "81|1", "alliance proposal persisted on game thread: " .. tostring(save["0/CivvisSoloAllied1_1"]))
+	-- Reload at turn 90: 15-turn backoff survives reload and blocks immediate re-spam.
+	loadAllianceTurn(90)
+	assert(g.X.CivvisSoloAllied and g.X.CivvisSoloAllied[1] and g.X.CivvisSoloAllied[1].turn == 81 and g.X.CivvisSoloAllied[1].times == 1,
+		"reloaded save restores CivvisSoloAllied backoff")
+	assert(g.agent.CivvisSolo.allyReady(0) == false, "reloaded save enforces 15-turn alliance backoff")
+	-- Reload at turn 96: backoff expires, second ask bumps persisted times to 2.
+	loadAllianceTurn(96)
+	assert(g.agent.CivvisSolo.allyReady(0) == true, "alliance backoff expires at turn 96 after reload")
+	local side2 = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+	local ally2 = side2:AddItemOfType("agreement", 1)
+	ally2:SetSubType(6); ally2:SetValueType(101); ally2:SetDuration(30); ally2:SetLocked(true)
+	put(g, g.agent, 1, 0, "proposed")
+	theirs(g)
+	assert(save["0/CivvisSoloAllied1_1"] == "97|2", "second alliance proposal persists times=2: " .. tostring(save["0/CivvisSoloAllied1_1"]))
+	-- Enacted alliance clears the saved property on the rival's turn and stays clear on reload after expiry.
+	loadAllianceTurn(98, { ["1+0"] = 0 })
+	assert(g.X.CivvisSoloAllied[1] == nil, "active alliance suppresses restored backoff")
+	assert(save["0/CivvisSoloAllied1_1"] == "", "active alliance clears persisted CivvisSoloAllied1_1 on game thread")
+	loadAllianceTurn(128, {})
+	assert(g.X.CivvisSoloAllied[1] == nil and g.agent.CivvisSolo.allyReady(0) == true,
+		"expired alliance starts fresh after reload")
 end
 
 -- Peace deals carrying DealItemTypes.CITIES (demand or cede occupied town) use

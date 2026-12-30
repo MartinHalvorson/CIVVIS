@@ -294,8 +294,19 @@ end);
 GameEvents.CivvisSoloHeard.Add(function(pid, order)
 	if not order or pid ~= person or pid ~= active or GameConfiguration.IsAnyMultiplayer()
 			or not ours(order.Target) or order.Turn ~= Game.GetCurrentGameTurn() then return; end
+	if not Players[pid].SetProperty then return; end
+	if order.Kind == "ALLIANCE" then
+		local last = (X.CivvisSoloAllied or {})[order.Target];
+		local key = "CivvisSoloAllied1_" .. order.Target;
+		if last and last.turn == order.Turn then
+			Players[pid]:SetProperty(key, last.turn .. "|" .. last.times);
+		elseif last == nil then
+			Players[pid]:SetProperty(key, "");
+		end
+		return;
+	end
 	local last = (X.CivvisSoloWooed or {})[order.Target];
-	if last and last.turn == order.Turn and Players[pid].SetProperty then
+	if last and last.turn == order.Turn then
 		Players[pid]:SetProperty("CivvisSoloFriend1_" .. order.Target, last.turn .. "|" .. last.times);
 	end
 end);
