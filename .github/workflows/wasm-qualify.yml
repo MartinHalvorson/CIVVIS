@@ -1,329 +1,55 @@
 name: wasm-qualify
-
-# Build one exact engine through the normal publisher, without deploying.
-# This file checks itself on a PR. Other engine experiments dispatch it after
-# merge with source_ref=<their exact SHA>; the publisher comes from the
-# workflow revision, just as the production pipeline builds a pinned lane.
-# The PR self-test builds the base revision to exercise that cross-ref path.
-#
-# A DRAFT IS NOT BUILT; MARKING IT READY BUILDS IT, as `speed.yml` does for
-# `paired-cost`. `ship` waits for this check, so nothing merges without it. In
-# the 12.6 hours to 2026-12-27 02:35Z this ran 254 times for 77 merges, 49 of
-# its hours: 232 runs were of drafts, and for 58 of the 77 merges the run that
-# counted began within a minute of `ship` marking the pull request ready. The
-# price: a head that had passed as a draft waits for this once it is ready,
-# 14 minutes at the median (14 of the 77).
-#
-# To have a draft built, start it by hand, which needs nothing pushed again:
-#   gh workflow run wasm-qualify.yml --ref <its branch>
-# or begin its title with `Experiment`, and every push of it is built.
+# TEMPORARY, on this branch only: the site's late turns under callgrind, one job a revision.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - .github/workflows/wasm-qualify.yml
-      # Full replay belongs on changes to the boundary, deployment roster or
-      # release checks. Ordinary strategy work still takes the fast PR gate.
-      - .github/scripts/workshop-worker-ci.sh
-      # The companion reads these at launch. The standalone worker embeds them.
-      - deploy/live-force-on.txt
-      - deploy/hotseat-force-on.txt
-      - deploy/lane-force-on/*.txt
-      - src/strategies.rs
-      # Keep each Rust path that switches implementation for the standalone
-      # worker here. test_workshop_worker_ci.py checks for new branches.
-      # `src/game.rs`, `src/ai.rs` and `src/ai/advanced.rs` are not: that same
-      # test keeps such a switch out of them. Their own few lines are in
-      # vision_key.rs and workshop_boards.rs. In 15 hours of 2026-12-27, 40 of
-      # the 94 merges that waited for this touched nothing else on the list.
-      - crates/civvis-foundation/src/fast_map.rs
-      - crates/civvis-foundation/src/hex.rs
-      - crates/civvis-foundation/src/name.rs
-      - crates/civvis-foundation/src/reasoning.rs
-      - crates/civvis-foundation/src/residues.rs
-      - crates/civvis-foundation/src/shared_sort.rs
-      - crates/civvis-foundation/src/specmap.rs
-      - crates/civvis-rules/build.rs
-      - crates/civvis-rules/src/leader_roster.rs
-      - crates/civvis-rules/src/rules.rs
-      - crates/civvis-world/src/world.rs
-      - src/ai/advanced/fight_model/model.rs
-      - src/ai/advanced/march_moves.rs
-      - src/ai/advanced/settlement_value.rs
-      - src/ai/advanced/settling.rs
-      - src/ai/advanced/siege_train.rs
-      - src/ai/advanced/spreaders_look_past_the_shore.rs
-      - src/ai/advanced/tactics.rs
-      - src/ai/advanced/workshop_boards.rs
-      - src/bin/civvis_orders.rs
-      - src/bin/civvis_orders/closed_ground.rs
-      - src/bin/civvis_orders/decision.rs
-      - src/bin/civvis_orders/embedded.rs
-      - src/bin/civvis_orders/host_ledgers.rs
-      - src/bin/civvis_orders/host_log.rs
-      - src/bin/civvis_orders/native_aluminum_barter.rs
-      - src/bin/civvis_orders/session.rs
-      - src/game/new_game.rs
-      - src/game/pathfinding.rs
-      - src/game/vision_key.rs
-      - src/game/vision_memo.rs
-      - src/game/vision_memo/**
-      - src/lib.rs
-      - src/mirror.rs
-      - src/mirror/board.rs
-      - src/mirror/climate_history.rs
-      - src/mirror/embedded*.rs
-      - src/mirror/embedded_history/**
-      - src/obs.rs
-      - src/obs/map_tiles.rs
-      - src/pools.rs
-      - src/server.rs
-      - tools/civ6_embedded_orders.py
-      - tools/test_civ6_embedded_orders.py
-      - tools/civ6_tactics_ledger.py
-      - tools/civ6_control/planner/**
-      - tools/civ6_control/solo.py
-      - tools/civ6_control/workshop.py
-      - tools/civ6_control/rivals/__init__.py
-      - tools/civ6_control/mod/CivvisSoloEmbedded.lua
-      - tools/civ6_control/rivals/CivvisSetup.sql
-      - tools/lane_force.py
-      - tools/verification_policy.py
-      - tools/workshop_archive.py
-      - tools/test_workshop_archive.py
-      - tools/workshop_planner.py
-      - tools/workshop_parity.mjs
-      - tools/workshop_sources.py
-      - tools/test_workshop_sources.py
-      - tools/test_workshop_worker_ci.py
-      - tools/test_workshop_planner*.py
-      - tools/test_workshop_battles.py
-      - tools/test_workshop_parity.py
-      - tests/fixtures/differential/live_mirror*events.jsonl
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Engine source commit, branch or tag (blank uses this revision)
-        default: ""
-      allow_legacy_full_map:
-        description: Accept an old baseline that predates compact map patches
-        type: boolean
-        default: false
-      keep_workshop_pages:
-        description: Keep the tested Workshop Lua for packaging this revision of main
-        type: boolean
-        default: false
-
+        description: NAME=REVISION words
+        required: true
+        type: string
 permissions:
   contents: read
-
-# Independent of deployments and of other source refs. Never cancel another
-# manual build merely because a new experiment was requested.
-#
-# On a pull request a newer push does end the run before it: `ship` reads the
-# checks of the newest commit and no other. Left at work, the older run held
-# its runner to the end, and the newer one stood behind it, a group having one
-# run at work. In six hours of 2026-12-26 a push arrived under 42 of 172 runs:
-# 6.6 of their 32.9 runner-hours went to a commit nobody would merge, and 31
-# newer runs started a median of 9.8 minutes late, while some 120 jobs of the
-# gate waited for a runner. `tools/test_workflow_concurrency.py` holds every
-# workflow of a pull request to this.
-concurrency:
-  group: wasm-qualify-${{ github.ref }}-${{ inputs.source_ref || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  wasm-qualify:
-    # GitHub shows a skipped job by this expression itself, so a draft has no
-    # check called `wasm-qualify`, and `ship` reads from it that one is owed
-    # (`checks_held_to` in tools/civvis_collab.py).
-    name: ${{ github.event.pull_request.draft && !startsWith(github.event.pull_request.title, 'Experiment') && 'wasm-qualify waits until the pull request is ready' || 'wasm-qualify' }}
-    if: ${{ !github.event.pull_request.draft || startsWith(github.event.pull_request.title, 'Experiment') }}
+  list:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      QUAL_SOURCE_REF: ${{ inputs.source_ref || github.event.pull_request.base.sha }}
-      QUAL_ALLOW_LEGACY: ${{ inputs.allow_legacy_full_map }}
+    outputs:
+      refs: ${{ steps.l.outputs.refs }}
     steps:
-      # The revision this runs from, and then what building a lane reads
-      # beyond it: the ledger's tip without its game logs, which is what the
-      # publish job fetches (.github/scripts/publish-fetch.sh says why that is
-      # everything a lane reads, and how it was measured). This was
-      # `fetch-depth: 0`, every branch and tag with every file, 218 to 586 s
-      # of each of sixteen runs for 38 GB that a lane reads some 2 GB of.
-      - id: objects
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/git-objects
-          key: git-objects-none
-          restore-keys: git-objects-
+      - id: l
         env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+          REFS: ${{ inputs.source_ref }}
+        run: echo "refs=$(printf '%s\n' $REFS | jq -Rnc '[inputs|split("=")|{name:.[0],ref:.[1]}]')" >> "$GITHUB_OUTPUT"
+  counts:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.list.outputs.refs) }}
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: "1"
+      CARGO_INCREMENTAL: 0
+    steps:
       - uses: actions/checkout@v4
         with:
-          # A branch can advance while the dispatch waits for a runner.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ matrix.build.ref }}
+          fetch-depth: 1
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
             !/docs/eval/
-        env:
-          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
-      - name: Fetch what a lane reads
-        run: bash .github/scripts/publish-fetch.sh
-      - name: Resolve the requested source
-        id: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
-            echo "::error::The publisher checkout differs from the queued commit"
-            exit 1
-          fi
-          wanted="${QUAL_SOURCE_REF:-HEAD}"
-          if ! [[ "$wanted" =~ ^[[:alnum:]][[:alnum:]./_-]*$ ]]; then
-            echo "::error::source_ref must be a commit, branch or tag"
-            exit 1
-          fi
-          # A source this clone does not hold is fetched as the one commit
-          # a lane is built from: its history is not read.
-          if ! sha="$(git rev-parse --verify --end-of-options "$wanted^{commit}" 2>/dev/null)"; then
-            git fetch --no-tags --depth=1 origin "$wanted"
-            sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
-          fi
-          # Preserve the cross-ref test for changes to this workflow. A
-          # planner PR instead needs the site built from that same PR.
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet "$sha" HEAD -- .github/workflows/wasm-qualify.yml; then
-            sha="$(git rev-parse HEAD)"
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            !/docs/gene_screens/
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Name the compiler
-        id: compiler
-        run: |
-          echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-          echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      # The publish job's own build (to-test-auto-30), read and never written:
-      # the same publisher, the same flags and the same target directory, kept
-      # on `main` every time Cargo.lock changes. This job kept one of its own
-      # for every source it built, 96 MB each under a key no later run asks
-      # for by name. On 2026-12-26 those were 60 caches and 5.75 GB of the
-      # 10 GB a repository may hold, GitHub was dropping whatever had gone a
-      # day unread to make room, and the daily record the engines are compiled
-      # from (engine-profile-auto-daily) is read less often than that. The
-      # paths are the publish job's, in its order: a cache is found by them.
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-wasm-publish-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: cargo-wasm-publish-
-      - name: Install the normal publishing tools
-        run: |
-          bash .github/scripts/install-apt-packages.sh binaryen brotli
-          python3 -m pip install --quiet --disable-pip-version-check pillow
-          rustc --version
-          wasm-opt --version
-      # The same record of a game the publish job compiles from, so that what is
-      # qualified is what would be published. When a pull request adds or
-      # updates a crate in Cargo.lock (or runs on a newly released compiler
-      # before to-test-auto-30 has saved its first record), make an uncached
-      # record from the qualified source so the module is built with the same
-      # profile-guided inlining and size budget that main will publish.
-      - name: The newest record of a game this compiler can read
-        uses: actions/cache/restore@v4
-        with:
-          path: engine-profile
-          key: engine-profile-${{ steps.compiler.outputs.key }}-
-          restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
-      - name: A new compiler's first record of a game
-        if: hashFiles('engine-profile/engine.profdata') == ''
-        continue-on-error: true
-        timeout-minutes: 20
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/engine-profile-target
-          QUAL_SOURCE_SHA: ${{ steps.source.outputs.sha }}
-        run: |
-          rustup component add llvm-tools
-          ./beta/publish.sh --commit "$QUAL_SOURCE_SHA" --make-engine-profile "$PWD/engine-profile/engine.profdata" \
-            || { echo "::warning::no engine profile could be made: the engine is built without one, larger and slower"; exit 1; }
-      - name: Build one lane with its function map
-        env:
-          QUAL_SOURCE_SHA: ${{ steps.source.outputs.sha }}
-          QUAL_WORKSHOP: ${{ github.event_name == 'pull_request' || inputs.source_ref == '' }}
-        run: |
-          set -euo pipefail
-          build=(./beta/publish.sh --commit "$QUAL_SOURCE_SHA" --out "$PWD/qualification"
-                 --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata")
-          # Keep historical experiments independent of today's planner.
-          if [[ "$QUAL_WORKSHOP" == false ]]; then
-            exec "${build[@]}"
-          fi
-          bash .github/scripts/install-apt-packages.sh lua5.1
-          site=qualification/civvis.wasm
-          if [[ "$QUAL_SOURCE_SHA" != "$(git rev-parse HEAD)" ]]; then
-            site=--build-browser
-          fi
-          bash .github/scripts/workshop-worker-ci.sh "$site" "${build[@]}"
-      - name: Read back the source and engine identity
-        env:
-          QUAL_EXPECTED_SHA: ${{ steps.source.outputs.sha }}
-        run: |
-          python3 - <<'PY'
-          import json, os, pathlib, subprocess, sys
-          sys.path.insert(0, 'tools')
-          import site_wasm_symbols
-          _, manifest = site_wasm_symbols.load(pathlib.Path('wasm-symbols'), pathlib.Path('qualification/civvis.wasm'))
-          build = json.loads(pathlib.Path('qualification/build.json').read_text())
-          assert build['commit'] == manifest['source_commit'] == os.environ['QUAL_EXPECTED_SHA']
-          receipt = {
-              'source_commit': build['commit'],
-              'publisher_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
-              'rustc': subprocess.check_output(['rustc', '--version'], text=True).strip(),
-              'binaryen': subprocess.check_output(['wasm-opt', '--version'], text=True).strip(),
-              'engine': manifest,
-          }
-          pathlib.Path('qualification-info.json').write_text(json.dumps(receipt, indent=2) + '\n')
-          PY
-      - name: Check routing, boot, play and paint
-        shell: bash
-        run: |
-          args=()
-          if [ "$QUAL_ALLOW_LEGACY" = true ]; then
-            args+=(--allow-legacy-full-map)
-          fi
-          ./beta/verify.py --dist qualification --mount root --seconds 40 "${args[@]}"
+      - run: bash .github/scripts/install-apt-packages.sh valgrind || (sudo apt-get update -q && sudo apt-get install -y -q valgrind)
+      - run: cargo build --release --bin civvis && mkdir out
+      # The late turns are what a run to 170 holds beyond a run of the same game to 110.
+      - run: |
+          for s in 101 102 103 104; do for t in 170 110; do echo "$s $t"; done; done | sort -k2 -r | xargs -P 4 -L1 sh -c 'valgrind --tool=callgrind --callgrind-out-file=out/s$0-t$1.out ./target/release/civvis site-bench --seed $0 --turns $1 > out/s$0-t$1.txt 2> out/s$0-t$1.err'
+          grep -H Collected out/*.err || true; gzip out/*.out; ls -l out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: civvis-wasm-qualification
-          path: |
-            qualification
-            wasm-symbols
-            qualification-info.json
-            workshop-reports/*.json
-            beta/verify-root.png
-          if-no-files-found: error
-          retention-days: 14
-      # No native binary, named Wasm or Cargo tree. The ZIP contains the
-      # tested Lua pages and receipt. A rerun must supply its own pages.
-      - name: Keep the pages tested alongside this site
-        if: >-
-          success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-          inputs.keep_workshop_pages && inputs.source_ref == ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: civvis-workshop-pages-${{ github.run_attempt }}
-          path: |
-            target/workshop-planner.zip
-            workshop-reports/planner.json
-            workshop-reports/parity.json
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 3
+          name: cg-${{ matrix.build.name }}
+          path: out
+          retention-days: 7
