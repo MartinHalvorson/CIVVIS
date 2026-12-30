@@ -1,0 +1,54 @@
+name: exp-late-counts
+# TEMPORARY, on this branch only: the site's late turns under callgrind, one job a
+# revision. The revisions are in .github/lab/late-counts.txt, NAME=REVISION words.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/late-counts.txt']
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      refs: ${{ steps.l.outputs.refs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/lab
+      - id: l
+        run: echo "refs=$(printf '%s\n' $(cat .github/lab/late-counts.txt) | jq -Rnc '[inputs|split("=")|{name:.[0],ref:.[1]}]')" >> "$GITHUB_OUTPUT"
+  counts:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.list.outputs.refs) }}
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: "1"
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.build.ref }}
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash .github/scripts/install-apt-packages.sh valgrind || (sudo apt-get update -q && sudo apt-get install -y -q valgrind)
+      - run: cargo build --release --bin civvis && mkdir out
+      # The late turns are what a run to 170 holds beyond a run of the same game to 110.
+      - run: |
+          for s in 101 102 103 104; do for t in 170 110; do echo "$s $t"; done; done | sort -k2 -r | xargs -P 4 -L1 sh -c 'valgrind --tool=callgrind --callgrind-out-file=out/s$0-t$1.out ./target/release/civvis site-bench --seed $0 --turns $1 > out/s$0-t$1.txt 2> out/s$0-t$1.err'
+          grep -H Collected out/*.err || true; gzip out/*.out; ls -l out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cg-${{ matrix.build.name }}
+          path: out
+          retention-days: 7
