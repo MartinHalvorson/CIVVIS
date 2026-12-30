@@ -233,9 +233,9 @@ pub(super) fn again(
         changed && STRUCK.get()
     } else if let Some(from) = since() {
         // `late=N`: from turn N on new ground alone opens no look.
-        // `stop=N`: from turn N on nothing does.
+        // `stop=N`: from turn N on nothing does, with `strike` an attack still.
         changed
-            && stop().is_none_or(|end| game.turn < end)
+            && (told("strike") || stop().is_none_or(|end| game.turn < end))
             && (game.turn < from || STRUCK.get() && useful(game, pid))
     } else {
         changed && !told("single")
@@ -761,12 +761,18 @@ pub(super) fn play(
         }
         // `wait`: a unit of this very turn, like an Envoy, has its orders next turn.
         let strangers = strangers && !(told("waitunits") && quiet(game.turn));
-        let on = changed
-            || left.is_some()
-            || strangers
-            || waiting
-            || told("second")
-            || told("refused") && refusal;
+        // `stop=N`: from turn N on only what has nothing to do opens a look. `strike`
+        // keeps the one after an attack too, `offer` the one for an answer.
+        let on = if stop().is_some_and(|end| game.turn >= end) {
+            left.is_some() || told("strike") && changed || told("offer") && waiting
+        } else {
+            changed
+                || left.is_some()
+                || strangers
+                || waiting
+                || told("second")
+                || told("refused") && refusal
+        };
         count_ground(if on { "a later look" } else { "no look" }, game.turn);
         if on {
             record_replan(game, pid);
