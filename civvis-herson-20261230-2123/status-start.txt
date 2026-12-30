@@ -1,21 +1,22 @@
-CIVVIS live status: origin/ledger ab55f1b3 (fetched), through 2026-12-30T17:38:50Z
+⛔ NO LIVE GAME HAS ENDED FOR 3.2 h (the last at 2026-12-30T18:10Z)
+CIVVIS live status: origin/ledger 59d48a50 (fetched), through 2026-12-30T18:10:04Z
 window: the last 7 UTC days of the ledger (2026-12-24); setup: 1 CIVVIS + 5 AI rivals, 6P Continents.lua
-counted: 77 games (a game counts once, by its best run); 9 outside the setup; 0 launches never finished
-live screen, newest 20 games: border-cities-wall-against-the-stronger on 13 off 7 (python3 tools/live_screen.py read)
-live screen health: UNDERFILLED 1/4 slots (3 open); 3 queued orthogonal (20 eligible); ready: shooters-man-the-capital, tribute-and-friendship-land, luxury-asks-pay-in-strategics-2; scoreboard STALE (36.6h > 24.0h)
-  block/cooldown: scoreboard stale (36.6h > 24.0h)
+counted: 79 games (a game counts once, by its best run); 9 outside the setup; 0 launches never finished
+live screen, newest 20 games: border-cities-wall-against-the-stronger on 15 off 5 (python3 tools/live_screen.py read)
+live screen health: UNDERFILLED 1/4 slots (3 open); 3 queued orthogonal (21 eligible); ready: shooters-man-the-capital, tribute-and-friendship-land, luxury-asks-pay-in-strategics-2; scoreboard STALE (40.1h > 24.0h)
+  block/cooldown: scoreboard stale (40.1h > 24.0h)
 
 Win rate by level  (par = equal odds, 1 in players; 95% Wilson interval)
   level          wins/games   rate        95%   par  vs par
   Lv 4 Prince      20/22       91%    72%-97%   17%  above par
   Lv 5 King         2/2       100%   34%-100%   17%  above par
   Lv 6 Emperor      0/3         0%     0%-56%   17%  par within interval
-  Lv 7 Immortal     7/12       58%    32%-81%   17%  above par
+  Lv 7 Immortal     8/14       57%    33%-79%   17%  above par
   Lv 8 Deity       19/38       50%    35%-65%   17%  above par
 
 Record by the AI the seat played  (wins/games at each level; the game's own readback)
   rival AI                  Lv 4     Lv 5     Lv 6     Lv 7     Lv 8      all  eliminated  days ended
-  rhai-5                     1/2      2/2      0/3     6/11    14/29    23/47           9  2026-12-24 to 2026-12-30
+  rhai-5                     1/2      2/2      0/3     7/13    14/29    24/49           9  2026-12-24 to 2026-12-30
   civvis-ai-fix-trial        6/6        -        -        -      2/5     8/11           0  2026-12-24 to 2026-12-24
   rhai-5-fair                6/7        -        -        -        -      6/7           0  2026-12-25 to 2026-12-29
   rhai-fair                  7/7        -        -        -        -      7/7           0  2026-12-25 to 2026-12-30
@@ -110,8 +111,8 @@ Live host throughput (every finished game in the window, any setup)
   2026-12-25     8 finished   idle 94% of 24.0 h
   2026-12-28    27 finished   idle 71% of 24.0 h
   2026-12-29    18 finished   idle 78% of 24.0 h
-  2026-12-30    11 finished   idle 79% of 17.6 h
-  idle share of wall time: 87% over 2026-12-24T00:22:22Z to 2026-12-30T17:38:50Z (90 launches with a recorded duration)
+  2026-12-30    13 finished   idle 77% of 18.2 h
+  idle share of wall time: 86% over 2026-12-24T00:22:22Z to 2026-12-30T18:10:04Z (92 launches with a recorded duration)
 
 Gene backlog
   registry rows: 901 (OptIn 827, HostOnly 35, Repair 33, Production 6)
@@ -122,7 +123,7 @@ Gene backlog
   deploy/lane-force-on/domination.txt: 6 tags for a seat assigned the domination lane, on top of the force-on list; 0 already in deploy/live-force-on.txt, 2 already on by default, 0 not in the registry
   deploy/lane-force-on/religious.txt: 18 tags for a seat assigned the religious lane, on top of the force-on list; 5 already in deploy/live-force-on.txt, 9 already on by default, 0 not in the registry
   deploy/lane-force-on/science.txt: 23 tags for a seat assigned the science lane, on top of the force-on list; 6 already in deploy/live-force-on.txt, 10 already on by default, 0 not in the registry
-  opt-in and not armed: 226 (neither on by default nor in the forced list civvis-t12-20261230T171755Z played)
-  armed set the newest recorded game played (civvis-t12-20261230T171755Z, 2026-12-30T17:38:50Z): 433 tags forced at launch + 13 from deploy/lane-force-on/religious.txt (181 of them not already on), 666 treatments in the decider's genome
+  opt-in and not armed: 226 (neither on by default nor in the forced list civvis-t12-20261230T175638Z played)
+  armed set the newest recorded game played (civvis-t12-20261230T175638Z, 2026-12-30T18:10:04Z): 433 tags forced at launch + 3 from deploy/lane-force-on/diplomatic.txt (174 of them not already on), 659 treatments in the decider's genome
     DIFFERS from deploy/live-force-on.txt: 1 only in the game, 0 only in the file. The seat plays a list the repository does not hold (a host's ~/.civvis-live-force-on)
     (--json lists every tag)
