@@ -223,6 +223,14 @@ impl Game {
             .or_else(|| self.religion_or_majority_of(pid))
     }
 
+    /// Whether this board may hold only part of `pid`'s empire: it has a public
+    /// record of it, and `pid` is not the simulated seat whose own view this is
+    /// (that one holds all of its own cities as they are).
+    pub(crate) fn knows_only_the_public_record_of(&self, pid: usize) -> bool {
+        let own_view = self.observed_by == Some(pid) && self.host_observed.is_empty();
+        !own_view && self.observed_public_empire_stats.contains_key(&pid)
+    }
+
     /// The religion a majority of `pid`'s cities follow — the shipped test for
     /// a civilization being converted (`GetReligionInMajorityOfCities`,
     /// WorldRankings.lua:2049): the host's answer where the mirror recorded
@@ -237,7 +245,7 @@ impl Game {
         // list may cover only part of the empire. Missing host majority data
         // cannot establish conversion from that subset. The mirror supplies
         // our own majority from its complete current owned-city export.
-        if self.observed_public_empire_stats.contains_key(&pid) {
+        if self.knows_only_the_public_record_of(pid) {
             return None;
         }
         self.cities.with_ids_for_owner(pid, |cids| {
