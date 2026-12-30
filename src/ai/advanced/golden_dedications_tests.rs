@@ -456,9 +456,9 @@ fn bbg_renaissance_banking_prefers_trade_routes_and_golden_scores_underdeveloped
         cities.push(cid);
     }
     let rival_city = g.found_city_for(1, offset_to_axial(40, 20), None);
-    for idx in 0..4 {
+    for &origin in cities.iter().take(4) {
         g.routes.push(crate::game::TradeRoute {
-            origin: cities[idx],
+            origin,
             dest: rival_city,
             owner: 0,
             ends: g.turn + 15,
