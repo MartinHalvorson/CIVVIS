@@ -192,12 +192,15 @@ fn take_turn(script: &mut BasicAi, refused_sites: &mut BTreeSet<Pos>, game: &mut
         if game.apply(pid, &Action::EndTurn).is_ok() {
             break;
         }
-        let resolution = game.legal_actions(pid).into_iter().find(|action| {
-            matches!(
-                action,
-                Action::KeepCity { .. } | Action::LiberateCity { .. }
-            )
-        });
+        let resolution = game
+            .legal_city_disposition_actions(pid)
+            .into_iter()
+            .find(|action| {
+                matches!(
+                    action,
+                    Action::KeepCity { .. } | Action::LiberateCity { .. }
+                )
+            });
         let Some(action) = resolution else {
             break;
         };

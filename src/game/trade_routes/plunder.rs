@@ -65,16 +65,16 @@ impl Game {
         }
         // `BIREME_GRANT_TRADER_IMMUNITY` at sea, `MANDEKALU_GRANT_TRADER_IMMUNITY`
         // on land.
-        self.player_unit_ids(owner).into_iter().any(|id| {
-            let unit = &self.units[&id];
-            let spec = &self.rules.units[unit.kind];
-            let guards = spec
-                .effects
-                .get_name(crate::name!("trader_guard_range"))
-                .unwrap_or(0.0);
-            guards > 0.0
-                && (spec.domain.as_deref() == Some("sea")) == at_sea
-                && f64::from(self.wdist(unit.pos, pos)) <= guards
+        let guard_effect = crate::name!("trader_guard_range");
+        self.units.with_owner_ids(owner, |ids| {
+            ids.iter().any(|&id| {
+                let unit = &self.units[&id];
+                let spec = &self.rules.units[unit.kind];
+                let guards = spec.effects.get_name(guard_effect).unwrap_or(0.0);
+                guards > 0.0
+                    && (spec.domain.as_deref() == Some("sea")) == at_sea
+                    && f64::from(self.wdist(unit.pos, pos)) <= guards
+            })
         })
     }
 
@@ -110,10 +110,13 @@ impl Game {
             && spec.domain.as_deref() != Some("air")
             && unit.moves_left > 0.0
             && !self.is_embarked(unit)
-            && self
-                .routes
-                .iter()
-                .any(|route| self.open_to_plunder(pid, route) == Some(unit.pos))
+            && self.city_at(unit.pos).is_none()
+            && self.routes.iter().any(|route| {
+                route.owner != pid
+                    && self.is_at_war(pid, route.owner)
+                    && self.trader_position(route) == Some(unit.pos)
+                    && !self.trader_is_immune(route.owner, unit.pos)
+            })
     }
 
     /// The Gold `pid` is paid when `raider` plunders this route.
