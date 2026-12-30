@@ -93,7 +93,26 @@ fn a_garrison_a_flat_yield_and_a_queue_bonus_reach_different_stages() {
 /// reading is the same number.
 #[test]
 fn a_card_scored_by_parts_reads_exactly_as_a_whole_sweep_does() {
+    every_card_reads_the_same_by_parts(empire());
+}
+
+/// The same for an empire paid a percentage of what its cities make, which
+/// prices every card that moves a city from the cities already read.
+#[test]
+fn a_percentage_on_the_empire_reads_the_same_by_parts() {
     let mut game = empire();
+    game.players[0].civ = "Greece".to_string();
+    for state in ["Muscat", "Fez", "Hunza"] {
+        let id = game.players.len();
+        game.players.push(crate::game::Player::new(id, state, true));
+        game.players[0].envoys.push((id, 3));
+    }
+    game.board_written();
+    assert!(game.empire_percent_yields(0).culture > 0.0);
+    every_card_reads_the_same_by_parts(game);
+}
+
+fn every_card_reads_the_same_by_parts(mut game: Game) {
     let weights = Weights {
         policy_deck: PolicyDeck::Live,
         ..Weights::default()
