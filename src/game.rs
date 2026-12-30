@@ -2099,6 +2099,10 @@ struct VisionFrameCache {
     /// every other viewer's stamp warm across steps and refreshes.
     unit_stamps: std::cell::RefCell<Option<(u64, Vec<u64>)>>,
     unit_stamp_epochs: std::cell::RefCell<Vec<u64>>,
+    /// The epoch at which a seat with sight modifiers was last seen to have no
+    /// unit whose sight they change without it moving: its stamp and its union
+    /// then hold while the epoch does. `None`: not known, look again.
+    settled_sight_epochs: std::cell::RefCell<Vec<Option<u64>>>,
     /// Every minor's current suzerain, folded once per diplomacy epoch
     /// instead of once per single-seat vision ask.  `suzerain_of` is cheap
     /// once the relationship is known, but `suzerain_input_map` used to
@@ -2213,6 +2217,9 @@ impl Clone for VisionFrameCache {
             map_geometry: std::cell::RefCell::new(self.map_geometry.borrow().clone()),
             unit_stamps: std::cell::RefCell::new(self.unit_stamps.borrow().clone()),
             unit_stamp_epochs: std::cell::RefCell::new(self.unit_stamp_epochs.borrow().clone()),
+            settled_sight_epochs: std::cell::RefCell::new(
+                self.settled_sight_epochs.borrow().clone(),
+            ),
             suzerain_map: std::cell::RefCell::new(self.suzerain_map.borrow().clone()),
             viewers: std::cell::RefCell::new(self.viewers.borrow().clone()),
             // Keyed by the content it was drawn from, so a branch may read
@@ -9496,10 +9503,14 @@ pub struct Player {
     /// vanilla ruleset so the planner does not downgrade into Anarchy.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub host_unmapped_government: bool,
-    /// Policy-slot capacity observed on the host when `host_unmapped_government`
-    /// is active.
+    /// Every policy slot the host shows while `host_unmapped_government` is
+    /// set, those of wonders and leaders included.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_policy_slots: Option<i64>,
+    pub host_policy_slots: Option<crate::rules::PolicySlots>,
+    /// How many more slots of each kind the host shows under this government
+    /// than the rules give (fewer: below zero). None when they agree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_slot_shift: Option<(Name, crate::rules::PolicySlots)>,
     /// Every form of government this civilization has already run. Trying one
     /// for the first time is free; the people remember the rest, and going
     /// back to one of them costs Anarchy.
@@ -9859,6 +9870,7 @@ impl Player {
             government: None,
             host_unmapped_government: false,
             host_policy_slots: None,
+            host_slot_shift: None,
             past_governments: CowSet::new(),
             tier_one_government: None,
             tier_one_legacy_unlocked: false,
@@ -12778,6 +12790,16 @@ impl Game {
             player.specialist_locks.clear();
             player.citizen_focus.clear();
         }
+    }
+
+    /// Give a city another number, as the live bridge does when it lays the
+    /// board out again. Its tiles go on holding the old one.
+    #[cfg(test)]
+    pub(crate) fn renumber_city(&mut self, from: u32, to: u32) {
+        let mut city = self.cities.remove(&from).unwrap();
+        city.id = to;
+        self.city_by_pos.insert(&self.map.tiles, city.pos, to);
+        assert!(self.cities.insert(to, city).is_none());
     }
 
     /// Reconcile an authoritative external city roster without firing conquest

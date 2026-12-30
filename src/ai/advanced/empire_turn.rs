@@ -617,6 +617,7 @@ impl AdvancedAi {
     fn modernize_the_army(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !self.fund_native_duel_emergency_ranged_upgrade(g, pid, plan) {
             self.fund_domination_upgrades(g, pid, plan);
+            self.fund_timing_push_upgrades(g, pid, plan);
         }
         self.modernize_science_core(g, pid);
         // Modernization normally waits until after every purchase. A defender
@@ -756,6 +757,7 @@ impl AdvancedAi {
                 // near the Spaceport once Royal Society stands. Exact no-op while
                 // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
                 self.buy_royal_society_builder(g, pid, plan);
+                self.buy_magnus_chop_builder(g, pid, plan);
             }
         }
         if self.victory_planning && defense == DefensePurchase::None && !fresh_war_chest {

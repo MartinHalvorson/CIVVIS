@@ -2471,7 +2471,29 @@ impl Session {
     pub fn from_save(params: Params, saved: crate::protocol::Saved) -> Session {
         let mut session = Self::from_saved_game(params, saved.game);
         session.seat_saved_rivals(saved.rivals);
+        session.restore_ai_memories(saved.ai_memories);
         session
+    }
+
+    pub(crate) fn saved_ai_memories(
+        &self,
+    ) -> std::collections::BTreeMap<usize, crate::ai::SavedAiMemory> {
+        self.ais
+            .iter()
+            .enumerate()
+            .filter_map(|(seat, ai)| ai.save_memory().map(|mem| (seat, mem)))
+            .collect()
+    }
+
+    fn restore_ai_memories(
+        &mut self,
+        memories: std::collections::BTreeMap<usize, crate::ai::SavedAiMemory>,
+    ) {
+        for (seat, memory) in memories {
+            if let Some(ai) = self.ais.get_mut(seat) {
+                ai.restore_memory(memory);
+            }
+        }
     }
 
     /// Seat the rivals a save names. An agent this build no longer has leaves
@@ -3929,8 +3951,14 @@ fn write_save(session: &Session, path: &std::path::Path) -> std::io::Result<()> 
     }
     let temporary = path.with_extension("writing");
     let mut bytes = Vec::new();
-    crate::protocol::write_save(&session.game, session.rival_strategy_name(), &mut bytes)
-        .map_err(std::io::Error::other)?;
+    let memories = session.saved_ai_memories();
+    crate::protocol::write_save_with_memories(
+        &session.game,
+        session.rival_strategy_name(),
+        &memories,
+        &mut bytes,
+    )
+    .map_err(std::io::Error::other)?;
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)
 }

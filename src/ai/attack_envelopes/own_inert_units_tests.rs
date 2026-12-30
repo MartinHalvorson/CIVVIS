@@ -34,7 +34,7 @@ fn step(g: &mut Game, uid: u32) {
         .into_iter()
         .find(|pos| g.unit_ids_at(*pos).is_empty())
         .unwrap();
-    g.units.get_mut(&uid).unwrap().pos = to;
+    g.relocate(uid, to);
 }
 
 /// The reason the asker's own Builder may be left out: the at-war enemy's
@@ -53,6 +53,47 @@ fn an_own_builder_walking_changes_no_enemy_reach() {
             strike
         );
     }
+}
+
+/// At sea the reason does not hold: an embarked soldier takes nobody, so it cannot enter
+/// the tile of a Builder afloat. `CIVVIS_DANGER_FIELD_AUDIT` found a Modern AT's kept strike
+/// reach short of a tile that seat 0's Supply Convoy had sailed off
+/// (`civvis simulate`, map 20261230093, turn 135).
+#[test]
+fn an_own_builder_at_sea_blocks_an_embarked_enemy_and_is_reported() {
+    let (mut g, warrior, builder, _) = board();
+    g.remove_unit(warrior);
+    // Plains to the west of column 12, and one channel, columns 12 to 14, into the
+    // mountains to the east.
+    let at = |column: i32| (column - 4, 8);
+    for tile in g.map.tiles.values_mut() {
+        if (12..15).any(|column| tile.pos == at(column)) {
+            tile.terrain = crate::name!("coast");
+        } else if tile.pos.0 + (tile.pos.1 >> 1) >= 12 {
+            tile.terrain = crate::name!("mountain");
+        }
+    }
+    let every_tech: Vec<_> = g.rules.techs.keys().copied().collect();
+    g.players[1].techs.extend(every_tech);
+    let enemy = g.spawn_test_unit("modern_at", 1, at(14));
+    // Landing takes any other soldier's whole turn.
+    let amphibious = crate::name!("amphibious");
+    let promotions = &mut g.units.get_mut(&enemy).unwrap().promotions;
+    promotions.insert(amphibious);
+    let strike = |g: &Game| crate::ai::advanced::movement_strike_reach(g, 0, enemy);
+
+    let ai = BasicAi::new();
+    g.relocate(builder, at(5));
+    ai.envelope_board_change(&g, Some(0));
+    assert!(!strike(&g).is_empty(), "it lands and strikes");
+    g.relocate(builder, at(13));
+    let sailed_in = ai.envelope_board_change(&g, Some(0)).touched;
+    assert_eq!(strike(&g), Vec::new(), "the Builder fills the channel");
+    assert!(sailed_in.is_some_and(|touched| touched.contains(&at(13))));
+    g.relocate(builder, at(5));
+    let landed = ai.envelope_board_change(&g, Some(0)).touched;
+    assert!(!strike(&g).is_empty(), "the way is free again");
+    assert!(landed.is_some_and(|touched| touched.contains(&at(13))));
 }
 
 #[test]

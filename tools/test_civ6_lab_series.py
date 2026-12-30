@@ -43,15 +43,29 @@ class Series(unittest.TestCase):
         self.commands.append(command)
         value = {key: command[command.index(key) + 1] for key in command if key.startswith("--")}
         start, label = command[2], value["--label"]
-        end = (self.ends.get((start, label)) or [LOSS]).pop(0)
+        item = (self.ends.get((start, label)) or [LOSS]).pop(0)
+        marks = None
+        if isinstance(item, tuple):
+            end, marks = item
+        else:
+            end = item
         if end is not None:
             folder = self.root / "out" / "seats" / start / label
             folder.mkdir(parents=True)
-            (folder / "seat.json").write_text(json.dumps(dict(
+            payload = dict(
                 start=start, label=label, leader=value["--leader"], victory=value["--victory"], until=250, checkout="abc",
                 victories_off=seat.victories_off(value["--victories-off"]) if "--victories-off" in value else [],
                 binary_sha256=series.sha256_file(Path(value["--bin"])), valid=isinstance(end, dict),
-                outcome=end if isinstance(end, dict) else None, **({} if isinstance(end, dict) else {"error": end}))))
+                outcome=end if isinstance(end, dict) else None, **({} if isinstance(end, dict) else {"error": end}))
+            if "--with" in value:
+                payload["with_genes"] = seat.gene_tags(value["--with"])
+            if "--without" in value:
+                payload["without_genes"] = seat.gene_tags(value["--without"])
+            if "--rival-mods" in value:
+                payload["rival_mods"] = value["--rival-mods"].split(",")
+            if marks is not None:
+                payload["economy_marks"] = marks
+            (folder / "seat.json").write_text(json.dumps(payload))
         return mock.Mock(wait=lambda: 0, poll=lambda: 0)
 
     def run_series(self, *words: str) -> tuple[int, str]:
@@ -171,6 +185,61 @@ class Series(unittest.TestCase):
             unplayed = series.play_series(plan, 1, 1)
         child.send_signal.assert_called_once_with(series.signal.SIGTERM)
         self.assertEqual(unplayed, 4)
+
+    def test_single_binary_gene_arms_rival_mods_and_board_grades(self):
+        marks_low = {
+            "100": {"production": 92},
+            "150": {"science": 120, "rival_science": 180, "production": 110, "rival_production": 160,
+                    "population": 32, "rival_population": 45, "cities": 5, "rival_cities": 7},
+        }
+        marks_high = {
+            "100": {"production": 136},
+            "150": {"science": 210, "rival_science": 180, "production": 195, "rival_production": 160,
+                    "population": 48, "rival_population": 45, "cities": 8, "rival_cities": 7},
+        }
+        self.ends = {
+            ("s-001", "base"): [(LOSS, marks_low)],
+            ("s-001", "treated"): [(WIN, marks_high)],
+            ("s-002", "base"): [(LOSS, marks_low)],
+            ("s-002", "treated"): [(LOSS, marks_high)],
+        }
+        build = self.root / "old"
+        code, said = self.run_series(
+            "--arm", f"base={build}",
+            "--arm", f"treated={build}:+settle-sooner,-one",
+            "--rival-mods", "rhai-5",
+            "--games", "2",
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(all(c[c.index("--rival-mods") + 1] == "rhai-5" for c in self.commands))
+        treated_cmds = [c for c in self.commands if c[c.index("--label") + 1] == "treated"]
+        self.assertEqual(len(treated_cmds), 2)
+        for cmd in treated_cmds:
+            self.assertEqual(cmd[cmd.index("--with") + 1], "settle-sooner")
+            self.assertEqual(cmd[cmd.index("--without") + 1], "one")
+        found = series.report(series.load_plan("s"))
+        self.assertAlmostEqual(found["arms"]["base"]["median_t100_production"], 92.0)
+        self.assertAlmostEqual(found["arms"]["treated"]["median_t100_production"], 136.0)
+        self.assertGreater(found["pairs"]["treated"]["grade_delta"], 0.1)
+        self.assertEqual(found["pairs"]["treated"]["graded_starts"], 2)
+        self.assertIn("rivals: rhai-5", said)
+        self.assertIn("mean grade +", said)
+        self.assertIn("t100 prod 136", said)
+
+        # Identical gene treatments on the same binary are still refused.
+        dup = ["--arm", f"a={build}:+settle-sooner", "--arm", f"b={build}:+settle-sooner"]
+        said_err = io.StringIO()
+        with contextlib.redirect_stderr(said_err), self.assertRaises(SystemExit):
+            series.main(["play", "dup", "--games", "1", *dup])
+        self.assertIn("build of its own", said_err.getvalue())
+
+        # A seat report missing this arm's with_genes or rival_mods is rejected.
+        report_file = self.root / "out/seats/s-001/treated/seat.json"
+        kept = json.loads(report_file.read_text())
+        for key, wrong in [("with_genes", []), ("rival_mods", [])]:
+            report_file.write_text(json.dumps({**kept, key: wrong}))
+            self.assertIn(key, series.report(series.load_plan("s"))["left_out"]["s-001 treated"])
+        report_file.write_text(json.dumps(kept))
 
 
 if __name__ == "__main__":
