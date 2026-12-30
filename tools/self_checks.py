@@ -64,6 +64,15 @@ A_SWITCH = re.compile(r'"CIVVIS_([A-Z0-9_]+)_AUDIT"')
 A_RESULT = re.compile(r"^(Winner|Draw): ", re.MULTILINE)
 #: How a simulated game says that it stopped without a result.
 NO_RESULT = re.compile(r"^(?:No winner: .*|simultaneous: .*, ABORTED)$", re.MULTILINE)
+#: What three of the checks do at a difference: they say so and play on, so the game ends
+#: like any other. Until 2026-12-30 nothing here read it, and the nights of `ENVELOPE`,
+#: `DANGER_FIELD` and `PURCHASE` could not go red.
+A_REPORT = re.compile(r"^(?:STALE turn=|danger-field: STALE |PURCHASE AUDIT: ).*$", re.MULTILINE)
+#: Checks that read one kept answer in this many where more than `MOST_SEATS` play: at ten seats
+#: 20261230093 took 6 minutes alone and over 27 with every envelope flooded again at every
+#: read. A stale envelope is read over and over until something near it changes.
+SPARSE = {"ENVELOPE": 16}
+MOST_SEATS = 6
 A_STOP = re.compile(r"panicked at ([^\n]*?):?\n(.*?)(?:\nnote: |\Z)", re.DOTALL)
 #: Seconds per game for the six-seat field, also the minimum for smaller games. It was 1200
 #: until 20261230093, ten seats at war to the last turn, was stopped at its 2000 while it
@@ -171,10 +180,16 @@ def wanted_games(seed: int, games: int, league: int) -> list[int]:
     return [*range(games), *(game for game in itertools.islice(seated, league) if game >= games)]
 
 
-def with_checks(env: Mapping[str, str], names: Sequence[str]) -> dict[str, str]:
+def seats(options: Sequence[str]) -> int:
+    """How many play the game these options are for."""
+    return int(options[options.index("--players") + 1]) if "--players" in options else MOST_SEATS
+
+
+def with_checks(env: Mapping[str, str], names: Sequence[str], players: int = MOST_SEATS) -> dict[str, str]:
     """`env` with these self-checks on and no other."""
     kept = {key: value for key, value in env.items() if not A_SWITCH.fullmatch(f'"{key}"')}
-    return kept | {f"CIVVIS_{name}_AUDIT": "1" for name in names}
+    return kept | {f"CIVVIS_{name}_AUDIT": str(SPARSE.get(name, 1) if players > MOST_SEATS else 1)
+                   for name in names}
 
 
 def simulation_timeout(options: Sequence[str]) -> int:
@@ -195,7 +210,7 @@ def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], k
         timeout = simulation_timeout(plays[2:]) if kind == "shapes" else BASE_TIMEOUT
         began = time.monotonic()
         try:
-            done = subprocess.run(plays, env=with_checks(os.environ, names),
+            done = subprocess.run(plays, env=with_checks(os.environ, names, seats(plays)),
                                   cwd=ROOT, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             return Ended(game, f"still playing after {timeout} s", timeout, timeout)
@@ -203,6 +218,8 @@ def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], k
         rows = out.read_text(encoding="utf-8") if out.exists() else ""
     ended = {"games": '"kind":"game"' in rows, "shapes": A_RESULT.search(done.stdout),
              "rules": "\nno rule violations\n" in done.stdout}[kind]
+    if reports := A_REPORT.findall(done.stderr):
+        return Ended(game, "\n".join(["a kept answer that was no longer right", *reports[:6]]), seconds, timeout)
     if done.returncode == 0 and ended:
         return Ended(game, "", seconds, timeout)
     if broken := A_BROKEN_RULE.findall(done.stdout):
