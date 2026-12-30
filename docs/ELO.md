@@ -965,7 +965,16 @@ denote cheat level"); a cell says its number to a reader who is read the page. A
 says "(none)" there, a little faint (operator 2026-12-13: "add a somewhat
 faint (none) to the scale of cheating col for strategies that don't cheat").
 **Non-cheating**, checked when the page opens, lists the rows at 0;
-**Cheating** lists the rows above it.
+**Cheating** lists the rows above it. Checking it opens a check for each
+level, **Lv 4 (Prince)** to **Lv 8 (Deity)**, all checked (operator
+2026-12-30: "we should also allow users to select the cheat levels they want
+to include, when cheating filter is selected. they can include Lv4 (prince)
+through lv 8 (deity). and check or uncheck any of them. these checking options
+can just pop up if cheating is selected on civvis.ai"). An unchecked level
+takes its players with bonuses off the table and leaves the Non-cheating ones.
+Lv 4 lists the players that have bonuses at Prince: the RHAI versions, which
+add their own. A level past Deity gets a check once a player there is rated.
+A CIVVIS strategy with bonuses is listed only in the play that has rated it.
 Both checked rank every player together; a column's name ranks by it, and
 the page opens ranked by **6P Continents · No Diplo** (operator 2026-12-13:
 "lets make 6p continents no diplo the default col to sort the elo table by"),
