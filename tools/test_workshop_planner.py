@@ -152,6 +152,9 @@ REAL = [0.0, -0.0, 0.5, -0.5, 1.0, -1.5, 2.5, 3.0, 1e-300, -5e-324, 1e18, 429496
         float("inf"), -float("inf"), float("nan")]
 
 
+CLOSED = -2         # a loop that nothing inside may send on to its next round
+
+
 class Program:
     """One random function. It uses what compiled Rust uses and stays within what
     Rust promises: an access claims no more alignment than it has, the stack
@@ -162,8 +165,9 @@ class Program:
         self.params, self.result = params, result
         self.types = list(params)
         self.budget = size
-        self.labels: list[tuple[int, int]] = []      # (result type, loop counter or -1)
+        self.labels: list[tuple[int, int]] = []      # (result type, loop counter, -1 or CLOSED)
         self.frozen: set[int] = set()
+        self.quiet: set[int] = set()                 # read only where a loop says so
         self.types += [I32, I32, I32, I64, I64, F64, F64, F32]
         if size > 1000:
             self.types += [rng.choice((I32, I64, F64)) for _ in range(120)]
@@ -191,7 +195,7 @@ class Program:
 
     def local(self, ty: int, write: bool = False) -> int:
         return self.rng.choice([i for i, t in enumerate(self.types)
-                                if t == ty and not (write and i in self.frozen)])
+                                if t == ty and not (write and i in self.frozen) and i not in self.quiet])
 
     def mix(self, result: int) -> bytes:
         """Let every register count, so that no wrong value goes unseen."""
@@ -199,7 +203,7 @@ class Program:
             return b""
         code = b""
         for i, ty in enumerate(self.types):
-            if ty in (F32, F64) or i == self.spare[I64]:
+            if ty in (F32, F64) or i == self.spare[I64] or i in self.quiet:
                 continue
             code += const(result, 0x9E3779B1) + bytes([FIRST[result] + 2]) + get(i)
             if ty != result:
@@ -241,7 +245,13 @@ class Program:
         rng = self.rng
         hint = rng.randint(0, size) if rng.random() < 0.3 else size
         offset = rng.randrange(0, 200) >> hint << hint
-        kind = rng.randrange(6)
+        kind = rng.randrange(7)
+        if kind == 6:
+            # An array behind the pointer, and an index that may be below zero.
+            n = rng.randint(hint, 4)
+            index = self.value(I32, 9) + i32(15) + b"\x71" + i32(-rng.randrange(0, 12)) + b"\x6a"
+            index += i32(n) + b"\x74" if n else b""
+            return get(rng.choice(self.pointers)) + index + b"\x6a", hint, offset
         if kind == 0 and self.frame is not None:
             return get(self.frame), hint, rng.randrange(0, 48 - (1 << size) + 1) >> hint << hint
         base = get(rng.choice(self.pointers))
@@ -447,6 +457,8 @@ class Program:
             code = b"\x02\x40" + self.block(depth) + b"\x0b"
             self.labels.pop()
             return code
+        if roll < 0.80 and rng.random() < 0.4:
+            return self.walk(depth)
         if roll < 0.80:
             counter = self.own(I32)
             self.labels.append((0, counter))
@@ -492,6 +504,52 @@ class Program:
         called = self.call(rng.choice((I32, I64, F64)), depth)
         return called + b"\x1a" if called else b""
 
+    def walk(self, depth: int) -> bytes:
+        """A loop over an array: a counter that goes up, down or up to zero, and
+        an address made of a base and that counter, mostly used to read."""
+        rng = self.rng
+        index, at = self.own(I32), self.own(I32)
+        self.quiet |= {index, at}
+        rounds, step = rng.randint(1, 5), rng.choice((1, 1, 2, 4, 8, 12))
+        scale = rng.choice([n for n in (1, 2, 4, 8, 16) if rounds * step * n <= 240])
+        kind = rng.randrange(4)
+        first, last = [(0, rounds * step), (-rounds * step, 0), (rounds * step, 0), (-1, rounds - 1)][kind]
+        if kind == 2:
+            step = -step
+        elif kind == 3:
+            step = 1
+        moved = get(index) + i32(step) + b"\x6a"
+        where = get(rng.choice(self.pointers)), get(index) + (i32(scale) + b"\x6c" if scale > 1 else b"")
+        test = get(index) + i32(last) + b"\x46\x0d\x01" if rng.random() < 0.7 else b""      # out at the top
+        around = [(0, -1), (0, CLOSED)] if test else [(0, CLOSED)]
+        self.labels += around
+        body = b"".join(where if rng.random() < 0.5 else where[::-1]) + b"\x6a" + put(at)
+        early = rng.random() < 0.3
+        body += moved + put(index) if early else b""
+        for _ in range(rng.randint(1, 3)):
+            op, size = rng.choice(((0x28, 2), (0x2C, 0), (0x2D, 0), (0x2E, 1), (0x2F, 1)))
+            hint = min(size, (scale & -scale).bit_length() - 1)
+            offset = rng.randrange(0, 64) >> hint << hint
+            body += get(at) + access(op, hint, offset) + put(self.local(I32, True))
+            body += self.statement(depth + 2) if rng.random() < 0.3 else b""
+        other = rng.random()
+        if other < 0.1:
+            body += get(at) + put(self.local(I32, True))
+        elif other < 0.2:
+            body += get(at) + get(index) + access(0x36, 0, 4)
+        elif other < 0.3:
+            body += get(at) + self.value(I32, depth + 2) + b"\x49" + put(self.local(I32, True))
+        if rng.random() < 0.2:
+            body += get(index) + put(self.local(I32, True))
+        del self.labels[-len(around):]
+        if not early:
+            body += moved + put(index)
+        if test:
+            code = b"\x02\x40\x03\x40" + test + body + b"\x0c\x00\x0b\x0b"
+        else:
+            code = b"\x03\x40" + body + get(index) + i32(last) + b"\x47\x0d\x00\x0b"
+        return i32(first) + put(index) + code
+
     def again(self, counter: int, depth: int) -> bytes:
         return get(counter) + i32(1) + b"\x6b" + tee(counter) + i32(0) + b"\x4a\x0d" + leb(depth)
 
@@ -505,6 +563,8 @@ class Program:
             return self.condition(depth) + b"\x04\x40" + code
         k = self.rng.randrange(len(self.labels))
         ty, counter = self.labels[-1 - k]
+        if counter == CLOSED:
+            return b""
         if counter >= 0:
             return self.condition(depth) + b"\x04\x40" + self.again(counter, k + 1) + b"\x0b"
         if ty:
@@ -520,8 +580,8 @@ class Program:
         address, hint, offset = self.place(size)
         if op == 0x39 and rng.random() < 0.4:
             # Moving a double keeps every bit, a NaN's too.
-            source, _, at = self.place(3)
-            return address + source + access(0x2B, 3, at // 8 * 8) + access(op, hint, offset) if hint == 3 else b""
+            source, near, at = self.place(3)
+            return address + source + access(0x2B, 3, at) + access(op, hint, offset) if hint == near == 3 else b""
         if op == 0x37 and rng.random() < 0.3:
             # Eight bytes moved by four: the words read and written overlap.
             base, at = get(rng.choice(self.pointers)), rng.randrange(1, 40) * 4
