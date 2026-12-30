@@ -134,3 +134,72 @@ fn a_mirrored_board_keeps_the_hosts_quotes() {
         .observed_route_options
         .is_empty());
 }
+
+#[test]
+fn hidden_impassable_fog_between_known_cities_blocks_the_route_on_the_view() {
+    let (mut game, home, second, abroad) = a_rich_neighbour();
+    // Put an unexplored mountain wall across every path to `abroad` (`x == 17`),
+    // while keeping `abroad` itself in seat 0's remembered cities.
+    let wall: Vec<Pos> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&(q, _)| q == 17)
+        .collect();
+    assert!(!wall.is_empty());
+    for pos in wall {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+        game.players[0].explored.remove(&pos);
+    }
+    game.set_fog_memory(true);
+    let abroad_pos = game.cities[&abroad].pos;
+    // Let seat 0 remember `abroad` before its sight of the wall and city is cleared.
+    game.players[0].explored.insert(abroad_pos);
+    let scout = game.spawn_unit("scout", 0, abroad_pos);
+    game.refresh_player_visibility(0);
+    game.remove_unit(scout);
+    game.refresh_player_visibility(0);
+
+    assert!(
+        !game.can_establish_trade_route(0, home, abroad),
+        "authoritative mountain wall blocks the route"
+    );
+    let trader = game.spawn_unit("trader", 0, game.cities[&home].pos);
+    let view = game.player_decision_view(0);
+    assert!(
+        view.cities.contains_key(&abroad),
+        "remembered destination remains on the decision view"
+    );
+    assert!(
+        !view.observed_route_options.contains_key(&(home, abroad)),
+        "chooser offers no quote across the hidden barrier"
+    );
+    assert!(
+        !view.can_establish_trade_route(0, home, abroad),
+        "decision view must not route a Trader through passable unknown fog when the chooser refuses it"
+    );
+    assert!(
+        view.can_establish_trade_route(0, home, second),
+        "reachable domestic route remains open"
+    );
+    let legal = view.legal_actions(0);
+    assert!(
+        !legal.iter().any(|a| matches!(
+            a,
+            Action::TradeRoute { unit, city } if *unit == trader && *city == abroad
+        )),
+        "legal_actions on view must not propose a fog-blocked TradeRoute that Game::apply will refuse"
+    );
+    assert!(
+        legal.iter().any(|a| matches!(
+            a,
+            Action::TradeRoute { unit, city } if *unit == trader && *city == second
+        )),
+        "legal_actions on view still offers the reachable route"
+    );
+    assert!(
+        game.blocked_trade_routes.is_empty(),
+        "authoritative board is untouched"
+    );
+}
