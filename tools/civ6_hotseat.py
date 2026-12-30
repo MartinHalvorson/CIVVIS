@@ -1209,8 +1209,10 @@ LIVE_FORCE_FILE = DEPLOY_DIR / "live-force-on.txt"
 #: Genes armed for a person's hotseat game on top of the ladder's list
 #: (`hotseat_treatments`): read only here, never by the ladder.
 HOTSEAT_FORCE_FILE = DEPLOY_DIR / "hotseat-force-on.txt"
-#: Live genes no seat of a large free-for-all plays (`withheld_treatments`).
+#: Live genes no seat of a large free-for-all plays (`withheld_treatments`), and
+#: the genes only its seats play (`large_table_treatments`).
 LARGE_TABLE_OFF_FILE = DEPLOY_DIR / "large-table-force-off.txt"
+LARGE_TABLE_FORCE_FILE = DEPLOY_DIR / "large-table-force-on.txt"
 #: The fewest players of the table `LARGE_TABLE_OFF_FILE` was measured at: ten,
 #: on a Large map. Six-player tables, the ladder's, keep the whole list.
 LARGE_TABLE_PLAYERS = 8
@@ -1277,13 +1279,22 @@ def hotseat_treatments(path: Path | None = None) -> list[str]:
     return force_tags("\n".join(line.split("#", 1)[0] for line in text.splitlines()))
 
 
+def large_table(args: argparse.Namespace) -> bool:
+    """A free-for-all of `LARGE_TABLE_PLAYERS` or more. The ladder's list is
+    tuned on six-player games."""
+    return bool(getattr(args, "free_for_all", False)) and (args.players or 0) >= LARGE_TABLE_PLAYERS
+
+
 def withheld_treatments(args: argparse.Namespace, path: Path | None = None) -> list[str]:
     """The live genes the seats of this game leave off: those of
-    `deploy/large-table-force-off.txt` at a free-for-all of `LARGE_TABLE_PLAYERS`
-    or more, else none. The ladder's list is tuned on six-player games."""
-    if not getattr(args, "free_for_all", False) or (args.players or 0) < LARGE_TABLE_PLAYERS:
-        return []
-    return hotseat_treatments(LARGE_TABLE_OFF_FILE if path is None else path)
+    `deploy/large-table-force-off.txt` at a large table, else none."""
+    return hotseat_treatments(LARGE_TABLE_OFF_FILE if path is None else path) if large_table(args) else []
+
+
+def large_table_treatments(args: argparse.Namespace, path: Path | None = None) -> list[str]:
+    """The genes the seats of this game play on top of the rest: those of
+    `deploy/large-table-force-on.txt` at a large table, else none."""
+    return hotseat_treatments(LARGE_TABLE_FORCE_FILE if path is None else path) if large_table(args) else []
 
 
 def genome_forced(stderr: str) -> list[str] | None:
@@ -1365,6 +1376,42 @@ def armed_treatments(binary: Path, wanted: list[str], scratch: Path, run=None) -
                     + "); its stock genome plays"}
 
 
+#: The tag `civvis_orders` names when it cannot turn a gene off.
+UNWITHHELD_TAG = re.compile(r'--without treatment "([^"]+)"')
+
+
+def withheld_from_decider(binary: Path, treatments: list[str], tags: list[str], scratch: Path,
+                          run=None) -> list[str]:
+    """The `tags` this decider plays by itself and can leave off: its `--without`
+    list. Leaving a tag off the `--with` list is not enough for a gene its own
+    genome holds. The decider refuses `--without` for a gene that is off already,
+    and each such tag is dropped. Any other refusal withholds nothing, so no seat
+    is started with a list its decider would die on."""
+    run = run or subprocess.run
+    keep, probe = list(tags), scratch / "genome-check"
+    for _ in range(len(tags)):
+        probe.mkdir(parents=True, exist_ok=True)
+        command = [str(binary), "--mirror", str(probe)]
+        for flag, names in (("--with", treatments), ("--without", keep)):
+            for tag in names:
+                command += [flag, tag]
+        try:
+            extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+            done = run(command, capture_output=True, text=True, timeout=60, check=False,
+                       stdin=subprocess.DEVNULL, **extra)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        finally:
+            shutil.rmtree(probe, ignore_errors=True)
+        if done.returncode == 0:
+            return keep
+        named = UNWITHHELD_TAG.search(done.stderr or "")
+        if not named or named[1] not in keep:
+            return []
+        keep.remove(named[1])
+    return []
+
+
 def _binary_fingerprint(binary: Path) -> dict | None:
     """Fast fingerprint for caching verified `live_genome` probes: source path,
     size, mtime_ns, and head/tail sample of the binary (under 0.1 ms)."""
@@ -1391,7 +1438,7 @@ def _binary_fingerprint(binary: Path) -> dict | None:
     return {"source": source, "size": st.st_size, "mtime_ns": st.st_mtime_ns, "sample": sample}
 
 
-def _genome_probe_key(binary: Path, wanted: list[str], *,
+def _genome_probe_key(binary: Path, wanted: list[str], without: list[str] = (), *,
                       lane_directory: Path | None = None,
                       environ=None, policy_path: Path | None = None) -> str | None:
     fingerprint = _binary_fingerprint(binary)
@@ -1404,6 +1451,7 @@ def _genome_probe_key(binary: Path, wanted: list[str], *,
         "v": 1,
         "binary": fingerprint,
         "wanted": list(wanted),
+        "without": list(without),
         "lane_off": off,
         "lanes": lanes,
     }
@@ -1454,7 +1502,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
     cache_key: str | None = None
     if getattr(args, "genome", "live") == "stock":
         record = {"genome": "stock", "source": "--genome stock", "listed": 0, "hotseat": [],
-                  "with": [], "forced": [], "dropped": [], "note": ""}
+                  "with": [], "without": [], "forced": [], "dropped": [], "note": ""}
     else:
         wanted, source = live_treatments()
         if roster:
@@ -1465,22 +1513,30 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
         if extra:
             wanted = wanted + extra
             source = f"{source} + deploy/hotseat-force-on.txt ({len(extra)})"
-        withheld = [tag for tag in withheld_treatments(args) if tag in wanted]
+        table = [tag for tag in large_table_treatments(args) if tag not in wanted]
+        if table:
+            wanted = wanted + table
+            source = f"{source} + deploy/large-table-force-on.txt ({len(table)})"
+        without = withheld_treatments(args)
+        withheld = [tag for tag in without if tag in wanted]
         if withheld:
             wanted = [tag for tag in wanted if tag not in withheld]
             extra = [tag for tag in extra if tag not in withheld]
             source = f"{source} - deploy/large-table-force-off.txt ({len(withheld)})"
-        cache_key = _genome_probe_key(binary, wanted)
+        cache_key = _genome_probe_key(binary, wanted, without)
         if cache_key is not None:
             cached = _read_genome_cache(cache_path, cache_key)
         if cached is not None:
             record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
                       "with": list(cached["with"]), "forced": list(cached["forced"]),
+                      "without": list(cached.get("without") or []),
                       "dropped": list(cached.get("dropped") or []),
                       "note": str(cached.get("note") or "")}
         else:
             record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
                       **armed_treatments(binary, wanted, run_dir)}
+            record["without"] = (withheld_from_decider(binary, record["with"], without, run_dir)
+                                 if without and not record["note"] else [])
     if record["genome"] == "stock":
         log("decider genome: stock (--genome stock): the deployment genome with no live genes "
             "and no live mod arms")
@@ -1491,7 +1547,8 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
         hit = " (cached)" if cached is not None else ""
         log(f"decider genome: the live ladder's, from {source}: {len(record['with'])} of "
             f"{record['listed']} listed genes armed, {len(record['forced'])} of them beyond this "
-            f"decider's deployment genome{hit}; and the live mod arms")
+            f"decider's deployment genome{hit}; and the live mod arms"
+            + (f"; {len(record['without'])} of its own genes off" if record["without"] else ""))
     if record["dropped"]:
         log(f"⚠ this decider cannot play {len(record['dropped'])} listed gene(s), so they are off: "
             + ", ".join(record["dropped"][:12]) + (" ..." if len(record["dropped"]) > 12 else ""))
@@ -1516,6 +1573,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
         if cache_key is not None and not record["note"]:
             _write_genome_cache(cache_path, cache_key, {
                 "with": record["with"],
+                "without": record["without"],
                 "forced": record["forced"],
                 "dropped": record["dropped"],
                 "note": record["note"],
@@ -1523,6 +1581,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
                 "lane_logs": lane_logs,
             })
     args.treatments = record["with"]
+    args.withheld = record["without"]
     args.lane_treatments = record["lane_forced"]
     args.genome_record = {key: record[key] for key in GENOME_RECORD_KEYS}
     # The decider these seats play, for `hotseat_config` to ask which mod-key
@@ -1533,7 +1592,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
 
 
 #: What a game's record keeps of `GENOME_RECORD` (`args.genome_record`).
-GENOME_RECORD_KEYS = ("genome", "source", "listed", "hotseat", "forced", "dropped", "note",
+GENOME_RECORD_KEYS = ("genome", "source", "listed", "hotseat", "forced", "without", "dropped", "note",
                       "lane_forced")
 
 
@@ -1571,6 +1630,11 @@ def seat_treatments(treatments: list[str], lane_treatments: dict | None, lane: s
                                if tag not in treatments]
 
 
+def seat_withheld(withheld: list[str], lane_treatments: dict | None, lane: str) -> list[str]:
+    """One seat's `--without` list: every seat's, but for its own lane's genes."""
+    return [tag for tag in withheld if tag not in (lane_treatments or {}).get(lane, [])]
+
+
 def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
     """`--attach`: the workers it restarts play what the run's first workers
     did. A run from before `GENOME_RECORD` played the stock genome."""
@@ -1581,6 +1645,7 @@ def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
                   "with": [], "forced": [], "dropped": [], "note": ""}
     args.genome = record.get("genome") or "stock"
     args.treatments = list(record.get("with") or [])
+    args.withheld = list(record.get("without") or [])
     # A run from before lane files played none.
     args.lane_treatments = {str(lane): list(tags) for lane, tags
                             in (record.get("lane_forced") or {}).items()}
@@ -1591,7 +1656,7 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
                   treatments: list[str] | None = None, poll_s: float | None = None,
                   *, wake_stdin: bool = False, prewarm: bool = False,
                   explain: bool = True, workshop_agent: str | None = None,
-                  table: str | None = None) -> list[str]:
+                  table: str | None = None, withheld: list[str] | None = None) -> list[str]:
     """One jack seat's decision worker: the live seat's brain, pinned binary,
     with the live genes it is armed with (`--with`, as the ladder's
     `civ6_play.civvis_brain_command` passes them).
@@ -1618,6 +1683,8 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
                "--seconds", str(14 * 24 * 3600)]
     for tag in treatments or []:
         command += ["--with", tag]
+    for tag in withheld or []:
+        command += ["--without", tag]
     # `--fast-turns`: the worker reads its journal every `FAST_POLL_S`.
     if poll_s:
         command += ["--poll-seconds", f"{poll_s:g}"]
@@ -1708,6 +1775,8 @@ class Brains:
         self.run_dir, self.tag, self.seats = run_dir, tag, seats
         self.orders_db, self.binary, self.victory, self.log = orders_db, binary, victory, log
         self.treatments = list(treatments or [])
+        #: The decider's own genes these seats leave off (`withheld_from_decider`).
+        self.withheld: list[str] = []
         # Lane -> the genes a seat playing that lane adds (`lane_genome`).
         self.lane_treatments: dict[str, list[str]] = {}
         self.workshop_agents: dict[int, str] = {}
@@ -1744,7 +1813,8 @@ class Brains:
                           seat_treatments(self.treatments, self.lane_treatments, self.lane(seat)),
                           self.poll_s, wake_stdin=self.wake_stdin, prewarm=self.prewarm,
                           explain=self.explain, workshop_agent=self.workshop_agents.get(seat),
-                          table=self.tables.get(seat)),
+                          table=self.tables.get(seat),
+                          withheld=seat_withheld(self.withheld, self.lane_treatments, self.lane(seat))),
             cwd=str(HERE.parent), stdin=stdin_pipe, stdout=out,
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
@@ -5555,6 +5625,7 @@ class HotseatRun:
         args = self.args
         self.brains = Brains(self.run_dir, args.tag, self.seats, self.orders_db, self.binary, lanes,
                              self.log, treatments=args.treatments)
+        self.brains.withheld = list(getattr(args, "withheld", None) or [])
         self.brains.lane_treatments = dict(getattr(args, "lane_treatments", None) or {})
         self.brains.poll_s = poll_seconds(args)
 
