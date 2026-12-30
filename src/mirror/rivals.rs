@@ -980,88 +980,99 @@ pub(super) fn wonders_still_open(
 /// is placed, so a rival's wonder in production looks finished here. One of
 /// `still_open` ([`wonders_still_open`]) is not: it stays off the board, and our
 /// own city may start it or go on with it.
-///
-/// Territory has collected the sites in row order. Resolve their cities
-/// here, after applying the changes of ownership from the same export.
 pub(super) fn apply_foreign_infrastructure(
     game: &mut crate::game::Game,
-    sites: &[(crate::Pos, &Plot)],
+    snapshot: &Snapshot,
     still_open: &std::collections::BTreeSet<Name>,
 ) {
-    #[derive(Default)]
-    struct Placed<'a> {
-        districts: Vec<(Name, crate::Pos, &'a Plot)>,
-        wonders: Vec<(Name, crate::Pos)>,
-    }
-    let mut placed = std::collections::BTreeMap::<u32, Placed>::new();
+    // Per player: the districts seen on their plots, and the wonders.
+    type Placed =
+        std::collections::BTreeMap<u32, (Vec<(Name, crate::Pos)>, Vec<(Name, crate::Pos)>)>;
+    let mut placed: Placed = Default::default();
+    let mut any_seen: std::collections::BTreeSet<u32> = Default::default();
     let mut foundation_cities = std::collections::BTreeSet::new();
-    for &(pos, plot) in sites {
-        let Some(cid) = game.map.get(pos).and_then(|tile| tile.owner_city) else {
-            continue;
-        };
-        let Some(city) = game.cities.get(&cid) else {
-            continue;
-        };
-        if city.owner == 0 {
-            continue;
-        }
-        let entry = placed.entry(cid).or_default();
-        if let Some(kind) = plot.wo.as_deref() {
-            if let Some(name) = civvis_node_name(&game.rules.wonders, kind, "BUILDING_") {
-                let name = Name::new(&name);
-                if still_open.contains(&name) {
-                    if let Some(tile) = game.map.tiles.get_mut(&pos) {
-                        tile.wonder = tile.wonder.filter(|standing| *standing != name);
+    for y in 0..snapshot.height.max(1) {
+        for x in 0..snapshot.width.max(1) {
+            let Some(plot) = snapshot.plot((x, y)) else {
+                continue;
+            };
+            if plot.d.is_none() && plot.wo.is_none() {
+                continue;
+            }
+            let pos = crate::hex::offset_to_axial(x, y);
+            let Some(cid) = game.map.get(pos).and_then(|tile| tile.owner_city) else {
+                continue;
+            };
+            let Some(city) = game.cities.get(&cid) else {
+                continue;
+            };
+            if city.owner == 0 {
+                continue;
+            }
+            any_seen.insert(cid);
+            let entry = placed.entry(cid).or_default();
+            if let Some(kind) = plot.wo.as_deref() {
+                if let Some(name) = civvis_node_name(&game.rules.wonders, kind, "BUILDING_") {
+                    let name = Name::new(&name);
+                    if still_open.contains(&name) {
+                        if let Some(tile) = game.map.tiles.get_mut(&pos) {
+                            tile.wonder = tile.wonder.filter(|standing| *standing != name);
+                        }
+                    } else {
+                        entry.1.push((name, pos));
                     }
-                } else {
-                    entry.wonders.push((name, pos));
-                }
-            }
-            continue;
-        }
-        if let Some(kind) = plot.d.as_deref() {
-            // A placed-but-unbuilt district is not on the board yet: it
-            // pays no adjacency, no route row, no yields of its own.
-            if plot.dc == Some(false) {
-                // Read only current sight and a native parent. The tile's
-                // nearest-city fallback is fine for its ordinary ownership
-                // but could prepare a Spy in an entirely different city.
-                if kind == "DISTRICT_SPACEPORT" && plot.vis && !plot.p && plot.oc.is_some() {
-                    foundation_cities.insert(cid);
                 }
                 continue;
             }
-            if matches!(kind, "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER") {
-                continue;
-            }
-            if let Some(name) = civvis_node_name(&game.rules.districts, kind, "DISTRICT_") {
-                entry.districts.push((Name::new(&name), pos, plot));
+            if let Some(kind) = plot.d.as_deref() {
+                // A placed-but-unbuilt district is not on the board yet: it
+                // pays no adjacency, no route row, no yields of its own.
+                if plot.dc == Some(false) {
+                    // Read only current sight and a native parent. The tile's
+                    // nearest-city fallback is fine for its ordinary ownership
+                    // but could prepare a Spy in an entirely different city.
+                    if kind == "DISTRICT_SPACEPORT" && plot.vis && !plot.p && plot.oc.is_some() {
+                        foundation_cities.insert(cid);
+                    }
+                    continue;
+                }
+                if matches!(kind, "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER") {
+                    continue;
+                }
+                if let Some(name) = civvis_node_name(&game.rules.districts, kind, "DISTRICT_") {
+                    entry.0.push((Name::new(&name), pos));
+                }
             }
         }
     }
     game.host_visible_spaceport_foundations = std::sync::Arc::new(foundation_cities);
-    for (cid, Placed { districts, wonders }) in placed {
+    for cid in any_seen {
+        let (districts, wonders) = placed.remove(&cid).unwrap_or_default();
         let Some(city) = game.cities.get_mut(&cid) else {
             continue;
         };
         city.districts.clear();
         city.wonders.clear();
-        for (name, pos, _) in &districts {
+        for (name, pos) in &districts {
             city.districts.insert(*name, *pos);
         }
         for (name, pos) in &wonders {
             city.wonders.insert(*name, *pos);
         }
-        for (name, pos, plot) in districts {
+        for (name, pos) in districts {
             if let Some(tile) = game.map.tiles.get_mut(&pos) {
                 tile.improvement = None;
                 tile.district = Some(name);
                 tile.district_foundation = None;
                 tile.wonder = None;
-                tile.pillaged = plot.p;
+                tile.pillaged = snapshot
+                    .plot(crate::hex::axial_to_offset(pos.0, pos.1))
+                    .is_some_and(|plot| plot.p);
             }
             if game.district_has_defenses(name) {
-                apply_foreign_encampment_health(game, cid, plot);
+                if let Some(plot) = snapshot.plot(crate::hex::axial_to_offset(pos.0, pos.1)) {
+                    apply_foreign_encampment_health(game, cid, plot);
+                }
             }
         }
         retain_observed_defending_districts(game, cid);

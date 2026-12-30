@@ -214,8 +214,8 @@ fn an_observed_health_change_updates_the_existing_foreign_district() {
         (health(60, 100, 125, 200), (40, 75)),
         (health(100, 100, 200, 200), (0, 0)),
     ] {
-        let (snapshot, state) = fixture(Some(value), true, false, false);
-        apply_territory(&mut reconstruction.game, &snapshot, &state);
+        let (snapshot, _) = fixture(Some(value), true, false, false);
+        apply_foreign_infrastructure(&mut reconstruction.game, &snapshot, &Default::default());
         let city = &reconstruction.game.cities[&cid];
         assert_eq!((city.encampment_hp, city.encampment_wall_hp), expected);
     }
