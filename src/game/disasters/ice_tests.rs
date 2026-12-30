@@ -48,23 +48,17 @@ fn the_sea_opens_layer_by_layer_until_no_ice_is_left() {
             for &(pos, ground, layer) in &ice {
                 let tile = &game.map.tiles[&pos];
                 let open = layer.is_some_and(|i| i < usize::from(phase));
-                if game.map.polar_land.contains(&pos) {
-                    let (terrain, feature) = if open {
-                        ("tundra", None)
-                    } else {
-                        (ground.as_str(), Some("ice"))
-                    };
-                    assert_eq!(
-                        (tile.terrain.as_str(), tile.feature.as_deref()),
-                        (terrain, feature)
-                    );
+                if open && game.map.polar_land.contains(&pos) {
+                    assert_eq!(tile.terrain, "tundra");
+                    assert_eq!(tile.feature, None);
                     continue;
                 }
-                // The sea beside land that has come out of the ice is a coast.
+                // The sea beside land that has come out of the ice is a
+                // coast, though it may be frozen itself.
                 let shore = game.map.neighbors(pos).iter().any(|n| {
                     game.map.polar_land.contains(n) && !game.rules.is_water(&game.map.tiles[n])
                 });
-                assert!(tile.terrain == ground || shore && tile.terrain == "coast");
+                assert_eq!(tile.terrain, if shore { "coast" } else { ground.as_str() });
                 assert_eq!(
                     tile.feature.is_none(),
                     open,
