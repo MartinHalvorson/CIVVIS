@@ -1,5 +1,16 @@
 # The settings of each CIVVIS v RHAI series
 
+> **Plain-English overview:** This log records the exact Civilization VI lobby
+> settings, mod versions, seeds, and outcomes of the filmed **CIVVIS vs. RHAI**
+> (RomanHoliday's AI Rework) exhibition series so every match setup is
+> reproducible. CIVVIS always plays at fair **Prince (zero AI bonuses)** while
+> RHAI scales from Prince through Emperor and Immortal (plus RHAI's own AI-only
+> bonuses). Want to play against CIVVIS AI in Civilization VI yourself? Get the
+> free Steam Workshop mod at
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> browse live results on
+> [ELO Rankings](https://civvis.ai/charts/elo-rankings/).
+
 Every series plays the real Civilization VI in Hot Seat. CIVVIS holds the human
 slots and RHAI ([RomanHoliday's AI Rework](https://steamcommunity.com/sharedfiles/filedetails/?id=3840533557))
 the computer slots. This file holds what is needed to set the same game up
@@ -126,7 +137,7 @@ set.
 **The draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
 seat, and each seat plays one of its five at random. The five CIVVIS seats and who
 sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
-HolyRoller, TouristTrap, MoonshotMaven and SiegeTheDay. SwingVote sits out, because
+HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven and SiegeTheDay. SwingVote sits out, because
 the Diplomatic Victory is off.
 
 **What a CIVVIS seat knows.** What a person in that seat could see. It gets no
@@ -137,8 +148,8 @@ the viewer.
 ## The games
 
 Leaders are the game's own names without `LEADER_`. A bold word marks a CIVVIS seat
-and its strategy: **Jack** is JackOfAllTrades, **Holy** HolyRoller, **Tourist**
-TouristTrap, **Moonshot** MoonshotMaven, **Siege** SiegeTheDay, **Swing** SwingVote.
+and its strategy: **Jack** is JackOfAllTrades, **Holy** HolyRoller (now LeapOfFaith), **Tourist**
+TouristTrap (now CultureShock), **Moonshot** MoonshotMaven, **Siege** SiegeTheDay, **Swing** SwingVote.
 
 ### Series 1
 
