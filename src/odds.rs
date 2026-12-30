@@ -391,7 +391,7 @@ pub fn mercy_leader(game: &Game, threshold: f64) -> Option<usize> {
 ///
 /// Barbarian scaling is deliberately absent. It is a property of the world, not
 /// of a seat, so it cannot move one seat's chance against another's.
-fn handicap_elo(game: &Game, pid: usize) -> f64 {
+pub(crate) fn handicap_elo(game: &Game, pid: usize) -> f64 {
     let Some(player) = game.players.get(pid) else {
         return 0.0;
     };
@@ -444,7 +444,7 @@ fn handicap_elo(game: &Game, pid: usize) -> f64 {
 /// army, no ground, and no way to take any — a win probability of zero rather
 /// than a small one. Saying so early costs nothing and stops a doomed empire
 /// from holding a few per cent of the table's win for the rest of a turn.
-fn still_playing(game: &Game, pid: usize, public_standings: bool) -> bool {
+pub(crate) fn still_playing(game: &Game, pid: usize, public_standings: bool) -> bool {
     let Some(player) = game.players.get(pid) else {
         return false;
     };
@@ -481,7 +481,7 @@ fn no_city_penalty(game: &Game, pid: usize, public_standings: bool) -> f64 {
     }
 }
 
-fn partial_board(game: &Game) -> bool {
+pub(crate) fn partial_board(game: &Game) -> bool {
     !game.observed_public_empire_stats.is_empty() || !game.observed_score.is_empty()
 }
 
@@ -745,7 +745,7 @@ fn clock_progress(game: &Game) -> f64 {
 /// Asked of the *effective* conditions: an arena opens domination and score
 /// whatever the checkboxes say, so its odds must not read as a zeroed table
 /// just because a launch line switched the world lanes off.
-fn any_victory_enabled(game: &Game) -> bool {
+pub(crate) fn any_victory_enabled(game: &Game) -> bool {
     let enabled = &game.effective_victory_conditions();
     enabled.science
         || enabled.culture

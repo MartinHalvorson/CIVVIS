@@ -13,6 +13,7 @@ evidence archives, many gigabytes, to build an 80 MB source tree.
 from __future__ import annotations
 
 import html
+import json
 import pathlib
 import re
 import unittest
@@ -40,6 +41,9 @@ class Page(unittest.TestCase):
         self.assertIn(f'href="{item}"', intro)
         self.assertIn("CIVVIS AI fix", intro)
         self.assertIn('href="../battle-civvis-ai-in-civ-6/"', intro)
+        self.assertIn('href="../battle-civvis-ai-in-civ-6/#strategies"', intro)
+        self.assertIn('href="../battle-civvis-ai-in-civ-6/#bonus-levels"', intro)
+        self.assertIn('href="../charts/elo-rankings/"', intro)
         self.assertIn("Hot Seat", intro)
         self.assertIn("does not connect to Civilization VI", intro)
         self.assertIn('href="../debugger"', intro)
@@ -105,6 +109,8 @@ class Page(unittest.TestCase):
                     commands: document.querySelectorAll(".runs dt").length,
                     lines: [...document.querySelectorAll("a.get")].map((one) => Math.round(box(one).height)),
                     copy: Boolean(document.getElementById("build-copy")?.offsetHeight),
+                    backRows: new Set([...document.querySelectorAll("nav.back a")].map((one) => Math.round(box(one).top))).size,
+                    downloadTips: [...document.querySelectorAll(".downloads a.get")].every((one) => one.title.includes("Standalone offline CIVVIS simulator binary")),
                 };
             })()""")
             with self.subTest(width=width):
@@ -113,7 +119,20 @@ class Page(unittest.TestCase):
                 # Each download is one line, its arrow at the end of it.
                 self.assertLess(max(drawn["lines"]), 65, drawn["lines"])
                 self.assertTrue(drawn["copy"])
+                self.assertTrue(drawn["downloadTips"])
+                if width >= 1280:
+                    self.assertEqual(drawn["backRows"], 1)
         self.assertEqual(dev.console, [])
+
+    def test_structured_search_metadata_is_valid_json_ld(self):
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(block, "Download page should expose Schema.org JSON-LD metadata")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "SoftwareApplication")
+        self.assertEqual(data.get("url"), "https://civvis.ai/download/")
+        self.assertEqual(data.get("offers", {}).get("price"), "0")
+        self.assertIn("MIT", data.get("license", ""))
 
 
 if __name__ == "__main__":

@@ -1657,10 +1657,6 @@ impl Game {
             })
     }
 
-    pub fn max_religions(&self) -> usize {
-        self.map_size().max_religions
-    }
-
     /// Whether the lobby switched on one of the New Frontier game modes.
     /// Nothing outside a mode's own rules may consult this: a mode is a
     /// pre-game setting, not a mid-game state.
@@ -15260,13 +15256,11 @@ impl Game {
             .collect()
     }
 
-    /// Gathering Storm scoring, per the Civilopedia Score/Time rules:
-    /// 3/civic, 5/city, 2/district that takes a population slot (4 if unique,
-    /// `city_district_score`), 1/building with wonders among them, 1/Citizen,
-    /// 5/Great Person, 10 for founding a religion + 2 per foreign city
-    /// following it, 2/technology, 15/wonder, plus Era Score. Units and
-    /// population multipliers are deliberately absent — they score nothing
-    /// in the shipped game.
+    /// Use the reported total when available. Otherwise sum the categories
+    /// in [`Game::score_parts`], with the ruleset's multipliers applied once
+    /// in `Game::score_lines`. This includes the BBG weights for both
+    /// league rulesets. A rival's private details can be absent from a
+    /// player's view even when its public score is known.
     pub fn score(&self, pid: usize) -> i64 {
         if let Some(score) = self.observed_score.get(&pid) {
             return (*score).max(0);

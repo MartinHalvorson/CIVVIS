@@ -102,3 +102,42 @@ fn a_duel_that_turned_to_the_tally_still_arms_with_faith() {
     (lobby.religious, lobby.diplomatic) = (false, false);
     assert!(ai.war_faith_buys_the_army_now(&game, 0, &plan));
 }
+
+#[test]
+fn large_no_barbarians_board_arms_war_faith_buys_the_army_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 600_434, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    g.at_war.insert((0, 1));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+
+    let dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!dom.war_faith_buys_the_army);
+    assert!(
+        dom.war_faith_buys_the_army_now(&g, 0, &plan),
+        "Domination seat auto-arms war-faith-buys-the-army on large No-Barbarians board"
+    );
+
+    let science = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!science.war_faith_buys_the_army_now(&g, 0, &plan));
+
+    let mut frozen = dom.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.war_faith_buys_the_army_now(&g, 0, &plan),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !dom.war_faith_buys_the_army_now(&with_barbs, 0, &plan),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}

@@ -212,15 +212,56 @@ class FromTheCommandLine(WithProc):
         self.assertIn("memory: this job used at most 4.0 GB", printed.getvalue())
 
     def test_watch_is_given_the_file_too(self):
-        with mock.patch.object(memory, "watch", return_value=0) as watched:
+        with mock.patch.object(memory, "watch", return_value=0) as watched, \
+                mock.patch.object(memory, "add_swap") as added:
             self.assertEqual(memory.main(["watch", str(self.file)]), 0)
         watched.assert_called_once_with(self.file)
+        added.assert_called_once_with()
 
     def test_anything_else_is_a_usage_error(self):
         for argv in ([], ["report"], ["measure", "x"], ["watch", "a", "b"]):
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()) as said:
                 self.assertEqual(memory.main(argv), 2)
                 self.assertIn("usage: ci_peak_memory.py", said.getvalue())
+
+
+class MoreSwap(unittest.TestCase):
+    """`add_swap` with a stand-in for `sudo` and for the disk."""
+
+    PLACE = Path("/mnt/build-swap")
+
+    def added(self, *, free: float = 60, refuses: str = "", actions: str = "true"):
+        ran = []
+
+        def run(command, **_):
+            ran.append(command)
+            return mock.Mock(returncode=int(refuses in command) if refuses else 0)
+
+        with mock.patch.dict(memory.os.environ, {"GITHUB_ACTIONS": actions}), \
+                mock.patch.object(memory.shutil, "disk_usage", return_value=mock.Mock(free=free * GB)):
+            return memory.add_swap(self.PLACE, run), ran
+
+    def test_a_gate_runner_gets_eight_gigabytes_more(self):
+        done, ran = self.added()
+        self.assertTrue(done)
+        self.assertEqual(ran, [
+            ["sudo", "-n", "fallocate", "-l", str(8 * GB), str(self.PLACE)],
+            ["sudo", "-n", "chmod", "600", str(self.PLACE)],
+            ["sudo", "-n", "mkswap", str(self.PLACE)],
+            ["sudo", "-n", "swapon", str(self.PLACE)],
+        ])
+
+    def test_somebodys_own_machine_and_a_full_disk_are_left_alone(self):
+        self.assertEqual(self.added(actions=""), (False, []))
+        self.assertEqual(self.added(free=15), (False, []))
+
+    def test_a_refusal_stops_there_and_does_not_fail_the_job(self):
+        done, ran = self.added(refuses="mkswap")
+        self.assertFalse(done)
+        self.assertEqual(len(ran), 3)
+        with mock.patch.dict(memory.os.environ, {"GITHUB_ACTIONS": "true"}), \
+                mock.patch.object(memory.shutil, "disk_usage", side_effect=FileNotFoundError):
+            self.assertFalse(memory.add_swap(self.PLACE, self.fail))
 
 
 class TheGateMeasuresItsLargestBuild(unittest.TestCase):

@@ -355,6 +355,59 @@ class InstalledHookTests(unittest.TestCase):
         (self.clone / "tools").mkdir(exist_ok=True)
         (self.clone / "tools" / f"{name}.py").write_text(text, encoding="utf-8")
 
+    def test_a_file_the_pull_request_does_not_claim_stops_the_push(self):
+        self.with_a_quality_tool("def claim_refusal(repo, branch, tip):\n"
+                                 "    return f'{repo.name} {branch} {tip} is not claimed'\n",
+                                 "civvis_collab")
+        tip = self.commit("mine")
+        pushed = self.push(self.BRANCH)
+        self.assertNotEqual(pushed.returncode, 0)
+        branch = self.BRANCH.removeprefix("refs/heads/")
+        self.assertIn(f"CIVVIS PUSH REJECTED: {self.BRANCH}: clone {branch} {tip} is not claimed",
+                      pushed.stderr)
+        self.assertEqual(self.on_remote(self.BRANCH), "")
+        # A rescue has no pull request, and a deletion sends no file.
+        self.assertEqual(self.push("refs/civvis/wip/mine").returncode, 0)
+        self.git("push", "-q", "--no-verify", "origin", f"HEAD:{self.BRANCH}")
+        self.assertEqual(self.git("push", "origin", f":{self.BRANCH}", check=False).returncode, 0)
+
+    def test_a_claim_that_cannot_be_read_stops_nothing(self):
+        for at, text in enumerate(("", "not python(", "def claim_refusal(repo, branch, tip):\n    raise ValueError\n",
+                                   "def claim_refusal(repo, branch, tip):\n    return ''\n")):
+            with self.subTest(tool=text):
+                self.with_a_quality_tool(text, "civvis_collab")
+                self.commit(f"mine-{at}")
+                pushed = self.push(self.BRANCH)
+                self.assertEqual(pushed.returncode, 0, pushed.stderr)
+                self.assertNotIn("Traceback", pushed.stderr)
+
+    @unittest.skipIf(os.name == "nt", "the stand-in for gh is a shell script")
+    def test_the_tool_itself_answers_the_hook(self):
+        """`civvis_collab.py` as it is, and a `gh` that knows one pull request."""
+        tools = Path(guard.__file__).parent
+        self.with_a_quality_tool((tools / "civvis_collab.py").read_text(encoding="utf-8"),
+                                 "civvis_collab")
+        programs = self.clone.parent / "bin"
+        programs.mkdir()
+        gh = programs / "gh"
+        self.env["PATH"] = f"{programs}{os.pathsep}{self.env['PATH']}"
+
+        def claims(paths):
+            row = {"number": 9, "body": f"## Ownership claim\n\n- Claimed paths: {paths}\n"}
+            gh.write_text(f"#!/bin/sh\ncat <<'EOF'\n{json.dumps([row])}\nEOF\n", encoding="utf-8")
+            gh.chmod(0o755)
+
+        claims("`other.txt`")
+        self.commit("mine")
+        pushed = self.push(self.BRANCH)
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertIn("PR #9 does not claim mine.txt", pushed.stderr)
+        self.assertIn("civvis_collab.py claim mine.txt", pushed.stderr)
+        claims("`other.txt`, `mine.txt`")
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertNotEqual(self.on_remote(self.BRANCH), "")
+
     def test_layout_the_gate_will_refuse_is_a_note_and_the_push_goes_on(self):
         self.with_a_quality_tool("def layout_advice(repo):\n    return f'run `rustfmt` in {repo.name}'\n")
         self.commit("mine")

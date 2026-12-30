@@ -23,16 +23,25 @@ pub fn remember_refused_settlements(
     inner: Box<dyn Ai + Send>,
     limit: Option<NonZeroUsize>,
 ) -> Box<dyn Ai + Send> {
+    remember_refused_settlements_on_schedule(inner, move |_| limit)
+}
+
+/// As [`remember_refused_settlements`] with a preannounced limit for
+/// each turn. A founding order beyond today's limit was never tried.
+pub fn remember_refused_settlements_on_schedule(
+    inner: Box<dyn Ai + Send>,
+    limit: impl Fn(u32) -> Option<NonZeroUsize> + Send + Clone + 'static,
+) -> Box<dyn Ai + Send> {
     Box::new(Settlements {
         inner,
-        limit: limit.map_or(usize::MAX, NonZeroUsize::get),
+        limit,
         memory: Memory::default(),
     })
 }
 
-struct Settlements {
+struct Settlements<F> {
     inner: Box<dyn Ai + Send>,
-    limit: usize,
+    limit: F,
     memory: Memory,
 }
 
@@ -114,7 +123,10 @@ impl Memory {
     }
 }
 
-impl Ai for Settlements {
+impl<F> Ai for Settlements<F>
+where
+    F: Fn(u32) -> Option<NonZeroUsize> + Send + Clone + 'static,
+{
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         // Only the observed planner gives the seat both creation tracking
         // and an observation of its own (no separate rival sight filter).
@@ -128,6 +140,7 @@ impl Ai for Settlements {
             return self.inner.take_turn(g, pid);
         }
         self.memory.observe(g, pid);
+        let limit = (self.limit)(g.turn).map_or(usize::MAX, NonZeroUsize::get);
         let waiting = g
             .player_unit_ids(pid)
             .into_iter()
@@ -146,7 +159,7 @@ impl Ai for Settlements {
         }
         self.inner.take_turn(g, pid);
         g.blocked_city_sites = original;
-        self.memory.submitted(g, pid, self.limit, waiting);
+        self.memory.submitted(g, pid, limit, waiting);
     }
 
     fn uses_player_observation(&self) -> bool {
@@ -182,7 +195,7 @@ impl Ai for Settlements {
     fn fork(&self) -> Option<Box<dyn Ai + Send>> {
         Some(Box::new(Self {
             inner: self.inner.fork()?,
-            limit: self.limit,
+            limit: self.limit.clone(),
             memory: self.memory.clone(),
         }))
     }

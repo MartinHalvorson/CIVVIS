@@ -123,32 +123,36 @@ function askForIt(wrong) {
     background: radial-gradient(ellipse at 50% 0%, #10231d 0%, #07110f 60%);
     color: #e8e2d2; font-family: Georgia, "Times New Roman", serif; padding: 24px;
   }
-  form { width: 100%; max-width: 340px; text-align: center; }
+  main { width: 100%; max-width: 340px; }
+  form { width: 100%; text-align: center; }
   h1 { margin: 0; font-size: 34px; font-weight: 400; letter-spacing: 0.34em; text-indent: 0.34em; color: #d7b66a; }
-  p { margin: 10px 0 30px; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: #6f8279; }
+  p { margin: 10px 0 30px; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: #93aba0; }
   input {
     width: 100%; padding: 13px 16px; font-size: 17px; font-family: inherit; text-align: center;
     letter-spacing: 0.3em; color: #e8e2d2; background: #0d1a17;
     border: 1px solid #24413a; border-radius: 7px; outline: none;
   }
+  input::placeholder { color: #8ba398; opacity: 1; }
   input:focus { border-color: #d7b66a; }
+  input:focus-visible { outline: 2px solid #d7b66a; outline-offset: 2px; }
   button {
     width: 100%; margin-top: 12px; padding: 12px; font-size: 13px; font-family: inherit;
     letter-spacing: 0.24em; text-transform: uppercase; cursor: pointer;
     color: #15221c; background: #d7b66a; border: 0; border-radius: 7px;
   }
   button:hover { background: #f6e4ac; }
-  .wrong { margin-top: 16px; font-size: 12px; letter-spacing: 0.14em; color: #c98b7a; }
+  button:focus-visible { outline: 2px solid #f6e4ac; outline-offset: 2px; }
+  .wrong { margin-top: 16px; font-size: 12px; letter-spacing: 0.14em; color: #e5a695; }
 </style></head>
 <body>
-  <form method="POST">
+  <main><form method="POST">
     <h1>CIVVIS</h1>
     <p>Test build</p>
     <input name="password" type="password" autofocus autocomplete="current-password"
            aria-label="Password" placeholder="password">
     <button type="submit">Enter</button>
-    ${wrong ? '<div class="wrong">That is not the password.</div>' : ""}
-  </form>
+    ${wrong ? '<div class="wrong" role="alert">That is not the password.</div>' : ""}
+  </form></main>
 </body></html>`;
   return new Response(page, {
     status: wrong ? 401 : 200,

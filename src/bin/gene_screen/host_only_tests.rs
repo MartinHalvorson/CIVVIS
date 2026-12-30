@@ -68,3 +68,47 @@ fn seat_genes_are_added_to_the_genome() {
     let after = (played(&ai), ai.idle_faith_patronage, ai.lane_great_people);
     assert_eq!(after, (before.0, true, false));
 }
+
+/// A filmed table seats one of each strategy: five seats play five lanes in
+/// every game, in no fixed order, and a sixth starts the list again.
+#[test]
+fn one_of_each_lane_deals_every_lane_once() {
+    let mix = civvis::ai::player::parse_targets("civvis,religion,culture,science,domination")
+        .expect("the filmed line-up");
+    let mut orders = BTreeSet::new();
+    for seed in 5_600_000..5_600_040 {
+        let dealt: Vec<&str> = (0..6)
+            .map(|rank| lane_in_turn(seed, rank, &mix).as_str())
+            .collect();
+        let once: BTreeSet<&str> = dealt[..5].iter().copied().collect();
+        assert_eq!(once.len(), 5, "{seed}: {dealt:?}");
+        assert_eq!(dealt[5], dealt[0]);
+        orders.insert(dealt);
+    }
+    assert!(orders.len() > 20, "{} orders in 40 games", orders.len());
+}
+
+/// `--lane-genes` refuses a lane or a tag it does not know, and reads the rest.
+#[test]
+fn lane_genes_are_read_by_lane() {
+    let read = options::read_lane_genes(r#"{"science": ["idle-faith-patronage"], "civvis": []}"#)
+        .expect("both lanes are known");
+    assert_eq!(read["science"], ["idle-faith-patronage"]);
+    assert!(options::read_lane_genes(r#"{"science": ["no-such-gene"]}"#).is_err());
+    assert!(options::read_lane_genes(r#"{"no-such-lane": []}"#).is_err());
+}
+
+/// `--auto-arms-off`: a seat's key names its own draw of the rules a large game
+/// without Barbarians arms by itself. All of them go at 1000, and a seat
+/// without the flag plays every one.
+#[test]
+fn a_seat_leaves_its_own_draw_of_the_auto_armed_rules_off() {
+    let mut keys = BTreeSet::new();
+    for seed in 5_600_000..5_600_020 {
+        for index in 0..10 {
+            assert_eq!(auto_arm_key(seed, index), auto_arm_key(seed, index));
+            keys.insert(auto_arm_key(seed, index));
+        }
+    }
+    assert_eq!(keys.len(), 200, "no two seats of a batch share a draw");
+}

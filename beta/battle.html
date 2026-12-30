@@ -5,17 +5,111 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
 <title>Battle CIVVIS AI in Civ 6 · CIVVIS.ai</title>
-<meta name="description" content="Replace Civilization VI&#8217;s built-in AI in Single Player with CIVVIS&#8217;s full custom, no-cheat AI engine — free 1-click Steam Workshop mod, zero hidden cheats, 8 AI strategies, no app needed.">
+<meta name="description" content="Play Civilization VI Single Player against CIVVIS&#8217;s custom, no-cheat AI engine — free 1-click Steam Workshop mod with 8 strategies and no external app.">
 <link rel="canonical" href="https://civvis.ai/battle-civvis-ai-in-civ-6/">
 <meta property="og:site_name" content="CIVVIS.ai">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://civvis.ai/battle-civvis-ai-in-civ-6/">
 <meta property="og:title" content="Battle CIVVIS AI in Civ 6 · CIVVIS.ai">
-<meta property="og:description" content="Replace Civilization VI&#8217;s built-in AI in Single Player with CIVVIS&#8217;s full custom, no-cheat AI engine — free 1-click Steam Workshop mod, zero hidden cheats, 8 AI strategies, no app needed.">
+<meta property="og:description" content="Play Civilization VI Single Player against CIVVIS&#8217;s custom, no-cheat AI engine — free 1-click Steam Workshop mod with 8 strategies and no external app.">
 <meta property="og:image" content="https://civvis.ai/home/assets/battle-civ6-card.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "CIVVIS AI fix",
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Windows, macOS, Linux",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "url": "https://civvis.ai/battle-civvis-ai-in-civ-6/",
+      "downloadUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201",
+      "softwareHelp": "https://civvis.ai/battle-civvis-ai-in-civ-6/#faq",
+      "image": "https://civvis.ai/home/assets/battle-civ6-card.jpg",
+      "license": "https://opensource.org/licenses/MIT",
+      "description": "Free open-source Civilization VI Steam Workshop AI mod with eight deterministic, no-cheat strategies running offline inside Single Player."
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is CIVVIS AI fix an LLM (like ChatGPT)? Does it need internet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No — CIVVIS is a fast, deterministic game-strategy engine built directly into the Steam Workshop mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do CIVVIS AI opponents cheat or get extra bonuses?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No — every CIVVIS opponent obeys full fog of war and normal Civilization VI rules with zero hidden cheats. By default CIVVIS bonuses matches your game difficulty, or you can pick Lv 4 (Prince) - No bonuses up to Lv 10 (Deity+2) independently in Advanced Setup."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What difficulty should I pick for my first game against CIVVIS?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Because CIVVIS executes coordinated victory plans instead of relying on huge handicaps, start with Lv 4 (Prince) - No bonuses under Advanced Setup → CIVVIS bonuses for a true zero-cheat first match (even if you usually beat stock Emperor–Deity), then step up through King, Emperor, Immortal, Deity, or Deity+2 as desired."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which Civilization VI rulesets, expansions, and platforms work?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The Steam Workshop mod runs inside Civilization VI on Windows, macOS, and Linux / Steam Deck with Standard Rules, Rise and Fall, and Gathering Storm (no expansion required). Official game modes work alongside CIVVIS; scenarios and the tutorial keep stock AI."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does CIVVIS AI fix work with other Civ VI mods?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RomanHoliday’s AI Rework / RHAI, Real Strategy, or AI+)."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What do CIVVIS ready, CIVVIS active, CIVVIS partial, and CIVVIS stopped mean in Reports?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Under Reports → Global, CIVVIS ready appears on turn 1 before the first computer turn finishes; CIVVIS active confirms the built-in engine is issuing orders; CIVVIS partial means one opponent briefly fell back for a turn while others keep running CIVVIS; and if CIVVIS stopped appears, reload your save to restart the built-in engine."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Turns feel slow late game or HUD flashes between turns — what should I change?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Version 17+ ends opponent turns without map flicker or opponent unit sounds and spreads late-game scans to avoid freezes. On large maps, enable Faster CIVVIS turns and/or Hide HUD between turns in Advanced Setup, or use the optional desktop app in Gathering Storm."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need the desktop app to play Single Player?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No — the Steam Workshop mod runs the full CIVVIS AI engine offline inside Civilization VI for Single Player with no extra download. Install the optional desktop app only if you want faster native turn speeds in Gathering Storm or Hot Seat play."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   /* The home page's own palette, header and cards (`beta/landing.html`), as
@@ -365,6 +459,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -394,6 +489,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro, .bt-setup-hint { max-width: 860px; margin: 6px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
@@ -408,10 +510,13 @@
   .bt-hero-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
   .bt-hero-jumps { display: flex; flex-wrap: wrap; gap: 6px; }
   .bt-jump {
-    display: inline-flex; align-items: center; gap: 4px;
+    display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
     padding: 5px 11px; border: 1px solid var(--border-strong); border-radius: 999px;
     background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 600;
-    line-height: 1.3; text-decoration: none; white-space: nowrap;
+    line-height: 1.3; text-align: left; text-decoration: none;
+  }
+  #steam-workshop, #strategies, #bonus-levels, #faq, #ai-compare, #full-engine, #desktop-app {
+    scroll-margin-top: 16px;
   }
   .bt-jump:hover, .bt-jump:focus-visible { border-color: var(--accent); color: #fff; background: var(--panel-raised); }
   .bt-jump.is-primary {
@@ -498,15 +603,17 @@
   .bt-ws-head b { color: #fff; font-size: 14px; font-weight: 800; line-height: 1.25; }
   .bt-ws-ico { width: 18px; height: 18px; margin-left: auto; flex: none; color: #73cfff; opacity: 0.9; }
   .bt-ws-step b { color: #fff; }
+  .bt-ws-step a { color: var(--accent); text-decoration: none; }
+  .bt-ws-step a:hover, .bt-ws-step a:focus-visible { text-decoration: underline; }
   .bt-ws-foot {
     margin-top: auto; padding-top: 8px;
     border-top: 1px solid rgba(102, 192, 244, 0.14);
     color: #9ab3c7; font-size: 12px; line-height: 1.45;
   }
-  .bt-statuses { display: grid; gap: 5px; margin: 2px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: #afc6d8; line-height: 1.4; }
-  .bt-statuses li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 6px; }
+  .bt-statuses { display: grid; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: #afc6d8; line-height: 1.4; }
+  .bt-statuses li { display: grid; grid-template-columns: 98px minmax(0, 1fr); align-items: start; gap: 8px; }
   .bt-stat-pill {
-    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    display: inline-block; justify-self: start; padding: 2px 8px; border-radius: 999px;
     font-size: 11px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap;
   }
   .bt-stat-pill.is-active { background: #15412f; color: #7fe0a8; box-shadow: inset 0 0 0 1px rgba(127, 224, 168, 0.35); }
@@ -534,7 +641,8 @@
     padding: 5px 8px; border: 1px solid rgba(102, 192, 244, 0.14); border-radius: 5px;
     background: rgba(18, 31, 46, 0.7); color: #8da6bc; font-size: 11.5px;
   }
-  .bt-mock-row.is-dim { opacity: 0.62; }
+  .bt-mock-row.is-dim { border-color: rgba(102, 192, 244, 0.08); background: rgba(18, 31, 46, 0.45); color: #8da6bc; }
+  .bt-mock-row.is-dim .bt-mock-select { opacity: 0.85; }
   .bt-mock-row.is-focus {
     border-color: rgba(215, 182, 106, 0.65); background: rgba(31, 51, 74, 0.92); color: #fff;
     box-shadow: 0 0 0 1px rgba(215, 182, 106, 0.18);
@@ -605,11 +713,48 @@
   }
   .bt-proof { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 2px 0 0; }
   .bt-proof-card {
+    display: flex; flex-direction: column; min-width: 0;
     padding: 10px 13px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: var(--radius-sm);
     background: rgba(16, 22, 31, 0.55); font-size: 13px; line-height: 1.45; color: #afc6d8;
   }
   .bt-proof-card b { color: #fff; }
   .bt-proof-card > b:first-child { display: block; margin-bottom: 2px; font-size: 14.5px; font-weight: 800; }
+  .bt-mini-ui { display: grid; gap: 5px; margin-top: auto; padding-top: 8px; }
+  .bt-mini-alert {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px;
+    padding: 4px 8px; border: 1px solid rgba(102, 192, 244, 0.18); border-radius: 5px;
+    background: rgba(11, 21, 33, 0.86); color: #dceaf7; font-size: 11.5px; line-height: 1.35;
+  }
+  .bt-mini-alert-lead { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .bt-mini-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .bt-mini-dot.is-sci { background: #5fa8ff; }
+  .bt-mini-dot.is-rel { background: #e8c97a; }
+  .bt-mini-dot.is-dip { background: #4fd1b5; }
+  .bt-mini-jump { color: #7ac9f7; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+  .bt-mini-hover {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    padding: 6px 8px; border: 1px solid rgba(215, 182, 106, 0.48); border-radius: 6px;
+    background: rgba(11, 21, 33, 0.9);
+  }
+  .bt-mini-badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px;
+    border: 1.5px solid #e8c97a; border-radius: 5px; background: rgba(31, 53, 78, 0.92);
+    color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap;
+  }
+  .bt-mini-crest {
+    display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+    background: linear-gradient(135deg, #8b1e2b, #d7b66a); color: #16100a; font-size: 10px; font-weight: 800;
+  }
+  .bt-mini-tip { min-width: 0; font-size: 11.5px; line-height: 1.3; }
+  .bt-mini-tip b { display: block; color: #fff; font-size: 12px; }
+  .bt-mini-tip span { color: #f6e1a2; font-weight: 700; }
+  .bt-mini-elo {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px;
+    padding: 5px 8px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: 5px;
+    background: rgba(18, 36, 52, 0.8); font-size: 11.5px; line-height: 1.35;
+  }
+  .bt-mini-elo b { color: #f6e1a2; font-weight: 800; }
+  .bt-mini-elo span { color: #84ddd0; font-weight: 700; }
   .bt-roster {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
     margin: 0 0 8px; padding: 0; list-style: none;
@@ -706,24 +851,29 @@
   .bt-bonus-tag.is-fair { border-color: rgba(110, 219, 159, 0.6); background: rgba(16, 58, 42, 0.85); color: #9cf0c0; }
   .bt-bonus-tag.is-gold { border-color: rgba(232, 201, 122, 0.6); background: rgba(62, 48, 18, 0.85); color: #fce8b3; }
   .bt-bonus-note { margin: 0 0 6px; color: #9ab3c7; font-size: 12.5px; line-height: 1.5; }
-  @media (max-width: 639px) {
+  @media (max-width: 859px) {
     .bt-bonus-tbl { min-width: 0; display: block; border: 0; background: none; }
     .bt-bonus-tbl thead { display: none; }
     .bt-bonus-tbl tbody { display: grid; gap: 8px; }
     .bt-bonus-tbl tr {
-      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px;
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px;
       padding: 10px 11px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: 8px;
       background: rgba(14, 23, 35, 0.85);
     }
     .bt-bonus-tbl tr.is-fair { border-color: rgba(110, 219, 159, 0.45); background: rgba(22, 68, 49, 0.45); }
     .bt-bonus-tbl tr.is-deity { border-color: rgba(102, 192, 244, 0.4); background: rgba(26, 52, 80, 0.36); }
     .bt-bonus-tbl tr.is-beyond { border-color: rgba(232, 201, 122, 0.45); background: rgba(58, 46, 18, 0.38); }
-    .bt-bonus-tbl tbody th { grid-column: 1 / -1; padding: 0 0 3px; border: 0; background: none; font-size: 13.5px; white-space: normal; }
-    .bt-bonus-tbl td {
-      display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
-      padding: 4px 8px; border: 0; border-radius: 5px; background: rgba(16, 22, 31, 0.52);
-      font-size: 12.5px; text-align: right;
+    .bt-bonus-tbl tbody th {
+      grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px;
+      padding: 0 0 3px; border: 0; background: none; font-size: 13.5px; white-space: normal;
     }
+    .bt-bonus-tbl .bt-bonus-tag { margin-left: 0; }
+    .bt-bonus-tbl td {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+      padding: 5px 8px; border: 0; border-radius: 5px; background: rgba(16, 22, 31, 0.52);
+      font-size: 13px; text-align: left;
+    }
+    .bt-bonus-tbl td.is-num { text-align: left; white-space: normal; }
     .bt-bonus-tbl tr.is-fair th, .bt-bonus-tbl tr.is-stock th, .bt-bonus-tbl tr.is-deity th, .bt-bonus-tbl tr.is-beyond th { background: none; }
     .bt-bonus-tbl tr.is-fair td, .bt-bonus-tbl tr.is-stock td, .bt-bonus-tbl tr.is-deity td, .bt-bonus-tbl tr.is-beyond td { background: rgba(16, 22, 31, 0.48); }
     .bt-bonus-tbl td::before {
@@ -732,6 +882,9 @@
     }
     .bt-bonus-tbl td.is-units { grid-column: 1 / -1; display: block; text-align: left; }
     .bt-bonus-tbl td.is-units::before { display: block; margin-bottom: 2px; }
+  }
+  @media (max-width: 539px) {
+    .bt-bonus-tbl tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .bt-desktop + .bt-setup-hint { margin-bottom: 12px; }
   @media (max-width: 759px) {
@@ -812,9 +965,9 @@
     transition: background 140ms ease, box-shadow 140ms ease, transform 140ms ease;
   }
   .bt-btn:not(.is-off):hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36); }
-  .bt-btn small { color: rgba(255, 255, 255, 0.78); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; }
-  .bt-btn.is-steam { background: linear-gradient(90deg, #1a44c2 35%, #47bfff); }
-  .bt-btn.is-steam:hover, .bt-btn.is-steam:focus-visible { background: linear-gradient(90deg, #2352d6 35%, #73cfff); }
+  .bt-btn small { color: rgba(255, 255, 255, 0.90); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; }
+  .bt-btn.is-steam { background: linear-gradient(90deg, #153c96 30%, #1d64b8); }
+  .bt-btn.is-steam:hover, .bt-btn.is-steam:focus-visible { background: linear-gradient(90deg, #1b49b0 30%, #2472cc); }
   .bt-btn.is-battle { background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5); }
   .bt-btn.is-battle:hover, .bt-btn.is-battle:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); }
   .bt-btn.is-workshop { background: #1555ad; border: 1px solid #6cbcf4; }
@@ -825,15 +978,17 @@
 
   /* A button of Civ 6, CIVVIS or the system, in the words on it. */
   .bt-ui {
-    display: inline-block; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 4px;
+    display: inline-block; max-width: 100%; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 4px;
     background: #2b3646; color: #fff; font-size: 0.92em; font-weight: 700; line-height: 1.55; white-space: nowrap;
     box-shadow: 0 1px 0 #0d1218;
   }
+  @media (max-width: 479px) { .bt-ui { white-space: normal; } }
   .bt-ui.is-battle { border-color: #c9d1d8; background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); }
 
   .bt-list { display: grid; gap: 7px; margin: 0; padding-left: 18px; color: var(--text); font-size: 14px; line-height: 1.55; }
   .bt-list li::marker { color: var(--step-ink, var(--faint)); }
   .bt-list a, .bt-after a, .bt-more a { color: var(--accent); }
+  .bt-list a:focus-visible, .bt-after a:focus-visible, .bt-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .bt-step code, .bt-more code { padding: 0 4px; border-radius: 3px; background: #11161d; color: #d7e7f5; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 
   .bt-chip { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: #2b3646; color: var(--text); font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -873,7 +1028,10 @@
   .bt-phone button {
     min-height: 44px; padding: 8px 16px; border: 1px solid var(--accent); border-radius: 7px;
     background: transparent; color: #fff; font: 700 15px var(--sans); cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease;
   }
+  .bt-phone button:hover, .bt-phone button:focus-visible { background: rgba(102, 192, 244, 0.14); border-color: #9ad4ff; }
+  .bt-phone button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* Troubleshooting and alternate game flows. */
   .bt-play { margin: 22px 0 0; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
@@ -908,8 +1066,13 @@
   .foot-link.is-workshop { border-color: #6cbcf4; background: #1555ad; color: #fff; }
   .foot-link.is-workshop:hover, .foot-link.is-workshop:focus-visible { background: #1b64bf; border-color: #9ad4ff; }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  .site-foot p a { color: var(--muted); }
+  .site-foot p a:hover, .site-foot p a:focus-visible { color: #fff; }
+  .site-foot p a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (pointer: coarse) {
-    .bt-workshop .bt-check a { padding: 5px 0; }
+    .bt-workshop .bt-check a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; }
+    .bt-copy, .foot-link { min-height: 36px; }
+    .bt-more summary { padding: 8px 0; }
   }
 </style>
 <noscript><style>.bt-panel[hidden] { display: block; } .bt-panel + .bt-panel { margin-top: 18px; } .bt-os, .bt-copy { display: none; }</style></noscript>
@@ -963,12 +1126,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -977,6 +1148,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -1009,7 +1185,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../home/#report">
+      <a class="utility-link" href="../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -1020,11 +1196,11 @@
       <div class="bt-hero-head">
         <h2 class="bt-title">Battle CIVVIS AI in Civ&nbsp;6&nbsp;<span aria-hidden="true">⚔️</span></h2>
         <nav class="bt-hero-jumps" aria-label="Jump to section">
-          <a class="bt-jump is-primary" href="#steam-workshop">Free Steam Workshop install <span aria-hidden="true">↓</span></a>
-          <a class="bt-jump" href="#strategies">8 strategies <span aria-hidden="true">↓</span></a>
-          <a class="bt-jump" href="#bonus-levels">Bonus tiers <span aria-hidden="true">↓</span></a>
-          <a class="bt-jump" href="#ai-compare">How it compares <span aria-hidden="true">↓</span></a>
-          <a class="bt-jump" href="#desktop-app">Desktop app <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump is-primary" href="#steam-workshop" title="Jump to the 3-step free Steam Workshop install guide">Free Steam Workshop install <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#strategies" title="Open all 8 built-in CIVVIS AI playbooks and counterplay guides">8 strategies <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#bonus-levels" title="Open the full table of independent CIVVIS AI bonus levels (Prince to Deity+2)">Bonus tiers <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#ai-compare" title="Compare CIVVIS AI fix with stock Firaxis AI and weight-tweak mods like RomanHoliday&#8217;s AI Rework (RHAI)">How it compares <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#desktop-app" title="Jump to the optional desktop app for faster Gathering Storm turns or Hot Seat">Desktop app <span aria-hidden="true">↓</span></a>
         </nav>
       </div>
       <p class="bt-setup-hint">Replace <cite>Civilization VI</cite>&#8217;s built-in computer opponents with CIVVIS&#8217;s open-source AI engine via the free Steam Workshop mod — no separate app needed for Single Player.</p>
@@ -1045,7 +1221,7 @@
       <p class="bt-version-note">Already subscribed? Check <b>Additional Content → Mods</b>: in <b>version 13 or later</b>, all eight CIVVIS strategies and their unit tactics run inside the game. On <b>version 12</b>, Civ VI moves the units without the <a href="#desktop-app">desktop app</a> in Gathering Storm.</p>
       <div class="bt-phone" id="bt-phone" hidden>
         <p><b>On your phone?</b> You can subscribe on Steam from here. Steam puts the mod on your computer the next time you open it there. The app has to be downloaded on the computer.</p>
-        <button type="button">Send this page to my computer</button>
+        <button type="button" title="Share or copy this setup link so you can open it on your computer">Send this page to my computer</button>
       </div>
     </div>
 
@@ -1054,7 +1230,7 @@
         <p class="bt-kicker">Recommended · Single Player · Public beta</p>
         <h3 id="bt-mod-title">CIVVIS AI fix is now on the Steam Workshop</h3>
       </div>
-      <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
+      <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener" title="Open CIVVIS AI fix (Steam Workshop ID 3859997201) in a new tab">Open Steam Workshop <span aria-hidden="true">↗</span></a>
       <div class="bt-workshop-body">
         <p class="intro">Free 1-click Single Player install — fast deterministic game AI (not an LLM) running 100% offline inside <cite>Civilization VI</cite> with no separate app.</p>
         <ol class="bt-ws-steps" aria-label="Three-step Steam Workshop setup">
@@ -1075,7 +1251,8 @@
               <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="17" cy="17" r="2.5"/></svg>
             </div>
             <div>Leave <b>Choose AI</b> on its default (below <b>Game Modes</b> in Gathering Storm) with <b>Computer</b> opponents — usual bonuses from Prince up, or set <b>CIVVIS bonuses</b> independently in Advanced Setup.</div>
-            <div class="bt-ws-foot">Windows, macOS &amp; Linux · Standard Rules, Rise &amp; Fall &amp; Gathering Storm (disable other AI overhauls like RHAI; UI mods like Quick Deals work).</div>
+            <div><b>First match?</b> Try zero-bonus Prince first (<a href="#bonus-levels" title="Open the full table of independent CIVVIS AI bonus levels from zero-bonus Prince to Deity+2">see bonus tiers</a>).</div>
+            <div class="bt-ws-foot">Windows, macOS &amp; Linux · Standard Rules, Rise &amp; Fall &amp; Gathering Storm (disable other AI overhauls like RomanHoliday&#8217;s AI Rework / RHAI; UI mods like Quick Deals work).</div>
           </li>
           <li class="bt-ws-step">
             <div class="bt-ws-head">
@@ -1112,7 +1289,7 @@
                 <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span> <span>CIVVIS competition tactics</span></div>
                 <div class="bt-mock-check"><span class="bt-mock-box is-off" aria-hidden="true"></span> <span>CIVVIS open playbooks</span></div>
               </div>
-              <div class="bt-screen-cap">Leave on default or decouple AI opponent handicaps from your own.</div>
+              <div class="bt-screen-cap">Leave on default or set AI bonuses separately from your difficulty.</div>
             </div>
             <div class="bt-screen">
               <div class="bt-screen-bar"><span>Reports → Global</span> <small>Turn 2+</small></div>
@@ -1122,71 +1299,90 @@
                   <span class="bt-mock-tab">Resources</span>
                   <span class="bt-mock-tab is-active">CIVVIS active</span>
                 </div>
-                <div class="bt-mock-sub">Opens <b>Your Elo</b> (offline pace), <b>Victory pace</b>, and all 8 strategy playbooks.</div>
+                <div class="bt-mock-sub">Opens <b>Your Elo</b> (offline estimate), <b>Victory pace</b>, and all 8 strategy playbooks.</div>
               </div>
               <div class="bt-screen-cap">Green status confirms the built-in CIVVIS engine is playing.</div>
             </div>
           </div>
         </div>
         <div class="bt-proof">
-          <div class="bt-proof-card"><b>What to expect between turns</b> You can pan or zoom around your empire, inspect a city, or select a unit while opponents plan, and your HUD and audio normally stay steady. Prefer less flashing between turns? Check <b>Hide HUD between turns</b> in Advanced Setup (you can still watch the map, answer leaders, and press Escape).</div>
-          <div class="bt-proof-card"><b>Fair trades &amp; turn speed tips</b> CIVVIS opponents price deals fairly (Quick Deals supported) and never offer exploitative free gifts. Because a full engine runs locally inside Civ VI, try <b>Faster CIVVIS turns</b> in Advanced Setup on large maps.</div>
-          <div class="bt-proof-card"><b>Built-in victory threat alerts</b> Stock Civ VI only warns about Culture Victory. CIVVIS also notifies you when an opponent nears a Religious, Science, or Diplomatic victory — click any alert to jump straight to the decisive city or seen capital.</div>
-          <div class="bt-proof-card"><b>Portrait hover &amp; offline Your Elo</b> Hover any met leader&#8217;s top-right portrait to see their CIVVIS strategy and bonus tier (on by default), or press Escape / open <b>Reports → Global → CIVVIS active</b> for an offline pace estimate.</div>
+          <div class="bt-proof-card"><b>What to expect between turns</b> <span>You can pan or zoom around your empire, inspect a city, or select a unit while opponents plan — in v17+, the map stays flicker-free, opponent unit sounds stay silent, and your HUD and audio normally stay steady. Prefer an even quieter wait? Check <b>Hide HUD between turns</b> in Advanced Setup (you can still watch the map, answer leaders, and press Escape).</span></div>
+          <div class="bt-proof-card"><b>Fair trades &amp; turn speed tips</b> <span>CIVVIS opponents price deals fairly (Quick Deals supported, zero exploitative free gifts) and push back against runaway leaders instead of signing free alliances. Because a full engine runs locally inside Civ VI, try <b>Faster CIVVIS turns</b> in Advanced Setup on large maps.</span></div>
+          <div class="bt-proof-card">
+            <b>Built-in victory threat alerts</b>
+            <span>Stock Civ VI only warns about Culture Victory. CIVVIS also notifies you when an opponent nears a Religious, Science, or Diplomatic victory — click any alert to jump to the decisive city or seen capital:</span>
+            <div class="bt-mini-ui" aria-label="Example in-game CIVVIS victory alerts">
+              <div class="bt-mini-alert"><span class="bt-mini-alert-lead"><i class="bt-mini-dot is-sci" aria-hidden="true"></i><span><b>Science:</b> Germany Needs One More Launch</span></span><span class="bt-mini-jump">Click → Capital</span></div>
+              <div class="bt-mini-alert"><span class="bt-mini-alert-lead"><i class="bt-mini-dot is-rel" aria-hidden="true"></i><span><b>Religion:</b> Spain Needs One More City</span></span><span class="bt-mini-jump">Click → City</span></div>
+              <div class="bt-mini-alert"><span class="bt-mini-alert-lead"><i class="bt-mini-dot is-dip" aria-hidden="true"></i><span><b>Diplomacy:</b> Canada Has 16 of 20 Points</span></span><span class="bt-mini-jump">Click → Capital</span></div>
+            </div>
+          </div>
+          <div class="bt-proof-card">
+            <b>Portrait hover &amp; offline Your Elo</b>
+            <span>Hover any met leader&#8217;s top-right portrait to see their strategy and bonus tier (on by default). Press Escape, open <b>Reports → Global → CIVVIS active</b>, or check the <b>Victory/Defeat</b> screen for your offline <b>Your Elo</b> estimate with live win/loss stakes (starts turn 10 Online / turn 20 Standard):</span>
+            <div class="bt-mini-ui" aria-label="Example leader portrait tooltip and offline Your Elo estimate">
+              <div class="bt-mini-hover">
+                <span class="bt-mini-badge"><span class="bt-mini-crest" aria-hidden="true">R</span>Rome</span>
+                <div class="bt-mini-tip"><b>Trajan (Rome)</b><span>Lv 4 (Prince) CIVVIS MoonshotMaven</span></div>
+              </div>
+              <div class="bt-mini-elo"><b>Your Elo · 1580</b><span>Closest to Emperor · Win 1720 / Loss 1390</span></div>
+            </div>
+          </div>
         </div>
         <p class="bt-check">
-          <a href="../charts/elo-rankings/">See live ELO Rankings →</a>
+          <a href="../charts/elo-rankings/" title="Compare no-cheat CIVVIS strategies against Prince–Deity Firaxis AI and AI mods">See live ELO Rankings →</a>
           <span class="bt-sep" aria-hidden="true">·</span>
-          <a href="../charts/win-analytics/">Win Analytics →</a>
+          <a href="../charts/win-analytics/" title="See CIVVIS win rates by AI difficulty level and victory timing charts">Win Analytics →</a>
           <span class="bt-sep" aria-hidden="true">·</span>
-          <a href="../charts/tournaments/">Tournaments (vs. Firaxis &amp; RHAI) →</a>
+          <a href="../charts/tournaments/" title="Browse CIVVIS tournament results against Firaxis AI and AI mods such as RomanHoliday&#8217;s AI Rework (RHAI)">Tournaments (vs. Firaxis &amp; RHAI) →</a>
           <span class="bt-sep" aria-hidden="true">·</span>
-          <a href="../charts/unreviewed-gen-ai-charts/#civ-fix">See CIVVIS vs. Firaxis results →</a>
+          <a href="../charts/unreviewed-gen-ai-charts/#civ-fix" title="Early v4–v8 priority-only Steam mod tests against Firaxis AI; see ELO Rankings and Win Analytics for full v13+ engine results">Early mod benchmarks (v4–v8) →</a>
         </p>
       </div>
       <details class="bt-ai-help">
-        <summary>Other AI choices and setup help</summary>
+        <summary title="Expand lineup options, Advanced Setup switches, Your Elo details, and multiplayer notes">Other AI choices and setup help</summary>
         <ul class="bt-list">
           <li><b>Finding the menu:</b> In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. Because the Steam Workshop mod is pure SQL/Lua inside Civ VI, it runs on Windows, macOS, and Linux / Steam Deck with Standard Rules, Rise and Fall, and Gathering Storm (primarily tested on macOS). If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</li>
           <li><b>Mod versions &amp; defaults:</b> Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</li>
           <li><b>Built-in planner (version 13+):</b> In Single Player, the mod runs cities, research, deals and unit orders inside Civ VI — leave the app closed to use it. If the report says <b>CIVVIS stopped</b>, Civ VI takes over moves; reload the save to try again.</li>
           <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights opponents toward the highest-ranked strategies on this site, and each opponent keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>Strongest</b> to focus opponents on Science and Culture (in Single Player with three, five, or seven opponents and all victories enabled, one can also pursue Religion). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
-          <li><b>Bonuses &amp; difficulty:</b> <b>CIVVIS bonuses</b> defaults to <b>Match game difficulty</b> — From Prince up, it gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
+          <li><b>Bonuses &amp; difficulty:</b> <b>CIVVIS bonuses</b> defaults to <b>Match game difficulty</b>. From Prince up, it gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
           <li><b>Built-in victory warnings:</b> Stock Civ VI only warns about Culture Victory. CIVVIS AI fix also adds fair World-Rankings alerts when an opponent nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital.</li>
           <li><b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings).</li>
           <li><b>CIVVIS last sightings</b> (optional in Advanced Setup) lets CIVVIS opponents remember plot details and foreign cities as they last saw them under fog of war — after reloading a save, they must scout those places again.</li>
           <li><b>Show CIVVIS strategies</b> is on by default in new Single Player and Hot Seat games. Hover over the portrait of a CIVVIS leader you&#8217;ve met to see their strategy and bonuses. To hide them, uncheck the box below <b>Choose AI</b>. If your version leaves it off, check it before starting. To see recent decisions in Reports, turn on <b>CIVVIS open playbooks</b> in Advanced Setup.</li>
-          <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> pace estimate (from turn 10 on Online speed or turn 20 on Standard), or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
-          <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game. From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
+          <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> estimate with live win/loss stakes (starts turn 10 on Online speed or turn 20 on Standard), see your final match Elo on the <b>Victory/Defeat</b> screen, or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
+          <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game (for full native CIVVIS turns in Hot Seat, use the <a href="#desktop-app">optional desktop app</a> below). From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
         </ul>
       </details>
       <details class="bt-ai-help" id="strategies">
-        <summary>Meet the 8 CIVVIS AI strategies</summary>
+        <summary title="Expand playbooks and counterplay tips for all eight built-in CIVVIS AI strategies">Meet the 8 CIVVIS AI strategies</summary>
         <p class="bt-roster-lead">Hover over any met leader&#8217;s top-right portrait in Civ VI to see their strategy and bonus tier (<b>Show CIVVIS strategies</b> is on by default), or open <b>Reports → Global → CIVVIS active</b> for these playbooks in-game. <a href="../charts/elo-rankings/">Compare live Elo ratings →</a></p>
         <ul class="bt-roster">
-          <li><b>JackOfAllTrades</b> <em>Adaptive</em> <span>Reads the table and pivots toward whichever victory path is most open.</span><small class="bt-counter"><b>Counterplay:</b> Watch which districts it stacks first to spot its pivot early, and keep pace in cities and Science.</small></li>
-          <li><b>ForwardSettle</b> <em>Expansion</em> <span>Same adaptive planner, founding new cities wherever another city pays back its cost.</span><small class="bt-counter"><b>Counterplay:</b> Scout chokepoints and settle key land first; watch for loyalty pressure and border wars.</small></li>
-          <li><b>HammerTime</b> <em>Industry</em> <span>Builds Mines, Workshops, and Factories first, then channels that production into an open victory.</span><small class="bt-counter"><b>Counterplay:</b> Contest Great Engineers, keep your Production up, and pillage Industrial Zones if war breaks out.</small></li>
-          <li><b>MoonshotMaven</b> <em>Science</em> <span>Prioritizes Campuses, industry, and Spaceports to race straight through space projects.</span><small class="bt-counter"><b>Counterplay:</b> Train spies before Rocketry, watch Science rankings for launches, and disrupt the leading Spaceport.</small></li>
-          <li><b>CultureShock</b> <em>Culture</em> <span>Builds a cultural core, Theater Squares, and Great Works to push Tourism.</span><small class="bt-counter"><b>Counterplay:</b> Build domestic tourists with Culture, contest early Great Writers, and watch Open Borders.</small></li>
-          <li><b>LeapOfFaith</b> <em>Religion</em> <span>Races for a Great Prophet, develops Holy Sites, and sends Apostles abroad.</span><small class="bt-counter"><b>Counterplay:</b> Protect your Holy Sites and keep Faith in reserve to defend your majority against Apostle waves.</small></li>
-          <li><b>SwingVote</b> <em>Diplomacy</em> <span>Courts city-states, banks Diplomatic Favor, and contests World Congress votes and Statue of Liberty.</span><small class="bt-counter"><b>Counterplay:</b> Check diplomatic standings before voting — Statue of Liberty is worth four points in Gathering Storm.</small></li>
-          <li><b>SiegeTheDay</b> <em>Domination</em> <span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span><small class="bt-counter"><b>Counterplay:</b> Scout capital approaches, protect ranged defenders behind walls, and deny safe airbases late.</small></li>
+          <li><b>JackOfAllTrades</b> <em>Adaptive</em> <span>Reads the table and pivots toward whichever victory path is most open.</span> <small class="bt-counter"><b>Counterplay:</b> Watch which districts it stacks first to spot its pivot early, and keep pace in cities and Science.</small></li>
+          <li><b>ForwardSettle</b> <em>Expansion</em> <span>Same adaptive planner, founding new cities wherever another city pays back its cost.</span> <small class="bt-counter"><b>Counterplay:</b> Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.</small></li>
+          <li><b>HammerTime</b> <em>Industry</em> <span>Builds Mines, Workshops, and Factories first, then channels that production into an open victory.</span> <small class="bt-counter"><b>Counterplay:</b> Contest Great Engineers, keep your Production up, and pillage Industrial Zones if war breaks out.</small></li>
+          <li><b>MoonshotMaven</b> <em>Science</em> <span>Prioritizes Campuses, industry, and Spaceports to race straight through space projects.</span> <small class="bt-counter"><b>Counterplay:</b> Train spies before Rocketry, watch Science rankings for launches, and disrupt the leading Spaceport.</small></li>
+          <li><b>CultureShock</b> <em>Culture</em> <span>Builds a cultural core, Theater Squares, and Great Works to push Tourism.</span> <small class="bt-counter"><b>Counterplay:</b> Build domestic tourists with Culture, contest early Great Writers, and watch Open Borders.</small></li>
+          <li><b>LeapOfFaith</b> <em>Religion</em> <span>Races for a Great Prophet, develops Holy Sites, and sends Apostles abroad.</span> <small class="bt-counter"><b>Counterplay:</b> Protect your Holy Sites and keep Faith in reserve to defend your majority against Apostle waves.</small></li>
+          <li><b>SwingVote</b> <em>Diplomacy</em> <span>Courts city-states, banks Diplomatic Favor, and contests World Congress votes and Statue of Liberty.</span> <small class="bt-counter"><b>Counterplay:</b> Check diplomatic standings before voting — Statue of Liberty is worth four points in Gathering Storm.</small></li>
+          <li><b>SiegeTheDay</b> <em>Domination</em> <span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span> <small class="bt-counter"><b>Counterplay:</b> Scout capital approaches, protect ranged defenders behind walls, and deny safe airbases late.</small></li>
         </ul>
+        <p class="bt-bonus-note">Watching older videos? <b>LeapOfFaith</b> was formerly HolyRoller, <b>CultureShock</b> was TouristTrap, and <b>HammerTime</b> was ProdMaxxer.</p>
       </details>
       <details class="bt-ai-help" id="bonus-levels">
-        <summary>Compare independent CIVVIS bonus levels (zero-bonus Prince to Deity+2)</summary>
+        <summary title="Expand the full table of independent CIVVIS AI yield, XP, combat, and starting-unit tiers">Compare independent CIVVIS bonus levels (zero-bonus Prince to Deity+2)</summary>
         <p class="bt-roster-lead">Set <b>Advanced Setup → CIVVIS bonuses</b> independently of your game difficulty (defaults to <b>Match game difficulty</b>). Human players, city-states, and stock Firaxis opponents keep their normal rules.</p>
         <div class="bt-cmp-scroll">
           <table class="bt-bonus-tbl">
             <thead>
               <tr>
-                <th scope="col">CIVVIS bonuses option</th>
-                <th scope="col" class="is-num">Sci / Cul / Faith</th>
-                <th scope="col" class="is-num">Prod / Gold</th>
-                <th scope="col" class="is-num">Unit XP</th>
-                <th scope="col" class="is-num">Combat</th>
-                <th scope="col">Extra starting units &amp; notes</th>
+                <th scope="col" title="Choice under Single Player → Advanced Setup → CIVVIS bonuses">CIVVIS bonuses option</th>
+                <th scope="col" class="is-num" title="Bonus percentage applied to AI Science, Culture, and Faith yields">Sci / Cul / Faith</th>
+                <th scope="col" class="is-num" title="Bonus percentage applied to AI Production and Gold yields">Prod / Gold</th>
+                <th scope="col" class="is-num" title="Bonus combat experience percentage gained by AI units">Unit XP</th>
+                <th scope="col" class="is-num" title="Flat Combat Strength bonus granted to AI units in battle">Combat</th>
+                <th scope="col" title="Bonus starting Warriors, Builders, and Settlers granted to AI civilizations on turn 1">Extra starting units &amp; notes</th>
               </tr>
             </thead>
             <tbody>
@@ -1258,17 +1454,20 @@
           </table>
         </div>
         <p class="bt-bonus-note">Lv 1 (Settler) &#8211; Lv 3 (Warlord) also give 0% AI bonuses. In Standard Rules, tiers from stock Prince up also include tech and civic boosts.</p>
+        <p class="bt-bonus-note"><b>Which difficulty should I pick first?</b> Because CIVVIS commits to real victory paths instead of relying purely on huge handicaps, try <b>Lv 4 (Prince) - No bonuses</b> first (even if you normally beat Emperor&#8211;Deity), then step up toward King, Deity, or Deity+2.</p>
       </details>
       <details class="bt-ai-help" id="faq">
-        <summary>Quick troubleshooting &amp; FAQ</summary>
+        <summary title="Expand answers on LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses">Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
+          <li><b>Do CIVVIS AI opponents cheat or get extra bonuses?</b> No — every CIVVIS opponent obeys full fog of war and normal Civ VI rules with zero undocumented cheats. By default, <b>CIVVIS bonuses</b> matches your game difficulty; to remove even Civ VI&#8217;s built-in Prince AI yields (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP), pick <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> (see the <a href="#bonus-levels">bonus table above</a>).</li>
+          <li><b>What difficulty should I pick for my first game?</b> Because CIVVIS executes coordinated victory plans instead of relying on huge handicaps, start with <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> for a true zero-cheat first match (even if you usually beat stock Emperor&#8211;Deity), then step up through King&#8211;Deity+2 as desired.</li>
           <li><b>Which rulesets, expansions &amp; game modes work?</b> The Steam Workshop mod runs inside Civ VI on <b>Windows, macOS, and Linux / Steam Deck</b> with <b>Standard Rules</b>, <b>Rise and Fall</b>, and <b>Gathering Storm</b> (no expansion required — only the optional desktop app below requires Apple silicon Mac or 64-bit Windows with Gathering Storm). Official game modes such as Barbarian Clans, Secret Societies, Heroes &amp; Legends, and Monopolies work alongside CIVVIS; scenarios and the tutorial keep stock AI.</li>
           <li><b>Missing Choose AI menu?</b> Open <b>Additional Content → Mods</b> from Civ VI&#8217;s main menu, confirm <b>CIVVIS AI fix</b> is enabled, and start a standard ruleset game (scenarios and the tutorial keep stock AI).</li>
-          <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
-          <li><b>Other mods:</b> UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RHAI, Real Strategy, or AI+).</li>
+          <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save — Workshop updates are tested so existing CIVVIS saves keep loading cleanly. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
+          <li><b>Other mods:</b> UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RomanHoliday&#8217;s AI Rework / RHAI, Real Strategy, or AI+).</li>
           <li><b>Report shows CIVVIS ready, CIVVIS partial, or CIVVIS stopped?</b> Seeing <b>CIVVIS ready</b> (or <b>Waiting</b>) is normal on turn 1 before the first computer turn finishes — reopen Reports after ending turn 1 to see <b>CIVVIS active</b>. If it reads <b>CIVVIS partial</b>, one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine. If <b>CIVVIS stopped</b> appears, Civ VI safely continues with CIVVIS priorities — reload your save to restart the built-in engine, or let Steam finish updating and restart Civ VI.</li>
-          <li><b>Turns feel slow late game or HUD flashes between turns?</b> CIVVIS runs a full strategy and unit-planning engine locally inside Civ VI. In <b>Advanced Setup</b>, check <b>Faster CIVVIS turns</b> (skips extra exploration re-checks while keeping full combat planning) and/or <b>Hide HUD between turns</b> (reduces flashing while keeping map viewing, leader screens, and the Escape menu). For even faster native turns in Gathering Storm, you can also try the optional desktop app below.</li>
+          <li><b>Turns feel slow late game or HUD flashes between turns?</b> Version 17+ ends opponent turns without map flicker or opponent unit sounds and spreads late-game scans to avoid freezes. For even quicker turns on large maps, check <b>Faster CIVVIS turns</b> (skips extra exploration re-checks while keeping full combat planning) and/or <b>Hide HUD between turns</b> in <b>Advanced Setup</b> — or try the optional desktop app below in Gathering Storm.</li>
           <li><b>Workshop mod vs. Desktop App:</b> The Steam Workshop mod runs everything offline inside Civ VI with no extra download for Single Player. Install the optional desktop app below only if you want faster native turn speeds in Gathering Storm or Hot Seat play.</li>
         </ul>
       </details>
@@ -1306,10 +1505,10 @@
         <table class="bt-cmp">
           <thead>
             <tr>
-              <th scope="col">Feature</th>
-              <th scope="col">Stock Firaxis AI</th>
-              <th scope="col">Weight-tweak AI mods (RHAI, Real Strategy, AI+)</th>
-              <th scope="col" class="is-civvis">CIVVIS AI fix</th>
+              <th scope="col" title="Aspect of Civilization VI AI gameplay and player experience compared">Feature</th>
+              <th scope="col" title="Civilization VI&#8217;s unmodded built-in computer opponent AI">Stock Firaxis AI</th>
+              <th scope="col" title="Traditional AI mods that tune Firaxis&#8217;s built-in database priority weights without replacing the turn planner">Weight-tweak AI mods (RomanHoliday&#8217;s AI Rework / RHAI, Real Strategy, AI+)</th>
+              <th scope="col" class="is-civvis" title="CIVVIS&#8217;s own deterministic custom AI engine compiled offline into the free Steam Workshop mod">CIVVIS AI fix</th>
             </tr>
           </thead>
           <tbody>
@@ -1335,7 +1534,7 @@
               <th scope="row">In-game tools &amp; alerts</th>
               <td data-col="Stock Firaxis AI">Culture Victory warning only</td>
               <td data-col="Weight-tweak AI mods">Standard Civ VI UI</td>
-              <td class="is-civvis" data-col="CIVVIS AI fix"><b>Offline Your Elo</b> pace estimate, <b>Victory pace</b> chart, <b>Religious/Science/Diplomatic</b> threat alerts, and <b>all 8 playbooks</b> in Reports</td>
+              <td class="is-civvis" data-col="CIVVIS AI fix"><b>Offline Your Elo</b> (pause, Reports &amp; end screen), <b>Victory pace</b> chart, <b>Religious/Science/Diplomatic</b> threat alerts, and <b>all 8 playbooks</b></td>
             </tr>
             <tr>
               <th scope="row">Setup &amp; cost</th>
@@ -1350,7 +1549,7 @@
         <a class="bt-jump is-primary" href="#steam-workshop">Install free Steam Workshop mod (3 steps) <span aria-hidden="true">↑</span></a>
         <a class="bt-jump" href="#strategies">Meet all 8 strategies <span aria-hidden="true">↑</span></a>
         <a class="bt-jump" href="#bonus-levels">Compare bonus tiers <span aria-hidden="true">↑</span></a>
-        <a class="bt-jump" href="../charts/elo-rankings/">See ELO Rankings (vs. Firaxis &amp; RHAI) <span aria-hidden="true">→</span></a>
+        <a class="bt-jump" href="../charts/elo-rankings/" title="Compare CIVVIS against Firaxis AI and AI mods such as RomanHoliday&#8217;s AI Rework (RHAI)">See ELO Rankings (vs. Firaxis &amp; RHAI) <span aria-hidden="true">→</span></a>
       </div>
     </section>
 
@@ -1359,7 +1558,7 @@
         <p class="bt-kicker">Optional · Gathering Storm · Faster turns &amp; Hot Seat</p>
         <h3 id="bt-engine-title">Use the desktop app for faster AI turns</h3>
       </div>
-      <a class="bt-btn is-battle" href="#desktop-app">Get the CIVVIS app</a>
+      <a class="bt-btn is-battle" href="#desktop-app" title="Jump to the optional Windows and macOS desktop app install steps">Get the CIVVIS app</a>
       <div class="bt-workshop-body">
         <p class="bt-setup-hint">Runs the planner natively on your computer for faster late-game turns in Gathering Storm, and unlocks Hot Seat play against CIVVIS agents.</p>
         <ul class="bt-quick">
@@ -1372,7 +1571,7 @@
         </div>
       </div>
       <details class="bt-ai-help">
-        <summary>Fair play, saves and closing the app</summary>
+        <summary title="Expand fair-play guarantees, save compatibility, and how to switch back to the built-in mod planner">Fair play, saves and closing the app</summary>
         <ul class="bt-list">
           <li><b>Fair play:</b> The engine adds no extra bonuses and sees only what each opponent can see. Opponents get your game difficulty (or your <b>CIVVIS bonuses</b> choice), make alliances, and offer trades and friendship on the usual leader screen.</li>
           <li><b>Saves &amp; switching back:</b> Saves are ordinary Single Player saves. Closing the app hands moves back to Civ VI; on version 13 or later, leave the app closed and reload the save to switch to the built-in planner.</li>
@@ -1389,11 +1588,11 @@
          opens (the script at the end), and a link can name one with
          #windows or #mac. -->
     <div class="bt-os" role="tablist" aria-label="Your computer">
-      <button type="button" role="tab" id="bt-tab-windows" aria-controls="bt-windows" aria-selected="true" data-os="windows">
+      <button type="button" role="tab" id="bt-tab-windows" aria-controls="bt-windows" aria-selected="true" data-os="windows" title="Show 64-bit Windows 10/11 setup steps for the optional desktop app">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zm8.5-1.2L21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zm8.5 0H21V21l-9.5-1.3z"/></svg>
         Windows
       </button>
-      <button type="button" role="tab" id="bt-tab-mac" aria-controls="bt-mac" aria-selected="false" data-os="mac" tabindex="-1">
+      <button type="button" role="tab" id="bt-tab-mac" aria-controls="bt-mac" aria-selected="false" data-os="mac" tabindex="-1" title="Show Apple silicon macOS setup steps for the optional desktop app">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 5.5h14a1 1 0 0 1 1 1V16H4V6.5a1 1 0 0 1 1-1zM2 16h20l-1.2 2.5H3.2z"/></svg>
         Mac
       </button>
@@ -1427,11 +1626,11 @@
           </div>
           <p class="bt-lead">Paste this into PowerShell. It installs <code>CIVVIS.exe</code> and opens it, with no browser warning.</p>
           <div class="bt-code">
-            <div class="bt-code-head"><span>PowerShell</span><button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button></div>
+            <div class="bt-code-head"><span>PowerShell</span><button type="button" class="bt-copy" data-copy="bt-win-line" title="Copy the PowerShell install command to your clipboard">Copy</button></div>
             <pre id="bt-win-line">&amp; { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; $a="x86_64"; if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment").PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe" }</pre>
           </div>
           <div class="bt-actions">
-            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip">Or download for Windows <small>zip</small></a>
+            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" title="Download the 64-bit Windows (Intel or AMD) CIVVIS desktop app zip archive">Or download for Windows <small>zip</small></a>
           </div>
           <ul class="bt-list">
             <li>With the zip: unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder. Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
@@ -1487,11 +1686,11 @@
           </div>
           <p class="bt-lead">Paste this into Terminal. It puts <code>CIVVIS.app</code> in Applications and opens it, with no security stop.</p>
           <div class="bt-code">
-            <div class="bt-code-head"><span>Terminal</span> <button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button></div>
+            <div class="bt-code-head"><span>Terminal</span> <button type="button" class="bt-copy" data-copy="bt-mac-line" title="Copy the macOS Terminal install command to your clipboard">Copy</button></div>
             <pre id="bt-mac-line">curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app</pre>
           </div>
           <div class="bt-actions">
-            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip">Or download for Mac <small>zip</small></a>
+            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip" title="Download the Apple silicon macOS (M1 or later) CIVVIS desktop app zip archive">Or download for Mac <small>zip</small></a>
           </div>
           <ul class="bt-list">
             <li>With the zip: unzip it, move <code>CIVVIS.app</code> to Applications and open it. The Mac stops it the first time (it isn&#8217;t signed yet): press <span class="bt-ui">Done</span>, then <span class="bt-ui">Open Anyway</span> in System Settings → Privacy &amp; Security.</li>
@@ -1530,7 +1729,7 @@
     </section>
 
     <details class="bt-more">
-      <summary>Good to know</summary>
+      <summary title="Expand platform requirements, opponent presets, companion UI mods, and building from source">Good to know</summary>
       <ul class="bt-list">
         <li>Needs (desktop app): Steam (not Epic) on an Apple silicon Mac or 64-bit Windows with Gathering Storm. No Intel Mac version — for Single Player on any platform or base Civ VI, use the <a href="#steam-workshop">Steam Workshop mod</a> above.</li>
         <li>Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now. For Single Player on Linux or Steam Deck, subscribe to the <a href="#steam-workshop">Steam Workshop mod</a> above.</li>
@@ -1541,7 +1740,7 @@
         <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <a href="../download/#build">get the code</a>, then in its folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
         <li>What has and hasn&#8217;t been tested: <a href="https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
         <li><a href="https://civvis.ai/github/blob/main/docs/CIV6_WORKSHOP.md" target="_blank" rel="noopener">Workshop mod guide</a> for setup, strategy choices and troubleshooting.</li>
-        <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer.</li>
+        <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer without their consent.</li>
       </ul>
     </details>
   </main>
@@ -1555,7 +1754,7 @@
       <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
       <a class="foot-link" href="../home/?kind=issue#report">Report a Civ VI mod issue</a>
     </nav>
-    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements">Thanks to the people whose reports improved CIVVIS.</a></p>
   </footer>
 
   <script data-battle-os>
@@ -1578,12 +1777,13 @@
     const named = () => tabs.map((tab) => tab.dataset.os).find((os) => os === location.hash.slice(1).toLowerCase());
     const note = document.getElementById("bt-phone");
     const arrive = () => { if (named() && note.hidden) document.getElementById("desktop-app").scrollIntoView(); };
-    const openTarget = () => {
-      const hash = location.hash.slice(1);
+    const openTarget = (hash = location.hash.slice(1)) => {
       if (!hash) return;
       const target = document.getElementById(hash);
-      if (target && target.tagName === "DETAILS") {
-        target.open = true;
+      if (!target) return;
+      const details = target.tagName === "DETAILS" ? target : target.closest("details");
+      if (details) {
+        details.open = true;
         target.scrollIntoView();
       }
     };
@@ -1610,11 +1810,18 @@
     }
     show(guess(), false);
     addEventListener("hashchange", () => { show(guess(), false); arrive(); openTarget(); });
+    for (const link of document.querySelectorAll('a[href^="#"]')) {
+      link.addEventListener("click", () => {
+        const hash = link.getAttribute("href").slice(1);
+        if (hash && location.hash === `#${hash}`) openTarget(hash);
+      });
+    }
     // A phone or tablet, an iPad too (it says it is a Mac, and has a touch
     // screen): what can be done from here, and the page to take along.
     const device = `${navigator.platform || ""} ${navigator.userAgent || ""}`;
     if (/iphone|ipad|ipod|android/i.test(device) || (/mac/i.test(device) && navigator.maxTouchPoints > 1)) {
       const send = note.querySelector("button"), words = send.textContent;
+      send.setAttribute("aria-live", "polite");
       note.hidden = false;
       send.addEventListener("click", async () => {
         const url = location.origin + location.pathname;
@@ -1634,6 +1841,7 @@
     openTarget();
     // Copy the Terminal line.
     for (const button of document.querySelectorAll(".bt-copy")) {
+      button.setAttribute("aria-live", "polite");
       button.addEventListener("click", async () => {
         const text = document.getElementById(button.dataset.copy).textContent;
         try {

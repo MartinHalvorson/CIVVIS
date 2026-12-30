@@ -389,6 +389,13 @@ fn set_the_gift_aside(
             planned.players[0].gold -= gift.gold as f64;
             neutral_seat = seat.filter(|_| gift.neutral);
         }
+    } else if armed && ai.friend_gift_grants_borders_enabled() {
+        let unmet = planned
+            .players
+            .iter()
+            .skip(1)
+            .any(|other| other.alive && other.is_major() && !planned.has_met(0, other.id));
+        planned.players[0].gold -= friend_price::kept_for_a_meeting(state, unmet) as f64;
     }
     ai.expect_friend_gift(neutral_seat);
     choice
@@ -407,6 +414,7 @@ fn keep_paid_queues(
     let game = &mirror.game;
     ai.observe_native_frontier_wall_production(game, 0);
     ai.observe_native_builder_queue(game, 0, state.frame);
+    ai.observe_opening_finishes(game, 0);
     for city in &state.cities {
         let unit = city.producing.as_deref();
         let Some(unit) = unit.filter(|head| head.starts_with("UNIT_")) else {
@@ -750,9 +758,14 @@ impl Turn<'_> {
         });
         match sent {
             Ok(gift) => self.notes.push(format!(
-                "friend_gift={}:{}{}{}",
+                "friend_gift={}:{}{}{}{}",
                 gift.player,
                 gift.gold,
+                if gift.per_turn > 0 {
+                    format!("+{}/turn", gift.per_turn)
+                } else {
+                    String::new()
+                },
                 if gift.neutral { ":neutral" } else { "" },
                 if gift.borders { ":borders" } else { "" }
             )),

@@ -182,7 +182,8 @@ fn the_persons_faith_is_answered_by_a_table_with_one_founder() {
     later.players[1].religion = None;
     let mut ai = seated(&g, "tourist:me,holy,jack");
     ai.reads_the_table(&later, 0);
-    assert!(!ai.fights_the_converter(), "the person founded none");
+    // Its own flag: `faith-war-at-match-point-2` fights the converter too.
+    assert!(!ai.guards_its_faith, "the person founded none");
 }
 
 #[test]

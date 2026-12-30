@@ -2344,7 +2344,7 @@ Every command and flag:
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
     "usage: civvis <simulate|scrimmage|ffa|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
-              [ffa: --candidate NAME --reference NAME --seat N --opponents NAMES --leaders IDS --through N --pairs N --measure-time --audit-builders --order-limit N --refuse luxuries|pacts|both] \
+              [ffa: --candidate NAME --reference NAME --seat N --opponents NAMES --leaders IDS --through N --pairs N --measure-time --audit-builders --order-limit N|--seconds-per-order N --refuse luxuries|pacts|both] \
               [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --draft FILE --history FILE --opening DIR --inspect-starts --require-clear-start --duel-no-religious-victory LIMIT --duel-pacts on|off --duel-trades ppl|royal-rumble --require-distinct-duel --turn-structure sequential|simultaneous (duel only)] \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
@@ -2353,7 +2353,7 @@ fn usage() -> &'static str {
               [--start-position balanced|standard|legendary] [--world-age new|standard|old] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
-              [--speed online|quick|standard|epic|marathon] \
+              [--speed online|quick|standard|epic|marathon|ultramarathon|super_ultramarathon] \
               [--disasters 0|1|2|3|4] [--barbarians on|off] \
               [--chaos N (play: natural disasters N times as often as shipped, 1 by default)] \
               [--frequencies 1,10,30,100,300,1000 (chaos-monkey: every seed is played at each)] \

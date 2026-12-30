@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Fail-closed pre-push policy for CIVVIS development clones.
 
-Two rules, checked on every update git is about to send:
+Three rules, checked on every update git is about to send:
 
 * where it may go: never ``main``, the run ledger only forward, and a branch
   only as a fast-forward of ``agent/<machine>/<agent>/<task>-<UTC>-<nonce>``
   (``validate_push_update``);
 * who it credits, on EVERY ref, branches, tags and the ``refs/civvis/`` rescue
-  namespace alike (``identity_errors``).
+  namespace alike (``identity_errors``);
+* whether its pull request claims the files it changes (``unclaimed_error``).
 """
 
 from __future__ import annotations
@@ -393,12 +394,26 @@ def personal_mailbox_notes(commits: Iterable[Commit], mine: Iterable[str]) -> Li
 ADVISERS = (("rust_quality", "layout_advice"), ("gene_fires", "record_advice"))
 
 
-def gate_note(tool: str, question: str) -> str:
+def unclaimed_error(remote_ref: str, local_sha: str) -> str:
+    """What `collaboration-policy` will refuse of this push over the paths its
+    pull request claims (`civvis_collab.claim_refusal`); empty when nothing,
+    or when it cannot be told.
+
+    A refusal, unlike the notes below: that check blocks a draft over this as
+    well, so there is no push it would let through.
+    """
+    branch = remote_ref.removeprefix(HEAD_PREFIX)
+    if not remote_ref.startswith(HEAD_PREFIX) or not BRANCH_RE.fullmatch(branch):
+        return ""
+    return gate_note("civvis_collab", "claim_refusal", branch, local_sha)
+
+
+def gate_note(tool: str, question: str, *about: str) -> str:
     """What the gate will refuse in this push, as `tools/<tool>.py` tells it.
 
-    A note, not a refusal: work that is not finished may go to its draft. It
-    is asked of the tool in the worktree the push comes from, like the names
-    above, and says nothing where it cannot look.
+    For `ADVISERS` a note, not a refusal: work that is not finished may go to
+    its draft. It is asked of the tool in the worktree the push comes from,
+    like the names above, and says nothing where it cannot look.
     """
     try:
         import importlib.util
@@ -410,7 +425,7 @@ def gate_note(tool: str, question: str) -> str:
             f"civvis_{tool}", Path(top) / "tools" / f"{tool}.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return getattr(module, question)(Path(top))
+        return getattr(module, question)(Path(top), *about)
     except (Exception, SystemExit):  # noqa: BLE001 - a hook must not stop a push over a note
         return ""
 
@@ -475,6 +490,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             remote_sha,
             git_is_ancestor,
         )
+        if not violation and not is_zero_sha(local_sha):
+            violation = unclaimed_error(remote_ref, local_sha)
         if violation:
             violations.append(f"{remote_ref}: {violation}")
         if is_zero_sha(local_sha):

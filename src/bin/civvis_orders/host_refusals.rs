@@ -19,6 +19,8 @@ use super::*;
 mod discarded_rebase;
 #[path = "host_refusals/empty_queue.rs"]
 mod empty_queue;
+#[path = "host_refusals/focus_rollback.rs"]
+mod focus_rollback;
 
 /// Plots the host will not walk a unit onto, learned from moves that went
 /// nowhere.
@@ -111,6 +113,7 @@ pub(super) struct HostMoveRefusals {
     /// A release on the opening board can reflect changes since last turn.
     /// Only a focus tried and released in this turn tests today's workers.
     same_turn_focus: std::collections::BTreeMap<i64, ProductionFocus>,
+    focus_trials: focus_rollback::Trials,
     /// A failed long route gets individually planned steps on the next turn.
     /// This does not label known terrain impassable after a transient failure.
     pub(super) local_retry: std::collections::BTreeMap<i64, (u32, (i32, i32))>,
@@ -199,6 +202,7 @@ impl HostMoveRefusals {
             self.same_turn_deal_orders.clear();
             self.same_turn_museum_swap_sent = false;
             self.same_turn_focus.clear();
+            self.focus_trials.begin_turn(state.turn);
             self.same_turn_production_orders.clear();
         }
         // A planner may revise a queue several times before this batch is
@@ -475,6 +479,7 @@ impl HostMoveRefusals {
                         && city.food_surplus < 0.0
                 }) {
                     *attempt = ProductionFocus::Starved;
+                    self.focus_trials.release(state, id);
                 }
                 false
             }
@@ -492,13 +497,20 @@ impl HostMoveRefusals {
                     true
                 }
             }
-            Some("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_CAPPED" | "FAVOR_PRODUCTION_WONDER") => {
-                matches!(
-                    self.same_turn_focus
-                        .entry(id)
-                        .or_insert(ProductionFocus::Requested),
-                    ProductionFocus::Starved
-                )
+            Some(
+                verb @ ("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_CAPPED" | "FAVOR_PRODUCTION_WONDER"),
+            ) => {
+                if matches!(
+                    self.same_turn_focus.get(&id),
+                    Some(ProductionFocus::Starved)
+                ) || self.focus_trials.repeat(state, id, verb)
+                {
+                    return true;
+                }
+                self.same_turn_focus
+                    .entry(id)
+                    .or_insert(ProductionFocus::Requested);
+                false
             }
             _ => false,
         }
@@ -1191,12 +1203,22 @@ pub(super) fn declined_peace_is_paced_elsewhere(order: &Order, reason: &str) -> 
 /// This is deliberately below translation, so native `MakePeace`, negotiated
 /// peace deals, and the report-only mirrored peace path all obey the same host
 /// contract. Other diplomacy stays untouched.
+///
+/// Offers beside each other go out longest unheard first. They wait for one
+/// leader screen, and when the turn ends before all were put, the same enemy
+/// was last again the next turn (`CivvisTrade.OPENING_HOLD_SECONDS`).
 pub(super) fn defer_host_peace_retries(
-    orders: Vec<Order>,
+    mut orders: Vec<Order>,
     state: &civvis::mirror::StateSnapshot,
     retries: &mut HostPeaceRetries,
 ) -> (Vec<Order>, Vec<i64>) {
     retries.observe(state);
+    for offers in orders.chunk_by_mut(|a, b| a.kind == "peace" && b.kind == "peace") {
+        offers.sort_by_key(|offer| {
+            let target = offer.subject.unwrap_or_default();
+            retries.last_request.get(&target).copied()
+        });
+    }
     let mut allowed = Vec::with_capacity(orders.len());
     let mut deferred = Vec::new();
     for order in orders {
@@ -1559,6 +1581,95 @@ mod production_focus_tests {
             frame(152, 0, vec![city(12, false, 9.0)]),
             (0, vec![favor(12)])
         );
+    }
+
+    #[test]
+    fn the_same_workers_do_not_retry_yesterdays_starving_spaceport_for_no_gain() {
+        let mut memory = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let mut attempt = |turn, frame, active, production| {
+            let state = StateSnapshot {
+                turn,
+                frame,
+                cities: vec![StateCity {
+                    pop: 14,
+                    housing: Some(15.0),
+                    food_focus_managed: Some(false),
+                    production,
+                    producing: Some("DISTRICT_SPACEPORT".into()),
+                    ..city(262147, active, if active { -5.0 } else { 5.0 })
+                }],
+                ..Default::default()
+            };
+            let mut orders = Vec::new();
+            append_citizen_growth_orders(
+                &Default::default(),
+                &state,
+                false,
+                citizen_growth::ProductionLeans {
+                    space_city: true,
+                    ..Default::default()
+                },
+                &mut orders,
+            );
+            assert_eq!(orders.len(), 1);
+            let verb = if active {
+                "RELEASE_PRODUCTION"
+            } else {
+                "FAVOR_PRODUCTION"
+            };
+            assert_eq!(orders[0].verb.as_deref(), Some(verb));
+            memory.suppress_same_turn_replays(&mut orders, &state, &mut ours)
+        };
+        assert_eq!(attempt(164, 1, false, 71.0), 0);
+        assert_eq!(attempt(164, 2, true, 71.0), 0);
+        assert_eq!(attempt(165, 0, false, 71.0), 1);
+        assert_eq!(attempt(165, 1, false, 71.0), 1);
+        assert_eq!(attempt(166, 0, false, 71.0), 0);
+        assert_eq!(attempt(166, 1, true, 71.0), 0);
+        assert_eq!(attempt(167, 0, false, 72.0), 0);
+    }
+
+    #[test]
+    fn a_wonder_retries_when_the_work_changed_or_the_switch_gained_production() {
+        let temple = "BUILDING_MAHABODHI_TEMPLE";
+        let attempt = |gain: f64, next: &str, new_food: f64, frame: u32| {
+            let mut memory = HostMoveRefusals::default();
+            let mut ours = std::collections::BTreeMap::new();
+            let mut send = |turn, frame, build: &str, prod, food, active| {
+                let state = StateSnapshot {
+                    turn,
+                    frame,
+                    cities: vec![StateCity {
+                        production: prod,
+                        producing: Some(build.to_owned()),
+                        food_focus_managed: Some(false),
+                        ..city(12, active, food)
+                    }],
+                    ..Default::default()
+                };
+                let verb = if active {
+                    "RELEASE_PRODUCTION"
+                } else {
+                    "FAVOR_PRODUCTION_WONDER"
+                };
+                let mut orders = vec![Order {
+                    kind: "city_focus",
+                    subject: Some(12),
+                    verb: Some(verb.into()),
+                    pos: None,
+                }];
+                memory.suppress_same_turn_replays(&mut orders, &state, &mut ours)
+            };
+            assert_eq!(send(92, 0, temple, 14.0, 5.0, false), 0);
+            assert_eq!(send(92, frame, temple, 14.0 + gain, -3.0, true), 0);
+            send(93, 0, next, 14.0, new_food, false)
+        };
+        assert_eq!(attempt(0.0, temple, 5.0, 1), 1);
+        assert_eq!(attempt(0.0, temple, 5.0, 0), 0);
+        assert_eq!(attempt(1.0, temple, 5.0, 1), 0);
+        assert_eq!(attempt(0.0, temple, 6.0, 1), 0);
+        assert_eq!(attempt(0.0, "BUILDING_POTALA_PALACE", 5.0, 1), 0);
     }
 
     #[test]

@@ -39,6 +39,8 @@ pub(super) struct StartEra {
     ranged: [f64; 2],
     /// Tiles a new city of a civilization has beyond the usual six.
     pub tiles: usize,
+    /// `ObsoleteReligion`: no Great Prophet is ever offered, so nobody founds a religion.
+    no_religion: bool,
     pub units: &'static [(&'static str, usize, Place)],
     /// The kind the computer players' extra soldiers are of.
     pub soldier: &'static str,
@@ -66,6 +68,7 @@ static ERAS: [StartEra; 8] = [
         melee: [20.0, 25.0],
         ranged: [0.0, 0.0],
         tiles: 0,
+        no_religion: false,
         units: &[("settler", 1, Start), ("warrior", 1, Beside)],
         soldier: "warrior",
         city_state_units: &["warrior", "warrior"],
@@ -86,6 +89,7 @@ static ERAS: [StartEra; 8] = [
         melee: [35.0, 40.0],
         ranged: [0.0, 0.0],
         tiles: 1,
+        no_religion: false,
         units: &[
             ("settler", 1, Start),
             ("builder", 1, Start),
@@ -117,6 +121,7 @@ static ERAS: [StartEra; 8] = [
         melee: [35.0, 35.0],
         ranged: [25.0, 25.0],
         tiles: 2,
+        no_religion: false,
         units: &[
             ("settler", 2, Start),
             ("builder", 2, WithACity),
@@ -150,6 +155,7 @@ static ERAS: [StartEra; 8] = [
         melee: [50.0, 50.0],
         ranged: [40.0, 40.0],
         tiles: 3,
+        no_religion: false,
         units: &[
             ("settler", 2, Start),
             ("builder", 2, WithACity),
@@ -185,6 +191,7 @@ static ERAS: [StartEra; 8] = [
         melee: [50.0, 50.0],
         ranged: [40.0, 40.0],
         tiles: 4,
+        no_religion: true,
         units: &[
             ("settler", 2, Start),
             ("builder", 2, WithACity),
@@ -226,6 +233,7 @@ static ERAS: [StartEra; 8] = [
         melee: [50.0, 50.0],
         ranged: [60.0, 60.0],
         tiles: 5,
+        no_religion: true,
         units: &[
             ("settler", 3, Start),
             ("builder", 3, WithACity),
@@ -259,6 +267,7 @@ static ERAS: [StartEra; 8] = [
         melee: [70.0, 70.0],
         ranged: [60.0, 60.0],
         tiles: 6,
+        no_religion: true,
         units: &[
             ("settler", 3, Start),
             ("builder", 3, WithACity),
@@ -286,6 +295,7 @@ static ERAS: [StartEra; 8] = [
         melee: [70.0, 70.0],
         ranged: [75.0, 75.0],
         tiles: 7,
+        no_religion: true,
         units: &[
             ("settler", 4, Start),
             ("builder", 4, WithACity),
@@ -310,6 +320,15 @@ impl Game {
             return &ERAS[0];
         }
         &ERAS[self.start_era.min(ERAS.len() - 1)]
+    }
+
+    /// How many religions the game may see: the map's number, and none in a game that opens
+    /// in the Industrial era or later.
+    pub fn max_religions(&self) -> usize {
+        if self.opening_era().no_religion {
+            return 0;
+        }
+        self.map_size().max_religions
     }
 
     /// Whether cities are founded with more than one Citizen and a bare City Center.

@@ -190,7 +190,12 @@ pub(super) fn fit(g: &mut Game, pid: usize, ai: &mut AdvancedAi, limit: usize) {
         .collect::<Vec<_>>();
     super::cards::reduce(&mut rest);
     schedule(g, pid, &mut rest);
-    if !replay(g, pid, &rest, limit) {
+    // A civic noticed a turn late may have opened the planner's copy
+    // for free. Fitting the same edits on this board must not pay Gold
+    // and thereby invent a new civic turn for the final confirmation.
+    if !replay(g, pid, &rest, limit)
+        || g.players[pid].policy_clock.civic != original.players[pid].policy_clock.civic
+    {
         *g = original;
     }
 }
@@ -199,6 +204,45 @@ pub(super) fn fit(g: &mut Game, pid: usize, ai: &mut AdvancedAi, limit: usize) {
 mod tests {
     use super::super::tests::situation;
     use super::*;
+    #[test]
+    fn shortening_a_turn_cannot_invent_a_paid_policy_window() {
+        use civvis::{game::PlanningRole, name, setup::GameSpeed, strategies};
+        let mut g = situation();
+        g.game_speed = GameSpeed::Online;
+        g.set_planning_role(PlanningRole::Seat);
+        g.turn = 63;
+        let p = &mut g.players[0];
+        p.civics.extend([
+            name!("code_of_laws"),
+            name!("craftsmanship"),
+            name!("early_empire"),
+            name!("state_workforce"),
+            name!("feudalism"),
+        ]);
+        p.government = Some("chiefdom".into());
+        p.policies.extend([name!("survey"), name!("god_king")]);
+        p.policy_clock.civic = Some(62);
+        p.policy_clock.opened = Some(62);
+        p.policy_clock.changed = Some(62);
+        p.gold = 500.;
+        let start = g.player_decision_view(0);
+        assert!(start.policy_change_cost(0) > 0.);
+
+        let draft = |v: &mut Game, limit| {
+            let (mut ai, _) = strategies::planner_named("moonshot").unwrap();
+            ai.set_fog_honest(true);
+            fit(v, 0, &mut ai, limit);
+        };
+        let mut raw = start.clone();
+        draft(&mut raw, usize::MAX);
+        assert_eq!(raw.players[0].policy_clock.civic, Some(62));
+        for cap in 1..raw.log.len() {
+            let mut v = start.clone();
+            crate::ffa::hand::play(&mut v, 0, cap, |copy| draft(copy, cap));
+            assert_eq!(v.players[0].policy_clock.civic, Some(62), "cap {cap}");
+        }
+    }
+
     #[test]
     fn one_completed_route_has_the_same_end_as_both_steps() {
         let mut g = situation();

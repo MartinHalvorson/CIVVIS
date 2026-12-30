@@ -84,7 +84,7 @@ CIVVIS agent with a drawn genome, all victories on.
 
 The standard game is the one every other benchmark on the Performance page
 plays. The two smaller ones are Civilization VI's own rows for four players
-and for two (`CIV6_MAP_SIZES` in `src/setup.rs`: Tiny and Duel), on maps the
+and for two (`CIV6_MAP_SIZES` in `crates/civvis-rules/src/setup.rs`: Tiny and Duel), on maps the
 site already plays them on: the fastest game on video is 4P Tennis Ball, and
 the scoreboard's duels are 2P Pangaea. `tools/test_headless_benchmark.py`
 holds the arguments to those rows.

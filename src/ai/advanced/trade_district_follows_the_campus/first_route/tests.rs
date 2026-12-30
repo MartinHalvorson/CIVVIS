@@ -96,3 +96,72 @@ fn reserve_the_queue_without_a_library_or_with_progress_or_a_long_build() {
     }
     assert!(!open(&g, 4.0));
 }
+
+#[test]
+fn large_nobarb_waits_for_five_cities_before_hub_replaces_settler() {
+    let make_board = |barb: bool, city_count: usize| {
+        let mut g = Game::new_full(6, 74, 46, 96_311, 250, 0, barb);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+        }
+        let mut ids = Vec::new();
+        for idx in 0..city_count {
+            let cid = g.found_city_for(0, (6 + idx as i32 * 8, 10), None);
+            ids.push(cid);
+        }
+        g.players[0].techs.insert(crate::name!("currency"));
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.cities
+            .get_mut(&ids[0])
+            .unwrap()
+            .buildings
+            .push(crate::name!("library"));
+        g.cities.get_mut(&ids[0]).unwrap().queue = vec![settler()];
+        g.board_written();
+        (g, ids[0])
+    };
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_trade_district_before_the_library();
+    ai.enable_trade_district_follows_the_campus();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 12,
+        assessed_turn: 30,
+    };
+
+    let (nobarb_4, c0) = make_board(false, 4);
+    assert!(
+        !ai.first_trade_during_expansion(&nobarb_4, 0, c0, &plan, 4.0),
+        "large No-Barbarians Science seat keeps Settler #4-#5 ahead of an early Hub"
+    );
+
+    let (nobarb_5, c5) = make_board(false, 5);
+    assert!(
+        ai.first_trade_during_expansion(&nobarb_5, 0, c5, &plan, 4.0),
+        "large No-Barbarians Science seat opens first-trade preemption from 5 cities"
+    );
+
+    let (barb_4, cb) = make_board(true, 4);
+    assert!(
+        ai.first_trade_during_expansion(&barb_4, 0, cb, &plan, 4.0),
+        "Barbarian board retains the 3-city threshold"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.first_trade_during_expansion(&nobarb_4, 0, c0, &plan, 4.0),
+        "frozen rival retains the 3-city threshold"
+    );
+}

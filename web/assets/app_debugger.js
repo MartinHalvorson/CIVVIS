@@ -82,8 +82,10 @@ const DEBUG_BAR_STYLE = `
      a page that does not scroll until 2026-12-25: the bar under the map, and
      the button that opens the deck. */
   @media (max-width: 720px) {
+    html.dbg-docked { overflow: hidden; }
     html.dbg-docked #maparea { height: calc(100% - var(--dbg-top, 0px)); }
-    html.dbg-docked #side { margin-top: var(--dbg-top, 0px); }
+    html.dbg-docked #side { margin-top: 0; top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100dvh - var(--dbg-top, 0px) - 16px); }
+    html.dbg-docked.phone-stage #side { margin-top: var(--dbg-top, 0px); top: 0; max-height: calc(100dvh - var(--dbg-top, 0px)); }
   }
   /* Auto-play is in the header, so the left panel's own copy is put away. */
   html.dbg-docked #humanfooter { display: none !important; }
@@ -129,6 +131,7 @@ const DEBUG_BAR_STYLE = `
   }
   #debugbar button i { font-style: normal; }
   #debugbar button:hover:not(:disabled) { border-color: var(--gold-bright, #e7c873); }
+  #debugbar :is(button, select, input, a):focus-visible { outline: 2px solid var(--gold-bright, #e7c873); outline-offset: 2px; }
   #debugbar button:disabled { opacity: .36; cursor: default; }
   #debugbar button.on { color: #10140f; background: var(--gold-bright, #e7c873); border-color: transparent; font-weight: 700; }
   /* The turn buttons are the hand on the game, and are the larger for it. */
@@ -646,7 +649,7 @@ const DEBUG_BAR_STYLE = `
 
   #debugbar .dbg-pop {
     position: absolute; z-index: 3; left: 8px; top: calc(100% + 6px);
-    width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 90px); overflow-y: auto;
+    width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 90px); overflow-y: auto; overscroll-behavior: contain;
     display: grid; gap: 8px; padding: 12px; white-space: normal;
     border-radius: 14px; border: 1px solid #4d685f; background: #0a1512fa; box-shadow: var(--shadow);
   }
@@ -671,7 +674,7 @@ const DEBUG_BAR_STYLE = `
      from. It is the box's own and not the deck's. */
   #debugbar .dbg-ask {
     position: absolute; z-index: 5; left: 8px; top: calc(100% + 6px);
-    width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 110px); overflow-y: auto;
+    width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain;
     display: grid; gap: 8px; padding: 12px; white-space: normal;
     border-radius: 14px; border: 1px solid #ffd23f; background: #0a1512fa; box-shadow: var(--shadow);
   }
@@ -696,7 +699,7 @@ const DEBUG_BAR_STYLE = `
   #debugbar .dbg-genes { display: grid; gap: 6px; }
   #debugbar .dbg-gene-show { display: flex; gap: 4px; }
   #debugbar .dbg-gene-show button { flex: 1; font-variant-numeric: tabular-nums; }
-  #debugbar .dbg-gene-list { display: grid; grid-auto-rows: max-content; gap: 3px; max-height: min(46vh, 380px); overflow-y: auto; }
+  #debugbar .dbg-gene-list { display: grid; grid-auto-rows: max-content; gap: 3px; max-height: min(46vh, 380px); overflow-y: auto; overscroll-behavior: contain; }
   #debugbar .dbg-gene-list button {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-rows: max-content; align-items: center; gap: 2px 7px;
     height: auto; min-height: 26px; padding: 4px 8px; text-align: left; white-space: normal;
@@ -727,6 +730,7 @@ const DEBUG_BAR_STYLE = `
   html.dbg-held body { cursor: progress; }
   @keyframes dbg-at-work { from { box-shadow: 0 2px 6px #0007, 0 0 0 0 #ffd23f66; } to { box-shadow: 0 2px 6px #0007, 0 0 0 7px #ffd23f00; } }
   #debugbar.dbg-branching button.dbg-branch { animation: dbg-at-work .8s ease-out infinite; }
+  @media (prefers-reduced-motion: reduce) { #debugbar.dbg-branching button.dbg-branch { animation: none; } }
   #debugbar.dbg-branching button.dbg-branch::after { content: "ing…"; margin-left: -4px; }
   /* A game that opens on its two tracks is not shown on one first: the window
      waits, as the page's own curtain has it wait, for the two to be there. */
@@ -785,11 +789,11 @@ const DEBUG_BAR_STYLE = `
      so a split whose halves are unlocked shows it too. */
   #debugbar .dbg-search {
     position: absolute; z-index: 4; left: 8px; top: calc(100% + 6px);
-    width: min(460px, calc(100vw - 16px)); max-height: calc(100vh - 96px); overflow-y: auto; scrollbar-width: thin;
+    width: min(460px, calc(100vw - 16px)); max-height: calc(100vh - 96px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
     display: grid; gap: 9px; padding: 12px; white-space: normal;
     border-radius: 14px; border: 1px solid var(--gold-bright, #e7c873); background: #0a1512fa; box-shadow: var(--shadow);
   }
-  #debugbar .dbg-search h4 { margin: 0; font: 600 15px Georgia, serif; color: var(--gold-bright, #e7c873); }
+  #debugbar .dbg-search h4 { margin: 0; padding-right: 32px; font: 600 15px Georgia, serif; color: var(--gold-bright, #e7c873); }
   #debugbar .dbg-search p { margin: 0; color: var(--muted); line-height: 1.35; }
   #debugbar .dbg-search p b { color: var(--text); font-weight: 600; }
   #debugbar .dbg-search button.dbg-search-shut {
@@ -831,6 +835,26 @@ const DEBUG_BAR_STYLE = `
     color: #10140f; background: var(--gold-bright, #e7c873); border-color: transparent;
   }
   #debugbar .dbg-search button.dbg-search-go.on { color: var(--text); background: #14231f; border-color: #e2574c; }
+  @media (pointer: coarse) {
+    #debugbar button:not(.dbg-branch),
+    #debugbar .dbg-nav button,
+    #debugbar.dbg-tight .dbg-nav button,
+    #debugbar .dbg-note button { min-width: 36px; min-height: 36px; height: auto; box-sizing: border-box; }
+    #debugbar button.dbg-close, #debugbar button.dbg-lock { width: 36px; height: 36px; min-width: 36px; }
+    #debugbar.dbg-split-on .dbg-tie { width: 36px; }
+    #debugbar button.dbg-branch::after { content: ""; position: absolute; inset: -8px -4px; }
+    #debugbar #dbg-turn { min-height: 36px; height: 36px; box-sizing: border-box; }
+    #debugbar .dbg-deck select, #debugbar select.dbg-agent,
+    #debugbar .dbg-who select.dbg-agent { min-height: 36px; height: 36px; box-sizing: border-box; }
+    #debugbar .dbg-who, #debugbar.dbg-low:not(.dbg-split-on) .dbg-who { height: auto; min-height: 36px; }
+    #debugbar.dbg-low [data-dbg="autoplay"] { min-height: 36px; height: 36px; }
+    #debugbar :is(.dbg-pop, .dbg-ask, .dbg-search) :is(button, select, input[type=text], input[type=number]) { min-height: 36px; height: auto; box-sizing: border-box; }
+    #debugbar :is(.dbg-pop, .dbg-ask, .dbg-search) label { min-height: 36px; }
+    #debugbar .dbg-search h4, #debugbar .dbg-search p { padding-right: 44px; }
+    #debugbar .dbg-search button.dbg-search-shut, #debugbar .dbg-search-term button { width: 36px; height: 36px; min-width: 36px; }
+    #debugbar .dbg-search button.dbg-search-add { height: 36px; padding: 0 12px; }
+    #debugbar .dbg-search button.dbg-search-go { height: 40px; }
+  }
   #debugbar .dbg-search-status { flex: 1 1 120px; min-width: 0; color: var(--text); font-variant-numeric: tabular-nums; }
   /* Each core's place on the turns being searched: a row a core, the turns
      it holds of the line it is on as a bar, walked back and played on again. */
@@ -2161,7 +2185,7 @@ function debugMoveWindows(bar) {
 // shows the one that is seated unless it is being chosen from.
 function debugOfferAgents(select, seated) {
   const offered = [...((document.getElementById("autoplaystrategy") || {}).options || [])]
-    .map(option => `<option value="${escapeAttr(option.value)}">${escapeAttr(option.textContent)}</option>`).join("");
+    .map(option => `<option value="${escapeAttr(option.value)}"${option.title ? ` title="${escapeAttr(option.title)}"` : ""}>${escapeAttr(option.textContent)}</option>`).join("");
   if (select.dataset.drawn !== offered) { select.dataset.drawn = offered; select.innerHTML = offered; }
   // A half seated with a gene flipped is offered that Civ AI too.
   debugOfferName(select, seated);
@@ -2536,8 +2560,9 @@ let debugFitted = "";
 function debugFit(bar) {
   const width = bar.clientWidth;
   if (width <= 0) return;
-  // A phone held sideways, and not one held upright whose keyboard is out.
-  const low = DEBUG_PANE === null && window.CIVVIS_PHONE_BOX === true && innerHeight <= 500 && innerWidth > innerHeight;
+  // A phone held sideways (and not one held upright whose keyboard is out),
+  // or a short landscape desktop/200%-zoomed window wide enough for the 3-row bar.
+  const low = DEBUG_PANE === null && innerHeight <= 500 && innerWidth > innerHeight && (window.CIVVIS_PHONE_BOX === true || width >= 640);
   bar.classList.toggle("dbg-low", low);
   const stacked = low || width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
   const fitKey = `${width}:${low ? 1 : 0}`;
@@ -2877,7 +2902,17 @@ function debugDrawAsk(bar) {
       `<button data-dbg-ask="branch" title="A second timeline from this turn, played by ${picked}">⑂ Branch</button>` +
       `<button data-dbg-ask="close" title="Keep ${seated}">Cancel</button></div>`;
   }
-  if (box.dataset.drawn !== html) { box.dataset.drawn = html; box.innerHTML = html; }
+  if (box.dataset.drawn !== html) {
+    box.dataset.drawn = html;
+    box.innerHTML = html;
+    if (debugAsk.kind === "branch") {
+      const titles = new Map(offered.map(o => [o.value, o.title]));
+      for (const btn of box.querySelectorAll('[data-dbg-ask="seat"]')) {
+        const tip = titles.get(btn.value);
+        if (tip) btn.title = tip;
+      }
+    }
+  }
   box.classList.toggle("dbg-ask-wide", debugAsk.kind === "gene");
   if (debugAsk.kind === "gene") debugDrawGenes(box, branch.disabled);
   // Under the picker it is about, and inside the window, unless it was put
@@ -6181,10 +6216,15 @@ const STRANGE_STYLE = `
   #strange-hud select { min-width: 0; max-width: 100%; background: #060d0b; }
   #strange-hud button:hover:not(:disabled) { border-color: ${STRANGE_GOLD}; }
   #strange-hud :is(button, select, a):focus-visible { outline: 2px solid ${STRANGE_GOLD}; outline-offset: 2px; }
+  @media (pointer: coarse) {
+    #strange-hud button, #strange-hud select, #strange-hud .strange-title .strange-top > a { height: auto; min-height: 36px; box-sizing: border-box; }
+  }
   #strange-hud button:disabled { opacity: .38; cursor: default; }
   #strange-hud .strange-card { border: 1px solid #35504a; border-radius: 12px; background: #07110fd9; }
   #strange-hud .strange-title {
     position: absolute; left: 14px; top: 12px; box-sizing: border-box; width: var(--strange-card); padding: 10px 12px 10px;
+    max-height: calc(var(--strange-line) - 68px - var(--strange-send-lift, 0px));
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
   /* The title a size up again and plainer to read (operator 2026-11-27:
      "Make the title line a bit bigger. and more readable"; 2026-11-26: "title
@@ -6331,7 +6371,7 @@ const STRANGE_STYLE = `
      lighter?", \`strangeTier\`): the first two bold and bright, the next four
      as they are, the rest faint. */
   #strange-hud .strange-versus .strange-world-row[data-tier="1"] > * { font-weight: 700; color: #f6f1e2; }
-  #strange-hud .strange-versus .strange-world-row[data-tier="3"] > * { opacity: .5; }
+  #strange-hud .strange-versus .strange-world-row[data-tier="3"] > * { opacity: .62; }
   /* A game that is over (operator 2026-12-10: "we should fix the values
      and gray out the box ... but just denoting wining and losing strats in
      the list better"): its row is grey whatever its place, on a faint green
@@ -6394,7 +6434,7 @@ const STRANGE_STYLE = `
   #strange-hud .strange-outcome [data-outcome="won"] { color: ${STRANGE_GOLD}; }
   #strange-hud .strange-outcome [data-outcome="lost"] { color: #ff8a80; }
   #strange-hud .strange-outcome[data-tier="1"] > span { font-weight: 700; }
-  #strange-hud .strange-outcome[data-tier="3"] > * { opacity: .5; }
+  #strange-hud .strange-outcome[data-tier="3"] > * { opacity: .62; }
   /* All 14,000,605 (operator 2026-11-26: "add a button to the left side top
      half but the bottom of it"): at the foot of the tree on the left, where
      the worlds' numbers stand on the right, and over the turn written on the
@@ -6586,7 +6626,7 @@ const STRANGE_STYLE = `
      buttons (-10, -1, +1, +10) would crush to ellipses on one row; split
      into two balanced rows (Era jumps over turn steps) so every label stays
      readable. */
-  @media (max-width: 960px) {
+  @media (max-width: 960px), (pointer: coarse) and (max-width: 1120px) {
     #strange-hud .strange-steps { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
     #strange-hud .strange-steps [data-strange="first"],
     #strange-hud .strange-steps [data-strange="era-back"],
@@ -6596,7 +6636,7 @@ const STRANGE_STYLE = `
     #strange-hud .strange-steps [data-strange="on1"],
     #strange-hud .strange-steps [data-strange="on10"] { grid-row: 2; grid-column: span 3; }
   }
-  #strange-hud .strange-title .strange-say { margin-top: 7px; color: #9fb3ab; font-size: 11px; min-height: 2.5em; }
+  #strange-hud .strange-title .strange-say { margin-top: 7px; color: #9fb3ab; font-size: 11px; min-height: 2.5em; max-height: 3.9em; overflow-y: auto; overscroll-behavior: contain; }
   /* Operator 2026-11-26: "move "to the fork" up to be below the title on the
      left. move futures up to be right of this. then the -10, -1, 1, 10 line.
      then play time.then "B stopped on turn 185..." drop locked. should always
@@ -6672,6 +6712,16 @@ const STRANGE_STYLE = `
   #strange-hud .strange-ended button[aria-pressed="true"][data-how="lost"] { background: #ff8a80; }
   #strange-hud .strange-ended button[aria-pressed="true"][data-how="over"] { background: #c9d2cd; }
   @media (max-height: 640px) { #strange-hud .strange-title > span, #strange-hud .strange-title .strange-say { display: none; } }
+  @media (pointer: coarse) {
+    #strange-hud .strange-versus .strange-sort { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: flex-end; }
+    #strange-hud .strange-versus .strange-sort[data-sort-key="player"] { justify-content: flex-start; }
+    #strange-hud .strange-scale { height: 18px; min-height: 18px; }
+    #strange-hud .strange-scale::after { content: ""; position: absolute; inset: -10px -4px; }
+    #strange-hud .strange-versus .strange-row-exit { position: relative; height: 15px; min-height: 15px; }
+    #strange-hud .strange-versus .strange-row-exit::after { content: ""; position: absolute; inset: -12px; }
+    #strange-hud .strange-ended button { min-height: 36px; height: auto; padding: 0 10px; }
+    #strange-hud .strange-exit { min-width: 36px; }
+  }
 `;
 // A half of it is a map: the standings, the tracker and the seat's own boxes
 // are put away, and so is its own panel, because every world is moved by the
@@ -8862,6 +8912,10 @@ function strangeCurrent(letter) {
 // (`strangeCurrent`) and how it ends as its future has been played out to
 // the end (`strangeEndOutcome`, which the table's End outcome row said
 // before). The best end is lit, unless every world comes to the same.
+function strangeStrategyBlurb(strategy, held) {
+  return typeof seatStrategyBlurb === "function"
+    ? seatStrategyBlurb({ai_agent: strategy, ai_username: held}) : "";
+}
 function strangeOutcomesDraw(hud, ranked, tree) {
   const card = hud.querySelector("[data-strange-outcomes]");
   if (!card) return;
@@ -8870,17 +8924,20 @@ function strangeOutcomesDraw(hud, ranked, tree) {
   const best = ranked.map(letter => ends[letter]).reduce((one, other) => before(other, one) < 0 ? other : one, ends[ranked[0]]);
   const even = ranked.every(letter => before(ends[letter], best) === 0);
   const tiers = strangeTiers(ranked);
+  const panes = debugSplit ? debugSplit.panes : {};
   const rows = ranked.map(letter => {
       const now = strangeCurrent(letter), end = ends[letter], name = `${strangeName(letter)} · ${strangeSeries(letter, tree)}`;
+      const strategy = panes[letter] ? panes[letter].strategy : "";
+      const blurb = strangeStrategyBlurb(strategy, strangeHandle(strategy));
       const lit = !even && before(end, best) === 0;
       return `<div class="strange-outcome" data-key="${letter}" data-outcome-world="${letter}" data-tier="${tiers[letter]}">` +
-        `<b style="color:${strange.tint[letter]}" title="${escapeAttr(name)}">${strangeName(letter)}</b>` +
+        `<b style="color:${strange.tint[letter]}" title="${escapeAttr(`${name}${blurb ? ` — ${blurb}` : ""}`)}">${strangeName(letter)}</b>` +
         `<span data-current-world="${letter}" data-outcome="${now.outcome}" title="${escapeAttr(`${name}, now: ${now.text}`)}">${escapeAttr(now.text)}</span>` +
         `<span data-end-world="${letter}" data-outcome="${end.outcome}" title="${escapeAttr(`${end.text}\n${end.title}`)}">` +
         `${lit ? `<span class="strange-lit">${escapeAttr(end.text)}</span>` : escapeAttr(end.text)}</span></div>`;
     });
-  const html = `<div class="hud-section-heading"><span>Outcome Tracker</span></div>` +
-    `<div class="strange-outcomes"><i></i><em>Current</em><em>Predicted</em>` + rows.join("") + `</div>`;
+  const html = `<div class="hud-section-heading" title="Compares each open timeline’s current standing against its simulated finish"><span>Outcome Tracker</span></div>` +
+    `<div class="strange-outcomes"><i></i><em title="Where this timeline stands right now: score rank and war status">Current</em><em title="How this timeline ends when simulated ahead to completion">Predicted</em>` + rows.join("") + `</div>`;
   if (card.strangeDrawn !== html) {
     const grew = card.dataset.rows !== String(ranked.length);
     card.strangeDrawn = html;
@@ -9316,7 +9373,7 @@ function strangeMount() {
   hud.innerHTML = `
     <div class="strange-title strange-card">
       <nav class="strange-top" aria-label="Pages">
-        <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Other</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
+        <a href="home" target="_top" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a><a href="charts/general/" target="_top" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a><a class="strange-civvis" href="./" target="_top" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       </nav>
       <b${STRANGE_SENDS ? "" : ` class="longer"`} title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world’s future">${STRANGE_SENDS ? "Doctor Strange's CIVVIS" : "Doctor Strange's Debugger"}</b>
       <div class="strange-news" role="group" aria-label="New game">
@@ -9499,7 +9556,9 @@ function strangeCards() {
   const box = name => hud.querySelector(name).getBoundingClientRect();
   // Batch all geometry reads before mutating CSS custom properties so we do
   // not trigger an extra synchronous reflow mid-measurement.
-  const title = box(".strange-title"), versus = box(".strange-versus"), column = box(".strange-right");
+  const titleEl = hud.querySelector(".strange-title");
+  const title = titleEl.getBoundingClientRect(), versus = box(".strange-versus"), column = box(".strange-right");
+  const titleNaturalBottom = Math.max(title.bottom, title.top + titleEl.scrollHeight + 2);
   const turn = box(".strange-turn"), foot = box(".strange-send");
   const omenEl = hud.querySelector(".strange-omen");
   const omenBox = omenEl && !omenEl.hidden ? omenEl.getBoundingClientRect() : null;
@@ -9516,7 +9575,7 @@ function strangeCards() {
   const liftPx = `${lift}px`;
   const liftChanged = hud.style.getPropertyValue("--strange-send-lift") !== liftPx;
   if (liftChanged) hud.style.setProperty("--strange-send-lift", liftPx);
-  strange.floor = Math.ceil(Math.max(title.bottom + 46, title.bottom + 10 + foot.height + 12 + lift, versus.bottom + 170));
+  strange.floor = Math.ceil(Math.max(titleNaturalBottom + 46, titleNaturalBottom + 10 + foot.height + 12 + lift, versus.bottom + 170));
   strange.cards = [{left: title.left, right: title.right, top: title.top, bottom: title.bottom, side: -1},
     {left: column.left, right: column.right, top: column.top, bottom: column.bottom, side: 1},
     {left: versus.left, right: versus.right, top: versus.top, bottom: versus.bottom, side: 1}];
@@ -9785,7 +9844,10 @@ function strangeDraw() {
     if (branch.options[0].textContent !== shut) { branch.options[0].textContent = shut; branch.dataset.drawn = ""; }
   } else {
     const offers = `<option value="">${shut}</option>` + strangeAgents().filter(name => name !== panes[follow].strategy)
-      .map(name => `<option value="${escapeAttr(name)}">${turn}-${escapeAttr(strangeHandle(name))}</option>`).join("");
+      .map(name => {
+        const handle = strangeHandle(name), blurb = strangeStrategyBlurb(name, handle);
+        return `<option value="${escapeAttr(name)}"${blurb ? ` title="${escapeAttr(blurb)}"` : ""}>${turn}-${escapeAttr(handle)}</option>`;
+      }).join("");
     if (branch.dataset.drawn !== offers && (document.activeElement !== branch || !idle)) {
       branch.dataset.drawn = offers;
       branch.innerHTML = offers;
@@ -9942,6 +10004,7 @@ function strangeDraw() {
     open.some(other => !elos[other] || elos[other].value < eloTop);
   const row = (letter, place) => {
     const name = strangeName(letter), held = strangeHandle(panes[letter].strategy), series = strangeSeries(letter, tree);
+    const blurb = strangeStrategyBlurb(panes[letter].strategy, held);
     const can = strangeCanClose(letter), elo = elos[letter];
     const same = sameAs[letter] ? `<span class="strange-same" title="${escapeAttr(`${name} is the same world as ${strangeName(sameAs[letter])} on turn ${panes[letter].turn ?? turn}`)}">= ${strangeName(sameAs[letter])}</span>` : "";
     // A game that is over: its row is grey, its numbers the ones it ended
@@ -9951,7 +10014,7 @@ function strangeDraw() {
     const tag = over ? `<span class="strange-tag" data-how="${escapeAttr(over.how)}" title="${escapeAttr(`${name} · ${held}: ${strangeEndedSaid(over)}. Its numbers are the ones it ended on`)}">${strangeEndedTag(over)}</span>` : "";
     return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-key="${letter}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
       `<b data-cell="elo"${eloLead(letter) ? ' class="lead"' : ""} title="${escapeAttr(elo ? `${held}'s Elo: ${elo.text}` : `${held} has no Elo yet`)}">${lit(eloLead(letter), elo ? escapeAttr(elo.text) : "–")}</b>` +
-      `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} plays it now`)}">` +
+      `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} plays it now${blurb ? ` — ${blurb}` : ""}`)}">` +
       `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
       `title="${escapeAttr(many ? `Delete ${name}: its line goes from the climb and its box from the window` : "The last world stays open")}" ` +
       `aria-label="Delete ${escapeAttr(name)}"></button>` +
@@ -9961,7 +10024,7 @@ function strangeDraw() {
   };
   const {key: sorted, down} = strange.sort;
   const heads = [["elo", "Elo", "Elo", "The Elo of the player strategy that holds each world’s seat now"],
-    ["player", "Player", "Player", "Each world’s number, and the player strategy that holds its seat now"],
+    ["player", "Player", "Player", "Each world’s number, and the player strategy that holds its seat now. Hover any strategy to read its playbook"],
     ...STRANGE_VERSUS_ROWS.map(([key, label, title]) => [key, label, STRANGE_VERSUS_SHORT[key] || label,
       STRANGE_TOTALS.includes(key) ? `${title}: a turn, and beside it what has been made over the game so far` : title])];
   const head = `<div class="strange-head">` + heads.map(([key, label, short, title]) => {
@@ -10352,13 +10415,20 @@ function strangePaint(time) {
     strangeScalePlace(plot.left + 6 + pen.measureText(named).width + 10, plot.top + 8, plot.left + 6, plot.right);
     // The eras the followed world has been through, each named where it began.
     pen.font = "600 10px system-ui, sans-serif";
+    let eraRight = -Infinity;
     for (const era of (split.panes[follow].marks || {}).eras || []) {
       if (!Number.isFinite(era.turn) || era.turn <= low || era.turn > high) continue;
       const x = px(era.turn);
       pen.globalAlpha = .45; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1; pen.setLineDash([2, 4]);
       pen.beginPath(); pen.moveTo(x, plot.top); pen.lineTo(x, plot.bottom); pen.stroke(); pen.setLineDash([]);
-      pen.globalAlpha = .8; pen.fillStyle = STRANGE_GOLD; pen.textAlign = "left";
-      pen.fillText(debugEraName(era).toUpperCase(), x + 4, plot.top + 22);
+      const eraText = debugEraName(era).toUpperCase();
+      const eraW = pen.measureText(eraText).width;
+      if (x + 4 >= eraRight + 6 && x + 4 + eraW <= plot.right - 2) {
+        pen.globalAlpha = .8; pen.fillStyle = STRANGE_GOLD; pen.textAlign = "left";
+        pen.fillText(eraText, x + 4, plot.top + 22);
+        written.push([x + 4, x + 4 + eraW, plot.top + 22]);
+        eraRight = x + 4 + eraW;
+      }
     }
     // The game's last turn, under its flag.
     if (limit !== null && limit <= high + .5) {
@@ -11130,7 +11200,8 @@ const TOMORROW_STYLE = `
   @media (max-width: 380px) {
     #tmr-jump span { font-size: 10.5px; white-space: nowrap; }
   }
-  /* A phone held sideways has the width and not the height: the loop, the
+  /* A phone held sideways — or a short landscape desktop / 200%-zoomed window
+     with full-bar room — has the width and not the height: the loop, the
      pickers and the buttons are one row, over a lower line. The bar took 161
      of 390 pixels until 2026-12-25. */
   @media (max-height: 500px) and (orientation: landscape) {
@@ -11145,6 +11216,23 @@ const TOMORROW_STYLE = `
     html.phone #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
     html.phone #tomorrowbar .tmr-rail { height: 28px; }
     html.phone #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
+  }
+  @media (max-height: 500px) and (max-width: 720px) and (min-width: 640px) and (orientation: landscape),
+         (max-height: 500px) and (min-width: 900px) and (orientation: landscape) {
+    html.tomorrow #tomorrowbar { grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; padding: 5px 10px; }
+    html.tomorrow #tomorrowbar .tmr-name, html.tomorrow #tomorrowbar .tmr-acts { grid-column: auto; }
+    html.tomorrow #tomorrowbar .tmr-name b, html.tomorrow #tomorrowbar .autoplay-field > span { display: none; }
+    html.tomorrow #tomorrowbar .tmr-acts {
+      grid-template-columns: 64px minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, 1.1fr);
+      grid-template-areas: "turns ai jump auto wake"; gap: 0 7px;
+    }
+    html.tomorrow #tomorrowbar .autoplay-field select { padding: 0 4px; }
+    html.tomorrow #tomorrowbar .tmr-acts #tmr-jump, html.tomorrow #tomorrowbar .tmr-acts #tmr-wake, html.tomorrow #tomorrowbar .tmr-acts #autoplaybtn {
+      height: 36px; margin: 0; padding: 0 6px; white-space: nowrap; line-height: 1.15;
+    }
+    html.tomorrow #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
+    html.tomorrow #tomorrowbar .tmr-rail { height: 28px; }
+    html.tomorrow #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
   }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */
@@ -11457,7 +11545,7 @@ function tomorrowMount() {
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "CIVVIS: Edge of Tomorrow");
   bar.innerHTML = `
-    <div class="tmr-name"><b>CIVVIS: Edge of Tomorrow</b> <span class="tmr-loop">Loop <i id="tmr-loop">1</i></span></div>
+    <div class="tmr-name" title="Play one civilization with time-loop checkpoints: jump back to turn 1 or your checkpoint whenever a timeline goes wrong"><b>CIVVIS: Edge of Tomorrow</b> <span class="tmr-loop" title="How many timelines you have lived through in this game">Loop <i id="tmr-loop">1</i></span></div>
     <div class="tmr-track">
       <div class="tmr-rail" id="tmr-rail" role="img"></div>
       <div class="tmr-said" id="tmr-said" role="status"></div>
@@ -11804,7 +11892,7 @@ const MONEYBALL_STYLE = `
      window's right. */
   #moneyball {
     position: fixed; z-index: 9000; top: 0; right: 0; bottom: 0; left: var(--mb-left, 0px);
-    display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 16px; overflow: auto;
+    display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 16px; overflow: auto; overscroll-behavior: contain;
     background: radial-gradient(120% 90% at 50% 0%, #143525 0%, #0b1a13 55%, #08110d 100%);
     color: #e9f1e6; font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   }
@@ -11828,14 +11916,15 @@ const MONEYBALL_STYLE = `
   .mb-tools select:focus-visible, .mb-tools button:focus-visible, .mb-pick:focus-visible, .mb-rows summary:focus-visible {
     outline: 2px solid #8fe07a; outline-offset: 2px;
   }
-  .mb-tools button[aria-pressed="true"] { background: #2f8a4a; border-color: #8fe07a; }
-  .mb-rows { position: relative; }
+  .mb-tools button[aria-pressed="true"] { background: #236f3b; border-color: #8fe07a; }
+  .mb-rows { position: relative; z-index: 10; }
   .mb-rows summary { list-style: none; }
   .mb-rows summary::-webkit-details-marker { display: none; }
   .mb-rows[open] .mb-row-list { display: grid; }
   .mb-row-list {
-    display: none; position: absolute; z-index: 2; right: 0; top: calc(100% + 4px); grid-template-columns: repeat(2, max-content); gap: 4px 14px;
+    display: none; position: absolute; z-index: 10; right: 0; top: calc(100% + 4px); grid-template-columns: repeat(2, max-content); gap: 4px 14px;
     padding: 8px 10px; background: #0d2017; border: 1px solid #2f6a43; border-radius: 6px; box-shadow: 0 8px 24px #000a;
+    overscroll-behavior: contain; scrollbar-width: thin;
   }
   .mb-row-list label { color: #e9f1e6; }
   .mb-how { margin: 0; color: #e8f4e2; font-size: 14px; }
@@ -11858,13 +11947,13 @@ const MONEYBALL_STYLE = `
   .mb-table td.is-top { color: #10200f; background: linear-gradient(180deg, #a8f08f, #6fcf62); font-weight: 800; border-radius: 3px; }
   .mb-table td small { margin-left: 5px; font-size: 11px; color: #8fb38a; }
   .mb-table td.is-top small { color: #1f4a1c; }
-  .mb-table td.is-waiting { color: #5e7a59; }
+  .mb-table td.is-waiting { color: #799873; }
   .mb-table tr.mb-ends td, .mb-table tr.mb-ends th { color: #b7cdb0; font-size: 12px; }
   .mb-table thead th.mb-same { color: #e9f1e6; letter-spacing: 0.04em; }
   .mb-table .mb-end-each { display: block; }
   .mb-table thead .mb-pick { display: block; margin-top: 6px; }
-  .mb-pick { width: 100%; padding: 6px 8px; font-size: 13px; font-weight: 700; background: #2f8a4a; border-color: #8fe07a; }
-  .mb-pick:hover:not(:disabled) { background: #38a057; }
+  .mb-pick { width: 100%; padding: 6px 8px; font-size: 13px; font-weight: 700; background: #236f3b; border-color: #8fe07a; }
+  .mb-pick:hover:not(:disabled) { background: #2b8347; }
   .mb-pick:disabled { cursor: default; opacity: 0.45; }
   .mb-picks { margin: 0; padding: 0 0 0 18px; color: #9fb99a; font-size: 12px; columns: 2 280px; }
   .mb-over { margin: 0; padding: 10px 12px; border: 1px solid #8fe07a; border-radius: 6px; background: #12301f; color: #f3f6ee; font-size: 14px; }
@@ -11881,8 +11970,16 @@ const MONEYBALL_STYLE = `
     .mb-row-list { max-width: calc(100vw - 24px); }
     .mb-table th, .mb-table td { padding: 5px 6px; }
   }
-  @media (max-width: 420px) {
+  @media (max-width: 300px) {
     .mb-row-list { grid-template-columns: max-content; }
+  }
+  @media (pointer: coarse) {
+    .mb-tools select, .mb-tools button, .mb-rows summary { min-height: 36px; box-sizing: border-box; padding: 6px 10px; }
+    .mb-rows summary { display: inline-flex; align-items: center; }
+    .mb-row-list label { min-height: 36px; align-items: center; }
+    .mb-table .mb-sort { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; }
+    .mb-pick { min-height: 38px; box-sizing: border-box; }
+    .mb-over button { min-height: 36px; box-sizing: border-box; padding: 6px 12px; }
   }
 `;
 
@@ -12105,13 +12202,13 @@ function moneyballMount() {
   board.setAttribute("aria-label", "CIVVIS: Moneyball");
   board.innerHTML = `
     <div class="mb-head">
-      <h2 class="mb-title">CIVVIS: <i>Moneyball</i></h2>
-      <span class="mb-turn" id="mb-turn"></span>
+      <h2 class="mb-title" title="Draft anonymous CIVVIS AI strategies from their stats alone, several turns at a time, to guide your civ to victory">CIVVIS: <i>Moneyball</i></h2>
+      <span class="mb-turn" id="mb-turn" title="Current game turn and draft pick number"></span>
       <div class="mb-tools">
-        <label>Turns a pick <select id="mb-turns"></select></label>
-        <label>Columns <select id="mb-columns"></select></label>
-        <details class="mb-rows"><summary>Stats</summary><div class="mb-row-list" id="mb-row-list"></div></details>
-        <button type="button" id="mb-names" aria-pressed="false" title="Show which player strategy each column is">Names</button>
+        <label title="How many turns each strategy simulates ahead before you choose your next pick">Turns a pick <select id="mb-turns"></select></label>
+        <label title="How many anonymous AI strategies to compare side by side on each pick">Columns <select id="mb-columns"></select></label>
+        <details class="mb-rows"><summary title="Choose which empire stats appear as rows in the comparison table">Stats</summary><div class="mb-row-list" id="mb-row-list"></div></details>
+        <button type="button" id="mb-names" aria-pressed="false" title="Reveal or hide which CIVVIS AI strategy is behind each column (hover a revealed column to read its playbook)">Names</button>
         <button type="button" id="mb-away" aria-pressed="false" title="Fold the board up to look at the map">Map</button>
       </div>
     </div>
@@ -12134,14 +12231,31 @@ function moneyballMount() {
   columns.addEventListener("change", () => { moneyball.set.columns = Number(columns.value); again(); });
   const list = board.querySelector("#mb-row-list");
   const rowsDetails = board.querySelector(".mb-rows");
-  rowsDetails.addEventListener("toggle", () => {
+  const fitRowList = () => {
     if (!rowsDetails.open) return;
     list.style.right = "";
+    list.style.maxHeight = "";
+    list.style.overflowY = "";
     const box = list.getBoundingClientRect();
     if (box.left < 8) {
       const nudge = Math.min(Math.ceil(8 - box.left), Math.max(0, Math.floor(innerWidth - 8 - box.right)));
       if (nudge > 0) list.style.right = `${-nudge}px`;
     }
+    const available = Math.max(120, Math.floor(innerHeight - box.top - 12));
+    if (list.scrollHeight > available) {
+      list.style.maxHeight = `${available}px`;
+      list.style.overflowY = "auto";
+    }
+  };
+  rowsDetails.addEventListener("toggle", fitRowList);
+  window.addEventListener("resize", fitRowList);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !rowsDetails.open) return;
+    rowsDetails.open = false;
+    rowsDetails.querySelector("summary")?.focus();
+  });
+  document.addEventListener("click", event => {
+    if (rowsDetails.open && !rowsDetails.contains(event.target)) rowsDetails.open = false;
   });
   for (const [key, name, , , what] of MONEYBALL_ROWS) {
     const label = document.createElement("label");
@@ -12227,19 +12341,31 @@ function moneyballDraw() {
       return node;
     };
     const head = document.createElement("thead"), headRow = document.createElement("tr");
-    headRow.appendChild(cell("th", "Stat"));
+    const statHead = cell("th", "Stat");
+    statHead.title = "Click any stat row to sort candidate strategies highest first";
+    headRow.appendChild(statHead);
     const nowHead = cell("th", "Now", "mb-now");
+    nowHead.title = `Your civilization’s current stats on turn ${dealt.turn} before picking the next strategy`;
     nowHead.appendChild(cell("small", `turn ${dealt.turn}`));
     headRow.appendChild(nowHead);
     const free = moneyballIdle() && !gameFinished(state) && state.turn === dealt.turn;
     for (const group of groups) {
       const th = cell("th", group.label);
       th.dataset.mbLetters = group.letters.join("");
-      if (group.columns.length > 1) {
-        th.classList.add("mb-same");
-        th.title = `${group.letters.slice(0, -1).join(", ")} and ${group.letters[group.letters.length - 1]} are the same world on turn ` +
-          `${dealt.turn + dealt.turns}: their strategies played these turns alike`;
-      }
+      const sameNote = group.columns.length > 1
+        ? `${group.letters.slice(0, -1).join(", ")} and ${group.letters[group.letters.length - 1]} are the same world on turn ` +
+          `${dealt.turn + dealt.turns}: their strategies played these turns alike`
+        : "";
+      if (sameNote) th.classList.add("mb-same");
+      const playbooks = moneyball.set.names
+        ? group.columns.map(column => {
+            const label = debugSearchAgent(column.name);
+            const blurb = strangeStrategyBlurb(column.name, label);
+            return blurb ? `${label}: ${blurb}` : label;
+          }).join("\n")
+        : "";
+      th.title = [sameNote, playbooks].filter(Boolean).join("\n")
+        || `Column ${group.label}: anonymous CIVVIS AI strategy simulated through turn ${dealt.turn + dealt.turns}. Toggle Names to reveal strategies.`;
       th.appendChild(cell("small", moneyball.set.names ? group.columns.map(column => debugSearchAgent(column.name)).join(" / ")
         : `turn ${dealt.turn + dealt.turns}`));
       // The column's Pick stands at its head (operator 2026-12-10: "in civ
@@ -12248,6 +12374,7 @@ function moneyballDraw() {
       const pick = cell("button", `Pick ${group.label}`, "mb-pick");
       pick.type = "button";
       pick.dataset.mbPick = group.first.letter;
+      pick.title = `Commit to ${group.label}’s simulated path through turn ${dealt.turn + dealt.turns}`;
       pick.disabled = !free || !group.first.seat;
       th.appendChild(pick);
       headRow.appendChild(th);
@@ -12284,7 +12411,9 @@ function moneyballDraw() {
     // Where each column's game would end if it played on.
     const ends = document.createElement("tr");
     ends.className = "mb-ends";
-    ends.appendChild(cell("th", "Game ends"));
+    const endsHead = cell("th", "Game ends");
+    endsHead.title = "Projected final winner, turn, and victory type if each strategy keeps playing your civ to the end";
+    ends.appendChild(endsHead);
     ends.appendChild(cell("td", "", "mb-now"));
     // A merged column's strategies part after the pick, so each says where
     // its own game ends, unless they all end alike.
@@ -12305,9 +12434,12 @@ function moneyballDraw() {
   picks.textContent = "";
   for (const pick of moneyball.picks) {
     const item = document.createElement("li");
+    const label = debugSearchAgent(pick.name);
+    const blurb = strangeStrategyBlurb(pick.name, label);
     // The turns it played: from the turn picked on to the one before the
     // turn the world then stands on.
-    item.textContent = `Turns ${pick.from}–${pick.to - 1}: ${pick.letter}, played by ${debugSearchAgent(pick.name)}`;
+    item.textContent = `Turns ${pick.from}–${pick.to - 1}: ${pick.letter}, played by ${label}`;
+    if (blurb) item.title = `${label}: ${blurb}`;
     picks.appendChild(item);
   }
 }
@@ -12396,12 +12528,14 @@ const FRONTS_LAPSE_TURNS = 3;
 const FRONTS_MOODS = {F: "Friendly", N: "Neutral", U: "Unfriendly", D: "Denounced"};
 const FRONTS_STYLE = `
   html.fronts #victoryhud { display: none !important; }
+  html.fronts.fronts-open #livetracker { visibility: hidden; }
+  html.fronts.fronts-open.fronts-covers-mini .minimap-frame { visibility: hidden; }
   #fronts {
     position: fixed; z-index: 30; top: var(--fr-top, 240px); right: var(--fr-right, 16px);
     bottom: var(--fr-bottom, 16px); width: min(350px, calc(100vw - 32px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
-    background: rgba(9, 18, 17, .94); border: 1px solid var(--line, #29413b); border-radius: 10px;
+    background: #091211; border: 1px solid var(--line, #29413b); border-radius: 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
   }
   #fronts[hidden] { display: none; }
@@ -12414,12 +12548,12 @@ const FRONTS_STYLE = `
   #fronts button { font: inherit; color: inherit; cursor: pointer; }
   #fronts button:focus-visible { outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 2px; }
   #fronts .fr-fold { background: none; border: 1px solid var(--line, #29413b); border-radius: 6px; padding: 1px 7px; color: var(--muted, #a9bbb4); }
-  #fronts .fr-body { overflow-y: auto; padding: 8px 10px 10px; display: grid; gap: 8px; align-content: start; }
+  #fronts .fr-body { overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 10px; display: grid; grid-auto-rows: max-content; gap: 8px; align-content: start; }
   #fronts .fr-civs { display: flex; flex-wrap: wrap; gap: 4px; }
   #fronts .fr-civs-label { color: var(--faint, #82958e); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; align-self: center; margin-right: 2px; }
-  #fronts .fr-civ { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; opacity: .7; }
-  #fronts .fr-civ[aria-pressed="true"] { opacity: 1; outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 1px; }
-  #fronts .fr-civ.is-out { text-decoration: line-through; opacity: .4; }
+  #fronts .fr-civ { border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
+  #fronts .fr-civ[aria-pressed="true"] { outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .65); }
+  #fronts .fr-civ.is-out { text-decoration: line-through; opacity: .45; }
   #fronts .fr-shape { padding: 7px 9px; border-radius: 8px; background: rgba(215, 182, 106, .08); border: 1px solid rgba(215, 182, 106, .28); }
   #fronts .fr-shape b { display: block; font: 700 20px/1.1 var(--font-display, Georgia, serif); color: var(--gold-bright, #f0d28c); }
   #fronts .fr-shape span { display: block; margin-top: 2px; }
@@ -12448,10 +12582,26 @@ const FRONTS_STYLE = `
   #fronts .fr-pair span:last-child { margin-left: auto; color: var(--muted, #a9bbb4); white-space: nowrap; }
   #fronts .fr-pair.is-war span:last-child { color: #ff8f84; font-weight: 700; }
   @media (max-width: 900px) {
+    html.fronts #livetracker { visibility: hidden; }
     #fronts {
       top: auto; left: var(--fr-left, 8px); right: 8px; bottom: var(--fr-sheet-bottom, 8px);
       width: auto; max-height: min(46vh, var(--fr-sheet-max, 46vh));
     }
+    #fronts.is-folded { left: auto; width: auto; max-width: calc(100vw - 16px); bottom: var(--fr-sheet-bottom, 8px); }
+  }
+  @media (max-width: 640px) {
+    html.fronts:has(#fronts:not(.is-folded)) .minimap-frame { visibility: hidden; }
+  }
+  @media (min-width: 641px) and (max-width: 900px) and (max-height: 480px) {
+    #fronts {
+      top: var(--fr-top, 168px); left: auto; right: 8px; bottom: 8px;
+      width: min(350px, 46vw); max-height: none;
+    }
+    #fronts.is-folded { top: auto; bottom: 8px; width: auto; }
+  }
+  @media (pointer: coarse) {
+    #fronts .fr-fold, #fronts .fr-civ { min-height: 36px; padding: 4px 11px; box-sizing: border-box; }
+    #fronts .fr-lines .fr-at { min-width: 36px; min-height: 36px; display: inline-grid; place-items: center; }
   }
 `;
 
@@ -12871,7 +13021,20 @@ function frontsPositionPanel(panel) {
   const dock = document.getElementById("map-controls-dock")?.getBoundingClientRect();
   const frame = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
   const mini = frame && frame.width > 0 && frame.height > 0 ? frame : document.getElementById("mini")?.getBoundingClientRect();
-  const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
+  const areaTop = area && area.height ? Math.round(area.top + 8) : 64;
+  const belowHud = hud && hud.height ? Math.round(hud.bottom + 10) : areaTop;
+  // Only align to the minimap when it sits on the right side; in compact or
+  // Single Player layouts the minimap sits bottom-left and would push #fronts
+  // across the viewport onto #side.
+  const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
+  const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
+  const aboveMini = Boolean(onRight && mini.top > belowHud + 240);
+  const bottomVal = aboveMini ? Math.round(innerHeight - mini.top + 10) : 12;
+  const bottomPx = `${bottomVal}px`;
+  // When #playerhud leaves too little room below it on short or 200%-zoomed
+  // windows, anchor #fronts at the top of #maparea instead of crushing it into
+  // an unusable sliver; Hide folds it cleanly out of the way.
+  const top = innerHeight - belowHud - bottomVal >= 200 ? belowHud : areaTop;
   const topPx = `${top}px`;
   // Keep the narrow bottom-sheet clear of #side on tablets/landscape phones
   // and above the bottom map controls dock on phones.
@@ -12880,12 +13043,6 @@ function frontsPositionPanel(panel) {
     ? Math.max(8, Math.round(innerHeight - dock.top + 8)) : 8;
   const sheetBottomPx = `${sheetBottom}px`;
   const sheetMaxPx = `${Math.max(96, Math.round(innerHeight - top - sheetBottom))}px`;
-  // Only align to the minimap when it sits on the right side; in compact or
-  // Single Player layouts the minimap sits bottom-left and would push #fronts
-  // across the viewport onto #side.
-  const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
-  const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
-  const bottomPx = `${onRight && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
   const setVar = (name, val) => { if (panel.style.getPropertyValue(name) !== val) panel.style.setProperty(name, val); };
   setVar("--fr-top", topPx);
   setVar("--fr-right", rightPx);
@@ -12893,6 +13050,8 @@ function frontsPositionPanel(panel) {
   setVar("--fr-left", leftPx);
   setVar("--fr-sheet-bottom", sheetBottomPx);
   setVar("--fr-sheet-max", sheetMaxPx);
+  document.documentElement.classList.toggle("fronts-open", !fronts.folded);
+  document.documentElement.classList.toggle("fronts-covers-mini", !fronts.folded && Boolean(onRight) && !aboveMini);
 }
 
 // The cards, the shape and the wire, as they stand.
@@ -12900,7 +13059,10 @@ function frontsDraw() {
   const panel = frontsPanel;
   if (!panel) return;
   panel.hidden = !state;
-  if (!state) return;
+  if (!state) {
+    document.documentElement.classList.remove("fronts-open", "fronts-covers-mini");
+    return;
+  }
   frontsPositionPanel(panel);
   panel.classList.toggle("is-folded", fronts.folded);
   const foldBtn = panel.querySelector(".fr-fold");
@@ -12917,7 +13079,7 @@ function frontsDraw() {
   const esc = escapeAttr;
   const chip = id => `--fr-civ:${esc(pcol(id))}`;
   const setHtml = (el, html) => { if (el.dataset.drawn !== html) { el.dataset.drawn = html; el.innerHTML = html; } };
-  setHtml(panel.querySelector(".fr-civs"), `<span class="fr-civs-label">Watching</span>` + majors.map(player =>
+  setHtml(panel.querySelector(".fr-civs"), `<span class="fr-civs-label" title="Click a civilization to follow wars and diplomacy from its point of view">Watching</span>` + majors.map(player =>
     `<button type="button" class="fr-civ${player.alive === false ? " is-out" : ""}" data-fr-seat="${player.id}" aria-pressed="${player.id === seat}" ` +
     `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join(""));
   const shape = fronts.shape;
@@ -12947,7 +13109,7 @@ function frontsDraw() {
     }
     const mine = typeof me?.military === "number" ? me.military : null, theirs = typeof rival.military === "number" ? rival.military : null;
     const arms = mine !== null && theirs !== null && mine + theirs > 0 && !gone && !pair?.gone
-      ? `<div class="fr-arms"><span>Army ${Math.round(mine)}</span><span class="fr-bar"><i style="width:${(mine / (mine + theirs) * 100).toFixed(1)}%;background:${esc(pcol(seat))}"></i>` +
+      ? `<div class="fr-arms" title="Current military strength: ${esc(me?.civ || "this civilization")} (${Math.round(mine)}) vs ${esc(rival.civ)} (${Math.round(theirs)})"><span>Army ${Math.round(mine)}</span><span class="fr-bar"><i style="width:${(mine / (mine + theirs) * 100).toFixed(1)}%;background:${esc(pcol(seat))}"></i>` +
         `<i style="flex:1;background:${esc(pcol(id))}"></i></span><span>${Math.round(theirs)}</span></div>` : "";
     const lines = fronts.lines.filter(line => frontsOnCard(line, seat) === id);
     return `<article class="fr-card${war ? " is-war" : ""}${gone ? " is-gone" : ""}" style="${chip(id)}" data-fr-rival="${id}">` +
@@ -12974,7 +13136,7 @@ function frontsDraw() {
   }
   const wire = fronts.lines.filter(line => line.kind !== "mood" && line.kind !== "arms" &&
     frontsOnCard(line, seat) === null && !(line.a === seat && line.b === null));
-  setHtml(panel.querySelector(".fr-wire"), `<h3>The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
+  setHtml(panel.querySelector(".fr-wire"), `<h3 title="Diplomatic status and war updates between the other civilizations you are not watching">The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
     (wire.length ? lineList(wire, FRONTS_WIRE_LINES) : `<div class="fr-none">No news from the other fronts yet.</div>`));
 }
 
@@ -12988,8 +13150,8 @@ function frontsMount() {
   panel.hidden = true;
   panel.setAttribute("aria-label", "Three Fronts");
   panel.innerHTML = `
-    <div class="fr-head"><h2 class="fr-title">Three Fronts</h2><span class="fr-turn"></span>
-      <button type="button" class="fr-fold" aria-controls="fronts-body">Hide</button></div>
+    <div class="fr-head"><h2 class="fr-title" title="Track every diplomatic border, active war, military balance, and war event across a four-civilization game">Three Fronts</h2><span class="fr-turn"></span>
+      <button type="button" class="fr-fold" aria-controls="fronts-body" title="Show or hide the Three Fronts panel">Hide</button></div>
     <div class="fr-body" id="fronts-body">
       <div class="fr-civs" role="group" aria-label="Civilization watched"></div>
       <div class="fr-shape" aria-live="polite"></div>
@@ -13074,15 +13236,17 @@ const worldsend = {
 };
 let worldsendPanel = null;
 const WORLDSEND_STYLE = `
+  html.worldsend.worldsend-covers-mini .minimap-frame { visibility: hidden; }
   #worldsend {
     position: fixed; z-index: 30; left: var(--we-left, 16px); top: var(--we-top, 64px);
-    width: min(310px, calc(100vw - 32px)); max-height: min(300px, var(--we-room, 300px), calc(100vh - var(--we-top, 64px) - 70px));
+    width: min(310px, calc(100vw - 32px)); max-height: min(300px, var(--we-room, 300px), calc(100vh - var(--we-top, 64px) - 62px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
-    background: rgba(7, 19, 28, .94); border: 1px solid #2a5560; border-radius: 10px;
+    background: #07131c; border: 1px solid #2a5560; border-radius: 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
   }
   #worldsend[hidden] { display: none; }
+  #worldsend.is-folded { max-height: none; }
   #worldsend.is-folded > :not(.we-head) { display: none; }
   #worldsend .we-head { display: flex; align-items: center; gap: 6px; padding: 7px 9px 6px; border-bottom: 1px solid #1b3a44; }
   #worldsend.is-folded .we-head { border-bottom: 0; }
@@ -13091,7 +13255,7 @@ const WORLDSEND_STYLE = `
   #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
   #worldsend button:hover, #worldsend button:focus-visible { color: #fff; border-color: #d8c27a; }
   #worldsend button:focus-visible { outline: 2px solid #d8c27a; outline-offset: 2px; }
-  #worldsend .we-body { overflow-y: auto; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
+  #worldsend .we-body { overflow-y: auto; overscroll-behavior: contain; padding: 7px 9px 9px; display: grid; grid-auto-rows: max-content; gap: 7px; align-content: start; }
   #worldsend .we-how { margin: 0; color: var(--muted, #a9bbb4); font-size: 11px; }
   #worldsend .we-tally { display: flex; flex-wrap: wrap; gap: 4px; }
   #worldsend .we-civ { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
@@ -13102,6 +13266,15 @@ const WORLDSEND_STYLE = `
   #worldsend .we-t { color: var(--faint, #82958e); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
   #worldsend .we-none { color: var(--faint, #82958e); }
+  @media (max-height: 500px) {
+    body:not(.playing-solo) #worldsend.is-folded { top: auto; bottom: 66px; max-height: none; }
+    body:not(.playing-solo) #worldsend:not(.is-folded) { top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100vh - var(--dbg-top, 0px) - 74px); }
+    body.playing-solo #worldsend:not(.is-folded) { max-height: calc(100vh - var(--we-top, 10px) - 62px); }
+    html.worldsend:has(#worldsend:not([hidden])) #modeline { visibility: hidden; }
+  }
+  @media (pointer: coarse) {
+    #worldsend button { min-height: 36px; min-width: 36px; padding: 4px 10px; box-sizing: border-box; }
+  }
 `;
 
 // Which way a move went round to the strip's other side: 1 going east, -1
@@ -13146,12 +13319,13 @@ function worldsendRead() {
   Object.assign(worldsend, {seen, turn: state.turn, view});
 }
 
-// The cards that stand over the map's top left corner, where the panel goes.
-const WORLDSEND_OVER = ["playerhud", "victoryhud"];
+// The cards that stand over the map's top left corner, where the panel goes
+// (both Solo Play's yields/launch/tracker chrome and spectator standings).
+const WORLDSEND_OVER = ["civtop", "launchbar", "worldtracker", "playerhud", "victoryhud"];
 
-// Puts the panel in the map's top left corner, under the standings and the
-// Victory Tracker where they stand there: it stepped under the standings
-// alone, and lay on the tracker's headings at every width.
+// Puts the panel in the map's top left corner, under the Solo Play bars or
+// standings and Victory Tracker where they stand there, and above the minimap
+// or unit bar.
 function worldsendPlace() {
   const panel = worldsendPanel;
   if (!panel || panel.hidden) return;
@@ -13161,6 +13335,7 @@ function worldsendPlace() {
   const panelWidth = panel.offsetWidth;
   const overRects = WORLDSEND_OVER.map(id => document.getElementById(id)?.getBoundingClientRect());
   const chart = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
+  const ubar = document.getElementById("ubar")?.getBoundingClientRect();
   const left = (area ? Math.max(0, area.left) : 0) + 10, right = left + panelWidth;
   let top = area ? area.top : 0;
   const cards = overRects
@@ -13169,21 +13344,35 @@ function worldsendPlace() {
   for (const card of cards) if (card.top < top + 40) top = Math.max(top, card.bottom);
   // On a short window its head, with the button that opens it, stays in view.
   top = Math.max(0, Math.min(top, innerHeight - 90));
-  // It ends above the minimap, and its log scrolls: 90 px is its head and two lines.
-  const under = chart && chart.height && chart.left < right && chart.right > left && chart.top > top;
+  // It ends above the minimap or unit bar, and its log scrolls: 90 px keeps
+  // the head and two lines above a minimap, while short landscape screens cap
+  // cleanly above #ubar so the panel never overlaps the unit heading.
+  const floorList = [
+    [chart, 90, 20],
+    [ubar, 46, 16],
+  ].filter(([box]) => box && box.height && box.left < right && box.right > left && box.top > top);
+  const floor = floorList.sort((a, b) => a[0].top - b[0].top)[0] || null;
   const nextLeft = `${Math.round(left)}px`;
   const nextTop = `${Math.round(top + 10)}px`;
-  const nextRoom = under ? `${Math.round(Math.max(90, chart.top - top - 20))}px` : "300px";
+  const nextRoom = floor !== null ? `${Math.round(Math.max(floor[1], floor[0].top - top - floor[2]))}px` : "300px";
   if (panel.style.getPropertyValue("--we-left") !== nextLeft) panel.style.setProperty("--we-left", nextLeft);
   if (panel.style.getPropertyValue("--we-top") !== nextTop) panel.style.setProperty("--we-top", nextTop);
   if (panel.style.getPropertyValue("--we-room") !== nextRoom) panel.style.setProperty("--we-room", nextRoom);
+  const shortWin = innerHeight <= 500 && !document.body.classList.contains("playing-solo");
+  const effTop = shortWin ? (worldsend.folded ? innerHeight - 122 : (area ? area.top : 0) + 8) : top + 10;
+  const effBot = shortWin ? innerHeight - 66 : (worldsend.folded ? effTop + 56 : Math.min(innerHeight - 62, effTop + 260));
+  const coversMini = Boolean(chart && chart.height && chart.left < right && chart.right > left && chart.top < effBot && chart.bottom > effTop);
+  document.documentElement.classList.toggle("worldsend-covers-mini", coversMini);
 }
 
 function worldsendDraw() {
   const panel = worldsendPanel;
   if (!panel) return;
   panel.hidden = !state || !MOBIUS_H;
-  if (panel.hidden) return;
+  if (panel.hidden) {
+    document.documentElement.classList.remove("worldsend-covers-mini");
+    return;
+  }
   worldsendPlace();
   const majors = frontsMajors();
   const lines = worldsend.lines.slice(-WORLDSEND_LINES).reverse();
@@ -13224,9 +13413,9 @@ function worldsendMount() {
   panel.hidden = true;
   panel.setAttribute("aria-label", "At World's End");
   panel.innerHTML = `
-    <div class="we-head"><h2 class="we-title">At World's End</h2><span class="we-turn"></span>
+    <div class="we-head"><h2 class="we-title" title="Four civilizations on a two-sided Möbius strip world — sail once around to reach the opposite side, twice to come home">At World's End</h2><span class="we-turn"></span>
       <button type="button" class="we-strip"></button>
-      <button type="button" class="we-fold" aria-controls="worldsend-body">Hide</button></div>
+      <button type="button" class="we-fold" aria-controls="worldsend-body" title="Show or hide the At World's End panel">Hide</button></div>
     <div class="we-body" id="worldsend-body">
       <p class="we-how">The strip has two sides, each with its own ground: once round is the other side, twice is home. Gone round to the other side, as far as this seat has seen:</p>
       <div class="we-tally" role="group" aria-label="Crossings seen, by civilization"></div>
@@ -13246,10 +13435,17 @@ function worldsendMount() {
   worldsendPanel = panel;
   // The standings gain a row as rivals are met, and either card can be put
   // away or pulled taller between two turns.
-  const sized = new ResizeObserver(() => worldsendPlace());
-  for (const id of [...WORLDSEND_OVER, "maparea"]) {
-    const card = document.getElementById(id);
-    if (card) sized.observe(card);
+  let worldsendRaf = 0;
+  const scheduleWorldsendPlace = () => {
+    if (worldsendRaf) return;
+    worldsendRaf = requestAnimationFrame(() => { worldsendRaf = 0; worldsendPlace(); });
+  };
+  if (typeof ResizeObserver === "function") {
+    const sized = new ResizeObserver(scheduleWorldsendPlace);
+    for (const id of [...WORLDSEND_OVER, "maparea"]) {
+      const card = document.getElementById(id);
+      if (card) sized.observe(card);
+    }
   }
 }
 

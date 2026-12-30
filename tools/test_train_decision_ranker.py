@@ -604,6 +604,7 @@ class TrainDecisionRankerTests(unittest.TestCase):
             self.assertEqual(tuple(artifact["feature_names"]), tdr.EARLY_PROD_FEATURE_NAMES)
             self.assertEqual(len(artifact["weights"]), tdr.EARLY_PROD_FEATURE_COUNT)
             self.assertTrue(artifact["training"]["gate_pass"])
+            self.assertEqual(artifact["horizon_turns"], 40, "the corpus's own horizon")
             self.assertEqual(artifact["training"]["corpus_stats"]["train"]["rollout_repeats"], 3)
             self.assertGreater(
                 artifact["training"]["corpus_stats"]["train"]["mean_candidate_payoff_std"], 0.0

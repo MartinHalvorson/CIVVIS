@@ -134,6 +134,7 @@ class Home(Page):
         # Until 2026-12-25 every other page's button opened GitHub's form,
         # which asks for a GitHub account: few who play the game have one.
         self.holds(self.landing, (
+            'id="report-open" title="File a feature idea or bug report directly — no GitHub account required"',
             'if (location.hash !== "#report" || dialog.open',
             'addEventListener("hashchange", byName);\n    byName();',
             # GitHub's refusal reaches the page as a 502, not a 503.
@@ -146,7 +147,7 @@ class Home(Page):
             if "Suggest Feature / Report Issue" not in text or path.name == "landing.html":
                 continue
             with self.subTest(page=path.name):
-                self.assertIn(f'<a class="utility-link" href="{"../" * address[1].count("/")}home/#report">', text)
+                self.assertIn(f'<a class="utility-link" href="{"../" * address[1].count("/")}home/#report" title="File a feature idea or bug report directly — no GitHub account required">', text)
                 self.assertNotIn("issues/new", text)
                 linked += 1
         self.assertEqual(linked, 10)

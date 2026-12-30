@@ -1,0 +1,34 @@
+{
+  "kind": "gene_screen_analysis",
+  "profile": "rhai-5-live-science",
+  "baseline_genome": "635 genes, the rules every live seat plays",
+  "mode": "paired",
+  "purpose": "Activation check only. Win differences here do not qualify the rule for deployment.",
+  "base_commit": "13ea4afe1fee97bef661fd2ecaab2b5dfc250235",
+  "binary_sha256": "4a69c2b6130e3dc9006196156d3216cc893af9e5d21b1f99696765f7befc8eb6",
+  "games": 64,
+  "pairs": 32,
+  "seats": 64,
+  "seed_window": [
+    1905293100,
+    1905293131
+  ],
+  "genes": [
+    {
+      "tag": "spies-take-machiavellianism",
+      "pairs": 32,
+      "changed_pairs": 23,
+      "seats": 64,
+      "n_off": 32,
+      "n_on": 32,
+      "win_off": 0.59375,
+      "win_on": 0.59375,
+      "win_delta_pp": 0.0,
+      "win_se_pp": 0.0,
+      "win_z": 0.0,
+      "share_delta_pp": -0.1877142559032061,
+      "share_se_pp": 0.12663947908955867,
+      "share_z": -1.4822728050741247
+    }
+  ]
+}

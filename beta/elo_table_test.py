@@ -316,7 +316,9 @@ class OneTable(unittest.TestCase):
         # Its title (operator 2026-12-10: "change elo rankings to ELO
         # Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ 6 AI)").
         self.assertIn('<h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
-        self.assertIn('<p class="home-bench-more"><a href="../charts/elo-rankings/#elo-over-time">Elo over time</a></p>', section)
+        self.assertIn('<a href="../battle-civvis-ai-in-civ-6/#strategies" title="See playbooks and counterplay for all 8 CIVVIS AI strategies">Meet the 8 strategies</a>', section)
+        self.assertIn('<a href="../charts/elo-rankings/#elo-over-time" title="View historical Elo trend lines for CIVVIS strategies and Firaxis AI levels">Elo over time</a>', section)
+        self.assertIn('<th class="is-n" scope="col" title="Rank in the currently sorted column (ties share a place; Human Dev sits unmedaled above the AI podium)"><span aria-label="Place">#</span></th>', section)
         self.assertIn(FAIR_MARKUP, section)
         self.assertEqual(section.count("<table "), 1)
         # Tournaments: the first thing in the left column, the same
@@ -339,6 +341,7 @@ class OneTable(unittest.TestCase):
         section = cut(elo, '<section class="elo-leaderboard" id="elo-leaderboard" data-elo-card hidden aria-labelledby="elo-leaderboard-title">', "</section>")
         self.assertIn('<h2 class="rank-title" id="elo-leaderboard-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
         self.assertIn('<p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>', section)
+        self.assertIn('whenTh.title = "UTC timestamp of each published rating fit or benchmark snapshot";', elo)
         self.assertIn(FAIR_MARKUP, section)
         self.assertEqual((section.count("<table "), section.count("data-fair-title"), section.count("data-fair-scale")), (1, 1, 1))
 
@@ -477,8 +480,14 @@ class Drawn(unittest.TestCase):
             'href="../../battle-civvis-ai-in-civ-6/"',
         ):
             self.assertIn(href, elo_src)
-        # Every filter checkbox and sortable map column explains itself on hover.
+        for control in ('data-board="6p"', 'data-board="4p"', 'data-diplo="on"', 'data-diplo="off"', 'data-ci="off"', 'data-ci="on"'):
+            self.assertRegex(elo_src, rf'title="[^"]+" {re.escape(control)}')
+        # Every filter checkbox, Scale of Cheating header, and sortable map column explains itself on hover.
         self.assertEqual(len(re.findall(r'<label title="[^"]+"><input type="checkbox" data-fair-check=', FAIR_MARKUP)), 3)
+        cheat_head = re.search(r'<th class="is-cheat"[^>]+title="([^"]+)"', FAIR_MARKUP)
+        self.assertIsNotNone(cheat_head)
+        for phrase in ("Lv 8 (Deity)", "Lv 9&#8211;10", "RHAI", "Fair", "+10% unit XP"):
+            self.assertIn(phrase, cheat_head.group(1))
         self.assertEqual(len(re.findall(r'data-fair-col="[^"]+" title="Sort by Elo in ', FAIR_MARKUP)), 4)
 
     def test_home_with_no_record_of_the_games_shows_no_ranking(self):
@@ -1225,11 +1234,26 @@ class Drawn(unittest.TestCase):
         self.assertEqual(
             self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
             "Compare with King–Deity Firaxis AI & RHAI (★+) →")
+        self.assertIn("RomanHoliday’s AI Rework (RHAI)", self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').title"))
+        self.assertIn("RomanHoliday’s AI Rework (RHAI)", self.dev.evaluate("document.querySelector('[data-fair-cheat]').title"))
+        self.assertIn("plain-English guide", self.dev.evaluate("document.querySelector('.fair-elo-guide > summary').title"))
+        self.assertIn("Hot Seat results", self.dev.evaluate("document.querySelector('[data-fair-hotseat] > summary').title"))
+        self.assertIn("Sort the leaderboard", self.dev.evaluate("document.querySelector('[data-fair-hotseat] button').title"))
+        self.assertIn("RomanHoliday’s AI Rework (RHAI)", self.dev.evaluate("document.querySelector('.fair-elo-guide').textContent"))
+        self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').click()")
+        rhai_tips = self.dev.evaluate("""(() => {
+          const row = [...document.querySelectorAll('.fair-elo tbody tr')].find(r => r.textContent.includes('RHAI'));
+          return row ? [row.querySelector('td.is-ident').title, row.querySelector('td.is-cheat').title] : [];
+        })()""")
+        self.assertEqual(len(rhai_tips), 2)
+        self.assertIn("RHAI = RomanHoliday’s AI Rework.", rhai_tips[0])
+        self.assertIn("RHAI = RomanHoliday’s AI Rework.", rhai_tips[1])
         self.scored("floors", 1280, "home")
         self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
         self.assertEqual(
             self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
             "Compare with King–Deity Firaxis stand-ins (★+) →")
+        self.assertIn("Firaxis stand-ins", self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').title"))
         self.assertEqual(self.dev.console, [])
 
 
