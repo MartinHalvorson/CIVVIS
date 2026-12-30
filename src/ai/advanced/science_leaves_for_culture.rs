@@ -33,6 +33,10 @@
 //! **With six civilizations and Diplomacy closed it stays** (2026-12-27). A Rock
 //! Band's concert pays less since #11413, and Culture decides fewer games: on the
 //! same 300 maps a seat that stayed won 56 and one that left for Culture 46.
+//!
+//! **Among ten or more it stays too** (2026-12-30,
+//! [`AdvancedAi::the_space_race_decides`]). Nearly nine in ten left there, and few
+//! of those won.
 
 use super::*;
 
@@ -57,6 +61,7 @@ impl AdvancedAi {
                 Some(VictoryTarget::Diplomacy)
             }
             Some(5) if !g.victory_conditions.diplomatic => None,
+            _ if Self::the_space_race_decides(g, pid) => None,
             Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
                 Some(VictoryTarget::Culture)
             }
