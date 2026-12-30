@@ -770,6 +770,7 @@
   .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
   .res-section { min-width: 0; padding: 12px 14px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .home-bench-more { margin: 0; font-size: 13px; }
+  .home-bench-sep { color: var(--faint); margin: 0 4px; }
   .home-bench-more a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
   .home-bench-more a:hover, .home-bench-more a:focus-visible { text-decoration: underline; }
   .home-bench-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
@@ -986,7 +987,7 @@
           <h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
           <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
         </div>
-        <p class="home-bench-more"><a href="../charts/elo-rankings/#elo-over-time">Elo over time</a></p>
+        <p class="home-bench-more"><a href="../battle-civvis-ai-in-civ-6/#strategies" title="See playbooks and counterplay for all 8 CIVVIS AI strategies">Meet the 8 strategies</a> <span class="home-bench-sep" aria-hidden="true">·</span> <a href="../charts/elo-rankings/#elo-over-time" title="View historical Elo trend lines for CIVVIS strategies and Firaxis AI levels">Elo over time</a></p>
       </header>
       <!-- scoreboard: markup -->
     </section>
@@ -1672,7 +1673,7 @@
       </div>
       <label class="report-field">
         <span>Title</span>
-        <input id="report-title" maxlength="140" required placeholder="One line: your idea, or what happened">
+        <input id="report-title" maxlength="140" required placeholder="One line: your idea, or what happened" title="Enter a short one-line summary of your feature idea or issue">
       </label>
       <label class="report-field">
         <span>Details</span>
@@ -1684,7 +1685,7 @@
            request never asks, and the GitHub-account path types nothing on
            anyone's behalf. -->
       <label class="report-consent" id="report-device-field" hidden>
-        <input type="checkbox" id="report-device" checked>
+        <input type="checkbox" id="report-device" checked title="Include your browser user-agent line to help reproduce bugs">
         <span>Include my browser details (its user-agent line) on the issue — often the difference between a reproducible bug and a mystery</span>
       </label>
       <div class="report-choices" role="group" aria-label="Sign it as">
@@ -1697,7 +1698,7 @@
            somebody in particular types over it. -->
       <label class="report-field" id="report-name-field" hidden>
         <span>Name on the issue</span>
-        <input id="report-name" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Whatever you would like this signed">
+        <input id="report-name" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Whatever you would like this signed" title="Optional display name or handle to sign your report with">
       </label>
       <p class="report-hint" id="report-hint">The site files this as a GitHub issue, signed &#8220;anonymous&#8221; — no account needed.</p>
       <label class="report-nectar" aria-hidden="true">Website<input id="report-website" tabindex="-1" autocomplete="off"></label>
