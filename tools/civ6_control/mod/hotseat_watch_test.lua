@@ -763,7 +763,7 @@ local NAMES = {
 	LOC_POLICY_DISCIPLINE = "Discipline",
 	LOC_UNIT_WARRIOR = "Warrior", LOC_UNIT_SETTLER = "Settler", LOC_UNIT_ARCHER = "Archer",
 	LOC_UNIT_SPEARMAN = "Spearman", LOC_UNIT_SLINGER = "Slinger", LOC_UNIT_BUILDER = "Builder",
-	LOC_BUILDING_MONUMENT = "Monument", LOC_BELIEF_GOD_OF_THE_FORGE = "God of the Forge",
+	LOC_BUILDING_MONUMENT = "Monument", LOC_IMPROVEMENT_FARM = "Farm", LOC_BELIEF_GOD_OF_THE_FORGE = "God of the Forge",
 	LOC_CITY_ROME = "Rome", LOC_CITY_ANTIUM = "Antium", LOC_CITY_BABYLON = "Babylon",
 	LOC_LEADER_TRAJAN = "Trajan", LOC_LEADER_HAMMURABI = "Hammurabi", LOC_LEADER_SALADIN = "Saladin",
 	LOC_CIV_ROME = "Rome", LOC_CIV_BABYLON = "Babylon", LOC_CIV_ARABIA = "Arabia", LOC_CIV_GENEVA = "Geneva",
@@ -785,6 +785,7 @@ local INFO = {
 	},
 	Buildings = { [7777] = { Name = "LOC_BUILDING_MONUMENT" } },
 	Districts = {}, Projects = {},
+	Improvements = { IMPROVEMENT_FARM = { Name = "LOC_IMPROVEMENT_FARM" } },
 	Beliefs = { [2] = { Name = "LOC_BELIEF_GOD_OF_THE_FORGE" } },
 	Religions = {},
 }
@@ -1086,6 +1087,12 @@ do
 	check("B2 an attack on an empty plot", W.say(1, 7, "ATTACK", 1, 1, 3, 3), "Warrior attacks the enemy")
 	check("B2 a stand-still", W.say(1, 7, "FORTIFY", 1, 1, -1, -1), "Warrior fortifies")
 	check("B2 a wake", W.say(1, 7, "WAKE", 1, 1, -1, -1), "Warrior wakes")
+	check("B2 an improvement by its name", W.say(1, 7, "IMPROVE:IMPROVEMENT_FARM", 1, 1, 1, 1), "Warrior builds a Farm")
+	check("B2 …or as spelt when the game has no name for it",
+		W.say(1, 7, "IMPROVE:IMPROVEMENT_OIL_WELL", 1, 1, 1, 1), "Warrior builds an oil well")
+	check("B2 an improvement taken down", W.say(1, 7, "REMOVE_IMPROVEMENT:IMPROVEMENT_FARM", 1, 1, 1, 1),
+		"Warrior removes a Farm")
+	check("B2 an order with a choice in it", W.say(1, 7, "PROMOTE:PROMOTION_X", 1, 1, -1, -1), "Warrior is promoted")
 	check("B2 a verb it has no words for is read as spelt", W.say(1, 7, "LAUNCH_INQUISITION", 1, 1, -1, -1),
 		"Warrior launch inquisition")
 	check("B2 a unit it cannot find", W.say(1, 999, "FORTIFY", 1, 1, -1, -1), "Unit fortifies")

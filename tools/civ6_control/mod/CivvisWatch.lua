@@ -232,6 +232,9 @@ CivvisWatch.VERBS = {
 	GREAT_PERSON = "is activated", EVANGELIZE = "evangelizes a belief", RETIRE = "retires",
 	CONDEMN = "condemns a heretic", PROMOTE = "is promoted", COASTAL_RAID = "raids the coast",
 	WMD_STRIKE = "launches a strike", AIR_ATTACK = "strikes", DEPLOY = "deploys",
+	FORM_CORPS = "forms a corps", FORM_ARMY = "forms an army", ENTER_FORMATION = "joins a formation",
+	ACTIVATE_GREAT_PERSON = "is activated", CLEAR_CONTAMINATION = "clears the fallout",
+	TELEPORT_TO_CITY = "moves to another city",
 }
 
 -- The agent's `CivvisPace.QUIET`: shown in passing.
@@ -252,7 +255,15 @@ function CivvisWatch.say(pid, unitId, verb, ux, uy, tx, ty)
 	end
 	if verb == "ATTACK" then return unit .. " attacks " .. (target or "the enemy"); end
 	if verb == "RANGE_ATTACK" then return unit .. " fires on " .. (target or "the enemy"); end
-	local said = W.VERBS[verb];
+	-- `IMPROVE:IMPROVEMENT_FARM`: the order names what is built.
+	local order, what = verb:match("^([A-Z_]+):(IMPROVEMENT_[A-Z0-9_]+)$");
+	if order == "IMPROVE" or order == "REMOVE_IMPROVEMENT" then
+		local name = W.infoName("Improvements", what)
+			or string.lower((what:gsub("^IMPROVEMENT_", ""):gsub("_", " ")));
+		return unit .. (order == "IMPROVE" and " builds " or " removes ")
+			.. (name:match("^[AEIOUaeiou]") and "an " or "a ") .. name;
+	end
+	local said = W.VERBS[verb] or W.VERBS[verb:match("^([A-Z_]+):") or ""];
 	if said == nil then said = string.lower((verb:gsub("_", " "))); end
 	return unit .. " " .. said;
 end

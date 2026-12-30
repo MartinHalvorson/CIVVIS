@@ -2517,7 +2517,16 @@ def set_difficulties(run_dir: Path, bounds: tuple, difficulties: list[str], log:
     return False
 
 
-def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10) -> bool:
+#: How long a press of START GAME on a loaded save is given before the room is
+#: read again. A save keeps the staging room up while it loads: on 2026-12-29 ten
+#: presses 6 s apart never started one, and one press left alone did
+#: (Series 5 game 8, from turn 40).
+SAVE_START_WAIT = 40.0
+SAVE_START_ATTEMPTS = 6
+
+
+def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10,
+               wait: float = 6.0) -> bool:
     """Press START GAME (the orb above its label) and see the staging room go.
 
     Gone is something read, never something not read. Live 2026-11-27
@@ -2549,7 +2558,7 @@ def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10) -> bo
         x, y = label[0]["x"], label[0]["y"]
         click(log, (x, y) if pressed % 2 else (x, y - int(0.02 * h)))
         pressed += 1
-        time.sleep(6.0)
+        time.sleep(wait)
     _, rows = read_screen(run_dir, "start-final", bounds)
     return bool(rows and pressed) and not find(rows, "STAGING ROOM") \
         and not find(rows, "START GAME")
@@ -3208,7 +3217,7 @@ def set_up_game(run_dir: Path, args: argparse.Namespace, log: Log) -> bool:
         if len(kinds) != args.players or any(k not in ("host", "player") for k in kinds):
             log(f"[setup] ⚠ the save does not read as {args.players} hotseat humans; "
                 "the CIVVIS seats are the seats after yours")
-        if not start_game(run_dir, bounds, log):
+        if not start_game(run_dir, bounds, log, attempts=SAVE_START_ATTEMPTS, wait=SAVE_START_WAIT):
             log("[setup] START GAME did not start the saved game")
             return failed("start")
         log("[setup] saved game starting")
