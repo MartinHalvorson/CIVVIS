@@ -21,8 +21,9 @@ local function knownCities(player)
 end
 
 local function canSettle(player, plot, cities, taken)
-    local owner, id = plot:GetOwner(), player:GetID()
+    local id = player:GetID()
     if ((spoiled[id] and spoiled[id][plot:GetIndex()] or 0) > Game.GetCurrentGameTurn()) or plot:IsWater() or plot:IsImpassable() then return false end
+    local owner = plot:GetOwner()
     if owner ~= -1 and owner ~= id or plot:GetDistrictType() >= 0 then return false end
     local x, y = plot:GetX(), plot:GetY()
     if not PlayersVisibility[id]:IsRevealed(x, y) then return false end
