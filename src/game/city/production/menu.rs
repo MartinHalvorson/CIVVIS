@@ -336,6 +336,40 @@ impl<'a> Menu<'a> {
             && (self.host.is_silent() || self.host.allows(self.city, item))
     }
 
+    fn queued(&self, kind: impl Fn(&Item) -> bool) -> bool {
+        self.city.queue.iter().any(kind)
+    }
+
+    /// A known host menu can only admit a listed key or one in the queue.
+    /// Both it and the rules iterate by name, so visiting the keys with one
+    /// prefix keeps the rules' order. The usual eligibility and refusal
+    /// checks still decide every item. A policy trace needs even the reads
+    /// made while ruling out items missing from the host's list.
+    fn candidates<'b, T: 'b>(
+        &'b self,
+        prefix: &'static str,
+        all: impl Iterator<Item = T> + 'b,
+        exempt: impl FnOnce() -> bool,
+        lookup: impl FnMut(&str) -> Option<T> + 'b,
+    ) -> impl Iterator<Item = T> + 'b {
+        use std::ops::Bound::{Included, Unbounded};
+
+        let menu = self
+            .host
+            .offered
+            .filter(|_| !self.game.query_memo.policy_reads_on.get() && !exempt());
+        let listed = menu
+            .into_iter()
+            .flat_map(move |menu| menu.range::<str, _>((Included(prefix), Unbounded)))
+            .map_while(move |(key, _)| key.strip_prefix(prefix))
+            .filter_map(lookup);
+        menu.is_none()
+            .then_some(all)
+            .into_iter()
+            .flatten()
+            .chain(listed)
+    }
+
     /// Every building in the city, and what each one replaces.
     fn built(&self) -> &NameList<48> {
         self.built.get_or_init(|| {
@@ -426,7 +460,18 @@ impl<'a> Menu<'a> {
         if !self.city_owned && !self.has_commitments {
             return;
         }
-        for unit in self.tables.units(self.rules) {
+        // Without a resource commitment a formation requires the unit
+        // alone to be allowed too. A paid formation can stand on its own.
+        let units = self.candidates(
+            "unit:",
+            self.tables.units(self.rules),
+            || self.has_commitments || self.queued(|item| matches!(item, Item::Unit { .. })),
+            |key| {
+                self.tables
+                    .unit(self.rules, *self.rules.units.get_key_value(key)?.0)
+            },
+        );
+        for unit in units {
             // A paused order may be for a unit that is not this player's to begin.
             if unit.row.is_trained && (self.has_commitments || self.is_ours(unit.row.civ)) {
                 self.add_unit(&unit, items);
@@ -669,15 +714,22 @@ impl<'a> Menu<'a> {
     /// Every building the city could build, in the ruleset's order. [`Self::offers`] also
     /// asks whether fallout stops the work.
     pub(in crate::game) fn buildings(&self) -> impl Iterator<Item = Name> + '_ {
-        self.tables
-            .buildings(self.rules)
-            .filter(|building| {
-                let building_item = Item::Building {
-                    building: building.name,
-                };
-                self.may_build(building) && self.allows(&building_item)
-            })
-            .map(|building| building.name)
+        self.candidates(
+            "building:",
+            self.tables.buildings(self.rules),
+            || self.queued(|item| matches!(item, Item::Building { .. })),
+            |key| {
+                self.tables
+                    .building(self.rules, *self.rules.buildings.get_key_value(key)?.0)
+            },
+        )
+        .filter(|building| {
+            let building_item = Item::Building {
+                building: building.name,
+            };
+            self.may_build(building) && self.allows(&building_item)
+        })
+        .map(|building| building.name)
     }
 
     fn add_buildings(&self, items: &mut Vec<Item>) {
@@ -800,7 +852,13 @@ impl<'a> Menu<'a> {
         // religion and the buildings the wonder needs.
         let host_lists_sites = !game.host_wonder_sites.is_empty();
         let mut standing: Option<NameList<32>> = None;
-        for (&name, spec) in &self.rules.wonders {
+        let wonders = self.candidates(
+            "wonder:",
+            self.rules.wonders.iter(),
+            || self.queued(|item| matches!(item, Item::Wonder { .. })),
+            |key| self.rules.wonders.get_key_value(key),
+        );
+        for (&name, spec) in wonders {
             if !host_lists_sites && spec.founded_religion && self.player.religion.is_none() {
                 continue;
             }
@@ -849,7 +907,16 @@ impl<'a> Menu<'a> {
         if !self.city_owned {
             return;
         }
-        for project in self.tables.projects(self.rules) {
+        let projects = self.candidates(
+            "project:",
+            self.tables.projects(self.rules),
+            || self.queued(|item| matches!(item, Item::Project { .. })),
+            |key| {
+                self.tables
+                    .project(self.rules, *self.rules.projects.get_key_value(key)?.0)
+            },
+        );
+        for project in projects {
             let item = Item::Project {
                 project: project.name,
             };
