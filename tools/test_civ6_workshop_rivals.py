@@ -1495,6 +1495,41 @@ class NativeLists(unittest.TestCase):
         self.assertIn("spoiled[id][index] = turn + 12", report_lua)
         self.assertNotIn("spoiled[index] = true", report_lua)
 
+    def test_fears_include_custom_major_leaders_without_leader_default(self):
+        payload = rivals.files()
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            db.execute("DELETE FROM Leaders")
+            db.executemany(
+                "INSERT INTO Leaders(LeaderType, Name, InheritFrom) VALUES (?, ?, ?)",
+                [
+                    ("LEADER_DEFAULT", "Default", None),
+                    ("LEADER_BARBARIAN", "Barbarian", None),
+                    ("LEADER_FREE_CITIES", "Free Cities", None),
+                    ("LEADER_MINOR_CIV_DEFAULT", "Minor Default", None),
+                    ("LEADER_MINOR_CIV_GENEVA", "Geneva", "LEADER_MINOR_CIV_SCIENTIFIC"),
+                    ("LEADER_CSE_HANOI", "Hanoi", "LEADER_MINOR_CIV_CSE_MARITIME"),
+                    ("LEADER_TRAJAN", "Trajan", "LEADER_DEFAULT"),
+                    ("LEADER_CAESAR_GREAT", "Caesar Great", None),
+                    ("LEADER_MOD_ALT_ROME", "Alt Rome", "LEADER_TRAJAN"),
+                ],
+            )
+            db.executescript(payload["CivvisPriorities.sql"])
+            fears = {
+                row[0]
+                for row in db.execute(
+                    "SELECT ModifierId FROM Modifiers WHERE ModifierId LIKE 'CIVVIS_FEARS_%'"
+                )
+            }
+            self.assertEqual(
+                fears,
+                {
+                    "CIVVIS_FEARS_LEADER_TRAJAN",
+                    "CIVVIS_FEARS_LEADER_CAESAR_GREAT",
+                    "CIVVIS_FEARS_LEADER_MOD_ALT_ROME",
+                },
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

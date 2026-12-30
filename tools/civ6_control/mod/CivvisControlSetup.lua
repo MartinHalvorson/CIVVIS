@@ -43,7 +43,7 @@ local GAME_MODES = {
 local function esc(s)
 	s = tostring(s);
 	s = s:gsub("\\", "\\\\"):gsub('"', '\\"');
-	s = s:gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t");
+	s = s:gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t"):gsub("[%z\1-\31]", " ");
 	return s;
 end
 
@@ -55,7 +55,8 @@ encode = function(v)
 	elseif t == "boolean" then
 		return v and "true" or "false";
 	elseif t == "number" then
-		if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
+		if v ~= v or v == math.huge or v == -math.huge then return "null"; end
+		if v == math.floor(v) then
 			return string.format("%d", v);
 		end
 		return string.format("%.6g", v);
@@ -89,6 +90,7 @@ local function emit(kind, payload)
 	payload.ctx = "setup";
 	payload.run = cfg.RunTag or "unset";
 	local line = PREFIX .. encode(payload);
+	if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line); end);
 	pcall(function() UI.DataError(line); end);
