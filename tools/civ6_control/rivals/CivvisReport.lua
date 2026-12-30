@@ -234,7 +234,7 @@ local reasons = {
     TRADE = "An unused trade route can fund the main plan.",
     FLEET = "The empire is at war and at least half its cities are on the coast.",
     DENY_SPACE = "Another leader has reached the Moon or gone farther. Spies can slow the space race.",
-    DENY_FAITH = "At least one in six cities follows a rival religion.",
+    DENY_FAITH = "At least one in six cities follows an opposing religion.",
     DENY_VOTE = "A leader this empire has met is within eight points of diplomatic victory.",
     DENY_TOUR = "Another leader is drawing visitors close to the known tourism target. Culture raises the bar.",
 }
@@ -339,7 +339,7 @@ local function engineStatus()
                 .. " It will retry automatically on a later turn; other CIVVIS opponents keep the full engine." .. tacticsTip()
         end
         if state == "ready" then
-            return "CIVVIS ready", "The built-in CIVVIS engine is loaded and ready for the first CIVVIS opponent turn. Reopen after turn 1 to confirm CIVVIS active." .. tacticsTip()
+            return "CIVVIS ready", "The built-in CIVVIS engine is loaded and ready for the first CIVVIS opponent turn. Reopen after turn 1 to confirm CIVVIS active. Normal Civ VI rules; zero hidden cheats." .. tacticsTip()
         end
         return "CIVVIS active", "The built-in CIVVIS engine is actively playing CIVVIS opponents (cities, units, research, and fair deals) under full fog of war. Normal Civ VI rules; zero hidden cheats." .. tacticsTip()
     end
@@ -565,7 +565,7 @@ local function attach()
         if app and not computer then engine, tip = "CIVVIS app", appTip end
     end
     Controls.RivalsButton:SetText(engine or "CIVVIS AI fix")
-    Controls.RivalsButton:SetToolTipString(tip or "")
+    Controls.RivalsButton:SetToolTipString(tip or "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
     if not Controls.RivalsButton:IsHidden() then return end
     local stack = ContextPtr:LookUpControl("/InGame/ReportsList/GlobalReportsStack")
     if stack then

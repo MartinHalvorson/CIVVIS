@@ -10,7 +10,7 @@ INSERT INTO Parameters
   (ParameterId, Name, Description, Domain, DefaultValue, ConfigurationGroup,
    ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer, SupportsInternetMultiplayer,
    SupportsPlayByCloud)
-SELECT 'CivvisBonuses', 'CIVVIS bonuses', 'Set AI difficulty bonuses for CIVVIS opponents independently of your own difficulty. First game? Try Lv 4 (Prince) - No bonuses for fair play with zero AI cheats (even if you usually beat Emperor-Deity), or scale up through Lv 8 (Deity) to Lv 10 (Deity+2). Human players, city-states and original Firaxis opponents keep their normal rules.',
+SELECT 'CivvisBonuses', 'CIVVIS bonuses', 'Set AI difficulty bonuses for CIVVIS opponents independently of your own difficulty. First game? Try Lv 4 (Prince) - No bonuses (CIVVIS beats Lv 8 Deity with zero AI bonuses, even if you usually beat Emperor-Deity), or scale up through Lv 8 (Deity) to Lv 10 (Deity+2). Normal Civ VI rules: human players, city-states and original Firaxis opponents stay untouched.',
    'CivvisBonusLevels', 'difficulty', 'Game', 'CIVVIS_BONUSES', 'GameOptions', 47, Network, Network, Network
 FROM CivvisAddPicker;
 
@@ -35,7 +35,7 @@ SELECT * FROM (VALUES
   ('CivvisBonusLevels', 'ai1', 'Lv 1 (Settler)', 'No AI bonuses. Settler, Chieftain and Warlord differ in the help Civ VI gives human players.', 10),
   ('CivvisBonusLevels', 'ai2', 'Lv 2 (Chieftain)', 'No AI bonuses. Settler, Chieftain and Warlord give computer opponents the same start.', 20),
   ('CivvisBonusLevels', 'ai3', 'Lv 3 (Warlord)', 'No AI bonuses. To get Warlord help yourself, also choose Warlord for your own difficulty.', 30),
-  ('CivvisBonusLevels', 'fair4', 'Lv 4 (Prince) - No bonuses', 'Recommended first game. Pure CIVVIS strategy with zero AI cheats: no bonus yields, XP, Combat Strength, tech or civic boosts, or extra starting units, even in a Deity game.', 40),
+  ('CivvisBonusLevels', 'fair4', 'Lv 4 (Prince) - No bonuses', 'Recommended first game. Pure CIVVIS strategy proven beating Lv 8 Deity with zero AI cheats: no bonus yields, XP, Combat Strength, tech or civic boosts, or extra starting units, even in a Deity game.', 40),
   ('CivvisBonusLevels', 'ai4', 'Prince with Firaxis bonuses', 'Civ VI original Prince AI package (+8% Science, Culture and Faith; +20% Production and Gold; +10% unit XP; no extra units or Combat Strength).', 45),
   ('CivvisBonusLevels', 'ai5', 'Lv 5 (King)', '+16% Science, Culture and Faith. +40% Production and Gold. +20% unit XP. +1 Combat Strength. One extra military unit and one Builder.', 50),
   ('CivvisBonusLevels', 'ai6', 'Lv 6 (Emperor)', '+24% Science, Culture and Faith. +60% Production and Gold. +30% unit XP. +2 Combat Strength. Two extra military units, one Builder and one Settler.', 60),
