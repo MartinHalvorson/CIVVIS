@@ -1314,9 +1314,12 @@
       // Every point as a table: a row per moment a line has a point, a
       // column per line, so no figure needs a hover.
       const head = el("tr");
-      head.append(el("th", "", "When (UTC)"));
+      const whenTh = el("th", "", "When (UTC)");
+      whenTh.scope = "col";
+      head.append(whenTh);
       for (const line of lines) {
         const th = el("th", "", line.name);
+        th.scope = "col";
         const note = lineNote(line);
         if (note) th.title = line.name + " \u2014 " + note;
         head.append(th);
