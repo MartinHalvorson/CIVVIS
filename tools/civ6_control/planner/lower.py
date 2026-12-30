@@ -1054,14 +1054,6 @@ class Function:
                 one, other = (a, b) if a.top <= 1 else (b, a)
                 done(f"({other.lo}%2*{one.lo})", top=1)
                 return
-            # A variable table mask can be on either side of the AND.
-            # Only move a register ahead of the XOR, never a load.
-            for mask, value in ((a, b), (b, a)):
-                if value.lo.startswith("N.bxor(") and (pair := re.fullmatch(_XOR, value.lo)):
-                    if re.fullmatch(r"[vstw]\d+", mask.lo):
-                        done(f"N.masked_xor({mask.lo},{pair[1]},{pair[2]})",
-                             top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
-                        return
             done(f"N.band({a.lo},{b.lo})", top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
             return
         if op == "or":
@@ -1542,34 +1534,6 @@ class Function:
         if wide:
             self.names.add(hi)
 
-    def zero_byte_mask(self, i: int) -> bool:
-        """After local.tee i, recognize the 64-bit mask ~i & (i - ones) & high_bits."""
-        # Keep the eight operations together only if they fit before
-        # the next possible split. Count them for the planner's UI yields.
-        r = self.r
-        if self.types[i] != I64 or self.here.count + 8 > 512:
-            return False
-        # i64.const -1, i64.xor, local.get. Read ahead without advancing
-        # the real reader unless the entire sequence uses the same local.
-        if not r.data.startswith(b"\x42\x7f\x85\x20", r.pos):
-            return False
-        probe = Reader(r.data)
-        probe.pos = r.pos + 4
-        if (probe.leb() != i or probe.byte() != 0x42
-                or probe.constant(0x42) != 2**64 - 0x0101010101010101
-                or probe.byte() != 0x7c or probe.byte() != 0x83  # i64.add, i64.and
-                or probe.byte() != 0x42
-                or probe.constant(0x42) != 0x8080808080808080
-                or probe.byte() != 0x83):
-            return False
-        r.pos = probe.pos
-        self.here.count += 8
-        v = self.local(i)
-        out = self.result_slot(I64)
-        self.emit(f"{out.lo},{out.hi}=N.zero_byte_mask({v.lo},{v.hi})")
-        self.stack.append(out)
-        return True
-
     def read(self) -> None:
         r = self.r
         for _ in range(r.leb()):
@@ -1630,7 +1594,7 @@ class Function:
                         self.emit(f"m.g{index}={v.lo}")
                     else:
                         self.write(index)
-                        if op == 34 and not self.zero_byte_mask(index):
+                        if op == 34:
                             self.push(self.local(index))
             elif 0x28 <= op <= 0x3e:
                 self.memory(op)

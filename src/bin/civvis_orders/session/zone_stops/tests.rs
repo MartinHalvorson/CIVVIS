@@ -356,7 +356,7 @@ fn compacting_an_older_turn_cannot_supply_or_erase_this_steps_only_witness() {
 "#
             );
             let mut proofs = candidates(&walk.previous, &walk.now, &BTreeMap::new());
-            check_receipts(&raw, &walk.now, &Snapshot::default(), &mut proofs).unwrap();
+            check_receipts(&raw, &walk.now, &mut proofs).unwrap();
             assert_eq!(matches!(proofs[&ACTOR].0, Proof::Arrived), !step.is_empty());
         }
     }
@@ -380,7 +380,8 @@ fn religious_step(actor: &str, other: &str) -> Walk {
 
 #[test]
 fn religious_stop_at_peace_preserves_an_attack_in_place() {
-    fn check(walk: Walk) {
+    for kind in ["UNIT_APOSTLE", "UNIT_INQUISITOR"] {
+        let walk = religious_step(kind, "UNIT_MISSIONARY");
         assert!(faith::possible(&walk.now));
         let (snapshot, mut board) = walk.board();
         let uid = board.uid_of[&ACTOR];
@@ -400,10 +401,6 @@ fn religious_stop_at_peace_preserves_an_attack_in_place() {
         assert_eq!(board.game.units[&uid].moves_left, 1.0);
         assert!(board.game.legal_actions(0).contains(&strike));
         board.game.apply(0, &strike).unwrap();
-    }
-    for kind in ["UNIT_APOSTLE", "UNIT_INQUISITOR"] {
-        check(religious_step(kind, "UNIT_MISSIONARY"));
-        check(approach(religious_step(kind, "UNIT_MISSIONARY"), 11, 15));
     }
 }
 
@@ -474,7 +471,11 @@ fn an_apostle_can_keep_walking_past_a_hostile_soldier() {
     }
 }
 
-fn next_to_enemy_city() -> Walk {
+#[test]
+fn opening_apostle_can_clear_a_stale_destination_with_exactly_one_new_step() {
+    // Turn 192, Gordian. Yesterday's walk to (23,23) was still pending.
+    // The host walked to (23,22) instead, cleared the path and left three
+    // points. It accepted a walk to (22,23) twice without taking either.
     let mut w = religious_step("UNIT_APOSTLE", "UNIT_ARCHER");
     for s in [&mut w.previous.before, &mut w.now] {
         let rival = &mut s.rivals[0];
@@ -490,15 +491,6 @@ fn next_to_enemy_city() -> Walk {
             ..Default::default()
         });
     }
-    w
-}
-
-#[test]
-fn opening_apostle_can_clear_a_stale_destination_after_a_confirmed_walk() {
-    // Turn 192, Gordian. Yesterday's walk to (23,23) was still pending.
-    // The host walked to (23,22) instead, cleared the path and left three
-    // points. It accepted a walk to (22,23) twice without taking either.
-    let mut w = next_to_enemy_city();
     w.previous.before.units[0].moves = 4.0;
     w.now.units[0].moves = 3.0;
     w.previous.before.units[0].queued_dest = Some((12, 13));
@@ -510,76 +502,4 @@ fn opening_apostle_can_clear_a_stale_destination_after_a_confirmed_walk() {
     w.previous.frame = 1;
     w.now.frame = 2;
     assert!(!w.stopped());
-}
-
-/// Prepend an observed edge to the same MOVE_TO, keeping the arrival fixed.
-fn approach(mut walk: Walk, x: i32, y: i32) -> Walk {
-    let was = &mut walk.previous.before.units[0];
-    let mut edge: Value = serde_json::from_str(walk.receipt.lines().next().unwrap()).unwrap();
-    edge["x"] = was.x.into();
-    edge["y"] = was.y.into();
-    edge["from_x"] = x.into();
-    edge["from_y"] = y.into();
-    (was.x, was.y) = (x, y);
-    was.moves += 1.0;
-    walk.receipt = format!("{edge}\n{}", walk.receipt);
-    walk
-}
-
-#[test]
-fn an_apostle_can_reach_a_city_zone_in_several_steps_of_one_order() {
-    let mut walk = approach(next_to_enemy_city(), 11, 15);
-    assert!(walk.stopped());
-    walk.previous.before.units[0].queued_dest = Some((12, 13));
-    assert!(walk.stopped());
-    assert!(approach(walk, 10, 15).stopped());
-    // Stepping away from the target then doubling back is ambiguous.
-    assert!(!approach(approach(next_to_enemy_city(), 11, 15), 12, 15).stopped());
-    assert!(!approach(Walk::recorded("UNIT_TREBUCHET"), 11, 15).stopped());
-}
-
-#[test]
-fn religious_approach_needs_every_edge_once_and_in_order() {
-    let mut walk = approach(religious_step("UNIT_APOSTLE", "UNIT_MISSIONARY"), 11, 15);
-    let original = walk.receipt.clone();
-    let (first, last) = original.split_once('\n').unwrap();
-    for bad in [
-        first.to_owned(),
-        last.to_owned(),
-        format!("{first}\n{first}\n{last}"),
-        format!("{last}\n{first}"),
-        last.replace("from_x\":12", "from_x\":11"),
-        original.replace("from_x\":12", "from_x\":10"),
-        first.replace("embedded-p3", "other") + "\n" + last,
-        format!("{first}\n{last}\n{last}"),
-    ] {
-        walk.receipt = bad;
-        assert!(!walk.stopped(), "unexpected stop for {}", walk.receipt);
-    }
-    walk.receipt = original;
-    assert!(walk.stopped());
-    // An intervening water tile, unknown terrain or an unseen source
-    // cannot establish an uninterrupted approach on land.
-    let (snapshot, mut board) = walk.board();
-    let mut plots: Vec<_> = [(11, 15), (13, 14), (13, 13)]
-        .into_iter()
-        .map(|p| snapshot.plot(p).unwrap().clone())
-        .collect();
-    for water in [false, true] {
-        if water {
-            let mut sea = snapshot.plot((12, 15)).unwrap().clone();
-            sea.w = true;
-            plots.push(sea);
-        }
-        let partial = Snapshot::from_chunks(&[TilesChunk {
-            turn: 62,
-            width: 20,
-            height: 18,
-            chunk: 1,
-            plots: plots.clone(),
-        }]);
-        assert!(walk.apply(&partial, &mut board).0.is_empty());
-    }
-    walk.previous.before.rivals[0].units.clear();
-    assert!(!walk.stopped());
 }

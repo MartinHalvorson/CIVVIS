@@ -12,8 +12,6 @@
 use super::*;
 use crate::ai::advanced::policy_swap_keeps_the_army_paid::ArmyPay;
 
-mod spy_time;
-
 /// What the empire looks like to its policy cards, read once before any is chosen.
 pub(super) struct Outlook {
     pub(super) pid: usize,
@@ -75,7 +73,7 @@ pub(super) struct Deck {
     pub(super) liberalism_repairs: bool,
     /// God-King is what stands between the empire and its pantheon.
     pub(super) pantheon: bool,
-    /// Revelation in the Prophet race or Machiavellianism in a space race.
+    /// The race for a Great Prophet: Revelation.
     pub(super) race: Option<&'static str>,
     /// A wonder worth Diplomatic Victory points: Skyscrapers.
     pub(super) wonder: Option<&'static str>,
@@ -1276,8 +1274,7 @@ impl AdvancedAi {
         // race is won or closed it leaves the list and the slot goes back.
         deck.race = self
             .race_wants_revelation(g, now.pid)
-            .then_some("revelation")
-            .or_else(|| self.spy_time_card(g, now));
+            .then_some("revelation");
         if let Some(card) = deck.race {
             deck.lead_with(card);
         }

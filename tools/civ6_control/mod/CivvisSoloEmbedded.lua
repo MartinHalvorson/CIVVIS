@@ -19,29 +19,17 @@ do
 	-- journal to the end of the game, in memory and in every search of it.
 	-- test_workshop_planner_events.py fails when a reader asks for one.
 	local unread = {};
-	for kind in ([[actions await blocked build_hint builder_naval_land_clear
-			clan_dispersed clan_treated combat_frame controller_clock controller_wake
-			cultist_dissent deal_action_names deal_probe debug_api dismissed
-			end_turn_retry_deferred end_turn_settle_hold end_turn_wait
-			escort_cap_unresolved export_timing founding_hold hero operation_refused
-			orders orders_queue parking_readiness policy_deck_readback
-			policy_deck_request pulse_tick queue_move_departure_released
-			queue_move_departure_wait queued_paths replan_frame residual
-			residual_unblock secret_society settler_barbarian_combat_capture_hold
-			soothsayer_disaster soothsayer_sacrifice stall_probe tiles_delta
-			tiles_done turn turn_retry_settled vampire_castle wc_ballot_context
-			wc_ballot_hooked wc_ballot_verdict wc_outcome zombie_defense zombie_project]]):gmatch("%S+") do
+	for kind in ([[await blocked build_hint clan_dispersed clan_treated
+			cultist_dissent dismissed end_turn_wait escort_cap_unresolved
+			export_timing hero operation_refused orders orders_queue
+			policy_deck_readback policy_deck_request
+			queue_move_departure_released queue_move_departure_wait
+			queued_paths replan_frame secret_society
+			settler_barbarian_combat_capture_hold soothsayer_disaster
+			soothsayer_sacrifice tiles_delta turn turn_retry_settled
+			vampire_castle wc_ballot_context wc_ballot_verdict wc_outcome
+			zombie_defense zombie_project]]):gmatch("%S+") do
 		unread[kind] = true;
-	end
-
-	-- Before encoding, keep the dispatch counters that emit handles
-	-- locally. Only the barter ledger reads successes back from the
-	-- worker's own reply. Keep every buy and every unclassified row.
-	local function discards(kind, payload)
-		if kind == "order_verified" then
-			return payload.order_kind ~= nil and payload.order_kind ~= "buy";
-		end
-		return unread[kind] and kind ~= "orders" and kind ~= "orders_queue";
 	end
 
 	-- A seat counts its turns from the start of the game, and one that starts in a
@@ -546,7 +534,6 @@ do
 				local open = X.CivvisSoloOpen;
 				return open and open.seat == seat and open.turn == turn + late() and open.close == "agent";
 			end
-			port.discards = discards;
 			function port.emit(kind, payload, line, queued)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
 				if kind == "seat" then

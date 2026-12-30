@@ -8877,7 +8877,6 @@ pub fn rebuild_from_state(
 
     // Land only, and revealed only. `place_city` on water or on an unseen tile
     // would put CIVVIS's empire somewhere the seat cannot act.
-    let host_sight = snapshot.revealed.values().any(|plot| plot.vis);
     let plant_city = |game: &mut crate::game::Game, owner: usize, c: &StateCity| -> Option<u32> {
         if !snapshot.is_revealed((c.x, c.y)) {
             return None;
@@ -8891,7 +8890,7 @@ pub fn rebuild_from_state(
         if water || game.city_at(pos).is_some() {
             return None;
         }
-        Some(game.place_host_piece(owner, host_sight, |g| g.place_city(owner, pos, banner(c))))
+        Some(game.place_city(owner, pos, banner(c)))
     };
 
     // The seat's memory of the ground and the cities is written whole in the board
@@ -9297,7 +9296,7 @@ pub fn rebuild_from_state(
             return None;
         }
         let before = game.units.len();
-        let uid = game.place_host_piece(owner, host_sight, |g| g.spawn_unit(&name, owner, pos));
+        let uid = game.spawn_unit(&name, owner, pos);
         // ⚠ `spawn_unit` returns an id whether or not the unit ended up on the board.
         // Civilization VI stacks civilians with military freely and CIVVIS does not,
         // so a tile that holds three units in the real game can hold fewer here — and
@@ -9839,15 +9838,6 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
         })
         .collect();
     game.players[crate::game::MIRRORED_SEAT].met_at_war = withheld;
-    // Scout and Monument openings consult the tiles seen this turn. Use
-    // the same host evidence as tactical sight, including visible enemies
-    // outside the reconstructed sight radius. Older exports lack plot sight.
-    if sight_exported {
-        let seat = &mut game.players[crate::game::MIRRORED_SEAT];
-        seat.turn_visible = observed.clone();
-        // A different set can have exactly the same length.
-        seat.turn_visible_bits = Default::default();
-    }
     game.host_observed = Arc::new(observed);
 }
 
@@ -10275,12 +10265,6 @@ impl LiveMirror {
     /// silently re-point CIVVIS's memory at a different unit — the failure mode being
     /// a plan that looks continuous and is not.
     pub fn sync(&mut self, snapshot: &Snapshot, state: &StateSnapshot, frontier_depth: u32) {
-        // A replan keeps earlier observations of this turn. Do not fold in
-        // the synthetic views from the pieces planted during reconciliation.
-        let same_turn = self.game.turn == state.turn.max(1);
-        let us = &mut self.game.players[crate::game::MIRRORED_SEAT];
-        let mut earlier = std::mem::take(&mut us.turn_visible);
-        us.turn_visible_bits = Default::default();
         self.observed_gold_income = state.gold_per_turn.filter(|net| net.is_finite());
         // ⚠ Bisect switches. Persistent sync silences CIVVIS completely — 0 actions on
         // every turn after the first, with a FRESH agent, a correct roster and full
@@ -11365,11 +11349,6 @@ impl LiveMirror {
         );
         run_host_steps(&mut ctx, HostPhase::Board);
         run_host_steps(&mut ctx, HostPhase::Finish);
-        if same_turn && !earlier.is_empty() {
-            self.game.players[crate::game::MIRRORED_SEAT]
-                .turn_visible
-                .append(&mut earlier);
-        }
         // The posting can name a newly observed foreign city. Resolve it
         // after the same whole-board reconstruction as the district itself.
         seat_live_spies(&mut self.game, state);

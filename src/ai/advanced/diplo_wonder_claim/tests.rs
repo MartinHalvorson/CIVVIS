@@ -522,49 +522,6 @@ fn a_threatened_finisher_cash_in_leaves_a_one_turn_defender_in_place() {
 }
 
 #[test]
-fn a_second_siege_can_cost_the_banked_statue_even_when_the_first_is_worse() {
-    let (mut g, city, finisher) = finisher_board_with_a_session_in(3);
-    let mut seat = finisher_seat();
-    g.players[0].dvp = 12;
-    g.at_war.insert((0, 1));
-    g.at_war.insert((1, 0));
-    let home = g.cities[&city].pos;
-    let other = g
-        .player_city_ids(0)
-        .into_iter()
-        .map(|cid| g.cities[&cid].pos)
-        .max_by_key(|pos| g.wdist(home, *pos))
-        .unwrap();
-    let besiege = |g: &mut Game, target, count| {
-        let positions: Vec<_> = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|pos| g.wdist(*pos, target) == 1)
-            .take(count)
-            .collect();
-        for pos in positions {
-            g.spawn_unit("modern_armor", 1, pos);
-        }
-    };
-    assert!(g.wdist(home, other) >= 8);
-    besiege(&mut g, other, 3);
-    assert!(seat.threatened_city(&g, 0).is_some());
-    seat.hold_the_diplo_finisher(&mut g, 0);
-    assert_ne!(g.cities[&city].queue.first(), Some(&finisher));
-
-    besiege(&mut g, home, 1);
-    assert_ne!(seat.threatened_city(&g, 0), Some(city));
-    assert_eq!(
-        seat.ranked_threatened_city(&g, 0, |cid| cid == city),
-        Some(city)
-    );
-    seat.hold_the_diplo_finisher(&mut g, 0);
-    assert_eq!(g.cities[&city].queue.first(), Some(&finisher));
-}
-
-#[test]
 fn a_native_threatened_finisher_uses_the_hosts_paused_wonder_quote() {
     let (mut g, city, finisher) = finisher_board();
     let center = g.cities[&city].pos;

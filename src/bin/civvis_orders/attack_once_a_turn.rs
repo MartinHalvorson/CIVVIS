@@ -64,67 +64,6 @@ mod arrival;
 /// order names (the plot an ATTACK struck, the site a FOUND_CITY founds on).
 type StrikeKey = (i64, (i32, i32));
 
-/// The host canceled a ship's shot before it reached its firing position.
-/// Keep the receipt separate from the melee attack keys.
-pub(super) struct StalledShot {
-    turn: u32,
-    unit: i64,
-    at: (i32, i32),
-    want: (i32, i32),
-    target: (i32, i32),
-}
-
-impl HostMoveRefusals {
-    /// The first walk can reveal the coast and the shot can still land.
-    /// But the submarine on turn 183 stopped two steps short. Reissuing
-    /// both rows from the same square got no path. Its supposed firing
-    /// position was still unexplored and turned out to be tundra.
-    pub(super) fn hold_uncharted_retries(
-        &self,
-        orders: &mut Vec<Order>,
-        state: &mirror::StateSnapshot,
-        map: &mirror::Snapshot,
-        distance: impl Fn((i32, i32), (i32, i32)) -> i32,
-    ) -> usize {
-        let mut held = 0;
-        for shot in &self.stalled_shots {
-            if shot.turn != state.turn
-                || !state.seat.order_queue
-                || map.is_revealed(shot.want)
-                || !map.is_revealed(shot.at)
-                || !map.is_revealed(shot.target)
-            {
-                continue;
-            }
-            let Some(here) = own_unit(state, shot.unit) else {
-                continue;
-            };
-            if (here.x, here.y) != shot.at
-                || here.attacks_remaining != Some(1)
-                || here
-                    .range
-                    .is_none_or(|range| range <= 0 || distance(shot.at, shot.target) <= range)
-            {
-                continue;
-            }
-            // Match exactly this pair. A different approach, a new target
-            // or a shot without a walk is a new plan.
-            let ours = |o: &Order| o.kind == "unit" && o.subject == Some(shot.unit);
-            let mut sequence = orders.iter().filter(|o| ours(o));
-            if sequence.next().and_then(|o| strike_key(o, "MOVE_TO"))
-                == Some((shot.unit, shot.want))
-                && sequence.next().and_then(|o| strike_key(o, "RANGE_ATTACK"))
-                    == Some((shot.unit, shot.target))
-                && sequence.next().is_none()
-            {
-                orders.retain(|o| !ours(o));
-                held += 1;
-            }
-        }
-        held
-    }
-}
-
 /// The key `order` is remembered by when it is a `verb` unit order, or `None`
 /// for an order this rule leaves alone.
 fn strike_key(order: &Order, verb: &str) -> Option<StrikeKey> {

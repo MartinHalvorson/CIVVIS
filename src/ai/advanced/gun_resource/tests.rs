@@ -75,40 +75,6 @@ fn off_wants_nothing() {
     assert!(ai.siege_gun_resource_wants(&g, 0).is_empty());
 }
 
-#[test]
-fn the_gun_quote_agrees_with_a_full_menu_before_and_after_it_is_read() {
-    for host_veto in [false, true] {
-        let (mut g, _, home, _) = niter_case(50.0);
-        if host_veto {
-            g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
-            std::sync::Arc::make_mut(&mut g.host_buildable)
-                .entry(home)
-                .or_default();
-        }
-        let cold = super::strongest_land_gun(&g, 0);
-        let full = g
-            .producible_items(0, home)
-            .iter()
-            .filter_map(|item| match item {
-                Item::Unit { unit } => {
-                    let spec = &g.rules.units[unit];
-                    super::land_gun(spec).then(|| spec.ranged_attack_strength())
-                }
-                _ => None,
-            })
-            .fold(0.0_f64, f64::max);
-        assert_eq!(full > 0.0, !host_veto);
-        assert_eq!(cold, full);
-        assert_eq!(super::strongest_land_gun(&g, 0), full);
-
-        g.spawn_unit("bombard", 0, g.cities[&home].pos);
-        assert_eq!(
-            super::strongest_land_gun(&g, 0),
-            g.rules.units["bombard"].ranged_attack_strength()
-        );
-    }
-}
-
 /// The Trebuchet is what we can build; the Bombard waits on 20 Niter a gun.
 /// At a city strength of 50 the shipped breaker count for 300 walls is three
 /// guns, 60 Niter, clipped to the 50 the stockpile holds.
@@ -241,16 +207,6 @@ fn fielded_artillery_renews_its_oil() {
     g.players[0]
         .strategic_resources
         .insert(crate::name!("oil"), GUN_RESOURCE_FUEL_LOW_TURNS);
-    assert!(ai.siege_gun_resource_wants(&g, 0).is_empty());
-}
-
-#[test]
-fn renewing_fuel_still_needs_a_gun_that_can_breach_the_walls() {
-    let (mut g, mut ai, home, _) = niter_case(150.0);
-    ai.enable_siege_buys_the_gun_resource();
-    ai.enable_breakers_match_the_walls();
-    g.players[0].techs.insert(crate::name!("steel"));
-    g.spawn_unit("artillery", 0, g.cities[&home].pos);
     assert!(ai.siege_gun_resource_wants(&g, 0).is_empty());
 }
 

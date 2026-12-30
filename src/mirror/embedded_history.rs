@@ -17,8 +17,9 @@ mod record;
 use record::Record;
 
 /// Rows about the orders of their own turn. Once those are settled nobody reads
-/// them again, and they were half of a long game's log.
-const SETTLED: [&str; 9] = [
+/// them again, and they were half of a long game's log. The last kind is not
+/// read at all.
+const SETTLED: [&str; 10] = [
     "host_move",
     "orders_peek_wake",
     "orders_dispatch",
@@ -28,6 +29,7 @@ const SETTLED: [&str; 9] = [
     "order_failed",
     "turn_verified",
     "preview",
+    "builder_naval_land_clear",
 ];
 
 /// What the barter ledgers look for in them. A ledger may not have come that far.

@@ -18,8 +18,6 @@ use super::*;
 
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
-#[path = "decision/plot_upkeep.rs"]
-mod plot_upkeep;
 #[path = "decision/production_focus.rs"]
 mod production_focus;
 
@@ -118,23 +116,12 @@ fn play_turn<'a>(
     ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
     memory.last_look = look;
 
-    let mut turn = Turn::plan(
-        mirror_state,
-        ai,
-        snapshot,
-        state,
-        memory,
-        told,
-        arm.roster_plan,
-    );
+    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, told);
     let work = turn.cross_the_plan(arm.withheld);
-    // Decide which Generals are leading before pricing a possible rush.
-    // Still issue the orders in their usual place, after the deals.
-    let (people, stall) = great_person_orders_led(state, turn.ai.generals_lead_the_army_enabled());
-    turn.cross_the_queues(&people);
+    turn.cross_the_queues();
     let plan = turn.ai.plan_report();
     let buys_material = turn.bargain(plan.as_ref());
-    turn.use_great_people(people, stall);
+    turn.use_great_people();
     turn.note_production();
     let reclaim = turn.war_peace_and_aid(plan.as_ref(), arm.war_from_plan);
     turn.keep_the_sequence();
@@ -262,7 +249,6 @@ impl<'a> Turn<'a> {
         state: &'a StateSnapshot,
         memory: &'a mut DecisionMemory,
         told: bool,
-        roster_plan: bool,
     ) -> Self {
         let game = &mirror.game;
         let ours = &mut memory.ours;
@@ -287,9 +273,6 @@ impl<'a> Turn<'a> {
             });
 
         let mut planned = game.clone_for_live_orders();
-        if roster_plan {
-            plot_upkeep::reserve(&mut planned, state);
-        }
         // Of the `EndTurn` a plan closes with only whose turn comes next is read.
         planned.close_without_a_next_turn();
         // A hostile seen as the frame opened stays known while our own units walk out
@@ -609,11 +592,11 @@ impl Turn<'_> {
     }
 
     /// What each city builds after its present work, and the work that goes first.
-    fn cross_the_queues(&mut self, people: &[Order]) {
+    fn cross_the_queues(&mut self) {
         let (mirror, state) = (self.mirror, self.state);
         let ours = &mut self.memory.ours;
         let orders = &mut self.orders;
-        let hints = if can_wait_for_production(state, orders, people) {
+        let hints = if can_wait_for_production(state, orders) {
             0
         } else {
             append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours)
@@ -647,33 +630,15 @@ impl Turn<'_> {
 /// Normal turn yields arrive after Single Player has handed the seat back,
 /// when the controller has discarded its hints. A same-turn rush can finish
 /// earlier. Keep its fallback, and the fallback on every repair board.
-pub(super) fn can_wait_for_production(
-    state: &StateSnapshot,
-    orders: &[Order],
-    people: &[Order],
-) -> bool {
+pub(super) fn can_wait_for_production(state: &StateSnapshot, orders: &[Order]) -> bool {
     if !state.seat.computer || !state.production_recheck {
         return false;
     }
-    // The host can offer retirement even while this General leads the
-    // army. CivvisComandante.ledByCivvis reserves exactly these two orders.
+    // Physical Great Person activations are appended after cross_the_queues.
     if state.units.iter().any(|unit| {
-        let Some(person) = unit.great_person.as_ref().filter(|p| p.can_activate) else {
-            return false;
-        };
-        // A mod can change the class. Match the controller's actual test,
-        // and keep the fallback if the class could not be read.
-        let general = generals_lead_the_army::is_general(&unit.kind)
-            && matches!(
-                person.class.as_deref(),
-                Some("GREAT_PERSON_CLASS_GENERAL" | "GREAT_PERSON_CLASS_COMANDANTE_GENERAL")
-            );
-        !general
-            || !people.iter().any(|order| {
-                order.kind == "unit"
-                    && order.subject == Some(unit.id)
-                    && matches!(order.verb.as_deref(), Some("MOVE_TO" | "KEEP_GREAT_PERSON"))
-            })
+        unit.great_person
+            .as_ref()
+            .is_some_and(|person| person.can_activate)
     }) {
         return false;
     }
@@ -832,9 +797,11 @@ impl Turn<'_> {
     }
 
     /// Orders for the Great People on the map, by the rules on where each may go.
-    fn use_great_people(&mut self, mut people: Vec<Order>, stall: GreatPersonStall) {
+    fn use_great_people(&mut self) {
         let (ai, state, game) = (&*self.ai, self.state, &self.mirror.game);
         let notes = &mut self.notes;
+        let (mut people, stall) =
+            great_person_orders_led(state, ai.generals_lead_the_army_enabled());
         if ai.writers_skip_the_palace(game) {
             let moved = great_works_never_wait::retarget_writers(state, &mut people);
             notes.push_count("writer_palace_retargets", moved);
@@ -849,11 +816,9 @@ impl Turn<'_> {
         }
         // The host refuses Activate to every Great Person on a shared plot.
         if ai.stacked_great_people_step_apart_on() {
-            let stepped =
-                stacked_great_people_step_apart::step_apart(state, self.snapshot, &mut people);
+            let stepped = stacked_great_people_step_apart::step_apart(state, &mut people);
             notes.push_count("stacked_people_stepped_apart", stepped);
-            let freed =
-                stacked_great_people_step_apart::free_the_slot(state, self.snapshot, &mut people);
+            let freed = stacked_great_people_step_apart::free_the_slot(state, &mut people);
             notes.push_count("idle_people_freed_a_slot", freed);
         }
         notes.push_count("generals_leading", stall.generals_leading);
@@ -1027,7 +992,7 @@ impl Turn<'_> {
     }
 
     /// Make each unit's steps one order to its last hex, where the host can walk the
-    /// whole way, and avoid stopping on occupied tiles.
+    /// whole way, and mend the ends that a unit of ours stands on.
     fn fold_walks(&mut self) -> Walks {
         let (mirror, state) = (self.mirror, self.state);
         // Shorten the raw walk first so the probe and every path consumer
@@ -1049,8 +1014,8 @@ impl Turn<'_> {
         self.note("wounded_local_routes", local_routes.len());
         let steps = open_walk_steps(&self.orders);
 
-        let held = held_on_board(&self.orders, mirror);
-        let crossed = cross_held_steps(&mut self.orders, held);
+        let held = friendly_held_on_board(&self.orders, mirror);
+        let crossed = cross_friendly_held_steps(&mut self.orders, held);
         self.note("own_line_crossed", crossed);
         let (orders, waiting, folded) = coalesce_unit_paths_except(
             std::mem::take(&mut self.orders),
@@ -1063,7 +1028,7 @@ impl Turn<'_> {
         self.note("noop_opening_moves_dropped", dropped);
         self.note("coalesced_path_steps", folded);
         if self.ai.own_column_is_not_a_refusal_enabled() && !steps.is_empty() {
-            let held = held_on_board(&self.orders, mirror);
+            let held = friendly_held_on_board(&self.orders, mirror);
             let moved = retarget_friendly_held_walks(&mut self.orders, &steps, held);
             self.note("own_column_retargeted", moved);
         }
@@ -1153,17 +1118,6 @@ impl Turn<'_> {
             &mut self.orders,
         );
         self.note("settler_detour", detours);
-        let game = &self.mirror.game;
-        let held = self.memory.host_move_refusals.hold_uncharted_retries(
-            &mut self.orders,
-            state,
-            self.snapshot,
-            |a, b| {
-                use civvis::hex::offset_to_axial;
-                game.wdist(offset_to_axial(a.0, a.1), offset_to_axial(b.0, b.1))
-            },
-        );
-        self.note("uncharted_firing_retries_held", held);
         let moves = &mut self.memory.host_move_refusals;
         let replays =
             moves.suppress_same_turn_replays(&mut self.orders, state, &mut self.memory.ours);
@@ -1681,15 +1635,7 @@ mod tests {
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
         let mut memory = DecisionMemory::default();
-        let turn = Turn::plan(
-            &mirror,
-            &mut ai,
-            &snapshot,
-            &state,
-            &mut memory,
-            false,
-            false,
-        );
+        let turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
 
         let rival = |game: &Game| {
             let city = game.cities.values().find(|city| city.owner == 1).unwrap();
@@ -1742,15 +1688,7 @@ mod tests {
         state.frame = 1;
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
-        let mut turn = Turn::plan(
-            &mirror,
-            &mut ai,
-            &snapshot,
-            &state,
-            &mut memory,
-            false,
-            false,
-        );
+        let mut turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
         turn.orders = vec![
             order(10, "MOVE_TO", (5, 4)),
             order(10, "RANGE_ATTACK", (5, 5)),

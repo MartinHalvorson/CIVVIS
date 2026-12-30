@@ -49,7 +49,6 @@ KNOWN_GLOBALS = {
     # Civilization VI
     "Automation", "CityCommandTypes", "CityManager", "CityOperationTypes",
     "Controls", "DB", "DiplomacyManager", "Events", "ExposedMembers", "Game",
-    "GameCapabilities",  # CivicsTree.lua checks CAPABILITY_TREE_RANDOMIZER.
     "GameConfiguration", "GameEffects", "GameEvents", "GameInfo", "GameplayEvents", "Input",
     "Locale", "LuaEvents", "Map", "MapConfiguration", "MapLayers", "ModUserData",
     "NotificationManager", "PlayerConfigurations", "PlayerManager", "Players",

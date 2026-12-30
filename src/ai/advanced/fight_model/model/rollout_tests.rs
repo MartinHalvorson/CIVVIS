@@ -93,56 +93,6 @@ fn an_arrival_with_zero_movement_can_still_cross_a_free_edge() {
     let mut sim = Sim::new(&board, &state, Weights::default(), None);
     sim.flood(0);
     assert_eq!(sim.reach, [(0, 3 * MP), (1, 0), (2, 0)]);
-    sim.reset(&state, 2);
-    sim.flood(0);
-    assert_eq!(sim.floods[0].next, 1);
-    assert_eq!(sim.reachable_with(2), Some(0));
-}
-
-#[test]
-fn repeated_sieges_preserve_every_stop_and_budget_across_resets() {
-    let units = vec![
-        unit(22, OURS, F_MELEE),
-        unit(23, OURS, F_RANGED),
-        unit(25, THEIRS, F_ZOC),
-    ];
-    let mut board = plain_board(7, 7, &units, 10);
-    board.edge.extend(vec![2 * MP; board.tiles * 6]);
-    let initial = State::new(&board, units, vec![]);
-    let mut sim = Sim::new(&board, &initial, Weights::default(), None);
-    let mut reference = Sim::new(&board, &initial, Weights::default(), None);
-    reference.floods.clear();
-    // Change one part of the key at a time, then revisit the opening.
-    // Vary the budget enough to evict earlier entries in this bucket.
-    for case in 0..24 {
-        for pass in 0..2 {
-            let slot = sim.floods[22].next;
-            for s in [&mut sim, &mut reference] {
-                s.reset(&initial, case * 2 + pass);
-                match case {
-                    0 | 6 | 23 => {}
-                    1 => s.relocate(1, 15),
-                    2 => s.s.units[2].flags = 0,
-                    3 => s.s.units[0].flags |= F_IGNORES_ZOC,
-                    4 => s.s.units[0].class = 1,
-                    5 => s.kill(2),
-                    7 => s.s.units[0].mp = 0,
-                    n => s.s.units[0].mp = n as u16 * MP / 4,
-                }
-                s.flood(0);
-            }
-            if case == 7 || pass == 1 || case == 6 {
-                assert_eq!(sim.floods[22].next, slot);
-            } else {
-                assert_ne!(sim.floods[22].next, slot);
-            }
-            assert_eq!(sim.reach, reference.reach);
-            for tile in 0..board.tiles as u16 {
-                assert_eq!(sim.reachable_with(tile), reference.reachable_with(tile));
-            }
-        }
-    }
-    assert_eq!(sim.floods[22].entries.len(), 8);
 }
 
 #[test]

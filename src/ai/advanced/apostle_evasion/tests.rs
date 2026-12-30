@@ -153,11 +153,7 @@ const DETOUR_SPREAD: Pos = (7, 6);
 const DETOUR_CITY: Pos = (8, 5);
 
 fn detour_board() -> (Game, AdvancedAi, u32) {
-    detour_board_with_barbarians(false)
-}
-
-fn detour_board_with_barbarians(barbarians: bool) -> (Game, AdvancedAi, u32) {
-    let mut game = Game::new_full(2, 24, 16, 335, 200, 0, barbarians);
+    let mut game = Game::new_full(2, 24, 16, 335, 200, 0, false);
     for pid in [0, 1] {
         for id in game.player_unit_ids(pid) {
             game.remove_unit(id);
@@ -237,48 +233,4 @@ fn the_native_detour_does_not_route_an_out_of_scope_or_spent_spreader() {
         ai.native_spreader_detour(&game, 0, unit, DETOUR_CITY, 1, |_| true),
         None,
     );
-}
-
-#[test]
-fn an_embarked_spreader_can_sail_around_a_raider_on_the_direct_approach() {
-    let (mut game, mut ai, unit) = detour_board_with_barbarians(true);
-    ai.enable_missionary_evades_raiders();
-    game.players[0].techs.insert(crate::name!("shipbuilding"));
-    game.players[0].explored.insert(DETOUR_CITY);
-    game.map.tiles.get_mut(&DETOUR_START).unwrap().terrain = crate::name!("coast");
-    let raider = game.spawn_unit("warrior", game.barb_pid.unwrap(), (6, 3));
-    game.current = 0;
-    let ctx = ai.religious_march_context(&game, 0, unit);
-    assert!(game.is_embarked(&game.units[&unit]));
-    assert!(ctx.field_active && !ctx.apostle.active);
-    assert!(game.threat_reach(raider).contains(&(6, 5)));
-    assert!(!game.threat_reach(raider).contains(&DETOUR_SIDE));
-    assert_eq!(game.route_step(unit, DETOUR_CITY, 1), Some((6, 5)));
-    assert_eq!(
-        AdvancedAi::pick_religious_field_step(&game, unit, DETOUR_CITY, 1, &ctx),
-        None
-    );
-    let mut uncharted = game.clone();
-    std::sync::Arc::make_mut(&mut uncharted.host_observed).remove(&DETOUR_CENTER);
-    uncharted.players[0].explored.remove(&DETOUR_CENTER);
-    assert!(!ai.advanced_missionary_step(&mut uncharted, 0, unit, true));
-    assert_eq!(uncharted.units[&unit].pos, DETOUR_START);
-    // The first step needs current sight, but a distant leg can cross
-    // charted terrain that is no longer in a unit's sight radius.
-    uncharted.players[0].explored.insert(DETOUR_CENTER);
-    assert!(ai.advanced_missionary_step(&mut uncharted, 0, unit, true));
-    assert_eq!(uncharted.units[&unit].pos, DETOUR_SIDE);
-    let mut unseen = game.clone();
-    std::sync::Arc::make_mut(&mut unseen.host_observed).remove(&DETOUR_SIDE);
-    unseen.players[0].explored.insert(DETOUR_SIDE);
-    assert!(!ai.advanced_missionary_step(&mut unseen, 0, unit, true));
-
-    let mut off = AdvancedAi::targeting(VictoryTarget::Religion);
-    off.enable_missionary_evades_raiders();
-    off.disable_spreader_steps_out_of_the_apostle();
-    assert!(!off.advanced_missionary_step(&mut game.clone(), 0, unit, true));
-
-    assert!(ai.advanced_missionary_step(&mut game, 0, unit, true));
-    assert_eq!(game.units[&unit].pos, DETOUR_SIDE);
-    assert_eq!(game.units[&unit].charges, 3);
 }

@@ -449,36 +449,16 @@ impl<'a> Readback<'a> {
     fn governor_seated(&self) -> Verdict {
         let (was, now, kind) = (governors(self.before), governors(self.after), self.verb());
         let this = |governor: &&StateGovernor| governor.kind == kind;
+        let mut seats = now.iter().filter(this);
+        let seated = seats.any(|governor| Some(governor.city) == self.order.subject);
         let appoint = self.order.kind == "governor_appoint";
         let is_new = now.iter().any(|g| this(&g)) && !was.iter().any(|g| this(&g));
-        if appoint && is_new {
-            return Verdict::Verified;
-        }
-        // The host can replace an assignment before the next turn. On turn
-        // four the next look showed Moksha there, then Victor took his place.
-        let player = self.before.seat.local_player;
-        let later = self.later.states.iter().filter(|state| {
-            state.turn == self.turn
-                && state.frame > self.before.frame
-                && state.seat.local_player == player
-        });
-        // City ids are local to their owner. Amani can leave one 65536
-        // for another. The order carries the intended owner in x.
-        let owner = self.order.pos.map_or(player, |(x, _)| x);
-        let mut unknown_owner = false;
-        for governor in now.iter().chain(later.flat_map(governors)).filter(this) {
-            if governor.city >= 0 && Some(governor.city) == self.order.subject {
-                if owner < 0 || governor.city_player < 0 {
-                    unknown_owner = true;
-                } else if governor.city_player == owner {
-                    return Verdict::Verified;
-                }
-            }
-        }
         // A neutralized Governor cannot take a post, so its refusal says nothing about the
         // order.
         let mut either = was.iter().chain(now).filter(this);
-        if unknown_owner || either.any(|governor| governor.neutralized_turns > 0) {
+        if seated || (appoint && is_new) {
+            Verdict::Verified
+        } else if either.any(|governor| governor.neutralized_turns > 0) {
             Verdict::Unverifiable
         } else if appoint {
             Verdict::failed("not_appointed")

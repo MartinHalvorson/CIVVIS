@@ -756,6 +756,7 @@ impl AdvancedAi {
             return;
         }
         let have = g.players[pid].dvp;
+        let mut endangered = None;
         for cid in g.player_city_ids(pid) {
             let Some((finisher, points)) = self.diplo_finisher_in_reach(g, pid, cid) else {
                 continue;
@@ -766,12 +767,12 @@ impl AdvancedAi {
                 .is_some_and(|head| same_wonder(head, &finisher));
             let name = g.cities[&cid].name.clone();
             let release = self.diplo_finisher_release(g, pid, points).or_else(|| {
-                if !g.at_war_with_a_major(pid) {
-                    return None;
-                }
-                // Reassess after our moves. The wonder can be lost in any
-                // critical siege, even if another city needs relief first.
-                let threatened = self.ranked_threatened_city(g, pid, |city| city == cid);
+                let threatened = *endangered.get_or_insert_with(|| {
+                    let at_major_war = g.at_war_with_a_major(pid);
+                    // This runs after the military response. Re-read the
+                    // threat after our moves, not from the old war plan.
+                    at_major_war.then(|| self.threatened_city(g, pid)).flatten()
+                });
                 Self::diplo_finisher_release_at_risk(g, pid, cid, &finisher, threatened)
                     .then_some("its city is threatened and can still finish it")
             });

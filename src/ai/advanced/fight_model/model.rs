@@ -266,28 +266,6 @@ struct SeenLeft {
     expanded_left: u16,
 }
 
-// The embedded planner plays many dice on a single, immutable siege
-// board. On symmetric boards flood_cached reads occupancy and zones only
-// through tile_flags. Match the whole array for the mover's side, plus the
-// start, budget, movement class and ability to ignore zones. Keep the stop
-// order too: a tie between firing stands goes to the first one discovered.
-#[cfg(any(test, feature = "embedded-orders"))]
-#[derive(Default)]
-struct FloodEntry {
-    key: (u16, u8, bool),
-    flags: Vec<u8>,
-    reach: Vec<(u16, u16)>,
-    seen_left: Vec<SeenLeft>,
-    stamp: u32,
-}
-
-#[cfg(any(test, feature = "embedded-orders"))]
-#[derive(Default)]
-struct FloodBucket {
-    entries: Vec<FloodEntry>,
-    next: usize,
-}
-
 pub struct Sim<'b> {
     b: &'b Board,
     pub s: State,
@@ -299,8 +277,6 @@ pub struct Sim<'b> {
     seen_left: Vec<SeenLeft>,
     queue: Vec<u16>,
     reach: Vec<(u16, u16)>,
-    #[cfg(any(test, feature = "embedded-orders"))]
-    floods: Vec<FloodBucket>,
     order: Vec<u16>,
     /// The board's costs are immutable across resets. A hand-built
     /// board can have free edges, even though extracted boards do not.
@@ -340,13 +316,6 @@ impl<'b> Sim<'b> {
             seen_left: vec![SeenLeft::default(); b.tiles],
             queue: Vec::with_capacity(b.tiles),
             reach: Vec::with_capacity(b.tiles),
-            // A radius-four siege uses 61 tiles. Skip large custom boards.
-            #[cfg(any(test, feature = "embedded-orders"))]
-            floods: if symmetric_nbrs && b.tiles <= 64 {
-                (0..b.tiles).map(|_| FloodBucket::default()).collect()
-            } else {
-                Vec::new()
-            },
             order: Vec::with_capacity(s.units.len()),
             cheapest_edge: b.edge.iter().copied().min().unwrap_or(IMPASSABLE),
             draws: vec![0; s.units.len()],
@@ -1049,22 +1018,6 @@ impl<'b> Sim<'b> {
         let edge_base = unit.class as usize * n_tiles;
         let improved_stop = if self.symmetric_nbrs {
             self.ensure_tile_flags(unit.side);
-            #[cfg(any(test, feature = "embedded-orders"))]
-            if let Some(bucket) = self.floods.get(start as usize) {
-                let key = (unit.mp, unit.class, ignores);
-                if let Some(entry) = bucket
-                    .entries
-                    .iter()
-                    .find(|e| e.key == key && e.flags == self.tile_flags)
-                {
-                    // Restore the complete stamped array together with its
-                    // counter. No newer marks can survive into the next walk.
-                    self.reach.clone_from(&entry.reach);
-                    self.seen_left.clone_from(&entry.seen_left);
-                    self.stamp = entry.stamp;
-                    return;
-                }
-            }
             if ignores {
                 self.flood_cached::<false>(start, unit.mp, edge_base)
             } else {
@@ -1148,21 +1101,6 @@ impl<'b> Sim<'b> {
             for (tile, kept) in &mut self.reach {
                 *kept = self.seen_left[*tile as usize].left;
             }
-        }
-        #[cfg(any(test, feature = "embedded-orders"))]
-        if let Some(bucket) = self.floods.get_mut(start as usize) {
-            // Replace the oldest result once this start has eight positions.
-            const WAYS: usize = 8;
-            if bucket.entries.len() < WAYS {
-                bucket.entries.push(FloodEntry::default());
-            }
-            let entry = &mut bucket.entries[bucket.next];
-            bucket.next = (bucket.next + 1) % WAYS;
-            entry.key = (unit.mp, unit.class, ignores);
-            entry.flags.clone_from(&self.tile_flags);
-            entry.reach.clone_from(&self.reach);
-            entry.seen_left.clone_from(&self.seen_left);
-            entry.stamp = self.stamp;
         }
     }
 

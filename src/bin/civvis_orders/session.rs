@@ -40,7 +40,7 @@ pub(super) struct Session {
 /// What the host did or showed on an earlier frame that this frame's export leaves out.
 #[derive(Default)]
 struct HostMemory {
-    discarded_orders: DiscardedOrders,
+    discarded_strikes: DiscardedStrikes,
     attack_cooldowns: HostCityAttackCooldowns,
     zone_stops: zone_stops::Stops,
     /// A replan frame can export an empty menu while a queue changes over.
@@ -280,7 +280,7 @@ impl Session {
     /// it. The verdicts ride at the end of this turn's reply.
     fn settle_orders(&mut self, snapshot: &Snapshot, state: &StateSnapshot) -> Vec<Order> {
         let events = &self.options.recording.events;
-        let discarded = &mut self.host.discarded_orders;
+        let discarded = &mut self.host.discarded_strikes;
         let (verdicts, moves) = settle_pending_orders_with_moves(
             &mut self.pending,
             events,
@@ -295,7 +295,6 @@ impl Session {
         let refusals = &mut self.memory.host_move_refusals;
         refusals.resume_firing_move(&mut self.pending, state, events, discarded);
         if let Some(previous) = self.pending.last_mut() {
-            refusals.release_discarded_rebases(previous, state, events, discarded);
             refusals
                 .attacks
                 .release_discarded(previous, state, events, discarded);
