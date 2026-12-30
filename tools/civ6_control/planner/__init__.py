@@ -52,6 +52,9 @@ _SHORT = _CALLS | _REGISTERS | _POWERS
 _TOKEN = re.compile(r"\b([MN]\.\w+\(|[qstuvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 _WORD_SLOT = re.compile(r"m\[\(([qstuvw]\d+|r\[\d+\])\+(\d+)\)/4\]")
+# Three of four calls to the word OR have a zero. Answer those in place. AND
+# and XOR meet one less often: the same for them gained nothing.
+_EITHER_ZERO = re.compile(r"\bN\.bor\(([qstvw]\d+),([qstvw]\d+)\)")
 _OPERAND = re.compile(r"(?<=[,(])\(([\w\[\]+*/%^-]+)\)(?=[,)])")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
@@ -227,6 +230,7 @@ def _function_names(tokens: list[str]) -> dict[str, str]:
 
 def _shorten(code: str) -> str:
     code = _WORD_SLOT.sub(_word_slot, code)
+    code = _EITHER_ZERO.sub(r"(\2==0 and \1 or \1==0 and \2 or N.bor(\1,\2))", code)
     # Split once for both counting and writing. The capturing group returns
     # the names, helper calls and powers in the odd slots.
     parts = _TOKEN.split(code)
