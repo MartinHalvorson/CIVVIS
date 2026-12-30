@@ -145,6 +145,8 @@ class WorkshopGalleryTest(unittest.TestCase):
             "separately from your game difficulty",
             "removes built-in Prince AI yields",
             "Match game difficulty",
+            "Best first-game pick",
+            "First time?",
             "+8%",
             "+40%",
             "+100%",

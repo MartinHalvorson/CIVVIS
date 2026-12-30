@@ -2692,6 +2692,7 @@
   body.live-pause-available #finale-pause,
   body.live-pause-available #finale-new-game,
   body.live-pause-available #specbar { display: none !important; }
+  body.live-pause-available.watching-sim .side-actions { display: none !important; }
   #empire {
     position: absolute; z-index: 18;
     inset: var(--workspace-block-inset) var(--workspace-inline-inset);
@@ -7720,6 +7721,7 @@
     #pedialist button { min-height: 36px; box-sizing: border-box; }
     #treehead button, #pediahead button, .trade-head button, .empire-head button, .diplo-head button { min-height: 36px; box-sizing: border-box; }
     #winner input[type="checkbox"] { width: 20px; height: 20px; }
+    .game-stats-log { min-height: 36px; align-items: center; }
     #side .section-back { min-width: 36px; min-height: 36px; box-sizing: border-box; }
     .home-menu { gap: 5px; }
     .home-menu > .home-link { min-height: 36px; display: flex; align-items: center; padding: 4px 8px; box-sizing: border-box; }
@@ -7733,7 +7735,7 @@
     #map-search-input, #map-search-exclude, #map-search-civ { min-height: 36px; height: 36px; box-sizing: border-box; }
     #zoomctl button, #skynav button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
     #zoomctl-main > button, #spin-wrap { flex: 0 0 36px; width: 36px; height: 36px; }
-    body.civ6-frame #actionpanel .action-option { min-height: 36px; box-sizing: border-box; }
+    body.civ6-frame #actionpanel :is(.action-option, .ballot button, .ballot select) { min-height: 36px; box-sizing: border-box; }
     .city-head button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
     .city-tools button { min-height: 36px; box-sizing: border-box; }
     .build-tabs button { min-height: 36px; box-sizing: border-box; }
@@ -7974,6 +7976,19 @@
   @media (max-height: 480px) {
     html.phone-stage body:not(.playing-solo) #maparea .dossier-window {
       max-height: calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px) !important;
+    }
+  }
+  /* On a phone, the open menu drawer covers the map stage; keep the live-game
+     controls tucked away behind it. On short landscape screens, also stand
+     aside while a bottom-dock sheet or civ dossier is open so #livepause
+     never clips off the top edge or overlaps the sheet. */
+  html.phone-stage body:not(.sidebar-hidden, .playing-solo) #livepause {
+    visibility: hidden; pointer-events: none;
+  }
+  @media (max-height: 520px) {
+    html.phone-stage #dossier-windows:not(:empty) ~ #livepause,
+    html.phone-stage #map-controls-dock:has(.phone-button[aria-expanded="true"]) ~ #livepause {
+      visibility: hidden; pointer-events: none;
     }
   }
   /* A landscape phone leaves ~258px between the top strip and bottom dock;

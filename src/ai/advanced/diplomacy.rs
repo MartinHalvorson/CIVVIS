@@ -2466,7 +2466,7 @@ impl AdvancedAi {
         // The host's report outranks the blind mirror's window: a Spy idle
         // on a later turn than its order has finished or lost that order.
         // See `advanced/spy_patience_reads_the_host.rs`.
-        self.release_spent_spy_patience(g);
+        self.release_spent_spy_patience(g, pid);
         let patience_before = self.spy_orders_until.clone();
         // `science-threat-denial`: the threat model walks every rival's
         // cities, so it is read once for the whole pass rather than per
