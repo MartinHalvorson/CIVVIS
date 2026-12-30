@@ -262,8 +262,11 @@ impl AdvancedAi {
     pub(super) fn trade_district_claims_open(&self, g: &Game, _pid: usize) -> bool {
         (self.trade_district_follows_the_campus
             || self.culture_trade_district_follows_the_theater
-            || self.trade_district_before_the_library)
-            && (self.trade_claim_anchor(g).is_some() || self.trade_district_before_the_library)
+            || self.trade_district_before_the_library
+            || self.hub_for_every_city)
+            && (self.trade_claim_anchor(g).is_some()
+                || self.trade_district_before_the_library
+                || self.hub_for_every_city)
     }
 
     /// Check both trade families in one pass over the city's foundations.
@@ -301,14 +304,12 @@ impl AdvancedAi {
     /// from three cities on large No-Barbarians planning boards). Always false
     /// with the gene off and below three cities.
     pub(super) fn trade_floor_open(&self, g: &Game, pid: usize) -> bool {
-        if !self.trade_district_before_the_library {
+        if !(self.trade_district_before_the_library || self.hub_for_every_city) {
             return false;
         }
         let large_nobarb = self.large_no_barbarians_planning_game(g);
-        // EXPERIMENT, never merged: a Commercial Hub or Harbor for every city.
-        let hub_first = self.plays_planning_rules();
         g.cities.with_ids_for_owner(pid, |cities| {
-            let floor = if hub_first {
+            let floor = if self.hub_for_every_city {
                 cities.len()
             } else if large_nobarb {
                 if cities.len() >= 3 {
@@ -495,7 +496,7 @@ impl AdvancedAi {
                     // The trade district this gene queued keeps its claim
                     // once the floor it filled has closed.
                     (false, None)
-                        if self.trade_district_before_the_library
+                        if (self.trade_district_before_the_library || self.hub_for_every_city)
                             && city
                                 .queue
                                 .iter()
@@ -532,7 +533,8 @@ impl AdvancedAi {
     ) -> bool {
         (self.trade_district_follows_the_campus
             || self.culture_trade_district_follows_the_theater
-            || self.trade_district_before_the_library)
+            || self.trade_district_before_the_library
+            || self.hub_for_every_city)
             && self
                 .trade_claim_item(g, pid, cid, plan)
                 .is_some_and(|(claimed, _, _)| claimed == *item)
@@ -694,9 +696,8 @@ impl AdvancedAi {
     /// Commercial Hub or Harbor a turn, go to the head of a queue that may
     /// wait. Exact no-op with the gene off.
     pub(super) fn claim_trade_district(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        // EXPERIMENT, never merged: Currency right after Writing.
         let currency = crate::name!("currency");
-        if self.plays_planning_rules()
+        if self.currency_follows_writing
             && g.players[pid].techs.contains(&crate::name!("writing"))
             && !g.players[pid].techs.contains(&currency)
             && g.players[pid].research.as_deref() != Some("currency")

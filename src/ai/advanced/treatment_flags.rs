@@ -1175,6 +1175,10 @@ impl AdvancedAi {
         /// Take Feudalism earlier on Science seats and time Serfdom for queued Builders.
         /// Opt-in `science-feudalism-for-builders`. See `advanced/science_feudalism.rs`.
         science_feudalism_for_builders => enable_science_feudalism_for_builders, disable_science_feudalism_for_builders;
+        /// Opt-in `hub-for-every-city`. See `advanced/trade_district_follows_the_campus.rs`.
+        hub_for_every_city => enable_hub_for_every_city, disable_hub_for_every_city;
+        /// Opt-in `currency-follows-writing`. See `advanced/trade_district_follows_the_campus.rs`.
+        currency_follows_writing => enable_currency_follows_writing, disable_currency_follows_writing;
         /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
         spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------

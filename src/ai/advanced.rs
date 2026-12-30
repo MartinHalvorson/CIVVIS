@@ -9015,6 +9015,12 @@ pub struct AdvancedAi {
     /// Time Feudalism and Serfdom to a Science seat's early Builders.
     /// See `advanced/science_feudalism.rs`. Off by default.
     science_feudalism_for_builders: bool,
+    /// Every calm city claims a Commercial Hub or Harbor before its Campus.
+    /// See `advanced/trade_district_follows_the_campus.rs`. Off by default.
+    hub_for_every_city: bool,
+    /// Currency is the technology after Writing.
+    /// See `advanced/trade_district_follows_the_campus.rs`. Off by default.
+    currency_follows_writing: bool,
     /// Consider Machiavellianism during an observed space race.
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,

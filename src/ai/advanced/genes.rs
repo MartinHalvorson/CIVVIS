@@ -5479,6 +5479,8 @@ pub const GENES: &[Gene] = &[
     // In six live Science games Divine Right came before Feudalism and
     // Builders arrived without Serfdom. See `advanced/science_feudalism.rs`.
     Gene { tag: "science-feudalism-for-builders", field: "science_feudalism_for_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_science_feudalism_for_builders, disable: AdvancedAi::disable_science_feudalism_for_builders },
+    Gene { tag: "hub-for-every-city", field: "hub_for_every_city", kind: Kind::OptIn, enable: AdvancedAi::enable_hub_for_every_city, disable: AdvancedAi::disable_hub_for_every_city },
+    Gene { tag: "currency-follows-writing", field: "currency_follows_writing", kind: Kind::OptIn, enable: AdvancedAi::enable_currency_follows_writing, disable: AdvancedAi::disable_currency_follows_writing },
     // A free policy change can speed Spy training or the next mission
     // against a known racer. See `advanced/policies/deck/spy_time.rs`.
     Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
