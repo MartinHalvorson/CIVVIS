@@ -1,10 +1,13 @@
 # Fidelity: making CIVVIS an exact match for Civilization VI
 
 > **Plain-English overview:** Because CIVVIS builds and tests strategies in
-> its fast open-source simulator before running them in real Civilization VI
-> matches, the simulator's rules must closely match Civ VI's real game database
-> (unit costs, district rules, combat math, and victory conditions). Want to see
-> the AI in action? [Watch the simulator live](https://civvis.ai/) or
+> its fast open-source simulator before compiling them offline into the free
+> [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> Steam Workshop mod (which keeps normal Civ VI rules with no modded units or
+> balance changes and is proven beating Lv 8 Deity with zero AI bonuses), the
+> simulator's rules must closely match Civ VI's real game database (unit costs,
+> district rules, combat math, and victory conditions). Want to see the AI in
+> action? [Watch the simulator live](https://civvis.ai/) or
 > [battle CIVVIS AI in Civ VI](https://civvis.ai/battle-civvis-ai-in-civ-6/).
 
 CIVVIS started as a Civ-6-*like* engine: rules transcribed by hand from the
