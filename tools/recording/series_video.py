@@ -43,7 +43,11 @@ WINS = {"VICTORY_TECHNOLOGY": "Science", "VICTORY_CONQUEST": "Domination", "VICT
 PLANS = {"holy": "religion", "tourist": "culture", "moonshot": "science", "siege": "domination", "jack": "flexible", "swing": "diplomacy"}
 ERAS = ["Ancient", "Classical", "Medieval", "Renaissance", "Industrial", "Modern", "Atomic", "Information", "Future"]
 LAUNCHES = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
-WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn"}
+WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn", "defeat"}
+# The camera announces an order before Civ VI finishes it. In Series 5 Game 9
+# some battles resolved over twelve seconds inside what looked like a wait.
+ON_MAP = {"host_move", "combat", "unit_lost", "strike", "gp", "found", "improved",
+          "city_occupation", "city_lost", "defeat", "order_refused", "move_refused"}
 
 
 def say(*words) -> None:
@@ -442,11 +446,27 @@ def read(table: Table, tags: list[str], runs: list[Path]):
         busy = [at for at in (wall(e) for e in rows(run / "events.jsonl", *WORKING)) if at < until]
         if ends_here:                                                # the victory's movie is no wait: all of it is shown
             busy += [table.won["at"] + second for second in range(int(until - table.won["at"]) + 1)] + [until]
-        spans += lively(busy)
+        effects = []
         for seat in table.seats:
             path = run / f"{tag}-p{seat}" / "events.jsonl"
-            if path.exists():
-                events += [(wall(e), seat, e) for e in rows(path, "seat", "tiles", "state") if wall(e) < until]
+            if not path.exists():
+                continue
+            for e in rows(path, "seat", "tiles", "state", *ON_MAP):
+                at = wall(e)
+                if at >= until:
+                    continue
+                if e["kind"] in ON_MAP:
+                    effects.append(at)                              # edit timing only, never part of a board
+                else:
+                    events.append((at, seat, e))
+        if effects:
+            # If the recording ends mid-turn, keep the last move through
+            # its aftermath, stopping where a continuation takes over.
+            last = min(until, max(effects) + KEEP / 2)
+            if last > max(busy, default=0):
+                busy.append(last)
+            busy.extend(effects)
+        spans += lively(busy)
         events += [(wall(e), -1, e) for e in rows(run / "events.jsonl", "defeat") if wall(e) < until]
     return sorted(events, key=lambda row: row[0]), spans
 
