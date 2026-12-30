@@ -103,14 +103,12 @@ class Home(Page):
             ('    text-transform: uppercase;\n'
              '  }\n'
              '  .site-link:hover,'),
-            '.site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 5px; }',
+            '.site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: stretch; gap: 5px; }',
             ('.site-link[aria-current="page"],\n'
              '  .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }'),
             '.site-link[href$="../"] { background: linear-gradient(145deg, #dec176, #aa7d30); color: #17130c;',
         ))
-        # Every name stands on one line (operator, 2026-11-21: "make sure it
-        # fits on one line"): the row wraps between names, and no rule
-        # narrows a name to its longest word.
+        # Buttons wrap as a whole, including the two-line Steam label.
         self.lacks(self.landing, ("min-content",))
 
     def test_the_title_the_projects_links_and_the_videos_are_there(self):
