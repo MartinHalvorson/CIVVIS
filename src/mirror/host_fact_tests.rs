@@ -3663,3 +3663,168 @@ fn kept_ground_reapplies_impassable_change() {
         "KeptGround must re-apply terrain when plot.i changes with plot.f unchanged"
     );
 }
+
+#[test]
+fn lake_victoria_grassland_with_lake_flag_mirrors_as_lake() {
+    let mut plot = host_grass(4, 4);
+    plot.w = true;
+    plot.lk = Some(true);
+    plot.f = Some("FEATURE_LAKE_VICTORIA".into());
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![plot],
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let pos = crate::hex::offset_to_axial(4, 4);
+    assert_eq!(built.game.map.tiles[&pos].terrain, crate::name!("lake"));
+}
+
+#[test]
+fn foreign_modded_district_and_improvement_block_builder_sites_but_goody_hut_stays_open() {
+    let mut borough = host_grass(2, 2);
+    borough.d = Some("DISTRICT_COREX_RURAL".into());
+    let mut custom_im = host_grass(3, 2);
+    custom_im.im = Some("IMPROVEMENT_CITY_LIGHTS_ESTATE".into());
+    let mut hut = host_grass(4, 2);
+    hut.im = Some("IMPROVEMENT_GOODY_HUT".into());
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![borough, custom_im, hut],
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    assert!(built
+        .game
+        .blocked_improvement_sites
+        .contains(&crate::hex::offset_to_axial(2, 2)));
+    assert!(built
+        .game
+        .blocked_improvement_sites
+        .contains(&crate::hex::offset_to_axial(3, 2)));
+    assert!(!built
+        .game
+        .blocked_improvement_sites
+        .contains(&crate::hex::offset_to_axial(4, 2)));
+}
+
+#[test]
+fn unmapped_religion_beliefs_count_toward_evangelize_cap() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        pantheon: Some("BELIEF_MOD_PANTHEON".into()),
+        founded_religion: Some("RELIGION_CATHOLICISM".into()),
+        religion_beliefs: vec![
+            "BELIEF_MOD_PANTHEON".into(),
+            "BELIEF_CHORAL_MUSIC".into(),
+            "BELIEF_TITHE".into(),
+            "BELIEF_MOD_ENHANCER_HD".into(),
+            "BELIEF_MOD_WORSHIP_HD".into(),
+        ],
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(built.game.players[0].host_unmapped_religion_beliefs, 2);
+    assert_eq!(built.game.religion_belief_count(0), 4);
+}
+
+#[test]
+fn host_offered_building_passes_when_modded_prereq_is_absent() {
+    let mut plots = Vec::new();
+    for y in 0..8 {
+        for x in 0..12 {
+            plots.push(host_grass(x, y));
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots,
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        techs: vec!["TECH_EDUCATION".into()],
+        cities: vec![StateCity {
+            id: 100,
+            name: "Rome".into(),
+            x: 4,
+            y: 4,
+            pop: 4,
+            capital: true,
+            buildable: Some(vec![StateMenuItem {
+                t: "BUILDING_UNIVERSITY".into(),
+                c: 250.0,
+                p: 10.0,
+                ..StateMenuItem::default()
+            }]),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let cid = *built.game.cities.keys().next().expect("capital city");
+    let items = built.game.producible_items(0, cid);
+    assert!(
+        items.contains(&crate::game::Item::Building {
+            building: crate::name!("university"),
+        }),
+        "host-offered building should stay buildable when modded prereq differs"
+    );
+}
+
+#[test]
+fn flat_map_national_park_does_not_wrap_across_east_west_wall() {
+    let mut plots = Vec::new();
+    for y in 0..8 {
+        for x in 0..12 {
+            plots.push(host_grass(x, y));
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots,
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        seat: Seat {
+            walled: true,
+            ..Seat::default()
+        },
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let west_edge = crate::hex::offset_to_axial(0, 2);
+    assert_eq!(
+        built.game.map.folded((west_edge.0 - 1, west_edge.1 + 1)),
+        (west_edge.0 - 1, west_edge.1 + 1)
+    );
+    assert!(
+        built.game.national_park_sites(0).is_empty(),
+        "flat-map west-border diamond must not wrap to x=width-1"
+    );
+}
+
