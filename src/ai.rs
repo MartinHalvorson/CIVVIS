@@ -3333,6 +3333,15 @@ const X_FACTORS: &[&[&str]] = &[
     &["campus", "holy_site"],
     &["no_heartbeat"],
     &["no_bodyguard"],
+    // The Religion seat's own choices; the others draw them for nothing.
+    &["rel_firm"],
+    &["rel_nowiden"],
+    &["rel_finish", "rel_cheap"],
+    &["rel_spare0", "rel_spare2"],
+    &["rel_m_early", "rel_a_late", "rel_both"],
+    &["rel_theocracy"],
+    &["rel_brave"],
+    &["rel_nohome"],
 ];
 pub(crate) const X_WONDERS: &[&str] = &[
     "alhambra",
@@ -3367,11 +3376,22 @@ impl BasicAi {
 
     /// Whether this seat drew that choice.
     pub(crate) fn x_set(&self, name: &str) -> bool {
+        // `X_ONLY=a+b`: every seat has these and draws nothing.
+        static ONLY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        if let Some(only) = ONLY.get_or_init(|| std::env::var("X_ONLY").ok()) {
+            return self.x_key.is_some() && only.split('+').any(|one| one == name);
+        }
         (0..X_FACTORS.len()).any(|factor| self.x_level(factor) == Some(name))
     }
 
     /// The civics and the governments this seat's drawn path goes through.
-    pub(crate) fn x_government_path(&self) -> &'static [(&'static str, &'static str)] {
+    pub(crate) fn x_government_path(
+        &self,
+        religion: bool,
+    ) -> &'static [(&'static str, &'static str)] {
+        if religion && self.x_set("rel_theocracy") {
+            return &[("reformed_church", "theocracy")];
+        }
         match self.x_level(1) {
             Some("gov_merchant") => &[("exploration", "merchant_republic")],
             Some("gov_monarchy") => &[("divine_right", "monarchy")],

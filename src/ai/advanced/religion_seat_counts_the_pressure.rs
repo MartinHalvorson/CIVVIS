@@ -262,6 +262,15 @@ impl FlipRows {
         }
     }
 
+    /// EXPERIMENT: our share of the pressure after `used` spreads.
+    pub(super) fn share_after(&self, spread: f64, eviction: f64, used: u32) -> f64 {
+        let mut rows = self.clone();
+        for _ in 0..used {
+            rows.add_spread((spread, eviction));
+        }
+        rows.own / (rows.own + rows.others.iter().sum::<f64>() + rows.none).max(1.0)
+    }
+
     /// Spreads of `spread` pressure, each removing `eviction` of every other
     /// faith's, until our faith holds the city. `CHARGE_CAP + 1` when the cap
     /// does not reach it.
@@ -337,6 +346,17 @@ impl AdvancedAi {
             demand += open.iter().take(owed + CAMPAIGN_SPARE).sum::<u32>();
         }
         Some(demand)
+    }
+
+    /// EXPERIMENT: the drawn number of cities beyond the majority.
+    pub(super) fn x_spare_cities(&self) -> usize {
+        if self.base.x_set("rel_spare0") {
+            0
+        } else if self.base.x_set("rel_spare2") {
+            2
+        } else {
+            CAMPAIGN_SPARE
+        }
     }
 
     /// What one spread by `uid` adds to its faith in a foreign city and the
@@ -637,7 +657,7 @@ impl AdvancedAi {
                 let city = &g.cities[cid];
                 let shipped = city.pop.max(0) * SHIPPED_POP_WEIGHT
                     + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS;
-                let adjustment = if rank < owed + CAMPAIGN_SPARE {
+                let adjustment = if rank < owed + self.x_spare_cities() {
                     let needed = if (spread, eviction) == (REFERENCE_SPREAD, REFERENCE_EVICTION) {
                         *reference
                     } else {

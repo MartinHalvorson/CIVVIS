@@ -15724,7 +15724,7 @@ impl AdvancedAi {
         };
         let drawn = self
             .base
-            .x_government_path()
+            .x_government_path(self.victory_target == Some(VictoryTarget::Religion))
             .iter()
             .rev()
             .map(|(_, own)| *own)
@@ -15807,7 +15807,9 @@ impl AdvancedAi {
                     the {} plan wants it",
                    objective.as_str());
             if std::env::var_os("X_LOG").is_some() && !self.base.minor {
-                let path = self.base.x_government_path();
+                let path = self
+                    .base
+                    .x_government_path(self.victory_target == Some(VictoryTarget::Religion));
                 eprintln!(
                     "XGOV {pid} {} {government} {}",
                     path.iter().map(|p| p.1).collect::<Vec<_>>().join("+"),

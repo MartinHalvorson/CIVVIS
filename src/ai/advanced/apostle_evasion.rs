@@ -298,6 +298,9 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
+        if self.base.x_set("rel_brave") {
+            return None;
+        }
         let threats = self.theological_threats(g, pid, uid);
         if threats.is_empty() {
             return None;

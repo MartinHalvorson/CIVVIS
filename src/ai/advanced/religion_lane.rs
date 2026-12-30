@@ -578,6 +578,11 @@ impl AdvancedAi {
         let Some(religion) = g.players[pid].religion.clone() else {
             return;
         };
+        // EXPERIMENT: Missionaries first until turn 65; none beside a Temple from turn 90.
+        let both = self.base.x_set("rel_both");
+        let early = offensive && g.turn < 65 && (both || self.base.x_set("rel_m_early"));
+        let late = offensive && g.turn >= 90 && (both || self.base.x_set("rel_a_late"));
+        let ordinary_reserve = if early { 0.0 } else { ordinary_reserve };
         // See `founding_pending` (`founder-spreads-only-its-faith`).
         if self.founding_pending(g, pid) {
             think!(self.journal(), Faith, Detail,
@@ -656,7 +661,13 @@ impl AdvancedAi {
         // allowing one faith purchase every turn to fill the map. On Large+
         // maps (8+ majors), lift the offensive cap from 6 to 8 so 70-90 foreign
         // cities do not stall behind a 6-player corps ceiling.
-        let missionary_ceiling = if large_map { 8 } else { 6 };
+        let missionary_ceiling = if early {
+            10
+        } else if large_map {
+            8
+        } else {
+            6
+        };
         let missionary_cap = if spread_targets == 0 {
             0
         } else if offensive {
@@ -730,7 +741,20 @@ impl AdvancedAi {
         } else {
             priorities
         };
+        let priorities: &[&str] = if early && !inquisitor_corps_short {
+            &["missionary", "apostle", "guru"]
+        } else if late
+            && !inquisitor_corps_short
+            && self
+                .religion_seat_apostle_price(g, pid, &religion)
+                .is_some()
+        {
+            &["apostle", "guru"]
+        } else {
+            priorities
+        };
         if apostle_led
+            && !early
             && !self.missionaries_outrank_the_apostle_fund(g, missionaries, missionary_cap)
             && !home_under_pressure
             && !match_point_defense

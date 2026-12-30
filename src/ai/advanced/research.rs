@@ -471,7 +471,7 @@ impl AdvancedAi {
         let known = &g.players[pid].civics;
         let path = self
             .base
-            .x_government_path()
+            .x_government_path(self.victory_target == Some(super::VictoryTarget::Religion))
             .iter()
             .map(|(civic, _)| *civic)
             .find(|goal| !known.contains(&Name::new(goal)))

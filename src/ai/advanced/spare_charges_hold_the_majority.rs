@@ -54,6 +54,9 @@ const ERRAND_LEAD: i32 = 4;
 const SPARE_COVER: i32 = 2;
 const FEWEST_OWED: i32 = 5;
 
+/// EXPERIMENT: the share of a city's pressure under which its majority is thin.
+pub(super) const FIRM_SHARE: f64 = 0.6;
+
 /// An unpromoted Apostle's spread (`data/units.json`): its pressure and the
 /// share of every other faith's it removes.
 const SPREAD: (f64, f64) = (220.0, 0.25);
@@ -170,6 +173,10 @@ impl AdvancedAi {
             }
         }
         let (mut owed, mut won) = (BTreeMap::new(), BTreeMap::new());
+        let firm = self.base.x_set("rel_firm");
+        let finish = self.base.x_set("rel_finish");
+        let cheap = self.base.x_set("rel_cheap");
+        let mut bias = BTreeMap::new();
         for rival in g.players.iter().filter(|rival| {
             rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
         }) {
@@ -179,7 +186,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let mut open = Self::cities_open_to_the_corps(g, rival.id, faith, &walkers);
+            let mut open = Self::cities_open_to_the_corps(g, rival.id, faith, &walkers, firm);
             if released {
                 won.extend(
                     open.into_iter()
@@ -187,14 +194,28 @@ impl AdvancedAi {
                         .map(|(_, needed, cid)| (cid, needed)),
                 );
             } else {
-                open.truncate(Self::cities_short_of_a_majority(g, rival.id, faith) + 1);
+                let missing = Self::cities_short_of_a_majority(g, rival.id, faith);
+                open.truncate(missing + self.x_spare_cities());
+                for (_, needed, cid) in &open {
+                    let late = if finish {
+                        2 * missing as i32
+                    } else if cheap {
+                        2 * needed
+                    } else {
+                        0
+                    };
+                    bias.insert(*cid, late);
+                }
                 owed.extend(open.into_iter().map(|(_, needed, cid)| (cid, needed)));
             }
         }
         let asked: i32 = owed.values().sum();
         let mut city_of = BTreeMap::new();
+        if self.base.x_set("rel_nowiden") {
+            won.clear();
+        }
         for call in [owed, won] {
-            Self::answer_a_call(g, &walkers, call, before, &mut city_of);
+            Self::answer_a_call(g, &walkers, call, before, &bias, &mut city_of);
         }
         CorpsErrands {
             turn: g.turn,
@@ -210,6 +231,7 @@ impl AdvancedAi {
         rival: usize,
         faith: &str,
         walkers: &[Walker],
+        firm: bool,
     ) -> Vec<(i32, i32, u32)> {
         let mut open: Vec<_> = g
             .cities
@@ -217,7 +239,10 @@ impl AdvancedAi {
             .filter(|city| city.owner == rival && g.city_religion(city) != Some(faith))
             .filter_map(|city| {
                 let rows = FlipRows::read(g, city, faith)?;
-                let needed = rows.charges(SPREAD.0, SPREAD.1).max(1) as i32;
+                let mut needed = rows.charges(SPREAD.0, SPREAD.1).max(1) as i32;
+                if firm && rows.share_after(SPREAD.0, SPREAD.1, needed as u32) < FIRM_SHARE {
+                    needed += 1;
+                }
                 let near = walkers
                     .iter()
                     .map(|walker| walker.turns_to(g, city.pos))
@@ -231,7 +256,7 @@ impl AdvancedAi {
 
     /// How many more cities make `faith` the majority in `rival`, by the public
     /// count of its cities where the host gives one.
-    fn cities_short_of_a_majority(g: &Game, rival: usize, faith: &str) -> usize {
+    pub(super) fn cities_short_of_a_majority(g: &Game, rival: usize, faith: &str) -> usize {
         let known = g.cities.values().filter(|city| city.owner == rival);
         let (mut count, mut held) = (0, 0);
         for city in known {
@@ -253,6 +278,7 @@ impl AdvancedAi {
         walkers: &[Walker],
         mut call: BTreeMap<u32, i32>,
         before: &BTreeMap<u32, Pos>,
+        bias: &BTreeMap<u32, i32>,
         city_of: &mut BTreeMap<u32, Pos>,
     ) {
         let mut pairs = Vec::new();
@@ -264,7 +290,8 @@ impl AdvancedAi {
                 let city = g.cities[cid].pos;
                 let kept = before.get(&walker.unit) == Some(&city);
                 pairs.push((
-                    walker.turns_to(g, city) - if kept { ERRAND_LEAD } else { 0 },
+                    walker.turns_to(g, city) - if kept { ERRAND_LEAD } else { 0 }
+                        + bias.get(cid).copied().unwrap_or(0),
                     g.wdist(walker.pos, city),
                     walker.unit,
                     *cid,

@@ -178,7 +178,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.corps_comes_home_alive {
+        if !self.corps_comes_home_alive || self.base.x_set("rel_nohome") {
             return None;
         }
         let unit = g.units.get(&uid)?;

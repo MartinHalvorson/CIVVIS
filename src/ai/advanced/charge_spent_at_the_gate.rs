@@ -75,6 +75,26 @@ impl AdvancedAi {
         let cid = religion_seat_counts_the_pressure::spread_target(g, unit.pos)?;
         let city = &g.cities[&cid];
         let owner = &g.players[city.owner];
+        // EXPERIMENT: one more charge while our new majority here is thin.
+        if self.base.x_set("rel_firm")
+            && city.owner != pid
+            && owner.alive
+            && owner.is_major()
+            && g.city_religion(city) == Some(faith)
+            && !g.is_at_war(pid, city.owner)
+            && religion_seat_counts_the_pressure::FlipRows::read(g, city, faith).is_some_and(
+                |rows| rows.share_after(0.0, 0.0, 0) < spare_charges_hold_the_majority::FIRM_SHARE,
+            )
+        {
+            let owned = g.player_city_ids(city.owner);
+            let held = owned
+                .iter()
+                .filter(|cid| g.city_religion(&g.cities[cid]) == Some(faith))
+                .count();
+            if held * 2 <= owned.len() + 2 {
+                return Some(cid);
+            }
+        }
         if city.owner == pid
             || !owner.alive
             || !owner.is_major()
