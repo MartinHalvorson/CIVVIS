@@ -191,17 +191,16 @@ impl<'a> OwnCityBridge<'a> {
         shown.same_contents(seen)
     }
 
-    /// Whether another player's Encampment stands on `tile` and may pay the plots
-    /// beside it.
+    /// Whether another player's Encampment or Entertainment Complex stands on `tile` and
+    /// its buildings may pay the plots beside it: a Stadium pays an Ice Hockey Rink.
     fn pays_by_unseen_buildings(&self, tile: &crate::world::Tile) -> bool {
-        self.encampments_pay
-            && (tile.district).is_some_and(|district| {
-                (self.board).district_is_family(district, crate::name!("encampment"))
-            })
-            && tile
-                .owner_city
-                .and_then(|cid| self.board.cities.owner_of(cid))
-                != Some(self.pid)
+        let board = self.board;
+        let is = |family| {
+            (tile.district).is_some_and(|district| board.district_is_family(district, family))
+        };
+        ((self.encampments_pay && is(crate::name!("encampment")))
+            || (is(crate::name!("entertainment_complex")) && board.is_beside_a_rink(tile.pos)))
+            && tile.owner_city.and_then(|cid| board.cities.owner_of(cid)) != Some(self.pid)
     }
 
     /// Whether the Temple may pay this plot's improvement on one board only.
