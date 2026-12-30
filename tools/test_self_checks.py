@@ -103,13 +103,14 @@ class SelfChecks(unittest.TestCase):
     def test_simulations_with_more_seats_or_turns_get_more_time_and_still_stop(self) -> None:
         for kind, seats, speed, limit in [
             ("shapes", 12, "standard", 3600),
-            ("shapes", 6, "standard", 2400),
-            ("shapes", 2, "standard", 1200),
-            ("shapes", 12, "quick", 3168),
-            ("shapes", 12, "online", 2400),
-            ("shapes", 6, "online", 1200),
-            ("rules", 12, "standard", 1200),
-            ("games", 12, "standard", 1200),
+            ("shapes", 6, "standard", 3600),
+            ("shapes", 2, "standard", 1800),
+            ("shapes", 12, "quick", 3600),
+            ("shapes", 12, "online", 3600),
+            ("shapes", 10, "online", 3000),
+            ("shapes", 6, "online", 1800),
+            ("rules", 12, "standard", 1800),
+            ("games", 12, "standard", 1800),
         ]:
             options = ["--players", str(seats), "--speed", speed]
             expired = subprocess.TimeoutExpired("game", limit)

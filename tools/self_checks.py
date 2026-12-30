@@ -65,8 +65,10 @@ A_RESULT = re.compile(r"^(Winner|Draw): ", re.MULTILINE)
 #: How a simulated game says that it stopped without a result.
 NO_RESULT = re.compile(r"^(?:No winner: .*|simultaneous: .*, ABORTED)$", re.MULTILINE)
 A_STOP = re.compile(r"panicked at ([^\n]*?):?\n(.*?)(?:\nnote: |\Z)", re.DOTALL)
-#: Seconds per game for the six-seat field, also the minimum for smaller games.
-BASE_TIMEOUT = 1200
+#: Seconds per game for the six-seat field, also the minimum for smaller games. It was 1200
+#: until 20261230093, ten seats at war to the last turn, was stopped at its 2000 while it
+#: still played, and the same map took the rule checker 1029.
+BASE_TIMEOUT = 1800
 #: What `civvis simulate` offers and `shape` never draws: the maps that are battles or a
 #: duel and no whole game, and the leaders of today, whose names are in no checkout.
 #: The rule checker's names for the options `shape` draws; it has none for the others.
