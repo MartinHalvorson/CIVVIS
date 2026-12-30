@@ -2259,10 +2259,14 @@
         // one-core way of playing, the two scores, and the age.
         const played = (Array.isArray(chips[0].games) ? chips[0].games : []).filter((game) => game && game.key).map((game) => game.key);
         const head = el("tr");
-        const column = (words) => { const th = el("th", "", words); th.scope = "col"; head.append(th); };
-        ["Processor", "Faster than by hand", "Games a minute, every core"].forEach(column);
-        for (const key of played) column(way(key) + ", one core");
-        ["Single thread score", "Multithread score", "Benchmark age"].forEach(column);
+        const column = (words, tip) => { const th = el("th", "", words); th.scope = "col"; if (tip) th.title = tip; head.append(th); };
+        column("Processor", "CPU model, core/thread count, and whether its speed was measured directly or projected from benchmarks");
+        column("Faster than by hand", "Combined all-core simulator speedup relative to one human playing a 5-hour Civilization VI game");
+        column("Games a minute, every core", "Full self-play games finished per minute running across every CPU core");
+        for (const key of played) column(way(key) + ", one core", "Measured or projected wall-clock time for one " + way(key) + " game on a single CPU core");
+        column("Single thread score", "Published single-thread CPU benchmark score (linked to source) used to project single-core game time");
+        column("Multithread score", "Published all-core CPU benchmark score (linked to source) used to project multi-core throughput");
+        column("Benchmark age", "How long ago the linked external CPU benchmark score was recorded");
         const procHead = document.querySelector("#perf-processors-table thead");
         procHead.append(head);
         const figured = (value, said, cls) => {

@@ -1362,6 +1362,16 @@ class TheSiteList(unittest.TestCase):
             "A year, list price",
         ):
             self.assertRegex(PAGE, rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>')
+        for label in (
+            "Processor",
+            "Faster than by hand",
+            "Games a minute, every core",
+            "Single thread score",
+            "Multithread score",
+            "Benchmark age",
+        ):
+            self.assertIn(f'column("{label}", "', PAGE)
+        self.assertIn('Measured or projected wall-clock time for one ', PAGE)
 
 
 if __name__ == "__main__":
