@@ -179,6 +179,56 @@ def check_memory_setting(records: Path) -> None:
         raise ValueError("game did not enable CIVVIS last sightings")
 
 
+# During a hidden wait, control returns to the person between *every*
+# pair of rivals. Only the person's next active turn should bring back
+# the four screen groups and the original yield setting. Use the controls
+# themselves, independently of the controller's private wait flag.
+WAIT_OBSERVER = r"""
+local labCovered = false
+local function requireWait(ok, reason)
+    if not ok then
+        Automation.Log("CIVVISLAB wait failed "..reason.."\n")
+        error(reason)
+    end
+end
+local function checkWait(player, start, record)
+    if not labCovered and not start then return end
+    local option = GameConfiguration.GetValue("CIVVIS_HIDE_HUD")
+    requireWait(option == true or option == 1, "option missing")
+    local width, height = UIManager:GetScreenSizeVal()
+    local covered = nil
+    for _, name in ipairs({"HUD", "TopLevelHUD", "PartialScreens", "WorldViewControls"}) do
+        local group = ContextPtr:LookUpControl("/InGame/"..name)
+        requireWait(group and math.abs(group:GetOffsetX()) < width, name.." missing or off to the side")
+        local away = math.abs(group:GetOffsetY()) >= height
+        requireWait(covered == nil or covered == away, name.." moved separately from HUD")
+        covered = away
+        if not away and name == "HUD" then
+            requireWait(group:IsHidden() == false and group:GetAlpha() == 1, "HUD did not return at full opacity")
+        end
+    end
+    local icons = UILens.IsLayerOn(UILens.CreateLensLayerHash("Yield_Icons"))
+    requireWait(UILens.IsLayerOn(UILens.CreateLensLayerHash("City_Yields")) == false, "city yields visible")
+    if covered then
+        requireWait(icons == false, "yield icons visible")
+        if record and not labCovered then Automation.Log("CIVVISLAB wait covered\n") end
+    else
+        requireWait(labCovered and player == 0 and Players[0]:IsTurnActive() and not ExposedMembers.CivvisSoloOpen,
+                    "HUD visible before human turn")
+        requireWait(icons == UserConfiguration.ShowMapYield(), "map yields did not return to saved setting")
+        requireWait(Game.GetLocalObserver() == 0, "observer did not return to player")
+        if record then
+            Automation.Log("CIVVISLAB wait restored\n")
+            -- As in CivvisSolo.say, release the last record even if
+            -- the scripted player stops giving orders on this turn.
+            Automation.Log("CIVVISLAB .\n")
+        end
+    end
+    labCovered = covered
+end
+"""
+
+
 # Only the disposable human controller observes the game. The Workshop files
 # stay byte-identical. Sample the switch itself and subsequent core publishes.
 HANDOFF_OBSERVER = r"""
@@ -187,6 +237,7 @@ do
     local function sample()
         local player = Game.GetLocalPlayer()
         if not player or player < 0 then return end
+        if checkWait then checkWait(player, player ~= 0, true) end
         local viewer = ExposedMembers.CivvisSoloViewer
         if player == 0 and (viewer ~= nil or not active) then return end
         local hud = ContextPtr:LookUpControl("/InGame/HUD")
@@ -213,6 +264,12 @@ do
     end
     Events.LocalPlayerChanged.Add(observe)
     Events.GameCoreEventPublishComplete.Add(observe)
+    if checkWait then
+        Events.LocalPlayerTurnBegin.Add(observe)
+        -- Our turn listener can run before the Workshop's. Sample again
+        -- from the lab heartbeat even if the human issues no orders.
+        LuaEvents.CivvisControlPulse.Add(observe)
+    end
 end
 """
 
@@ -238,8 +295,7 @@ LuaEvents.ProductionPanel_Close.Add(function()
 end)
 -- In the same disposable copy check every controller update. A complete
 -- return in the event log alone cannot catch hiding the HUD in advance.
--- The trial uses the default wait. Hide HUD between turns moves these
--- screen-sized groups without fading them (InGame.xml:17,34,47,76).
+-- The default wait keeps these groups on screen (InGame.xml:17,34,47,76).
 local groups = {"HUD", "TopLevelHUD", "PartialScreens", "WorldViewControls"}
 local function checkPlacement()
     local width, height = UIManager:GetScreenSizeVal()
@@ -250,8 +306,11 @@ local function checkPlacement()
     end
 end
 local sawPlayback = false
-local function checkFrame()
+local function checkFrame(after)
     local open = ExposedMembers.CivvisSoloOpen
+    -- A new seat can open immediately before the update that hides the HUD.
+    -- From that update on, check both edges even in gaps between seats.
+    if checkWait then checkWait(Game.GetLocalPlayer(), after and open, false) end
     if not open then return end
     -- Both quick options changed on turn 214 of a Huge game that
     -- started with normal playback. Check each edge, log success once.
@@ -263,18 +322,18 @@ local function checkFrame()
         Automation.Log("CIVVISLAB playback normal\n")
         sawPlayback = true
     end
-    checkPlacement()
+    if not checkWait then checkPlacement() end
     local icons = UILens.IsLayerOn(UILens.CreateLensLayerHash("Yield_Icons"))
     local city = UILens.IsLayerOn(UILens.CreateLensLayerHash("City_Yields"))
     assert(Game.GetLocalPlayer() == 0 and Game.GetLocalObserver() == 0
-           and icons == UserConfiguration.ShowMapYield() and not city)
+           and icons == (not labCovered and UserConfiguration.ShowMapYield()) and not city)
     return open.seat
 end
 local function traceUpdate(update)
     ContextPtr:SetUpdate(function(dt)
         local before, seat = pcall(checkFrame)
         update(dt)
-        local after, current = pcall(checkFrame)
+        local after, current = pcall(checkFrame, true)
         if not before or not after then
             Automation.Log("CIVVISLAB frame interrupted\n")
         elseif seat == false or current == false then
@@ -289,12 +348,13 @@ end
 SOUND = {"SFX": 73, "Ambience": 42, "Speech": 61}
 
 
-def trace_controller(script: Path) -> None:
+def trace_controller(script: Path, *, hide_hud: bool = False) -> None:
     data = script.read_bytes()
     update = b"ContextPtr:SetUpdate(function(dt)"
     if data.count(update) != 1:
         raise ValueError("cannot trace handoff frames")
-    script.write_bytes(MIXER_TRACE.encode() + data.replace(update, b"traceUpdate(function(dt)"))
+    prefix = WAIT_OBSERVER if hide_hud else "local checkWait, labCovered\n"
+    script.write_bytes((prefix + MIXER_TRACE).encode() + data.replace(update, b"traceUpdate(function(dt)"))
 
 
 def handoff_options(options: Path, fresh: bool, *, animate: bool = False) -> None:
@@ -315,14 +375,31 @@ def handoff_options(options: Path, fresh: bool, *, animate: bool = False) -> Non
         raise RuntimeError("missing trial yield or sound options")
 
 
-def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: int = 1, trace: bool = False) -> dict:
+def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: int = 1,
+                   trace: bool = False, hide_hud: bool = False) -> dict:
     """Every private change must return in the same UI frame, without fading or muting."""
     frames, returns = [], 0
     seen, sampled = {}, set()
     pending = None
     playback = False
+    covered, waits = False, 0
     with records.open(encoding="utf-8-sig", errors="replace") as stream:
         for line in stream:
+            if line.startswith("CIVVISLAB wait "):
+                if line.startswith("CIVVISLAB wait failed "):
+                    raise ValueError("hidden HUD check failed for " + line.removeprefix("CIVVISLAB wait failed ").strip())
+                if not hide_hud or pending is not None:
+                    raise ValueError("unexpected HUD transition")
+                if line.rstrip() == "CIVVISLAB wait covered" and not covered:
+                    covered = True
+                elif line.rstrip() == "CIVVISLAB wait restored" and covered:
+                    waits += 1
+                    if any(seen.get(seat) != waits for seat in expected):
+                        raise ValueError("HUD restored before all rivals finished")
+                    covered = False
+                else:
+                    raise ValueError("unexpected HUD transition")
+                continue
             if line.startswith("CIVVISLAB production "):
                 raise ValueError("handoff closed the production panel")
             if line.startswith("CIVVISLAB mixer "):
@@ -352,9 +429,11 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
                 raise ValueError("handoff changed saved audio levels")
             if setting != str(yields).lower():
                 raise ValueError("handoff changed the saved map setting")
+            if hide_hud != covered:
+                raise ValueError("handoff outside the hidden wait")
             if player == "0":
                 if (stamp != pending or viewer != "nil" or float(alpha) != 1
-                        or icons != str(yields).lower() or city != "false"):
+                        or icons != str(yields and not covered).lower() or city != "false"):
                     raise ValueError("handoff did not restore the player's UI and sound")
                 pending = None
                 returns += 1
@@ -376,6 +455,10 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
     if not seen or seen.keys() != set(expected) or pending is not None or (trace and sampled != seen.keys()):
         raise ValueError("missing handoff coverage")
     result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
+    if hide_hud:
+        if covered or waits != rounds:
+            raise ValueError("missing HUD restoration on the player's turn")
+        result["hidden_waits"] = waits
     if trace:
         if not playback:
             raise ValueError("missing normal movement and combat playback in the handoff trial")
@@ -390,7 +473,7 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
 
 
 def gate_human(control: Path, turns: int, *, handoffs: bool = False, relative: bool = False,
-               assigned: bool = False, fair_players: int = 0) -> None:
+               assigned: bool = False, fair_players: int = 0, hide_hud: bool = False) -> None:
     """Dismiss the load screen as usual. Never drive a borrowed rival turn.
 
     The statistics file advances on the next human turn. Stop there to
@@ -445,7 +528,8 @@ end)
     if fair_players:
         observe += workshop_fair.OBSERVER.replace("LAST_SEAT", str(fair_players - 1))
     if handoffs:
-        observe += HANDOFF_OBSERVER
+        wait = WAIT_OBSERVER if hide_hud else "local checkWait\n"
+        observe += "do\n" + wait + HANDOFF_OBSERVER + "end\n"
     file.write_text(text.replace(guard, "rivals = true").replace(gate, view) + observe, encoding="utf-8")
 
 
@@ -513,7 +597,7 @@ class Trial(lab.Game):
                  first: int = 1, opening: bytes | None = None, native: Path | None = None,
                  clock: int = 3, live_rules: bool = False, modes: Iterable[str] = (),
                  map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False,
-                 independent_seats: bool = False, last_seen: bool = False):
+                 independent_seats: bool = False, last_seen: bool = False, hide_hud: bool = False):
         self.fresh, self.homes = first == 1, homes
         self.slot = homes.new() if homes else None
         number = self.slot.number if self.slot else (1 if self.fresh else 2)
@@ -527,6 +611,7 @@ class Trial(lab.Game):
         if last_seen and (not no_bonuses or not native):
             raise ValueError("tile memory requires --compare-native and --no-bonuses")
         self.last_seen = last_seen
+        self.hide_hud = hide_hud
         self.use_saved_memory = last_seen and packaged_memory(content)
         self.no_bonuses, self.independent_seats = no_bonuses, independent_seats
         self.map_script, self.start_era = map_script, start_era
@@ -570,6 +655,8 @@ class Trial(lab.Game):
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
         # Exercise both profiles explicitly, even if the menu default changes.
         config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
+        if self.hide_hud and self.fresh:
+            config["GameValues"]["CIVVIS_HIDE_HUD"] = True
         if self.use_saved_memory:
             config["GameValues"]["CIVVIS_LAST_SEEN"] = True
         if self.no_bonuses:
@@ -594,6 +681,7 @@ class Trial(lab.Game):
             raise RuntimeError("expected a clean lab profile")
         lab.install_mods(self.root, None, config, front)
         gate_human(mods / "CivvisControl", self.until, handoffs=self.check_handoffs, relative=self.later_start,
+                   hide_hud=self.hide_hud,
                    assigned=self.record_assignments(), fair_players=SIZES[self.size] if self.no_bonuses else 0)
         # Trace only a fresh trial copy, even when the parent lab is shared.
         private, target = lab.LAB, mods / "CivvisRivals"
@@ -608,7 +696,7 @@ class Trial(lab.Game):
             script = staged / "CivvisSoloMark.lua"
             if script.is_symlink() or not script.resolve().is_relative_to(self.root.resolve()):
                 raise ValueError("expected a private handoff controller")
-            trace_controller(script)
+            trace_controller(script, hide_hud=self.hide_hud)
             self.tested["mixer_trace"] = True
         if self.native:
             import workshop_live_replay
@@ -653,7 +741,21 @@ class Trial(lab.Game):
             now = time.monotonic()
             cpu = process_cpu(self.process.pid) if turn in (self.first, self.until + 1) else None
             self.marks[turn] = now, cpu
+            if self.hide_hud and turn == self.until + 1:
+                self.finish_hud_check()
         return turn
+
+    def finish_hud_check(self) -> None:
+        """Player_Stats can advance before the last UI event reaches Automation.log."""
+        deadline = time.monotonic() + 3
+        remaining, offset = self.until - self.first + 1, 0
+        while self.running() and not lab.BROKEN_OFF.is_set() and time.monotonic() < deadline:
+            lines, offset = self._records(offset)
+            remaining -= lines.count(b"CIVVISLAB wait restored")
+            if remaining <= 0 or b"CIVVISLAB wait failed" in lines:
+                return
+            self.wait(0.1)
+        # handoff_report still requires every actual transition.
 
     def timing(self) -> dict | None:
         marks = self.marks
@@ -728,7 +830,7 @@ class Trial(lab.Game):
                                                         reload=not self.fresh)
         if self.check_handoffs:
             report["handoffs"] = handoff_report(records, expected, self.fresh, rounds=self.until - self.first + 1,
-                                                trace=self.trace_mixer)
+                                                trace=self.trace_mixer, hide_hud=self.hide_hud)
         if self.native:
             # Check the recorded inputs here, independently of the later output comparison.
             from workshop_live_replay import capture
@@ -858,7 +960,11 @@ def main() -> None:
                    help="play with this optional game mode (repeat it for several)")
     p.add_argument("--check-handoffs", action="store_true",
                    help="verify HUD, yields and sound in a fresh game, a reload and a replay with animations")
+    p.add_argument("--hide-hud", action="store_true",
+                   help="check that Hide HUD between turns holds through each round and restores on the human turn")
     args = p.parse_args()
+    if args.hide_hud and not args.check_handoffs:
+        p.error("--hide-hud requires --check-handoffs")
     if args.check_handoffs and (not args.reload or args.opening or args.compare_native):
         p.error("--check-handoffs needs --reload on the unmodified staged mod")
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
@@ -898,6 +1004,7 @@ def main() -> None:
         return
     settings["independent_seats"] = args.independent_seats
     settings["last_seen"] = args.last_seen
+    settings["hide_hud"] = args.hide_hud
     with profile(args.shared_lab) as homes:
         trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
                       native=args.compare_native, homes=homes, **settings)
@@ -913,10 +1020,11 @@ def main() -> None:
             if trial.draw != resumed.draw:
                 raise ValueError("the assignment changed across a reload")
         if args.check_handoffs:
-            with profile():
+            with profile(args.shared_lab) as probe_homes:
                 # Replay all requested rounds in the same era. Two turns
                 # in the Ancient Era miss most visible moves and combat.
-                probe = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns, **settings)
+                probe = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
+                              homes=probe_homes, **settings)
                 probe.check_handoffs = probe.trace_mixer = True
                 report["mixer"] = probe.exercise()
         if args.save_benchmark:
