@@ -245,28 +245,15 @@ do
 	sukEnv.UILens.ClearLayerHexes(99)
 	check("SPUI-5: City_Yields turned OFF after HideCitizens following consecutive hovers", isOn(), false)
 
-	-- SPUI-4: CQUI CityBannerManager hover turns City_Yields OFF on exit, respects already-ON & city view.
-	local cquiEnv, cquiOn, setCity, setLayer = runMapHook("CityBannerManager", {
+	-- CQUI's banners are left alone. Switched off on exit, the layer's event reached PlotInfo.lua:1050
+	-- a draw later and cleared the tiles of the banner the cursor had moved on to.
+	local cquiEnv, cquiOn = runMapHook("CityBannerManager", {
 		CQUI_OnBannerMouseEnter = function() end, CQUI_OnBannerMouseExit = function() end,
 	})
 	cquiEnv.UILens.SetLayerHexesArea(99, 0, {})
 	cquiEnv.UILens.ToggleLayerOn(99)
-	check("SPUI-4: CQUI hover turns City_Yields ON", cquiOn(), true)
 	cquiEnv.UILens.ClearLayerHexes(99)
-	check("SPUI-4: CQUI banner mouse-exit turns City_Yields OFF", cquiOn(), false)
-	-- Already ON before hover (Map Yields ON): must stay ON after exit.
-	setLayer(true)
-	cquiEnv.UILens.SetLayerHexesArea(99, 0, {})
-	cquiEnv.UILens.ToggleLayerOn(99)
-	cquiEnv.UILens.ClearLayerHexes(99)
-	check("SPUI-4: pre-existing Map Yields ON preserved after CQUI banner hover", cquiOn(), true)
-	-- City view selected: must not turn City_Yields OFF.
-	setLayer(false)
-	setCity({})
-	cquiEnv.UILens.SetLayerHexesArea(99, 0, {})
-	cquiEnv.UILens.ToggleLayerOn(99)
-	cquiEnv.UILens.ClearLayerHexes(99)
-	check("SPUI-4: city view City_Yields preserved", cquiOn(), true)
+	check("CQUI: a banner's preview keeps its layer", cquiOn(), true)
 end
 
 -- 3. SOLO-GC-001, SOLO-PACT-001, SOLO-CORP-001: CivvisSolo.lua & CivvisSoloSeat.lua

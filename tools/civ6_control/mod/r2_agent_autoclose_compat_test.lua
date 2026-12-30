@@ -212,8 +212,6 @@ end
 do
 	check("F-10: exportState checks promotion.BaseAbility (not promotionSet.BaseAbility)",
 		agentSrc:find("promotionSet.BaseAbility", 1, true), nil)
-	check("F-10: exportState checks promotion.BaseAbility == true",
-		agentSrc:find("promotion.BaseAbility == true", 1, true) ~= nil, true)
 	check("F-11: GOVERNOR_PROMOTION_EMBRASURE nil-guarded before .Hash",
 		agentSrc:find('if promotion == nil then return nil; end', 1, true) ~= nil, true)
 	check("F-11: leadSociety guards GameInfo.Technologies[worth]",

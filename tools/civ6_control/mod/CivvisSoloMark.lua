@@ -871,6 +871,29 @@ end
 -- or fade the HUD. Never act on an old load, an echo or the person's turn.
 local canPair = cfg.RequireHarness == true and Events.LocalPlayerChanged ~= nil;
 local moving, combat;
+local function notePlaybackActivity(owner)
+	local open = X.CivvisSoloOpen;
+	if type(open) == "table" and not open.close and (owner == nil or open.seat == owner) then
+		open.activity = true;
+		if cfg.SoloEmbedded == true and CivvisEmbedded and CivvisEmbedded.noteActivity then
+			CivvisEmbedded.noteActivity(open);
+		end
+	end
+end
+if Events.UnitMoveComplete then
+	Events.UnitMoveComplete.Add(function(owner) notePlaybackActivity(owner); end);
+end
+if not canPair then
+	if Events.UnitMoved then
+		Events.UnitMoved.Add(function(owner) notePlaybackActivity(owner); end);
+	end
+	if Events.CombatVisBegin then
+		Events.CombatVisBegin.Add(function(members)
+			local attacker = type(members) == "table" and CombatVisType and members[CombatVisType.ATTACKER];
+			notePlaybackActivity(type(attacker) == "table" and attacker.playerID or nil);
+		end);
+	end
+end
 if canPair then
 	-- A restored slot takes a network update to change. Once the
 	-- turn really ends, request its release in time for the next
@@ -890,13 +913,26 @@ if canPair then
 	if Events.UnitMoved and Events.GameCoreEventPlaybackComplete then
 		Events.UnitMoved.Add(function(owner)
 			local open = X.CivvisSoloOpen;
-			if open and open.seat == owner then moving = open; end
+			if open and open.seat == owner then
+				moving = open;
+				notePlaybackActivity(owner);
+			end
 		end);
-		Events.GameCoreEventPlaybackComplete.Add(function() moving = nil; end);
+		Events.GameCoreEventPlaybackComplete.Add(function()
+			if moving and moving == X.CivvisSoloOpen then notePlaybackActivity(moving.seat); end
+			moving = nil;
+		end);
 	end
 	if Events.CombatVisBegin and Events.CombatVisEnd then
-		Events.CombatVisBegin.Add(function() combat = X.CivvisSoloOpen; end);
-		Events.CombatVisEnd.Add(function() combat = nil; end);
+		Events.CombatVisBegin.Add(function(members)
+			combat = X.CivvisSoloOpen;
+			local attacker = type(members) == "table" and CombatVisType and members[CombatVisType.ATTACKER];
+			notePlaybackActivity(type(attacker) == "table" and attacker.playerID or nil);
+		end);
+		Events.CombatVisEnd.Add(function()
+			if combat and combat == X.CivvisSoloOpen then notePlaybackActivity(combat.seat); end
+			combat = nil;
+		end);
 	end
 	-- After a move, a batch can publish the new local ID before either
 	-- change is delivered. Protect the view as soon as the batch ends
@@ -1845,6 +1881,7 @@ ContextPtr:SetUpdate(function(dt)
 		-- poll. A publication before the poll still skips this draw.
 		open.polling = true;
 		pcall(function() LuaEvents.CivvisControlPeek(); end);
+		if open.reading and open.readSlice and not open.close then notePlaybackActivity(open.seat); end
 		open.polling, open.readSlice = nil, nil;
 	end
 	if pulsed >= 0.5 then
@@ -1856,8 +1893,21 @@ ContextPtr:SetUpdate(function(dt)
 	if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
 	-- A seat whose controller stopped (no engine, an error) must not hold the
 	-- person's game: past the limit its turn is closed for it.
-	if seat ~= open.seat then since, seat = clock(), open.seat; return; end
-	if open.close == nil and clock() - since > (tonumber(cfg.SoloTurnSeconds) or 45) then
+	if seat ~= open.seat or not open.watchdogOpened then
+		local t = clock();
+		since, seat, open.watchdogOpened, open.watchdogDrawn = t, open.seat, t, t;
+		return;
+	end
+	if now - open.watchdogDrawn > 5 then
+		open.watchdogOpened = open.watchdogOpened + now - open.watchdogDrawn - 5;
+	end
+	open.watchdogDrawn = now;
+	if open.activity and not open.close then
+		open.activity, since = nil, now;
+	end
+	local turnLimit = tonumber(cfg.SoloTurnSeconds) or 45;
+	local turnCap = tonumber(cfg.SoloTurnMaxSeconds) or math.max(300, turnLimit * 4);
+	if open.close == nil and (now - since > turnLimit or now - open.watchdogOpened > turnCap) then
 		X.CivvisSoloClose(open.seat, "timeout");
 		if cfg.SoloEmbedded == true then CivvisEmbedded.timeout(); end
 	end
