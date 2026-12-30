@@ -80,7 +80,8 @@ class Memory(unittest.TestCase):
         function M.step(m,n) assert(m.yield) steps=steps+n end
         -- Standard Lua cannot return so many values at once.
         assert(M.exact(20000)==nil)
-        local function tick() end
+        local ticks=0
+        local function tick() ticks=ticks+1 end
         M.init(131000,"abcdef")
         local plain=M.new(tick)
         assert(plain.room==nil and M.fit(plain,tick)==plain)
@@ -90,8 +91,9 @@ class Memory(unittest.TestCase):
             made[#made+1]=words
             return m
         end
+        ticks=0
         local a=M.new(tick)
-        assert(#made==1 and a.room==74*page and a.size==2 and a.limit==2*65536)
+        assert(ticks>0 and #made==1 and a.room==74*page and a.size==2 and a.limit==2*65536)
         assert(M.read(a,130998,10)=="\\0\\0abcdef\\0\\0" and a.yield==nil and a[0]==0)
         a.g0,a.g1=77,1.5
         assert(M.fit(a,tick)==a and M.grow(a,64)==2 and M.fit(a,tick)==a and #made==1)
@@ -110,6 +112,16 @@ class Memory(unittest.TestCase):
         local d=M.fit(b)
         assert(d.room==124*page and M.load32(d,100*65536-4)==99 and stored(d,92*page)==0)
         assert(M.load32(d,66*65536-4)==4242 and stored(d,100*page)==0 and d[124*page]==nil)
+        -- What a move left is collected step by step, and not without a scheduler.
+        local held=setmetatable({},{__mode="v"})
+        local function leave() held[1]={string.rep("y",30000000)} end
+        leave()
+        local before=collectgarbage("count")
+        M.sweep()
+        assert(collectgarbage("count")>=before)
+        ticks=0
+        M.sweep(tick)
+        assert(ticks>1 and held[1]==nil and collectgarbage("count")<before-20480)
         -- A new seat starts with what the others came to need.
         assert(M.new().room==112*page)
         """

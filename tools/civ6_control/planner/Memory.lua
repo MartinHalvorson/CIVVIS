@@ -45,6 +45,21 @@ do
         end
         refused = true
     end
+    -- Making a table and moving to it leave more behind than the seat takes.
+    -- Have that collected at once, in steps as short as the planner's own. A
+    -- collection that was under way ends first, and may not have seen it.
+    function M.sweep(tick)
+        local collect, ends = collectgarbage, 0
+        if not (collect and tick) then return end
+        local before = collect("count")
+        for _=1,20000 do
+            tick()
+            if collect("step",1000) then
+                ends = ends+1
+                if ends==2 or collect("count")<before-20480 then return end
+            end
+        end
+    end
     -- Before a decision: a seat about to fill its table, or whose table Lua
     -- has doubled since, moves to one with room for the next turns.
     function M.fit(m,tick)
@@ -74,7 +89,8 @@ do
     end
     function M.new(tick)
         first = math.max(first,initial+72)
-        local m = M.exact(first*page) or {}
+        local m = M.exact(first*page)
+        if m then M.sweep(tick) else m = {} end
         m.size, m.limit, m.fuel, m.yield = initial, initial*65536, 1024, tick
         -- Zero gaps and any neighbors a partial write reads. Segments
         -- can overlap or go backwards.

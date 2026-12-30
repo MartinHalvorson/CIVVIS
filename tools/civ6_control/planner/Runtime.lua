@@ -25,7 +25,10 @@ do
     end
     local function decide(self,request,tick)
         local m = M.fit(self.memory,tick)
-        self.memory = m
+        if m~=self.memory then
+            self.memory = m
+            M.sweep(tick)
+        end
         m.yield = tick
         local len = #request
         local ptr = F[exports.input](m,len)
