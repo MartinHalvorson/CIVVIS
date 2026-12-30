@@ -384,7 +384,7 @@ def modinfo(*, supplement: bool = False) -> str:
 <Mod id="{MOD_ID}" version="1">
   <Properties>
     <Name>CIVVIS Single Player</Name>
-    <Teaser>The CIVVIS engine plays your computer rivals.</Teaser>
+    <Teaser>The CIVVIS engine plays your computer opponents.</Teaser>
     <Description>{description}</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
