@@ -2,7 +2,12 @@ use super::*;
 
 /// A seat with four cities, a garrison, every civic and so every card.
 fn empire() -> Game {
-    let mut game = Game::new_full(2, 30, 20, 91_517, 160, 0, false);
+    empire_beside(0)
+}
+
+/// The same with `states` city-states on the map.
+fn empire_beside(states: usize) -> Game {
+    let mut game = Game::new_full(2, 30, 20, 91_517, 160, states, false);
     let land: Vec<Pos> = game
         .map
         .tiles
@@ -100,12 +105,14 @@ fn a_card_scored_by_parts_reads_exactly_as_a_whole_sweep_does() {
 /// prices every card that moves a city from the cities already read.
 #[test]
 fn a_percentage_on_the_empire_reads_the_same_by_parts() {
-    let mut game = empire();
+    let mut game = empire_beside(3);
     game.players[0].civ = "Greece".to_string();
-    for state in ["Muscat", "Fez", "Hunza"] {
-        let id = game.players.len();
-        game.players.push(crate::game::Player::new(id, state, true));
-        game.players[0].envoys.push((id, 3));
+    let states = game.players.iter().filter(|state| state.is_city_state());
+    let states: Vec<usize> = states.map(|state| state.id).collect();
+    assert_eq!(states.len(), 3);
+    for state in states {
+        game.players[0].envoys.push((state, 3));
+        assert_eq!(game.suzerain_of(state), Some(0));
     }
     game.board_written();
     assert!(game.empire_percent_yields(0).culture > 0.0);
