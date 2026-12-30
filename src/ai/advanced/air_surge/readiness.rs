@@ -146,7 +146,11 @@ impl AdvancedAi {
         pid: usize,
         confirmed_defense_city: Option<u32>,
     ) -> bool {
-        if !self.domination_air_readiness_active(g, pid) {
+        // Only an idle city is asked.
+        let is_idle = |cid: u32| g.cities[&cid].queue.is_empty();
+        if !g.player_city_ids(pid).into_iter().any(is_idle)
+            || !self.domination_air_readiness_active(g, pid)
+        {
             return false;
         }
         let threatened = self.threatened_city(g, pid);
@@ -156,7 +160,7 @@ impl AdvancedAi {
             if confirmed_defense_city == Some(cid)
                 || threatened == Some(cid)
                 || (threatened.is_some() && !self.city_safe_for_air_readiness(g, pid, cid))
-                || !g.cities[&cid].queue.is_empty()
+                || !is_idle(cid)
             {
                 continue;
             }

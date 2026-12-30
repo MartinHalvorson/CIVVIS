@@ -1248,6 +1248,9 @@ impl AdvancedAi {
             .count();
         let reserve_specialty_slots =
             planned_specialty >= specialty_capacity.saturating_sub(used_specialty);
+        // The whole menu is held against one board; see
+        // `air_surge_status_frame`.
+        let _air_surge = self.open_air_surge_status_frame();
 
         for (item, score) in items.iter().zip(scores.iter_mut()) {
             let Item::District { district, pos } = item else {
