@@ -309,6 +309,61 @@ fn quote_native(game: &mut Game, cid: u32, item: &Item, turns: f64) {
         );
 }
 
+#[test]
+fn frontier_walls_respect_the_city_quote_when_the_base_rate_disagrees() {
+    let (mut game, front) = watched_frontier();
+    game.players[0].techs.insert(crate::name!("masonry"));
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    game.cities.get_mut(&front).unwrap().queue = vec![builder.clone()];
+    quote_native(&mut game, front, &walls(), 7.0);
+    let cost = game.item_cost_for_city(0, front, &builder);
+    let rate = game.city_yields(front).production.max(0.1);
+    assert!(cost > 2.0 * rate);
+    let mut ai = armed();
+    ai.observe_turn_start_hostiles(&game, 0);
+    for (base_turns, quote, expected) in [(2.0, 1.0, builder.clone()), (0.5, 2.0, walls())] {
+        let mut board = game.clone();
+        board.cities.get_mut(&front).unwrap().production = cost - base_turns * rate;
+        quote_native(&mut board, front, &builder, quote);
+        assert!(board.can_produce(0, front, &walls()));
+        ai.claim_frontier_walls_before_the_surprise(&mut board, 0);
+        assert_eq!(board.cities[&front].queue.first(), Some(&expected));
+    }
+    game.cities.get_mut(&front).unwrap().queue.clear();
+    game.turn += 1;
+    ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&front].queue.first(), Some(&walls()));
+}
+
+#[test]
+fn frontier_uses_saved_work_without_a_valid_quote_and_allows_two_turns_for_a_settler() {
+    let (mut game, front) = watched_frontier();
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let settler = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    game.cities.get_mut(&front).unwrap().queue = vec![builder.clone()];
+    let rate = game.city_yields(front).production.max(0.1);
+    let cost = game.item_cost_for_city(0, front, &builder);
+    let finishes =
+        |board: &Game, item: &Item| AdvancedAi::frontier_head_finishes(board, 0, front, item);
+    for quote in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        quote_native(&mut game, front, &builder, quote);
+        game.cities.get_mut(&front).unwrap().production = cost - rate / 2.0;
+        assert!(finishes(&game, &builder));
+        game.cities.get_mut(&front).unwrap().production = 0.0;
+        assert!(!finishes(&game, &builder));
+    }
+    quote_native(&mut game, front, &settler, 2.0);
+    assert!(finishes(&game, &settler));
+    quote_native(&mut game, front, &settler, 3.0);
+    assert!(!finishes(&game, &settler));
+}
+
 fn native_science_front() -> (Game, u32, Item) {
     let (mut game, front) = watched_frontier();
     game.game_speed = crate::setup::GameSpeed::Online;

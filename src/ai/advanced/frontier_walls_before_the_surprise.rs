@@ -53,6 +53,23 @@ const NATIVE_APPROACH_MAX_WALL_TURNS: f64 = 4.0;
 const NATIVE_APPROACH_CITY_MARGIN: f64 = 7.0;
 
 impl AdvancedAi {
+    /// A one-turn build or a Settler within two turns finishes before Walls.
+    /// Manaus in Series 5 Game 2 showed one turn on a Builder even though
+    /// dividing its remaining 10 production by the city's 5 gave two.
+    fn frontier_head_finishes(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
+        let settler = matches!(head, Item::Unit { unit } if unit == "settler");
+        if let Some(turns) = g
+            .host_production_turns(cid, head)
+            .filter(|turns| turns.is_finite() && *turns > 0.0)
+        {
+            return turns <= 1.0 || (settler && turns <= FRONTIER_SETTLER_FINISH_TURNS);
+        }
+        let production = g.city_yields(cid).production.max(0.1);
+        let remaining = g.item_remaining_cost_for_city(pid, cid, head);
+        remaining <= production + f64::EPSILON
+            || (settler && remaining / production <= FRONTIER_SETTLER_FINISH_TURNS)
+    }
+
     fn native_frontier_wall_profile(&self, g: &Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
         self.capital_walls_before_the_surprise
@@ -158,20 +175,7 @@ impl AdvancedAi {
             return;
         }
         if let Some(head) = g.cities[&cid].queue.first() {
-            if *head == walls {
-                return;
-            }
-            let head_turns = g
-                .host_production_turns(cid, head)
-                .filter(|t| t.is_finite() && *t > 0.0)
-                .unwrap_or_else(|| {
-                    g.item_remaining_cost_for_city(pid, cid, head)
-                        / g.city_yields(cid).production.max(0.1)
-                });
-            if head_turns <= 1.0
-                || (matches!(head, Item::Unit { unit } if unit == "settler")
-                    && head_turns <= FRONTIER_SETTLER_FINISH_TURNS)
-            {
+            if *head == walls || Self::frontier_head_finishes(g, pid, cid, head) {
                 return;
             }
         }
@@ -279,15 +283,7 @@ impl AdvancedAi {
                 continue;
             }
             if let Some(head) = city.queue.first() {
-                let remaining = g.item_remaining_cost_for_city(pid, cid, head);
-                let head_turns = g
-                    .host_production_turns(cid, head)
-                    .filter(|t| t.is_finite() && *t > 0.0)
-                    .unwrap_or_else(|| remaining / g.city_yields(cid).production.max(0.1));
-                if head_turns <= 1.0
-                    || (matches!(head, Item::Unit { unit } if unit == "settler")
-                        && head_turns <= FRONTIER_SETTLER_FINISH_TURNS)
-                {
+                if Self::frontier_head_finishes(g, pid, cid, head) {
                     continue;
                 }
             }
@@ -477,22 +473,10 @@ impl AdvancedAi {
                 continue;
             }
             let head = g.cities[&cid].queue.first().cloned();
-            if head.as_ref() == Some(&walls) {
+            if head.as_ref().is_some_and(|item| {
+                *item == walls || Self::frontier_head_finishes(g, pid, cid, item)
+            }) {
                 continue;
-            }
-            let production = g.city_yields(cid).production.max(0.1);
-            if let Some(item) = &head {
-                let remaining = g.item_remaining_cost_for_city(pid, cid, item);
-                let turns = g
-                    .host_production_turns(cid, item)
-                    .filter(|turns| turns.is_finite() && *turns > 0.0)
-                    .unwrap_or(remaining / production);
-                if remaining <= production + f64::EPSILON
-                    || (matches!(item, Item::Unit { unit } if unit == "settler")
-                        && turns <= FRONTIER_SETTLER_FINISH_TURNS)
-                {
-                    continue;
-                }
             }
             if g.apply(
                 pid,
