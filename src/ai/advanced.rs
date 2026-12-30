@@ -4853,6 +4853,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `claimed-holy-site-keeps-its-queue`: the production governor leaves a
+    /// Religion seat's newly claimed Holy Site in the queue. See
+    /// `advanced/claimed_holy_site_keeps_its_queue.rs`. Off by default.
+    claimed_holy_site_keeps_its_queue: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -9019,10 +9023,6 @@ pub struct AdvancedAi {
     /// queue held only by a backlog Builder or a bound city's Granary. See
     /// `advanced/temple_claim_outranks_builders.rs`. Off by default.
     temple_claim_outranks_builders: bool,
-    /// `claimed-holy-site-keeps-its-queue`: the production governor leaves a
-    /// Religion seat's newly claimed Holy Site in the queue. See
-    /// `advanced/claimed_holy_site_keeps_its_queue.rs`. Off by default.
-    claimed_holy_site_keeps_its_queue: bool,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
