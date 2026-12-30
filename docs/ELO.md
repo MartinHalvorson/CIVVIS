@@ -1465,6 +1465,23 @@ Log loss on tables between agents, by the published rating and by this:
 | 125 to 150 | 0.73 | 0.73 | 0.32 | 0.33 | 0.81 | 0.81 |
 | 150 and later | 0.74 | 0.73 | 0.25 | 0.26 | 0.68 | 0.68 |
 
+A table has one winner, and one daily run is only some 180 six-player tables of a kind.
+So a rating run also writes down each seat's `finish` ("In self-play", below), and who
+finished ahead of whom behind the winner counts for a quarter of a win, with 0.4 of a
+strength taken to show in it. Rows from before 2026-12-30 have no `finish` and count by
+their winner alone. Log loss on who wins other tables, by strengths learned from so many:
+
+| Tables | Six players: wins | and placings | Four players: wins | and placings |
+| --- | --- | --- | --- | --- |
+| 90 | 1.081 | 1.052 | 0.964 | 0.950 |
+| 180 | 1.050 | 1.036 | 0.940 | 0.934 |
+| 360 | 1.033 | 1.026 | 0.926 | 0.926 |
+
+That is the mean of 60 draws from 2,666 and 1,650 tables played at one version, whose
+last boards were read by the model fitted to them among others. Counted as much as a win,
+with a strength showing whole, the placings did worse than the wins alone from 180 tables
+on. The published ratings go by wins only.
+
 A table where somebody has a bonus goes by the published rating. These strengths would
 mislead there: with six players, and one rival holding the bonuses of Emperor to Deity,
 SwingVote won 36% of its tables in those four runs and LeapOfFaith 16%.
@@ -1548,7 +1565,8 @@ Every row of a strategy test (`gene_screen`) carries `finish`: the share of the 
 majors the seat finished ahead of. It is 1 for a win, and otherwise goes by how close
 the last board had each player to winning, which is the place Game Elo counts.
 `tools/deity_gene_screen.py` shows its difference beside the win's, and the Game Elo
-the two add up to (220 for the win, 160 for the finish).
+the two add up to (220 for the win, 160 for the finish). A rating run (`strategy_elo`)
+writes the same share for each seat of its tables.
 
 A win says little about five of the six players at a table. How much more the finish
 says, as the number of games it saves: over 5,806 six-player games between agents,

@@ -2,6 +2,7 @@
 """The strengths Game Elo forecasts with are read off the published logs."""
 
 import json
+import math
 import pathlib
 import random
 import sys
@@ -45,6 +46,38 @@ class Form(unittest.TestCase):
         log = tables({"stock": 1000, "one": 1200}, "1", 200, random.Random(3))
         uneven = [{**game, "rung": "deity", "winner": 0} for game in log] + [{**game, "kind": "lone"} for game in log]
         self.assertEqual(form.form(log), form.form(log + uneven))
+
+    def test_the_placings_behind_the_winner_count_for_less_than_the_win(self):
+        # "one" wins every table, so only the placings tell the other two apart.
+        log = [{"kind": "pool", "rung": "prince", "run": "1", "seats": ["stock", "one", "two"], "winner": 1}] * 60
+        ahead = [{**game, "finish": [0.0, 1.0, 0.5]} for game in log]
+        level = [{**game, "finish": [0.25, 1.0, 0.25]} for game in log]
+        wins, placed, tied = form.form(log), form.form(ahead), form.form(level)
+        self.assertEqual(wins["two"], wins["stock"])
+        self.assertEqual(tied["two"], tied["stock"])
+        self.assertGreater(placed["two"], placed["stock"] + 100)
+        self.assertGreater(placed["one"], placed["two"])
+
+    def test_a_table_that_does_not_say_how_it_finished_counts_by_its_winner(self):
+        log = tables({"stock": 1000, "one": 1200, "two": 1100}, "1", 200, random.Random(3))
+        self.assertEqual(form.form(log), form.form([{**game, "finish": [None] * 3} for game in log]))
+
+    def test_the_placings_make_a_few_tables_say_more(self):
+        # Games as they were measured to be: a strength shows whole in who wins, and by
+        # `SHOWS` in the order of the others.
+        rng, true = random.Random(11), {"stock": 1000, "one": 1300, "two": 1150, "three": 900, "four": 1250}
+        off = {"wins": 0.0, "placings": 0.0}
+        for _ in range(25):
+            log = []
+            for game in tables(true, "1", 60, rng):
+                seats, winner = game["seats"], game["seats"][game["winner"]]
+                luck = {seat: form.SHOWS * true[seat] / form.PER_LOGIT - math.log(-math.log(rng.random())) for seat in seats}
+                order = [winner, *sorted(set(seats) - {winner}, key=luck.get, reverse=True)]
+                log.append({**game, "finish": [1 - order.index(seat) / (len(seats) - 1) for seat in seats]})
+            for how, told in (("placings", log), ("wins", [{**game, "finish": None} for game in log])):
+                now = form.form(told)
+                off[how] += sum((now[seat] - true[seat]) ** 2 for seat in true)
+        self.assertLess(off["placings"], off["wins"])
 
 
 if __name__ == "__main__":

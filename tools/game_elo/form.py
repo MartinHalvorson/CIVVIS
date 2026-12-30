@@ -13,6 +13,9 @@ This reads the same logs a day at a time. Every agent's strength may drift from 
 the next, by `DRIFT` or so, and each run's tables then say where it is. Only tables between
 agents at Prince count, where nobody has a bonus. `tools/elo_run.py publish` runs it after
 each refresh. `src/game_elo.rs` forecasts such tables with it, and shows it nowhere.
+
+A table has one winner, so where its row says how everybody finished (`finish`), who came
+ahead of whom among the others counts too, for less than the win.
 """
 from __future__ import annotations
 
@@ -28,6 +31,10 @@ PER_LOGIT = 400 / math.log(10)
 #: from another before any game is read, as logarithms of the odds. 0.45 foretold the next
 #: run best over the 13 setups, and 0.3 to 1.0 did nearly as well.
 DRIFT, AT_FIRST = 0.45, 2.0
+#: What each placing behind the winner counts, against a win's 1, and how much of a
+#: strength shows in it. Coming second is not quite the skill of winning: counted whole,
+#: the placings foretold winners worse than the wins alone (docs/ELO.md).
+PLACING, SHOWS = 0.25, 0.4
 #: What each agent's strength is told against.
 REFERENCE, REFERENCE_ELO = "stock", 1000.0
 CONTINENTS = "continents6"
@@ -72,24 +79,41 @@ def inverse(matrix: list[list[float]]) -> list[list[float]]:
     return [solve(matrix, [float(row == column) for row in range(size)]) for column in range(size)]
 
 
-def read_run(tables: list[tuple[list[int], int]], before: list[float], doubt: list[list[float]]):
-    """What a run's tables make of each strength, and the doubt left: the likeliest
-    strengths, where `before` and its `doubt` (variances) were thought."""
+def placings(game: dict, place: dict[str, int]) -> list[tuple[list[int], int, float, float]]:
+    """What a table says of who is stronger, a choice at a time: the seats it was between,
+    the one that came first of them, what that counts, and how much of a strength shows.
+    The winner is chosen from everybody, and then each other seat from those it did not
+    finish behind. Two that finished level are each chosen from the same seats."""
+    seats, winner, finish = [place[seat] for seat in game["seats"]], game["winner"], game.get("finish")
+    choices = [(seats, seats[winner], 1.0, 1.0)]
+    if finish and None not in finish:
+        others = [at for at in range(len(seats)) if at != winner]
+        for at in others:
+            behind = [seats[other] for other in others if finish[other] <= finish[at]]
+            if len(behind) > 1:
+                choices.append((behind, seats[at], PLACING, SHOWS))
+    return choices
+
+
+def read_run(tables: list[tuple[list[int], int, float, float]], before: list[float], doubt: list[list[float]]):
+    """What a run's choices (`placings`) make of each strength, and the doubt left: the
+    likeliest strengths, where `before` and its `doubt` (variances) were thought."""
     size, trust, now = len(before), inverse(doubt), list(before)
     for _ in range(100):
         slope = [-sum(trust[one][other] * (now[other] - before[other]) for other in range(size)) for one in range(size)]
         curve = [list(row) for row in trust]
-        for seats, winner in tables:
+        for seats, first, counts, shows in tables:
             top = max(now[seat] for seat in seats)
-            worth = [math.exp(now[seat] - top) for seat in seats]
+            worth = [math.exp(shows * (now[seat] - top)) for seat in seats]
             total = sum(worth)
             share = [value / total for value in worth]
-            slope[seats[winner]] += 1
+            steep, bent = counts * shows, counts * shows * shows
+            slope[first] += steep
             for one, mine in zip(seats, share):
-                slope[one] -= mine
-                curve[one][one] += mine
+                slope[one] -= steep * mine
+                curve[one][one] += bent * mine
                 for other, its in zip(seats, share):
-                    curve[one][other] -= mine * its
+                    curve[one][other] -= bent * mine * its
         step = solve(curve, slope)
         now = [value + max(-2.0, min(2.0, move)) for value, move in zip(now, step)]
         if max(map(abs, step)) < 1e-9:
@@ -108,7 +132,7 @@ def form(log: list[dict]) -> dict[str, float]:
         if order:
             for at in range(len(names)):
                 doubt[at][at] += DRIFT**2
-        tables = [([place[seat] for seat in game["seats"]], game["winner"]) for game in log if game["run"] == run]
+        tables = [choice for game in log if game["run"] == run for choice in placings(game, place)]
         now, doubt = read_run(tables, now, doubt)
     return {name: round(REFERENCE_ELO + PER_LOGIT * (now[place[name]] - now[place[REFERENCE]]), 0) for name in names}
 
