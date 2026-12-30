@@ -105,6 +105,56 @@ fn a_short_empire_queues_one_settler_before_the_band_turn() {
     );
 }
 
+#[test]
+fn the_floor_waits_for_a_stranded_settlers_next_search() {
+    use super::super::settler_brake_counts_the_wanderer_2::STRANDED_BRAKE_TURNS;
+
+    let (mut game, capital, second) = two_idle_cities();
+    let home = game.cities[&capital].pos;
+    let walker = game.spawn_unit("settler", 0, home);
+    let mut ai = armed();
+    ai.enable_settler_brake_counts_the_wanderer_2();
+    ai.settler_stranded_at.insert(walker, (home, game.turn));
+    let starts = |ai: &AdvancedAi, g: &Game| {
+        let mut copy = g.clone();
+        let mut plan = ai.assess(g, 0);
+        plan.desired_cities = 6;
+        ai.claim_early_settler_floor(&mut copy, 0, &plan);
+        settlers_queued(&copy).len()
+    };
+    assert_eq!(starts(&ai, &game), 1, "two cities still need their opening");
+    let third = game
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            !game.rules.is_water(tile)
+                && game.wdist(home, **pos) >= 5
+                && game.wdist(game.cities[&second].pos, **pos) >= 5
+        })
+        .map(|(pos, _)| *pos)
+        .min()
+        .unwrap();
+    game.found_city_for(0, third, None);
+    assert_eq!(starts(&armed(), &game), 1, "the ordinary floor is open");
+    assert_eq!(starts(&ai, &game), 0, "the walker found no reachable site");
+    game.turn += STRANDED_BRAKE_TURNS - 1;
+    assert_eq!(starts(&ai, &game), 0);
+    game.turn += 1;
+    assert_eq!(
+        starts(&ai, &game),
+        1,
+        "a stale report cannot stop expansion"
+    );
+    ai.settler_stranded_at.insert(walker, (home, game.turn));
+    ai.set_rival_rules_frozen();
+    assert_eq!(
+        starts(&ai, &game),
+        1,
+        "the calibrated field stays unchanged"
+    );
+}
+
 /// The bounds: past the band turn, with two walkers already out, or with
 /// every city recently attacked or building its Walls, nothing is claimed.
 #[test]
