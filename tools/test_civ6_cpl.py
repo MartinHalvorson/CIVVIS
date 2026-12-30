@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import sqlite3
 import sys
 import tarfile
 import tempfile
@@ -160,6 +161,24 @@ class HotSeatTable(unittest.TestCase):
         self.assertIsNone(cpl.problem())
         self.mod.unlink()
         self.assertIn("tools.civ6_control.cpl fetch", cpl.problem())
+
+    def test_a_victory_switched_off_stays_off_after_bbgs_own_rows(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE Victories (VictoryType, EnabledByDefault);
+            CREATE TABLE Parameters (ParameterId, DefaultValue);
+            CREATE TABLE ConfigurationUpdates (SourceId, SourceValue, TargetId, TargetValue);
+            INSERT INTO Victories VALUES ('VICTORY_DIPLOMATIC', 1), ('VICTORY_CULTURE', 1);
+            INSERT INTO Parameters VALUES ('VICTORY_DIPLOMATIC', 1), ('VICTORY_CULTURE', 1);
+            INSERT INTO ConfigurationUpdates VALUES
+                ('VictoryDiploSetting', 2, 'VICTORY_DIPLOMATIC', 1),
+                ('VictoryCulturalSetting', 2, 'VICTORY_CULTURE', 1);""")
+        db.executescript(cpl.victories_off_sql(["VICTORY_DIPLOMATIC"]))
+        for table, name, value in (("Victories", "VictoryType", "EnabledByDefault"),
+                                   ("Parameters", "ParameterId", "DefaultValue"),
+                                   ("ConfigurationUpdates", "TargetId", "TargetValue")):
+            self.assertEqual(dict(db.execute(f"SELECT {name}, {value} FROM {table}")),
+                             {"VICTORY_DIPLOMATIC": 0, "VICTORY_CULTURE": 1})
 
     def test_the_lobby_is_the_presets_but_the_table_keeps_its_own_size(self):
         values = {"Game": {"GAME_NO_BARBARIANS": "1", "GAME_START_ERA": "ERA_ANCIENT", "BAN": ["a"]},

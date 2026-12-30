@@ -210,6 +210,21 @@ def lobby_rows(name: str, ruleset: str) -> str:
     return "".join(rows)
 
 
+def victories_off_sql(victories: list[str]) -> str:
+    """Setup-database statements that keep these victories off under BBG.
+
+    BBG lists every victory again with a parameter of its own, on by default, and its
+    victory speed setting switches each one on when the ruleset is chosen (config.xml,
+    order 19998). So these run after its file (live 2026-12-29: Diplomatic Victory
+    asked off, and the game had it on)."""
+    if any(not re.fullmatch(r"VICTORY_[A-Z_]+", name) for name in victories):
+        raise ValueError(f"not victory types: {victories!r}")
+    names = ", ".join(f"'{name}'" for name in victories)
+    return (f"UPDATE Victories SET EnabledByDefault = 0 WHERE VictoryType IN ({names});\n"
+            f"UPDATE Parameters SET DefaultValue = 0 WHERE ParameterId IN ({names});\n"
+            f"UPDATE ConfigurationUpdates SET TargetValue = 0 WHERE TargetId IN ({names});\n")
+
+
 def sync(parent: Path, wanted: bool, *, remove_dir=shutil.rmtree, replace_dir=None) -> bool:
     """The league mods beside CIVVIS Control in `parent`, or none of them.
 

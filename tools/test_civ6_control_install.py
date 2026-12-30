@@ -2228,6 +2228,21 @@ class ProtectedInstallTest(unittest.TestCase):
                 self.assertFalse(install.clear_run_tag(), "tag already clear")
 
 
+class LeagueVictoriesTest(unittest.TestCase):
+    def test_a_victory_switched_off_is_written_after_the_leagues_own_rows(self) -> None:
+        table = {"RunTag": "l", "League": "ffa", "Hotseat": True, "HotseatSeats": [0, 1],
+                 "Play": True, "CivvisDecides": True}
+        for off in ([], ["VICTORY_DIPLOMATIC"]):
+            with self.subTest(off=off), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(install.cpl, "lobby_rows", return_value=""):
+                target = Path(tmp) / "mod"
+                install._write_mod(target, dict(table, VictoriesOff=off))
+                front = (target / "CivvisControl.modinfo").read_text().split("</FrontEndActions>")[0]
+                self.assertEqual("<LoadOrder>100000</LoadOrder></Properties>\n"
+                                 "\t\t\t<File>CivvisLeagueVictories.sql" in front, bool(off))
+                self.assertEqual((target / "CivvisLeagueVictories.sql").is_file(), bool(off))
+
+
 class UserModsFolderInstallTest(unittest.TestCase):
     """A person's game installs outside the app on a Mac (measured 2026-12-04:
     the documents directory's `Mods` folder is scanned); everything else, and

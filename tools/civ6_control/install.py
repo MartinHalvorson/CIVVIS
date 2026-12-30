@@ -1560,6 +1560,9 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
             for name, script in scripts.items():
                 (target / name).write_bytes(script)
         modinfo.write_text(text)
+        if config.get("League") and config.get("VictoriesOff"):
+            _bench_database(target, "FrontEndActions", "CivvisLeagueVictories", 100000,
+                            cpl.victories_off_sql(config["VictoriesOff"]))
     else:
         # A lone CIVVIS seat also answers leaders on their turns. In the
         # dRome lab game Quick Deals took DiplomacyActionView at order 99999
