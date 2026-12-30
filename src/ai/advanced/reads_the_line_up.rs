@@ -20,6 +20,10 @@
 //! does, and for Science where Diplomacy is closed. A table of free seats splits the
 //! races as before.
 //!
+//! **Beside a person** the seats of ours play for Science too where Diplomacy is
+//! closed (2026-12-30). All on Culture they finished after a person who went to
+//! space, and nobody was in that race with them.
+//!
 //! **In a person's chair** a free seat plays for Diplomacy. The others there are
 //! computers with the level's bonuses, and the split dealt it a race by the number
 //! of them that sat behind it. The World Congress is the race in which their
@@ -61,7 +65,7 @@ impl AdvancedAi {
         if !rules.diplomatic {
             return (rules.science
                 && !g.is_human_seat(pid)
-                && self.leaves_the_culture_race(pid)
+                && (self.leaves_the_culture_race(pid) || self.a_person_plays_unannounced(g))
                 && Self::split_opening(g, pid, majors) == Some(Culture))
             .then_some(Science);
         }
@@ -101,6 +105,12 @@ impl AdvancedAi {
             } else {
                 rules.culture.then_some(Culture)
             })
+    }
+
+    /// Whether this is a game with a person in it, where nobody said who sits where.
+    /// All the others are free seats of ours.
+    fn a_person_plays_unannounced(&self, g: &Game) -> bool {
+        self.plays_planning_rules() && self.line_up.is_empty() && !g.human_seats.is_empty()
     }
 
     /// Whether a named player is at the table. It fights whoever leads the Culture
