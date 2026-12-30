@@ -41,6 +41,9 @@ impl AdvancedAi {
             return false;
         }
         let limit = g.max_turns.min(g.game_speed.turn_limit());
+        if self.large_no_barbarians_planning_game(g) {
+            return g.turn.saturating_mul(2) >= limit;
+        }
         let large_multi_major = self.plays_planning_rules()
             && g.map.width >= 80
             && g.players
