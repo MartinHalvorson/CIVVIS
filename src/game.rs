@@ -9507,6 +9507,10 @@ pub struct Player {
     /// set, those of wonders and leaders included.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_policy_slots: Option<crate::rules::PolicySlots>,
+    /// How many more slots of each kind the host shows under this government
+    /// than the rules give (fewer: below zero). None when they agree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_slot_shift: Option<(Name, crate::rules::PolicySlots)>,
     /// Every form of government this civilization has already run. Trying one
     /// for the first time is free; the people remember the rest, and going
     /// back to one of them costs Anarchy.
@@ -9866,6 +9870,7 @@ impl Player {
             government: None,
             host_unmapped_government: false,
             host_policy_slots: None,
+            host_slot_shift: None,
             past_governments: CowSet::new(),
             tier_one_government: None,
             tier_one_legacy_unlocked: false,
