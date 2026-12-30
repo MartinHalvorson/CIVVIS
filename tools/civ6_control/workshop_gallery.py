@@ -198,7 +198,7 @@ def card_how_it_works() -> str:
         <tr>
           <th>Feature</th>
           <th>Stock Firaxis AI</th>
-          <th>Weight-Tweak Mods (RHAI, AI+)</th>
+          <th>Weight-Tweak AI Mods</th>
           <th class="is-ours">CIVVIS AI fix</th>
         </tr>
       </thead>
@@ -206,7 +206,7 @@ def card_how_it_works() -> str:
         <tr>
           <td>Who plays AI turns</td>
           <td>Civ VI’s built-in AI</td>
-          <td>Built-in AI + tweaked XML weights</td>
+          <td>Built-in AI + tweaked XML weights (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+)</td>
           <td class="is-ours"><b>CIVVIS’s own AI engine</b> plans cities, tech, fair deals &amp; unit moves</td>
         </tr>
         <tr>
@@ -219,7 +219,7 @@ def card_how_it_works() -> str:
           <td>Strategy depth</td>
           <td>Generic defaults</td>
           <td>Hand-tuned modifier weights</td>
-          <td class="is-ours"><b>8 distinct strategies</b> tested in an open-source Civ VI simulator</td>
+          <td class="is-ours"><b>8 distinct victory strategies</b> tested across millions of simulator games</td>
         </tr>
         <tr>
           <td>In-game tools &amp; alerts</td>
@@ -309,11 +309,11 @@ def card_three_step_setup() -> str:
     color: #cfe0f0; font-size: 14.5px; line-height: 1.45;
   }
   .info-box b { color: #ffffff; }
-  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+  .pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 2px; }
   .pill {
-    padding: 5px 10px; border-radius: 999px;
+    padding: 5px 10px; border-radius: 999px; text-align: center; white-space: nowrap;
     border: 1px solid rgba(102, 192, 244, 0.3); background: rgba(24, 46, 68, 0.8);
-    color: #d6eafc; font-size: 13.5px; font-weight: 700;
+    color: #d6eafc; font-size: 13px; font-weight: 700;
   }
   .step-cap {
     padding: 11px 16px; border-top: 1px solid rgba(102, 192, 244, 0.16);
@@ -381,14 +381,14 @@ def card_three_step_setup() -> str:
             <span class="pill">Offline Your Elo</span>
             <span class="pill">Victory pace</span>
             <span class="pill">8 Playbooks</span>
-            <span class="pill">Threat alerts</span>
+            <span class="pill">Victory threat alerts</span>
           </div>
         </div>
         <div class="step-cap">Click <b>CIVVIS active</b> anytime to view victory pace, counterplay guides, and your offline Elo.</div>
       </div>
     </div>
     <div class="help-bar">
-      <b>Can’t find Choose AI?</b> Enable <b>CIVVIS AI fix</b> in <b>Additional Content → Mods</b> and disable other AI overhauls (RHAI, Real Strategy, AI+). Compatible with Quick Deals &amp; Detailed Map Tacks; unsubscribing never alters base files.
+      <b>Can’t find Choose AI?</b> Enable <b>CIVVIS AI fix</b> in <b>Additional Content → Mods</b> and disable other AI overhauls (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Compatible with Quick Deals &amp; Detailed Map Tacks; unsubscribing never alters base files.
     </div>
   </div>
   <div class="footer">
@@ -414,7 +414,9 @@ def card_eight_strategies() -> str:
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   }
   .strat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .strat-name-wrap { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
   .strat-name { color: #ffffff; font-size: 19px; font-weight: 800; letter-spacing: -0.01em; }
+  .strat-was { color: #8da9c2; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .strat-tag {
     padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
     letter-spacing: 0.05em; text-transform: uppercase;
@@ -431,11 +433,18 @@ def card_eight_strategies() -> str:
   }
   .mode b { color: #f6e1a2; display: block; font-size: 14px; margin-bottom: 2px; }
 """
+    former_names = {
+        "HammerTime": "ProdMaxxer",
+        "CultureShock": "TouristTrap",
+        "LeapOfFaith": "HolyRoller",
+    }
     cards = []
     for name, role, color, desc in STRATEGIES:
+        was = former_names.get(name)
+        was_html = f'<span class="strat-was">(was {html.escape(was)})</span>' if was else ""
         cards.append(
             f'<div class="strat" style="--c:{color}">'
-            f'<div class="strat-head"><span class="strat-name">{html.escape(name)}</span>'
+            f'<div class="strat-head"><span class="strat-name-wrap"><span class="strat-name">{html.escape(name)}</span>{was_html}</span>'
             f'<span class="strat-tag">{html.escape(role)}</span></div>'
             f'<div class="strat-desc">{html.escape(desc)}</div>'
             "</div>"
@@ -533,7 +542,7 @@ def card_real_and_simulator() -> str:
           <span class="panel-tag">No-Cheat Benchmarks</span>
         </div>
         <div class="shot-wrap"><img src="{civ6_img}" alt="Civilization VI match"></div>
-        <div class="panel-cap"><b>Zero-bonus CIVVIS vs. Firaxis AI (Prince to Deity) &amp; AI mods.</b> Every win rate and Elo rating is published live at <b>civvis.ai/charts/elo-rankings</b>.</div>
+        <div class="panel-cap"><b>Zero-bonus CIVVIS vs. Firaxis AI (Prince–Deity) &amp; AI mods</b> (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Live ratings at <b>civvis.ai/charts/elo-rankings</b>.</div>
       </div>
       <div class="panel is-sim">
         <div class="panel-head">

@@ -2045,6 +2045,7 @@ class Drawn(unittest.TestCase):
             self.assertRegex(page, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
         self.assertRegex(page, r'<summary title="[^"]+">Earlier changes</summary>')
         self.assertEqual(len(re.findall(r'<th scope="col" rowspan="2" title="[^"]+">AI level</th>', page)), 4)
+        self.assertIn('Know another Civ&nbsp;VI AI mod to test? <a href="../../home/?kind=feature#report"', page)
 
 
 if __name__ == "__main__":

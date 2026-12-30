@@ -7,7 +7,7 @@
 
 Quick start: Open Single Player, then Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup and start with Computer opponents. Disable other AI overhauls (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+); UI mods like Quick Deals work.
 
-In Advanced Setup, CIVVIS bonuses defaults to Match game difficulty. For zero AI cheats even on Deity, select Lv 4 (Prince) - No bonuses.
+In Advanced Setup, CIVVIS bonuses defaults to Match game difficulty. For your first game (even if you usually beat Emperor-Deity), try Lv 4 (Prince) - No bonuses for zero AI cheats.
 
 Hover met leader portraits for strategies. After turn 1, open Reports and check Global for CIVVIS active (shows CIVVIS ready on turn 1). Hot Seat and network play set priorities only (experimental).</Description>
     <Authors>CIVVIS</Authors>
