@@ -8084,7 +8084,7 @@
       <p class="fd-tagline">Watch or play smarter, no-cheat <cite>Civilization VI</cite> AI — free in your browser or inside Civ VI.</p>
     </header>
     <nav class="fd-nav" aria-label="Main menu">
-      <button type="button" class="fd-entry" id="fd-continue" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
+      <button type="button" class="fd-entry" id="fd-continue" title="Resume your active game or most recent saved game" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
       <button type="button" class="fd-entry fd-primary" id="fd-play" title="Play one civilization or use AI Debugger mode to rewind turns and branch timelines"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
       <button type="button" class="fd-entry" id="fd-watch" title="Return to the live AI-vs-AI simulation running right now in your browser"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
       <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
@@ -9022,7 +9022,7 @@
           <option value="">Random</option>
         </select></label>
         <label class="small human-setting">Difficulty<select id="difficulty" style="margin-top:4px"
-          title="Difficulty tier: Prince gives AI opponents zero extra bonuses (fair play); King through Deity add standard Civ VI AI yield, combat, and starting-unit handicaps."></select></label>
+          title="Difficulty tier: choose No difficulty bonuses for pure zero-bonus fair play; Prince includes Civ VI’s small AI bonus (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP), and King through Deity add higher yield, combat, and starting-unit handicaps."></select></label>
         <!-- Who the rivals are. Difficulty is what the rules hand them; this
              is how well they play, on an Elo scale pinned to Civilization
              VI's own levels (docs/ELO.md). -->
@@ -9137,7 +9137,7 @@
             </label>
           </div>
           <div id="reasoning" class="reason-list"><div class="empty-state">No decision factors have been recorded yet.</div></div>
-          <button type="button" id="reasonmore" class="mini reason-more" hidden onclick="showMoreReasoning()">Show earlier factors</button>
+          <button type="button" id="reasonmore" class="mini reason-more" title="Load older AI decision factors from earlier turns" hidden onclick="showMoreReasoning()">Show earlier factors</button>
         </div>
       </div>
     </details>
