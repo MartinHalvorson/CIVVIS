@@ -817,8 +817,21 @@ class Differential(unittest.TestCase):
                           + access(0x28, 2, 4) + b"\x4f\x0d\x01" + at + i32(34) + b"\x46" + get(2) + i32(92) + b"\x46\x72"
                           + get(2) + i32(32) + b"\x49" + get(1) + b"\x71\x72\x0d\x01" + get(0) + get(0)
                           + access(0x28, 2, 8) + i32(1) + b"\x6a" + access(0x36, 2, 8) + b"\x0c\x00\x0b\x0b")
+        # the same, for a compiler that saw nobody pass anything but true
+        always = module.add((I32,), 0, [], get(0) + i32(1) + b"\x10" + leb(skip))
+        # core's memchr_aligned has memchr's arguments
+        core = module.add((I32,) * 4, 0, [], get(0) + get(1) + get(2) + get(3) + b"\x10" + leb(memchr))
+        # same_bytes(a, length, b, length)
+        same = module.add((I32,) * 4, I32, [], get(1) + get(3) + b"\x46\x04\x7f" + get(0) + get(2) + get(1)
+                          + b"\x10" + leb(memcmp) + b"\x45\x05" + i32(0) + b"\x0b")
+        # roundf(x), by way of a double: floor(|x| + 0.5) with the sign of x
+        wide = get(0) + b"\xbb"
+        roundf = module.add((F32,), F32, [], wide + b"\x99" + const(F64, 0.5) + b"\xa0\x9c" + wide + b"\xa6\xb6")
         module.names = {memchr: b"_RNvNtNtCs_6memchr6memchr6memchr", memcmp: b"memcmp",
-                        skip: b"_RNvMs3_NtCs_10serde_json4readNtB5_9SliceRead14skip_to_escape"}
+                        skip: b"_RNvMs3_NtCs_10serde_json4readNtB5_9SliceRead14skip_to_escape",
+                        always: b"_RNvMs4_NtCs_10serde_json4readNtB5_9SliceRead14skip_to_escape",
+                        core: b"_RNvNtNtCs_4core5slice6memchr14memchr_aligned",
+                        same: b"_RNvNtCs_17civvis_foundation7specmap10same_bytes", roundf: b"roundf"}
         out = i32(ANSWER + 32)
         start, length = i32(DATA) + get(0), get(1) + b"\xa7"
         clear = out + const(I64, 5 + (7 << 32)) + access(0x37, 3)
@@ -831,6 +844,13 @@ class Differential(unittest.TestCase):
             module.add(ROOT, I64, [], out + start + b"\x6a" + access(0x36, 2) + out + length + access(0x36, 2, 4)
                        + out + third + access(0x36, 2, 8) + out + third + i32(1) + b"\x71\x10" + leb(skip)
                        + out + access(0x35, 2, 8)),
+            module.add(ROOT, I64, [], out + start + b"\x6a" + access(0x36, 2) + out + length + access(0x36, 2, 4)
+                       + out + third + access(0x36, 2, 8) + out + b"\x10" + leb(always) + out + access(0x35, 2, 8)),
+            module.add(ROOT, I64, [], clear + out + third + start + b"\x6a" + length + b"\x10" + leb(core) + found),
+            # the third number is the other text, the fourth what its length adds
+            module.add(ROOT, I64, [], start + b"\x6a" + length + i32(DATA) + third + b"\x6a" + length
+                       + get(3) + b"\xa8\x6a\x10" + leb(same) + b"\xad"),
+            module.add(ROOT, I64, [], get(3) + b"\x10" + leb(roundf) + b"\xbc\xad"),
         ]
         asked = []
         for _ in range(1000):
@@ -840,14 +860,25 @@ class Differential(unittest.TestCase):
             if rng.random() < 0.5:
                 first, other = first & ~3, other & ~3
             asked.append((0, struct.pack("<IIQd", roots[1] + 1, first, count, other) + bytes(8)))
-            asked.append((0, struct.pack("<IIQd", roots[2] + 1, first, count, rng.randrange(count + 1)) + bytes(8)))
+            for root in roots[2:4]:
+                asked.append((0, struct.pack("<IIQd", root + 1, first, count, rng.randrange(count + 1)) + bytes(8)))
+            asked.append((0, struct.pack("<IIQd", roots[4] + 1, first, count, rng.choice(b'ab"\\\n\x00\xffz')) + bytes(8)))
+            asked.append((0, struct.pack("<IIQdf", roots[5] + 1, first, count, other, rng.random() < 0.1) + bytes(4)))
+        near = [n + d for n in (0.0, 1.0, 2.0, 3.0, 1023.0, 4194304.0, 8388607.0, 16777216.0) for d in (0.0, 0.5, 0.25)]
+        near += [0.49999997, 0.50000006, 1.4999999, 2.4999998, 1e-45, 1e-38, 4.5e15, 3.4e38, float("inf")]
+        near += [struct.unpack("<f", rng.getrandbits(32).to_bytes(4, "little"))[0] for _ in range(1000)]
+        for x in near:
+            if x == x:              # nobody looks at the bits of a NaN
+                for y in (x, -x):
+                    asked.append((0, struct.pack("<IIQdf", roots[6] + 1, 0, 0, 0, y) + bytes(4)))
         binary = finish(module)
         answers, pages = compare_pages(binary, asked)
-        self.assertEqual(sum(f"]=D.X.{name}" in page for page in pages.values()
-                             for name in ("memchr", "memcmp", "skip_to_escape")), 3)
-        for root in roots:          # found and not found, less and equal and greater
+        bound = {name: sum(page.count(f"]=D.X.{name}\n") for page in pages.values())
+                 for name in ("memchr", "memcmp", "skip_to_escape", "same_bytes", "roundf")}
+        self.assertEqual(bound, {"memchr": 2, "memcmp": 1, "skip_to_escape": 2, "same_bytes": 1, "roundf": 1})
+        for i, root in enumerate(roots):    # found and not found, less and equal and greater
             kinds = {a[:16] for (_, data), a in zip(asked, answers) if data[0] == root + 1}
-            self.assertGreater(len(kinds), 2)
+            self.assertGreater(len(kinds), 1 if i == 5 else 2)      # equal or not
 
     def test_missing_page_never_arms_the_turn_controller(self):
         # Even a page of constants has to register. An include that failed

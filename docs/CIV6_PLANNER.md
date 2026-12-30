@@ -349,10 +349,13 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   tells a path what to pass over. A function that would be too long for one
   chunk or nest too deeply gets a dispatch over its blocks instead.
 * The release build keeps Wasm function names on the build machine so the
-  translator can select the `memchr`, `memmem`, `memcmp`, `skip_to_escape`
-  and `link_words` routines in `Natives.lua`. A missing name or a changed
-  signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
-  see which routines were selected. Only the generated scripts go into the mod.
+  translator can select the routines in `Natives.lua`: text searches such as
+  `memchr`, `memmem` and `skip_to_escape`, comparisons and `roundf`. The
+  compiler sometimes drops an argument that never changes. The routine then
+  runs in ordinary translated Lua, and the build prints a warning: add the new
+  signature to `NATIVE`. In December 2026 `skip_to_escape` had been lost that
+  way and took 2% of the planner's time. `search_helpers` in the build receipt
+  lists what was selected. Only the generated scripts go into the mod.
 * The board of a turn is JSON text. `Tape.lua` turns it into numbers, one for
   most names and values, with Lua's own string search, and `src/mirror/json_tape.rs`
   reads the board from those. A name keeps its number from one board to the
