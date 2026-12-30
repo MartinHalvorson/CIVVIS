@@ -478,7 +478,7 @@ impl AdvancedAi {
         {
             return self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE);
         }
-        if !self.victory_planning || !g.victory_conditions.culture {
+        if !g.victory_conditions.culture {
             return BTreeSet::new();
         }
         self.rival_culture_pressures(g)
