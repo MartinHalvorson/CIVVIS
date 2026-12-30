@@ -122,6 +122,19 @@ fn invest_before_tourists_only_when_the_field_leaves_room() {
         cultural_rivals: 1,
         top_culture: 26.,
     };
+    // A deficit before the first Campuses cannot serve as the first
+    // of two readings. A research recovery at 55 cancels the offer.
+    let mut choice = Choice::default();
+    for turn in [45, 50, 55] {
+        let opening = Field {
+            researchers: usize::from(turn < 55),
+            ..field
+        };
+        let proposal = opening
+            .favors_culture(turn, &r, &us)
+            .then_some((Culture, false));
+        assert_eq!(choice.confirm(turn, proposal), None);
+    }
     assert!(field.favors_culture(v.turn, &r, &us));
     field.known = 4;
     assert!(!field.favors_culture(v.turn, &r, &us));

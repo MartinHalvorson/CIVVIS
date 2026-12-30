@@ -131,8 +131,9 @@ The postgame field records are for analysis only.
   level on technologies and earns over 15% more Science. Strong Faith
   needs a credible way to found or spread a religion.
 * **Look for room to win on Culture.** With public yields from at
-  least five opponents, a productive empire can start investing from
-  turn 45. Through turn 65, look for at most one cultural
+  least five opponents, a productive empire can spot an opportunity
+  from turn 50 and commit from turn 55. Allow time for early Campuses
+  to affect the standings. Through turn 65, look for at most one cultural
   rivals and a faster researcher. Count a cultural rival when its
   Culture matches or exceeds its Science and is at least half the
   turn number. At turns 70 to 85, require two faster researchers

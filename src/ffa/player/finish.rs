@@ -191,11 +191,12 @@ impl Field {
         if r.domestic_tourists * 5 < r.rival_domestic * 4 {
             return false;
         }
-        // As economies mature, Culture becomes common even for rivals
-        // pursuing Science. Demand a more decisive research deficit then.
+        // Give the first Campuses time to change the research standings.
+        // Take the first reading at 50, so the earliest commitment is 55.
+        // Later even a researcher can generate considerable Culture.
         let age = f64::from(turn);
         let opportunity = match turn {
-            45..=65 => self.cultural_rivals <= 1 && self.researchers >= 1,
+            50..=65 => self.cultural_rivals <= 1 && self.researchers >= 1,
             70..=85 => self.researchers >= 2,
             _ => false,
         };
