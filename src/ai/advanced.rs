@@ -8161,6 +8161,10 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `siege-assault-turn-solver`: joint same-turn city capture, river-aware
+    /// ZoC siege ring seal, and 2-ply counter-fire survival inside
+    /// `plan_battle`. See `advanced/siege_assault_solver.rs`. Off by default.
+    siege_assault_turn_solver: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -11057,6 +11061,8 @@ mod settler_walk_deadline;
 /// bar its fast foundings and threat detours are judged by. See
 /// `advanced/settler_walk_standard.rs`.
 mod settler_walk_standard;
+/// `siege-assault-turn-solver`: see `advanced/siege_assault_solver.rs`.
+mod siege_assault_solver;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.

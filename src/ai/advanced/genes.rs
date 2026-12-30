@@ -5072,6 +5072,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // Joint same-turn city capture, river-aware ZoC siege ring sealing (+20
+    // HP/turn heal denial), and 2-ply counter-fire survival inside
+    // `plan_battle`. Opt-in; see `advanced/siege_assault_solver.rs`.
+    Gene { tag: "siege-assault-turn-solver", field: "siege_assault_turn_solver", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_assault_turn_solver, disable: AdvancedAi::disable_siege_assault_turn_solver },
     // Siege guns fight walls. Exclude them from the basic field defender
     // and emergency purchase menus. The planning seat already separates
     // these roles in production_value.
