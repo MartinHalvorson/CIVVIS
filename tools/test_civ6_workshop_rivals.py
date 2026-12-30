@@ -1474,6 +1474,22 @@ class NativeLists(unittest.TestCase):
                 with self.subTest(strategy=key):
                     self.assertIn(expected, descs[key])
 
+    def test_rivals_scripts_avoid_players_pairs_and_unguarded_unit_combat_reads(self):
+        payload = rivals.files()
+        for name in ("CivvisRivals.lua", "CivvisReport.lua"):
+            text = re.sub(r"--.*", "", payload[name])
+            self.assertNotIn("pairs(Players)", text, name)
+            # Modded unit rows can leave Combat or RangedCombat nil; every numeric
+            # comparison on a unit row must guard nil with `or 0`.
+            self.assertNotRegex(text, r"\bkind\.Combat\s*[<>]", name)
+            self.assertNotRegex(text, r"\bkind\.RangedCombat\s*[<>]", name)
+        # Denied settle sites must be scoped per rival seat (`spoiled[id]`) and
+        # expire rather than poisoning every other rival seat for the whole game.
+        report_lua = payload["CivvisReport.lua"]
+        self.assertIn("spoiled[id] = spoiled[id] or {}", report_lua)
+        self.assertIn("spoiled[id][index] = turn + 12", report_lua)
+        self.assertNotIn("spoiled[index] = true", report_lua)
+
 
 if __name__ == "__main__":
     unittest.main()
