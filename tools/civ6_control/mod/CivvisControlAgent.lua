@@ -20497,6 +20497,22 @@ end;
 -- `HotseatAiPeaceAcceptMisses` (default 2) misses that war goes back to the
 -- offer back above. Off with `HotseatAiPeaceAccepts = false`.
 --
+-- ★★ A DEAL OF OURS BESIDE THEIRS IS NO REASON TO WAIT. Hotseat
+-- rhai5-ffa-20261230T043713Z: Korea declared on seat 9 at turn 56 and at 66,
+-- the first turn the engine makes peace, sent it peace for nothing. The
+-- engine also reads a deal from us to them as pending beside an AI's fresh
+-- offer, with no item in it (`seatBoard` knows it for no proposal of ours),
+-- so the arm withdrew that empty deal, which closed Korea's offer with it,
+-- and proposed peace instead. Korea countered, that ask then stood pending
+-- beside every later package, and the war ran to turn 105 and cost a town.
+-- An accept goes through all the same: `seatAcceptAi` never waited, and of
+-- the 89 AI trade deals the seats of the league tables of 2026-12-30 accepted
+-- with a deal of ours pending 86 landed; in the one game whose
+-- `DiplomacyDeals.log` was kept the engine enacts all 27.
+-- So their package is accepted whatever of ours is pending, and an ask of
+-- ours still pending once the war is over is withdrawn
+-- (`CivvisHotseatAiPeaceTick`). Off with `HotseatAiPeaceOverOurs = false`.
+--
 -- ★★ NOT INSIDE THE WAR'S FIRST TEN TURNS. The engine makes no peace in a
 -- war's first turns (10 in the shipped `DIPLOMACY_WAR_MIN_TURNS`). Hotseat
 -- rhai5-match-20261218T054224Z: Khmer declared on the Culture seat at turn
@@ -20562,9 +20578,9 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	local ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
 	row.ours_pending = ours;
 	local accepting = CivvisTrade.aiPeaceAccepts(subject);
-	-- Their package as it stands, when nothing of ours stands in the way.
-	if accepting and not ours and theirsLeft then
-		local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn);
+	-- Their package as it stands, over any deal of ours beside it.
+	if accepting and theirsLeft and (not ours or cfg.HotseatAiPeaceOverOurs ~= false) then
+		local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn, ours);
 		if sent then
 			row.phase = "accepted";
 			emit("peace_ai_offer", row);
@@ -20759,11 +20775,12 @@ end;
 -- Accept their pending package as it stands, as `seatSend` accepts a seat's
 -- deal: our OUTGOING copy of it (`seatMirror`, or the INCOMING copy when
 -- that is where it reached us), then ACCEPTED. True once sent; else why not.
-CivvisTrade.aiPeaceAccept = function(pid, subject, turn)
+-- `ours`: a deal of ours was pending beside it.
+CivvisTrade.aiPeaceAccept = function(pid, subject, turn, ours)
 	local sent, why = CivvisTrade.aiAcceptSend(pid, subject);
 	if not sent then return false, why; end
 	CivvisTrade.aiPeaceAccepted = CivvisTrade.aiPeaceAccepted or {};
-	CivvisTrade.aiPeaceAccepted[subject] = { turn = turn };
+	CivvisTrade.aiPeaceAccepted[subject] = { turn = turn, ours = ours or nil };
 	return true;
 end;
 -- The send itself, no session: an AI's pending deal to us, accepted as it
@@ -21020,8 +21037,15 @@ CivvisHotseatAiPeaceTick = function(player, pid, turn)
 			local accepted = CivvisTrade.aiPeaceAccepted ~= nil and CivvisTrade.aiPeaceAccepted[subject] or nil;
 			if accepted ~= nil and (not atWar or turn > accepted.turn) then
 				CivvisTrade.aiPeaceAccepted[subject] = nil;
-				emit("peace_ai_offer", { turn = turn, target = subject, accepted_turn = accepted.turn,
-					phase = atWar and "accept_missed" or "accept_landed" });
+				local row = { turn = turn, target = subject, accepted_turn = accepted.turn,
+					phase = atWar and "accept_missed" or "accept_landed" };
+				-- The peace settles the ask of ours it was accepted over.
+				if not atWar and accepted.ours and (CivvisTrade.aiPeacePair(pid, subject)) then
+					row.withdrawn = CivvisK.attempt(function()
+						DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, subject);
+					end) == true;
+				end
+				emit("peace_ai_offer", row);
 				if atWar then
 					CivvisTrade.aiPeaceAcceptMissed = CivvisTrade.aiPeaceAcceptMissed or {};
 					CivvisTrade.aiPeaceAcceptMissed[subject] =

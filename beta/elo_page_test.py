@@ -2050,8 +2050,10 @@ class TheLevelsAreToldApart(unittest.TestCase):
         self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
 
     def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
-        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry"):
+        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry", "stock", "oldguard", "wheels"):
             self.assertIn(f"{key}: ", PAGE)
+        for former in ("formerly HolyRoller", "formerly TouristTrap", "formerly ProdMaxxer"):
+            self.assertIn(former, PAGE)
         self.assertIn("const lineNote = (line) =>", PAGE)
         self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)
         self.assertIn('if (note) th.title = line.name + " \\u2014 " + note;', PAGE)
