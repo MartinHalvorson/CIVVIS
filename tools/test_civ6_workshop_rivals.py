@@ -368,6 +368,9 @@ class RivalsBuild(unittest.TestCase):
             rows = re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
             deployed = dict(re.search(r'id: "(\w+)",\s+handle: "(\w+)"', row).groups()
                             for row in rows if "chassis: Chassis::Deployment" in row)
+            # The mod does not offer the agents that play by name only.
+            for name in re.findall(r'"(\w+)"', re.search(r"BY_NAME_ONLY: &\[&str\] = &\[([^\]]*)\]", source)[1]):
+                del deployed[name]
             self.assertTrue(deployed)
             self.assertEqual(dict(modes[4:]), {"strong": "Strongest", **deployed})
             self.assertEqual(set(install.AI_FIX_LINEUPS), {"mixed", "strong", "site", *deployed})

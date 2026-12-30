@@ -340,7 +340,23 @@ pub const ROSTER: &[PlayerStrategy] = &[
     },
 ];
 
+/// The deployment agents that play only where they are asked for by name: a
+/// person's pick on the website, a rating table, a search. The Steam mod does
+/// not offer them, and the watched table does not deal them, because the mod's
+/// civvis.ai lineup has to seat the players the website seats.
+///
+/// `tally` waits here for a reason to go to players. With every victory open
+/// almost no game is settled on score: 4 of 3,000 of the standard tables of the
+/// batch of 2026-12-30, where a Score seat won 4.7% and the average seat 16.7%
+/// (`docs/gene_screens/2026-12-30-*.json`, `by_table`).
+pub const BY_NAME_ONLY: &[&str] = &["tally"];
+
 impl PlayerStrategy {
+    /// Whether it is one of [`BY_NAME_ONLY`].
+    pub fn by_name_only(&self) -> bool {
+        BY_NAME_ONLY.contains(&self.id)
+    }
+
     /// What the others at the table know of this player's plan.
     fn seat_plan(&self) -> SeatPlan {
         match self.target {
@@ -663,12 +679,13 @@ fn same_player(one: &PlayerStrategy, other: &PlayerStrategy) -> bool {
         && matches!((genes(one), genes(other)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// [`ranked`] with each player in it once, under its first name in the roster.
+/// [`ranked`] with each player in it once, under its first name in the roster,
+/// and without the ones that are [`BY_NAME_ONLY`].
 fn distinct() -> &'static [&'static PlayerStrategy] {
     static DISTINCT: std::sync::OnceLock<Vec<&'static PlayerStrategy>> = std::sync::OnceLock::new();
     DISTINCT.get_or_init(|| {
         let mut players: Vec<&'static PlayerStrategy> = Vec::new();
-        for row in ROSTER {
+        for row in ROSTER.iter().filter(|row| !row.by_name_only()) {
             if !players.iter().any(|held| same_player(held, row)) {
                 players.push(row);
             }
@@ -985,6 +1002,7 @@ pub fn roster_json() -> Value {
                 "label": format!("{} — {}", row.tilt, row.blurb),
                 "tilt": row.tilt,
                 "blurb": row.blurb,
+                "by_name_only": row.by_name_only(),
                 "elo": rating.map(|r| r.elo.round()),
                 "elo_sd": rating.map(|r| r.sd.round()),
                 "bound": rating.map(|r| r.bound.as_str()),
@@ -1483,6 +1501,25 @@ mod tests {
         let held: BTreeSet<&str> = distinct().iter().map(|row| row.id).collect();
         assert!(held.contains("jack") && held.contains("foundry"));
         assert!(!held.contains("forward"));
+    }
+
+    /// ScoreToSettle plays for Score with the deployment genome as it is, and
+    /// no watched table deals it, rated or not.
+    #[test]
+    fn an_agent_by_name_only_is_found_and_never_dealt() {
+        let row = find("ScoreToSettle").unwrap();
+        assert_eq!((row.id, row.target), ("tally", Some(VictoryTarget::Score)));
+        assert_eq!(genes_on("tally").unwrap().1, genes_on("jack").unwrap().1);
+        for id in BY_NAME_ONLY {
+            let row = find(id).expect("a roster row");
+            assert_eq!(row.chassis, Chassis::Deployment);
+            assert!(distinct().iter().all(|held| held.id != row.id));
+            assert!(roster_json()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|told| told["name"] == json!(id) && told["by_name_only"] == json!(true)));
+        }
     }
 
     #[test]
