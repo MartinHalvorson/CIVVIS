@@ -13,6 +13,7 @@ evidence archives, many gigabytes, to build an 80 MB source tree.
 from __future__ import annotations
 
 import html
+import json
 import pathlib
 import re
 import unittest
@@ -122,6 +123,16 @@ class Page(unittest.TestCase):
                 if width >= 1280:
                     self.assertEqual(drawn["backRows"], 1)
         self.assertEqual(dev.console, [])
+
+    def test_structured_search_metadata_is_valid_json_ld(self):
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(block, "Download page should expose Schema.org JSON-LD metadata")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "SoftwareApplication")
+        self.assertEqual(data.get("url"), "https://civvis.ai/download/")
+        self.assertEqual(data.get("offers", {}).get("price"), "0")
+        self.assertIn("MIT", data.get("license", ""))
 
 
 if __name__ == "__main__":

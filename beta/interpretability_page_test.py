@@ -1589,6 +1589,10 @@ class TheSiteList(unittest.TestCase):
         self.assertIn("const STATUS_TIPS = {", PAGE)
         self.assertIn('gSort.title = "Choose how to order matching rules";', PAGE)
         self.assertIn('gMoreBtn.title = "Expand or collapse the full list of matching rules";', PAGE)
+        desc = re.search(r'<meta name="description" content="([^"]+)">', PAGE).group(1)
+        self.assertLessEqual(len(desc), 155)
+        for col in ("Aiming for", "Win rate", "95% range", "Rule", "Win-rate points", "Sure it helps", "Sure it hurts", "On now"):
+            self.assertRegex(PAGE, rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>')
 
 
 if __name__ == "__main__":

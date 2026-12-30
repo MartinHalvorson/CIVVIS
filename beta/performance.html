@@ -7,7 +7,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>CIVVIS Performance · CIVVIS.ai</title>
-<meta name="description" content="How fast the CIVVIS simulator plays full Civilization VI games — thousands of times faster than human play — to train stronger, no-cheat AI.">
+<meta name="description" content="How fast the CIVVIS simulator plays full Civilization VI games — thousands of times faster than human play — to build and test stronger, no-cheat AI.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -1644,13 +1644,13 @@
           <ul class="perf-keys" id="perf-turn-keys"></ul>
           <div class="res-plot" id="perf-turn-plot"></div>
           <details class="res-details">
-            <summary>Every stretch as a table</summary>
+            <summary title="Open the turn-time breakdown table across each game phase">Every stretch as a table</summary>
             <div class="res-scroll">
               <table class="rank-table" id="perf-turn-table">
                 <thead>
                   <tr>
-                    <th scope="col">Turns</th><th scope="col">Games</th><th scope="col">Other seats</th><th scope="col">Orders</th>
-                    <th scope="col">Deciding</th><th scope="col">A turn</th>
+                    <th scope="col" title="Turn range within the game">Turns</th><th scope="col" title="Number of recorded Civ VI games measured in this stretch">Games</th><th scope="col" title="Seconds per turn spent waiting while Firaxis AI opponents take their turns">Other seats</th><th scope="col" title="Seconds per turn spent issuing CIVVIS&#8217;s orders inside Civ VI">Orders</th>
+                    <th scope="col" title="Seconds per turn spent by the CIVVIS planner computing its move decisions">Deciding</th><th scope="col" title="Total wall-clock seconds for one complete turn">A turn</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -1659,13 +1659,13 @@
           </details>
         </div>
         <details class="res-details">
-          <summary>Every day as a table</summary>
+          <summary title="Open the day-by-day Civ VI game timing table">Every day as a table</summary>
           <div class="res-scroll">
             <table class="rank-table" id="perf-control-table">
               <thead>
                 <tr>
-                  <th scope="col">Day</th><th scope="col">Games</th><th scope="col">One in ten faster than</th><th scope="col">Median</th>
-                  <th scope="col">One in ten slower than</th><th scope="col">Turns</th><th scope="col">A turn</th><th scope="col">Level</th>
+                  <th scope="col" title="UTC calendar date of the recorded benchmark games">Day</th><th scope="col" title="Finished Civ VI benchmark games recorded on that day">Games</th><th scope="col" title="10th-percentile time: 10% of games finished faster than this">One in ten faster than</th><th scope="col" title="50th-percentile (typical) end-to-end game duration">Median</th>
+                  <th scope="col" title="90th-percentile time: 10% of games took longer than this">One in ten slower than</th><th scope="col" title="Median number of turns played to reach a victory or defeat">Turns</th><th scope="col" title="Median wall-clock seconds per turn">A turn</th><th scope="col" title="Civ VI opponent difficulty level tested on that day">Level</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1705,10 +1705,10 @@
         <p class="rank-sub">The time one game takes, reading by reading. A steady pace of improvement is a straight line.</p>
         <div class="perf-trends" id="perf-trends"></div>
         <details class="res-details">
-          <summary>Every reading as a table</summary>
+          <summary title="Open the full table of historical game-speed readings">Every reading as a table</summary>
           <div class="res-scroll">
             <table class="rank-table" id="perf-history-table">
-              <thead><tr><th scope="col">Way of playing</th><th scope="col">Reading</th><th scope="col">Day</th><th scope="col">One game takes</th></tr></thead>
+              <thead><tr><th scope="col" title="Game mode or automation tier benchmarked">Way of playing</th><th scope="col" title="Specific build, measurement, or configuration recorded">Reading</th><th scope="col" title="UTC date the reading was recorded">Day</th><th scope="col" title="Measured wall-clock time to complete one full game">One game takes</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -1788,7 +1788,7 @@
               <tbody></tbody>
             </table>
           </div>
-          <details class="fine">
+          <details class="fine" title="Read how single-core and all-core CPU throughput estimates are scaled">
             <summary>How it is worked out</summary>
             <p class="rank-note">
               Estimated single-core game time scales the measured benchmark by the ratio of single-thread CPU scores (measured CPU ÷ target CPU).
@@ -1822,13 +1822,13 @@
               <tbody></tbody>
             </table>
           </div>
-          <details class="fine">
+          <details class="fine" title="Read how cloud machine counts and hourly/annual cost estimates are calculated">
             <summary>How it is worked out</summary>
             <p class="rank-note" id="perf-cloud-how"></p>
           </details>
         </details>
         <details class="res-details">
-          <summary>How each figure was measured</summary>
+          <summary title="Open the measurement notes behind each speed reading">How each figure was measured</summary>
           <dl class="perf-from" id="perf-from"></dl>
         </details>
         <div class="rank-note">
@@ -1868,20 +1868,20 @@
           <div class="perf-hbars" id="perf-headless-throughput-bars"></div>
         </div>
         <details class="res-details">
-          <summary>Every game as a table</summary>
+          <summary title="Open the latency and all-core throughput comparison table">Every game as a table</summary>
           <div class="res-scroll">
             <table class="rank-table perf-headless-table" id="perf-headless-table">
               <thead>
                 <tr>
-                  <th scope="col">Game</th><th scope="col">One game, a seat at a time</th>
-                  <th scope="col">One game, every seat at once</th><th scope="col">Every core</th>
+                  <th scope="col" title="Map, player count, and rules preset benchmarked">Game</th><th scope="col" title="Single-threaded latency: one game finished end to end with one seat deciding at a time">One game, a seat at a time</th>
+                  <th scope="col" title="Parallel-turn latency: one game finished with all civilizations planning each turn concurrently">One game, every seat at once</th><th scope="col" title="All-core throughput: total finished games per second across every CPU core">Every core</th>
                 </tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
         </details>
-        <details class="fine">
+        <details class="fine" title="Read how headless latency and all-core throughput benchmarks are timed">
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p>
@@ -1925,14 +1925,14 @@
           </div>
         </div>
         <details class="res-details">
-          <summary>Every reading as a table</summary>
+          <summary title="Open the build-by-build game action count and CPU instruction table">Every reading as a table</summary>
           <div class="res-scroll">
             <table class="rank-table" id="perf-path-table">
               <thead>
                 <tr>
-                  <th scope="col">Built</th><th scope="col">Build</th><th scope="col">Games</th><th scope="col">Turns</th>
-                  <th scope="col">Steps</th><th scope="col">A walk as one step</th><th scope="col">Bytes</th>
-                  <th scope="col">Instructions to play</th><th scope="col">Instructions for the path alone</th>
+                  <th scope="col" title="UTC date this build was measured">Built</th><th scope="col" title="Git commit revision benchmarked">Build</th><th scope="col" title="Number of full self-play games sampled">Games</th><th scope="col" title="Average turns played per game">Turns</th>
+                  <th scope="col" title="Total discrete actions executed across one full game">Steps</th><th scope="col" title="Compressed action count when a multi-tile unit walk counts as one move">A walk as one step</th><th scope="col" title="Serialized size of the minimal game action log">Bytes</th>
+                  <th scope="col" title="Total CPU instructions executed to simulate one full game including AI">Instructions to play</th><th scope="col" title="CPU instructions needed to replay the recorded action path without AI search">Instructions for the path alone</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1995,7 +1995,7 @@
         <p class="res-counted" id="perf-counted"></p>
         <div class="perf-tiles" id="perf-tiles"></div>
         <p class="perf-facts" id="perf-facts"></p>
-        <details class="fine">
+        <details class="fine" title="Read how self-play wall-clock game times and batch windows are measured">
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p>
