@@ -2,8 +2,8 @@ CIVVIS live status: origin/ledger d3461b5a (fetched), through 2026-12-30T07:57:0
 window: the last 7 UTC days of the ledger (2026-12-24); setup: 1 CIVVIS + 5 AI rivals, 6P Continents.lua
 counted: 71 games (a game counts once, by its best run); 9 outside the setup; 0 launches never finished
 live screen, newest 20 games: border-cities-wall-against-the-stronger on 11 off 9 (python3 tools/live_screen.py read)
-live screen health: UNDERFILLED 1/4 slots (3 open); 3 queued orthogonal (20 eligible); ready: shooters-man-the-capital, tribute-and-friendship-land, luxury-asks-pay-in-strategics-2; scoreboard STALE (27.3h > 24.0h)
-  block/cooldown: scoreboard stale (27.3h > 24.0h)
+live screen health: UNDERFILLED 1/4 slots (3 open); 3 queued orthogonal (20 eligible); ready: shooters-man-the-capital, tribute-and-friendship-land, luxury-asks-pay-in-strategics-2; scoreboard STALE (27.4h > 24.0h)
+  block/cooldown: scoreboard stale (27.4h > 24.0h)
 
 Win rate by level  (par = equal odds, 1 in players; 95% Wilson interval)
   level          wins/games   rate        95%   par  vs par
