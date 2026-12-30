@@ -4458,6 +4458,115 @@ class LayoutBeforeThePushTests(unittest.TestCase):
             self.assertEqual(collab.layout_errors(Path("/repo")), [])
 
 
+class ClaimsBeforeThePushTests(unittest.TestCase):
+    """A push whose files the pull request does not claim, told on this machine."""
+
+    TIP = "2" * 40
+
+    def refusal(self, *changed, rows=None, answer=0, out=None):
+        """What a push is told when it changes `changed[0]`, and `changed[1]`
+        once `main` has been fetched again; and what was run to tell it."""
+        seen = [list(names) for names in changed]
+        ran = []
+
+        def git(repo, *args, **kwargs):
+            self.assertEqual(args[-1], f"origin/main...{self.TIP}")
+            return "\n".join(seen.pop(0) if len(seen) > 1 else seen[0])
+
+        def run(args, **kwargs):
+            ran.append(tuple(args))
+            self.assertEqual(kwargs["timeout"], collab.CLAIM_READ_SECONDS)
+            told = json.dumps([{"number": 9, "body": body()}] if rows is None else rows)
+            return subprocess.CompletedProcess(args, answer, stdout=told if out is None else out,
+                                               stderr="")
+
+        with mock.patch.object(collab, "git", git), mock.patch.object(collab, "run", run):
+            said = collab.claim_refusal(Path("/repo"), BRANCH, self.TIP)
+        return said, ran
+
+    def test_an_unclaimed_file_is_refused_with_the_command_that_claims_it(self):
+        said, _ = self.refusal(["src/game.rs", "tools/a b.py", "beta/x_test.py"])
+        self.assertIn("PR #9 does not claim tools/a b.py, beta/x_test.py", said)
+        self.assertNotIn("src/game.rs", said)
+        self.assertTrue(said.endswith("civvis_collab.py claim 'tools/a b.py' beta/x_test.py"), said)
+
+    def test_it_refuses_exactly_what_the_required_check_would(self):
+        for files in (["src/game.rs"], ["data/a/b.json"], ["src/game.rs", "web/app.js"], ["docs/x.md"]):
+            with self.subTest(files=files):
+                errors = collab.validate_pr(pr(BRANCH, body()), files=files, commit_subjects=[])
+                self.assertEqual(bool(self.refusal(files)[0]),
+                                 any("changed path is not claimed" in e for e in errors))
+
+    def test_an_empty_claim_asks_github_nothing(self):
+        self.assertEqual(self.refusal([]), ("", []))
+
+    def test_a_claimed_push_asks_once_and_fetches_nothing(self):
+        said, ran = self.refusal(["src/game.rs", "data/governments.json"])
+        self.assertEqual(said, "")
+        self.assertEqual([args[:3] for args in ran], [("gh", "pr", "list")])
+
+    def test_files_of_a_main_this_clone_had_not_fetched_are_not_the_tasks(self):
+        said, ran = self.refusal(["src/game.rs", "web/app.js"], ["src/game.rs"])
+        self.assertEqual(said, "")
+        self.assertIn("fetch", ran[-1])
+
+    def test_nothing_is_refused_when_it_cannot_be_told(self):
+        for case in ({"answer": 1}, {"rows": []}, {"out": ""},
+                     {"rows": [{"number": 9, "body": body(), "isCrossRepository": True}]},
+                     {"rows": [{"number": 9, "body": ""}]},
+                     {"rows": [{"number": n, "body": body()} for n in (9, 10)]}):
+            with self.subTest(case=case):
+                self.assertEqual(self.refusal(["web/app.js"], **case)[0], "")
+
+    def test_a_long_list_is_cut(self):
+        said, _ = self.refusal([f"web/{n}.js" for n in range(15)])
+        self.assertIn("web/11.js and 3 more", said)
+        self.assertNotIn("web/12.js", said)
+
+    def test_a_claim_is_added_and_nothing_else_of_the_description_changes(self):
+        quoted = "- Claimed paths: `quoted/**`"
+        text = f"```\n{quoted}\n```\n" + body() + f"\n## Notes\n\n{quoted}\n"
+        told = collab.with_claimed_paths(text, ["web/app.js", "data/x.json", "src/game.rs"])
+        self.assertEqual(collab.split_paths(collab.parse_claims(told)["paths"]),
+                         ["src/game.rs", "data/**", "web/app.js"])
+        before, after = text.splitlines(), told.splitlines()
+        self.assertEqual(len(before), len(after))
+        self.assertEqual(sum(a != b for a, b in zip(before, after)), 1)
+        self.assertTrue(told.endswith("\n"))
+        self.assertEqual(collab.with_claimed_paths(told, ["web/app.js"]), told)
+
+    def test_a_claim_left_empty_is_filled(self):
+        for left in ("", "TODO", "none"):
+            with self.subTest(left=left):
+                told = collab.with_claimed_paths(body(paths=left), ["web/app.js"])
+                self.assertEqual(collab.parse_claims(told)["paths"], "web/app.js")
+
+    def test_a_claim_that_cannot_be_made_is_said(self):
+        with self.assertRaisesRegex(collab.CommandError, "invalid claimed path"):
+            collab.with_claimed_paths(body(), ["**"])
+        with self.assertRaisesRegex(collab.CommandError, "no '- Claimed paths:' line"):
+            collab.with_claimed_paths("## Ownership claim\n\n- Task: x\n", ["web/app.js"])
+
+    def test_the_command_edits_this_tasks_pull_request(self):
+        def claim(view, *paths):
+            with mock.patch.object(collab, "repo_root", return_value=Path("/repo")), \
+                    mock.patch.object(collab, "git", return_value=BRANCH), \
+                    mock.patch.object(collab, "gh_json", return_value=view), \
+                    mock.patch.object(collab, "run") as ran, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                args = collab.build_parser().parse_args(["claim", *paths])
+                self.assertEqual(args.func(args), 0)
+            return [call.args[0] for call in ran.call_args_list]
+
+        view = {"number": 9, "body": body(), "state": "OPEN"}
+        self.assertEqual(claim(view, "src/game.rs"), [])
+        (sent,) = claim(view, "web/app.js")
+        self.assertEqual(sent[:4], ("gh", "pr", "edit", "9"))
+        self.assertIn("web/app.js", collab.parse_claims(sent[-1])["paths"])
+        with self.assertRaisesRegex(collab.CommandError, "not open"):
+            claim({**view, "state": "MERGED"}, "web/app.js")
+
+
 class MergeCurrentMainTests(unittest.TestCase):
     """`ship` merges `main` and compiles nothing: the gate does, at once."""
 
