@@ -192,26 +192,28 @@ fn beside_a_person_the_seats_play_for_science_without_a_congress() {
         let split = AdvancedAi::split_opening(&g, pid, majors);
         (ai.victory_target(), split)
     };
-    for majors in [4, 6] {
+    let closed = "science,culture,domination,score";
+    for majors in [5, 6] {
         for pid in 1..majors {
-            for closed in [
+            let (race, split) = beside(closed, majors, pid);
+            assert_eq!(split, Some(Culture), "{majors} players, seat {pid}");
+            assert_eq!(race, Some(VictoryTarget::Science), "seat {pid}");
+            // With one of the two open, or without a space race, as before.
+            for open in [
+                EVERY,
                 "science,culture,religious,domination,score",
-                "science,culture,domination,score",
+                "science,culture,diplomatic,domination,score",
+                "culture,domination,score",
             ] {
-                let (race, split) = beside(closed, majors, pid);
-                let expected = match split {
-                    Some(Culture) => Some(VictoryTarget::Science),
-                    other => other,
-                };
-                assert_eq!(race, expected, "{closed}, {majors} players, seat {pid}");
-            }
-            // With a World Congress, or without a space race, as before.
-            for open in [EVERY, "culture,religious,domination,score"] {
                 let (race, split) = beside(open, majors, pid);
                 assert_eq!(race, split, "{open}, {majors} players, seat {pid}");
             }
         }
-        let (race, _) = beside("science,culture,domination,score", majors, 1);
-        assert_eq!(race, Some(VictoryTarget::Science), "{majors} players");
+    }
+    // With four players Culture comes first.
+    for pid in 1..4 {
+        let (race, split) = beside(closed, 4, pid);
+        assert_eq!(race, split, "four players, seat {pid}");
+        assert_eq!(race, Some(Culture), "four players, seat {pid}");
     }
 }

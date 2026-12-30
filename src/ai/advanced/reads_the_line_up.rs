@@ -20,9 +20,11 @@
 //! does, and for Science where Diplomacy is closed. A table of free seats splits the
 //! races as before.
 //!
-//! **Beside a person** the seats of ours play for Science too where Diplomacy is
-//! closed (2026-12-30). All on Culture they finished after a person who went to
-//! space, and nobody was in that race with them.
+//! **Beside a person at a table of five or more** the seats of ours play for Science
+//! too where Diplomacy and Religion are closed (2026-12-30). All on Culture they
+//! finished after a person who went to space, and nobody was in that race with them.
+//! With four players Culture comes first, and a person on Science won more games that
+//! way. With Religion open our Religion seat decides such a game.
 //!
 //! **In a person's chair** a free seat plays for Diplomacy. The others there are
 //! computers with the level's bonuses, and the split dealt it a race by the number
@@ -65,7 +67,10 @@ impl AdvancedAi {
         if !rules.diplomatic {
             return (rules.science
                 && !g.is_human_seat(pid)
-                && (self.leaves_the_culture_race(pid) || self.a_person_plays_unannounced(g))
+                && (self.leaves_the_culture_race(pid)
+                    || majors > CRUSADE_MAJORS
+                        && !rules.religious
+                        && self.a_person_plays_unannounced(g))
                 && Self::split_opening(g, pid, majors) == Some(Culture))
             .then_some(Science);
         }
