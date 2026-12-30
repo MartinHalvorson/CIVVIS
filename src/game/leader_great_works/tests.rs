@@ -174,6 +174,48 @@ fn poland_trades_one_military_slot_for_a_wildcard() {
 }
 
 #[test]
+fn league_poland_must_complete_early_empire_to_seat_two_economic_cards() {
+    use crate::setup::BaseRuleset;
+    for base_ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let mut g = Game::new_with(GameOptions {
+            base_ruleset,
+            ..GameOptions::new(2, 24, 16, 207, 40, 0)
+        });
+        g.players[0].civ = "Poland".to_owned();
+        g.players[0].civics.insert(crate::name!("code_of_laws"));
+        g.players[0].civic = Some("early_empire".to_owned());
+        g.apply(
+            0,
+            &Action::Government {
+                government: crate::name!("chiefdom"),
+            },
+        )
+        .unwrap();
+        let put = |key| Action::SlotPolicy {
+            policy: Name::new(key),
+        };
+        g.apply(0, &put("god_king")).unwrap();
+
+        let slots = g.gov_slots(0);
+        assert_eq!((slots.military, slots.economic, slots.wildcard), (1, 1, 0));
+        assert!(g.leader_claims_land_around(0, "fort"));
+        assert!(g.leader_claims_land_around(0, "encampment"));
+        let menu = g.legal_actions(0);
+        assert!(menu.contains(&put("discipline")));
+        assert!(!menu.contains(&put("urban_planning")));
+        assert!(g.apply(0, &put("urban_planning")).is_err());
+
+        g.players[0].civic = None;
+        g.players[0].civics.insert(crate::name!("early_empire"));
+        let slots = g.gov_slots(0);
+        assert_eq!((slots.military, slots.economic, slots.wildcard), (0, 1, 1));
+        assert!(g.legal_actions(0).contains(&put("urban_planning")));
+        g.apply(0, &put("urban_planning")).unwrap();
+        assert_eq!(g.players[0].policies.len(), 2);
+    }
+}
+
+#[test]
 fn a_polish_encampment_claims_the_land_around_it() {
     let claimed = |civ: &str| {
         let (mut game, city) = capital(civ);
