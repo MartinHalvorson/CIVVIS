@@ -63,6 +63,9 @@ end
 -- the next turn, wherever Civ VI's AI has taken the Builder by then.
 local workKey, denied = "CivvisRivalsWork1", {}
 local function putToWork(player)
+    local turn = Game and Game.GetCurrentGameTurn and Game.GetCurrentGameTurn()
+    if turn and denied._turn and turn < denied._turn then denied = {} end
+    if turn then denied._turn = turn end
     local ask, builder = ExposedMembers and ExposedMembers.CivvisRivalsCrew, GameInfo.Units.UNIT_BUILDER
     if not ask or not builder then return end
     local id, ready, spent, any = player:GetID(), {}, {}, false
@@ -155,7 +158,8 @@ local function foundPantheon(player, lane)
     for name, value in pairs(worth) do
         local row = GameInfo.Beliefs["BELIEF_" .. name]
         -- Another mod may have taken a stock belief out of the pantheons without deleting it.
-        if row and row.BeliefClassType == "BELIEF_CLASS_PANTHEON" and value > best
+        if row and row.BeliefClassType == "BELIEF_CLASS_PANTHEON" and value > 0
+                and (value > best or value == best and choice and row.Index < choice.Index)
                 and not beliefs:IsInSomePantheon(row.Index) then best, choice = value, row end
     end
     if not choice then return end
@@ -168,6 +172,9 @@ end
 -- game refuses is told to Settle.lua the next turn.
 local barred = {}
 local function leadSettlers(player)
+    local turn = Game and Game.GetCurrentGameTurn and Game.GetCurrentGameTurn()
+    if turn and barred._turn and turn < barred._turn then barred = {} end
+    if turn then barred._turn = turn end
     local id, ask = player:GetID(), ExposedMembers and ExposedMembers.CivvisRivalsSettle
     local before, now = barred[id], {}
     barred[id] = now
