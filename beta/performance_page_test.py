@@ -1337,6 +1337,14 @@ class TheSiteList(unittest.TestCase):
         self.assertIn("""    "charts/civvis-performance": b'id="performance-data"',\n""", verify)
         self.assertIn("""    "performance": "charts/civvis-performance",\n""", verify)
 
+    def test_meta_description_and_table_header_tooltips_are_accurate(self):
+        desc = re.search(r'<meta name="description" content="([^"]+)">', PAGE).group(1)
+        self.assertLessEqual(len(desc), 155)
+        self.assertIn("build and test", desc)
+        self.assertNotIn("train", desc)
+        for col in ("Other seats", "Orders", "Deciding", "One in ten faster than", "A walk as one step", "Instructions for the path alone"):
+            self.assertRegex(PAGE, rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>')
+
 
 if __name__ == "__main__":
     unittest.main()

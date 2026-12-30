@@ -1327,6 +1327,11 @@ class Drawn(unittest.TestCase):
         self.assertTrue(seen_960["flushLeft"], seen_960)
         self.assertEqual(seen_960["page"][0], seen_960["page"][1])
 
+    def test_daily_table_headers_have_tooltips(self):
+        for col in ("Day (UTC)", "Games that day", "Games in the 7 days to it"):
+            matches = re.findall(rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>', PAGE)
+            self.assertEqual(len(matches), 6, col)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Civ AI Interpretability · CIVVIS.ai</title>
-<meta name="description" content="How a CIVVIS AI agent decides: deterministic written rules (not an LLM), every step of one turn in order, and how switching individual rules on or off affects wins.">
+<meta name="description" content="How CIVVIS AI decides: deterministic written rules (not an LLM), every step of one turn in order, and how toggling each rule affects wins.">
 <link rel="canonical" href="https://civvis.ai/charts/civ-ai-interpretability/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -913,11 +913,11 @@
         <ol class="int-kinds" id="int-kinds" aria-label="The five kinds of step, in the order a turn reaches them"></ol>
         <div class="int-strip" id="int-strip" role="img"></div>
         <details class="res-details">
-          <summary>Every step as a list</summary>
+          <summary title="Expand the full ordered list of every decision step executed during one AI turn">Every step as a list</summary>
           <div class="int-tools" id="int-steps-tools"></div>
           <ol class="int-steps" id="int-steps"></ol>
         </details>
-        <details class="fine">
+        <details class="fine" title="Read how each turn step is categorized and ordered from the source code">
           <summary>How it is counted</summary>
           <p class="int-strip-note">
             A step is sorted by what its name says it does: one named <code>claim_&#8230;</code> asks for a city&#8217;s queue,
@@ -973,10 +973,10 @@
           <ul class="res-legend" id="int-aims-key" aria-label="Victories"></ul>
           <div class="int-aims" id="int-aims"></div>
           <details class="res-details">
-            <summary>The same as a table</summary>
+            <summary title="Open the table comparing each target victory&#8217;s win rate and 95% confidence interval">The same as a table</summary>
             <div class="res-scroll">
               <table class="rank-table" id="int-aims-table">
-                <thead><tr><th scope="col">Aiming for</th><th scope="col">Players</th><th scope="col">Won</th><th scope="col">Win rate</th><th scope="col">95% range</th></tr></thead>
+                <thead><tr><th scope="col" title="Victory path the AI seat committed to pursuing">Aiming for</th><th scope="col" title="Number of AI seats in this tournament batch that targeted this victory">Players</th><th scope="col" title="How many of those seats won the game">Won</th><th scope="col" title="Share of seats that won (equal-odds par in a 6-player match is 16.7%)">Win rate</th><th scope="col" title="95% statistical confidence interval around the observed win rate">95% range</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -989,7 +989,7 @@
           <ul class="res-legend" id="int-smalls-key" aria-label="What the player aims for"></ul>
           <div class="int-smalls" id="int-smalls"></div>
         </div>
-        <details class="fine">
+        <details class="fine" title="Read the self-play tournament settings and how AI postures are tracked">
           <summary>How it is counted</summary>
           <p class="rank-note" id="int-plans-note"></p>
           <p class="rank-note">
@@ -1030,7 +1030,7 @@
           <div class="res-plot" id="int-genes-plot"></div>
           <div class="res-scroll" id="int-genes-matches" hidden>
             <table class="rank-table int-rules" id="int-genes-filtered">
-              <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">On now</th></tr></thead>
+              <thead><tr><th scope="col" title="Individual deterministic AI rule (“gene”) tested by toggling it on vs. off">Rule</th><th scope="col" title="Change in win rate (in percentage points) when this rule is turned on versus off; positive means more wins">Win-rate points</th><th scope="col" title="Statistical confidence that this rule truly adds wins rather than random noise">Sure it helps</th><th scope="col" title="Whether this rule is currently enabled by default in CIVVIS">On now</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -1041,7 +1041,7 @@
             <p class="int-kind-sub" id="int-genes-best-say"></p>
             <div class="res-scroll">
               <table class="rank-table int-rules" id="int-genes-best">
-                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">On now</th></tr></thead>
+                <thead><tr><th scope="col" title="Individual deterministic AI rule (“gene”) tested by toggling it on vs. off">Rule</th><th scope="col" title="Win-rate gain (in percentage points) with this rule switched on versus off">Win-rate points</th><th scope="col" title="Statistical confidence that this rule truly helps CIVVIS win">Sure it helps</th><th scope="col" title="Whether this rule is currently enabled by default in CIVVIS">On now</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -1051,7 +1051,7 @@
             <p class="int-kind-sub" id="int-genes-worst-say"></p>
             <div class="res-scroll">
               <table class="rank-table int-rules" id="int-genes-worst">
-                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it hurts</th><th scope="col">On now</th></tr></thead>
+                <thead><tr><th scope="col" title="Individual deterministic AI rule (“gene”) tested by toggling it on vs. off">Rule</th><th scope="col" title="Win-rate loss (in percentage points) with this rule switched on versus off">Win-rate points</th><th scope="col" title="Statistical confidence that this rule truly reduces wins rather than random noise">Sure it hurts</th><th scope="col" title="Whether this rule is currently enabled by default in CIVVIS (hurtful rules are normally kept off)">On now</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -1065,7 +1065,7 @@
           <div class="int-aparts" id="int-apart"></div>
           <button type="button" class="int-more" id="int-apart-more" hidden></button>
         </div>
-        <details class="fine">
+        <details class="fine" title="Read how rule win-rate effects, 95% confidence margins, and tournament randomization work">
           <summary>How it is counted</summary>
           <p class="rank-note">
             The difference is in percentage points of win rate over the newest 200,000 games, and ± is its 95% range (wider where batches disagree). For a single victory-rules filter it uses the last week&#8217;s batches, weighted by their precision. <span id="int-genes-bar"></span> Because active rules were selected partly from these same games, a rule that barely clears zero may have a smaller true effect. Each group&#8217;s score is the unweighted average across all its current rules (both on and off; removed rules are excluded). The latest three batches propose turning rules on or off whenever the evidence clears a 95% margin. A helpful rule can still be off if another version is active or it is held off by hand; rules that hurt wins stay listed while switched off as a record of what was tried. In a tournament each player gets a random mix: default-on rules are active for about three players in four, and other rules for about one in four. These games pit CIVVIS AIs against each other at Prince with no bonuses (six-player standard games, plus ten-player CPL (Civilization Players League) free-for-alls since Dec 29, 2026, adjusted for table size), whereas real Civ VI games pit one CIVVIS AI against five Firaxis AIs (often at Deity), so a rule that wins here may not win there.

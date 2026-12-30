@@ -1308,6 +1308,19 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual((ranked["games"], ranked["wins"]), (1, 1))
         self.assertEqual([r["name"] for r in ranked["rows"]], ["Rome"])
 
+    def test_home_structured_search_metadata_is_valid_json_ld(self):
+        landing = (BETA / "landing.html").read_text(encoding="utf-8")
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', landing, re.S)
+        self.assertIsNotNone(block, "Home page should expose Schema.org JSON-LD metadata")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        graph = {node["@type"]: node for node in data.get("@graph", [])}
+        self.assertIn("WebSite", graph)
+        self.assertIn("SoftwareApplication", graph)
+        self.assertEqual(graph["WebSite"]["url"], "https://civvis.ai/home/")
+        self.assertEqual(graph["SoftwareApplication"]["offers"]["price"], "0")
+        self.assertIn("3859997201", graph["SoftwareApplication"]["downloadUrl"])
+
 
 if __name__ == "__main__":
     unittest.main()
