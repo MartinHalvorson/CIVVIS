@@ -18,13 +18,22 @@ pub(super) fn edit(a: &Action) -> bool {
 // all removals and additions together. A clipped or refused edit must
 // leave no part of that request on the real board, including the fee.
 fn confirm(g: &mut Game, seat: usize, edits: &[Action]) -> bool {
+    // A return to a former government leaves the old cards in storage
+    // during Anarchy. There is no policy tab until a government is seated.
+    if g.players[seat].government.is_none() || g.in_anarchy(seat) {
+        return false;
+    }
     let mut after = g.clone();
     for action in edits {
         if after.apply(seat, action).is_err() {
             return false;
         }
     }
-    if after.has_open_policy_slot(seat) || after.players[seat].policies == g.players[seat].policies
+    // A removal alone never checks the remaining cards against the
+    // current slots. Reject the whole request if any would be displaced.
+    if after.has_open_policy_slot(seat)
+        || after.players[seat].policies == g.players[seat].policies
+        || after.prune_policies_to_government(seat) != 0
     {
         return false;
     }

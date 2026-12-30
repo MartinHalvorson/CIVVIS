@@ -861,6 +861,7 @@ impl Game {
             .or_insert(0) += 1;
         if !technology && first && node == "early_empire" {
             self.reconcile_closed_border_units(None);
+            self.trajans_column_at_early_empire(pid);
         }
         if !technology && first && node == "diplomatic_service" {
             self.recall_delegations(pid);
