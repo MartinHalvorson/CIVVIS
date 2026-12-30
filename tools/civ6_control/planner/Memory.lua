@@ -54,6 +54,9 @@ do
         local old = m.size
         if n > maximum-old then return 4294967295 end
         if n==0 then return old end
+        -- Beyond 256 pages the table is counted or moved as a whole on the next
+        -- writes: 5 to 45 ms in one go. A scheduler can choose its moment.
+        if m.yield and old+n>256 then m.yield(true) end
         if old+n<=192 then
             for i=old*16384,(old+n)*16384-1 do m[i]=0 end
         else

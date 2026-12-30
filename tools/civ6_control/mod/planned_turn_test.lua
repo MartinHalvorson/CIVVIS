@@ -100,6 +100,24 @@ check("an ordinary turn has its own rules", refused(1, nil, 0), nil)
 check("so has a later look", refused(1, true, 1), nil)
 check("what was new stays", refused(1, true, 0, "units"), "units")
 
+-- A city that is still at the build which should have been done keeps on: the filter at
+-- the top of `applyOrders`, as it stands there.
+do
+	local rule = assert(source:match('\n\t\telseif (row%.kind == "produce" and .-) then\n'))
+	local held = assert(loadstring("local row = ...; return " .. rule))
+	local row = { kind = "produce", subject = "21", verb = "UNIT_BUILDER" }
+	CivvisSolo.unfinished = { [21] = true }
+	F.foreseen, F.current = true, 0
+	check("its order is dropped", held(row) == true, true)
+	check("another city's is not", held({ kind = "produce", subject = "22" }) == true, false)
+	check("nor another order", held({ kind = "unit", subject = "21" }) == true, false)
+	F.current = 1
+	check("nor one of a later look", held(row) == true, false)
+	F.foreseen, F.current = nil, 0
+	check("nor one of an ordinary turn", held(row) == true, false)
+	CivvisSolo.unfinished = nil
+end
+
 -- An early read gives the draw back between the sections of the board.
 local paused = 0
 CivvisTiles.reading = { pause = function() paused = paused + 1 end }

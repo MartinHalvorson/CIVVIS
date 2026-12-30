@@ -702,6 +702,24 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			return at;
 		end
+		-- What each city is building with a turn or less to go. The planner takes all of it
+		-- for finished and chooses what comes next (`foresee` in session/ahead.rs).
+		local function finishing(player)
+			local at = {};
+			each(player, "GetCities", function(city)
+				local queue = city:GetBuildQueue();
+				local builds, left = queue:GetCurrentProductionTypeHash(), queue:GetTurnsLeft();
+				if builds ~= 0 and type(left) == "number" and left <= 1 then at[city:GetID()] = builds; end
+			end);
+			return at;
+		end
+		-- A rival's first turns are short, and a plan made half a round early cost rivals half
+		-- a turn on the way to their second city, which they did not make up.
+		local function young(player, turn)
+			local cities = 0;
+			each(player, "GetCities", function() cities = cities + 1; end);
+			return cities < 4 and turn < 1.2 * CivvisK.speedMultiplier();
+		end
 		-- One more stretch of the early read, of `limit` seconds. Its thread is its own:
 		-- the agent's other parts never see a read of theirs in it.
 		local function stretch(read)
@@ -721,14 +739,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				local player, turn = Players[pid], CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
 				plan = nil;
 				-- An answer of the game's to an earlier order is still on its way.
-				if CivvisFrames == nil or CivvisTiles.publish == nil or not CivvisTiles.settledOrders() then return false; end
+				if CivvisFrames == nil or CivvisTiles.publish == nil or not CivvisTiles.settledOrders()
+						or young(player, turn) then return false; end
 				local read = { open = { seat = pid, turn = CivvisSolo.shipped.Game.GetCurrentGameTurn() }, turn = turn, ahead = true };
 				read.pause = function()
 					local now = CivvisK.wallSeconds();
 					if not now or not read.slice or now - read.slice >= read.limit then coroutine.yield(); end
 				end;
 				read.thread = coroutine.create(function()
-					local early = { turn = turn, ground = ground(player, pid), asked = asked(player, pid) };
+					local early = { turn = turn, ground = ground(player, pid), asked = asked(player, pid), finishing = finishing(player) };
 					read.pause();
 					CivvisTiles.publish(player, pid, turn, read);
 					if not read.late then plan = early; end
@@ -743,7 +762,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).
 		-- True when a plan made ahead stands and is this turn's first answer.
 		function CivvisSolo.foresaw(player, pid, turn)
-			CivvisSolo.news = nil;
+			CivvisSolo.news, CivvisSolo.unfinished = nil, {};
 			local channel = CivvisSolo.channel;
 			if reading ~= nil then
 				-- Half of the ground is noted as sent. Send the other half too; the rest
@@ -768,6 +787,13 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				for key, value in pairs(now) do
 					if early.asked[key] ~= value then CivvisSolo.news = key; end
 				end
+				-- A city still at it after all keeps on: no order from this plan (`applyOrders`).
+				pcall(each, player, "GetCities", function(city)
+					local id = city:GetID();
+					if early.finishing[id] and city:GetBuildQueue():GetCurrentProductionTypeHash() == early.finishing[id] then
+						CivvisSolo.unfinished[id], CivvisSolo.news = true, "unfinished";
+					end
+				end);
 				-- A surprise attack is told on the board of the turn itself.
 				if next(ExposedMembers.CivvisSoloOpen.surprises or {}) then CivvisSolo.news = "surprise"; end
 				return true;

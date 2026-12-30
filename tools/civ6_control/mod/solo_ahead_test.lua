@@ -42,11 +42,11 @@ local function world(set)
 	end
 	g.unit = unit
 	function g.city(owner, id, x, y)
-		local c = { id = id, x = x, y = y, hurt = 0, builds = 7 }
+		local c = { id = id, x = x, y = y, hurt = 0, builds = 7, left = 5 }
 		function c.GetID() return c.id end
 		function c.GetX() return c.x end
 		function c.GetY() return c.y end
-		function c.GetBuildQueue() return { GetCurrentProductionTypeHash = function() return c.builds end } end
+		function c.GetBuildQueue() return { GetCurrentProductionTypeHash = function() return c.builds end, GetTurnsLeft = function() return c.left end } end
 		table.insert(g.cities[owner], c)
 		return c
 	end
@@ -54,7 +54,7 @@ local function world(set)
 		local open = g.X.CivvisSoloOpen
 		if open and open.seat == seat then open.close = open.close or why; g.closed = why end
 	end, CivvisRivalsAgent = function(seat) return "jack", true end,
-		CivvisSoloTidy = function() g.tidied = g.tidied + 1 end }
+		CivvisSoloTidy = function(playing) g.tidied = g.tidied + 1; g.playing = playing end }
 	g.X = X
 	local Players = {}
 	for id = 0, 3 do
@@ -100,10 +100,12 @@ local function world(set)
 				local ask = { seat = seat, head = head, input = input, ahead = head:find('"ahead":true', 1, true) ~= nil,
 					undo = head:find('"undo":true', 1, true) ~= nil, turn = tonumber(head:match('"turn":(%d+)')), frame = tonumber(head:match('"frame":(%d+)')) }
 				g.asked[#g.asked + 1] = ask
+				local name = "NR_" .. #g.asked
 				for _ = 1, g.work do g.now = g.now + 0.00005; tick() end
+				if g.grow == seat then tick(true); g.grown = X.CivvisSoloOpen and X.CivvisSoloOpen.seat or "person" end
 				if g.fail then error("engine") end
 				ask.done = true
-				return ask.turn .. "\t" .. ask.frame .. "\t1\nresearch\t\tNR_" .. #g.asked .. "\t\t\n"
+				return ask.turn .. "\t" .. ask.frame .. "\t1\nresearch\t\t" .. name .. "\t\t\n"
 			end }
 		end }
 	end
@@ -118,7 +120,8 @@ local function world(set)
 		local seat = { env = a, id = id, reads = 0 }
 		-- What stands in for the agent: ground in three draws, then the board.
 		a.CivvisFrames = {}
-		a.CivvisK = { noteError = function(why) g.error = why end, wallSeconds = function() g.now = g.now + 0.0001; return 1000 + g.now end }
+		a.CivvisK = { noteError = function(why) g.error = why end, wallSeconds = function() g.now = g.now + 0.0001; return 1000 + g.now end,
+			speedMultiplier = function() return g.speed or 5 end }
 		a.CivvisTiles = { settledOrders = function() return not g.unsettled end }
 		function a.CivvisTiles.publish(player, pid, turn, read)
 			seat.reads = seat.reads + 1
@@ -206,6 +209,7 @@ g.draws_(200)
 check("both plan ahead", heads(g, 3), "1@11 ahead, 2@11 ahead")
 check("once only", g.seats[1].reads, 2)
 check("scraps are cleared on the way", g.tidied > 0, true)
+check("which knows that the person plays", g.playing, true)
 local rows = g.play(1)
 check("the plan is the answer", rows and rows[1].verb, "NR_3")
 check("without another board", g.seats[1].reads, 2)
@@ -222,6 +226,30 @@ g.turn, g.active = 12, 0
 -- The next request goes on from a plan that was carried out: no word of undoing.
 g.draws_(200)
 check("the next plans go on", heads(g, 5), "1@12 ahead, 2@12 ahead")
+
+-- With fewer than four cities a rival plans in its own turn, at least until turn 60 of
+-- an Online game and turn 120 of a Standard one.
+do
+	local h = world()
+	h.speed, h.active = 50, 0
+	h.unit(1, 11, 1, 5, 5)
+	for id = 21, 23 do h.city(1, id, id, 5) end
+	h.play(1); h.close(1); h.play(2); h.close(2)
+	h.turn, h.active = 11, 0
+	h.draws_(200)
+	check("three cities on turn 11", heads(h, 3), "")
+	h.play(1)
+	check("are planned for in the open turn", heads(h, 3), "1@11")
+	h.close(1); h.play(2); h.close(2)
+	h.city(1, 24, 24, 5)
+	h.turn, h.active = 12, 0
+	h.draws_(200)
+	check("the fourth city", heads(h, 5), "1@12 ahead")
+	h.play(1); h.close(1); h.play(2); h.close(2)
+	h.turn, h.active = 60, 0
+	h.draws_(200)
+	check("turn 60 with none", heads(h, 7), "1@60 ahead, 2@60 ahead")
+end
 
 -- What breaks a plan, and that it is then taken back and the true board asked.
 local function broken(name, change, back)
@@ -267,6 +295,16 @@ stands("a Trader and a Spy on their way", function() g.units[1][2].x, g.units[1]
 stands("a far enemy", function() foe.hidden, foe.x, foe.y = nil, 90, 90 end)
 stands("a finished tech", function() g.research[1] = -1 end, "research")
 stands("a finished building", function() city.builds = 0 end, "production")
+-- The plan already chose what comes after a build with a turn to go. If that one is still
+-- under way, the city keeps on and the plan's order for it is dropped.
+stands("a build begun", function() city.builds, city.left = 7, 1 end, "production")
+stands("a build that ended in time", function() city.builds = 0 end, "production")
+check("the order for its city goes out", next(g.seats[1].env.CivvisSolo.unfinished), nil)
+stands("the next build", function() city.builds = 7 end, "production")
+stands("a build that did not end", function() city.left = 5 end, "unfinished")
+check("no order for its city", g.seats[1].env.CivvisSolo.unfinished[21], true)
+stands("a build that takes longer", function() end)
+check("nothing is held back", next(g.seats[1].env.CivvisSolo.unfinished), nil)
 stands("a new unit", function() g.unit(1, 14, 1, 5, 5) end, "units")
 stands("an offer from the person", function() g.offer = 1 end, "offers")
 stands("an offer from a rival", function() g.X.CivvisSoloMail = { ["2:1"] = { turn = g.turn } } end, "offers")
@@ -372,6 +410,41 @@ g.draws_(100)
 check("nothing between the turns", #g.asked, n + 1)
 g.turn, g.active = g.turn + 1, 0
 
+-- The engine's memory has to grow, which takes longer than a draw: not while the person
+-- plays. The plan waits for the turn of another, or for its own, and the next seat goes on.
+n = #g.asked
+g.grow, g.grown = 1, nil
+g.draws_(300)
+check("a plan that waits, and the next", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
+check("it has not grown", g.grown == nil and not g.asked[n + 1].done and g.asked[n + 2].done, true)
+rows = g.play(1)
+check("it does in its own turn", g.grown, 1)
+check("the plan is the same", rows and rows[1].verb, "NR_" .. n + 1)
+g.close(1); g.play(2); g.close(2)
+check("nobody was asked twice", #g.asked, n + 2)
+g.turn, g.active = g.turn + 1, 0
+n = #g.asked
+g.grow, g.grown = 2, nil
+g.draws_(300)
+check("the second waits", g.asked[n + 2].ahead and g.grown, nil)
+g.play(1)
+g.draws_(20)
+check("only until the first plays", g.grown, 1)
+g.close(1)
+rows = g.play(2)
+check("and is ready then", rows and rows[1].verb == "NR_" .. n + 2 and g.seats[2].waited <= 2, true)
+g.close(2)
+g.turn, g.active = g.turn + 1, 0
+n = #g.asked
+g.grow, g.grown = 1, nil
+g.draws_(300)
+own.x = own.x + 1
+rows = g.play(1)
+check("one that waits can be taken back", heads(g, n + 1):match("1@" .. g.turn .. " undo") ~= nil and g.grown, 1)
+check("with an answer", rows and rows[1].verb, "NR_" .. #g.asked)
+g.grow = nil
+g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+
 -- The engine fails over a plan. No turn is lost: it is a new one by its own turn, which
 -- hears everything from the start. After the third time it plans no more ahead.
 for time = 1, 3 do
@@ -456,6 +529,25 @@ do
 	local h = world({ blind = true })
 	h.round(); h.draws_(200); h.round()
 	check("no look, no plan", heads(h), "1@10, 2@10, 1@11, 2@11")
+end
+
+-- What a plan leaves behind is cleared in the rivals' turns, bite by bite. A clearing in
+-- the person's turn would be seen, so there it waits for 192 MB.
+do
+	local file = assert(io.open((arg[0]:match("(.*)/[^/]*$") or ".") .. "/CivvisSolo.lua")); local text = file:read("*a"); file:close()
+	local from = assert(text:find("local initialCount = ", 1, true))
+	local held, steps = 0, 0
+	local env = setmetatable({ X = {}, collectgarbage = function(what)
+		if what == "count" then return held end
+		steps = steps + 1
+	end }, { __index = _G })
+	setfenv(assert(loadstring(text:sub(from, assert(text:find("\nlocal function clear(seat)", from, true))))), env)()
+	local function bites(mb, playing) held, steps = mb * 1024, 0; env.X.CivvisSoloTidy(playing); return steps end
+	check("a little stays", bites(15, false), 0)
+	check("a rival's turn clears", bites(17, false), 1)
+	check("the person's does not", bites(17, true), 0)
+	check("nor what nine rivals leave", bites(190, true), 0)
+	check("a flood is cleared at once", bites(193, true), 1)
 end
 
 print(string.format("solo_ahead_test: %d checks, %d failures", checks, failures))

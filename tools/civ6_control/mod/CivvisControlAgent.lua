@@ -39204,6 +39204,10 @@ local function applyOrders(player, pid, turn, rows)
 				policy = "WORLD_RELIGION_CONDEMNS",
 			});
 			table.remove(rows, i);
+		elseif row.kind == "produce" and CivvisFrames ~= nil and CivvisFrames.foreseen and CivvisFrames.current == 0
+				and CivvisSolo.unfinished and CivvisSolo.unfinished[tonumber(row.subject)] then
+			-- Planned before the turn for a city that would have been done by now.
+			table.remove(rows, i);
 		elseif row.kind == "observe" and row.verb == "AIR_ASSAULT" then
 			-- A failed spotting move or refused sortie changes no sight/damage,
 			-- but its cavalry still needs a decision from the settled board.

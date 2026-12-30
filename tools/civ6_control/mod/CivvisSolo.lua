@@ -125,15 +125,18 @@ end
 -- every other pair of rivals. Start at the same limit as clear() so
 -- building an engine below that limit still incurs no extra steps.
 local function loadingSweep() sweep(LOAD_KB); end
--- A rival that plans ahead while the person plays leaves scraps as well. A whole
--- step here would be seen, so clear a bite a draw: about as much as it makes.
-X.CivvisSoloTidy = function()
+-- A rival that plans ahead leaves scraps as well: up to 6 MB, without the read of its
+-- board. Clear them a bite a draw, about as much as it makes.
+-- A clearing goes over each engine's memory in one go, and over that of the working one
+-- twice: 5 ms on a fast Mac, which a person at play would see. So in their turn this
+-- waits for much more than nine rivals leave; the rivals' turns clear the rest.
+X.CivvisSoloTidy = function(playing)
 	local grown = growth();
 	if grown > 2097152 then
 		if grown < 4194304 - CLEAR_KB then kept = collectgarbage("count"); end
 		return;
 	end
-	if grown < CLEAR_KB / 4 then return; end
+	if grown < (playing and LOAD_KB or CLEAR_KB / 4) then return; end
 	if collectgarbage("step", 1024) then kept = collectgarbage("count"); end
 end
 local function clear(seat)

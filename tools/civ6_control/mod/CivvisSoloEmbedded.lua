@@ -278,7 +278,13 @@ do
 		local wallTarget, lastFrame, scrolling;
 		local nextProbe, longWait;
 		local stride = 32;
-		local function checkpoint()
+		-- `large`: the engine's memory is about to grow, which can take longer than
+		-- a draw. A plan made ahead leaves that for a turn that is not the person's.
+		local function checkpoint(large)
+			if large then
+				if foresight and foresight.working and not X.CivvisSoloOpen then co.yield(true); end
+				return;
+			end
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
 				co.yield();
@@ -367,6 +373,12 @@ do
 				if not scout then
 					for _, id in ipairs(order) do
 						local w = workers[id];
+						local begun = w.ahead;
+						-- Set aside in the person's turn (`checkpoint`).
+						if current and id > current and begun and begun.round == turn and begun.thread then
+							foresight = begun;
+							return true;
+						end
 						-- Only a seat whose engine already knows the game, and
 						-- whose turn this round is still to come.
 						if (not current or id > current) and w.look and w.engine and not w.whole and w.skipped ~= turn
@@ -401,9 +413,14 @@ do
 			budget, stride, longWait = wall and 1536 or 96, 8, false;
 			deadline, wallDeadline = begin + seconds_, wall and wall + seconds_;
 			nextProbe = budget - stride;
+			job.working = true;
 			local resumed, result = co.resume(job.thread, job);
+			job.working = nil;
 			stride, wallDeadline = 32, nil;
-			if resumed and co.status(job.thread) == "suspended" then return true; end
+			if resumed and co.status(job.thread) == "suspended" then
+				if result == true then foresight = nil; end
+				return true;
+			end
 			foresight, job.thread = nil, nil;
 			if resumed then job.rows = result; return true; end
 			-- No turn is open that this could end. The rival has a new engine by its
@@ -431,7 +448,7 @@ do
 				if time then ahead(turn, time); end
 			end
 			-- What this leaves behind is cleared in small bites as well.
-			if X.CivvisSoloTidy then pcall(X.CivvisSoloTidy); end
+			if X.CivvisSoloTidy then pcall(X.CivvisSoloTidy, not open); end
 		end
 		local function advance(open, dt, moving)
 			if not live() then return; end

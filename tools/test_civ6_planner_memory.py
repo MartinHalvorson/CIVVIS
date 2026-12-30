@@ -64,6 +64,11 @@ class Memory(unittest.TestCase):
         assert(M.grow(b,511)==1 and b[word]==0 and b[word+1]==0)
         b[word]=42
         assert(b[word]==42 and a[word]~=42)
+        -- A scheduler hears of it first: beyond 256 pages, and only if it grows.
+        local c,told=M.new(),0
+        c.yield=function(large) assert(large==true); told=told+1; assert(c.size==1 or c.size==264) end
+        assert(M.grow(c,0)==1 and M.grow(c,512)==4294967295 and told==0)
+        assert(M.grow(c,263)==1 and told==1 and M.grow(c,1)==264 and told==2)
         """
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 

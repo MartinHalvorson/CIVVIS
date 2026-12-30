@@ -1,0 +1,102 @@
+//! The board a seat plans its next turn on, with what its cities finish until then.
+use super::*;
+
+fn city_with(district: &str, queue: Vec<Item>) -> (Game, u32) {
+    let mut game = Game::new_full(2, 24, 16, 95_018, 250, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .unwrap();
+    let id = game.found_city_for(0, game.units[&settler].pos, None);
+    install_test_district(&mut game, id, district);
+    let techs: Vec<Name> = game.rules.techs.keys().copied().collect();
+    game.players[0].techs.extend(techs);
+    let city = game.cities.get_mut(&id).unwrap();
+    city.queue = queue;
+    city.production = 40.0;
+    (game, id)
+}
+
+fn building(name: &str) -> Item {
+    Item::Building {
+        building: Name::new(name),
+    }
+}
+
+fn unit(name: &str) -> Item {
+    Item::Unit {
+        unit: Name::new(name),
+    }
+}
+
+/// A menu as the host reads it with the build still under way.
+fn offer(game: &mut Game, city: u32, items: &[Item]) {
+    let menu = (items.iter())
+        .map(|item| (Game::production_block_key(item), HostMenuEntry::default()))
+        .collect();
+    let menus = BTreeMap::from([(city, menu)]);
+    game.replace_host_menus(menus, BTreeMap::new(), BTreeMap::new());
+}
+
+#[test]
+fn a_library_that_is_done_offers_the_university() {
+    let (mut game, id) = city_with("campus", vec![building("library")]);
+    offer(&mut game, id, &[building("library"), unit("builder")]);
+    assert!(!game.can_produce(0, id, &building("university")));
+    assert!(game.foresee_finished_build(0, id));
+    let city = &game.cities[&id];
+    assert!(city.buildings.contains(&Name::new("library")));
+    assert!(city.queue.is_empty(), "the city chooses again");
+    assert_eq!(city.production, 0.0);
+    assert!(game.can_produce(0, id, &building("university")));
+    assert!(game.can_produce(0, id, &unit("builder")), "as before");
+    assert!(!game.can_produce(0, id, &building("library")));
+    assert!(
+        !game.can_produce(0, id, &building("monument")),
+        "what the host does not offer for another reason stays out"
+    );
+}
+
+#[test]
+fn a_unit_that_is_done_stands_there_and_is_paid_for() {
+    let (mut game, id) = city_with("campus", vec![unit("swordsman"), building("monument")]);
+    game.players[0]
+        .strategic_resources
+        .insert(Name::new("iron"), 3.0);
+    let city = game.cities.get_mut(&id).unwrap();
+    let key = Game::item_progress_key(&building("monument"));
+    city.production_progress.insert(key, 7.0);
+    let before = game.player_unit_ids(0).len();
+    assert!(game.foresee_finished_build(0, id));
+    assert_eq!(game.player_unit_ids(0).len(), before + 1);
+    assert_eq!(
+        game.players[0].strategic_resources[&Name::new("iron")],
+        3.0,
+        "the host took the Iron when the build began"
+    );
+    let city = &game.cities[&id];
+    assert_eq!(city.queue, [building("monument")]);
+    assert_eq!(city.production, 7.0, "the Monument keeps its own work");
+}
+
+#[test]
+fn a_project_leaves_the_city_idle_and_the_world_alone() {
+    let project = Item::Project {
+        project: Name::new("campus_research_grants"),
+    };
+    let (mut game, id) = city_with("campus", vec![project]);
+    let points = game.players[0].gpp.clone();
+    assert!(game.foresee_finished_build(0, id));
+    assert!(game.cities[&id].queue.is_empty());
+    assert_eq!(game.players[0].gpp, points);
+}
+
+#[test]
+fn nothing_under_way_is_nothing_to_foresee() {
+    let (mut game, id) = city_with("campus", Vec::new());
+    assert!(!game.foresee_finished_build(0, id));
+    game.cities.get_mut(&id).unwrap().queue = vec![building("library")];
+    assert!(!game.foresee_finished_build(1, id), "not its city");
+    assert_eq!(game.cities[&id].queue, [building("library")]);
+}

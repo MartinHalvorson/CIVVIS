@@ -126,6 +126,41 @@ reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
 
+## Planning while you play
+
+Most of what a rival decides rests on nothing that happens during your turn. So
+the built-in planner makes a rival's first plan for the turn before that turn
+opens: in small pieces while you play, and while another rival's orders are
+carried out (`ahead` in `CivvisSoloEmbedded.lua`).
+
+1. The rival's agent reads its own board (`CivvisSolo.look`). It sees only what the
+   rival may see, and orders nothing. The planner fills in rested units and the
+   income of the turn, takes a build with one turn to go for finished (`foresee` in
+   `session/ahead.rs`), and thinks. A city's next build is so chosen before any unit
+   moves, as in a turn of its own; chosen afterwards, rivals trained too many
+   Builders and soldiers.
+2. When the rival's turn opens, the agent compares what the plan rests on
+   (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
+   and every enemy within four tiles of them.
+3. If that stands, the orders go out at once. Something finished, learned, met or
+   offered in between then asks for a normal later look at the true board.
+4. If not, the planner takes the plan back (`undo`) and answers as if it had never
+   made one. A plan that was not ready in time is dropped the same way.
+
+The work must not show in your own turn. The scheduler first measures how long a
+draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws
+get slower or come late (`allowance`). It waits half a second after your turn opens,
+works at most 4 ms while the map moves, and does nothing while the game is busy. The
+planner's memory grows only in a rival's turn, since that takes up to 45 ms at once. A
+rival whose planner fails at this three times plans only in its own turn again.
+
+A rival with fewer than four cities plans in its own turn only, until turn 60 at Online
+speed and turn 120 at Standard. Its turns are short, and planned ahead it founded its
+second city half a turn later, which it never made up.
+
+Whether a plan is ready depends on how long you take, so two plays of the same save
+can differ. Hot Seat, the desktop app and the Workshop priorities do none of this.
+
 ## Civilizations from other mods
 
 A rival may draw a civilization that another mod added. The planner has no

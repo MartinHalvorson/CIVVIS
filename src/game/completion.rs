@@ -14,11 +14,14 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod foreseen;
 mod items;
 pub(super) mod training;
 
 #[cfg(test)]
 mod excluded_work_tests;
+#[cfg(test)]
+mod foreseen_tests;
 #[cfg(test)]
 mod training_tests;
 #[cfg(test)]
