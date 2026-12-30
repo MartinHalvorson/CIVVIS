@@ -315,6 +315,13 @@ impl AdvancedAi {
         let settlers = self.counts(g, pid).settlers;
         let mut best: Option<(f64, f64, u32, Item)> = None;
         for cid in city_ids {
+            // Most queues hold something that may not wait: ask that first, it
+            // is the cheapest of these questions.
+            if (g.cities[&cid].queue.first()).is_some_and(|item| {
+                !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
+            }) {
+                continue;
+            }
             let Some((zone, turns)) = self.producer_zone_claim_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -338,7 +345,6 @@ impl AdvancedAi {
                             && (self.capital_door_defender_holds(g, pid, cid, item)
                                 || self.post_peace_defender_holds(g, pid, item)))
                         || Self::queued_wall_breaker(g, item)
-                        || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;
                     }

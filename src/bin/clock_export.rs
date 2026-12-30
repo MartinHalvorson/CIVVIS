@@ -40,6 +40,7 @@
 //!   difficulty. Give `--roster FILE` with one table per seed, in seat order.
 //!   The two seats of `--players 2 --start-seed 42 --games 1` could play
 //!   `{"agents":{"a":"jack@science","b":"jack@culture"},"tables":{"42":["a","b"]}}`.
+//!   Every player sees who sits where, as on the site.
 //!   Names accept the same switches as `strategies::build_named`. An agent can
 //!   also be `{"name":"jack","level":4,"live":true,"table":true}`: with the
 //!   bonuses of that level (4 is Deity's), by the rules of a live seat
@@ -145,6 +146,16 @@ impl Agent {
         match self {
             Agent::Named(_) => 0,
             Agent::Dealt(dealt) => dealt.level,
+        }
+    }
+
+    /// The player of the site's list that a watched game's lobby shows in this chair.
+    /// `None` for a victory given with `@` and for an agent with rules of its own: a
+    /// played game and a live one announce nobody.
+    fn row(&self) -> Option<&'static civvis::strategies::PlayerStrategy> {
+        match self {
+            Agent::Named(name) => civvis::strategies::find(name.split(['+', '!']).next()?),
+            Agent::Dealt(_) => None,
         }
     }
 
@@ -670,6 +681,7 @@ fn main() {
                 .filter(|p| p.is_major())
                 .map(|p| p.id)
                 .collect();
+            let mut lobby = vec![None; ais.len()];
             if let Some(plan) = &roster {
                 let labels = &plan.tables[&seed];
                 assert_eq!(seats.len(), labels.len());
@@ -694,13 +706,17 @@ fn main() {
                         others,
                     };
                     ais[seat] = agent.build(chair).expect("checked strategy");
+                    lobby[seat] = agent.row();
                 }
             } else {
                 let table = civvis::strategies::table(seats.len(), game.seed);
                 for (seat, row) in seats.into_iter().zip(table) {
                     ais[seat] = row.build();
+                    lobby[seat] = Some(row);
                 }
             }
+            // The site and the rating games show every player who sits where.
+            civvis::strategies::announce(&lobby, &mut ais);
             (game, ais)
         } else {
             let game = Game::new_with(GameOptions {
@@ -996,6 +1012,19 @@ mod tests {
         let unknown = Agent::Named("unknown-player".into());
         plan.agents.insert("other".into(), unknown);
         assert!(plan.check(42, 2, 2).is_err());
+    }
+
+    #[test]
+    fn the_lobby_shows_the_players_of_the_list_and_nobody_else() {
+        let row = |agent: &str| {
+            let agent: Agent = serde_json::from_str(agent).unwrap();
+            agent.row().map(|row| row.id)
+        };
+        assert_eq!(row(r#""jack""#), Some("jack"));
+        assert_eq!(row(r#""swing+converter-gets-no-pact""#), Some("swing"));
+        assert_eq!(row(r#""jack@science""#), None);
+        assert_eq!(row(r#"{"name":"jack","person":true}"#), None);
+        assert_eq!(row(r#"{"name":"jack","level":4,"live":true}"#), None);
     }
 
     #[test]

@@ -134,6 +134,23 @@ class Memory(unittest.TestCase):
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_a_seat_needs_no_more_of_lua_than_the_parity_check_gives_it(self):
+        # tools/workshop_parity.mjs loads the released planner with only these.
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        parity = (Path(__file__).parent / "workshop_parity.mjs").read_text(encoding="utf-8")
+        given = re.search(r"local env = \{(.*?)\}", parity, re.S)[1]
+        code = "local env={" + given + "}\nlocal chunk=assert(loadstring(io.read('*a')))\nsetfenv(chunk,env)()\n"
+        body = "local M,initial,maximum={},1,512\n" + memory.read_text(encoding="utf-8") + """
+        function M.step() end
+        local m=M.new(function() end)
+        assert(M.fit(m,M.step)==m and m.room==nil and M.exact(20000)==nil)
+        M.sweep(M.step)
+        M.store32(m,8,5)
+        assert(M.grow(m,300)==1 and M.fit(m)==m and M.load32(m,8)==5 and M.load32(m,300*65536)==0)
+        """
+        subprocess.run([bench.LUA, "-e", code], input=body, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_an_index_with_a_fraction_reads_the_word_that_starts_there(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = """
