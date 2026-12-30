@@ -73,6 +73,9 @@ fn a_march_remembers_what_it_would_not_do() {
     assert_eq!(safe.refused, [steps[1], steps[3]]);
     safe.refuse(steps[0], |_| false);
     assert_eq!(safe.refused, [steps[0], steps[1], steps[3]]);
+    assert!(!safe.all_refused());
+    safe.refuse_those(|tile| tile == steps[2]);
+    assert!(safe.all_refused());
 }
 
 /// A unit that is said to step nowhere does not, whatever its target.

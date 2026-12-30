@@ -248,6 +248,7 @@ local function report(kind, fields)
 	if not CivvisHarness.live() then return; end
 	local line = string.format('{"kind":"%s","ctx":"autoclose","screen":"%s","run":"%s"%s}',
 	                           kind, NAME, RUN, fields or "");
+	if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
 	pcall(function() Automation.Log(PREFIX .. line); end);
 end
 
@@ -1073,7 +1074,7 @@ end
 -- ⚠ A bare global rather than a local, because it is the offline test's only
 -- way in — the same convention as `CivvisResidualBucket` in the agent. Never
 -- `_G.`: the sandbox has none.
-CivvisDialogDismissable = function(options)
+CivvisDialogDismissable = function(options, id)
 	local buttons = 0;
 	local declinable = false;
 	local seen = {};
@@ -1083,13 +1084,14 @@ CivvisDialogDismissable = function(options)
 				buttons = buttons + 1;
 				local command = option.CommandString;
 				if command ~= nil then
-					seen[#seen + 1] = tostring(command);
+					seen[#seen + 1] = tostring(command):gsub('[\\"%z\1-\31]', "");
 					if command == CANCEL_COMMAND then declinable = true; end
 				end
 			end
 		end
 	end
-	return (buttons == 1) or declinable, table.concat(seen, "+");
+	local modChoice = type(id) == "string" and id:sub(1, 11) == "HeroChoice_" and buttons > 0;
+	return (buttons == 1) or declinable or modChoice, table.concat(seen, "+");
 end
 
 local dialogIsAnnouncement = false;
@@ -1106,7 +1108,7 @@ if NAME == "InGamePopup" and type(OnPopupOpen) == "function" then
 		if CivvisHotseatScreen ~= nil and CivvisHotseatScreen.personTurn() then
 			dialogIsAnnouncement, dialogButtons = false, "";
 		else
-			dialogIsAnnouncement, dialogButtons = CivvisDialogDismissable(options);
+			dialogIsAnnouncement, dialogButtons = CivvisDialogDismissable(options, id);
 		end
 		return basePopupOpen(id, options);
 	end
@@ -1561,7 +1563,7 @@ function CivvisHotseatScreen.namePerson()
 		pcall(function() shown = tostring(PlayerConfigurations[seat]:GetPlayerName()); end);
 		if shown ~= name then all = false; end
 		report("hotseat_person", string.format(',"seat":%d,"applied":%s,"shown":"%s"',
-			seat, tostring(applied and shown == name), (shown:gsub('[\\"%c]', ""))));
+			seat, tostring(applied and shown == name), (shown:gsub('[\\"%z\1-\31]', ""))));
 	end
 	CivvisHotseatScreen.personNamed = all;
 end
@@ -1595,13 +1597,13 @@ function CivvisHotseatScreen.relayHandicap()
 		local entry = shared[i];
 		if type(entry) == "table" then
 			local fields = string.format(',"player":%d,"status":"%s"', tonumber(entry.seat) or -1,
-				(tostring(entry.status):gsub('[\\"%c]', "")));
+				(tostring(entry.status):gsub('[\\"%z\1-\31]', "")));
 			for _, key in ipairs(CivvisHotseatScreen.HANDICAP_NUMBERS) do
 				local value = tonumber(entry[key]);
 				if value ~= nil then fields = fields .. string.format(',"%s":%d', key, value); end
 			end
 			if entry.why ~= nil then
-				fields = fields .. ',"why":"' .. (tostring(entry.why):gsub('[\\"%c]', "")) .. '"';
+				fields = fields .. ',"why":"' .. (tostring(entry.why):gsub('[\\"%z\1-\31]', "")) .. '"';
 			end
 			report("hotseat_handicap", fields);
 			sent = sent + 1;

@@ -2230,6 +2230,7 @@ local function survey()
 		-- A computer player's seat, with the bonuses the difficulty gives it. `is_human`
 		-- cannot say so: the seat counts as a person's while its turn is open.
 		computer = cfg.SoloSeat == true or nil,
+		lines_up_titles = cfg.SoloSeat == true and CivvisTitles ~= nil or nil,
 		civ = (pid ~= nil and pid >= 0) and try(function()
 			return PlayerConfigurations[pid]:GetCivilizationTypeName();
 		end, "?") or "?",
@@ -2410,8 +2411,13 @@ local function survey()
 		players = (function()
 			local alive = try(function() return #PlayerManager.GetAliveMajorIDs(); end, -1);
 			local ok, original = pcall(function() return PlayerManager.GetWasEverAliveMajors(); end);
-			if ok and type(original) == "table" and #original > alive and #original > 0 then
-				return #original;
+			if ok and type(original) == "table" and #original > 0 then
+				local best = #original;
+				for _, p in ipairs(original) do
+					local id = p and p.GetID and try(function() return p:GetID(); end, nil);
+					if type(id) == "number" and id + 1 > best then best = id + 1; end
+				end
+				if best > alive then return best; end
 			end
 			return alive;
 		end)(),
@@ -9551,7 +9557,7 @@ function CivvisWritingEvacuation.attempt(player, pid, row, turn)
         if source == nil or dest == nil or source == dest then return false, "writing_evacuation_not_ours"; end
         local _, sourceDamage = cityDefence(source:GetX(), source:GetY());
         local _, destDamage = cityDefence(dest:GetX(), dest:GetY());
-        local loyalty = dest.GetCulturalIdentity and dest:GetCulturalIdentity():GetLoyalty();
+        local loyalty = dest.GetCulturalIdentity and dest:GetCulturalIdentity():GetLoyalty() or 100;
         if type(sourceDamage) ~= "number" or not (sourceDamage > 0 and sourceDamage < math.huge)
             or destDamage ~= 0 or type(loyalty) ~= "number" or not (loyalty >= 75) then
             return false, "writing_evacuation_danger_changed";
@@ -10249,12 +10255,12 @@ end;
 -- Static GameInfo row catalogs, weak-keyed on each table object so tests that
 -- swap GameInfo tables invalidate automatically while live matches avoid
 -- tens of thousands of repeated SQLite C++ row proxy lookups per turn.
-local menuCatalogCache = setmetatable({}, { __mode = "k" });
-local menuYieldCache = setmetatable({}, { __mode = "k" });
+CivvisMenus._catalog = setmetatable({}, { __mode = "k" });
+CivvisMenus._yields = setmetatable({}, { __mode = "k" });
 
 CivvisMenus.catalog = function(source, kindField)
 	if source == nil then return {}; end
-	local byField = menuCatalogCache[source];
+	local byField = CivvisMenus._catalog[source];
 	if byField and byField[kindField] then return byField[kindField]; end
 	local rows, clean = { limited = {} }, true;
 	local ok = pcall(function()
@@ -10265,14 +10271,16 @@ CivvisMenus.catalog = function(source, kindField)
 				kind = kind,
 				hash = row.Hash,
 				index = row.Index,
-				internalOnly = row.InternalOnly == true,
-				mustPurchase = row.MustPurchase == true,
+				internalOnly = row.InternalOnly == true or row.InternalOnly == 1,
+				mustPurchase = row.MustPurchase == true or row.MustPurchase == 1,
 				purchaseYield = row.PurchaseYield,
 				resourceClass = row.ResourceClassType,
 			};
 			-- What a player, or the world, may have only so many of.
-			if row.MakeTradeRoute == true or (tonumber(row.MaxPlayerInstances) or -1) >= 0
-					or (tonumber(row.MaxWorldInstances) or -1) >= 0 or (tonumber(row.MaxPerPlayer) or -1) >= 0 then
+			if row.Hash ~= nil and (row.MakeTradeRoute == true or row.MakeTradeRoute == 1
+					or row.Spy == true or row.Spy == 1
+					or (tonumber(row.MaxPlayerInstances) or -1) >= 0
+					or (tonumber(row.MaxWorldInstances) or -1) >= 0 or (tonumber(row.MaxPerPlayer) or -1) >= 0) then
 				rows.limited[row.Hash] = true;
 			end
 		end
@@ -10281,7 +10289,7 @@ CivvisMenus.catalog = function(source, kindField)
 	if ok then
 		byField = byField or {};
 		byField[kindField] = rows;
-		menuCatalogCache[source] = byField;
+		CivvisMenus._catalog[source] = byField;
 	end
 	return rows;
 end;
@@ -10291,12 +10299,12 @@ CivvisMenus.kinds = { Districts = "DistrictType", Buildings = "BuildingType", Un
 
 CivvisMenus.yieldIndices = function(yields)
 	if yields == nil then return nil, nil; end
-	local cached = menuYieldCache[yields];
+	local cached = CivvisMenus._yields[yields];
 	if cached then return cached[1], cached[2]; end
 	local gold = try(function() return yields["YIELD_GOLD"].Index; end);
 	local faith = try(function() return yields["YIELD_FAITH"].Index; end);
 	if type(gold) == "number" and type(faith) == "number" then
-		menuYieldCache[yields] = { gold, faith };
+		CivvisMenus._yields[yields] = { gold, faith };
 	end
 	return gold, faith;
 end;
@@ -10970,19 +10978,20 @@ end
 
 -- Stub-safe numeric and boolean probes for intra-turn `readAhead` fingerprints.
 -- A test stub metatable answers table values rather than numbers or booleans.
-local function aheadNum(fn, fallback)
+function CivvisK.aheadNum(fn, fallback)
 	local ok, v = pcall(fn);
 	if ok and type(v) == "number" and v == v then return v; end
 	return fallback;
 end
 
-local function aheadBool(fn)
+function CivvisK.aheadBool(fn)
 	local ok, v = pcall(fn);
 	if ok and type(v) == "boolean" then return v and "1" or "0"; end
 	return "?";
 end
 
 function CivvisK.empireMenuStamps(player, cities)
+	local aheadNum = CivvisK.aheadNum;
 	local parts = { "C", table.concat(cities, ",") };
 	local unitCoords = {};
 	if player and player.GetUnits ~= nil then
@@ -11023,6 +11032,18 @@ function CivvisK.empireMenuStamps(player, cities)
 			end
 		end
 	end
+	if player and player.GetGovernors ~= nil then
+		local govs = try(function() return player:GetGovernors(); end);
+		if govs ~= nil then
+			parts[#parts + 1] = "Gp" .. aheadNum(function() return govs:GetGovernorPointsSpent(); end, -1);
+		end
+	end
+	if player and player.GetReligion ~= nil then
+		local rel = try(function() return player:GetReligion(); end);
+		if rel ~= nil then
+			parts[#parts + 1] = "Pn" .. aheadNum(function() return rel:GetPantheon(); end, -1);
+		end
+	end
 	if player and player.GetResources ~= nil then
 		local res = try(function() return player:GetResources(); end);
 		if res ~= nil then
@@ -11055,6 +11076,7 @@ end
 
 function CivvisK.cityMenuStamp(city, unitCoords)
 	if city == nil then return nil; end
+	local aheadNum, aheadBool = CivvisK.aheadNum, CivvisK.aheadBool;
 	local cid = aheadNum(function() return city:GetID(); end, nil);
 	if cid == nil then return nil; end
 	local cx = aheadNum(function() return city:GetX(); end, -999);
@@ -11096,11 +11118,16 @@ function CivvisK.cityMenuStamp(city, unitCoords)
 			cid, cx, cy, pop, qHash, qSize, qTurns, qProg, yProd, yFood, happy,
 			dNum, dAllow, govType, govEst, pCount, bCount, bPillaged),
 	};
-	-- Any unit standing on or within 3 plots of this city can block/unblock a
+	-- Any unit standing on or within 3 plots of this city (wrapping across the
+	-- cylindrical east-west seam when the map wraps X) can block/unblock a
 	-- spawn plot (`CanStartCommand` purchase) or district site (`CanProduce`).
+	local mapW = (Map and type(Map.GetGridSize) == "function" and (Map.IsWrapX == nil or Map.IsWrapX() ~= false))
+		and aheadNum(function() local w = Map.GetGridSize(); return w; end, nil) or nil;
 	for i = 1, #unitCoords do
 		local u = unitCoords[i];
-		if math.abs(u.x - cx) <= 3 and math.abs(u.y - cy) <= 3 then
+		local dx = math.abs(u.x - cx);
+		if mapW and mapW > 6 and dx > mapW / 2 then dx = mapW - dx; end
+		if dx <= 3 and math.abs(u.y - cy) <= 3 then
 			parts[#parts + 1] = string.format("%d@%d,%d", u.id, u.x, u.y);
 		end
 	end
@@ -11109,6 +11136,7 @@ end
 
 function CivvisK.routeStamp(player, pid, active, base)
 	if type(pid) ~= "number" or player == nil then return nil; end
+	local aheadNum, aheadBool = CivvisK.aheadNum, CivvisK.aheadBool;
 	local trade = try(function() return player:GetTrade(); end);
 	if trade == nil then return nil; end
 	local cap = aheadNum(function() return trade:GetOutgoingRouteCapacity(); end, nil);
@@ -20079,7 +20107,7 @@ CivvisTrade.seatParse = function(verb)
 			if instance ~= nil then
 				spec = { name = "GREATWORK", instance = tonumber(instance) };
 			else
-				local name, rest = string.match(token, "^([%u_]+)(.*)$");
+				local name, rest = string.match(token, "^([%w_]+)(.*)$");
 				local amount = string.match(rest or "", "^=(%d+)");
 				local turns = string.match(rest or "", "@(%d+)$");
 				if name == nil or not string.match(rest, "^=?%d*@?%d*$") then
@@ -39083,6 +39111,65 @@ CivvisQueue.foundFollowsWalk = function(pid, rows, index)
 	return atX ~= nil and atY ~= nil and (atX ~= x or atY ~= y);
 end;
 
+-- A rival's Governor Titles are spent one behind the other. Civ VI takes a new
+-- Governor's promotion only once the appointment is in (`CanEarnPromotion`,
+-- GovernorDetailsPanel.lua:189), so the engine used to send one title for each look at the
+-- board, two or three a turn. A late start brings ten, and while one is unspent the
+-- rival's turn ends by the switch, which blinks on the map (CivvisSoloMark.lua,
+-- `governed`): the first 30 rival turns of a Standard map from the Information Era
+-- (film18, 2026-12-30).
+--
+-- `lines_up_titles` in the seat's export tells the engine to send them all. They are taken
+-- out of the batch and go out one at a time, each when the one before it is counted as
+-- spent (`GetGovernorPointsSpent`) and an appointed Governor has a city. A promotion
+-- refused then is refused for good (another mod can change what it needs) and costs no
+-- wait. A request Civ VI never carries out holds the turn for a second.
+CivvisTitles = { rows = {} };
+CivvisTitles.spent = function(player)
+	return try(function() return player:GetGovernors():GetGovernorPointsSpent(); end);
+end;
+-- True for an order that is sent later.
+CivvisTitles.hold = function(player, kind, row, turn)
+	if cfg.SoloSeat ~= true or (kind ~= "governor_appoint" and kind ~= "governor_promote") then return false; end
+	local t = CivvisTitles;
+	if t.turn ~= turn then
+		local spent = t.spent(player);
+		if type(spent) ~= "number" then return false; end
+		t.turn, t.rows, t.since, t.goal = turn, {}, nil, CivvisK.titlesSpent(turn, spent);
+	end
+	t.rows[#t.rows + 1] = row;
+	return true;
+end;
+-- True while the turn has to wait. `apply` sends one order.
+CivvisTitles.settle = function(player, pid, turn, now, apply)
+	local t = CivvisTitles;
+	if t.turn == nil then return false; end
+	if t.turn == turn and type(now) == "number" then
+		if t.since == nil or now < t.since then t.since = now; end
+		local spent, posting = t.spent(player), pendingGovernorAssignments[pid];
+		local landed = type(spent) == "number" and spent >= t.goal
+			and not (posting ~= nil and posting.kind == "appoint" and posting.title == turn)
+			and try(function() return UI.IsGameCoreBusy(); end, false) ~= true;
+		if not landed and now - t.since < 1 then return true; end
+		local row = table.remove(t.rows, 1);
+		if row ~= nil then
+			if not landed then t.goal = tonumber(spent) or t.goal; end
+			local called, ok, why = pcall(apply, row);
+			if called and ok == true then
+				t.goal = t.goal + 1;
+				posting = pendingGovernorAssignments[pid];
+				if row.kind == "governor_appoint" and posting ~= nil then posting.title = turn; end
+			end
+			emit("title_followed", { turn = turn, ok = called and ok == true,
+				reason = tostring(called and why or ok), waited = now - t.since, left = #t.rows });
+			t.since = now;
+			return true;
+		end
+	end
+	t.turn, t.rows = nil, {};
+	return false;
+end;
+
 local function applyOrders(player, pid, turn, rows)
 	-- A regular poll can deliver the current plan without a peek. Date
 	-- the batch before any command so the verifier can use host moves
@@ -39285,6 +39372,13 @@ local function applyOrders(player, pid, turn, rows)
 			countRefusal(kind, "concert_waits_for_the_deal_session");
 			ordered[index] = true;
 			return false, "concert_waits_for_the_deal_session";
+		end
+		if CivvisTitles.hold(player, kind, row, turn) then
+			deferred = deferred + 1;
+			byKind[kind] = (byKind[kind] or 0) + 1;
+			seenByKind[kind] = (seenByKind[kind] or 0) + 1;
+			ordered[index] = true;
+			return true, "title_waits";
 		end
 		local fromX, fromY;
 		local watched = (kind == "unit" and verb == "MOVE_TO"
@@ -40531,6 +40625,9 @@ local function settleTurn(player, pid, turn, playFallback)
 			end
 			CivvisQueue.drain(player, pid, turn);
 			if CivvisQueue.pendingCount() > 0 then return false; end
+		end
+		if CivvisTitles ~= nil and CivvisTitles.settle(player, pid, turn, CivvisClock.now(), function(row) return applyOrder(player, pid, row, turn); end) then
+			return false;
 		end
 		-- Everything issued has settled. If a strike went out this frame, or
 		-- ground was revealed that somebody can still act on, and frames are
@@ -42617,10 +42714,12 @@ local function tick()
 			-- The diplomatic-victory leader among the others.  Keep this sampling
 			-- beside the actual vote: it is the host API contract and exposes a
 			-- useful DVP/score snapshot to the pure selector below.
+			local ownTeam = tonumber(try(function() return Players[pid]:GetTeam(); end, nil));
 			local candidates = {};
 			for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
 				local otherID = tonumber(other);
-				if otherID ~= nil and otherID ~= pid then
+				local otherTeam = otherID ~= nil and tonumber(try(function() return Players[otherID]:GetTeam(); end, nil)) or nil;
+				if otherID ~= nil and otherID ~= pid and (ownTeam == nil or otherTeam == nil or otherTeam ~= ownTeam) then
 					candidates[#candidates + 1] = {
 						id = otherID,
 						points = tonumber(try(function()

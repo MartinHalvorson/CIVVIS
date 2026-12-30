@@ -157,6 +157,7 @@ if context == "qd_offerautomator" then
             ExposedMembers.CivvisRivalsQDExchange = nil
         end
         local pid = Game and Game.GetLocalPlayer and Game.GetLocalPlayer() or -1
+        if not keepDrafts then closed = nil end
         if pid ~= -1 and not keepDrafts then clearOurDrafts(pid, keepOther) end
     end
 
@@ -493,7 +494,8 @@ if context == "qd_offerautomator" then
             offer.CivvisKey, offer.CivvisTurn, offer.CivvisToken = termsKey(deal), job.turn, job.token
             converted = offer
         else
-            offer = GetPlayerOfferInDeal(restore(job), pid, other, isAISelling)
+            local restored = restore(job)
+            offer = restored and GetPlayerOfferInDeal(restored, pid, other, isAISelling) or nil
         end
         askedIn[pairKey(pid, other)] = job.session
         told = false
@@ -544,9 +546,11 @@ if context == "qd_offerautomator" then
     LuaEvents.QD_RequestDealScreen.Add(function(other)
         local was, pid = closed, Game.GetLocalPlayer()
         closed = nil
-        if not was or was.pid ~= pid or not isManaged(other, pid) then return end
+        if not was or was.pid ~= pid then return end
+        local managedOther = isManaged(other, pid)
+        clearOurDrafts(pid, managedOther and other or nil)
+        if not managedOther or was.turn ~= Game.GetCurrentGameTurn() then return end
         local q = was.quoted[pairKey(pid, other)]
-        clearOurDrafts(pid, other)
         if q and q.turn == was.turn and termsKey(outgoing(pid, other)) == q.key then
             opened = {pid = pid, other = other, key = q.key, turn = was.turn}
         end
@@ -554,14 +558,14 @@ if context == "qd_offerautomator" then
 
     LuaEvents.QD_OnSurpriseSession.Remove(surpriseSession)
     OnSurpriseSession = function(...)
-        openingFor = nil
+        openingFor, closed = nil, nil
         invalidateSession(nil)
         return surpriseSession(...)
     end
     LuaEvents.QD_OnSurpriseSession.Add(OnSurpriseSession)
 
     local function onTurnInvalidated()
-        openingFor, opened = nil, nil
+        openingFor, opened, closed = nil, nil, nil
         invalidateSession(nil)
     end
     if Events and Events.DiplomacyDealEnacted then

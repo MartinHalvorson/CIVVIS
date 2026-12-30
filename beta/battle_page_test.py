@@ -172,7 +172,11 @@ class SetupPage(unittest.TestCase):
     def test_newcomer_pillars_expectations_and_strategy_roster_are_present(self):
         hero = said(PAGE.split('id="bt-setup"', 1)[1].split('id="steam-workshop"', 1)[0])
         for phrase in ("Full AI engine inside Civ VI", "Fair play, zero hidden cheats",
-                       "Purpose-built victory strategies", "fog of war"):
+                       "Purpose-built victory strategies", "fog of war",
+                       "no modded units or balance changes",
+                       "replaces the AI brain itself",
+                       "beating Lv 8 Deity with zero AI bonuses",
+                       "open-source simulator (civvis.ai)"):
             self.assertIn(phrase, hero)
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         visible = said(card.split('<details class="bt-ai-help">', 1)[0])
@@ -194,9 +198,10 @@ class SetupPage(unittest.TestCase):
             self.assertIn(note, visible)
         self.assertIn(".bt-workshop .bt-sep { display: none; }", PAGE)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
+        by_name = re.search(r"BY_NAME_ONLY: &\[&str\] = &\[([^\]]*)\]", source)[1]
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
                     for row in re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
-                    if "chassis: Chassis::Deployment" in row]
+                    if "chassis: Chassis::Deployment" in row and re.search(r'id: ("\w+")', row).group(1) not in by_name]
         self.assertEqual(len(deployed), 8)
         roster = said(card.split('<ul class="bt-roster">', 1)[1].split("</ul>", 1)[0])
         for handle in deployed:
@@ -221,6 +226,9 @@ class SetupPage(unittest.TestCase):
         self.assertIn("if (hash) openTarget(hash);", PAGE)
         self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
+        self.assertIn("Does this mod change Civ VI rules, units, civs, or game balance?", said(card))
+        self.assertIn("How does the civvis.ai simulator relate to the Steam Workshop mod?", said(card))
+        self.assertIn("top-right toolbar in Civ VI", visible)
         self.assertIn("Do CIVVIS AI opponents cheat or get extra bonuses?", said(card))
         self.assertIn("Workshop updates are tested so existing CIVVIS saves keep loading cleanly", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
@@ -244,7 +252,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("win/loss stakes", visible)
         self.assertIn("Win 1720 / Loss 1390", visible)
         self.assertIn('title="Expand playbooks and counterplay tips for all eight built-in CIVVIS AI strategies"', card)
-        self.assertIn('title="Expand answers on LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses"', card)
+        self.assertIn('title="Expand answers on Civ VI rules, how the simulator relates to the Steam mod, LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses"', card)
         self.assertIn("Which difficulty should I pick first?", said(card))
         self.assertIn("What difficulty should I pick for my first game?", said(card))
         self.assertIn("First match? Try zero-bonus Prince first (see bonus tiers).", visible)
@@ -266,7 +274,11 @@ class SetupPage(unittest.TestCase):
         for phrase in ("How CIVVIS AI fix compares", "1. Fog of war enforced",
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
                        "Stock Firaxis AI", "Weight-tweak AI mods (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+)",
-                       "CIVVIS's own AI engine", "Zero hidden cheats, full fog of war",
+                       "Nudges Civ VI's built-in AI priorities",
+                       "CIVVIS's own AI engine", "replaces the AI brain",
+                       "Zero hidden cheats, full fog of war",
+                       "proven beating Lv 8 Deity with zero AI bonuses",
+                       "no rule/balance changes",
                        "8 distinct strategies built and tested across millions of simulator games",
                        "In-game tools & alerts", "Offline Your Elo",
                        "Install free Steam Workshop mod (3 steps)",
@@ -290,9 +302,9 @@ class SetupPage(unittest.TestCase):
         self.assertEqual(app["url"], URL)
         self.assertEqual(app["downloadUrl"], "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201")
         faq = by_type["FAQPage"]["mainEntity"]
-        self.assertGreaterEqual(len(faq), 8)
+        self.assertGreaterEqual(len(faq), 10)
         joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
-        for fact in ("deterministic", "fog of war", "first game", "Standard Rules", "Quick Deals", "Better Balanced Game (BBG)", "Tech and Civic Shuffle", "CQUI", "first 11 CIVVIS opponents", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns", "optional desktop app"):
+        for fact in ("zero modded units", "open-source test lab", "deterministic", "fog of war", "first game", "Standard Rules", "Quick Deals", "Better Balanced Game (BBG)", "Tech and Civic Shuffle", "CQUI", "first 11 CIVVIS opponents", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns", "optional desktop app"):
             self.assertIn(fact, joined)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):

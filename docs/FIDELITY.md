@@ -4082,6 +4082,11 @@ which plot to freeze. What the engine does with the empty number cannot be read;
 if it takes it for zero, the south-west corner plot freezes, and CIVVIS leaves
 that out.
 
+One difference is deliberate, on every script (2026-12-30): the seventh rise of
+the sea melts all the ice that is left. The game stops at `IceLoss` 85, so a
+seventh of its ice outlasts the climate, and so does all of a Tilted Axis
+world's.
+
 Over 20 Small worlds at Standard World Age, as the script hands them over: land
 46% of the map (Continents 35%), Hills 27% of the land (24%), Mountains 6% (7%),
 Snow and Tundra 20% (13%). Volcanoes, lakes, rivers, cliffs, coastal lowlands and

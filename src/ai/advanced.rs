@@ -44,6 +44,7 @@ mod banked_settler_resumes;
 /// `besieged-capital-holds-the-chest`: see
 /// `advanced/besieged_capital_holds_the_chest.rs`.
 mod besieged_capital_holds_the_chest;
+mod big_table_builds_first;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
@@ -9935,6 +9936,9 @@ mod last_civ_standing;
 mod last_orders;
 /// `launched-racer-yields-the-capital`: see `advanced/launched_racer.rs`.
 mod launched_racer;
+/// Under the league's rules the first real government is Autocracy. See
+/// `advanced/league_autocracy.rs`.
+mod league_autocracy;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
@@ -15707,6 +15711,9 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: at Deity the Republic becomes Oligarchy.
         // See `advanced/outgunned_seat_opens_armed.rs`.
         let choice = self.armed_government_choice(g, pid, choice);
+        // The league's Autocracy pays every Monument. See
+        // `advanced/league_autocracy.rs`.
+        let choice = self.league_autocracy_choice(g, pid, objective, choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {

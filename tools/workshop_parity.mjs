@@ -157,7 +157,8 @@ function compare(content, ask, probe, status) {
   const picker = [...sql.matchAll(/\(\s*'CivvisLineups',\s*'(\w+)',\s*'([^']+)'/g)]
     .map(([, key, label]) => [key, label]).filter(([key]) => !modes.has(key));
   const references = new Set(['stock', 'oldguard', 'wheels']);
-  const roster = ask('/rules').strategies.filter(row => !references.has(row.name));
+  // Nor does the mod offer what the site plays by name only (strategies::BY_NAME_ONLY).
+  const roster = ask('/rules').strategies.filter(row => !references.has(row.name) && !row.by_name_only);
   const ids = new Set(roster.map(row => row.name));
   assert.ok(ids.size > 1 && ids.size === roster.length, 'missing or duplicate strategy IDs');
   const labels = roster.map(row => [row.name, row.username]).sort();
