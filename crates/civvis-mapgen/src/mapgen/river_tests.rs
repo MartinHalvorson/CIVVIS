@@ -233,6 +233,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     // keeps the ones it had before a map remembered that.
     let mut floodplains: Vec<Vec<Vec<Pos>>> = Vec::new();
     let mut thaw = Vec::new();
+    let mut under_ice = Vec::new();
     let actual: Vec<String> = cases
         .iter()
         .map(|(seed, topology, script, _)| {
@@ -244,6 +245,9 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
             world.set_floodplains(Vec::new());
             thaw.push(std::sync::Arc::unwrap_or_clone(std::mem::take(
                 &mut world.polar_thaw,
+            )));
+            under_ice.push(std::sync::Arc::unwrap_or_clone(std::mem::take(
+                &mut world.polar_land,
             )));
             format!("{:016x}", world_digest(&world, &spawns))
         })
@@ -271,6 +275,12 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
         format!("{:016x}", digest_of(&thaw)),
         "16cd2fe3275c204f",
         "the polar thaw differs across platforms"
+    );
+    assert!(under_ice.iter().any(Vec::is_empty) && under_ice.iter().any(|land| !land.is_empty()));
+    assert_eq!(
+        format!("{:016x}", digest_of(&under_ice)),
+        "bba28c123e2e9215",
+        "the land under the ice differs across platforms"
     );
 }
 
@@ -1699,6 +1709,76 @@ fn a_poled_world_grows_snow_tundra_and_a_sea_ice_band() {
 
 /// A large rise can cross several rows in one step. Even then, each tile
 /// has to be reachable from an edge through the ice melting with it.
+/// Some poles have land under their ice and some have none, and nothing on the
+/// map says which: it is under ice, and no other land is beside it.
+#[test]
+fn some_poles_have_land_under_their_ice() {
+    let rules = Rules::embedded();
+    let mut poles = [0; 2];
+    for topology in [FLAT, GLOBE] {
+        for seed in 0..12 {
+            let mut rng = Rng::new(75_742 + seed);
+            let (world, _) = generate_with_script(
+                &rules,
+                74,
+                46,
+                6,
+                9,
+                4,
+                3,
+                MapScript::Continents,
+                topology,
+                POLED,
+                &mut rng,
+            );
+            let land = &world.polar_land;
+            assert!(land.is_sorted());
+            let north = |pos: Pos| world.lon_lat(pos).1 >= 0.0;
+            for pole in [false, true] {
+                let here: BTreeSet<Pos> =
+                    land.iter().copied().filter(|p| north(*p) == pole).collect();
+                poles[usize::from(!here.is_empty())] += 1;
+                let Some(&first) = here.iter().next() else {
+                    continue;
+                };
+                let ice = world
+                    .tiles
+                    .iter()
+                    .filter(|(p, t)| t.feature.as_deref() == Some("ice") && north(**p) == pole)
+                    .count();
+                assert!(
+                    (5..=ice * 7 / 10).contains(&here.len()),
+                    "{} of {ice}",
+                    here.len()
+                );
+                for &pos in &here {
+                    let tile = &world.tiles[&pos];
+                    assert_eq!(tile.feature.as_deref(), Some("ice"));
+                    assert!(rules.is_water(tile));
+                    let beside = world.neighbors(pos);
+                    assert!(beside.iter().all(|n| rules.is_water(&world.tiles[n])));
+                }
+                // One landmass.
+                let mut reached = BTreeSet::from([first]);
+                let mut next = vec![first];
+                while let Some(pos) = next.pop() {
+                    for n in world.neighbors(pos) {
+                        if here.contains(&n) && reached.insert(n) {
+                            next.push(n);
+                        }
+                    }
+                }
+                assert_eq!(reached, here);
+            }
+        }
+    }
+    let [bare, land] = poles;
+    assert!(
+        bare >= 12 && land >= 12,
+        "{land} of 48 poles have land, {bare} have none"
+    );
+}
+
 #[test]
 fn polar_ice_opens_from_the_rim_on_both_shapes() {
     let rules = Rules::embedded();
