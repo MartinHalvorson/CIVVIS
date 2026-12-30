@@ -36,38 +36,38 @@ use crate::{civ6, routes};
 
 /// Answer the request on one connection.
 pub(super) fn handle(stream: &mut TcpStream, sh: &Shared) {
-    let Some(request) = Request::read(stream) else {
+    let Some(mut request) = Request::read(stream) else {
         return;
     };
-    let (method, target, body) = (
-        request.method.as_str(),
-        request.target.as_str(),
-        &request.body,
-    );
-    let path = request_path(target);
+    let path = request_path(request.target.as_str());
     // One half of a split screen has a session of its own; the requests that
     // concern a world are answered from it and go no further.
-    if let Some(pane) = panes::named(target, request.sender.referer.as_deref()) {
+    if let Some(pane) = panes::named(request.target.as_str(), request.sender.referer.as_deref()) {
         let asked = panes::Asked {
-            method,
+            method: request.method.as_str(),
             path,
-            target,
-            parsed: body,
+            target: request.target.as_str(),
+            parsed: &request.body,
         };
         if let Some(answer) = panes::socket::route(sh, pane, &asked) {
             respond_json(stream, &answer);
             return;
         }
     }
-    if let Some(line) = control_request_line(method, path, &request.sender, body, SystemTime::now())
-    {
+    if let Some(line) = control_request_line(
+        request.method.as_str(),
+        path,
+        &request.sender,
+        &request.body,
+        SystemTime::now(),
+    ) {
         eprintln!("{line}");
     }
-    if let Err(error) = crate::protocol::validate_request(body) {
+    if let Err(error) = crate::protocol::validate_request(&request.body) {
         respond_json(stream, &json!({"error": error}));
         return;
     }
-    if method == "GET" {
+    if request.method == "GET" {
         if viewer_path(path) {
             respond(stream, "200 OK", "text/html; charset=utf-8", &index_html());
             return;
@@ -81,13 +81,18 @@ pub(super) fn handle(stream: &mut TcpStream, sh: &Shared) {
             return;
         }
     }
-    match (method, path) {
+    match (request.method.as_str(), path) {
         // The two that are not JSON made first and sent after.
-        ("GET", "/state") => send_state(stream, sh, target),
+        ("GET", "/state") => send_state(stream, sh, request.target.as_str()),
         ("GET", "/save") => {
             respond(stream, "200 OK", "application/json", &save_of(sh));
         }
-        _ => match answer(sh, method, target, body) {
+        _ => match answer(
+            sh,
+            request.method.as_str(),
+            request.target.as_str(),
+            &mut request.body,
+        ) {
             Some(answer) => {
                 respond_json(stream, &answer);
             }
@@ -104,7 +109,7 @@ pub(super) fn handle(stream: &mut TcpStream, sh: &Shared) {
 }
 
 /// What every other route says, or `None` for one there is not.
-fn answer(sh: &Shared, method: &str, target: &str, body: &Value) -> Option<Value> {
+fn answer(sh: &Shared, method: &str, target: &str, body: &mut Value) -> Option<Value> {
     Some(match (method, request_path(target)) {
         // The process and the machine it is on.
         ("GET", "/runtime") => runtime(sh),
@@ -174,9 +179,9 @@ fn answer(sh: &Shared, method: &str, target: &str, body: &Value) -> Option<Value
         // `{"game": {…}}` for a save the player uploaded from somewhere else.
         // The AIs' transient plans are rebuilt; the serialized game keeps the
         // authoritative RNG and world state.
-        ("POST", "/load") => match body["name"].as_str() {
-            Some(name) => load_by_name(sh, name),
-            None => load_uploaded(sh, body),
+        ("POST", "/load") => match body["name"].as_str().map(str::to_string) {
+            Some(name) => load_by_name(sh, &name),
+            None => load_uploaded(sh, std::mem::take(body)),
         },
         ("POST", "/new") => new_game(sh, body),
         ("POST", "/next-game-settings") => next_game_settings(sh, body),
@@ -484,7 +489,7 @@ fn save_by_name(sh: &Shared, body: &Value) -> Value {
 
 /// `/load` with a save the player uploaded, and with each turn of a live game
 /// of Civilization VI (`tools/follow.py`).
-fn load_uploaded(sh: &Shared, body: &Value) -> Value {
+fn load_uploaded(sh: &Shared, body: Value) -> Value {
     let mut session = lock_or_recover(&sh.session);
     let result = routes::load_uploaded(&mut session, body);
     let loaded = result.is_ok().then(|| {
