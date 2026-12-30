@@ -789,13 +789,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end
 		-- What each city is building with a turn or less to go, and as `research` the
 		-- technology that a turn's science completes. The planner takes all of it for
-		-- finished and chooses what comes next (`foresee` in session/ahead.rs).
+		-- finished and chooses what comes next (`foresee` in session/ahead.rs). Below 0 the
+		-- game sees no end to a build (CityPanel.lua:388), and neither does the planner.
 		local function finishing(player)
 			local at = {};
 			each(player, "GetCities", function(city)
 				local queue = city:GetBuildQueue();
 				local builds, left = queue:GetCurrentProductionTypeHash(), queue:GetTurnsLeft();
-				if builds ~= 0 and type(left) == "number" and left <= 1 then at[city:GetID()] = builds; end
+				if builds ~= 0 and type(left) == "number" and left >= 0 and left <= 1 then at[city:GetID()] = builds; end
 			end);
 			pcall(function()
 				local techs = player:GetTechs();
