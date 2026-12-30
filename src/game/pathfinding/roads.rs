@@ -6,6 +6,7 @@
 //! took a Settler 12 to 15% more turns, and a Scout or a Horseman 21 to 25%. The search here
 //! prices a road as the walk will be charged for it, turn by turn.
 use super::*;
+use std::sync::Weak;
 
 /// Movement in quarters: a Railroad's step, the least there is.
 fn quarters(moves: f64) -> u32 {
@@ -37,6 +38,27 @@ struct Reached {
     steps: u32,
 }
 
+/// How many kinds of unit keep the prices of their steps: few move far in one plan.
+const KEPT_PAYERS: usize = 4;
+/// Five bits of a tile's prices for each of its six neighbours.
+const PRICE_BITS: u32 = 5;
+const PRICES: u32 = 1 << PRICE_BITS;
+
+/// What steps cost one kind of unit on one board, in quarters, as far as a search has asked.
+/// Searches go over the same ground again and again: of the prices in recorded games 85% were
+/// known, and 98% where they took longest.
+pub(super) struct StepPrices {
+    /// The tiles, the cities on them and the rules that were read. They are not kept alive.
+    board: u64,
+    cities: Weak<Vec<u32>>,
+    rules: Weak<Rules>,
+    payer: movement::StepPayer,
+    /// By the tile a step leaves: its price to each neighbour, the first in the lowest bits. 0
+    /// is a price that is not known, or that is too high to keep, or a step across a shore,
+    /// which may hang on more than the two tiles.
+    from: Vec<u32>,
+}
+
 /// One search's tiles, and those still to look on from. These wait by the least that a road
 /// through them can spend past the start. The newest of a kind goes first: it is furthest on.
 #[derive(Default)]
@@ -48,9 +70,42 @@ pub(super) struct Roads {
     held: (usize, usize),
     /// A first step leads off the ground this unit's roads keep to.
     pub(super) first_step_off_ground: bool,
+    /// The newest last.
+    pub(super) prices: Vec<StepPrices>,
 }
 
 impl Roads {
+    /// The prices known of `unit`'s steps on this board, for the search to add to.
+    fn take_prices(&mut self, g: &Game, unit: &Unit) -> StepPrices {
+        let board = g.map.tiles.state_id();
+        let cities = g.city_by_pos.slots();
+        let payer = g.step_payer(unit);
+        let known = self.prices.iter().position(|kept| {
+            kept.board == board
+                && board != 0
+                && kept.payer == payer
+                && std::ptr::eq(kept.cities.as_ptr(), Arc::as_ptr(cities))
+                && std::ptr::eq(kept.rules.as_ptr(), Arc::as_ptr(&g.rules))
+        });
+        if let Some(known) = known {
+            return self.prices.remove(known);
+        }
+        let mut from = if self.prices.len() < KEPT_PAYERS {
+            Vec::new()
+        } else {
+            self.prices.remove(0).from
+        };
+        from.clear();
+        from.resize(g.map.tiles.len(), 0);
+        StepPrices {
+            board,
+            cities: Arc::downgrade(cities),
+            rules: Arc::downgrade(&g.rules),
+            payer,
+            from,
+        }
+    }
+
     fn begin(&mut self, tiles: usize) {
         if self.reached.len() < tiles {
             self.reached.resize(tiles, Reached::default());
@@ -173,7 +228,7 @@ impl Game {
         let tables = movement::movement_tables(&self.rules);
         let terms = self.step_terms(unit);
         let position = self.step_on_tile(unit);
-        let mut allowance = self.flood_allowance_for(unit);
+        let (mut allowance, one_on_all_ground) = self.flood_allowance_and_reach(unit);
         let mut whole_on = |at: movement::StepPosition<'_>| quarters(allowance(at)).max(1);
         let here = &tiles[start];
         let wet = tables.is_water(here);
@@ -204,8 +259,18 @@ impl Game {
             });
             steps as u32 * per_tile
         };
+        // The Movement a unit has where a night ends, ashore and aboard, once it was asked.
+        let mut on_all_ground = [0; 2];
+        let mut room_on = |at: movement::StepPosition<'_>| {
+            let kept = &mut on_all_ground[usize::from(at.embarked)];
+            if *kept == 0 || !one_on_all_ground {
+                *kept = whole_on(at).min(day - 1);
+            }
+            *kept
+        };
         let city_slots = self.city_by_pos.slots().as_slice();
         let adjacent = self.map.cached_neighbor_indices();
+        let mut prices = roads.take_prices(self, unit);
 
         roads.begin(tiles.len());
         let search = roads.search;
@@ -219,6 +284,7 @@ impl Game {
         let kind = ahead(start) as usize;
         roads.held = (kind, kind);
         roads.wait(kind, least, start as u32);
+        let mut end = None;
         while let Some((kind, spent, at)) = roads.next() {
             let at = at as usize;
             if roads.reached[at].spent != spent {
@@ -226,16 +292,15 @@ impl Game {
             }
             let from = &tiles[at];
             if kind as u32 + least == spent {
-                return Some(roads.road_to(at, tiles));
+                end = Some(at);
+                break;
             }
             let steps = roads.reached[at].steps + 1;
             let used = spent % day;
             let left = if used == 0 { 0 } else { day - used };
             let night = spent + left;
             let departure = position(from);
-            let whole = whole_on(departure).min(day - 1);
-            let river = from.river_edges != [false; 6] && !tables.is_water(from);
-            let bridge = from.wonder == Some(tables.golden_gate_bridge);
+            let whole = room_on(departure);
             // No way on from here spends less than this, so a tile already reached for that
             // or less is passed over before its step is priced.
             let least_step = if from.road == 0 {
@@ -252,15 +317,20 @@ impl Game {
                     &uncached
                 }
             };
-            let beside = neighbors
-                .as_slice()
-                .iter()
-                .map(|&index| (index as usize, false));
-            let ways = tunnels
+            let beside = neighbors.as_slice();
+            let exits = tunnels
                 .as_deref()
                 .map_or_else(Vec::new, |tunnels| self.ways_through(tunnels, unit, at));
-            let exits = ways.into_iter().map(|index| (index, true));
-            for (index, through) in beside.chain(exits) {
+            let mut known_prices = prices.from[at];
+            for way in 0..beside.len() + exits.len() {
+                let through = way >= beside.len();
+                let index = if through {
+                    exits[way - beside.len()]
+                } else {
+                    beside[way] as usize
+                };
+                let known_price = known_prices % PRICES;
+                known_prices /= PRICES;
                 let there = &roads.reached[index];
                 let known = there.search == search;
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
@@ -270,24 +340,37 @@ impl Game {
                     continue;
                 }
                 let tile = &tiles[index];
-                let arrival = position(tile);
-                let cost = quarters(if through {
-                    self.trip_price(&terms, from, tile)
+                let mut price = || {
+                    let arrival = position(tile);
+                    let price = quarters(if through {
+                        self.trip_price(&terms, from, tile)
+                    } else {
+                        self.price_step_for_flood(
+                            &terms,
+                            tables,
+                            departure,
+                            at,
+                            from.road,
+                            from.river_edges != [false; 6] && !tables.is_water(from),
+                            from.wonder == Some(tables.golden_gate_bridge),
+                            &mut facility,
+                            arrival,
+                            index,
+                            city_slots,
+                        )
+                    });
+                    (price, departure.embarked != arrival.embarked)
+                };
+                let (cost, shore) = if known_price != 0 {
+                    debug_assert_eq!(price(), (known_price, false));
+                    (known_price, false)
                 } else {
-                    self.price_step_for_flood(
-                        &terms,
-                        tables,
-                        departure,
-                        at,
-                        from.road,
-                        river,
-                        bridge,
-                        &mut facility,
-                        arrival,
-                        index,
-                        city_slots,
-                    )
-                });
+                    let (cost, shore) = price();
+                    if !through && !shore && cost < PRICES {
+                        prices.from[at] |= cost << (PRICE_BITS * way as u32);
+                    }
+                    (cost, shore)
+                };
                 let (night, left) = if left == 0 || (left < cost && left < whole) {
                     // Tomorrow, with all of its movement.
                     (night + day, whole)
@@ -299,16 +382,17 @@ impl Game {
                 }
                 // No tile leaves a unit more than it would have there after a night, and one
                 // that goes aboard or ashore pays for that out of what it would have there.
-                let crosses_shore = departure.embarked != arrival.embarked
-                    && terms.amphibious <= 0.0
-                    && !terms.ignores_shores;
-                let left = if crosses_shore {
-                    let room = whole_on(arrival).min(day - 1);
-                    left.min(room).saturating_sub(cost)
+                let pays_for_shore = shore && terms.amphibious <= 0.0 && !terms.ignores_shores;
+                let left = if pays_for_shore {
+                    left.min(room_on(position(tile))).saturating_sub(cost)
                 } else if left <= cost + ONE_MOVE {
                     left.saturating_sub(cost)
                 } else {
-                    let room = whole_on(arrival).min(day - 1);
+                    let room = if one_on_all_ground && !shore {
+                        whole
+                    } else {
+                        room_on(position(tile))
+                    };
                     (left - cost).min(room)
                 };
                 let after = night - left;
@@ -337,7 +421,8 @@ impl Game {
                 roads.wait(kind as usize, after, index as u32);
             }
         }
-        None
+        roads.prices.push(prices);
+        end.map(|at| roads.road_to(at, tiles))
     }
 
     /// `uid` asked for another road and was answered without a search: the one kept for it is no

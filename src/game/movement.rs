@@ -1221,6 +1221,15 @@ pub(super) struct StepPosition<'a> {
     pub(super) embarked: bool,
 }
 
+/// Two units for which this is the same pay the same for every step on one board.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct StepPayer {
+    terms: StepTerms,
+    embarks: bool,
+    /// Where the host saw the unit aboard or ashore against what the ground there says.
+    seen_otherwise: Option<(Pos, bool)>,
+}
+
 #[derive(Clone, Copy)]
 enum AllowanceTerrain {
     Ordinary,
@@ -1921,6 +1930,22 @@ impl Game {
         StepPosition {
             tile,
             embarked: tables.is_embarked_on(unit, tile),
+        }
+    }
+
+    /// All that a step's price reads of `unit`, and whether the step leads across a shore.
+    pub(super) fn step_payer(&self, unit: &Unit) -> StepPayer {
+        let tables = movement_tables(&self.rules);
+        let embarks = (tables.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0;
+        let by_the_ground = |pos: Pos| {
+            let tile = self.map.get(pos)?;
+            Some(embarks && tables.is_water(tile) && !tables.is_walked_water(tile))
+        };
+        StepPayer {
+            terms: self.step_terms_with_tables(unit, tables),
+            embarks,
+            seen_otherwise: (unit.host_embarked)
+                .filter(|&(pos, embarked)| by_the_ground(pos) != Some(embarked)),
         }
     }
 
@@ -2643,6 +2668,15 @@ impl Game {
         &'a self,
         unit: &'a Unit,
     ) -> impl FnMut(StepPosition<'_>) -> f64 + 'a {
+        self.flood_allowance_and_reach(unit).0
+    }
+
+    /// [`Self::flood_allowance_for`], and whether it is one on all ground: the tile only tells
+    /// whether the unit is aboard there.
+    pub(super) fn flood_allowance_and_reach<'a>(
+        &'a self,
+        unit: &'a Unit,
+    ) -> (impl FnMut(StepPosition<'_>) -> f64 + 'a, bool) {
         let uid = unit.id;
         let cap = self.unit_moves_cap_for(unit);
         let tables = movement_tables(&self.rules);
@@ -2651,7 +2685,9 @@ impl Game {
         let has_emergencies = !self.active_emergencies.is_empty();
         let ground = self.favored_ground(unit, tables);
         let mut allowances = [[[None; 3]; 3]; 2];
-        move |at| {
+        let one_on_all_ground =
+            matches!(cap, MovesCap::Own) && !is_chariot && !has_emergencies && ground.is_none();
+        let allowance = move |at: StepPosition<'_>| {
             if !matches!(cap, MovesCap::Own) {
                 return self.capped_moves_at(uid, &cap, at.tile.pos);
             }
@@ -2683,7 +2719,8 @@ impl Game {
             };
             let slot = &mut allowances[emergency as usize][terrain as usize][usize::from(favored)];
             *slot.get_or_insert_with(|| self.unit_allowance(unit, conditions))
-        }
+        };
+        (allowance, one_on_all_ground)
     }
 
     #[cfg(test)]
