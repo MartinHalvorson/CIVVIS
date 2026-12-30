@@ -154,6 +154,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `magnus-chop-and-cluster-diamonds` | off (unmeasured) | Opt-in gene `magnus-chop-and-cluster-diamonds`: `Public Works` / `Serfdom` charge waves, Magnus Spaceport/wonder chop placement, uncrewed chop Builder supply, and multi-city district cluster diamonds; see `advanced/magnus_chop_clusters.rs`. | 1 \| 1 |
 | `siege-assault-turn-solver` | off (unmeasured) | Opt-in gene `siege-assault-turn-solver`: joint same-turn city capture, river-aware ZoC siege ring sealing, and 2-ply counter-fire survival inside `plan_battle`; see `advanced/siege_assault_solver.rs`. | 1 \| 1 |
 | `spies-take-machiavellianism` | off (unmeasured) | Opt-in `spies-take-machiavellianism`. | 1 \| 1 |
+| `timing-push-upgrade-wave` | off (unmeasured) | Opt-in gene `timing-push-upgrade-wave`: pre-tech hull pre-builds, Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign power projection, and wave modernization; see `advanced/timing_push_wave.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

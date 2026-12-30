@@ -2164,6 +2164,30 @@ local function strategyNames()
     assert(firaxis.tip == plain, "Firaxis copy of the same leader")
     assert(jack.tip:find("CIVVIS JackOfAllTrades",1,true))
 
+    -- Lv 4 (Prince) - No bonuses (fair4) distinguishes itself from Prince with Firaxis bonuses (ai4)
+    -- right on the leader portrait tooltip.
+    local fair = world("site")
+    fair.showStrategies = true
+    fair.properties.CivvisRivalsSite1 = "1=moonshot,2=holy"
+    fair.players[0].met = {[1]=2,[2]=3}
+    fair.players[1].properties.CivvisHandicapDifficulty = 4
+    fair.players[2].properties.CivvisHandicapDifficulty = 4
+    fair.players[2].properties.CivvisHandicapLevel = 0
+    local _, fairIcon, paidIcon = ribbon(fair, 0, 1, 2)
+    local fairEvents = load(fair)
+    local fairExpected = "Leader 1 / Known empire 1[NEWLINE]Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven"..suffix
+    local paidExpected = "Leader 2 / Known empire 2[NEWLINE]Lv 4 (Prince) CIVVIS LeapOfFaith"..suffix
+    assert(fairIcon.tip == fairExpected, fairIcon.tip)
+    assert(paidIcon.tip == paidExpected, paidIcon.tip)
+    fairEvents.LocalPlayerTurnBegin()
+    assert(fairIcon.tip == fairExpected, "duplicate fair4 badge on repeated refresh")
+
+    -- Elo pace table headers in CivvisReport.xml expose hover tooltips explaining the benchmarks.
+    local xml = source("CivvisReport.xml")
+    for _, heading in ipairs({"PACE", "YOU", "PRINCE", "DEITY"}) do
+        assert(xml:find('ConsumeMouse="1"%s+ToolTip="[^"]+"%s+String="'..heading..'"'), "missing tooltip on "..heading)
+    end
+
     local hot = world("mixed",true,true)
     hot.showStrategies = true
     hot.players[2].IsHuman = constant(true)

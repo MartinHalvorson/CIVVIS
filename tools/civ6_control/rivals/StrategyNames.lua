@@ -43,8 +43,11 @@ local function strategyLabel(id, title)
     local key = strategy(player)
     if not victories[key] and key ~= "jack" and key ~= "forward" and key ~= "foundry" then return end
     local label = "CIVVIS " .. lineups[key]
-    local level = opponentLevel(player)
-    if bonusNames[level] then label = "Lv " .. level .. " (" .. bonusNames[level] .. ") " .. label end
+    local level, fair = opponentLevel(player)
+    if bonusNames[level] then
+        local tier = fair and (bonusNames[level] .. ", no bonuses") or bonusNames[level]
+        label = "Lv " .. level .. " (" .. tier .. ") " .. label
+    end
     if strategyVersion ~= "" then label = label .. " " .. strategyVersion end
     local tail = "[NEWLINE]" .. label
     if title:sub(-#tail) == tail then return end
