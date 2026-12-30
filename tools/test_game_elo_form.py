@@ -5,6 +5,7 @@ import json
 import math
 import pathlib
 import random
+import statistics
 import sys
 import unittest
 
@@ -32,15 +33,25 @@ class Form(unittest.TestCase):
         logs = {f"strategy_elo{log}" for log, _, _ in form.SETUPS.values()}
         self.assertEqual(logs, {path.stem for path, _ in history.FITS})
         for name, setup in json.loads(form.OUT.read_text(encoding="utf-8")).items():
-            self.assertEqual(setup["elo"]["stock"], 1000.0, name)
+            self.assertEqual(statistics.median(setup["elo"].values()), form.MIDDLE_ELO, name)
 
     def test_it_follows_an_agent_that_changed_and_leaves_one_that_did_not(self):
         rng = random.Random(7)
         before = {"stock": 1000, "steady": 1300, "better": 1200}
         log = tables(before, "1", 800, rng) + tables({**before, "better": 1500}, "2", 800, rng)
         now = form.form(log)
-        self.assertAlmostEqual(now["steady"], 1300, delta=60)
-        self.assertGreater(now["better"], 1420)
+        self.assertAlmostEqual(now["steady"] - now["stock"], 300, delta=60)
+        self.assertGreater(now["better"] - now["stock"], 420)
+
+    def test_an_agent_that_gets_worse_does_not_move_the_others(self):
+        # The site's own rival has a number on this scale and no games in these logs.
+        rng = random.Random(9)
+        before = {"stock": 1000, "one": 1450, "two": 1500, "three": 1550, "four": 1600}
+        log = tables(before, "1", 1500, rng)
+        then, now = form.form(log), form.form(log + tables({**before, "stock": 400}, "2", 1500, rng))
+        self.assertLess(now["stock"], then["stock"] - 100)
+        for name in ("one", "two", "three", "four"):
+            self.assertAlmostEqual(now[name], then[name], delta=45, msg=name)
 
     def test_only_even_tables_between_agents_count(self):
         log = tables({"stock": 1000, "one": 1200}, "1", 200, random.Random(3))

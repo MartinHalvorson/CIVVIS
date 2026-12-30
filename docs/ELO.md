@@ -1465,11 +1465,38 @@ Log loss on tables between agents, by the published rating and by this:
 | 125 to 150 | 0.73 | 0.73 | 0.32 | 0.33 | 0.81 | 0.81 |
 | 150 and later | 0.74 | 0.73 | 0.25 | 0.26 | 0.68 | 0.68 |
 
+The next rating run (2026-12-29) was played after all of that was fitted. Log loss of
+**START** on its tables, by the ratings and by the strengths of the day before:
+
+| Table | Tables | An even chance | By rating | By this | Change |
+| --- | --- | --- | --- | --- | --- |
+| Four players, every victory | 480 | 1.386 | 1.004 | 0.931 | −0.073 ± 0.016 |
+| Four players, no Diplomatic | 480 | 1.386 | 1.023 | 0.972 | −0.051 ± 0.011 |
+| Six players, every victory | 180 | 1.792 | 1.195 | 0.950 | −0.244 ± 0.044 |
+| Six players, no Diplomatic | 180 | 1.792 | 1.414 | 1.219 | −0.195 ± 0.040 |
+| Six players, no Diplomatic or Religious | 180 | 1.792 | 1.518 | 1.472 | −0.046 ± 0.019 |
+| Six players, Science alone | 180 | 1.792 | 1.522 | 1.435 | −0.087 ± 0.025 |
+| Six players, Culture alone | 180 | 1.792 | 1.523 | 1.433 | −0.090 ± 0.025 |
+| Six players, Religious alone | 180 | 1.792 | 1.636 | 1.454 | −0.182 ± 0.054 |
+| Six players, Diplomatic alone | 180 | 1.792 | 1.484 | 1.418 | −0.066 ± 0.028 |
+| Six players, Domination alone | 180 | 1.792 | 1.518 | 1.499 | −0.018 ± 0.019 |
+| Six players, Score alone | 180 | 1.792 | 1.546 | 1.474 | −0.072 ± 0.016 |
+| Two players, every victory | 540 | 0.693 | 0.474 | 0.434 | −0.040 ± 0.010 |
+| Two players, no Religious | 540 | 0.693 | 0.508 | 0.377 | −0.131 ± 0.008 |
+
+Over all 3,660 tables the change is −0.091 ± 0.006. For Domination alone it could be chance.
+
+The strengths are told from the middle agent, at 1500. The site's own rival plays in no
+rating run and keeps the number the fit gave it on this scale, so it is taken to keep pace
+with the middle agent. Told from `stock`, as they first were, the others rose by 100 to 165
+points at that run and the site's own rival was said to win 21% of the four-player tables
+where it had won 36%. Now it is said to win 37%.
+
 A table has one winner, and one daily run is only some 180 six-player tables of a kind.
 So a rating run also writes down each seat's `finish` ("In self-play", below), and who
 finished ahead of whom behind the winner counts for a quarter of a win, with 0.4 of a
-strength taken to show in it. Rows from before 2026-12-30 have no `finish` and count by
-their winner alone. Log loss on who wins other tables, by strengths learned from so many:
+strength taken to show in it. Runs before 2026-12-29's have no `finish` and count by
+their winners alone. Log loss on who wins other tables, by strengths learned from so many:
 
 | Tables | Six players: wins | and placings | Four players: wins | and placings |
 | --- | --- | --- | --- | --- |
