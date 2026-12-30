@@ -322,9 +322,27 @@ impl AdvancedAi {
             return true;
         }
         self.meets_the_converter_early(g, pid, rival)
+            || (self.converter_gets_no_pact && Self::faith_is_on_the_march(g, pid, rival, faith))
             || Self::we_are_the_last_holdout(g, pid, rival)
             || self.faith_at_match_point(g, rival)
             || self.local_conversion_wave(g, pid, rival, faith).is_some()
+    }
+
+    /// `converter-gets-no-pact`: whether `faith`, which `rival` founded, holds
+    /// a third civilization or leans on a city of ours. A pact signed after
+    /// that outlasts the conversions still missing: of 25 simulated six-player
+    /// games a Religion seat won against five of ours that all answered it at
+    /// match point, the last holdout was its declared friend in 23, with
+    /// soldiers standing beside converters they had no right to condemn.
+    fn faith_is_on_the_march(g: &Game, pid: usize, rival: usize, faith: &str) -> bool {
+        Self::our_cities_on_the_faith(g, pid, faith) > 0
+            || g.players.iter().any(|other| {
+                other.alive
+                    && other.is_major()
+                    && other.id != pid
+                    && other.id != rival
+                    && g.civ_follows_religion(other.id, faith)
+            })
     }
 
     /// Whether a match-point founder's visible spreaders and leaning cities

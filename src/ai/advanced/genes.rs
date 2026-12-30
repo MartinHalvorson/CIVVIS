@@ -2273,6 +2273,11 @@ pub const GENES: &[Gene] = &[
     // condemn the spreaders of a faith one civilization short of its victory.
     // See `advanced/religious_interception.rs`.
     Gene { tag: "every-goal-intercepts-the-faith", field: "every_goal_intercepts_the_faith", kind: Kind::OptIn, enable: AdvancedAi::enable_every_goal_intercepts_the_faith, disable: AdvancedAi::disable_every_goal_intercepts_the_faith },
+    // `converter-gets-no-pact`: rides `faith-war-at-match-point-2`. A
+    // friendship signed while a faith was already converting others kept our
+    // soldiers off its converters to the end. See
+    // `advanced/faith_war_at_match_point_2.rs`, `faith_is_on_the_march`.
+    Gene { tag: "converter-gets-no-pact", field: "converter_gets_no_pact", kind: Kind::OptIn, enable: AdvancedAi::enable_converter_gets_no_pact, disable: AdvancedAi::disable_converter_gets_no_pact },
     // `counterweight-finishes-one-shrine`: live Emperor G425 queued its one
     // Hindu city's Shrine 19 times (turns 86-92) while the siege reservation
     // replaced it with a Trebuchet each turn, started Holy Sites in five

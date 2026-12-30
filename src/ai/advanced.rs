@@ -6998,6 +6998,10 @@ pub struct AdvancedAi {
     /// war while the faith stands at match point. See
     /// `advanced/religious_interception.rs`. Off by default.
     every_goal_intercepts_the_faith: bool,
+    /// `converter-gets-no-pact`: no friendship or alliance with a founder
+    /// whose faith already holds a third civilization or leans on a city of
+    /// ours. See `advanced/faith_war_at_match_point_2.rs`. Off by default.
+    converter_gets_no_pact: bool,
     /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
     /// as the Amenity shortage wants.
