@@ -41,6 +41,12 @@
   .fair-elo-checks label:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); color: #fff; }
   .fair-elo-checks label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   .fair-elo-checks input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  /* The levels Cheating lists, a check each: a line of their own under the
+     checks, there while Cheating is checked. */
+  .fair-elo-levels { flex: 1 0 100%; align-items: center; justify-content: flex-end; }
+  .fair-elo-levels[hidden] { display: none; }
+  .fair-elo-levels-name { color: var(--muted); font-size: 12px; font-weight: 600; }
+  .fair-elo-levels label { min-height: 28px; font-size: 12px; }
   .fair-elo-sub { margin: 0 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
   .fair-elo-sub b { display: block; color: var(--text); font-size: 13px; font-weight: 600; }
   .fair-elo-hint { margin: 0 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -227,6 +233,8 @@
     .fair-elo-table { font-size: 12.5px; }
     .fair-elo-table th, .fair-elo-table td { padding: 0 3px; }
     .fair-elo-table .is-cheat { display: none; }
+    .fair-elo-levels { justify-content: flex-start; }
+    .fair-elo-levels-name { flex: 1 0 100%; }
     .fair-elo-table .is-ident { min-width: 0; white-space: normal; line-height: 1.25; }
     .fair-elo-table td.is-ident small { display: block; margin-left: 0; font-size: 10.5px; }
     .fair-elo-table td.is-ident small[data-stars]::after { content: " " attr(data-stars); color: #f0a59f; font-weight: 700; }
@@ -271,7 +279,7 @@
   @media (pointer: coarse) {
     .fair-elo-guide summary { padding: 9px 0; }
     .fair-elo-play button { min-height: 36px; }
-    .fair-elo-checks label { min-height: 36px; }
+    .fair-elo-checks label, .fair-elo-levels label { min-height: 36px; }
     .fair-elo-hint-btn { display: inline-block; padding: 10px 0; }
     .fair-elo-table thead th button { min-height: 36px; }
   }

@@ -43,6 +43,9 @@ use crate::Pos;
 #[path = "wasm.rs"]
 pub mod wasm;
 
+#[cfg(any(test, all(target_arch = "wasm32", not(feature = "embedded-orders"))))]
+mod wasm_request;
+
 /// The site's world timed on a native build, for `civvis site-bench` and the
 /// speed tools. A child module for the same reason as `wasm` above: it plays
 /// the frame that module serves, through the same private helpers.
@@ -662,7 +665,8 @@ pub struct Params {
 /// A game of Civilization VI this session repaints (`civvis play --mirror`,
 /// and every frame `tools/follow.py` publishes through `/load`). Nothing here
 /// plays it: the host's one human slot is our live decider, a separate
-/// process, and every other major is Civilization VI's own AI.
+/// process, and every other major is Civilization VI's own AI, or at a Hot Seat
+/// table one more live decider of ours (`seats`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MirrorTable {
     /// The seat our decider plays, by player index.
@@ -671,6 +675,8 @@ pub struct MirrorTable {
     pub lane: Option<crate::strategies::LiveLane>,
     /// The AI mod the other majors play with, by the label the page prints.
     pub rivals_mod: Option<String>,
+    /// The other seats our deciders play, and the lane of each.
+    pub seats: BTreeMap<usize, crate::strategies::LiveLane>,
     /// Host readings for the playtest display only.
     pub standings: standings::Standings,
 }
@@ -3101,6 +3107,9 @@ impl Session {
                 let seat = if id == table.seat {
                     let level = crate::strategies::seat_level(&self.game, id);
                     crate::strategies::live_seat_json(table.lane, level, built.as_deref())
+                } else if let Some(&lane) = table.seats.get(&id) {
+                    let level = crate::strategies::seat_level(&self.game, id);
+                    crate::strategies::live_seat_json(Some(lane), level, None)
                 } else {
                     table
                         .standings
