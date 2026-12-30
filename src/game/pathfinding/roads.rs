@@ -46,7 +46,7 @@ const PRICES: u32 = 1 << PRICE_BITS;
 /// What steps cost one kind of unit on one board, in quarters, as far as a search has asked.
 /// Searches go over the same ground again and again: of the prices in recorded games 85% were
 /// known, and 98% where they took longest.
-struct StepPrices {
+pub(super) struct StepPrices {
     /// The tiles, the cities on them and the rules that were read.
     board: u64,
     cities: Arc<Vec<u32>>,
@@ -70,15 +70,10 @@ pub(super) struct Roads {
     /// A first step leads off the ground this unit's roads keep to.
     pub(super) first_step_off_ground: bool,
     /// The newest last.
-    prices: Vec<StepPrices>,
+    pub(super) prices: Vec<StepPrices>,
 }
 
 impl Roads {
-    #[cfg(any(test, feature = "embedded-orders"))]
-    pub(super) fn forget_prices(&mut self) {
-        self.prices = Vec::new();
-    }
-
     /// The prices known of `unit`'s steps on this board, for the search to add to.
     fn take_prices(&mut self, g: &Game, unit: &Unit) -> StepPrices {
         let board = g.map.tiles.state_id();
