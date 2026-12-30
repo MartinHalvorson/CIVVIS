@@ -969,6 +969,11 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `simultaneous-turn-initiative`: urgent stationary
+        /// defense, civilian retreat, and CPL-FFA frontier assault initiative
+        /// at the start of `TurnStructure::Simultaneous` turns; see
+        /// `advanced/simultaneous_initiative.rs`.
+        simultaneous_turn_initiative => enable_simultaneous_turn_initiative, disable_simultaneous_turn_initiative;
         /// Opt-in gene `siege-assault-turn-solver`: joint same-turn city
         /// capture, river-aware ZoC siege ring sealing, and 2-ply counter-fire
         /// survival inside `plan_battle`; see

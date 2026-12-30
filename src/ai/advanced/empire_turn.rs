@@ -88,6 +88,7 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        self.take_simultaneous_turn_initiative(g, pid);
         let prev_prod_builders = self.base.prod_tiles_call_the_builders;
         let prev_band_stage = self.base.band_plays_its_stage;
         let prev_band_bar = self.base.bands_draw_from_the_bar;
