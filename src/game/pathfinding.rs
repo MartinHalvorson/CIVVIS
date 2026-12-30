@@ -777,6 +777,17 @@ thread_local! {
         RefCell::new(TlsMovementScratch::default());
 }
 
+/// Free the regions and city ground of the boards seen so far. For a caller
+/// whose next board is a new one, as in the Workshop mod: 64 boards' regions
+/// took a rival in a long game up to 1.7 MB of memory.
+#[cfg(any(test, feature = "embedded-orders"))]
+pub(crate) fn forget_boards() {
+    ZONE_CACHE.with_borrow_mut(|sets| sets.fill_with(|| ZoneCacheSet::EMPTY));
+    BOARD_ZONES_CACHE.with_borrow_mut(|boards| *boards = Vec::new());
+    UNREACHABLE_COMPONENT_CACHE.with_borrow_mut(|parts| *parts = Vec::new());
+    BOARD_OWNER_CITY_TILES_CACHE.with_borrow_mut(|boards| *boards = Vec::new());
+}
+
 /// Flood output that preserves dense tile indices directly for `keep_stops_indexed`,
 /// eliminating per-tile `tiles.index_of` lookups and 16-byte tuple sorts.
 struct IndexedReach(Vec<(usize, Pos)>);
