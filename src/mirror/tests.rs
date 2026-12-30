@@ -13954,6 +13954,114 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
     );
 }
 
+// In Series 5 Game 5 the flag was set and the seat still saw a wounded
+// Spearman belonging to player 63 two tiles from Mbanza Kongo.
+fn visible_spearman_without_camps() -> StateSnapshot {
+    let mut state = StateSnapshot {
+        turn: 121,
+        ..StateSnapshot::default()
+    };
+    state.seat.no_barbarians = Some(true);
+    state.hostiles.push(StateUnit {
+        id: 131073,
+        kind: "UNIT_SPEARMAN".to_string(),
+        player: 63,
+        x: 3,
+        y: 3,
+        hp: 34.0,
+        ..StateUnit::default()
+    });
+    state
+}
+
+#[test]
+fn no_barbarians_still_treats_a_visible_raider_as_hostile_on_rebuild() {
+    let snapshot = open_grass_board(8);
+    let state = visible_spearman_without_camps();
+    let rebuilt = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    let game = &rebuilt.game;
+    let raider = game.units.values().find(|u| u.owner != 0).unwrap();
+    assert_eq!(raider.hp, 34);
+    let player = &game.players[raider.owner];
+    assert!(player.is_barbarian && !player.is_free_city);
+    assert!(player.alive && game.is_at_war(0, raider.owner));
+    assert!(game.barb_pid.is_none(), "the lobby still disables camps");
+    assert!(!game.at_war_with_a_major(0));
+}
+
+#[test]
+fn no_barbarians_losing_one_raider_does_not_open_the_rest_of_their_tiles() {
+    use crate::game::Action;
+    use crate::hex::offset_to_axial;
+
+    let snapshot = open_grass_board(8);
+    let mut state = visible_spearman_without_camps();
+    state.hostiles[0].hp = 1.0;
+    state.hostiles.push(StateUnit {
+        id: 65536,
+        kind: "UNIT_SPEARMAN".to_string(),
+        player: 63,
+        x: 5,
+        y: 3,
+        hp: 100.0,
+        ..StateUnit::default()
+    });
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let injured = mirror.foreign_uid_of[&131073];
+    let guard = mirror.foreign_uid_of[&65536];
+    let game = &mut mirror.game;
+    let owner = game.units[&guard].owner;
+    let unit = game.spawn_test_unit("crossbowman", 0, offset_to_axial(4, 3));
+    let target = game.units[&injured].pos;
+    game.apply(0, &Action::Ranged { unit, target }).unwrap();
+    assert!(!game.units.contains_key(&injured));
+    assert!(game.units.contains_key(&guard));
+    assert!(game.players[owner].alive && game.is_at_war(0, owner));
+    let settler = game.spawn_test_unit("settler", 0, offset_to_axial(5, 4));
+    let to = game.units[&guard].pos;
+    assert!(game.apply(0, &Action::Move { unit: settler, to }).is_err());
+}
+
+#[test]
+fn no_barbarians_sync_follows_the_observed_force_and_leaves_free_cities_alone() {
+    let snapshot = open_grass_board(8);
+    let mut state = visible_spearman_without_camps();
+    let mut raider = state.hostiles.pop().unwrap();
+    state.hostiles.push(StateUnit {
+        id: 502,
+        kind: "UNIT_WARRIOR".to_string(),
+        player: 62,
+        free: true,
+        x: 5,
+        y: 5,
+        hp: 100.0,
+        ..StateUnit::default()
+    });
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let free = mirror.game.units[&mirror.foreign_uid_of[&502]].owner;
+    assert!(mirror.game.players[free].is_free_city);
+    raider.hp = 28.0;
+    state.hostiles.push(raider);
+    state.turn += 1;
+    mirror.sync(&snapshot, &state, 0);
+    let uid = *mirror
+        .foreign_uid_of
+        .get(&131073)
+        .expect("the new hostile is visible");
+    let owner = mirror.game.units[&uid].owner;
+    assert_ne!(owner, free);
+    assert_eq!(mirror.game.units[&uid].hp, 28);
+    assert!(mirror.game.players[owner].alive && mirror.game.is_at_war(0, owner));
+    assert!(mirror.game.barb_pid.is_none());
+    state.hostiles.pop();
+    state.turn += 1;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(!mirror.foreign_uid_of.contains_key(&131073));
+    assert!(!mirror.game.players[owner].alive && !mirror.game.is_at_war(0, owner));
+    assert!(mirror.game.players[free].alive && mirror.game.is_at_war(0, free));
+    assert!(mirror.game.barb_pid.is_none());
+}
+
 /// ★★★★ A Free Cities unit is a Free Cities unit, with its wounds. `hostiles[]`
 /// carries both players' units and every entry used to land on `barb_pid` at
 /// full health (docs/FIDELITY.md, "The one-to-one map", item 3): the army that

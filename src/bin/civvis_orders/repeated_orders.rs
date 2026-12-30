@@ -35,6 +35,16 @@ pub(super) fn drop_repeated_orders(
     );
     dropped("fortify_after_move_dropped", units, ", ");
     if ai.attack_goes_once_a_turn_enabled() {
+        let mut targets = Vec::new();
+        if state.frame > 0 && state.seat.no_barbarians == Some(true) && !state.hostiles.is_empty() {
+            for order in orders.iter() {
+                if order.kind == "unit" && order.verb.as_deref() == Some("ATTACK") {
+                    if let Some(pos) = order.pos {
+                        targets.push(pos);
+                    }
+                }
+            }
+        }
         let attacks = refusals
             .attacks
             .keep_once(orders, state.turn, state.frame, |unit| {
@@ -44,6 +54,10 @@ pub(super) fn drop_repeated_orders(
                     .find(|own| own.id == unit)
                     .and_then(|own| own.attacks_remaining)
             });
+        if !attacks.is_empty() && !targets.is_empty() {
+            let held = hold_civilians_behind_missing_attacks(state, targets, orders);
+            dropped("civilian_waits_for_clear", held, ", ");
+        }
         dropped("attack_sent_this_turn", attacks, "; ");
     }
     if ai.purchases_and_founds_go_once_a_turn_enabled() {
@@ -55,6 +69,51 @@ pub(super) fn drop_repeated_orders(
         dropped("purchase_on_unpaid_board", purchases, "; ");
         dropped("found_sent_this_turn", founds, "; ");
     }
+}
+
+/// The plan can kill a raider with a repeat of an attack already sent.
+/// If that attack was removed and the raider still stands there, wait for
+/// the next observation before walking a civilian onto its tile or doing
+/// work that depends on arriving. Keep another soldier's actual attack.
+fn hold_civilians_behind_missing_attacks(
+    state: &mirror::StateSnapshot,
+    mut targets: Vec<(i32, i32)>,
+    orders: &mut Vec<Order>,
+) -> Vec<String> {
+    targets.retain(|&at| {
+        state
+            .hostiles
+            .iter()
+            .any(|u| !u.free && (u.combat > 0.0 || u.ranged > 0.0) && (u.x, u.y) == at)
+    });
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    let mut held = std::collections::BTreeSet::new();
+    orders.retain(|order| {
+        if order.kind != "unit" {
+            return true;
+        }
+        let Some(id) = order.subject else {
+            return true;
+        };
+        if held.contains(&id) {
+            return false;
+        }
+        if order.verb.as_deref() == Some("ATTACK") {
+            targets.retain(|&pos| Some(pos) != order.pos);
+        }
+        if order.verb.as_deref() == Some("MOVE_TO")
+            && order.pos.is_some_and(|pos| targets.contains(&pos))
+            && own_unit(state, id)
+                .is_some_and(|u| matches!(u.kind.as_str(), "UNIT_BUILDER" | "UNIT_SETTLER"))
+        {
+            held.insert(id);
+            return false;
+        }
+        true
+    });
+    held.into_iter().map(|id| id.to_string()).collect()
 }
 
 /// Drop every FORTIFY for a unit that has moved or fought this turn, and return
@@ -116,3 +175,7 @@ fn drop_fortify_after_a_move(
     });
     units
 }
+
+#[cfg(test)]
+#[path = "repeated_orders/tests.rs"]
+mod tests;
