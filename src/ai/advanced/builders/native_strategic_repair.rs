@@ -307,10 +307,12 @@ impl AdvancedAi {
             return None;
         }
         let current = g.units.get(&uid)?.pos;
-        let amenity_deficit = g
-            .player_city_ids(pid)
-            .into_iter()
-            .any(|cid| g.city_amenity_surplus(&g.cities[&cid]) < 0);
+        // Every city's Amenities are worked out only for a Builder with a pillaged Luxury near.
+        let amenity_deficit = std::cell::LazyCell::new(|| {
+            let _memo = g.query_memo();
+            let mut cities = g.player_city_ids(pid).into_iter();
+            cities.any(|cid| g.city_amenity_surplus(&g.cities[&cid]) < 0)
+        });
         let (_, _, _, pos, resource) = g
             .wdisk(current, 6)
             .into_iter()
@@ -328,7 +330,7 @@ impl AdvancedAi {
                 let class = g.rules.resources.get(resource)?.class.as_str();
                 let priority = match class {
                     "strategic" => 0u8,
-                    "luxury" if amenity_deficit => 1u8,
+                    "luxury" if *amenity_deficit => 1u8,
                     _ => return None,
                 };
                 if self.builder_targets.iter().any(|(other, target)| {
