@@ -2287,6 +2287,18 @@ class UserModsFolderInstallTest(unittest.TestCase):
         self.assertEqual(self.drops.call_count, 2)
         self.assertFalse(self.dlc.exists())
 
+    def test_a_league_table_and_its_mods_go_in_the_user_folder(self) -> None:
+        league = {"RunTag": "l", "League": "ffa"}
+        self.assertEqual(install.install_dir(league), self.user)
+        with patch.object(install.cpl, "sync", return_value=True) as mods:
+            self.assertEqual(install.install(league), self.user)
+        self.assertEqual({call.args for call in mods.call_args_list},
+                         {(self.mods, True), (self.dlc.parent, False)})
+        self.assertFalse(self.dlc.exists(), "nothing was written inside the app")
+        self.drops.assert_called_once()  # a stale copy in the install's tree went
+        self.assertTrue(install.uninstall())
+        self.assertFalse(self.user.exists())
+
     def test_one_mod_id_is_never_left_in_two_scanned_folders(self) -> None:
         install.install(self.UNATTENDED)  # an older build's install, or an unattended run's
         self.drops.reset_mock()
