@@ -33,7 +33,7 @@ def _sample_scoreboard(*, lv9_games: dict[str, int] | None = None) -> dict:
     cols = list(sched.COLUMN_SPECS)
     rows = [
         {
-            "kind": "agent", "id": "moonshot", "name": "MoonshotMaven", "note": "Science", "cheat": 0,
+            "kind": "agent", "id": "moonshot", "name": "MoonshotFactory", "note": "Science", "cheat": 0,
             "elo": {c: _make_cell(1950.0, 355, 120, 60) for c in cols},
         },
         {

@@ -147,7 +147,7 @@ set.
 **The draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
 seat, and each seat plays one of its five at random. The five CIVVIS seats and who
 sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
-HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven and SiegeTheDay. SwingVote sits out, because
+HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven (now MoonshotFactory) and SiegeTheDay. SwingVote sits out, because
 the Diplomatic Victory is off.
 
 **From Series 5 Game 7 on**, `tools/civ6_hotseat.py --league ffa` installs
@@ -173,7 +173,7 @@ the viewer.
 
 Leaders are the game's own names without `LEADER_`. A bold word marks a CIVVIS seat
 and its strategy: **Jack** is JackOfAllTrades, **Holy** HolyRoller (now LeapOfFaith), **Tourist**
-TouristTrap (now CultureShock), **Moonshot** MoonshotMaven, **Siege** SiegeTheDay, **Swing** SwingVote.
+TouristTrap (now CultureShock), **Moonshot** MoonshotMaven (now MoonshotFactory), **Siege** SiegeTheDay, **Swing** SwingVote.
 
 ### Series 1
 

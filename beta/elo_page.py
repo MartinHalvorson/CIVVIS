@@ -33,7 +33,7 @@ our seat's strength.
 
 Our seat in Civilization VI is the live decider playing one victory lane,
 and the agent that plays that lane in the simulator is its twin
-(`TWINS`: Science is MoonshotMaven, Religion LeapOfFaith, and so on; a seat
+(`TWINS`: Science is MoonshotFactory, Religion LeapOfFaith, and so on; a seat
 with no lane is JackOfAllTrades, the deployment genome). The twin's rating as
 published when the game began (the history's point then in force) stands for
 our seat. That one assumption, the twin plays in Civilization VI as it plays
@@ -218,7 +218,7 @@ placed as a person is, so listing them moves no other figure.
 "remove the civvis ai strats we cannot properly test for. we should only
 have testable strategies in the elo rankings"). An official game seats the
 live decider on a victory lane or on none, and that seat is rated as the
-roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, CultureShock,
+roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotFactory, CultureShock,
 LeapOfFaith, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
 strategies the site ranks (`TESTABLE`, `listed`), in the one Elo table
 (`beta/scoreboard/`, on Home, Tournaments and ELO Rankings) and on the graph. The roster's
@@ -1583,7 +1583,8 @@ def mod_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict] |
     return sorted(out, key=lambda g: g["at"])
 
 
-TOURNAMENT_RENAMES = {"HolyRoller": "LeapOfFaith", "TouristTrap": "CultureShock", "ProdMaxxer": "HammerTime"}
+TOURNAMENT_RENAMES = {"HolyRoller": "LeapOfFaith", "TouristTrap": "CultureShock", "ProdMaxxer": "HammerTime",
+                      "MoonshotMaven": "MoonshotFactory"}
 
 
 def tournament_handle(name: str) -> str:

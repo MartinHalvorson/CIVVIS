@@ -105,6 +105,19 @@
 //! same seat read the same gate from t126. Both exemptions still keep an
 //! explicit Conquest counter-war against the rival.
 //!
+//! **So do Science and Diplomacy seats** (2026-12-30). Neither lane gains
+//! from a war a rival chose, yet the city count and the siege on paper still
+//! withheld their offers. Whole simulated Deity games with every enemy
+//! hearing the turn's offer, the same maps with and without the exemption,
+//! two blocks of 750 fresh maps against RHAI and Firaxis rivals:
+//! - first block: 12 maps gained, 4 lost; seats eliminated 125 -> 119;
+//! - second block: 21 gained, 12 lost; eliminated 24 -> 21;
+//! - together: +33 -16 of 1,500, z 2.4.
+//!
+//! Most games never meet the case, so the gain is about 1 point of wins.
+//! Only a seat that plays the planning rules has it; the frozen rivals keep
+//! the rule they were measured with.
+//!
 //! **The offer.** It joins the peace gate's reasons, so every veto after it
 //! still holds (the launcher, the faith-war holdout, `faith-war-before-the-flip`,
 //! `prey-war-is-kept`), and it never asks a city: the point is to end the war.
@@ -228,10 +241,13 @@ impl AdvancedAi {
         // A Religion seat's spreaders do not enter a civilization at war with
         // it, so the same war shuts that civilization out of the religious
         // victory: see "A Religion seat ends it too" in the module.
-        let peaceful_lane = matches!(
-            self.active_victory_target(g),
-            Some(VictoryTarget::Culture | VictoryTarget::Religion)
-        ) && (plan.strategy != GrandStrategy::Conquest
+        // Nor does the war serve a Science or Diplomacy seat: see "So do
+        // Science and Diplomacy seats" in the module.
+        let peaceful_lane = match self.active_victory_target(g) {
+            Some(VictoryTarget::Culture | VictoryTarget::Religion) => true,
+            Some(VictoryTarget::Science | VictoryTarget::Diplomacy) => self.plays_planning_rules(),
+            _ => false,
+        } && (plan.strategy != GrandStrategy::Conquest
             || plan.target_player != Some(rival));
         let stronger_front = if since.is_some() && !peaceful_lane && !outgunned {
             g.players.iter().find_map(|other| {

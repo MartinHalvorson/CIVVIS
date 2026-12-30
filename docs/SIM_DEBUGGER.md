@@ -2267,7 +2267,7 @@ path). these should alert on the top section out in the distance."
   select the player strategy and make the branch. in one step. Branch:
   1100-MoonshotMaven (player strat dropdown)". The Branch control is a
   picker that lists what the branch's name would gain, the open turn and
-  each player strategy the followed world does not seat (`150-MoonshotMaven`),
+  each player strategy the followed world does not seat (`150-MoonshotFactory`),
   and picking one makes the branch (`strangeBranch`): a new world, in a box
   of its own beside the one it was made from, which is the followed world on
   the open turn (`pane-copy`) with that strategy in the seat and a colour of
@@ -2379,8 +2379,8 @@ path). these should alert on the top section out in the distance."
   its future is played again from the world it now is: what the forecast did
   not see coming changes what is seen coming. The swan is a black disc
   flagged out from the line on the turn it struck, beating while part of it
-  is still going on, and a word in the line's name: `MoonshotMaven-🦢150` is
-  MoonshotMaven's line with a black swan on turn 150. A world it is still
+  is still going on, and a word in the line's name: `MoonshotFactory-🦢150` is
+  MoonshotFactory's line with a black swan on turn 150. A world it is still
   going on in says so on its name plate.
 
 `beta/debugger_test.py` (`check_doctor_strange`) holds all of it in a browser
@@ -2504,7 +2504,7 @@ timeline on the turn the search began on, with the path's first strategy in
 the seat. It plays the path from there as the copies did (`debugPlayPlan`,
 each stretch seating its strategy), and says what it came to beside what the
 search read ("SCORE 71, as found"). Its name is the path's
-(`JackOfAllTrades-40-MoonshotMaven`), its box is in a colour of its own and
+(`JackOfAllTrades-40-MoonshotFactory`), its box is in a colour of its own and
 the sign over its far end says how the game goes on from its last turn.
 Locked, the other worlds then play on to that turn too, each with its own
 player strategy, so all of them stand on one turn again with the path beside

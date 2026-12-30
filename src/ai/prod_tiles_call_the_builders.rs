@@ -98,9 +98,10 @@ impl BasicAi {
         let mut backlog = ProductionTileBacklog::default();
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
+            let work_range = g.city_work_range(cid).max(WORK_RADIUS);
             let worked: BTreeSet<Pos> = g.city_citizen_plan(cid).worked_tiles.into_iter().collect();
             for pos in &city.owned_tiles {
-                if *pos == city.pos || g.wdist(city.pos, *pos) > WORK_RADIUS {
+                if *pos == city.pos || g.wdist(city.pos, *pos) > work_range {
                     continue;
                 }
                 let Some(tile) = g.map.get(*pos) else {
@@ -110,6 +111,10 @@ impl BasicAi {
                     || tile.is_a_building_site()
                     || tile.wonder.is_some()
                     || tile.improvement.is_some()
+                    || (!g.host_unmapped_improvements.is_empty()
+                        && g.host_unmapped_improvements.contains(pos))
+                    || (!g.host_unmapped_districts.is_empty()
+                        && g.host_unmapped_districts.contains(pos))
                 {
                     continue;
                 }

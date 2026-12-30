@@ -235,7 +235,7 @@ class RivalsBuild(unittest.TestCase):
             "JackOfAllTrades",
             "ForwardSettle",
             "HammerTime",
-            "MoonshotMaven",
+            "MoonshotFactory",
             "CultureShock",
             "LeapOfFaith",
             "SwingVote",
@@ -1493,7 +1493,7 @@ class NativeLists(unittest.TestCase):
                 ("foundry", "Industry (formerly ProdMaxxer):"),
                 ("holy", "Religion (formerly HolyRoller):"),
                 ("tourist", "Culture (formerly TouristTrap):"),
-                ("moonshot", "Science:"),
+                ("moonshot", "Science (formerly MoonshotMaven):"),
                 ("swing", "Diplomacy:"),
                 ("siege", "Domination:"),
             ):

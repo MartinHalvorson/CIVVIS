@@ -1246,7 +1246,11 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             }
         }
     }
-    let text = std::rc::Rc::new(std::fs::read_to_string(path)?);
+    let bytes = std::fs::read(path)?;
+    let text = std::rc::Rc::new(match String::from_utf8(bytes) {
+        Ok(valid) => valid,
+        Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+    });
     let generation = EVENTS_GENERATION.with(|counter| {
         counter.set(counter.get() + 1);
         counter.get()
@@ -2922,13 +2926,25 @@ pub struct Seat {
     /// Barbarians are disabled in lobby setup (`GAME_NO_BARBARIANS`).
     #[serde(default)]
     pub no_barbarians: Option<bool>,
-    /// League trade restrictions (`NO_TRADING_*`, `ALLIANCE_MILITARY=0`).
+    /// League / MPH trade restrictions (`DIPLOMATIC_DEAL`, `NO_TRADING_*`, `ALLIANCE_MILITARY=0`).
+    #[serde(default)]
+    pub no_trading_all: Option<bool>,
     #[serde(default)]
     pub no_trading_gold: Option<bool>,
     #[serde(default)]
     pub no_trading_strategics: Option<bool>,
     #[serde(default)]
     pub no_trading_favor: Option<bool>,
+    #[serde(default)]
+    pub no_trading_luxuries: Option<bool>,
+    #[serde(default)]
+    pub no_trading_greatworks: Option<bool>,
+    #[serde(default)]
+    pub no_trading_agreements: Option<bool>,
+    #[serde(default)]
+    pub no_trading_cities: Option<bool>,
+    #[serde(default)]
+    pub no_trading_captives: Option<bool>,
     #[serde(default)]
     pub no_military_alliance: Option<bool>,
     /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
@@ -4529,6 +4545,13 @@ fn spelled_node<T>(table: &crate::specmap::SpecMap<T>, civ6: &str, prefix: &str)
     // A Temple and a University are buildings, and their names begin a wonder's. Asked
     // among the wonders they are in no row, not the Temple of Artemis and the University
     // of Sankore: while a city built a Temple the board had no Temple of Artemis.
+    // Modded policies often share a one-word stem with a stock policy of a
+    // different meaning (e.g. Harmony in Diversity `POLICY_DRILL` vs stock
+    // `drill_manuals`). Policies are resolved by exact name or explicit alias,
+    // never by unique prefix.
+    if prefix == "POLICY_" {
+        return None;
+    }
     if prefix == "BUILDING_" && ["temple", "university"].contains(&base.as_str()) {
         return None;
     }
@@ -4845,6 +4868,34 @@ fn resolved_civvis_unit_name(rules: &crate::rules::Rules, civ6: &str) -> Option<
         });
     let only = matches.next()?;
     matches.next().is_none().then(|| only.to_string())
+}
+
+/// Re-resolve an existing mirrored unit's kind during persistent `LiveMirror::sync`
+/// without clobbering a previously supported unit via a zero-strength class guess.
+fn sync_mirrored_unit_name(rules: &crate::rules::Rules, u: &StateUnit) -> Option<String> {
+    if is_great_person(&u.kind) {
+        return None;
+    }
+    if let Some(name) = resolved_civvis_unit_name(rules, &u.kind) {
+        return Some(name);
+    }
+    if let Some(base) = u.base.as_ref().filter(|b| !b.is_empty()) {
+        let from_base = civvis_unit_name(base);
+        if rules.units.contains_key(&from_base) {
+            return Some(from_base);
+        }
+    }
+    if u.combat > 0.0 || u.ranged > 0.0 {
+        if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
+            if let Some(rep) = stand_ins::of_class(rules, class, u.combat, u.ranged) {
+                return Some(rep.to_string());
+            }
+        }
+        if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged) {
+            return Some(rep.to_string());
+        }
+    }
+    None
 }
 
 /// Resolve an observed unit to a ruleset unit name using exact lookup, base
@@ -5750,7 +5801,9 @@ fn host_menus_from(
             let mut plots: BTreeMap<crate::name::Name, BTreeSet<crate::Pos>> = BTreeMap::new();
             let mut saved = BTreeMap::new();
             for row in menu {
-                let Some(key) = key_of(&row.t, row.f) else {
+                let Some(key) = key_of(&row.t, row.f)
+                    .or_else(|| row.b.as_deref().and_then(|base| key_of(base, row.f)))
+                else {
                     continue;
                 };
                 // Saved work on a paused unit, building or project. A district's
@@ -5825,15 +5878,17 @@ fn host_menus_from(
             let translated: BTreeMap<String, crate::game::HostPurchaseEntry> = menu
                 .iter()
                 .filter_map(|row| {
-                    key_of(&row.t, None).map(|key| {
-                        (
-                            key,
-                            crate::game::HostPurchaseEntry {
-                                gold: row.g.and_then(reading),
-                                faith: row.f.and_then(reading),
-                            },
-                        )
-                    })
+                    key_of(&row.t, None)
+                        .or_else(|| row.b.as_deref().and_then(|base| key_of(base, None)))
+                        .map(|key| {
+                            (
+                                key,
+                                crate::game::HostPurchaseEntry {
+                                    gold: row.g.and_then(reading),
+                                    faith: row.f.and_then(reading),
+                                },
+                            )
+                        })
                 })
                 .collect();
             out.purchasable.insert(*cid, translated);
@@ -8782,7 +8837,7 @@ fn step_player_ages(ctx: &mut HostStepCtx<'_>) {
     // along the way is an artefact of how the board was assembled, so the
     // host's answer is written after it rather than before. The two calls are
     // idempotent with each other.
-    apply_player_ages(ctx.game, ctx.state);
+    apply_player_ages(ctx.game, ctx.state, ctx.unmapped);
 }
 
 fn step_host_congress(ctx: &mut HostStepCtx<'_>) {
@@ -10739,7 +10794,7 @@ impl LiveMirror {
                     // A modeled action can change the row before its native verdict.
                     // Re-read the supported type before movement or observations;
                     // the host snapshot is authoritative about its capabilities.
-                    if let Some(name) = resolved_civvis_unit_name(&self.game.rules, &unit.kind) {
+                    if let Some(name) = sync_mirrored_unit_name(&self.game.rules, unit) {
                         if let Some(live) = self.game.units.get_mut(&uid) {
                             live.kind = Name::new(&name);
                         }

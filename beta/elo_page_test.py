@@ -281,7 +281,7 @@ class Benchmark(unittest.TestCase):
         self.assertEqual((prince["now"]["games"], prince["now"]["bound"]), (2, "upper"))
         # And our agents, each from its own lane's games of that window
         # against the levels as just rated: the Science lane's one win in six
-        # at Deity puts MoonshotMaven level with it, and JackOfAllTrades,
+        # at Deity puts MoonshotFactory level with it, and JackOfAllTrades,
         # never beaten at Prince, is rated at least a little over it. With a
         # roster each has its handle; without one, its id.
         jack, moonshot = sorted(record["agents"], key=lambda agent: agent["id"])
@@ -290,8 +290,8 @@ class Benchmark(unittest.TestCase):
         self.assertEqual((moonshot["now"]["games"], moonshot["now"]["wins"], moonshot["now"]["bound"]), (window * 6, window, ""))
         self.assertEqual((jack["levels"], jack["now"]["bound"]), ([[4, 2, 2]], "lower"))
         self.assertGreater(jack["now"]["elo"], prince["now"]["elo"])
-        named = elo_page.firaxis(games, points, {"moonshot": {"name": "MoonshotMaven", "tilt": "Science"}})["agents"]
-        self.assertEqual({(a["id"], a["name"], a["tilt"]) for a in named}, {("moonshot", "MoonshotMaven", "Science"), ("jack", "jack", "")})
+        named = elo_page.firaxis(games, points, {"moonshot": {"name": "MoonshotFactory", "tilt": "Science"}})["agents"]
+        self.assertEqual({(a["id"], a["name"], a["tilt"]) for a in named}, {("moonshot", "MoonshotFactory", "Science"), ("jack", "jack", "")})
         self.assertIsNone(elo_page.firaxis([], points))
 
 
@@ -302,7 +302,7 @@ class Seats(unittest.TestCase):
 
     LEVELS = [{"level": 8, "now": {"elo": 1500.0, "margin": 60}}, {"level": 5, "now": {"elo": 900.0, "margin": 80}},
               {"level": 4, "now": None}]
-    NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"}}
+    NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "moonshot": {"name": "MoonshotFactory", "tilt": "Science"}}
 
     @staticmethod
     def games(twin: str, level: int, wins: int, played: int) -> list[dict]:
@@ -1041,7 +1041,8 @@ class Scoreboard(unittest.TestCase):
 
     def test_older_tournament_handles_match_the_current_roster(self):
         roster = elo_page.ranks.roster(ROOT)
-        for old, key in (("ProdMaxxer", "foundry"), ("TouristTrap", "tourist"), ("HolyRoller", "holy")):
+        for old, key in (("ProdMaxxer", "foundry"), ("TouristTrap", "tourist"), ("HolyRoller", "holy"),
+                         ("MoonshotMaven", "moonshot")):
             current = roster[key]["name"]
             self.assertEqual(elo_page.tournament_handle(old), current)
             self.assertEqual(elo_page.tournament_handle(current), current)
@@ -2081,7 +2082,8 @@ class TheLevelsAreToldApart(unittest.TestCase):
     def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
         for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry", "tally", "stock", "oldguard", "wheels"):
             self.assertIn(f"{key}: ", PAGE)
-        for former in ("formerly HolyRoller", "formerly TouristTrap", "formerly ProdMaxxer"):
+        for former in ("formerly HolyRoller", "formerly TouristTrap", "formerly ProdMaxxer",
+                       "formerly MoonshotMaven"):
             self.assertIn(former, PAGE)
         self.assertIn("const lineNote = (line) =>", PAGE)
         self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)

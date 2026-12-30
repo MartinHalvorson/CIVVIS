@@ -2538,7 +2538,7 @@ function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
 // Include the unrated controllers in a game you play and the mirror of a
-// Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
+// Civilization VI game ("Firaxis", "CIVVIS MoonshotFactory").
 function namedTableInPlay() {
   return Boolean(state?.players?.some(player => player.ai_username || player.ai_controller));
 }
@@ -3015,7 +3015,7 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// MoonshotMaven needs 82px in Verdana at the 9px minimum, or 89px
+// MoonshotFactory needs 88px in Verdana at the 9px minimum, or 94px
 // with the star for a customized agent. Allow for the cell's insets and
 // rounding without changing saved widths or widening other games.
 function playerHudContentFloor(key) {
@@ -3023,7 +3023,7 @@ function playerHudContentFloor(key) {
   if (key !== "civ" || !playerHudShedColumns.has("player")) return floor;
   for (const player of state?.players || []) {
     const name = compactStrategyName(player);
-    if (name) floor = Math.max(floor, name.endsWith("*") ? 98 : 92);
+    if (name) floor = Math.max(floor, name.endsWith("*") ? 103 : 97);
   }
   return floor;
 }

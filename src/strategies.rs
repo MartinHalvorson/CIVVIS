@@ -274,14 +274,14 @@ pub const ROSTER: &[PlayerStrategy] = &[
     },
     PlayerStrategy {
         id: "moonshot",
-        handle: "MoonshotMaven",
+        handle: "MoonshotFactory",
         tilt: "Science",
         blurb: "Campuses first, then a straight line to the launch pad.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Science),
         plan: OwnPlan::Ordinary,
         genes: &[],
-        aliases: &[],
+        aliases: &["MoonshotMaven"],
     },
     PlayerStrategy {
         id: "tourist",
@@ -1699,6 +1699,7 @@ mod tests {
             ("foundry", "ProdMaxxer", "HammerTime"),
             ("tourist", "TouristTrap", "CultureShock"),
             ("tally", "ScoreToSettle", "RunUpTheScore"),
+            ("moonshot", "MoonshotMaven", "MoonshotFactory"),
         ] {
             let seat = seat_json(find(id).unwrap());
             assert_eq!(seat["ai_agent"], json!(id));
@@ -1758,7 +1759,7 @@ mod tests {
     fn our_mirrored_seat_names_the_agent_it_plays() {
         // Every id the live decider accepts names the roster agent it plays.
         for (id, handle) in [
-            ("science", "CIVVIS MoonshotMaven"),
+            ("science", "CIVVIS MoonshotFactory"),
             ("culture", "CIVVIS CultureShock"),
             ("religious", "CIVVIS LeapOfFaith"),
             ("diplomatic", "CIVVIS SwingVote"),

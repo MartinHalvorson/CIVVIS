@@ -9650,6 +9650,10 @@ pub struct Player {
     pub dedications: BTreeSet<String>,
     #[serde(default)]
     pub dedication_choices: usize,
+    /// Host-offered Commemorations when a dedication choice is open
+    /// (`StateSnapshot::offered_dedications`). Empty/None outside live mirrors.
+    #[serde(skip)]
+    pub host_dedication_choices: Option<BTreeSet<Name>>,
     /// How often each Dedication trigger has fired for this civilization since
     /// the current age began, counted whether or not it was dedicated. A
     /// Dedication is a bet on your own behaviour, so the only honest estimate
@@ -9927,6 +9931,7 @@ impl Player {
             golden_age_threshold: 26,
             dedications: BTreeSet::new(),
             dedication_choices: 0,
+            host_dedication_choices: None,
             era_triggers: CowMap::new(),
             last_era_triggers: BTreeMap::new(),
             converted_cities: CowSet::new(),
@@ -11679,6 +11684,14 @@ pub struct HostMirror {
     /// reporting an undeveloped empire, CIVVIS orders another builder. One run ended
     /// with seven builders alive against an army of one.
     pub blocked_improvement_sites: Arc<BTreeSet<Pos>>,
+    /// Plots carrying a modded host improvement CIVVIS has no ruleset entry for,
+    /// rebuilt from each host tile update. Distinct from the persistent
+    /// `blocked_improvement_sites` refusal set so tiles recover once cleared.
+    pub host_unmapped_improvements: Arc<BTreeSet<Pos>>,
+    /// Plots carrying a modded host district CIVVIS has no ruleset entry for,
+    /// rebuilt on every city sync so Builder demand and worked-tile filters
+    /// never mistake a modded district for bare ground.
+    pub host_unmapped_districts: Arc<BTreeSet<Pos>>,
     /// Improvements a HOST ruleset refused on one tile, by name. A refusal that
     /// names its improvement condemns that improvement there, not the ground:
     /// only a refusal without a name lands in
@@ -12788,6 +12801,7 @@ impl Game {
         Arc::make_mut(&mut self.observed_empty_route_menus).clear();
         Arc::make_mut(&mut self.observed_city_worked_tiles).clear();
         Arc::make_mut(&mut self.observed_city_specialists).clear();
+        Arc::make_mut(&mut self.host_unmapped_districts).clear();
         for tile in self.map.tiles.values_mut() {
             tile.owner_city = None;
             let had_infrastructure =
@@ -12807,6 +12821,30 @@ impl Game {
             player.specialist_locks.clear();
             player.citizen_focus.clear();
         }
+    }
+
+    /// Effective tile work radius for `cid`: stock [`CITY_WORK_RANGE`] (3),
+    /// expanding automatically if the host reports worked or purchasable plots
+    /// further out (e.g. Workable 4th Ring mods). Zero overhead in self-play.
+    pub(crate) fn city_work_range(&self, cid: u32) -> i32 {
+        let mut range = CITY_WORK_RANGE;
+        if self.observed_city_worked_tiles.is_empty() && self.host_plot_purchases.is_empty() {
+            return range;
+        }
+        let Some(city) = self.cities.get(&cid) else {
+            return range;
+        };
+        if let Some(worked) = self.observed_city_worked_tiles.get(&cid) {
+            for &pos in worked {
+                range = range.max(self.wdist(city.pos, pos));
+            }
+        }
+        if let Some(quotes) = self.host_plot_purchases.get(&cid) {
+            for quote in quotes {
+                range = range.max(self.wdist(city.pos, quote.pos));
+            }
+        }
+        range
     }
 
     /// Give a city another number, as the live bridge does when it lays the
