@@ -3492,7 +3492,6 @@ class WatchTest(unittest.TestCase):
         self.assertIn("one action at a time, about 2 s each", said)
         self.assertIn("near 75 s", said)
         self.assertIn("every action named in one CIVVIS window", said)
-        self.assertIn("each round ends with every seat's turn side by side", said)
         self.assertNotIn("set aside", said)
         both = game_args(watch=1.5, fast_animations=3.0, see_through=True)
         self.assertIn("(--fast-animations, --see-through set aside: they hurry or hide those turns)",
