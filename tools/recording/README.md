@@ -31,6 +31,22 @@ Two things here are for it:
   rectangle of the film first shows another picture: where the CIVVIS page
   turns from the game before to this one, which is where a master opens).
 
+## A series game
+
+Every series game is filmed (`docs/SERIES.md`). `film_table.py` starts the table
+and films the Civ VI window in 4K from the main menu to the end:
+
+```
+python3 tools/recording/film_table.py --check
+python3 tools/recording/film_table.py TAG -- python3 tools/civ6_hotseat.py ... --watch 0.5 --tag TAG
+```
+
+It refuses to start a game it could not film: macOS has to let the terminal record
+the screen, the disk needs 80 GB free, and the table needs `--watch`, because
+without it a cover hides the CIVVIS seats' turns. It builds `match_recorder.swift`
+the first time. The window may be covered, moved, resized or full screen. Keep the
+run's folder beside the film: the CIVVIS view and the standings are drawn from it.
+
 `repair_victory_endings.py VIDEO... --renderer PATH --joiner PATH` preserves
 original videos and sidecars under `~/civvis-civ6-runs/clips/repairs/`, remuxes
 the existing gameplay prefix, and renders the ending (starting before victory) plus a

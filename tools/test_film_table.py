@@ -1,0 +1,86 @@
+"""A series game is filmed from its first window to its end, or it does not start."""
+import contextlib
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "recording"))
+import film_table
+
+#: Stands in for the recorder: `--check` passes; a film lasts until SIGINT, or ends at once if `short` exists.
+RECORDER = f"""#!{sys.executable}
+import json, os, signal, sys, time
+if "--check" in sys.argv: sys.exit(int(os.environ.get("FILM_CHECK", "0")))
+opt = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+here = os.path.dirname(os.path.abspath(__file__))
+def end(why):
+    json.dump(dict(duration_seconds=60, dropped=0, stop_reason=why, pid=int(opt["--pid"])), open(opt["--sidecar"], "w"))
+    sys.exit(0)
+signal.signal(signal.SIGINT, lambda *_: end("SIGINT"))
+open(opt["--out"], "w").write("film")
+if os.path.exists(here + "/short"):
+    os.remove(here + "/short"); end("window closed")
+open(here + "/filming", "w").close()
+time.sleep(30)
+"""
+
+
+class FilmTableTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.program = self.root / "recorder"
+        self.program.write_text(RECORDER)
+        self.program.chmod(self.program.stat().st_mode | stat.S_IXUSR)
+        self.out = self.root / "films" / "table"
+        quiet = contextlib.redirect_stderr(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
+
+    def table(self, code=0):
+        """A table that plays until the recorder is filming, then ends with `code`."""
+        return [sys.executable, "-c", "import os,sys,time\n"
+                f"while not os.path.exists({str(self.root / 'filming')!r}): time.sleep(.01)\n"
+                f"sys.exit({code})"]
+
+    def record(self, name):
+        return json.loads((self.out / name).read_text())
+
+    def test_the_film_ends_with_the_table_and_the_exit_code_is_the_tables(self):
+        code = film_table.play(self.table(7), self.program, self.out, find=lambda: 41, pause=.01, after=0)
+        self.assertEqual(code, 7)
+        self.assertEqual(self.record("01.json"), dict(duration_seconds=60, dropped=0, stop_reason="SIGINT", pid=41))
+
+    def test_a_window_that_closes_is_followed_by_the_next_one_in_a_new_file(self):
+        (self.root / "short").touch()
+        pids = iter([41, None, 42])
+        film_table.play(self.table(), self.program, self.out, find=lambda: next(pids), pause=.01, after=0)
+        self.assertEqual([self.record(f"0{n}.json")["pid"] for n in (1, 2)], [41, 42])
+        self.assertEqual(self.record("01.json")["stop_reason"], "window closed")
+
+    def test_a_game_that_cannot_be_filmed_does_not_start(self):
+        started = self.root / "started"
+        command = ["g1", "--films", str(self.root / "films"), "--", sys.executable, "-c",
+                   f"open({str(started)!r}, 'w')", "--watch"]
+        with mock.patch.multiple(film_table, recorder=lambda _: self.program, game_pid=lambda: None):
+            with mock.patch.dict(os.environ, FILM_CHECK="6"):
+                self.assertEqual(film_table.main(command), 6)
+            self.assertEqual(film_table.main(command[:3] + ["--room-gb", "1e9"] + command[3:]), 6)
+            self.assertFalse(started.exists())
+            self.assertEqual(film_table.main(command[:3] + ["--room-gb", "0"] + command[3:]), 0)
+        self.assertTrue(started.exists())
+
+    def test_a_table_with_its_cover_on_is_refused(self):
+        with self.assertRaises(SystemExit):
+            film_table.main(["g1", "--", "python3", "tools/civ6_hotseat.py"])
+
+
+if __name__ == "__main__":
+    unittest.main()
