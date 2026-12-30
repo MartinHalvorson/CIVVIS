@@ -102,7 +102,7 @@ class Templates(unittest.TestCase):
         subprocess.run([bench.LUA, "-"], input=lua, text=True, check=True, timeout=10)
 
     def test_keep_data_aliases_and_unsafe_or_unprofitable_functions(self):
-        self.assertLessEqual(len(planner._ALIASES) + 10 + CAPTURES, 60)
+        self.assertLessEqual(len(planner._ALIASES) + 11 + CAPTURES, 60)
         for parts in [
             ['M.init(101,"F[0]=function(m) return 4 end")\n', "F[4]=F[3]\n"],
             functions(lambda i: f"K0+{i}"),
@@ -116,7 +116,7 @@ class Templates(unittest.TestCase):
 
     @bench.TOOLS
     def test_closure_can_use_every_page_binding_and_the_full_constant_allowance(self):
-        bindings = ["D", "F", "J", "L", "M", "N", "O", "P", "W", "floor", *planner._ALIASES]
+        bindings = ["D", "F", "J", "L", "M", "N", "O", "P", "W", "floor", "hL", *planner._ALIASES]
         chunks = functions(lambda i: ",".join([*bindings, *(str(i + n) for n in range(CAPTURES))]))
         shared = share_bodies(chunks, 5000)
         self.assertIn("local function f(slot,", shared[0])

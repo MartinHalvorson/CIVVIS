@@ -1612,12 +1612,20 @@ end
 local function quietly(open, dt)
 	if open.quiet == "loud" then return false; end
 	local seat = open.seat;
+	-- On a PC short of memory one frame can take a second. That frame says
+	-- nothing about the core, which has yet to be asked again after it.
+	dt = math.min(dt, 0.1);
 	if open.quiet == nil then
 		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
-				or not Players[seat]:IsTurnActiveComplete() or not trusted(open) then return false; end
-		if UI.IsGameCoreBusy() or UI.IsProcessingMessages() then
-			open.rest = (open.rest or 0) + dt;
-			return open.rest < 0.5;
+				or not Players[seat]:IsTurnActiveComplete() or open.turn < (wary[seat] or 0) then return false; end
+		-- A Governor appointed with the last orders gets its city only when the
+		-- core comes to it, so ask again before giving up on this seat.
+		local busy = UI.IsGameCoreBusy() or UI.IsProcessingMessages();
+		if busy or not trusted(open) then
+			-- Counted apart: a core that was busy first must not use up the Governor's wait.
+			local wait = busy and "rest" or "placing";
+			open[wait] = (open[wait] or 0) + dt;
+			return open[wait] < (busy and 0.5 or 0.2);
 		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end

@@ -2,7 +2,8 @@
 -- Active only when Quick Deals is enabled alongside CIVVIS AI fix. Quick Deals asks Civ VI's
 -- AI about a CIVVIS rival as about any other, and the rival holds the answer against its own
 -- price (Price.lua/Deals.lua), as on the trade screen: an offer is listed when both take it.
--- Its rows open the trade screen for review. Stock Firaxis rivals keep Quick Deals' behavior.
+-- Its rows open the trade screen for review. Stock Firaxis rivals keep Quick Deals' behavior, except in the Purchase tab:
+-- there every good that any rival can sell has a row of its own, at its least price (`goods` below).
 local contexts = {
     qd_offerautomator = true,
     qd_popuptab_sale = true,
@@ -76,7 +77,8 @@ local function termsKey(deal)
         local kind = item:GetType()
         local value, subtype = "", ""
         if kind == DealItemTypes.RESOURCES or kind == DealItemTypes.GREATWORK
-            or (DealItemTypes.CITIES and kind == DealItemTypes.CITIES) then
+            or (DealItemTypes.CITIES and kind == DealItemTypes.CITIES)
+            or (DealItemTypes.CAPTIVE and kind == DealItemTypes.CAPTIVE) then
             value = tostring(item:GetValueType() or "")
         end
         if kind == DealItemTypes.AGREEMENTS or kind == DealItemTypes.GREATWORK then
@@ -123,6 +125,8 @@ if context == "qd_offerautomator" then
     local fetchJob, exchangeJob, mtgJob, hasPending = nil, nil, nil, false
     -- The rival whose own terms are before Civ VI's AI, and the row whose Gold has just been changed.
     local named, converted = false, nil
+    -- Civ VI's AI has a whole deal of a search by goods before it, and says yes or no to that.
+    local whole = false
     local drafts, quoted, accepting = {}, {}, {}
     -- `opened`: the terms of the row whose trade screen the person has asked for.
     local sessionToken, openingFor, opened = 0, nil, nil
@@ -232,6 +236,305 @@ if context == "qd_offerautomator" then
         return job and api() and Game.GetCurrentGameTurn() == job.turn and job.token == sessionToken
     end
 
+    -- Purchase. Quick Deals puts what a rival has to spare and the person lacks into one offer, and lists nothing when all of it
+    -- together is too dear. Here every good a rival can sell is asked for by itself, its last copy too, and has a row of its own:
+    -- at the least Gold for which the rival and Civ VI's AI both let it go, or as out of reach, with what is asked. Nothing is
+    -- called priceless: a rival's own price is known however high it is, and what has none is refused only once Civ VI's AI has
+    -- turned down all the Gold the person has. Another mod's panel shows one row a rival, and gets Quick Deals' offers as before.
+    local goods = {}
+    do
+        -- What a rival sells of a stockpile at a time, besides all of it that the person has room for.
+        local BLOCK = 10
+        local addTheirs = AddAIOfferedItemsToDeal
+
+        function goods.wanted(sellingType)
+            return sellingType ~= nil and type(ITEM_TYPE) == "table" and type(DealManager.GetPossibleDealItems) == "function"
+                and ExposedMembers ~= nil and ExposedMembers.CivvisRivalsQDGoods == true
+        end
+
+        -- Every good of the chosen kind that the trade screen would let the rival sell.
+        local function listOf(pid, other, selling, subtype)
+            local list, deal = {}, outgoing(pid, other)
+            local function each(kind, take)
+                if kind == nil or not deal then return end
+                for _, entry in ipairs(DealManager.GetPossibleDealItems(other, pid, kind, deal) or {}) do
+                    -- The screen greys out the rest (DiplomacyDealView.lua:1911).
+                    if entry.IsValid ~= false or (DealValidationResult and entry.ValidationResult ~= nil
+                        and entry.ValidationResult == DealValidationResult.MISSING_DEPENDENCY) then
+                        for _, good in ipairs({take(entry)}) do
+                            good.kind, good.giver, good.taker, good.name = kind, other, pid, entry.ForTypeName
+                            list[#list + 1] = good
+                        end
+                    end
+                end
+            end
+            if selling == ITEM_TYPE.LUXURY_RESOURCES or selling == ITEM_TYPE.STRATEGIC_RESOURCES then
+                local luxury = selling == ITEM_TYPE.LUXURY_RESOURCES
+                each(DealItemTypes.RESOURCES, function(entry)
+                    local row, most = GameInfo.Resources[entry.ForType], entry.MaxAmount or 0
+                    if not row or most <= 0 or (subtype ~= nil and entry.ForType ~= subtype)
+                        or row.ResourceClassType ~= (luxury and "RESOURCECLASS_LUXURY" or "RESOURCECLASS_STRATEGIC") then
+                        return
+                    end
+                    if luxury or not g_IsXP2Active then return {value = entry.ForType, amount = 1, turns = 30} end
+                    -- What does not fit into the person's stockpile would be lost.
+                    most = math.floor(math.min(most, ResourceAmountNeeded(pid, entry.ForType, true)))
+                    if most <= 0 then return end
+                    if most <= BLOCK then return {value = entry.ForType, amount = most, turns = 0} end
+                    return {value = entry.ForType, amount = BLOCK, turns = 0}, {value = entry.ForType, amount = most, turns = 0}
+                end)
+            elseif ITEM_TYPE.FAVOR ~= nil and selling == ITEM_TYPE.FAVOR then
+                each(DealItemTypes.FAVOR, function(entry)
+                    local amount = math.floor(math.min(DIPLOMATIC_FAVOR_THRESHOLD or 20, entry.MaxAmount or 0))
+                    if amount > 0 then return {value = DIPLOMATIC_FAVOR_INDEX, amount = amount, turns = 0} end
+                end)
+            elseif selling == ITEM_TYPE.GREAT_WORKS and subtype ~= nil then
+                local wanted = GameInfo.GreatWorkObjectTypes[subtype]
+                each(DealItemTypes.GREATWORK, function(entry)
+                    local work = GameInfo.GreatWorks[entry.ForTypeDescriptionID]
+                    if work and wanted and work.GreatWorkObjectType == wanted.GreatWorkObjectType then
+                        return {value = entry.ForType, sub = entry.ForTypeDescriptionID, amount = 1, turns = 0}
+                    end
+                end)
+            elseif selling == "civvis_borders" then
+                each(DealItemTypes.AGREEMENTS, function(entry)
+                    if entry.SubType == DealAgreementTypes.OPEN_BORDERS then return {sub = entry.SubType, turns = entry.Duration} end
+                end)
+            elseif selling == "civvis_cities" then
+                -- Most of these are not for sale to anybody who could pay, so the first question is whether all their Gold would do.
+                each(DealItemTypes.CITIES, function(entry) return {value = entry.ForType, sub = entry.SubType, dear = true} end)
+            elseif selling == "civvis_captives" then
+                each(DealItemTypes.CAPTIVE, function(entry) return {value = entry.ForType, dear = true} end)
+            end
+            return list
+        end
+
+        local function put(deal, thing)
+            local kind = thing.kind
+            local item
+            if DealItemTypes.CITIES and kind == DealItemTypes.CITIES then
+                item = deal:AddItemOfType(kind, thing.giver, thing.taker, thing.sub, thing.value)
+            else
+                item = deal:AddItemOfType(kind, thing.giver)
+            end
+            if not item then return false end
+            if thing.sub ~= nil then item:SetSubType(thing.sub) end
+            if thing.value ~= nil then item:SetValueType(thing.value) end
+            -- The duration first: the most a side can pay depends on it (DiplomacyDealView.lua:874).
+            if thing.turns ~= nil then item:SetDuration(thing.turns) end
+            if (thing.amount or 0) > 0 then item:SetAmount(thing.amount) end
+            return true
+        end
+
+        -- What is on the table, to be laid out again when the person picks the row.
+        local function thingsOn(deal, pid, other)
+            local things = {}
+            for item in deal:Items() do
+                local kind, giver = item:GetType(), item:GetFromPlayerID()
+                local thing = {kind = kind, giver = giver, taker = giver == pid and other or pid, amount = item:GetAmount(), turns = item:GetDuration()}
+                if kind ~= DealItemTypes.GOLD then
+                    thing.value = item:GetValueType()
+                    if kind == DealItemTypes.AGREEMENTS or kind == DealItemTypes.GREATWORK or kind == DealItemTypes.CITIES then
+                        thing.sub = item:GetSubType()
+                    end
+                    if kind == DealItemTypes.AGREEMENTS then thing.value = nil end
+                    if (thing.turns or 0) == 0 and (kind == DealItemTypes.CITIES or kind == DealItemTypes.CAPTIVE) then thing.turns = nil end
+                end
+                things[#things + 1] = thing
+            end
+            return things
+        end
+
+        local function layOut(pid, other, things)
+            local deal = clearTable(pid, other)
+            if not deal then return nil end
+            for _, thing in ipairs(things) do
+                if not put(deal, thing) then return nil end
+            end
+            return deal
+        end
+
+        -- The good on the table with `units` of the person's Gold: what they hold first, and then a Gold a turn at a time.
+        local function bid(job, other, units)
+            local one = job.ask
+            local deal = layOut(job.pid, other, {one.good})
+            if deal and units > 0 then
+                local now = math.min(units, one.purse)
+                UpdatePlayerGoldInDeal(deal, job.pid, now, units - now)
+            end
+            return deal
+        end
+
+        local function addRow(job, other, things)
+            local one = job.ask
+            job.ask = nil
+            local deal = layOut(job.pid, other, things or {one.good})
+            local key = deal and termsKey(deal)
+            if not key then return end
+            local row = {pid = job.pid, other = other, turn = job.turn, token = job.token, ours = job.isOurs[other] == true,
+                things = thingsOn(deal, job.pid, other), key = key, name = one.good.name, short = things == nil}
+            local offer
+            if things then
+                offer = GetPlayerOfferInDeal(deal, job.pid, other, true)
+                job.found[other] = (job.found[other] or 0) + 1
+            else
+                -- Without a price of the rival's own it wants more than all the person has.
+                local price = one.least and one.least.short and one.least.price
+                offer = {PlayerId = other, OneTimeGold = price or 0, MultiTurnGold = 0, Total = price or math.huge, Equalized = true,
+                    OfferedItems = GetPlayerOfferedItemsInDeal(deal, other), HasNonGoldItem = not price,
+                    CivvisShort = {price = price or nil, gold = one.purse, income = one.most - one.purse}}
+            end
+            if not offer then return end
+            for _, item in ipairs(offer.OfferedItems or {}) do
+                item.Name = row.name
+                -- The panel sorts by the price of each.
+                if (item.Amount or 0) < 1 then item.Amount = 1 end
+            end
+            offer.Civvis = row.ours or nil
+            offer.CivvisRow = row
+            job.rows[#job.rows + 1] = {offer = offer, key = key}
+        end
+
+        -- Lays out the next question to Civ VI's AI. Notes a row for every good that is settled, and goes on with the next one.
+        -- False when nothing is left to ask of this rival.
+        local function arrange(job, other)
+            while true do
+                local one = job.ask
+                if not one then
+                    job.n = job.n + 1
+                    local good = job.goods[other][job.n]
+                    if not good then return false end
+                    local deal = layOut(job.pid, other, {good})
+                    if deal and deal:GetItemCount() > 0 and deal:Validate() == DealValidationResult.VALID then
+                        local own = GetPlayerGoldInDeal(deal, job.pid)
+                        one = {good = good, purse = math.floor(math.max(own.MaxOneTimeGold or 0, 0)), low = 0}
+                        one.most = one.purse + math.floor(math.max(own.MaxMultiTurnGold or 0, 0))
+                        if job.isOurs[other] then
+                            local ok, least = pcall(api(), "least", other, job.pid, deal)
+                            if not ok then print("CIVVIS AI fix could not price a good in Quick Deals", other, tostring(least)) end
+                            one.least = ok and least or nil
+                        end
+                        job.ask = one
+                    end
+                elseif one.least and one.least.short or one.refused then
+                    addRow(job, other, nil)
+                elseif one.least and not one.stage then
+                    one.stage, one.low, one.at = "own", one.least.lump + one.least.turnly, one.least.lump + one.least.turnly
+                    if bid(job, other, one.at) then return true end
+                    one.refused = true
+                elseif not one.high and (one.asked or one.good.dear) then
+                    one.stage, one.at = "all", one.most
+                    if one.most > one.low and bid(job, other, one.at) then return true end
+                    one.refused = true
+                elseif not one.asked then
+                    -- One side only: Civ VI's AI is asked what it would take.
+                    one.stage, one.asked = "terms", true
+                    if bid(job, other, 0) then return true end
+                    one.refused = true
+                elseif one.high - one.low <= 1 then
+                    addRow(job, other, one.things)
+                else
+                    one.stage, one.at = "between", math.floor((one.low + one.high) / 2)
+                    if bid(job, other, one.at) then return true end
+                    one.low = one.at
+                end
+            end
+        end
+
+        -- The rival's good is on the table with something for it, and the rival takes that by its own price as well.
+        local function agreed(job, other)
+            local deal, good, found = outgoing(job.pid, other), job.ask.good, false
+            if not validDeal(deal) or deal:GetItemCount(job.pid, other) == 0 then return nil end
+            for item in deal:Items() do
+                if item:GetFromPlayerID() == other and item:GetType() == good.kind
+                    and (good.kind == DealItemTypes.AGREEMENTS or good.kind == DealItemTypes.FAVOR or item:GetValueType() == good.value) then
+                    found = true
+                end
+            end
+            if not found or (job.isOurs[other] and not isApproved(other, job.pid, deal)) then return nil end
+            return thingsOn(deal, job.pid, other)
+        end
+
+        local function goOn(job, other, sessionId)
+            if arrange(job, other) then return SendDealForInspection(outgoing(job.pid, other), other, sessionId) end
+            clearTable(job.pid, other)
+            -- Quick Deals settles a deal with another AI at a click when it is still the last one it agreed to.
+            if job.found[other] == 1 and not job.isOurs[other] then
+                for _, row in ipairs(job.rows) do
+                    local its = row.offer.CivvisRow
+                    if its.other == other and not its.short and layOut(job.pid, other, its.things) then
+                        its.settles = DealManager.AreWorkingDealsEqual(job.pid, other) == true
+                    end
+                end
+            end
+            askedIn[pairKey(job.pid, other)] = sessionId
+            return nextFetch(other, sessionId)
+        end
+
+        -- Civ VI's AI has answered, with yes or no to a whole deal or with terms of its own on the table.
+        function goods.answered(job, other, sessionId, yes)
+            local one = job.ask
+            if one then
+                local things = yes and agreed(job, other)
+                if one.stage == "own" or one.stage == "terms" then
+                    if things then addRow(job, other, things) end
+                elseif things then
+                    one.high, one.things = one.at, things
+                elseif one.stage == "all" then
+                    one.refused = true
+                else
+                    one.low = one.at
+                end
+            end
+            return goOn(job, other, sessionId)
+        end
+
+        function goods.begin(job, selling, subtype)
+            job.selling, job.subtype, job.goods, job.rows, job.found, job.n = selling, subtype, {}, {}, {}, 0
+        end
+
+        AddAIOfferedItemsToDeal = function(deal, other, ...)
+            local job = fetchJob
+            if not job or not job.goods then return addTheirs(deal, other, ...) end
+            job.other, job.n, job.ask = other, 0, nil
+            job.goods[other] = listOf(job.pid, other, job.selling, job.subtype)
+            -- Quick Deals sends what is on the table now.
+            if not arrange(job, other) then clearTable(job.pid, other) end
+        end
+
+        -- The person picks a row: its terms go back on the table, as they were agreed this turn.
+        function goods.lay(row)
+            local pair = pairKey(row.pid, row.other)
+            if row.turn ~= Game.GetCurrentGameTurn() or row.token ~= sessionToken or HasJobRunning() or accepting[pair]
+                or not freePair(row.pid, row.other) then
+                return false
+            end
+            local deal = outgoing(row.pid, row.other)
+            if termsKey(deal) ~= row.key then deal = layOut(row.pid, row.other, row.things) end
+            if not deal or termsKey(deal) ~= row.key or not (row.short or validDeal(deal)) then
+                clearTable(row.pid, row.other)
+                return false
+            end
+            drafts[pair], quoted[pair] = nil, nil
+            if row.ours and not row.short then
+                drafts[pair] = row.key
+                quoted[pair] = {key = row.key, turn = row.turn, token = row.token}
+            end
+            return true
+        end
+
+        -- The same row with the terms its arrows have led to.
+        function goods.changed(row)
+            local deal = outgoing(row.pid, row.other)
+            local key = deal and termsKey(deal)
+            if not key then return row end
+            local now = {}
+            for name, value in pairs(row) do now[name] = value end
+            now.things, now.key = thingsOn(deal, row.pid, row.other), key
+            return now
+        end
+    end
+
     -- One final approval check shared by Details review and direct Accept.
     local function verifyAndConsume(pid, other, expectedKey, expectedTurn, expectedToken, forDetails)
         local pair = pairKey(pid, other)
@@ -268,6 +571,8 @@ if context == "qd_offerautomator" then
 
     local state = {
         isManaged = isManaged,
+        layRow = goods.lay,
+        changedRow = goods.changed,
         takeConverted = function()
             local offer = converted
             converted, told = nil, true
@@ -287,14 +592,17 @@ if context == "qd_offerautomator" then
 
     LuaEvents.QD_StartAIOfferFetch.Remove(startFetch)
     OnStartAIOfferFetch = function(pid, rivals, items, sellingType, subtype, ...)
-        if not api() then return startFetch(pid, rivals, items, sellingType, subtype, ...) end
+        local each = goods.wanted(sellingType)
+        -- No tab may take the rows of an earlier search for its own.
+        if ExposedMembers then ExposedMembers.CivvisRivalsQDFetch = nil end
+        if not api() and not each then return startFetch(pid, rivals, items, sellingType, subtype, ...) end
         if HasJobRunning() then
             hasPending = true
             return startFetch(pid, rivals, items, sellingType, subtype, ...)
         end
         fetchJob, named = newJob(pid, rivals), false
         fetchJob.asking = sellingType ~= nil
-        if ExposedMembers then ExposedMembers.CivvisRivalsQDFetch = nil end
+        if each then goods.begin(fetchJob, sellingType, subtype) end
         return startFetch(pid, fetchJob.all, items, sellingType, subtype, ...)
     end
     LuaEvents.QD_StartAIOfferFetch.Add(OnStartAIOfferFetch)
@@ -303,6 +611,8 @@ if context == "qd_offerautomator" then
     -- the rival, its own go before Civ VI's AI in the same talk, once, and are listed only if that takes them.
     ContinueToNextAIOfferFetch = function(other, sessionId, ...)
         local job = fetchJob
+        -- The terms Civ VI's AI has named, or none, or a table Civ VI does not allow.
+        if job and job.goods then return goods.answered(job, other, sessionId, job.ask ~= nil and job.ask.stage == "terms") end
         if job and job.isOurs[other] then
             if not takes(job, other) then
                 local deal, first = clearTable(job.pid, other), job.isOurs[other] ~= "named"
@@ -322,12 +632,20 @@ if context == "qd_offerautomator" then
     end
 
     -- Quick Deals knows a yes and a no to a whole offer, and would wait for ever on anything else.
-    ContinueAIOfferFetch = function(lastAction, answer, ...)
+    ContinueAIOfferFetch = function(lastAction, answer, sessionId, ...)
+        local job = fetchJob
+        if whole and lastAction == DealProposalAction.INSPECT then
+            whole = false
+            if job and job.goods and job.ask and job.ask.stage ~= "terms" then
+                return goods.answered(job, job.other, sessionId, answer == DealProposalAction.ACCEPTED)
+            end
+            if answer ~= DealProposalAction.ACCEPTED then answer = DealProposalAction.REJECTED end
+        end
         if named and lastAction == DealProposalAction.INSPECT then
             named = false
             if answer ~= DealProposalAction.ACCEPTED then answer = DealProposalAction.REJECTED end
         end
-        return continueFetch(lastAction, answer, ...)
+        return continueFetch(lastAction, answer, sessionId, ...)
     end
 
     EndAIOfferFetch = function(...)
@@ -337,7 +655,12 @@ if context == "qd_offerautomator" then
             hasPending = false
             return endFetch(...)
         end
-        if isCurrent(job) and ExposedMembers then
+        if job and job.goods and ExposedMembers then
+            if job.turn == Game.GetCurrentGameTurn() and job.token == sessionToken then
+                book = {pid = job.pid, turn = job.turn, token = job.token, rows = job.rows, goods = true}
+                ExposedMembers.CivvisRivalsQDFetch = book
+            end
+        elseif isCurrent(job) and ExposedMembers then
             book = rowsOf(job, job.asking, function() return true end)
             ExposedMembers.CivvisRivalsQDFetch = book
         end
@@ -361,6 +684,11 @@ if context == "qd_offerautomator" then
     -- Gold for Gold is a loan. Quick Deals feels its way to the best rate Civ VI's AI gives on all the Gold of a rival. One
     -- of ours lends a stranger little, so it looks for the rate on that.
     SendDealForInspection = function(deal, other, ...)
+        if fetchJob and fetchJob.goods then
+            deal = outgoing(fetchJob.pid, other)
+            if not deal or deal:GetItemCount() == 0 then return ContinueToNextAIOfferFetch(other, ...) end
+            whole = fetchJob.ask ~= nil and fetchJob.ask.stage ~= "terms"
+        end
         local job = exchangeJob
         if deal and job and job.isOurs[other] and not job.isPlayerOTG then
             job.credit = job.credit or {}
@@ -607,18 +935,59 @@ local function clearReviewable()
     reviewable = {}
 end
 
+-- The Purchase tab has a row for every good of a rival, so a line of controls stands for a good and not for a rival.
+local rowOf = setmetatable({}, {__mode = "k"})
+local setAmountTo = OnUpdateMultiTurnGold
+if context == "qd_popuptab_purchase" and ExposedMembers and type(ITEM_TYPE_OPTIONS) == "table" and type(setAmountTo) == "function" then
+    ExposedMembers.CivvisRivalsQDGoods = true
+    -- What a rival can sell besides Quick Deals' own kinds, in the game's words.
+    for _, option in ipairs({
+        {"LOC_DIPLOACTION_OPEN_BORDERS_NAME", "civvis_borders"},
+        {"LOC_REPORTS_CITIES", "civvis_cities"},
+        {"LOC_ESPIONAGEOVERVIEW_CAPTURED_SPIES_HEADER", "civvis_captives"},
+    }) do
+        ITEM_TYPE_OPTIONS[#ITEM_TYPE_OPTIONS + 1] = option
+    end
+    local iconOf, toolTipOf = GetItemTypeIcon, GetItemToolTip
+    GetItemTypeIcon = function(item, ...)
+        if DealItemTypes.CITIES and item.Type == DealItemTypes.CITIES then return "ICON_BUILDINGS", 45 end
+        if DealItemTypes.CAPTIVE and item.Type == DealItemTypes.CAPTIVE then return "ICON_UNIT_SPY" end
+        return iconOf(item, ...)
+    end
+    GetItemToolTip = function(item, ...) return toolTipOf(item, ...) or item.Name or "" end
+    -- The arrows of a row, and a right click on its Gold.
+    OnUpdateMultiTurnGold = function(other, delta, controls, ...)
+        local row = controls and rowOf[controls]
+        if row then
+            local state = ExposedMembers.CivvisRivalsQDState
+            if row.short or not state or not state.layRow(row) then return end
+        end
+        return setAmountTo(other, delta, controls, ...)
+    end
+    if ContextPtr.SetShutdown then
+        ContextPtr:SetShutdown(function() ExposedMembers.CivvisRivalsQDGoods = nil end)
+    end
+end
+
 local function onMergedOffers(offers, ...)
     clearReviewable()
     local pid = Game.GetLocalPlayer()
     local turn = Game.GetCurrentGameTurn()
     -- Quick Deals has met our rivals too. Their rows are the ones they agreed to themselves.
     local state = ExposedMembers and ExposedMembers.CivvisRivalsQDState
+    local book = ExposedMembers and (isExchange and ExposedMembers.CivvisRivalsQDExchange or ExposedMembers.CivvisRivalsQDFetch)
+    local isNow = book and not ContextPtr:IsHidden() and book.pid == pid and book.turn == turn
+    if isNow and book.goods then
+        book.taken = true
+        local rows = {}
+        for _, row in ipairs(book.rows) do rows[#rows + 1] = row.offer end
+        return endHandler(rows, ...)
+    end
     local both = {}
     for _, offer in ipairs(offers or {}) do
         if not (state and state.isManaged(offer.PlayerId, pid)) then both[#both + 1] = offer end
     end
-    local book = ExposedMembers and (isExchange and ExposedMembers.CivvisRivalsQDExchange or ExposedMembers.CivvisRivalsQDFetch)
-    if api() and not ContextPtr:IsHidden() and book and book.pid == pid and book.turn == turn then
+    if api() and isNow then
         book.taken = true
         for _, row in ipairs(book.rows or {}) do
             reviewable[row.offer.PlayerId] = { key = row.key, turn = turn, token = book.token }
@@ -644,6 +1013,11 @@ OnEndMultiTurnGoldUpdate = function(offers, controlInstance, ...)
         offers = {ours}
     elseif state and offers and offers[1] and state.isManaged(offers[1].PlayerId, Game.GetLocalPlayer()) then
         offers = {}
+    end
+    local row = controlInstance and rowOf[controlInstance]
+    if row and state and offers and offers[1] then
+        offers[1].CivvisRow = state.changedRow(row)
+        for _, item in ipairs(offers[1].OfferedItems or {}) do item.Name = row.name end
     end
     if not ContextPtr:IsHidden() and offers and #offers > 0 and offers[1].Civvis then
         local offer = offers[1]
@@ -687,9 +1061,52 @@ OnAcceptDeal = function(other, ...)
     return acceptDeal(other, ...)
 end
 
+-- A row of the Purchase tab: its button opens the trade screen with the good and its price, or with the good alone when the
+-- price is out of reach, for the person to offer something else.
+local function showRow(offer, row, controls)
+    local state = ExposedMembers and ExposedMembers.CivvisRivalsQDState
+    local function view()
+        if not state or not state.layRow(row) then return end
+        if row.short then return showDetails(row.other) end
+        reviewable[row.other] = {key = row.key, turn = row.turn, token = row.token}
+        return OnShowDealDetails(row.other)
+    end
+    local settles = row.settles and not row.short and not offer.HasNonGoldItem
+    controls.AcceptDeal:SetHide(not settles)
+    controls.DealDetails:SetHide(settles == true)
+    controls.DealDetails:RegisterCallback(Mouse.eLClick, view)
+    controls.AcceptDeal:RegisterCallback(Mouse.eLClick, function()
+        if state and state.layRow(row) and DealManager.AreWorkingDealsEqual(row.pid, row.other) then return OnAcceptDeal(row.other) end
+        return view()
+    end)
+    if controls.LeaderTargetIcon and LeaderIcon then
+        LeaderIcon:AttachInstance(controls.LeaderTargetIcon):RegisterCallback(Mouse.eLClick, view)
+    end
+    local short = offer.CivvisShort
+    if not short then return end
+    local function gold(amount) return tostring(amount) .. " [ICON_Gold]" end
+    local has = gold(short.gold) .. " + " .. gold(short.income) .. "/[ICON_Turn]"
+    if controls.IncreaseMTG then controls.IncreaseMTG:SetDisabled(true) end
+    if controls.DecreaseMTG then controls.DecreaseMTG:SetDisabled(true) end
+    if controls.OneTimeGold then
+        controls.OneTimeGold.AmountText:SetText("[COLOR:Civ6Red]" .. (short.price or ">" .. short.gold) .. "[ENDCOLOR]")
+    end
+    if not short.price and controls.MultiTurnGold then
+        controls.MultiTurnGold.AmountText:SetText("[COLOR:Civ6Red]>" .. short.income .. "[ENDCOLOR]")
+        if controls.UnknownType then controls.UnknownType.SelectButton:SetHide(true) end
+    end
+    if controls.ExtraIndicator then
+        controls.ExtraIndicator:SetHide(false)
+        controls.ExtraIndicator:SetToolTipString(Locale.Lookup("LOC_DEAL_GOLD_NOT_ENOUGH_IN_TREASURY") .. ": " .. has
+            .. (short.price and " < " .. gold(short.price) or ""))
+    end
+end
+
 PopulateAIOffer = function(offer, controls, ...)
     populate(offer, controls, ...)
     if not controls then return end
+    rowOf[controls] = offer and offer.CivvisRow or nil
+    if offer and offer.CivvisRow then return showRow(offer, offer.CivvisRow, controls) end
     if offer and offer.Civvis then
         if controls.DealDetails then
             if controls.AcceptDeal then controls.AcceptDeal:SetHide(true) end

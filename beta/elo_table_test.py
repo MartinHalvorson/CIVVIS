@@ -1245,8 +1245,16 @@ class Drawn(unittest.TestCase):
             both = self.toggle("cheat")
             shown = self.dev.evaluate(self.LEVELS)
             self.assertEqual((shown["hidden"], shown["names"], shown["on"], shown["fits"]), (False, every, list("45678"), True), page)
-            self.assertIn("Players at Prince that still have AI bonuses of their own", shown["titles"][0])
+            self.assertIn("Players at Prince that still have AI bonuses of their own, such as RomanHoliday\u2019s AI Rework (RHAI)", shown["titles"][0])
             self.assertTrue(shown["titles"][4].startswith("Deity (4 steps): +40% Science/Culture/Faith"), shown["titles"][4])
+            fair_rhai_tips = self.dev.evaluate(
+                "[...document.querySelectorAll('.fair-elo-table tbody tr[data-mod] td.is-ident')]"
+                ".filter((td) => td.textContent.includes('RHAI') && td.textContent.includes('Fair'))"
+                ".map((td) => td.title)"
+            )
+            self.assertTrue(fair_rhai_tips, page)
+            for tip in fair_rhai_tips:
+                self.assertIn("Fair variant: AI-only bonuses removed", tip)
             # Unchecked, a level takes its players with bonuses off the table
             # and nobody else: Prince's keep the ones who have none.
             without = self.toggle("4", "7")

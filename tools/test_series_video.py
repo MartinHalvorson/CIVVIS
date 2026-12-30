@@ -1,5 +1,7 @@
 """The parts of tools/recording/series_video.py that decide what a series video shows."""
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -126,6 +128,53 @@ class News(unittest.TestCase):
         self.board.take(0, state(40, [], [rival(1, religion="RELIGION_BUDDHISM")], religions=[{"founder": 0, "type": "RELIGION_BUDDHISM"}]))
         self.assertEqual(self.said(), ["Zulu founds Buddhism"])
         self.assertIsNone(self.board.row(1)["faiths"])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node to exercise the series map")
+class MapLabels(unittest.TestCase):
+    def check_map(self, check):
+        script = (video.HERE / "series_board.html").read_text().split("<script>", 1)[1].split("</script>", 1)[0]
+        run = subprocess.run(["node", "-"], input=script + """
+const assert = require('node:assert/strict');
+const g = {canvas: {width: 1280, height: 732}, measureText: text => ({width: text.length * 17})};
+const civ = (id, name) => ({id, name, met: true, gone: false});
+const labels = (rows, cities) => civLabels({rows, cities}, (x, y) => [x, y], g);
+""" + check, text=True, capture_output=True, timeout=15)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_civs_follow_known_homes_and_exit_on_defeat(self):
+        self.check_map("""
+const a = civ(0, 'Zulu'), b = civ(1, 'Germany');
+const town = {o: 0, x: 110, y: 120}, capital = {o: 0, cap: true, x: 260, y: 320};
+const sites = cities => labels([a, b], cities).map(l => [l.row.name, l.x, l.y]).sort();
+assert.deepEqual(sites([town, capital]), [['Zulu', 260, 320]]);
+capital.o = 1;
+assert.deepEqual(sites([town, capital]), [['Germany', 260, 320], ['Zulu', 110, 120]]);
+plots.set('260,320', {o: 0, x: 260, y: 320});  // old border under the captured city
+assert.deepEqual(sites([capital]), [['Germany', 260, 320]]);
+plots.set('40,100', {o: 0, x: 40, y: 100});
+assert.deepEqual(sites([capital]), [['Germany', 260, 320], ['Zulu', 40, 100]]);
+a.gone = true; b.met = false;
+assert.deepEqual(sites([town, capital]), []);
+""")
+
+    def test_labels_fit_the_edges_and_stay_put_as_ranks_change(self):
+        self.check_map("""
+const rows = ['Gran Colombia', 'Inca', 'Ottomans', 'Ottomans', 'Māori', 'Japan'].map((name, i) => civ(i, name));
+const cities = [[25, 20], [110, 80], [600, 370], [650, 382], [1210, 670], [1250, 710]]
+  .map(([x, y], o) => ({x, y, o, cap: true}));
+const pins = labels(rows, cities);
+assert.equal(pins.length, rows.length);
+assert.deepEqual(labels(rows.reverse(), cities), pins);
+for (const pin of pins) {
+  const [x, y, w, h] = pin.box;
+  assert(x >= 0 && y >= 0 && x + w <= g.canvas.width && y + h <= g.canvas.height);
+  assert(!pins.some(p => p !== pin && overlaps(p.box, pin.box)));
+  assert(!pins.some(p => overlaps([p.x, p.y, 0, 0], pin.box)));
+}
+assert.equal(labelInk('#ffce00'), '#000');
+assert.equal(labelInk('#012a6c'), '#fff');
+""")
 
 
 if __name__ == "__main__":

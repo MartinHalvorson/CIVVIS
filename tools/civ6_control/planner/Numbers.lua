@@ -75,6 +75,27 @@ do
         if h % 256 <= borrow then hi = hi + 128 end
         return lo, hi
     end
+    -- One word of zero_byte_mask after an XOR. A byte of a XOR b
+    -- borrows on subtracting one if the two bytes agree. With an
+    -- incoming borrow they can also differ in bit zero.
+    -- Compare whole bytes in place, removing that bit only when needed.
+    function N.match_word(a, b, lower)
+        if not (a and b) then error("planner memory out of bounds") end
+        local x, y = a % 256, b % 256
+        local mask = 0
+        if x == y or lower >= 2147483648 and x - x % 2 == y - y % 2 then mask = 128 end
+        local s, t = a % 65536, b % 65536
+        x, y = s - x, t - y
+        if x == y or mask >= 128 and x - x % 512 == y - y % 512 then mask = mask + 32768 end
+        local u, v = a % 16777216, b % 16777216
+        x, y = u - s, v - t
+        if x == y or mask >= 32768 and x - x % 131072 == y - y % 131072 then mask = mask + 8388608 end
+        x, y = a - u, b - v
+        if x == y or mask >= 8388608 and x - x % 33554432 == y - y % 33554432 then
+            mask = mask + 2147483648
+        end
+        return mask
+    end
     function N.bor(x, y)
         if y == 0 then return x end
         if x == 0 then return y end
@@ -428,13 +449,17 @@ do
     for e = 1, 2046 do scale[e], scale[e + 2048] = 2 ^ (e - 1075), -2 ^ (e - 1075) end
     -- In three late-game seats 3.6 million reads and 1.9 million writes
     -- were integers from 1 through 256. Each has a zero low word.
-    local by_high, high_of = {}, {}
+    -- The generated field reads can use the same table for positive zero.
+    -- Only the decoder has this entry. Encoding zero must still check its sign.
+    local by_high, high_of = {[0]=0}, {}
+    N.by_high = by_high
     function N.f64(l, h)
         if l == 0 then
             if h == 0 then return 0 end
             local value = by_high[h]
             if value then return value end
         end
+        if not (l and h) then error("planner memory out of bounds") end
         local m = h % 1048576
         local s = scale[(h - m) / 1048576]
         if s then return (4503599627370496 + m * 4294967296 + l) * s end

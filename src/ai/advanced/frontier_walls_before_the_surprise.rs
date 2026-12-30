@@ -483,13 +483,19 @@ impl AdvancedAi {
             let production = g.city_yields(cid).production.max(0.1);
             if let Some(item) = &head {
                 let remaining = g.item_remaining_cost_for_city(pid, cid, item);
-                let turns = g
+                let quote = g
                     .host_production_turns(cid, item)
-                    .filter(|turns| turns.is_finite() && *turns > 0.0)
-                    .unwrap_or(remaining / production);
-                if remaining <= production + f64::EPSILON
+                    .filter(|turns| turns.is_finite() && *turns > 0.0);
+                // Manaus showed one turn on a Builder with 23 of 33 production
+                // banked at 5 per turn. A fresh proposal can also show one
+                // turn, but it has no work to protect from the wall claim.
+                let finishes = match quote {
+                    Some(turns) if g.item_invested_production(cid, item) > 0.0 => turns <= 1.0,
+                    _ => remaining <= production + f64::EPSILON,
+                };
+                if finishes
                     || (matches!(item, Item::Unit { unit } if unit == "settler")
-                        && turns <= FRONTIER_SETTLER_FINISH_TURNS)
+                        && quote.unwrap_or(remaining / production) <= FRONTIER_SETTLER_FINISH_TURNS)
                 {
                     continue;
                 }
