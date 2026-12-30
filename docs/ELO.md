@@ -55,15 +55,16 @@ fresh tables (`--log` to a new file).
 
 Every page uses the same **Level-Player-Version** format. The name shows
 which bonuses a player gets, who made the AI and which version played.
-The Religion specialist keeps the same `holy` rating record under its new
-name, `LeapOfFaith`.
+Renamed strategies keep their full rating records (`LeapOfFaith` was formerly
+`HolyRoller`, `CultureShock` was `TouristTrap`, and `HammerTime` was
+`ProdMaxxer`).
 
 - **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
   none, so for every person and every CIVVIS agent given none. The two steps
   past Deity are `Lv 9 (Deity+1)` and `Lv 10 (Deity+2)`. A mod's bonuses of its
   own are not in it; they are stars on the Scale of Cheating.
-- **Player**: who made it and which AI it is: `Firaxis`, `RHAI`, `CIVVIS
-  LeapOfFaith`, and `Human` or `Centaur` with their name.
+- **Player**: who made it and which AI it is: `Firaxis`, `RHAI` (RomanHoliday's
+  AI Rework), `CIVVIS LeapOfFaith`, and `Human` or `Centaur` with their name.
 - **Version**: a mod's own; for CIVVIS a date in eight digits, `20261224` or
   `20270105` (operator 2026-12-24: "lets use 20261224 instead of 26-12-24"). A
   live game shows the day of the build playing it. A rating shows the day of

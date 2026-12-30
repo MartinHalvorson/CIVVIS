@@ -201,13 +201,20 @@ is the default and leaves Civ VI in charge of all difficulty bonuses.
 | Lv 6 Emperor | +24% | +60% | +30% | +2 | 2 | 1 | 1 |
 | Lv 7 Immortal | +32% | +80% | +40% | +3 | 3 | 2 | 1 |
 | **Lv 8 Deity** | +40% | +100% | +50% | +4 | 4 | 2 | 2 |
+| **Lv 9 (Deity+1)** | +48% | +120% | +60% | +5 | 5 | 3 | 2 |
+| **Lv 10 (Deity+2)** | +56% | +140% | +70% | +6 | 6 | 3 | 3 |
+
+**First-game tip:** Because CIVVIS commits to real victory paths instead of
+relying purely on huge handicaps, try **Lv 4 (Prince) - No bonuses** for your
+first match (even if you normally beat stock Emperor–Deity), then step up
+through King, Emperor, Immortal, Deity, or Deity+2 as you want more pressure.
 
 These are bonuses on top of a civilization's ordinary abilities and start.
 The first three levels differ in the help Civ VI gives **people**. Set your
 own difficulty to Settler, Chieftain or Warlord to get that help. In Standard
 Rules, assisted Prince through Deity also give one through five technology
 and civic boosts each. Rise and Fall and Gathering Storm omit those boosts.
-**Lv 9** and **Lv 10** extend the [bonus scale](CHEAT_SCALE.md) past Deity.
+**Lv 9 (Deity+1)** and **Lv 10 (Deity+2)** extend the [bonus scale](CHEAT_SCALE.md) past Deity.
 
 Try **CIVVIS + Firaxis** with the game on Deity and CIVVIS on **Lv 4**.
 In an Ancient start, a CIVVIS opponent gets its ordinary Warrior and Settler.
@@ -217,7 +224,8 @@ use the military units for that era. Unique replacements still apply.
 Human players and city-states keep their normal rules.
 
 After a turn, hover over the confirmed level in **Reports → Global →
-CIVVIS AI fix**. The display reads what opponents received. A version 9
+CIVVIS active** (reads **CIVVIS ready** on turn 1 before the first opponent
+plays). The display reads what opponents received. A version 9
 Prince save still shows **Prince / Firaxis bonuses**. Keep the mod enabled
 on reload. Start a new game to change levels. The picker stays hidden for
 **Firaxis (original AI)**, WorldBuilder, scenarios and other rulesets.

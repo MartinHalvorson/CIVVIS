@@ -15,8 +15,8 @@ a player does is made there.
 > **faster native late-game turns** in Gathering Storm.
 
 One thing you download and open, and a Hot Seat or Gathering Storm Single Player game of the real Sid Meier's
-Civilization VI in which you play the first seat and CIVVIS plays every other
-human seat. No checkout, no Rust, no Python install, and no terminal: it opens
+Civilization VI in which you play the first seat and CIVVIS plays the other
+seats (computer opponents in Single Player, or additional slots in Hot Seat). No checkout, no Rust, no Python install, and no terminal: it opens
 a window with one **Play** button.
 
 | | what you download | what you open |
@@ -36,9 +36,12 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI, and self-checked (11 of 11) on a Windows on ARM laptop under emulation, without the game (2026-12-05); section 2 |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
-Steam installs only. Epic Games installs and Linux (native or Proton) are out
-of scope: nothing resolves them and nothing has been tried on them. The macOS
-download is arm64 only.
+**Optional desktop app only:** Steam installs on Windows or Apple silicon macOS
+only — Epic Games installs and Linux (native or Proton) are out of scope for
+the desktop app. **Playing on Linux or Steam Deck?** Subscribe to
+[CIVVIS AI fix on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+instead: the built-in Single Player AI engine runs natively inside Civ VI on
+Windows, macOS, and Linux / Steam Deck with no desktop app required.
 
 The download plays `--manual-lobby`: you set the Hot Seat game up in Civ VI's
 own menus and nothing of CIVVIS's touches the screen. The harness's other mode,
