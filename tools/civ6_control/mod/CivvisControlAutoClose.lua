@@ -695,11 +695,43 @@ end
 -- itself (diplomacyactionview_qd.lua:4-16, Expansion2 first) and keeps its own
 -- deal screen working (:28-57), which the shipped chain alone would drop.
 if NAME == "DiplomacyActionView" then pcall(function() include("diplomacyactionview_qd"); end); end
+if NAME == "DiplomacyActionView" and type(QD_BASE_LateInitialize) ~= "function"
+		and type(Modding) == "table" and type(Modding.IsModActive) == "function" then
+	local okBli, hasBli = pcall(Modding.IsModActive, "60A6CFAE-34CE-5D53-3640-15B122B9955B");
+	if okBli and hasBli == true then
+		pcall(function() include("DiplomacyActionView_Expansion2_BLI"); end);
+		if type(OnClose) ~= "function" and type(Close) ~= "function" then
+			pcall(function() include("DiplomacyActionView_Expansion1_BLI"); end);
+		end
+	end
+	local okCqui, hasCqui = pcall(Modding.IsModActive, "1d44b5e7-753e-405b-af24-5ee634ec8a01");
+	if type(OnClose) ~= "function" and type(Close) ~= "function" and okCqui and hasCqui == true then
+		pcall(function() include("diplomacyactionview_CQUI_expansion2"); end);
+		if type(OnClose) ~= "function" and type(Close) ~= "function" then
+			pcall(function() include("diplomacyactionview_CQUI_expansion1"); end);
+		end
+		if type(OnClose) ~= "function" and type(Close) ~= "function" then
+			pcall(function() include("diplomacyactionview_CQUI_basegame"); end);
+		end
+	end
+end
 if CHAINED[NAME] then
-	if type(QD_BASE_LateInitialize) ~= "function" then pcall(function() include(CHAINED[NAME]); end); end
+	if type(QD_BASE_LateInitialize) ~= "function" then if type(OnClose) ~= "function" and type(Close) ~= "function" then pcall(function() include(CHAINED[NAME]); end); end end
 end
 if NAME == "DiplomacyActionView" and not haveScreen() then
 	pcall(function() include("DiplomacyActionView_Expansion1"); end);
+end
+local MOD_CHAINS = {
+	WonderBuiltPopup = { "wonderbuiltpopup_CQUI" },
+	BoostUnlockedPopup = { "BoostUnlockedPopup_BTT", "BoostUnlockedPopup_REU" },
+	ChooseArtifact = { "real_fixes_ChooseArtifact" },
+	TechCivicCompletedPopup = { "DL_TechCivicCompletedPopup" },
+	DedicationPopup = { "HD_DedicationPopup" },
+};
+if MOD_CHAINS[NAME] and not haveScreen() then
+	for _, script in ipairs(MOD_CHAINS[NAME]) do
+		if not haveScreen() then pcall(function() include(script); end); end
+	end
 end
 if not haveScreen() then pcall(function() include(NAME); end); end
 
@@ -1089,6 +1121,11 @@ CivvisDialogDismissable = function(options, id)
 				end
 			end
 		end
+	end
+	-- Policy Change Reminder's ContinueWithoutChangingPoliciesPrompt attaches an
+	-- Open-GovernmentScreen callback to COMMAND_CANCEL; never dismiss it via VK_ESCAPE.
+	if id == "ContinueWithoutChangingPoliciesPrompt" then
+		return false, table.concat(seen, "+");
 	end
 	local modChoice = type(id) == "string" and id:sub(1, 11) == "HeroChoice_" and buttons > 0;
 	return (buttons == 1) or declinable or modChoice, table.concat(seen, "+");
