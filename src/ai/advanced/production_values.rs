@@ -1073,15 +1073,20 @@ impl AdvancedAi {
             candidates.push((rank, city_id, city.name.clone(), defence));
         }
 
-        if candidates.is_empty() {
+        if candidates.is_empty() || g.purchase_action_city_ids(pid).is_empty() {
             return false;
         }
         candidates.sort_by_key_shared(|candidate| std::cmp::Reverse(candidate.0));
-        let purchases = self.legal_purchase_actions(g, pid);
         let Some((rank, action, city_name, defence)) =
             candidates
                 .into_iter()
                 .find_map(|(rank, city_id, city_name, defence)| {
+                    let purchases = {
+                        let _memo = g.query_memo();
+                        let (mut menu, faith) = g.legal_purchase_actions_for_city(pid, city_id);
+                        menu.extend(faith);
+                        menu
+                    };
                     // Walls are the right production answer, but the live Gold
                     // menu can exclude them.  A bleeding unwalled city must then
                     // buy the local land defender rather than abandon its only
