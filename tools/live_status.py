@@ -443,7 +443,10 @@ def opponent_name(summary: dict | None) -> str | None:
     if kind != "modded":
         return kind
     from civ6_control import rival_mods  # noqa: PLC0415 - stdlib-only sibling, read only when a mod was played
-    names = {mod.mod_id.lower(): mod.name for mod in rival_mods.REGISTRY.values()}
+    names: dict[str, str] = {}
+    for mod in rival_mods.REGISTRY.values():
+        # Two releases of one mod share its id: the one pinned first names it.
+        names.setdefault(mod.mod_id.lower(), mod.name)
     names[rival_mods.OWN_MOD_ID.lower()] = rival_mods.OWN_NAME
     names[rival_mods.TRIAL_MOD_ID.lower()] = rival_mods.TRIAL_NAME
     return " + ".join(sorted(names.get(mod.lower(), mod) for mod in seat["rival_mods"]))

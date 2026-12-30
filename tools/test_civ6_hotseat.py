@@ -5189,8 +5189,9 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
         self.assertEqual(len(args.civvis_slots), 3)
         self.assertEqual(len(set(args.civvis_slots)), 3)
         self.assertTrue(all(0 <= s < 6 for s in args.civvis_slots))
-        drawn = [self.parse("--players", "10", "--civvis-seats", "5", "--randomize-seats",
-                            "--league", "ffa").civvis_slots for _ in range(40)]
+        with patch.object(hotseat.cpl, "problem", return_value=None):  # the mods are not on every host
+            drawn = [self.parse("--players", "10", "--civvis-seats", "5", "--randomize-seats",
+                                "--league", "ffa").civvis_slots for _ in range(40)]
         self.assertTrue(all(0 in slots and len(set(slots)) == 5 for slots in drawn))
         self.assertGreater(len({slots.index(0) for slots in drawn}), 1, "any strategy can host")
         for bad in (
