@@ -6,6 +6,12 @@
 //! strategy carries it and no genome draws it. Every other strategy, and a seat
 //! merely assigned Score, plays exactly as before.
 //!
+//! It is in force only where Score is the one victory open
+//! ([`AdvancedAi::only_the_count_ends`]). With every victory open all 240 tables
+//! (120 maps, each played twice) ended before the limit, half of them by turn
+//! 162, and the war was never paid back: 2 games won against 11 for the same
+//! seat without the plan.
+//!
 //! ## Why
 //!
 //! A Score seat used to play the ordinary game under another label. In a game
@@ -16,27 +22,32 @@
 //! 1. **The last turns buy points** ([`AdvancedAi::points_sprint_left`]). From
 //!    [`TALLY_SPRINT_STANDARD_TURNS`] standard turns before the limit the
 //!    queues, Gold and Faith go to buildings, districts, wonders and Great
-//!    People (`score_sprints_to_the_tally.rs`): 85 points a game more (standard
-//!    error 21, 160 tables).
+//!    People (`score_sprints_to_the_tally.rs`): 39 points a game more than the
+//!    same plan without it (standard error 3) and 129 wins against 111, on 120
+//!    maps with every seat played both ways.
 //! 2. **A war for cities** ([`AdvancedAi::go_to_war_for_points`]). A city that
 //!    has grown up is worth about 50 points, and by turn 150 no free land is
 //!    left. From [`POINTS_WAR_SHARE`] of the clock the seat plays the
-//!    Domination army, whether or not a conquest can win.
+//!    Domination army, though a conquest cannot win.
 //! 3. **One neighbour is never a friend** ([`AdvancedAi::is_kept_as_prey`]).
 //!    Seats befriend and ally with everybody they meet, and a friendship bars
 //!    the war: conquerors that stalled had no legal target for 100 turns, with
 //!    the largest army at the table. Refusing everybody instead brought the
 //!    whole table down on the seat (half the score).
 //!
-//! War from turn 1 did worse than peace, 13% of games against 21%: the war has
-//! to be paid for by an economy that is already built.
+//! The war against the same seat at peace, both with the last sprint: 66 of 240
+//! games won against 17, and 218 points more (120 maps, each played twice;
+//! standard error 66). War from turn 1 gained nothing over peace: it has to be
+//! paid for by an economy already built. Wonders and districts kept going through
+//! the war added nothing, and neither did taking city-states first. `docs/ELO.md`
+//! has the shipped plan's own tables.
 
 use super::score_sprints_to_the_tally::TALLY_SPRINT_STANDARD_TURNS;
 use super::*;
 
-/// The share of the turn limit after which the war for cities opens: turn 120
-/// of 250.
-pub(crate) const POINTS_WAR_SHARE: f64 = 0.48;
+/// The share of the turn limit after which the war for cities opens: turn 105
+/// of 250. Opened at turn 90 or 120 it scored less (80 maps, and 80 and 120).
+pub(crate) const POINTS_WAR_SHARE: f64 = 0.42;
 
 /// What a rival as strong as us adds to the tiles between us when the prey is
 /// chosen, and the most its strength can add, in multiples of ours.
@@ -52,10 +63,22 @@ impl AdvancedAi {
         self.plays_for_points = true;
     }
 
-    /// Whether the plan is in force: the strategy carries it, and the seat plays
-    /// for Score or fights the war the plan opened.
-    fn points_plan_in_force(&self) -> bool {
+    /// Whether Score is the one victory open, so the game runs to its limit.
+    fn only_the_count_ends(g: &Game) -> bool {
+        let open = &g.victory_conditions;
+        open.score
+            && !(open.science
+                || open.culture
+                || open.religious
+                || open.diplomatic
+                || open.domination)
+    }
+
+    /// Whether the plan is in force: the strategy carries it, only the count can
+    /// end the game, and the seat plays for Score or fights the plan's war.
+    fn points_plan_in_force(&self, g: &Game) -> bool {
         self.plays_for_points
+            && Self::only_the_count_ends(g)
             && (self.conquers_for_points || self.victory_target == Some(VictoryTarget::Score))
     }
 
@@ -69,7 +92,7 @@ impl AdvancedAi {
     /// Runs once a turn, before the turn reads its target.
     pub(super) fn go_to_war_for_points(&mut self, g: &Game) {
         if self.conquers_for_points
-            || !self.points_plan_in_force()
+            || !self.points_plan_in_force(g)
             || f64::from(g.turn) < POINTS_WAR_SHARE * f64::from(g.max_turns)
             || g.max_turns == 0
         {
@@ -87,7 +110,7 @@ impl AdvancedAi {
     /// or alliance is signed with it. The nearest rival we have met, a weak one
     /// before a strong one.
     pub(super) fn is_kept_as_prey(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.points_plan_in_force() && self.points_prey(g, pid) == Some(other)
+        self.points_plan_in_force(g) && self.points_prey(g, pid) == Some(other)
     }
 
     pub(super) fn points_prey(&self, g: &Game, pid: usize) -> Option<usize> {
@@ -129,7 +152,7 @@ impl AdvancedAi {
     /// The turns left to the count, this one included, once the plan's sprint is
     /// open. `None` before it and for every other strategy.
     pub(super) fn points_sprint_left(&self, g: &Game) -> Option<u32> {
-        if !self.points_plan_in_force() || g.max_turns == 0 {
+        if !self.points_plan_in_force(g) || g.max_turns == 0 {
             return None;
         }
         let left = g.max_turns.checked_sub(g.turn)?.saturating_add(1);

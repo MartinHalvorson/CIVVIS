@@ -42,11 +42,11 @@ fn tiles_to(game: &Game, rival: usize) -> i32 {
 fn the_war_opens_after_the_peaceful_half_with_domination_off() {
     let mut game = table();
     let mut ai = plan_seat();
-    game.turn = 119;
+    game.turn = 104;
     ai.go_to_war_for_points(&game);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Score));
 
-    game.turn = 120;
+    game.turn = 105;
     ai.go_to_war_for_points(&game);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
     assert_eq!(
@@ -78,6 +78,29 @@ fn a_seat_that_only_aims_at_score_plays_none_of_it() {
     ai.go_to_war_for_points(&game);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
     assert_eq!(ai.points_sprint_left(&game), None);
+}
+
+/// Any other open victory ends the game before the war is paid back.
+#[test]
+fn the_plan_waits_for_a_game_only_the_count_can_end() {
+    type Open = fn(&mut Game) -> &mut bool;
+    let others: [Open; 5] = [
+        |game| &mut game.victory_conditions.science,
+        |game| &mut game.victory_conditions.culture,
+        |game| &mut game.victory_conditions.religious,
+        |game| &mut game.victory_conditions.diplomatic,
+        |game| &mut game.victory_conditions.domination,
+    ];
+    for open in others {
+        let mut game = table();
+        *open(&mut game) = true;
+        game.turn = LIMIT - 5;
+        let mut ai = plan_seat();
+        ai.go_to_war_for_points(&game);
+        assert_eq!(ai.victory_target, Some(VictoryTarget::Score));
+        assert_eq!(ai.points_sprint_left(&game), None);
+        assert!((1..3).all(|rival| !ai.is_kept_as_prey(&game, 0, rival)));
+    }
 }
 
 #[test]

@@ -284,7 +284,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         id: "tally",
         handle: "RunUpTheScore",
         tilt: "Score",
-        blurb: "Builds in peace, takes a neighbour's cities, then spends everything on points before time runs out.",
+        blurb: "Plays for the highest score at the turn limit. If only Score can win, it also takes a neighbour's cities.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Score),
         plan: OwnPlan::Points,

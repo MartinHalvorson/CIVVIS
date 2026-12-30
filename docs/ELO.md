@@ -732,18 +732,42 @@ roster. A strategy joins the tables the day a seat in Civilization VI is
 rated as it, which is a row in `TWINS`.
 
 **RunUpTheScore** (`tally`, 2026-12-30) plays for the highest score at the turn
-limit, on the deployment genome as it is. 920 tables of six on new maps, Prince,
-Online, 250 turns, the roster dealt as `strategy_elo` deals it:
+limit, on the deployment genome as it is. Where Score is the only victory open it
+has a plan of its own (`src/ai/advanced/runs_up_the_score.rs`): it builds in peace
+but befriends every neighbour except one, goes to war for that one's cities from
+turn 105 of 250, and spends the last 20 turns on what scores. 160 tables of six
+on 80 new maps, each played twice with the seats moved, Prince, Online, 250
+turns, Score alone:
 
-| Victories open | Tables | Its wins | Its mean score | Highest score at the table |
+| Seat | Its wins | Its mean score |
+| --- | --- | --- |
+| RunUpTheScore | 62 of 160 (39%) | 1,442 |
+| LeapOfFaith | 34 (21%) | 1,291 |
+| SiegeTheDay | 20 (12%) | 1,152 |
+| The same seat without the plan (`jack@score`) | 17 (11%) | 1,235 |
+| MoonshotMaven | 16 (10%) | 1,171 |
+| HammerTime | 11 (7%) | 1,245 |
+
+An even share is 17%. With Score alone the others play for it too. Against the
+same seat without the plan its win rate was 28 percentage points higher (standard
+error 5) and its score 207 higher (standard error 78), with each map counted once.
+
+At smaller tables, Score alone again, against the same seat without the plan:
+
+| Seats | Tables | Its wins | Without the plan | Score gained (standard error) |
 | --- | --- | --- | --- | --- |
-| Every one | 600 | 12 of 300 (4%), all Science | 1,046; the others 734 to 907 | 51% of its games |
-| Score alone | 320 | 39 of 160 (24%) | 1,408; the others 1,377 to 1,429 | 24% |
+| 4 | 160 | 51 (32%) | 37 (23%) | 165 (86) |
+| 2 | 200 | 110 (55%) | 90 (45%) | 485 (65) |
 
-"The others" are the eight other deployment agents. So it does what it is
-named for, and that rarely wins a game with every victory open: none of the 600
-was settled on score. With Score alone the others play for it too, and it is
-one of nine alike. That is why it is played by name only
+The gain in wins is 9 points at four seats (standard error 6, so it may be
+chance) and 10 at two (standard error 5).
+
+With any other victory open the plan is off and it plays as it did before it had
+one: 12 wins in 300 seats over 600 tables with every victory open (4%, all
+Science), though it had the highest score at the table in 51% of them. No such
+table was settled on score. The plan was tried there and lost games: 2 wins in
+240 tables against 11 for the same seat without it, because every one of them
+ended before the limit. That is why it is played by name only
 (`strategies::BY_NAME_ONLY`): the Steam mod does not offer it and the watched
 table does not deal it.
 
