@@ -1608,9 +1608,14 @@
       const gaps = days.map((day, idx) => idx > 0 && isDayGap(days[idx - 1], day));
       const table = el("table", "tour-bench");
       const head = el("tr");
-      head.append(el("th", "", "Level"), el("th", "", "All games"));
+      for (const label of ["Level", "All games"]) {
+        const th = el("th", "", label);
+        th.scope = "col";
+        head.append(th);
+      }
       days.forEach((day, idx) => {
         const th = el("th", gaps[idx] ? "is-gap" : "", dayWord(day));
+        th.scope = "col";
         if (gaps[idx]) th.title = "No games between " + dayWord(days[idx - 1]) + " and this day (UTC)";
         head.append(th);
       });
@@ -1623,7 +1628,9 @@
         all.append(el("b", "", percent(lv.wins, lv.games)),
           el("span", "", " " + lv.wins + "–" + (lv.games - lv.wins)
             + (list(lv.range).length === 2 ? " · " + lv.range[0] + "–" + lv.range[1] + "%" : "")));
-        tr.append(el("th", "", "Lv " + lv.level), all);
+        const lvTh = el("th", "", "Lv " + lv.level);
+        lvTh.scope = "row";
+        tr.append(lvTh, all);
         list(lv.days).forEach(([wins, games], idx) => {
           const cls = [games && games < 5 ? "is-low-n" : "", gaps[idx] ? "is-gap" : ""].filter(Boolean).join(" ");
           const td = el("td", cls, games ? percent(wins, games) : "–");
@@ -1690,7 +1697,12 @@
       if (!players.length) return null;
       const table = el("table", "tour-bench");
       const head = el("tr");
-      ["Level-Player-Version", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => head.append(el("th", "", name)));
+      ["Level-Player-Version", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => {
+        const th = el("th", "", name);
+        th.scope = "col";
+        if (!name) th.setAttribute("aria-label", "Maker");
+        head.append(th);
+      });
       const thead = el("thead");
       thead.append(head);
       const tbody = el("tbody");
@@ -1699,6 +1711,7 @@
         const wins = el("td", "is-all");
         wins.append(el("b", "", String(p.wins)));
         const playerCell = el("th", "", p.name);
+        playerCell.scope = "row";
         const tip = playerTip(p);
         if (tip) playerCell.title = tip;
         tr.append(playerCell, el("td", "is-kind", p.kind === "civvis" ? "CIVVIS" : p.kind === "ai" ? "Civ VI AI" : ""),
@@ -2426,6 +2439,7 @@
     const dated = all.filter((t) => t.date).reverse().concat(all.filter((t) => !t.date));
     for (const t of dated) tableRows.push({ isNow: false, scope: t.scope, changed: changed(t.genome), of: t, make: () => row(t, t.scope === "probe" ? "is-probe" : "") });
     const emptyBox = el("div", "sp-empty");
+    emptyBox.setAttribute("aria-live", "polite");
     const emptyText = el("span");
     const emptyReset = el("button", "", "Clear filter");
     emptyReset.type = "button";
@@ -2547,7 +2561,9 @@
       }
       const laneZ = clearOf(activeCells);
       const head = laneBox.querySelector("thead tr");
-      head.append(el("th", "", "Aims for"));
+      const aimsTh = el("th", "", "Aims for");
+      aimsTh.scope = "col";
+      head.append(aimsTh);
       for (const [label] of columns) { const th = el("th", "", label); th.scope = "col"; head.append(th); }
       const tbody = laneBox.querySelector("tbody");
       for (const [lane] of dealt.all) {
