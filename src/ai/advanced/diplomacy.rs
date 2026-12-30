@@ -2090,6 +2090,11 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         denied_rival: Option<usize>,
     ) {
+        static EXP_SUZ: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let exp_suz = *EXP_SUZ.get_or_init(|| std::env::var_os("CIVVIS_EXP_SUZ").is_some())
+            && self.plays_planning_rules()
+            && g.is_handicap_exempt(pid)
+            && g.rules.congress_meets();
         let liquidity_reserve = self.banked_envoy_liquidity_reserve(g, pid);
         let mut placed = 0usize;
         let budget = self.envoy_order_budget.unwrap_or(usize::MAX);
@@ -2260,6 +2265,15 @@ impl AdvancedAi {
                                 .min()
                             },
                         )
+                    } else {
+                        score
+                    };
+                    // PRIVATE, never pushed: `CIVVIS_EXP_SUZ=1`.
+                    let score = if exp_suz
+                        && !shared_from_partner
+                        && (g.suzerain_of(minor.id) != Some(pid) || mine == rival + 1)
+                    {
+                        100_000 - needed * 1_000 + score.clamp(-400, 400)
                     } else {
                         score
                     };

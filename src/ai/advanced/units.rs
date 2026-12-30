@@ -173,6 +173,12 @@ impl AdvancedAi {
         if let Some(acted) = self.religious_unit_evades_raiders(g, pid, uid) {
             return acted;
         }
+        if let Some(acted) = self.exp_hunt_step(g, pid, uid, offensive) {
+            return acted;
+        }
+        if let Some(acted) = self.exp_strike_step(g, pid, uid, offensive) {
+            return acted;
+        }
         // `charge-spent-at-the-gate`: the owed city it stands beside comes
         // before every other errand. False off.
         if self.spends_its_charge_at_the_gate(g, pid, uid, offensive) {
@@ -311,7 +317,8 @@ impl AdvancedAi {
                     + pressure_plan.get(&city.id).copied().unwrap_or(0)
                     + Self::religious_veto_target_bonus(pid, city, veto.as_ref(), held)
                     - g.wdist(current, city.pos) * 4
-                    - war_guard_penalty;
+                    - war_guard_penalty
+                    - self.exp_shun(g, pid, city);
                 (
                     recovery.contains(&city.id),
                     score,
@@ -465,6 +472,29 @@ impl AdvancedAi {
         self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive)
     }
 
+    /// PRIVATE, never pushed: what each Apostle did, and what we know of the holdouts.
+    #[allow(clippy::too_many_arguments)]
+    fn exp_corps_line(&self, g: &Game, pid: usize, uid: u32, was: Pos, acted: bool, offensive: bool, strategy: &GrandStrategy) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var_os("CIVVIS_EXP_FAITHLOG").is_some())
+            || g.turn < 100
+            || self.victory_target != Some(VictoryTarget::Religion)
+        {
+            return;
+        }
+        let Some(u) = g.units.get(&uid) else { return };
+        if u.kind != "apostle" { return; }
+        let faith = g.players[pid].religion.as_ref().map(|r| r.to_string()).unwrap_or_default();
+        let mut hold = Vec::new();
+        for q in 0..g.players.len() {
+            if q == pid || !g.players[q].is_major() || !g.players[q].alive || Self::religion_campaign_has_converted_civ(g, q, &faith) { continue; }
+            let near = g.cities.values().filter(|c| c.owner == q && g.city_religion(c) != Some(faith.as_str())).min_by_key(|c| (g.wdist(u.pos, c.pos), c.id));
+            let (d, r) = near.map_or((-1, false), |c| (g.wdist(u.pos, c.pos), g.route_step(uid, c.pos, 1).is_some()));
+            hold.push(format!("{q}:known{} met{} under{} near{d} route{}", BasicAi::rival_cities_known(g, pid, q), u8::from(g.has_met(pid, q)), u8::from(BasicAi::rival_is_under_charted(g, pid, q)), u8::from(r)));
+        }
+        eprintln!("CORPS\t{}\t{}\t{uid}\t{:?}>{:?}\tmv{:.1} hp{} ch{} acted{} off{} {strategy:?}\t{}", g.seed, g.turn, was, u.pos, u.moves_left, u.hp, u.charges, u8::from(acted), u8::from(offensive), hold.join(" | "));
+    }
+
     pub(super) fn advanced_religious_step(
         &self,
         g: &mut Game,
@@ -480,6 +510,12 @@ impl AdvancedAi {
         // `religion-seat-presses-the-campaign`: a winnable fight comes before
         // stepping away. See `advanced/religion_seat_fields_apostles.rs`.
         if let Some(acted) = self.religion_seat_apostle_fights_first(g, pid, uid) {
+            return acted;
+        }
+        if let Some(acted) = self.exp_hunt_step(g, pid, uid, offensive) {
+            return acted;
+        }
+        if let Some(acted) = self.exp_strike_step(g, pid, uid, offensive) {
             return acted;
         }
         // `charge-spent-at-the-gate`: the owed city it stands beside comes
@@ -1173,7 +1209,12 @@ impl AdvancedAi {
                     uid,
                     self.base.band_plays_what_it_can_reach || self.plays_planning_rules(),
                 ),
-                _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
+                _ if is_religious => {
+                    let was = g.units[&uid].pos;
+                    let acted = self.advanced_religious_step(g, pid, uid, religious_offensive);
+                    self.exp_corps_line(g, pid, uid, was, acted, religious_offensive, &plan.strategy);
+                    acted
+                }
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
             };
             // A civilian's step can move its escort. See `advanced/last_orders.rs`.

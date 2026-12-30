@@ -165,20 +165,24 @@ impl Game {
     /// turn, and holds only the requests the board says it answers
     /// ([`Self::aid_requests_shown_to`]), so there is nothing left to draw.
     fn leaves_the_aid_request(&self, pid: usize, running: &Competition) -> bool {
+        static EXP_WG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let exp_wg = *EXP_WG.get_or_init(|| std::env::var_os("CIVVIS_EXP_WG").is_some());
         if self.observed_by == Some(pid)
             || !self.sends_no_aid_gift(pid)
             // A field that contests the leader answers every request once the
             // leader holds twelve points.
             || self.contests_the_leader(pid, 12)
-            || !matches!(
+            || !(matches!(
                 running.kind.as_str(),
                 "EMERGENCY_SEND_AID" | "EMERGENCY_SEND_MILITARY_AID"
-            )
+            ) || exp_wg && running.kind == "EMERGENCY_WORLD_GAMES")
         {
             return false;
         }
         let opened = running.ends.saturating_sub(self.standard_duration(30));
-        let answered_pct = if opened < self.standard_duration(172) {
+        let answered_pct = if running.kind == "EMERGENCY_WORLD_GAMES" {
+            if matches!(self.difficulty.as_str(), "deity" | "immortal") { 55 } else { 15 }
+        } else if opened < self.standard_duration(172) {
             19
         } else {
             45
@@ -200,6 +204,10 @@ impl Game {
     /// Rivals planned Send Aid for requests they had left, 27 refused orders a
     /// Deity game and a turn planned again for each, and on most turns had no
     /// project to plan for one they were to answer.
+    pub(in crate::game) fn competition_shown_to(&self, pid: usize) -> Option<Competition> {
+        self.competition.clone().filter(|running| !self.leaves_the_aid_request(pid, running))
+    }
+
     pub(in crate::game) fn aid_requests_shown_to(&self, pid: usize) -> Vec<Competition> {
         self.aid_requests
             .iter()
@@ -773,6 +781,16 @@ impl Game {
     fn pay_native_competition(&mut self, running: Competition) {
         let spec = Self::native_competition(&running.kind).copied();
         let kind = running.kind.clone();
+        // PRIVATE, never pushed: `CIVVIS_EXP_ENVOYLOG=1`: every contest as it is paid.
+        if self.observed_by.is_none() && std::env::var_os("CIVVIS_EXP_ENVOYLOG").is_some() {
+            let us = (0..self.players.len()).find(|&p| self.players[p].is_major() && self.is_handicap_exempt(p) && self.annexes_tiles_with_own_yields(p));
+            if let Some(us) = us.filter(|&u| self.players[u].alive) {
+                let has = |d: &str| self.cities.values().filter(|c| c.owner == us && c.districts.keys().any(|k| k.as_str() == d)).count();
+                eprintln!("CONTEST\t{}\t{}\t{}\t{}\t{}\t{:?}\tec{} wp{} cities{} gold{:.0} favor{:.0}", self.seed, self.turn, kind, running.admits(us),
+                    self.players[us].dvp, (running.scores.get(&us).copied().unwrap_or(0.0), running.scores.iter().filter(|(p, _)| **p != us).map(|(_, s)| *s as i64).collect::<Vec<_>>()),
+                    has("entertainment_complex"), has("water_park"), self.cities.values().filter(|c| c.owner == us).count(), self.players[us].gold, self.players[us].diplomatic_favor);
+            }
+        }
         if let Some(spec) = spec {
             for (pid, finish) in competition_finishes(&running.scores) {
                 let favor = match finish.tier {

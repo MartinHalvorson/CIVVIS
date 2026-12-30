@@ -131,7 +131,16 @@ impl Game {
         let steps = matches!(watch, Watch::Step { .. });
         self.query_memo.action_begins(watch.meanwhile());
         let may_earn = self.may_earn_a_boost(pid, action);
+        let exp_faith = self.exp_faith_on(pid).then(|| self.players[pid].faith);
+        let exp_said = exp_faith.map(|_| self.exp_religious_act(action)).unwrap_or_default();
         let result = self.take(pid, action);
+        if let Some(before) = exp_faith {
+            let spent = before - self.players[pid].faith;
+            if result.is_ok() && (spent > 0.5 || !exp_said.is_empty()) {
+                let what = format!("{action:?}");
+                eprintln!("ACT\t{}\t{}\t{spent:.0}\t{exp_said}\t{}", self.seed, self.turn, &what[..what.len().min(110)]);
+            }
+        }
         self.stop_watching(pid, watch, abroad, result.is_ok());
         if result.is_ok() {
             self.earn_boosts_at_once(pid, may_earn);

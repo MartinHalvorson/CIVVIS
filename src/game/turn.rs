@@ -422,7 +422,161 @@ impl Game {
         (totals, infrastructure_upkeep_total)
     }
 
+    /// PRIVATE, never pushed: `CIVVIS_EXP_FAITHLOG=1` follows the measured seat's religion.
+    pub(super) fn exp_faith_on(&self, pid: usize) -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("CIVVIS_EXP_FAITHLOG").is_some())
+            && self.observed_by.is_none()
+            && self.players[pid].is_major()
+            && self.is_handicap_exempt(pid)
+            && self.annexes_tiles_with_own_yields(pid)
+    }
+
+    /// Whose city a religious charge lands on, and what that city followed before it.
+    pub(super) fn exp_religious_act(&self, action: &Action) -> String {
+        let said = format!("{action:?}");
+        let spread = said.starts_with("Spread");
+        let fight = said.starts_with("Theolog") || said.starts_with("ReligiousAttack");
+        if !spread && !fight && !said.starts_with("Condemn") && !said.starts_with("Evangel") && !said.starts_with("LaunchInq") {
+            return String::new();
+        }
+        let id: u32 = said.split("unit: ").nth(1).and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()).and_then(|t| t.parse().ok()).unwrap_or(0);
+        let Some(u) = self.units.get(&id) else { return said.split(' ').next().unwrap_or("").to_string() };
+        let near = self.cities.values().min_by_key(|c| self.map.distance(c.pos, u.pos));
+        let ours = u.religion.clone().unwrap_or_default();
+        near.map_or(String::new(), |c| format!("P{:.0}v{:.0}p{} {} {} hp{} ch{} city{}of{} follows {:?}",
+            c.pressure.get(ours.as_str()).copied().unwrap_or(0.0),
+            c.pressure.iter().filter(|(f, _)| f.as_str() != ours.as_str()).map(|(_, v)| *v).fold(0.0_f64, f64::max), c.pop, said.split(' ').next().unwrap_or(""), u.kind, u.hp, u.charges, c.id, c.owner, self.city_religion(c)))
+    }
+
+    /// PRIVATE, never pushed: `CIVVIS_EXP_OCEAN=90` hands the measured seat Cartography that turn,
+    /// `CIVVIS_EXP_EYES=90` the whole map, `CIVVIS_EXP_CT=1` logs what it knows every ten turns.
+    fn exp_ocean(&mut self, pid: usize) {
+        static SET: std::sync::OnceLock<[Option<u32>; 3]> = std::sync::OnceLock::new();
+        let [ocean, eyes, log] = *SET.get_or_init(|| {
+            ["CIVVIS_EXP_OCEAN", "CIVVIS_EXP_EYES", "CIVVIS_EXP_CT"].map(|k| std::env::var(k).ok().and_then(|v| v.parse().ok()))
+        });
+        if self.observed_by.is_some() || (ocean, eyes, log) == (None, None, None)
+            || !self.is_handicap_exempt(pid) || !self.annexes_tiles_with_own_yields(pid) || !self.players[pid].is_major() {
+            return;
+        }
+        let tech = crate::name!("cartography");
+        if ocean == Some(self.turn) && !self.players[pid].techs.contains(&tech) {
+            self.grant_free_technology(pid, tech);
+        }
+        if eyes.is_some_and(|t| self.turn >= t && self.turn % 10 == t % 10) {
+            let all: Vec<Pos> = self.map.tiles.keys().copied().collect();
+            for pos in all { self.players[pid].explored.insert(pos); }
+        }
+        if log.is_some() && self.turn % 10 == 0 && self.turn >= 60 {
+            let faith = self.players[pid].religion.as_ref().map(|r| r.to_string()).unwrap_or_default();
+            let mut rows = Vec::new();
+            for q in 0..self.players.len() {
+                if q == pid || !self.players[q].is_major() || !self.players[q].alive { continue; }
+                let ids = self.player_city_ids(q);
+                let known = ids.iter().filter(|c| self.players[pid].explored.contains(&self.cities[c].pos)).count();
+                let on = ids.iter().filter(|c| self.city_religion(&self.cities[c]) == Some(faith.as_str())).count();
+                rows.push(format!("{q}:{}:{known}:{on}:{}", u8::from(self.has_met(pid, q)), ids.len()));
+            }
+            let (mut n, mut ch) = (0, 0);
+            for uid in self.player_unit_ids(pid) {
+                let u = &self.units[&uid];
+                if u.kind == "apostle" || u.kind == "missionary" { n += 1; ch += u.charges; }
+            }
+            eprintln!("CT\t{}\t{}\t{}\t{n}\t{ch}\t{}", self.seed, self.turn, u8::from(self.players[pid].techs.contains(&tech)), rows.join(" "));
+        }
+    }
+
+    /// PRIVATE, never pushed: `CIVVIS_EXP_POINT=130` one Diplomatic point that turn,
+    /// `CIVVIS_EXP_ASTRO=90` Astronomy that turn, for the measured seat.
+    fn exp_point(&mut self, pid: usize) {
+        static SET: std::sync::OnceLock<[Option<u32>; 2]> = std::sync::OnceLock::new();
+        let [point, astro] = *SET.get_or_init(|| ["CIVVIS_EXP_POINT", "CIVVIS_EXP_ASTRO"].map(|k| std::env::var(k).ok().and_then(|v| v.parse().ok())));
+        if self.observed_by.is_some() || !self.players[pid].is_major() || !self.is_handicap_exempt(pid) || !self.annexes_tiles_with_own_yields(pid) {
+            return;
+        }
+        let tech = crate::name!("astronomy");
+        if point == Some(self.turn) { self.players[pid].dvp += 1; }
+        // PRIVATE: `CIVVIS_EXP_ALLY=1`: the Favor of a level-one alliance with every friend.
+        if self.turn >= 80 && std::env::var_os("CIVVIS_EXP_ALLY").is_some() && self.players[pid].civics.contains(&crate::name!("civil_service")) {
+            let friends = (0..self.players.len()).filter(|&q| q != pid && self.players[q].alive && self.players[q].is_major() && self.are_friends(pid, q)).count();
+            self.players[pid].diplomatic_favor += friends as f64;
+        }
+        // PRIVATE: `CIVVIS_EXP_CIVIL=85`: Civil Engineering free that turn; STATUE lines when one stands.
+        if std::env::var("CIVVIS_EXP_CIVIL").ok().and_then(|v| v.parse::<u32>().ok()) == Some(self.turn) {
+            let civic = crate::name!("civil_engineering");
+            if self.players[pid].civics.insert(civic) {
+                self.players[pid].boosted_civics.remove(&civic);
+                if self.players[pid].civic.as_deref() == Some(civic.as_str()) { self.players[pid].civic = None; self.players[pid].civic_progress = 0.0; }
+                self.apply_tree_completion(pid, false, &civic, true);
+            }
+        }
+        if std::env::var_os("CIVVIS_EXP_ENVOYLOG").is_some() && matches!(self.turn, 86 | 101 | 111 | 121 | 131 | 141 | 151) {
+            let statue = crate::name!("statue_of_liberty");
+            let owner = self.cities.values().find(|c| c.wonders.contains_key(&statue)).map(|c| if c.owner == pid { "ours" } else { "rival" });
+            let harbors = self.cities.values().filter(|c| c.owner == pid && self.city_has_building_family(c, crate::name!("lighthouse"))).count();
+            let ours = self.cities.values().filter(|c| c.owner == pid && matches!(c.queue.first(), Some(Item::Wonder { wonder, .. }) if *wonder == statue)).map(|c| self.city_yields(c.id).production).fold(0.0, f64::max);
+            eprintln!("STATUE\t{}\t{}\t{}\t{}\t{harbors}\t{ours:.0}\t{}", self.seed, self.turn, self.players[pid].civics.contains(&crate::name!("civil_engineering")), owner.unwrap_or("none"), self.players[pid].dvp);
+        }
+        if astro == Some(self.turn) && !self.players[pid].techs.contains(&tech) { self.grant_free_technology(pid, tech); }
+        if std::env::var_os("CIVVIS_EXP_ENVOYLOG").is_some() && matches!(self.turn, 91 | 111 | 131 | 151) {
+            let plots = self.map.tiles.iter().filter(|(pos, t)| t.hills && t.owner_city.is_some_and(|c| self.cities.get(&c).is_some_and(|c| c.owner == pid && self.map.distance(c.pos, **pos) <= 3 && c.pos != **pos))
+                && self.nbrs(**pos).iter().any(|n| self.map.tiles.get(n).is_some_and(|m| m.terrain.as_str().contains("mountain")))).count();
+            let owner = self.cities.values().find(|c| c.wonders.contains_key(&crate::name!("potala_palace"))).map(|c| if c.owner == pid { "ours" } else { "rival" });
+            let best = self.cities.values().filter(|c| c.owner == pid).map(|c| self.city_yields(c.id).production).fold(0.0, f64::max);
+            eprintln!("POTALA\t{}\t{}\t{}\t{plots}\t{}\t{best:.0}", self.seed, self.turn, self.players[pid].techs.contains(&tech), owner.unwrap_or("none"));
+        }
+    }
+
+    /// PRIVATE, never pushed: `CIVVIS_EXP_ENVOYLOG=1`: city-states met and led, envoys sent.
+    fn exp_envoy_row(&self, pid: usize) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var_os("CIVVIS_EXP_ENVOYLOG").is_some())
+            || self.observed_by.is_some() || self.turn % 20 != 11 || self.turn < 30
+            || !self.players[pid].is_major() || !self.is_handicap_exempt(pid) || !self.annexes_tiles_with_own_yields(pid) {
+            return;
+        }
+        let (mut met, mut led, mut sent, mut need) = (0, 0, 0, Vec::new());
+        for m in self.players.iter().filter(|m| m.is_city_state() && m.alive && self.has_met(pid, m.id)) {
+            let mine = self.envoys_at(pid, m.id);
+            let best = self.players.iter().filter(|p| p.is_major() && p.id != pid).map(|p| self.envoys_at(p.id, m.id)).max().unwrap_or(0);
+            met += 1; sent += mine;
+            if self.suzerain_of(m.id) == Some(pid) { led += 1 } else { need.push((3.max(best + 1) - mine).max(1)); }
+        }
+        need.sort_unstable();
+        eprintln!("ENVOY\t{}\t{}\t{met}\t{led}\t{sent}\t{}\t{:.0}\t{:.1}\t{need:?}", self.seed, self.turn, self.players[pid].envoys_free, self.players[pid].diplomatic_favor, self.favor_per_turn(pid));
+    }
+
+    fn exp_faith_row(&self, pid: usize) {
+        if !self.exp_faith_on(pid) || self.turn % 5 != 0 || self.players[pid].religion.is_none() {
+            return;
+        }
+        let ours = self.players[pid].religion.as_ref().map(|r| r.to_string()).unwrap_or_default();
+        let mut units: std::collections::BTreeMap<String, (u32, i64, i64)> = Default::default();
+        for uid in self.player_unit_ids(pid) {
+            let u = &self.units[&uid];
+            if ["missionary", "apostle", "inquisitor", "guru", "warrior_monk"].iter().any(|k| u.kind == *k) {
+                let row = units.entry(u.kind.to_string()).or_default();
+                row.0 += 1; row.1 += u.charges as i64; row.2 += u.hp as i64;
+            }
+        }
+        let mut rivals = Vec::new();
+        for q in 0..self.players.len() {
+            if q == pid || !self.players[q].is_major() || !self.players[q].alive { continue; }
+            let ids = self.player_city_ids(q);
+            let on = ids.iter().filter(|c| self.city_religion(&self.cities[c]) == Some(ours.as_str())).count();
+            let own = self.players[q].religion.as_ref().map(|r| r.to_string());
+            let theirs = own.as_ref().map_or(0, |o| ids.iter().filter(|c| self.city_religion(&self.cities[c]) == Some(o.as_str())).count());
+            rivals.push(format!("{}{}:{on}/{} own{theirs} met{} f{:.0}", if self.is_at_war(pid, q) { "WAR" } else { "" }, q, ids.len(), u8::from(self.has_met(pid, q)), self.players[q].faith) + if own.is_some() { " REL" } else { "" });
+        }
+        eprintln!("REL\t{}\t{}\tbank{:.0}\t{units:?}\t{}", self.seed, self.turn, self.players[pid].faith, rivals.join(" | "));
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.exp_faith_row(pid);
+        self.exp_ocean(pid);
+        self.exp_envoy_row(pid);
+        self.exp_point(pid);
         if self.turn == 1 {
             self.settle_opening_minor(pid);
         }

@@ -25678,6 +25678,7 @@ mod religion_prophet_queue;
 mod religion_seat_charts_the_rivals;
 /// `religion-seat-counts-the-pressure`: see
 /// `advanced/religion_seat_counts_the_pressure.rs`.
+mod exp_strike;
 mod religion_seat_counts_the_pressure;
 /// `religion-seat-enhances-before-the-inquisition`: see
 /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.

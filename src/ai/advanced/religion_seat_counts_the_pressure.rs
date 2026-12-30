@@ -255,7 +255,7 @@ impl FlipRows {
             || (followers * 2 == self.pop && !(self.none > self.own && religionless == followers))
     }
 
-    fn add_spread(&mut self, (added, removed): (f64, f64)) {
+    pub(super) fn add_spread(&mut self, (added, removed): (f64, f64)) {
         self.own += added;
         for other in &mut self.others {
             *other *= 1.0 - removed;

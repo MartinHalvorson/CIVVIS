@@ -477,7 +477,8 @@ impl AdvancedAi {
             && self.religion_corps_needs_ocean(g, pid);
         let founder_crossing = plan.strategy != GrandStrategy::Recovery
             && plan.threatened_city.is_none()
-            && self.religion_founder_needs_the_ocean(g, pid);
+            && self.religion_founder_needs_the_ocean(g, pid)
+            || (plan.threatened_city.is_none() && self.exp_corps_crosses(g, pid));
         let prophet_astrology = self.prophet_site_astrology(g, pid);
         TechnologyGoals {
             objective,

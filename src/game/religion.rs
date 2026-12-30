@@ -1824,6 +1824,22 @@ impl Game {
     /// `inquisitor`'s own, as a Missionary's spread does: both are one function
     /// (`0xbda3a4`), twice the Religious Strength less a point for each it has lost.
     pub(super) fn remove_heresy_from(&mut self, cid: u32, inquisitor: &Unit, religion: &str) {
+        // PRIVATE, never pushed: `CIVVIS_EXP_NOHERESY=1` leaves the measured seat's pressure alone.
+        static EXP: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+        let (spared, logged) = *EXP.get_or_init(|| (std::env::var_os("CIVVIS_EXP_NOHERESY").is_some(), std::env::var_os("CIVVIS_EXP_FAITHLOG").is_some()));
+        if (spared || logged) && self.observed_by.is_none() {
+            let seat = (0..self.players.len()).find(|&q| self.players[q].is_major() && self.is_handicap_exempt(q) && self.annexes_tiles_with_own_yields(q));
+            let faith = seat.filter(|&q| q != inquisitor.owner).and_then(|q| self.players[q].religion.as_ref().map(|r| r.to_string()));
+            if let Some(ours) = faith {
+                let had = self.cities[&cid].pressure.get(ours.as_str()).copied().unwrap_or(0.0);
+                if logged && had > 1.0 {
+                    eprintln!("HER\t{}\t{}\t{}\tcity{cid}\tours {had:.0}", self.seed, self.turn, inquisitor.owner);
+                }
+                if spared && ours != religion {
+                    return;
+                }
+            }
+        }
         let left = self.heresy_left(inquisitor.owner);
         let lost = f64::from(100 - inquisitor.hp.clamp(0, 100));
         let strength = self.rules.units[inquisitor.kind].religious_strength;

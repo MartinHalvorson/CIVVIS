@@ -29,6 +29,27 @@
 use super::*;
 
 impl AdvancedAi {
+    /// PRIVATE, never pushed (`CIVVIS_EXP_CROSS=1`): two charged spreaders wait and a rival we still
+    /// have to convert is unmet, or met with too few of its cities on our map.
+    pub(super) fn exp_corps_crosses(&self, g: &Game, pid: usize) -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var_os("CIVVIS_EXP_CROSS").is_some())
+            || !self.plays_planning_rules()
+            || !self.religion_seat_charts_the_rivals_active(g, pid)
+            || g.players[pid].techs.contains(&crate::name!("cartography"))
+        {
+            return false;
+        }
+        let ready = g.units.values().filter(|unit| {
+            unit.owner == pid
+                && unit.charges > 1
+                && matches!(unit.kind.as_str(), "missionary" | "apostle")
+                && unit.religion == g.players[pid].religion
+        });
+        ready.take(2).count() == 2
+            && (BasicAi::contact_fleet_missing_majors(g, pid).0 > 0 || BasicAi::under_charted_majors(g, pid) > 0)
+    }
+
     /// Whether this seat's research goes to Cartography now. See the module.
     pub(super) fn religion_founder_needs_the_ocean(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
