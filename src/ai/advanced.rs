@@ -7007,6 +7007,10 @@ pub struct AdvancedAi {
     converter_gets_no_pact_2: bool,
     /// `converter-gets-no-pact-3`: the same at three fifths. Off by default.
     converter_gets_no_pact_3: bool,
+    /// `last-holdout-fights-at-once`: the last civilization a faith still
+    /// lacks goes to war for the spreaders at its cities without waiting until
+    /// its majority is about to turn. Off by default.
+    last_holdout_fights_at_once: bool,
     /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
     /// as the Amenity shortage wants.

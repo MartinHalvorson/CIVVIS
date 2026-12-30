@@ -158,7 +158,9 @@ impl AdvancedAi {
         if !at_match_point {
             return None;
         }
-        if self.faith_war_v2_own_faith_safe(g, pid, faith) {
+        if !(self.last_holdout_fights_at_once && last_holdout)
+            && self.faith_war_v2_own_faith_safe(g, pid, faith)
+        {
             return None;
         }
         // If our majority already flipped while another major is the last
@@ -388,6 +390,12 @@ impl AdvancedAi {
         home_spreaders: &[u32],
     ) -> bool {
         if !home_spreaders.is_empty() && self.meets_the_converter_early(g, pid, rival) {
+            return true;
+        }
+        if self.last_holdout_fights_at_once
+            && !home_spreaders.is_empty()
+            && Self::we_are_the_last_holdout(g, pid, rival)
+        {
             return true;
         }
         let needed_to_flip = reading.cities / 2 + 1;

@@ -414,7 +414,16 @@ fn holdouts(game: &Game, majors: &[usize]) -> Option<Value> {
                 game.military_power(founder).round() as i64,
                 spreaders,
                 soldiers,
-                game.players[pid].faith.round() as i64
+                game.players[pid].faith.round() as i64,
+                if game.alliance_with(pid, founder).is_some() {
+                    "ally"
+                } else if game.are_friends(pid, founder) {
+                    "friend"
+                } else if game.peace_treaty_until(pid, founder).is_some() {
+                    "treaty"
+                } else {
+                    "none"
+                }
             ])
         })
         .collect();

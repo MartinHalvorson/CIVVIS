@@ -2258,6 +2258,10 @@ impl AdvancedAi {
         /// Opt-in gene `converter-gets-no-pact-3`; see
         /// [`Self::faith_holds_fifths`].
         converter_gets_no_pact_3 => enable_converter_gets_no_pact_3, disable_converter_gets_no_pact_3;
+        /// Opt-in gene `last-holdout-fights-at-once`: the last civilization a
+        /// faith still lacks opens its defensive war while a spreader stands
+        /// at its cities, however far its own majority is from turning.
+        last_holdout_fights_at_once => enable_last_holdout_fights_at_once, disable_last_holdout_fights_at_once;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;
