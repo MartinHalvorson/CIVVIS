@@ -389,24 +389,78 @@ fn a_world_wide_walk_costs_the_same_as_one_bounded_by_the_farthest_plot() {
 }
 
 #[test]
-fn an_unindexed_settling_board_only_answers_for_its_unchanged_grid() {
-    let (mut game, _) = capital_board(2);
+fn a_settling_board_without_tile_signatures_follows_only_its_own_writes() {
+    let (mut game, unit) = capital_board(2);
     let mut entry = BoardSettlingCache::new(&game, false);
     assert!(entry.tile_sigs.is_empty());
     assert!(entry.matches(&game));
-    entry.river_neighbor_mask = Some(Arc::new(vec![0u8; game.map.tiles.len()]));
+    let n = game.map.tiles.len();
+    let site = game.map.tiles.index_of(SITE).unwrap();
+    entry.river_neighbor_mask = Some(Arc::new(vec![0u8; n]));
+    entry.settleable_base = Some(settleable_base_bits_for(&game, game.movement_tables()));
+    entry.wonder_proximity = Some(board_wonder_proximity(&game));
+    let class = game.unit_traversal(unit).unwrap();
+    entry
+        .walk_step_tables
+        .push((class, game.cities.location_stamp(), Arc::new(vec![1; n])));
 
-    game.map.tiles.get_mut(&SITE).unwrap().river_edges[0] = true;
+    let mut sibling = game.clone();
+    sibling.map.tiles.get_mut(&SITE).unwrap().terrain = crate::name!("coast");
+    let fork = entry.clone_and_reconcile_delta(&sibling).unwrap();
+    assert!(fork.matches(&sibling));
+    assert!(!fork.settleable_base.as_ref().unwrap().contains(site));
+    assert!(entry.settleable_base.as_ref().unwrap().contains(site));
+    assert!(fork.wonder_proximity.is_none());
+    assert!(entry.wonder_proximity.is_some());
+
+    let tile = game.map.tiles.get_mut(&SITE).unwrap();
+    tile.river_edges = [true; 6];
+    tile.hills = true;
     assert!(!entry.matches(&game));
+    assert!(entry.try_reconcile_delta(&game));
+    assert!(entry.matches(&game));
+    assert!(entry.clone_and_reconcile_delta(&sibling).is_none());
+    assert!(entry.tile_sigs.is_empty());
+    assert!(entry.river_neighbor_mask.as_ref().unwrap()[site] != 0);
+    assert_eq!(entry.walk_step_tables[0].2[site], 2);
+    assert!(entry.settleable_base.as_ref().unwrap().contains(site));
+
+    // Turn a neighbour to water. Its side of the river is blank but
+    // the adjacent tile's mask must also lose the crossing.
+    let old = entry.river_neighbor_mask.as_ref().unwrap()[site];
+    game.map.tiles.get_mut(&START).unwrap().terrain = crate::name!("coast");
+    assert!(entry.try_reconcile_delta(&game));
+    let new = entry.river_neighbor_mask.as_ref().unwrap()[site];
+    assert_eq!(old.count_ones(), new.count_ones() + 1);
+
+    // A bulk edit has no list of positions. Reusing the whole slot
+    // drops the old answers and builds a full index.
+    game.map.tiles.values_mut().next().unwrap().hills = true;
     assert!(!entry.try_reconcile_delta(&game));
     assert!(entry.clone_and_reconcile_delta(&game).is_none());
-
-    // Reusing the slot drops the old answers and builds a complete index.
     entry.reset(&game);
     assert!(entry.matches(&game));
     assert!(entry.river_neighbor_mask.is_none());
+    assert!(entry.settleable_base.is_none());
+    assert!(entry.walk_step_tables.is_empty());
     assert_eq!(entry.tile_sigs, BoardSettlingCache::build_tile_sigs(&game));
-    game.map.tiles.get_mut(&SITE).unwrap().hills = true;
+    game.map.tiles.get_mut(&SITE).unwrap().hills = false;
     assert!(entry.try_reconcile_delta(&game));
     assert_eq!(entry.tile_sigs, BoardSettlingCache::build_tile_sigs(&game));
+}
+
+#[test]
+fn more_changed_plots_than_fit_discard_the_small_settling_tables() {
+    let (mut game, _) = capital_board(2);
+    let mut entry = BoardSettlingCache::new(&game, false);
+    entry.river_neighbor_mask = Some(Arc::new(vec![0u8; game.map.tiles.len()]));
+    entry.settleable_base = Some(settleable_base_bits_for(&game, game.movement_tables()));
+    let plots: Vec<_> = game.map.tiles.keys().copied().take(65).collect();
+    for p in plots {
+        game.map.tiles.get_mut(&p).unwrap().terrain = crate::name!("coast");
+    }
+    assert!(entry.try_reconcile_delta(&game));
+    assert!(entry.matches(&game));
+    assert!(entry.settleable_base.is_none());
+    assert!(entry.river_neighbor_mask.is_none());
 }
