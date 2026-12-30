@@ -12,7 +12,9 @@ do
     -- record were aligned, and the few that are not come here. Bytes past the
     -- end of the memory read as zero, for a field may end where the memory does.
     local absent = {__index=function(m,i)
-        if type(i)~="number" or i<0 or i*4>=m.limit then return end
+        if type(i)~="number" then return end
+        if i<0 or i>=1073741824 then return m[i%1073741824] end
+        if i*4>=m.limit then return end
         local t = i%1
         if t==0 then return 0 end
         i,t = i-t,shift[4*t]
