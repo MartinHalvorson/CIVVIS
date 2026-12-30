@@ -233,6 +233,28 @@ fn a_faith_that_holds_a_third_of_the_others_gets_no_pact() {
     }
 }
 
+/// World Rankings counts a convert we have never met without naming it, so the
+/// founder met today is no friend for it.
+#[test]
+fn a_convert_we_have_never_met_counts_toward_the_third() {
+    let mut g = level_board(4);
+    turn_others(&mut g, 1);
+    let stranger = 2;
+    g.players[0].met.remove(&stranger);
+    g.players[stranger].met.remove(&0);
+    let view = g.player_decision_view(0);
+    assert_eq!(view.religious_conversion_from_host(1), Some((1, 4)));
+    assert_eq!(view.majority_religion_of(stranger), None, "not whose it is");
+    assert_eq!(view.religious_conversion_from_host(3), None, "no founder");
+    assert!(seat(&view, true).faith_war_v2_bars_pact(&view, 0, 1));
+
+    // A founder we have not met shows nothing at all.
+    g.players[0].met.remove(&1);
+    g.players[1].met.remove(&0);
+    let view = g.player_decision_view(0);
+    assert_eq!(view.religious_conversion_from_host(1), None);
+}
+
 #[test]
 fn a_live_seat_asks_the_third_only_with_the_gene() {
     let mut g = level_board(6);

@@ -130,6 +130,7 @@ impl<'a> RivalReader<'a> {
         let military = Arc::make_mut(&mut host.observed_military_power);
         let scores = Arc::make_mut(&mut host.observed_score);
         let empires = Arc::make_mut(&mut host.observed_public_empire_stats);
+        let mut majorities = None;
         for (other, &city_count) in city_counts.iter().enumerate() {
             if other == self.pid {
                 continue;
@@ -171,6 +172,9 @@ impl<'a> RivalReader<'a> {
                     science_victory_points: Some(game.science_victory_points(other)),
                     science_victory_points_needed: Some(game.science_victory_points_needed(other)),
                     science_victory_points_per_turn: Some(game.exoplanet_speed(other)),
+                    religious_conversion: same_seat
+                        .and_then(|stats| stats.religious_conversion)
+                        .or_else(|| self.religious_conversion(other, &mut majorities)),
                     ..Default::default()
                 },
             );
@@ -453,6 +457,36 @@ impl<'a> RivalReader<'a> {
             military,
         });
         (power, stats)
+    }
+
+    /// World Rankings' "converted / living" majors for the religion `founder`
+    /// founded. The screen counts every living major, the ones this player has
+    /// never met among them, and names only those it has
+    /// (WorldRankings.lua:2011-2070, :2153). `majorities` keeps what each living
+    /// major follows while one view is written.
+    fn religious_conversion(
+        &self,
+        founder: usize,
+        majorities: &mut Option<Vec<Option<String>>>,
+    ) -> Option<[usize; 2]> {
+        let source = &self.game.players[founder];
+        let faith = source.religion.as_deref()?;
+        if !source.is_major() {
+            return None;
+        }
+        let majorities = majorities.get_or_insert_with(|| {
+            self.game
+                .players
+                .iter()
+                .filter(|player| player.alive && player.is_major())
+                .map(|player| self.majority_religion(player.id))
+                .collect()
+        });
+        let converted = majorities
+            .iter()
+            .filter(|majority| majority.as_deref() == Some(faith))
+            .count();
+        Some([converted, majorities.len()])
     }
 
     /// The religion most of `other`'s cities follow.
