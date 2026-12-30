@@ -1,0 +1,50 @@
+name: exp-compare-games
+# TEMPORARY, on this branch only: random whole games on a base and on the same base
+# with changes merged into it, which must play the same (tools/compare_games.py).
+# .github/lab/compare-games.txt holds BASE CHANGE [CHANGE ..], revisions.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/compare-games.txt']
+permissions:
+  contents: read
+jobs:
+  games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [11, 12]
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/lab
+      - id: l
+        run: |
+          read -r base changes < .github/lab/compare-games.txt
+          echo "base=$base" >> "$GITHUB_OUTPUT"; echo "changes=$changes" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.l.outputs.base }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --features developer-tools --profile ci --bin gene_screen && cp target/ci/gene_screen ../old-screen
+      - name: The same with the changes
+        env:
+          CHANGES: ${{ steps.l.outputs.changes }}
+        run: |
+          git config user.name lab; git config user.email lab@example.invalid
+          for change in $CHANGES; do git fetch -q origin "$change"; git merge -q --no-edit "$change"; done
+          git diff --stat ${{ steps.l.outputs.base }} -- src crates
+          cargo build --features developer-tools --profile ci --bin gene_screen && cp target/ci/gene_screen ../new-screen
+      - run: python3 tools/compare_games.py ../old-screen ../new-screen --games 120 --seed ${{ matrix.seed }} --jobs 4
