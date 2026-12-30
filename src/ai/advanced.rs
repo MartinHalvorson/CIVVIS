@@ -6868,6 +6868,9 @@ pub struct AdvancedAi {
     /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
     /// asked, by seat. Empty with the gene off.
     neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
+    /// `friendship-asks-the-embattled`: the last turn each rival was at war
+    /// with us. Empty with the gene off.
+    last_seen_at_war: std::cell::RefCell<BTreeMap<usize, u32>>,
     /// A stronger visible column near the main native duel science city.
     /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
     native_frontier_wall_warning: Option<(Pos, usize, u32)>,

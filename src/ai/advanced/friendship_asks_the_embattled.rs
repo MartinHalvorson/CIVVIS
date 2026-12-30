@@ -44,7 +44,23 @@
 //!   [`NEUTRAL_ANSWERS_FROM`] on. Single-seat games against older RHAI v5
 //!   builds took 184 of 271 asks from then on and 3 of 50 before.
 //!
+//! - A rival whose war with us ended this turn or the turn before is asked at
+//!   once, before anybody else.
+//!
 //! Every other gate of `friendship_block` stands.
+//!
+//! ## At the peace
+//!
+//! A rival at war with us is under that same strategy until its next turn, and
+//! peace is signed on ours. In Series 5 Games 7 and 8 the rival read Unfriendly
+//! on the first board after 40 of 44 such peaces. By its own next turn 22 had
+//! denounced us and 4 had declared war again (Better Balanced Game cuts the
+//! shipped ten turns of peace to one), and neither can be asked. Half of those
+//! wars came back within six turns. So the turn of the peace is the one chance.
+//!
+//! Replayed frame by frame on Game 7 (turns 20 to 164, 1,796 boards), the seats ask
+//! after 27 of 42 peaces, from 13. The rest had denounced us by then or stand
+//! behind another gate, mostly `culture_leader_bars_pact`.
 //!
 //! ## What it does to the games on record
 //!
@@ -70,7 +86,37 @@ const COLD_RETRY: u32 = 10;
 /// Every logged game was at Online speed.
 const NEUTRAL_ANSWERS_FROM: u32 = 45;
 
+/// Turns after the last one of a war in which the peace is new. The next turn
+/// counts: some peaces are first seen then.
+const NEW_PEACE: u32 = 1;
+
 impl AdvancedAi {
+    /// Remember who is at war with us, for [`Self::peace_is_new`].
+    pub(super) fn note_wars_for_friendship(&self, g: &Game, pid: usize) {
+        if !self.friendship_asks_the_embattled {
+            return;
+        }
+        let mut seen = self.last_seen_at_war.borrow_mut();
+        for other in g.players.iter().filter(|other| other.is_major()) {
+            if other.id != pid && g.is_at_war(pid, other.id) {
+                seen.insert(other.id, g.turn);
+            }
+        }
+    }
+
+    /// Whether the gene is on and a computer player's war with us ended this
+    /// turn or the turn before.
+    pub(super) fn peace_is_new(&self, g: &Game, pid: usize, other: usize) -> bool {
+        self.friendship_asks_the_embattled
+            && !g.is_at_war(pid, other)
+            && !Self::person_plays(g, other)
+            && self
+                .last_seen_at_war
+                .borrow()
+                .get(&other)
+                .is_some_and(|last| g.turn.saturating_sub(*last) <= NEW_PEACE)
+    }
+
     /// Whether the board says a person plays `other`: named so by the export,
     /// without the computer players' bonuses, or a measured seat of a simulated
     /// table.
@@ -112,7 +158,10 @@ impl AdvancedAi {
             .observed_diplomatic_state
             .get(&pid)
             .is_some_and(|state| state == "NEUTRAL");
-        if self.fights_another_person(g, pid, other) {
+        if self.peace_is_new(g, pid, other) {
+            // Once for this peace, whatever was asked before the war.
+            Some(NEW_PEACE + 1)
+        } else if self.fights_another_person(g, pid, other) {
             Some(if neutral { EMBATTLED_RETRY } else { COLD_RETRY })
         } else {
             (neutral && g.turn >= NEUTRAL_ANSWERS_FROM).then_some(COLD_RETRY)

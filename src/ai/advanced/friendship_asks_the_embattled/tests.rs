@@ -124,6 +124,62 @@ fn a_neutral_rival_at_peace_is_asked_more_often_once_it_may_say_yes() {
     assert_eq!(before, [31], "before that the old wait stands");
 }
 
+/// The turn a war with us ends is the one before the rival denounces us or
+/// attacks again, so it is asked then, once, and before anybody else.
+#[test]
+fn a_rival_is_asked_at_once_when_its_war_with_us_ends() {
+    let mut game = table();
+    // A Neutral rival, stronger claims than an Unfriendly one but for the peace.
+    reads(&mut game, 3, "NEUTRAL");
+    let ai = seat(true);
+    // Asked before the war, so its own clock is running.
+    ai.neutral_friendships_asked.borrow_mut().insert(2, 28);
+    game.turn = 30;
+    ai.neutral_friendships_asked.borrow_mut().insert(3, 0);
+    reads(&mut game, 2, "WAR");
+    game.at_war.insert((0, 2));
+    assert_eq!(asked(&ai, &mut game), [3], "not while we fight");
+    assert!(!ai.peace_is_new(&game, 0, 2));
+    // Peace lands on a later frame of the same turn.
+    game.at_war.clear();
+    reads(&mut game, 2, "UNFRIENDLY");
+    ai.neutral_friendships_asked.borrow_mut().insert(3, 0);
+    assert_eq!(asked(&ai, &mut game), [2], "the new peace first");
+    ai.neutral_friendships_asked.borrow_mut().insert(3, 30);
+    assert!(asked(&ai, &mut game).is_empty(), "and once");
+    game.turn = 31;
+    assert!(asked(&ai, &mut game).is_empty(), "once for this peace");
+    game.turn = 32;
+    assert!(!ai.peace_is_new(&game, 0, 2), "it is no longer new");
+    assert!(asked(&ai, &mut game).is_empty());
+    // With the gene off nothing is remembered.
+    let off = seat(false);
+    game.at_war.insert((0, 2));
+    asked(&off, &mut game);
+    game.at_war.clear();
+    assert!(!off.peace_is_new(&game, 0, 2));
+}
+
+/// A peace first seen on the next turn is still new, and a denouncement ends it.
+#[test]
+fn a_peace_seen_a_turn_late_is_asked_unless_they_denounced_us() {
+    for denounced in [false, true] {
+        let mut game = table();
+        let ai = seat(true);
+        game.at_war.insert((0, 2));
+        assert!(asked(&ai, &mut game).is_empty());
+        game.at_war.clear();
+        game.turn += 1;
+        if denounced {
+            reads(&mut game, 2, "DENOUNCED");
+            game.players[2].denounced_until.insert(0, 60);
+            assert!(asked(&ai, &mut game).is_empty());
+        } else {
+            assert_eq!(asked(&ai, &mut game), [2]);
+        }
+    }
+}
+
 /// A person's seat answers with its own judgment, so no war of its own opens
 /// the ask, and a rival that has denounced us or fights us is not asked.
 #[test]

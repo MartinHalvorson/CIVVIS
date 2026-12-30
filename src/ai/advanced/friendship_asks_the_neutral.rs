@@ -64,7 +64,7 @@ const HOST_DELEGATION_GOLD: f64 = 25.0;
 impl AdvancedAi {
     /// Whether the host reads `other` as Neutral toward us and the gene is on.
     /// `friendship-asks-the-embattled` adds an Unfriendly rival at war with
-    /// another person.
+    /// another person, or whose war with us has just ended.
     pub(super) fn neutral_rival_may_be_asked(&self, g: &Game, pid: usize, other: usize) -> bool {
         self.friendship_asks_the_neutral
             && g.players[other]
@@ -72,7 +72,9 @@ impl AdvancedAi {
                 .get(&pid)
                 .is_some_and(|state| {
                     state == "NEUTRAL"
-                        || state == "UNFRIENDLY" && self.fights_another_person(g, pid, other)
+                        || state == "UNFRIENDLY"
+                            && (self.fights_another_person(g, pid, other)
+                                || self.peace_is_new(g, pid, other))
                 })
     }
 
@@ -96,6 +98,10 @@ impl AdvancedAi {
         }
         if self.friend_gift_expected.get() == Some(other) {
             return Some("friendship-asks-the-neutral: our Gold gift goes first");
+        }
+        // A new peace does not last until the frame after our Delegation.
+        if self.peace_is_new(g, pid, other) {
+            return None;
         }
         // The friendship step runs before the mission step of the same pass,
         // and `mission_partner_open` reads false once a mission stands or was
