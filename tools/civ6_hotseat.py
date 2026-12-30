@@ -902,6 +902,8 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
             "HotseatWatchBudget": WATCH_BUDGET,
             "HotseatWatchMinPace": WATCH_MIN_PACE,
             "HotseatWatchRound": not getattr(args, "no_watch_round", False),
+            # One CIVVIS window on screen, the list of the turn so far.
+            "HotseatWatchOneWindow": not getattr(args, "watch_all_panels", False),
             "HotseatCover": False,
             "HotseatCoverTimer": False,
             "HotseatCoverSound": "all",
@@ -1051,9 +1053,11 @@ def watch_note(args: argparse.Namespace, config: dict) -> str | None:
     return (f"watch: every CIVVIS seat's turn is played one action at a time, about "
             f"{config['HotseatWatchPace']:g} s each (a seat's turn kept near "
             f"{config['HotseatWatchBudget']:g} s), from that seat's own view, the camera on "
-            f"each action and every action named; policy changes show what was swapped"
-            + ("; each round ends with every seat's turn side by side"
-               if config.get("HotseatWatchRound") else "") + extra)
+            f"each action and every action named"
+            + (" in one CIVVIS window" if config.get("HotseatWatchOneWindow") else
+               "; policy changes show what was swapped"
+               + ("; each round ends with every seat's turn side by side"
+                  if config.get("HotseatWatchRound") else "")) + extra)
 
 
 # --------------------------------------------------------------- the decider
@@ -6711,6 +6715,7 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     args.watch = (config.get("HotseatWatchPace") or WATCH_PACE
                   if config.get("HotseatWatch") is True else None)
     args.no_watch_round = config.get("HotseatWatchRound") is False
+    args.watch_all_panels = args.watch is not None and config.get("HotseatWatchOneWindow") is not True
     args.person_board = config.get("HotseatPersonBoard") is True
 
 

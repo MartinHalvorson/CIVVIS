@@ -268,12 +268,15 @@ def _watching_options(ap: argparse.ArgumentParser) -> None:
                          "played one action at a time, about SECONDS each (default "
                          f"{WATCH_PACE:g}; a seat with many units is sped up so its turn "
                          f"stays near {WATCH_BUDGET:g} s), from that seat's own view: the "
-                         "camera goes to each unit before it acts and a caption names the "
-                         "action; research, civics, production and policies are named first, "
-                         "a policy change as a card of what went out and what came in. Each "
-                         "round ends with every seat's turn side by side, yours included. "
+                         "camera goes to each unit before it acts, and one CIVVIS window "
+                         "lists whose turn it is and every action, after the research, civics, "
+                         "production and policies chosen. "
                          "No cover: with a person at the table you watch their turns too. "
                          "Works unattended (`--self-play --watch`). Give it again with --resume")
+    ap.add_argument("--watch-all-panels", action="store_true",
+                    help="with --watch: also a banner for whose turn it is, a caption for each "
+                         "action, a card for a policy change and, at the end of each round, every "
+                         "seat's turn side by side")
     ap.add_argument("--no-watch-round", action="store_true",
                     help="with --watch: no side-by-side panel at the end of each round")
     ap.add_argument("--person-board", action="store_true",
