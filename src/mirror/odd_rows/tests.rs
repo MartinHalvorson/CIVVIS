@@ -278,3 +278,28 @@ fn only_a_row_of_that_kind_is_mended() {
     let last = state_from_json(r#"{"kind":"state","turn":5 , "minors":3 }"#).unwrap();
     assert_eq!(last.turn, 5);
 }
+
+#[test]
+fn a_list_with_a_value_too_many_costs_that_list() {
+    // serde calls both faults one of the text, not of the data.
+    let mut board = row("state");
+    board["great_person_rival_points"] = json!({
+        "GREAT_PERSON_CLASS_SCIENTIST": [[12.0, 3.0], [40.0, 5.0, 5.0], [7.5, 1.0]],
+    });
+    board["rivals"][0]["public_stats"]["religious_conversion"] = json!([1, 4, 4]);
+    board["great_people_used_at"] = json!([["GREAT_PERSON_INDIVIDUAL_HYPATIA", [3, 4], 9]]);
+    let text = board.to_string();
+    let (state, gone) = read::<StateSnapshot>(&text, "state").unwrap();
+    assert_eq!(gone.len(), 3, "{gone:?}");
+    let points = &state.great_person_rival_points.unwrap()["GREAT_PERSON_CLASS_SCIENTIST"];
+    assert_eq!(points, &[[12.0, 3.0], [7.5, 1.0]]);
+    assert_eq!(state.great_people_used_at.len(), 1);
+    assert_eq!(
+        state.cities.len(),
+        board["cities"].as_array().unwrap().len()
+    );
+
+    let text = r#"{"kind":"state","turn":5,"gold":1e999,"minors":[]}"#;
+    let (state, gone) = read::<StateSnapshot>(text, "state").unwrap();
+    assert_eq!((state.turn, gone), (5, vec!["gold".to_string()]));
+}

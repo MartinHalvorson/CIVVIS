@@ -1,5 +1,7 @@
 # The Deity field: a live Deity table beside the self-play tournament
 
+> **Just want to play against CIVVIS AI in Civilization VI?** Get the free **CIVVIS AI fix** Steam Workshop mod via [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) — no app or coding required. This engineering note compares a real Civ VI Deity match against our fast simulator self-play board so AI rules generalize cleanly to Deity.
+
 A dated snapshot, 2026-12-13. The self-play tournament (`gene_screen`, the
 continuous batch, [GENE_SCREEN.md](GENE_SCREEN.md)) is six of our own seats at
 Prince. The live seat is one of ours against five of the game's AIs, mostly at

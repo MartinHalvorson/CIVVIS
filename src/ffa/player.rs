@@ -2,6 +2,7 @@
 //! and order limit as their opponents. Only the postgame observer can
 //! match a proposed action to its outcome.
 use super::review::Notes;
+use super::Inputs;
 use civvis::ai::{ffa_tactics, AdvancedAi, Ai};
 use civvis::game::{Action, Game};
 use civvis::strategies;
@@ -24,7 +25,7 @@ pub(super) fn names() -> &'static [&'static str] {
 pub(super) fn build(
     name: &str,
     notes: Option<Notes>,
-    limit: Option<usize>,
+    inputs: Inputs,
 ) -> Result<Box<dyn Ai + Send>, String> {
     let (strategy, raid) = match name {
         "ffa" => (
@@ -43,7 +44,7 @@ pub(super) fn build(
         ai,
         raid,
         notes,
-        limit: limit.unwrap_or(usize::MAX),
+        inputs,
         trends: Default::default(),
         borders: Default::default(),
     }))
@@ -52,7 +53,7 @@ pub(super) fn build(
 struct Player {
     ai: AdvancedAi,
     raid: bool,
-    limit: usize,
+    inputs: Inputs,
     notes: Option<Notes>,
     trends: races::Trends,
     borders: table::Borders,
@@ -93,8 +94,14 @@ impl Order {
 }
 
 impl Player {
+    fn limit(&self, turn: u32) -> usize {
+        self.inputs
+            .at(turn)
+            .map_or(usize::MAX, std::num::NonZeroUsize::get)
+    }
+
     fn available(&self, g: &Game) -> usize {
-        self.limit.saturating_sub(g.log.len())
+        self.limit(g.turn).saturating_sub(g.log.len())
     }
 
     fn note_moves(&self, g: &Game, start: usize, reason: &'static str) {
@@ -238,11 +245,14 @@ impl Ai for Player {
             self.press(g, pid, None, true);
         }
         if !g.is_finished() {
-            if self.raid {
-                self.ai.take_turn(g, pid);
-            } else {
-                clock::fit(g, pid, &mut self.ai, self.limit);
-            }
+            let limit = self.limit(turn);
+            super::hand::play(g, pid, limit, |copy| {
+                if self.raid {
+                    self.ai.take_turn(copy, pid);
+                } else {
+                    clock::fit(copy, pid, &mut self.ai, limit);
+                }
+            });
         }
         table::Terms::restore(g);
         // Record our own submitted approaches, including those from

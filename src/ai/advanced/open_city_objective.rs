@@ -138,12 +138,14 @@ pub(crate) fn open_city_take_turns(
 }
 
 impl AdvancedAi {
-    /// Whether the gene acts for this seat: on, and on the Domination lane or
-    /// a Score seat ([`AdvancedAi::conquest_or_score_seat`]: a captured city
-    /// is five score and its citizens, districts and buildings). It only
-    /// reads wars already in hand.
+    /// Whether the gene acts for this seat: on (or auto-armed on large
+    /// No-Barbarians planning boards), and on the Domination lane or a Score
+    /// seat ([`AdvancedAi::conquest_or_score_seat`]: a captured city is five
+    /// score and its citizens, districts and buildings). It only reads wars
+    /// already in hand.
     fn open_city_objective_on(&self, g: &Game) -> bool {
-        self.open_city_is_the_objective && self.conquest_or_score_seat(g)
+        (self.open_city_is_the_objective || self.large_no_barbarians_planning_game(g))
+            && self.conquest_or_score_seat(g)
     }
 
     /// The capture reading of `cid` by our takers within the march, or by

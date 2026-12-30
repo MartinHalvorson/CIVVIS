@@ -208,7 +208,7 @@ impl Game {
 
     /// `ExcludedGreatPersonClasses`. Points of such a class still come in, and
     /// are paid out as Faith like those of a class with nobody left.
-    pub(super) fn leader_never_attracts(&self, pid: usize, kind: &str) -> bool {
+    pub(crate) fn leader_never_attracts(&self, pid: usize, kind: &str) -> bool {
         match kind {
             "prophet" => self.seats_mvemba(pid),
             "writer" => self.owns_civ_unique(pid, "Maori"),

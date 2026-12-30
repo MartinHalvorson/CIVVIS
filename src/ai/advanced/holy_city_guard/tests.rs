@@ -381,3 +381,33 @@ fn religion_guard_does_not_recall_a_distant_or_spent_spreader() {
         assert_eq!(ai.holy_city_guard_step(&mut g, 0, uid, "Taoism"), None);
     }
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_holy_city_guard_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 132_953, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let cid = g.found_city_for(0, (10, 10), None);
+        g.players[0].religion = Some("Taoism".into());
+        g.players[0].holy_city = Some(cid);
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pressure.insert("Taoism".into(), 100.0);
+        city.religion_next_seen = Some("Catholicism".into());
+        g.board_written();
+        (g, cid)
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    let (g, cid) = make_board(false);
+    assert_eq!(ai.holy_city_at_risk(&g, 0), Some(cid));
+    assert_eq!(frozen.holy_city_at_risk(&g, 0), None);
+
+    let (g_barbs, _) = make_board(true);
+    assert_eq!(ai.holy_city_at_risk(&g_barbs, 0), None);
+}

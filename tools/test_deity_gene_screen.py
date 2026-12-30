@@ -147,6 +147,7 @@ class TestProfilesAndCliArgs(unittest.TestCase):
                 "rhai-5-live",
                 "rhai-5-live-whole",
                 "rhai-5-live-science",
+                "deity-no-diplo",
                 "deity-no-diplo-religion",
                 "deity-duel-domination",
             },
@@ -187,6 +188,14 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertIn("domination,science,culture,score", nodip.gene_screen_args)
         self.assertIn("--rival-rung", nodip.gene_screen_args)
         self.assertIn("--rival-pace", nodip.gene_screen_args)
+
+        # The roadmap's target closes one victory, and our seat gets no bonuses.
+        target = dgs.PROFILES["deity-no-diplo"].gene_screen_args
+        self.assertEqual(set(target[target.index("--victories") + 1].split(",")),
+                         {"domination", "science", "culture", "religious", "score"})
+        self.assertNotIn("--seat-cheat-level", target)
+        for profile in (target, nodip.gene_screen_args):
+            self.assertEqual(profile[: len(dgs.STOCK_RIVAL_ARGS)], dgs.STOCK_RIVAL_ARGS, "the same rivals")
 
         duel = dgs.PROFILES["deity-duel-domination"]
         self.assertIn("pangaea", duel.gene_screen_args)
@@ -407,6 +416,23 @@ class TestMetricExtraction(unittest.TestCase):
             self.assertEqual(r3.rival_win_turn, 180)
             self.assertAlmostEqual(r3.metrics["cities_taken"], 1.0)
 
+            # Written before a row said how close the seat came: the Score stands in.
+            self.assertAlmostEqual(r1.metrics["finish_pp"], 100.0)
+            self.assertAlmostEqual(r1.metrics["game_elo"], 380.0)
+            self.assertLess(r2.metrics["finish_pp"], 100.0)
+
+    def test_finish_and_game_elo_come_off_the_row(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.jsonl"
+            rows = _make_game_rows(1, win=False, score=100, best_rival_score=1000)
+            for row in rows:
+                if row["kind"] == "game":
+                    row["finish"] = 0.8
+            _write_jsonl(path, _make_header(["g1"], turns=250), rows)
+            _, (record,) = dgs.extract_game_records(path)
+        self.assertAlmostEqual(record.metrics["finish_pp"], 80.0)
+        self.assertAlmostEqual(record.metrics["game_elo"], 128.0)  # 160 x 0.8, and no win
+
 
 class TestFieldAgainstLiveGames(unittest.TestCase):
     """A field that stops treating the seat as live rivals do says so."""
@@ -452,6 +478,29 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
             self.assertEqual(marks["rival_science_turn"]["off"], off)
             short = {c["mark"] for c in dgs.field_check(dgs.PROFILES["rhai-5-live"], records)}
             self.assertNotIn("rival_science_turn", short)
+
+    def test_our_own_growth_is_read_at_turn_100(self):
+        """A seat that grows unlike the live one is called off, and a dead one has no economy to compare."""
+        def field(population, **last):
+            rows = []
+            for seed in range(40):
+                measured, rival = _make_game_rows(seed)
+                measured["trace"] = [
+                    {"turn": 90, "alive": True, "cities": 1, "population": 1, "science": 1.0, "production": 1.0, "techs": 1},
+                    {"turn": 100, "alive": True, "cities": 6 + seed % 2, "population": population + seed % 5,
+                     "science": 60.0, "production": 90.0, "techs": 25, **last}]
+                rows += [measured, rival]
+            with tempfile.TemporaryDirectory() as tmp:
+                path = _write_jsonl(Path(tmp) / "g.jsonl", _make_header(["settle-sooner"], turns=250), rows)
+                records = dgs.extract_game_records(path)[1]
+            return {c["mark"]: c for c in dgs.field_check(dgs.PROFILES["deity-no-diplo"], records)}
+
+        live = field(40)
+        self.assertAlmostEqual(live["population_100"]["field"], 42.0)
+        self.assertAlmostEqual(live["cities_100"]["field"], 6.5)
+        self.assertEqual([name for name, c in live.items() if c["off"]], [])
+        self.assertTrue(field(80)["population_100"]["off"])
+        self.assertNotIn("population_100", field(40, alive=False))
 
     def test_a_game_without_a_war_counts_as_none(self):
         found = self.checked([[40, 70, 90], []], [20, 50, 70, 90])

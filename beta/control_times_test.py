@@ -411,7 +411,7 @@ class ThePage(unittest.TestCase):
         order = ['id="perf-control-measure"', 'id="perf-control-tiles"', 'id="perf-control-split"', 'id="perf-control-plot"', 'id="perf-control-table"', 'id="perf-control-note"']
         places = [SECTION.index(mark) for mark in order]
         self.assertEqual(places, sorted(places))
-        buttons = re.findall(r'<button type="button" data-measure="(\w+)" aria-pressed="(\w+)">([^<]+)</button>', SECTION)
+        buttons = re.findall(r'<button type="button" data-measure="(\w+)" aria-pressed="(\w+)" title="[^"]+">([^<]+)</button>', SECTION)
         self.assertEqual(buttons, [("game", "true", "A game"), ("turn", "false", "A turn")])
         self.assertIn('const cstate = { measure: "game" };', SCRIPT)
         for measure, _, _ in buttons:

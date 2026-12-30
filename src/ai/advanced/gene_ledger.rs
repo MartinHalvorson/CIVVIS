@@ -428,7 +428,6 @@ pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
         "bankruptcy-exits-the-drain-2" => &["bankruptcy-exits-the-drain"],
         "battle-planner-2" => &["battle-planner"],
         "battle-planner-3" => &["battle-planner", "battle-planner-2"],
-        "camps-close-the-age-3" => &["camps-close-the-age"],
         "campus-adjacency-threshold-2" => &["campus-adjacency-threshold"],
         "coastal-city-sites-2" => &["coastal-city-sites"],
         "denial-spies-fill-every-slot-2" => &["denial-spies-fill-every-slot"],
