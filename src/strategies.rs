@@ -52,17 +52,51 @@ pub const PROVISIONAL_TABLES: u32 = 30;
 /// last hand that comes up short is filled from the top of the same shuffle,
 /// so no hand ever holds one agent twice. `seed` names the series.
 pub fn dealt(seed: u64, index: usize, seats: usize) -> Vec<&'static str> {
-    let seats = seats.clamp(1, ROSTER.len());
-    let per_round = ROSTER.len().div_ceil(seats);
+    let every: Vec<&'static str> = ROSTER.iter().map(|row| row.id).collect();
+    dealt_from(&every, seed, index, seats)
+}
+
+/// [`dealt`] from the agents `from` names instead of the whole roster.
+fn dealt_from(from: &[&'static str], seed: u64, index: usize, seats: usize) -> Vec<&'static str> {
+    let seats = seats.clamp(1, from.len());
+    let per_round = from.len().div_ceil(seats);
     let round = index / per_round;
-    let mut order: Vec<usize> = (0..ROSTER.len()).collect();
+    let mut order: Vec<usize> = (0..from.len()).collect();
     let mut rng = crate::rng::Rng::new(seed ^ (round as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     for last in (1..order.len()).rev() {
         order.swap(last, rng.below(last + 1));
     }
     let start = (index % per_round) * seats;
     (0..seats)
-        .map(|seat| ROSTER[order[(start + seat) % order.len()]].id)
+        .map(|seat| from[order[(start + seat) % order.len()]])
+        .collect()
+}
+
+/// The strategies rated with an AI's bonuses too: the ones the site ranks,
+/// because Civilization VI can seat them (`beta/elo_page.py` `TESTABLE`).
+/// Operator, 2026-12-30: "we should test and rank our top CIVVIS strategies
+/// at higher cheat levels too".
+pub const RATED_WITH_BONUSES: [&str; 6] = ["jack", "siege", "moonshot", "tourist", "holy", "swing"];
+
+/// The places on the scale of cheating they are rated at: King's bonuses to
+/// Deity's, which are 1 to 4 steps over Prince (`Game::seat_cheat_levels`).
+pub const BONUS_STEPS: std::ops::RangeInclusive<usize> = 1..=4;
+
+/// Who sits at the `index`th table of the series that rates `step`, and the
+/// bonuses each plays with: every other seat has that many steps and the
+/// seats between have one fewer. Two tables running seat the same hand with
+/// the bonuses the other way round, so every strategy plays both sides of
+/// every step equally often, and from every seat.
+pub fn dealt_with_bonuses(
+    seed: u64,
+    step: usize,
+    index: usize,
+    seats: usize,
+) -> Vec<(&'static str, usize)> {
+    dealt_from(&RATED_WITH_BONUSES, seed, index / 2, seats)
+        .into_iter()
+        .enumerate()
+        .map(|(seat, id)| (id, step - (seat + index) % 2))
         .collect()
 }
 
@@ -1062,13 +1096,53 @@ pub struct Table {
 /// average player, one won and one lost. Without them an entrant that has
 /// never won, or never lost, has no finite rating.
 pub fn fit(entrants: usize, tables: &[Table]) -> Vec<f64> {
+    fit_from(&[], None, entrants, tables)
+}
+
+/// [`fit`] with the first entrants held where `known` has them: the tables
+/// then place the others beside them and move none of the known. It is how a
+/// strategy with an AI's bonuses joins the scale: the ratings without
+/// bonuses stay what their own tables say.
+///
+/// `peers` has the group of each of the others, their step of bonuses. The
+/// imaginary games of [`fit`] are against an average player of the group.
+/// Against an average player of all, those of every step would pull on the
+/// few tables that say how far the lowest step is from no bonuses: simulated
+/// at 191 Elo a step, Deity's four steps then read 590 of their 764 from 240
+/// tables a step and 334 from 60, and 768 and 779 this way.
+pub fn fit_beside(known: &[f64], peers: &[usize], tables: &[Table]) -> Vec<f64> {
+    fit_from(known, Some(peers), known.len() + peers.len(), tables)
+}
+
+fn fit_from(known: &[f64], peers: Option<&[usize]>, entrants: usize, tables: &[Table]) -> Vec<f64> {
     let mut wins = vec![1.0_f64; entrants];
     for table in tables {
         wins[table.seats[table.winner]] += 1.0;
     }
     let mut strength = vec![1.0_f64; entrants];
+    for (held, elo) in strength.iter_mut().zip(known) {
+        *held = 10.0_f64.powf(elo / 400.0);
+    }
     for _ in 0..5000 {
-        let mut exposure: Vec<f64> = strength.iter().map(|s| 2.0 / (s + 1.0)).collect();
+        let mut average = vec![1.0_f64; entrants];
+        if let Some(peers) = peers {
+            // The strength at each group's mean Elo.
+            let mut groups: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
+            for (group, s) in peers.iter().zip(&strength[known.len()..]) {
+                let (sum, count) = groups.entry(*group).or_default();
+                *sum += s.ln();
+                *count += 1.0;
+            }
+            for (group, at) in peers.iter().zip(&mut average[known.len()..]) {
+                let (sum, count) = groups[group];
+                *at = (sum / count).exp();
+            }
+        }
+        let mut exposure: Vec<f64> = strength
+            .iter()
+            .zip(&average)
+            .map(|(s, average)| 2.0 / (s + average))
+            .collect();
         for table in tables {
             let total: f64 = table.seats.iter().map(|seat| strength[*seat]).sum();
             for seat in &table.seats {
@@ -1076,7 +1150,7 @@ pub fn fit(entrants: usize, tables: &[Table]) -> Vec<f64> {
             }
         }
         let mut moved = 0.0_f64;
-        for index in 0..entrants {
+        for index in known.len()..entrants {
             let next = wins[index] / exposure[index];
             moved = moved.max((next / strength[index]).ln().abs());
             strength[index] = next;
@@ -1119,6 +1193,46 @@ pub fn bootstrap_sd(
         .map(|index| {
             let mean = sum[index] / n;
             (squares[index] / n - mean * mean).max(0.0).sqrt()
+        })
+        .collect()
+}
+
+/// [`bootstrap_sd`] of the entrants [`fit_beside`] places, after the `known`
+/// ones its `base` tables rate. Each round resamples both sets of tables and
+/// fits the base again, so what is uncertain about the ratings that are held
+/// is in the deviation too.
+pub fn bootstrap_sd_beside(
+    known: usize,
+    base: &[Table],
+    peers: &[usize],
+    tables: &[Table],
+    anchor: usize,
+    rounds: usize,
+    seed: u64,
+) -> Vec<f64> {
+    let entrants = known + peers.len();
+    if tables.is_empty() || base.is_empty() || rounds < 2 {
+        return vec![0.0; entrants];
+    }
+    let mut rng = crate::rng::Rng::new(seed);
+    let mut again = |from: &[Table]| -> Vec<Table> {
+        (0..from.len())
+            .map(|_| from[rng.below(from.len())].clone())
+            .collect()
+    };
+    let samples: Vec<Vec<f64>> = (0..rounds)
+        .map(|_| {
+            let held = fit(known, &again(base));
+            let elo = fit_beside(&held, peers, &again(tables));
+            elo.iter().map(|rating| rating - elo[anchor]).collect()
+        })
+        .collect();
+    let n = rounds as f64;
+    (0..entrants)
+        .map(|index| {
+            let mean = samples.iter().map(|sample| sample[index]).sum::<f64>() / n;
+            let square = |sample: &Vec<f64>| (sample[index] - mean).powi(2);
+            (samples.iter().map(square).sum::<f64>() / n).sqrt()
         })
         .collect()
 }
@@ -1657,6 +1771,65 @@ mod tests {
     /// Two entrants, one winning three head-to-head games in four: the fit
     /// must put them the Elo distance apart that predicts three in four once
     /// the two imaginary games each are counted (4 wins to 2).
+    #[test]
+    fn the_strategies_rated_with_bonuses_are_the_lanes_and_sit_evenly() {
+        let lanes: BTreeSet<&str> = ROSTER
+            .iter()
+            .filter(|row| {
+                row.chassis == Chassis::Deployment && row.genes.is_empty() && !row.industry_first
+            })
+            .map(|row| row.id)
+            .collect();
+        assert_eq!(lanes, BTreeSet::from(RATED_WITH_BONUSES));
+        for (players, tables) in [(2, 6), (4, 4), (6, 2)] {
+            for step in BONUS_STEPS {
+                let mut sat: BTreeMap<(&str, usize), usize> = BTreeMap::new();
+                for index in 0..tables * 30 {
+                    let hand = dealt_with_bonuses(9, step, index, players);
+                    let apart: BTreeSet<&str> = hand.iter().map(|(id, _)| *id).collect();
+                    assert_eq!(apart.len(), players, "one agent sits twice: {hand:?}");
+                    for entrant in hand {
+                        *sat.entry(entrant).or_default() += 1;
+                    }
+                }
+                assert_eq!(sat.len(), 2 * RATED_WITH_BONUSES.len());
+                assert!(sat
+                    .keys()
+                    .all(|(_, bonus)| [step, step - 1].contains(bonus)));
+                for id in RATED_WITH_BONUSES {
+                    assert_eq!(sat[&(id, step)], sat[&(id, step - 1)], "{id} at {players}");
+                }
+            }
+        }
+    }
+
+    /// A fit beside another holds the known ratings to the last digit and
+    /// puts the newcomers where one fit of everything would.
+    #[test]
+    fn a_fit_beside_another_moves_none_of_it() {
+        let duel = |seats: [usize; 2], first: usize, second: usize| {
+            let table = move |winner| Table {
+                seats: seats.to_vec(),
+                winner,
+            };
+            std::iter::repeat_n(table(0), first).chain(std::iter::repeat_n(table(1), second))
+        };
+        let base: Vec<Table> = duel([0, 1], 300, 100).collect();
+        let known = fit(2, &base);
+        // The newcomer wins three of four against the stronger of the two.
+        let new: Vec<Table> = duel([2, 0], 300, 100).collect();
+        let beside = fit_beside(&known, &[1], &new);
+        for (held, was) in beside.iter().zip(&known) {
+            assert!((held - was).abs() < 1e-9);
+        }
+        let step = 400.0 * 3.0_f64.log10();
+        assert!((beside[2] - beside[0] - step).abs() < 5.0, "{beside:?}");
+        let sd = bootstrap_sd_beside(2, &base, &[1], &new, 1, 100, 7);
+        assert_eq!(sd[1], 0.0, "the anchor is where the scale is set");
+        // The newcomer is known through the held one, so no better than it.
+        assert!(sd[2] > sd[0] && sd[0] > 0.0, "{sd:?}");
+    }
+
     #[test]
     fn a_head_to_head_record_fits_its_elo_expectation() {
         let mut tables = Vec::new();

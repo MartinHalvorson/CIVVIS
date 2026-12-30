@@ -9,7 +9,9 @@
 A full run is 720 tables in each six-player setup and, since a table there seats
 three times as many, 2,160 in each duel setup, plus 240 in every setup at each of
 Emperor, Immortal and Deity. For the stock game and the same one with the Diplomatic victory off, 1,920 pool tables, 360 at each rung,
-twice that at Immortal and four times at Deity. `--share 4`, the default, plays
+twice that at Immortal and four times at Deity. The setups the site's Elo table shows
+(`WITH_BONUSES`) also play 240 tables, or 720 of a duel, for each step of an AI's bonuses from
+King's to Deity's, which rate the strategies that have them. `--share 4`, the default, plays
 a quarter of it. Every count is a total under the run's label (`--label`, by
 default today's date and the revision), so a run that was stopped is resumed
 by the same command, and a larger share under one label plays the difference.
@@ -19,6 +21,9 @@ by the same command, and a larger share under one label plays the difference.
 The tables go in batches of what one runner plays in its time, so that a run
 stands beside the strategy tests and never waits for several free runners. Each
 batch is in the logs when it is back: the same command goes on after a stop.
+
+`--bonuses` plays only the tables that rate the strategies with bonuses. They have a window of
+runs to themselves, so a run of them alone is no fault.
 
 `publish --keep K` fits on the newest K runs. Set K so the window holds about a
 full run: one full run, or four quarters.
@@ -49,6 +54,11 @@ SETUP_SEATS, POOL_TABLES, RUNG_TABLES = 4320, 1920, 360
 #: setup's fit has no rival either side of our agents. The rungs below Emperor
 #: would win nothing there either.
 SETUP_RUNGS, SETUP_RUNG_TABLES = "emperor,immortal,deity", 240
+#: The setups the site's Elo table has a column for (`elo_page.self_fit`), where the
+#: strategies are rated with an AI's bonuses too, and what a full run plays there to rate each
+#: step: a six-player table seats three strategies with it and three with one step fewer.
+WITH_BONUSES = ["continents6", "continents6_no_diplo", "continents6_no_diplo_religion", "pangaea2_no_religion"]
+BONUS_SEATS = 1440
 #: The stock game, then the same one with the Diplomatic victory off.
 STOCK = [[], ["--no-diplo"]]
 
@@ -58,13 +68,19 @@ def scopes() -> list[list[str]]:
     return STOCK + [["--setup", name.replace("_", "-")] for name in history.SETUPS]
 
 
-def setup_tables(name: str) -> int:
+def setup_tables(name: str, seats: int = SETUP_SEATS) -> int:
     """Tables that seat as many players in a duel setup as in a six-player one.
 
     360 duel tables put two agents 115 Elo apart with margins of 150 (2026-12-22),
     and the leader there is the rival `--agents strongest` seats.
     """
-    return SETUP_SEATS // int(re.match(r"[a-z]+(\d+)", name).group(1))
+    return seats // int(re.match(r"[a-z]+(\d+)", name).group(1))
+
+
+def bonus_plays(label: str, share: int, jobs: int) -> list[list[str]]:
+    """The part of a run that rates the strategies with an AI's bonuses."""
+    return [["--setup", name.replace("_", "-"), "--run", label, "--jobs", str(jobs),
+             "--add-bonus-games", str(setup_tables(name, BONUS_SEATS) // share)] for name in WITH_BONUSES]
 
 
 def plays(label: str, share: int, jobs: int) -> list[list[str]]:
@@ -73,6 +89,7 @@ def plays(label: str, share: int, jobs: int) -> list[list[str]]:
     out = [scope + run + ["--add-games", str(setup_tables(scope[1]) // share),
                           "--rungs", SETUP_RUNGS, "--add-rung-games", str(SETUP_RUNG_TABLES // share)]
            for scope in scopes() if scope not in STOCK]
+    out += bonus_plays(label, share, jobs)
     for scope in STOCK:
         rung = RUNG_TABLES // share
         out.append(scope + run + ["--add-games", str(POOL_TABLES // share), "--add-rung-games", str(rung)])
@@ -163,11 +180,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--hosted", action="store_true", help="play on GitHub's runners")
     parser.add_argument("--label", help="the run's label; the same one resumes it")
+    parser.add_argument("--bonuses", action="store_true",
+                        help="only the tables that rate the strategies with an AI's bonuses")
     args = parser.parse_args(argv)
     if args.command == "publish":
         steps = fits(args.keep)
     else:
-        steps = plays(args.label or label(ROOT), args.share, args.jobs)
+        steps = (bonus_plays if args.bonuses else plays)(args.label or label(ROOT), args.share, args.jobs)
     if args.command == "plan":
         for step in steps:
             print(RATER, *step)
