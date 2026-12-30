@@ -2077,6 +2077,22 @@ against 74 at six players, and no game changed at four. A last civilization that
 goes to war sooner, without waiting for its own majority to be in danger, changed
 nothing (35 of 80 against 34).
 
+**The third counts converts we have never met (#12985).** Counted by name, the bar
+missed them: of 29 last civilizations that lost a four-player game behind a pact, 20
+had signed it with the faith at one of three, and the four replayed had each met the
+founder before its convert. World Rankings shows a met founder's "converted / living"
+civilizations with the unmet ones counted and unnamed (`WorldRankings.lua:2011-2070`).
+Live seats had that number from the mod; a simulated seat's view now carries it too
+(`RivalReader::religious_conversion`). The Religion seat's wins on maps nobody had used:
+
+| Players | Maps | Before | Now | An even share |
+|---:|---:|---:|---:|---:|
+| 4 | 600 | 160 | **116** | 150 |
+| 6 | 300 | 58 | **45** | 50 |
+| 10 | 100 | 3 | **2** | 10 |
+
+At 200 four-player tables without a Religion seat 171 games ended as before.
+
 Beside a person, five or more still leave the crusade of their own table's Religion
 seat alone. A live Civilization VI board, and so the Steam mod, keeps the genes it
 was given.
