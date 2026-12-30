@@ -10,7 +10,8 @@ import re
 
 # Match the compact controller's actual arguments, including the encoder's
 # input. A change to the call shape requires another look before instrumenting.
-CALL = re.compile(r"CivvisSolo\.channel\.emit\((?P<kind>\w+),(?P<event>\w+),"
+# Keep a return-value assignment attached to the call in newer packages.
+CALL = re.compile(r"(?:local\s+\w+\s*=\s*)?CivvisSolo\.channel\.emit\((?P<kind>\w+),(?P<event>\w+),"
                   r"\w+\((?P=event),\w+\),\w+\);")
 GEOGRAPHY = {"x", "y", "t", "ct", "w", "lk", "rv", "ri", "cf", "cl", "i"}
 

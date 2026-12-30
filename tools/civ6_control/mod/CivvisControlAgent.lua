@@ -1019,8 +1019,9 @@ local function emit(kind, payload)
 	-- written is the `state` the brain must answer, so the loop deadlocked waiting
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
+	local remember;
 	if cfg.SoloSeat == true and (kind == "tiles" or kind == "state") then
-		payload = CivvisK.lastSighting(kind, payload);
+		payload, remember = CivvisK.lastSighting(kind, payload);
 	end
 	local memo = (kind == "state" or kind == "tiles") and {} or nil;
 	for own, base in pairs(CivvisK.ownKinds and CivvisK.ownKinds.told or {}) do
@@ -1033,7 +1034,8 @@ local function emit(kind, payload)
 		-- pendingCount also includes watches. Only pushes represent real
 		-- queued requests. Keep the counter out of the worker's journal.
 		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
-		CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
+		local accepted = CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
+		if accepted and remember then remember(); end
 		return;
 	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
@@ -1356,7 +1358,7 @@ do
 				keep(prior.owner, c);
 			end
 		end
-		memory.cities = nextBoard;
+		return nextBoard;
 	end
 
 	local enabled, seats = nil, {};
@@ -1373,7 +1375,13 @@ do
 		if kind == "tiles" then
 			packet.plots = plots(prior.plots, row.plots);
 		else
-			cities(prior, seat, packet);
+			local nextBoard = cities(prior, seat, packet);
+			-- A late export can arrive after handoff. Only advance city
+			-- memory when the channel takes the board for this planner.
+			if cfg.SoloEmbedded == true then
+				return packet, function() prior.cities = nextBoard; end;
+			end
+			prior.cities = nextBoard;
 		end
 		return packet;
 	end
