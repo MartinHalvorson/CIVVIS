@@ -99,6 +99,15 @@ fn launch_production_bottleneck_boosts_factory_and_discounts_research_grants() {
         grants_adj < -150.0,
         "launch-production bottleneck discounts off-critical-path Campus Research Grants, got {grants_adj}"
     );
+    let ruhr = Item::Wonder {
+        wonder: name!("ruhr_valley"),
+        pos: (7, 8),
+    };
+    assert_eq!(
+        on.critical_path_production_adjustment(&g, 0, cid, &ruhr, &plan, false),
+        0.0,
+        "critical-path bottleneck must not inflate long late-game wonders into queue locks"
+    );
 }
 
 #[test]
