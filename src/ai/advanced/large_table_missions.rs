@@ -26,7 +26,7 @@
 //!   turn 58 to 63 and bought none while its bank grew from 311 Faith to 603,
 //!   with a Missionary near 105. Decided again on the boards of turns 50 to 85,
 //!   it orders one on 33 turns, where it had on 10. The simulator's board holds
-//!   every city, so there the cap already stood at its ceiling of eight.
+//!   every city, so there the cap normally stands at its ceiling of eight.
 //!
 //! Over 320 paired games of that table the seat won 23.1% against 18.4%
 //! (z 2.0) and our five seats together 38.1% against 33.1% (z 1.9).
