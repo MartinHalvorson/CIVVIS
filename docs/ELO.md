@@ -1364,11 +1364,47 @@ has no ELO column.
 
 ## Game Elo
 
-**Game ELO est** in Player stats says how strongly each player is playing this
-game, on the scale of the ratings above: Prince is 1000. It opens at the
-player's own rating, moves with how the game goes for it, and ends above that
-rating for whoever wins and no higher than it for everybody else. It changes no
-rating.
+**Game ELO est** in Player stats estimates how strongly each player is playing
+this game. Prince is 1000. For a rated player the default forecast starts
+at their own rating. Winners finish above that rating and everyone else
+finishes at or below it. For a person without a rating the forecast infers
+one from play. Neither display changes any rating.
+
+### Choosing a reading in Player stats
+
+In **Display Settings → Map overlays → Player standings**, set **Game ELO est**
+to **Performance only** to compare every seat using just this game's play.
+Switching changes only this column and how it sorts. The browser
+remembers the choice. Win odds, dossiers, results and ratings stay the
+same.
+
+Performance only measures the pace of development. A player can be close to
+winning with a small empire and still have a low reading. The first reading
+comes on turn 10 at Online speed or its equivalent at other speeds.
+A dash means it is too early, the player is out, the view lacks the figures
+or the game did not start in the Ancient Era. A new view through a different
+player's fog starts fresh. Watching the same seat or the whole board keeps
+the readings already visible. Selecting the option for the first time
+midgame starts from the current position. You can switch back and forth
+without losing that game's averages.
+
+The [standings code](../web/assets/app_standings.js) compares score (80%),
+production (10%), military and faith (3% each), science and culture (2%
+each) with benchmarks for the same turn and seat handicap. It uses the
+weighted mean of the logs, adding 20, 15, 80, 6, 4 and 4 respectively
+before taking logs. The five benchmark curves use the median output of
+Firaxis opponents in 228 six-player Online Continents games on Prince
+through Deity from ledger `2204c6eb6013987b46f81110217e31954ec43ec3`.
+The model interpolates between the bonus packages and extends the last
+30 turns' trend beyond turn 180. Other speeds, maps, scoring rules and
+human play are less certain.
+
+Matching the reference pace after handicap adjustment gives 1000. The
+Prince to Deity gap sets the scale of 944 points. Departures from 1000
+get half weight on Online turn 25. A short moving average pulling ahead
+of a longer one rewards sustained gains. The limit on each turn's change
+shrinks with age. The displayed estimate rounds to tens. Neither ratings
+nor win probabilities enter the calculation.
 
 ### How far one game moves it
 

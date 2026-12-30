@@ -241,7 +241,127 @@ function playedGameElo(st) {
   return you?.game_elo ? ` · <span title="${escapeAttr(`Game Elo ${gameEloNote(you)}`)}">Your Game Elo ${you.game_elo.elo}</span>` : "";
 }
 
-function gameEloRow(player) {
+// Online turn and median empire output for stock Prince through Deity.
+// See docs/ELO.md for the sample, fit and limitations. Only the seat's
+// rules-based handicap enters here, never its identity, rating or win odds.
+const GAME_ELO_PACE = [
+  [10, 32.83, 35.19, 42.75, 47.38, 49.7],
+  [15, 38.2, 40.33, 49.76, 54.68, 66.18],
+  [20, 44.65, 52.18, 61.41, 70.5, 83.3],
+  [30, 60.55, 69.85, 94.86, 110.34, 126.81],
+  [40, 81.73, 102.19, 137.7, 156.7, 175.34],
+  [50, 106.92, 130.38, 180.78, 199.57, 231.28],
+  [60, 134.85, 168.63, 226.64, 242.74, 283.82],
+  [70, 166.48, 204.39, 260.16, 291.07, 338.6],
+  [80, 197.01, 240.51, 296.89, 339.39, 397.74],
+  [90, 228.51, 269.19, 339.6, 394.67, 455.57],
+  [100, 258.79, 306.12, 383.65, 439.42, 508.72],
+  [110, 282.48, 342.21, 426.61, 490.85, 564.78],
+  [120, 308.75, 382.86, 476.09, 545.53, 619.56],
+  [130, 343.62, 423.11, 532.56, 604.88, 695.59],
+  [140, 371.3, 460.87, 584.86, 665.22, 751.97],
+  [150, 400.64, 499.42, 646.15, 726.35, 819.63],
+  [160, 439.53, 557.02, 691.64, 786.59, 880.95],
+  [170, 471.86, 589.64, 752.56, 857.94, 963.68],
+  [180, 502.49, 628.71, 801.99, 899.13, 1024.58],
+];
+const GAME_ELO_SPEED = {online:50, quick:67, standard:100, epic:150, marathon:300,
+                        ultramarathon:1250, super_ultramarathon:2500};
+// Rounded prices of the five packages (src/odds.rs, handicap_elo).
+const GAME_ELO_BONUSES = [63, 266, 470, 673, 876];
+
+function gameEloReference(age) {
+  const rows = GAME_ELO_PACE, i = rows.findIndex(row => row[0] >= age);
+  // Extend the last 30 turns' trend beyond the sample.
+  const a = i < 0 ? rows.at(-4) : rows[Math.max(0, i - 1)];
+  const b = i < 0 ? rows.at(-1) : rows[Math.max(1, i)];
+  const f = (age - a[0]) / (b[0] - a[0]);
+  return b.slice(1).map((value, j) => Math.log(a[j + 1] + f * (value - a[j + 1])));
+}
+
+function gameEloTarget(p, age, reference) {
+  const y = p.yields, bonus = p.odds_handicap_elo;
+  if (![p.score, p.military, y?.science, y?.culture, y?.faith, y?.production, bonus].every(Number.isFinite) ||
+      p.score < 0 || p.military < 0 || y.production < 0) return null;
+  // Floors limit the value of doubling a tiny economy or a lone unit.
+  const output = .80 * Math.log(20 + p.score) + .10 * Math.log(15 + y.production) +
+    .03 * (Math.log(80 + p.military) + Math.log(6 + Math.max(0, y.faith))) +
+    .02 * (Math.log(4 + Math.max(0, y.science)) + Math.log(4 + Math.max(0, y.culture)));
+  const scale = 944 / (reference[4] - reference[0]);
+  const prices = GAME_ELO_BONUSES;
+  let excess;
+  if (bonus <= prices[0]) excess = scale * (output - reference[0]) + prices[0] - bonus;
+  else if (bonus >= prices[4]) excess = scale * (output - reference[4]) + prices[4] - bonus;
+  else {
+    const i = prices.findIndex(cost => cost >= bonus);
+    const f = (bonus - prices[i - 1]) / (prices[i] - prices[i - 1]);
+    excess = scale * (output - (reference[i - 1] + f * (reference[i] - reference[i - 1])));
+  }
+  // Keep the measured 944 point span linear. Compress the tails smoothly
+  // so struggling empires don't all tie at 400, or runaways at 2600.
+  const tail = (x, room) => room * x / Math.hypot(room, x);
+  if (excess < 0) excess = tail(excess, 600);
+  if (excess > 944) excess = 944 + tail(excess - 944, 656);
+  // A ten-turn opening contains little evidence either way. Give departures
+  // from the common 1000 benchmark half weight at turn 25.
+  return 1000 + excess * age ** 2 / (age ** 2 + 25 ** 2);
+}
+
+// Sample once per observed game turn, independently of HUD redraws, sorting
+// and wall-clock playback speed. A sustained gain on the same-age benchmark
+// pulls the fast average above the slow one. Limit that trend to 80 points.
+function gameEloStep(previous, age, target) {
+  if (!previous || previous.age > age)
+    return {age, fast:target, slow:target, value:target};
+  const elapsed = age - previous.age;
+  if (!elapsed) return previous;
+  const horizon = 3 + age / 30;
+  const limit = 50 * elapsed / (1 + age / 40);
+  // Bound a single spike in the averages themselves as well as the display.
+  const follow = (old, time) => {
+    const step = (target - old) * (1 - Math.exp(-elapsed / time));
+    return old + Math.max(-limit, Math.min(limit, step));
+  };
+  const fast = follow(previous.fast, horizon), slow = follow(previous.slow, 3 * horizon);
+  const trend = Math.max(-80, Math.min(80, .5 * (fast - slow)));
+  const change = Math.max(-limit, Math.min(limit, fast + trend - previous.value));
+  return {age, fast, slow, value:Math.max(400, Math.min(2600, previous.value + change))};
+}
+
+// Keep only visible majors. A rewind, a new world or a switch into another
+// seat's fog starts afresh, even if the same seat ids appear again.
+let gameEloSeats = new Map();
+function updatePerformanceElo(st, reset) {
+  const previous = gameEloSeats;
+  gameEloSeats = new Map();
+  const age = reportedTurn(st) * 50 / GAME_ELO_SPEED[st.game_speed];
+  if (!Number.isFinite(age) || age < 10 || (st.start_era && st.start_era !== "ancient") ||
+      isBattlefieldMapScript(st.map.script)) return;
+  const reference = gameEloReference(age);
+  for (const p of st.players) {
+    if (!p.alive || p.is_minor || p.is_barbarian || p.is_free_city ||
+        (!metPlayer(p) && !p.mirror_standing)) continue;
+    const target = gameEloTarget(p, age, reference);
+    if (target === null) continue;
+    const old = !reset && previous.get(p.id);
+    gameEloSeats.set(p.id, gameEloStep(old, age, target));
+  }
+}
+
+function performanceEloRow(player) {
+  const seat = gameEloSeats.get(player.id);
+  const value = seat ? Math.round(seat.value / 10) * 10 : null;
+  const first = GAME_ELO_FIRST[state.game_speed];
+  const note = seat
+    ? `${value} · ${seat.age < 25 ? "Early estimate" : seat.age > 180 ? "Projected pace" : "This game"} · ` +
+      `Seat handicap ${player.odds_handicap_elo > 0 ? "+" : ""}${player.odds_handicap_elo} Elo accounted for`
+    : state.start_era && state.start_era !== "ancient" ? "Available for Ancient starts"
+    : reportedTurn(state) < first ? `First estimate on turn ${first}` : "No current reading";
+  return ["game_elo", "Game ELO est", value, `Performance only · ${note}`];
+}
+
+function gameEloRow(player, performanceOnly = false) {
+  if (performanceOnly) return performanceEloRow(player);
   return ["game_elo", "Game ELO est", player.game_elo?.elo ?? null, `Game ELO est · ${gameEloNote(player)}`];
 }
 
@@ -294,7 +414,10 @@ function hideHudExplain() {
   if (box) box.hidden = true;
 }
 function showHudExplain(head) {
-  const key = head.dataset.hudCol, text = PLAYER_HUD_HEAD_EXPLAIN[key];
+  const key = head.dataset.hudCol;
+  const text = key === "game_elo" && playerHudPerformanceOnly
+    ? "Performance only. Compares this empire’s development with the pace for its turn and handicap. Sustained gains lift the estimate. Ratings and win odds are excluded."
+    : PLAYER_HUD_HEAD_EXPLAIN[key];
   if (!text || !head.isConnected) return hideHudExplain();
   const box = hudExplainBox();
   box.innerHTML = `<b>${PLAYER_HUD_HEAD_LABELS[key][1]}</b>${text}<small>Click to sort · drag to move</small>`;
