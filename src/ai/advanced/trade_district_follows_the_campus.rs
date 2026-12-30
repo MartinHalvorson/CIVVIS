@@ -305,8 +305,12 @@ impl AdvancedAi {
             return false;
         }
         let large_nobarb = self.large_no_barbarians_planning_game(g);
+        // EXPERIMENT, never merged: a Commercial Hub or Harbor for every city.
+        let hub_first = self.plays_planning_rules();
         g.cities.with_ids_for_owner(pid, |cities| {
-            let floor = if large_nobarb {
+            let floor = if hub_first {
+                cities.len()
+            } else if large_nobarb {
                 if cities.len() >= 3 {
                     cities.len() / 2
                 } else {
@@ -686,48 +690,19 @@ impl AdvancedAi {
         .then_some((campus, turns))
     }
 
-    /// EXPERIMENT, never merged: from turn 20 each of our cities without a
-    /// Market or Lighthouse brings one trade route slot for nothing, and the
-    /// first city is handed the Trader for every slot that has none.
-    fn exp_free_routes(&self, g: &mut Game, pid: usize) {
-        if g.turn < 20 || !self.plays_planning_rules() {
-            return;
-        }
-        std::sync::Arc::make_mut(&mut g.observed_trade_capacity).remove(&pid);
-        let earned = g.trade_capacity(pid);
-        if earned < 1 {
-            return;
-        }
-        let cities = g.player_city_ids(pid);
-        let bare = cities
-            .iter()
-            .filter(|cid| {
-                !g.cities[*cid]
-                    .buildings
-                    .iter()
-                    .any(|built| matches!(built.as_str(), "market" | "lighthouse"))
-            })
-            .count() as i64;
-        let slots = earned + bare;
-        std::sync::Arc::make_mut(&mut g.observed_trade_capacity).insert(pid, slots);
-        let Some(home) = cities.first().map(|cid| g.cities[cid].pos) else {
-            return;
-        };
-        let traders = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| g.units[uid].kind.as_str() == "trader")
-            .count() as i64;
-        for _ in 0..(slots - g.active_routes(pid) - traders).clamp(0, 2) {
-            g.spawn_unit("trader", pid, home);
-        }
-    }
-
     /// See the module: every calm city's Market or Lighthouse, and one
     /// Commercial Hub or Harbor a turn, go to the head of a queue that may
     /// wait. Exact no-op with the gene off.
     pub(super) fn claim_trade_district(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        self.exp_free_routes(g, pid);
+        // EXPERIMENT, never merged: Currency right after Writing.
+        let currency = crate::name!("currency");
+        if self.plays_planning_rules()
+            && g.players[pid].techs.contains(&crate::name!("writing"))
+            && !g.players[pid].techs.contains(&currency)
+            && g.players[pid].research.as_deref() != Some("currency")
+        {
+            let _ = g.apply(pid, &Action::Research { tech: currency });
+        }
         if !self.trade_district_claims_open(g, pid) {
             return;
         }
