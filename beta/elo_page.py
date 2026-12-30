@@ -1064,7 +1064,14 @@ KIN = {
     "mod": 500.0,     # a mod from Civilization VI's own AI at the same levels
     "own": 100.0,     # a mod at one level, from the steps of the ladder
     "agent": 130.0,   # one strategy from the others
+    "fair": 300.0,    # a mod without its AI-only bonuses, from that mod
 }
+
+#: A mod whose AI plans as another's and lacks only the bonuses that one hands
+#: its AI players: the two are one planner, so what the games say of the one
+#: says something of the other (`kin`). Until 2026-12-29 the fit took them for
+#: strangers, and two games won against each left them at 904 ± 811.
+BONUS_FREE_OF = {"rhai-fair": "rhai", "rhai-5-fair": "rhai-5"}
 
 
 def kin(p_: tuple, q_: tuple) -> float:
@@ -1072,16 +1079,22 @@ def kin(p_: tuple, q_: tuple) -> float:
     covariance of a ladder. An AI at a level (`level`, or a `mod` there) is
     Prince and a step for each level over it, the steps alike and not the
     same; a mod is that ladder moved by one amount of its own, and a little
-    more at each level; a strategy is one of a group, and with AI bonuses
-    (`cheat`) climbs the same steps."""
+    more at each level; a mod without its bonuses (`BONUS_FREE_OF`) stands
+    near the mod it is made from; a strategy is one of a group, and with AI
+    bonuses (`cheat`) climbs the same steps."""
     steps = lambda player: player[2] if player[0] == "agent" else player[-1] - BASELINE_LEVEL  # noqa: E731
     a, b = steps(p_), steps(q_)
     ours, theirs = p_[0] == "agent", q_[0] == "agent"
     shared = KIN["step"] ** 2 * a * b + KIN["walk"] ** 2 * min(a, b)
     if ours == theirs:
         shared += KIN["side"] ** 2
-    if p_[:2] == q_[:2] and p_[0] != "level":
-        shared += KIN["agent" if ours else "mod"] ** 2
+    if p_[0] == q_[0] == "mod":
+        if BONUS_FREE_OF.get(p_[1], p_[1]) == BONUS_FREE_OF.get(q_[1], q_[1]):
+            shared += KIN["mod"] ** 2
+        if p_[1] == q_[1] and p_[1] in BONUS_FREE_OF:
+            shared += KIN["fair"] ** 2
+    elif ours and p_[:2] == q_[:2]:
+        shared += KIN["agent"] ** 2
     if p_ == q_ and p_[0] == "mod":
         shared += KIN["own"] ** 2
     return shared
