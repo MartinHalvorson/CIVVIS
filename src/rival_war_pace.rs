@@ -444,6 +444,8 @@ pub struct PacedSeat {
     /// [`Pace::peace_rate`]: the turn this chair first saw each measured seat
     /// at war with it, for as long as the war runs.
     at_war_since: BTreeMap<usize, u32>,
+    /// Experiment: the same for the chairs before this one, by (chair, seat).
+    earlier_wars: BTreeMap<(usize, usize), u32>,
     /// [`Pace::live_army`]: the other chairs at war with this one and since
     /// when, and those of them this one declared on.
     rival_wars: BTreeMap<usize, u32>,
@@ -492,6 +494,7 @@ impl PacedSeat {
             declared: Vec::new(),
             foes_before: BTreeMap::new(),
             at_war_since: BTreeMap::new(),
+            earlier_wars: BTreeMap::new(),
             rival_wars: BTreeMap::new(),
             rivals_attacked: BTreeSet::new(),
             rivals_asked: BTreeSet::new(),
@@ -640,6 +643,21 @@ impl PacedSeat {
     fn answer_peace(&mut self, g: &mut Game, pid: usize, pace: &Pace, rate: u32) {
         let youngest = g.standard_duration(RHAI_WAR_MIN_TURNS);
         for &target in &pace.targets {
+            // Experiment: the live fault #12706 repaired. Of the offers a seat
+            // makes in one turn only the first, in player order, is heard.
+            let mut heard = true;
+            for other in 0..pid {
+                let fights = other != target
+                    && g.players[other].alive
+                    && g.players[other].is_major()
+                    && g.is_at_war(other, target);
+                if fights {
+                    let since = *self.earlier_wars.entry((other, target)).or_insert(g.turn);
+                    heard &= g.turn.saturating_sub(since) < youngest;
+                } else {
+                    self.earlier_wars.remove(&(other, target));
+                }
+            }
             if !g.is_at_war(pid, target) {
                 self.at_war_since.remove(&target);
                 continue;
@@ -653,7 +671,8 @@ impl PacedSeat {
             else {
                 continue;
             };
-            let takes = g.turn.saturating_sub(since) >= youngest
+            let takes = heard
+                && g.turn.saturating_sub(since) >= youngest
                 && keyed_roll(pace.seed, g.turn, pid, target, PEACE_SALT)
                     < f64::from(rate) / 1000.0;
             if !takes || g.apply(pid, &Action::AcceptDeal { deal: offer }).is_err() {
