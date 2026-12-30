@@ -12,7 +12,8 @@
 --      - Moving a unit far away in the field preserves all city menu caches.
 --      - Moving a unit onto City 1's center refreshes City 1's menus while
 --        keeping City 2's cached menus.
---      - Changing City 1's build queue refreshes City 1 while keeping City 2.
+--      - Changing City 1's build queue refreshes City 1 while keeping City 2,
+--        unless City 1 begins what a player may have only so many of.
 --      - Spending Gold refreshes `purchasable` while keeping `buildable` cached!
 --      - Revealing a new foreign city center or declaring war invalidates
 --        `routeSurvey` so newly legal/illegal routes are surveyed.
@@ -59,7 +60,7 @@ GameInfo = {
 		{ UnitType = "UNIT_WARRIOR", Hash = 301, Index = 1, PurchaseYield = "YIELD_GOLD" },
 	}),
 	Projects = trackedTable("Projects", {
-		{ ProjectType = "PROJECT_ENHANCE_DISTRICT_CAMPUS", Hash = 401, Index = 1 },
+		{ ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", Hash = 401, Index = 1, MaxPlayerInstances = 1 },
 	}),
 	Resources = trackedTable("Resources", {
 		{ ResourceType = "RESOURCE_IRON", Hash = 501, Index = 1, ResourceClassType = "RESOURCECLASS_STRATEGIC" },
@@ -320,6 +321,21 @@ assert(routeProbes == 0, "gold spend must not re-run routeSurvey")
 assert(canProduceCalls == 0, "gold spend alone must keep buildable cached: " .. canProduceCalls)
 assert(canPurchaseCalls == firstPurchase, "gold spend must refresh purchasable")
 assert(b4[101] == b3[101] and p4[101][1].g == 200)
+
+-- City 101 begins a Warrior: the menus of City 102 stay. Then it begins work that
+-- a player may have only once, and that is off the menus of City 102 too. The
+-- routes know nothing of either.
+state.cities[1].qHash = 301
+canProduceCalls, routeProbes = 0, 0
+runLook(open, 88)
+assert(canProduceCalls == firstProduce / 2, "ordinary work changes the menus of its own city only")
+state.cities[1].qHash = 401
+canProduceCalls, routeProbes = 0, 0
+runLook(open, 88)
+assert(canProduceCalls == firstProduce, "work that is limited to one changes the menus of every city")
+canProduceCalls = 0
+runLook(open, 88)
+assert(canProduceCalls == 0 and routeProbes == 0, "and only when it begins")
 
 -- 5. Revealing a foreign city center or declaring war invalidates routeSurvey!
 state.foreignRevealed = true
