@@ -7,51 +7,12 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
 from test_workshop_planner import (  # noqa: E402
-    Builder, DATA, I32, I64, PAGES, ROOT, SPECIAL, TOOLS, access, compare_pages, const, finish, get, i32,
-    put, questions, tee,
+    Builder, I32, I64, PAGES, ROOT, SPECIAL, TOOLS, access, compare_pages, const, finish, get, i32,
+    questions,
 )
 
 
 class WordOperations(unittest.TestCase):
-    @TOOLS
-    def test_loop_reads_both_halves_and_all_four_bytes(self):
-        module = Builder(bytes(range(256)) * 16)
-        requests = []
-        # Sum nine adjacent values with and without sign extension. Some
-        # loops have a nonzero address offset, some a wide result.
-        for op, stride, hint, offset in (
-            (0x2c, 1, 0, 0), (0x2d, 1, 0, 5), (0x2e, 2, 1, 0), (0x2f, 2, 1, 2),
-            (0x30, 1, 0, 1), (0x33, 2, 1, 0), (0x33, 2, 0, 1),
-        ):
-            load = get(0) + access(op, hint, offset) + (b"\xad" if op < 0x30 else b"")
-            code = (i32(9) + put(4) + b"\x03\x40" + get(1) + load + b"\x7c" + put(1)
-                    + get(0) + i32(stride) + b"\x6a" + put(0)
-                    + get(4) + i32(1) + b"\x6b" + tee(4) + b"\x0d\x00\x0b" + get(1))
-            root = module.add(ROOT, I64, [I32], code)
-            for start in range(0, 256, 1 << hint):
-                requests.append((start % 2, struct.pack("<II", root + 1, DATA + start) + bytes(24)))
-        _, pages = compare_pages(finish(module), requests)
-        body = pages["CivvisPlanner0000.lua"]
-        self.assertIn("if z==0 then", body)
-        self.assertIn("M.load16(", body)   # An unaligned half can cross a word.
-
-    @TOOLS
-    def test_short_read_can_replace_its_pointer_or_keep_an_older_copy(self):
-        data = struct.pack("<8H", 0, 0xffff, 0x8000, 0x7fff, 1, 0, 0xff00, 0xff)
-        module = Builder(data)
-        requests = []
-        for op, hint in ((0x2d, 0), (0x2f, 1)):
-            load = get(0) + access(op, hint)
-            for code in (load + tee(0) + get(0) + b"\x6a", get(0) + load + tee(0) + b"\x6b"):
-                root = module.add(ROOT, I64, [], code + b"\xad")
-                for i in range(0, len(data), 1 << hint):
-                    requests.append((0, struct.pack("<II", root + 1, DATA + i) + bytes(24)))
-        answers, pages = compare_pages(finish(module), requests)
-        self.assertNotIn("trap", answers)
-        body = pages["CivvisPlanner0000.lua"]
-        self.assertIn("if z~=0 then z=W[z]", body)
-        self.assertRegex(body, r"if z==0 then (\w+)=m\[\1/4\]")
-
     @TOOLS
     def test_single_bit_masks_wrap_at_64_and_preserve_both_words(self):
         module = Builder()

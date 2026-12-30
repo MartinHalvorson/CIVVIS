@@ -775,17 +775,14 @@ class Function:
                 self.emit(f"x={q}")
                 q = "x"
             self.emit(f"z={q}%4")
-            read = f"y=m[({q}-z)/4]"
+            self.emit(f"y=m[({q}-z)/4]")
             if bits == 16:
                 # A naturally aligned half word starts at byte zero or two.
-                # Read the low half directly, without adjusting its address.
-                self.emit(f"if z==0 then {out.lo}=m[{q}/4]%65536 else {read} "
-                          f"{out.lo}=(y-y%65536)/65536 end")
+                # Lua treats zero as true, so even a zero low half wins here.
+                self.emit(f"{out.lo}=z==0 and y%65536 or (y-y%65536)/65536")
             else:
-                # Only look up the shift for a byte above the first one.
-                self.emit(read)
-                self.emit("if z~=0 then z=W[z] y=(y-y%z)/z end")
-                self.emit(f"{out.lo}=y%256")
+                self.emit("z=W[z]")
+                self.emit(f"{out.lo}=(y-y%z)/z%{size}")
         out.top = size - 1
         return out
 
@@ -1585,9 +1582,6 @@ class Function:
         # A result on its way to a local need not pass through the slot.
         if own and lines and lines[-1].startswith(old):
             lines[-1] = (f"{lo},{hi}=" if wide else f"{lo}=") + lines[-1][len(old):]
-        elif own and not wide and lines and lines[-1].startswith(f"if z==0 then {old}"):
-            # Both arms of a half-word read end by setting the same slot.
-            lines[-1] = lines[-1].replace(f" {old}", f" {lo}=")
         elif own and wide and len(lines) > 1 and lines[-2].startswith(v.lo + "=") \
                 and lines[-1].startswith(v.hi + "=") and lo not in NAME.findall(lines[-1]):
             lines[-2] = f"{lo}=" + lines[-2][len(v.lo) + 1:]
