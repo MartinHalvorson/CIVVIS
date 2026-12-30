@@ -1,0 +1,1513 @@
+{
+  "kind": "deity_gene_screen_report",
+  "profile": "deity-no-diplo",
+  "meta": {
+    "generated_utc": "2026-12-30 16:30 UTC",
+    "mode": "paired",
+    "design": null,
+    "games": 150,
+    "start_seed": 1960700000,
+    "confirm_blocks": 2,
+    "block_stride": 100000,
+    "block_seeds": [
+      1960700000,
+      1960800000
+    ],
+    "profile_args": [
+      "--difficulty",
+      "deity",
+      "--rivals",
+      "firaxis-faithful",
+      "--handicap",
+      "rivals",
+      "--rival-chairs",
+      "5",
+      "--rival-rung",
+      "-2",
+      "--rival-pace",
+      "--rival-live-yields",
+      "--rival-space-floor",
+      "57",
+      "--rival-victory-pace",
+      "700",
+      "--rival-lanes",
+      "science:100",
+      "--rival-host-tactics",
+      "--rival-war-pace",
+      "100",
+      "--victories",
+      "domination,science,culture,religious,score",
+      "--target-mix",
+      "science",
+      "--assigned-lanes-stay",
+      "--turns",
+      "250",
+      "--trace"
+    ],
+    "baseline_genome": "642 genes, the rules a live science seat plays",
+    "build": {
+      "commit": "52ec1c3e0e239e00562d51738d065abebde99f98",
+      "commit_source": "env",
+      "dirty": false,
+      "genes_sha256": "714cc76473300f79e7b8903f2bc42026bf82f9005a708136b0913a314b8fc6e4",
+      "binary_sha256": "66db156757e9c1b9562b9e699b3b74b9ae263fe8748004f81541e7ded41559e5"
+    }
+  },
+  "baseline_summary": {
+    "games": 300,
+    "wins": 34,
+    "eliminations": 11,
+    "means": {
+      "win_pp": 11.333333333333334,
+      "alive_t80_pp": 100.0,
+      "alive_t100_pp": 100.0,
+      "cities_lost_100": 0.12333333333333334,
+      "cities_lost": 0.69,
+      "score_ratio": 0.5046008884177445,
+      "score_share_pp": 10.550435232355763,
+      "turn_margin": -51.43333333333333,
+      "cities_taken": 0.006666666666666667,
+      "t100_production": 161.12683333333334,
+      "kd_ratio": 4.047679436336228,
+      "capital_held_pp": 92.0,
+      "finish_pp": 24.133333333333333,
+      "game_elo": 63.54666666666667
+    },
+    "our_win_turn_median": 185.5,
+    "rival_win_turn_median": 185.0,
+    "rival_science_turn_median": 185.0,
+    "our_wins_by_victory": {
+      "science": 34
+    },
+    "rival_wins_by_victory": {
+      "culture": 7,
+      "religious": 7,
+      "science": 252
+    },
+    "field_check": [
+      {
+        "mark": "alive_100",
+        "label": "alive at t100",
+        "field": 1.0,
+        "live": 0.94,
+        "games": 300,
+        "live_games": 32,
+        "z": 1.3576450198781724,
+        "off": false
+      },
+      {
+        "mark": "cities_100",
+        "label": "our cities at t100",
+        "field": 7.61,
+        "live": 6.83,
+        "games": 300,
+        "live_games": 29,
+        "z": 1.494946057657037,
+        "off": false
+      },
+      {
+        "mark": "population_100",
+        "label": "our population at t100",
+        "field": 49.836666666666666,
+        "live": 42.4,
+        "games": 300,
+        "live_games": 29,
+        "z": 2.130856444440297,
+        "off": false
+      },
+      {
+        "mark": "science_100",
+        "label": "our Science a turn at t100",
+        "field": 76.0377062890625,
+        "live": 62.3,
+        "games": 300,
+        "live_games": 29,
+        "z": 1.8232195801678401,
+        "off": false
+      },
+      {
+        "mark": "production_100",
+        "label": "our Production a turn at t100",
+        "field": 161.12683333333334,
+        "live": 91.7,
+        "games": 300,
+        "live_games": 29,
+        "z": 7.3549584110029125,
+        "off": true
+      },
+      {
+        "mark": "techs_100",
+        "label": "our techs at t100",
+        "field": 27.53,
+        "live": 25.1,
+        "games": 300,
+        "live_games": 30,
+        "z": 2.271135296694077,
+        "off": false
+      },
+      {
+        "mark": "rival_science_turn",
+        "label": "turn of a rival's Science win",
+        "field": 185.31746031746033,
+        "live": 188.0,
+        "games": 252,
+        "live_games": 17,
+        "z": -1.1559842781057483,
+        "off": false
+      }
+    ]
+  },
+  "summary": {
+    "spearman_rho_prince_vs_deity": null,
+    "inversion_count": 0,
+    "inversions": []
+  },
+  "results": [
+    {
+      "tag": "settler-founds-close-to-home",
+      "mode": "paired",
+      "baseline_default_on": true,
+      "replaced_siblings": [],
+      "pairs": 300,
+      "changed_pairs": 298,
+      "seed_first": 1960700000,
+      "seed_last": 1960800149,
+      "arm_vs_base_composite_z": -1.8888661554419701,
+      "on_summary": {
+        "games": 300,
+        "wins": 34,
+        "eliminations": 11,
+        "means": {
+          "win_pp": 11.333333333333334,
+          "alive_t80_pp": 100.0,
+          "alive_t100_pp": 100.0,
+          "cities_lost_100": 0.12333333333333334,
+          "cities_lost": 0.69,
+          "score_ratio": 0.5046008884177445,
+          "score_share_pp": 10.550435232355763,
+          "turn_margin": -51.43333333333333,
+          "cities_taken": 0.006666666666666667,
+          "t100_production": 161.12683333333334,
+          "kd_ratio": 4.047679436336228,
+          "capital_held_pp": 92.0,
+          "finish_pp": 24.133333333333333,
+          "game_elo": 63.54666666666667
+        },
+        "our_win_turn_median": 185.5,
+        "rival_win_turn_median": 185.0,
+        "rival_science_turn_median": 185.0,
+        "our_wins_by_victory": {
+          "science": 34
+        },
+        "rival_wins_by_victory": {
+          "culture": 7,
+          "religious": 7,
+          "science": 252
+        },
+        "field_check": []
+      },
+      "off_summary": {
+        "games": 300,
+        "wins": 24,
+        "eliminations": 13,
+        "means": {
+          "win_pp": 8.0,
+          "alive_t80_pp": 99.66666666666667,
+          "alive_t100_pp": 99.33333333333333,
+          "cities_lost_100": 0.14333333333333334,
+          "cities_lost": 0.56,
+          "score_ratio": 0.4961169060522516,
+          "score_share_pp": 10.47596346736786,
+          "turn_margin": -55.12,
+          "cities_taken": 0.006666666666666667,
+          "t100_production": 151.84366666666665,
+          "kd_ratio": 3.965978505664729,
+          "capital_held_pp": 92.33333333333333,
+          "finish_pp": 21.266666666666666,
+          "game_elo": 51.626666666666665
+        },
+        "our_win_turn_median": 187.0,
+        "rival_win_turn_median": 186.0,
+        "rival_science_turn_median": 186.0,
+        "our_wins_by_victory": {
+          "science": 24
+        },
+        "rival_wins_by_victory": {
+          "culture": 9,
+          "religious": 3,
+          "science": 264
+        },
+        "field_check": []
+      },
+      "metrics": {
+        "win_pp": {
+          "metric": "win_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 11.333333333333334,
+          "mean_off": 8.0,
+          "delta": 3.3333333333333335,
+          "se": 1.9940453905804854,
+          "z": 1.6716436592062576,
+          "signed_z": 1.6716436592062576,
+          "ci95": [
+            -0.6666666666666666,
+            7.333333333333333
+          ],
+          "p_beneficial": 0.94875
+        },
+        "alive_t80_pp": {
+          "metric": "alive_t80_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 100.0,
+          "mean_off": 99.66666666666667,
+          "delta": 0.3333333333333333,
+          "se": 0.33333333333333337,
+          "z": 0.9999999999999999,
+          "signed_z": 0.9999999999999999,
+          "ci95": [
+            0.0,
+            1.0
+          ],
+          "p_beneficial": 0.8155
+        },
+        "alive_t100_pp": {
+          "metric": "alive_t100_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 100.0,
+          "mean_off": 99.33333333333333,
+          "delta": 0.6666666666666666,
+          "se": 0.4706155586970109,
+          "z": 1.4165844166148283,
+          "signed_z": 1.4165844166148283,
+          "ci95": [
+            0.0,
+            1.6666666666666667
+          ],
+          "p_beneficial": 0.93325
+        },
+        "cities_lost_100": {
+          "metric": "cities_lost_100",
+          "unit": "",
+          "higher_is_better": false,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 0.12333333333333334,
+          "mean_off": 0.14333333333333334,
+          "delta": -0.02,
+          "se": 0.03165448923870374,
+          "z": -0.6318219147111093,
+          "signed_z": 0.6318219147111093,
+          "ci95": [
+            -0.08,
+            0.043333333333333335
+          ],
+          "p_beneficial": 0.72575
+        },
+        "cities_lost": {
+          "metric": "cities_lost",
+          "unit": "",
+          "higher_is_better": false,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 0.69,
+          "mean_off": 0.56,
+          "delta": 0.13,
+          "se": 0.0963046309364162,
+          "z": 1.3498831648690988,
+          "signed_z": -1.3498831648690988,
+          "ci95": [
+            -0.056749999999999995,
+            0.3233333333333333
+          ],
+          "p_beneficial": 0.08675
+        },
+        "score_ratio": {
+          "metric": "score_ratio",
+          "unit": "x",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 0.5046008884177445,
+          "mean_off": 0.4961169060522516,
+          "delta": 0.008483982365492825,
+          "se": 0.007507767585358377,
+          "z": 1.1300273042599585,
+          "signed_z": 1.1300273042599585,
+          "ci95": [
+            -0.0062863249420425146,
+            0.023987000849778593
+          ],
+          "p_beneficial": 0.8765
+        },
+        "score_share_pp": {
+          "metric": "score_share_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 10.550435232355763,
+          "mean_off": 10.47596346736786,
+          "delta": 0.07447176498790407,
+          "se": 0.1296612110957796,
+          "z": 0.5743565431676589,
+          "signed_z": 0.5743565431676589,
+          "ci95": [
+            -0.19126262212410508,
+            0.3280393798881679
+          ],
+          "p_beneficial": 0.7115
+        },
+        "turn_margin": {
+          "metric": "turn_margin",
+          "unit": "t",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": -51.43333333333333,
+          "mean_off": -55.12,
+          "delta": 3.6866666666666665,
+          "se": 2.665206986230154,
+          "z": 1.3832571675347936,
+          "signed_z": 1.3832571675347936,
+          "ci95": [
+            -1.4705,
+            9.080499999999999
+          ],
+          "p_beneficial": 0.91725
+        },
+        "cities_taken": {
+          "metric": "cities_taken",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 0.006666666666666667,
+          "mean_off": 0.006666666666666667,
+          "delta": 0.0,
+          "se": 0.004721921646498856,
+          "z": 0.0,
+          "signed_z": 0.0,
+          "ci95": [
+            -0.01,
+            0.01
+          ],
+          "p_beneficial": 0.49
+        },
+        "t100_production": {
+          "metric": "t100_production",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 161.12683333333334,
+          "mean_off": 151.84366666666665,
+          "delta": 9.283166666666666,
+          "se": 2.754210403031282,
+          "z": 3.3705364907668707,
+          "signed_z": 3.3705364907668707,
+          "ci95": [
+            3.918112499999994,
+            14.637833333333324
+          ],
+          "p_beneficial": 0.9995
+        },
+        "kd_ratio": {
+          "metric": "kd_ratio",
+          "unit": "x",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 4.047679436336228,
+          "mean_off": 3.965978505664729,
+          "delta": 0.0817009306714998,
+          "se": 0.20348492822350142,
+          "z": 0.4015085116366067,
+          "signed_z": 0.4015085116366067,
+          "ci95": [
+            -0.3380025168391247,
+            0.4833473192864646
+          ],
+          "p_beneficial": 0.6625
+        },
+        "capital_held_pp": {
+          "metric": "capital_held_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 92.0,
+          "mean_off": 92.33333333333333,
+          "delta": -0.3333333333333333,
+          "se": 1.7979508547525813,
+          "z": -0.1853962428684981,
+          "signed_z": -0.1853962428684981,
+          "ci95": [
+            -4.0,
+            3.0
+          ],
+          "p_beneficial": 0.433
+        },
+        "finish_pp": {
+          "metric": "finish_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 24.133333333333333,
+          "mean_off": 21.266666666666666,
+          "delta": 2.8666666666666667,
+          "se": 1.9683523565734848,
+          "z": 1.4563788120014096,
+          "signed_z": 1.4563788120014096,
+          "ci95": [
+            -0.8683333333333333,
+            6.866666666666666
+          ],
+          "p_beneficial": 0.9365
+        },
+        "game_elo": {
+          "metric": "game_elo",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 63.54666666666667,
+          "mean_off": 51.626666666666665,
+          "delta": 11.92,
+          "se": 6.923256720073302,
+          "z": 1.7217330632040746,
+          "signed_z": 1.7217330632040746,
+          "ci95": [
+            -1.8953333333333333,
+            25.642333333333323
+          ],
+          "p_beneficial": 0.9535
+        }
+      },
+      "prince": {
+        "rank": 9,
+        "default_on": true,
+        "diff_pp": 1.39,
+        "p_positive_pct": 100.0,
+        "versions": "1 | 1",
+        "batch_deltas": [
+          28,
+          27,
+          23
+        ]
+      },
+      "verdict": {
+        "composite_z": 1.8888661554419701,
+        "best_metric": "t100_production",
+        "best_signed_z": 3.3705364907668707,
+        "primary_beneficial": 4,
+        "primary_active": 4,
+        "deity_signal": "helps",
+        "prince_vs_deity": "AGREE (strong)",
+        "inverted": false,
+        "deity_rank": 1
+      },
+      "block_confirmation": {
+        "num_blocks": 2,
+        "block_composite_zs": [
+          0.03263378394885409,
+          2.4597402495925627
+        ],
+        "arm_vs_base_composite_zs": [
+          -0.03263378394885409,
+          -2.4597402495925627
+        ],
+        "positive_blocks": 2,
+        "negative_blocks": 0,
+        "zero_blocks": 0,
+        "sign_consistent": true,
+        "sign_flip": false,
+        "strong_sign_flip": true,
+        "primary_metric_flips": [
+          {
+            "metric": "turn_margin",
+            "block_signed_zs": [
+              -0.7085021473891688,
+              2.318806415615946
+            ],
+            "max_abs_signed_z": 2.318806415615946
+          },
+          {
+            "metric": "score_ratio",
+            "block_signed_zs": [
+              -0.40161136488264887,
+              2.021358639579172
+            ],
+            "max_abs_signed_z": 2.021358639579172
+          }
+        ],
+        "max_block_spread": 2.4271064656437087,
+        "status": "confirmed-helps",
+        "blocks": [
+          {
+            "block": 0,
+            "start_seed": 1960700000,
+            "seed_first": 1960700000,
+            "seed_last": 1960700149,
+            "pairs": 150,
+            "changed_pairs": 148,
+            "composite_z": 0.03263378394885409,
+            "arm_vs_base_composite_z": -0.03263378394885409,
+            "best_metric": "t100_production",
+            "best_signed_z": 1.240648648067234,
+            "deity_signal": "flat",
+            "primary_metrics": {
+              "win_pp": {
+                "delta": 0.0,
+                "z": 0.0,
+                "signed_z": 0.0,
+                "ci95": [
+                  -4.666666666666667,
+                  4.666666666666667
+                ],
+                "p_beneficial": 0.491
+              },
+              "turn_margin": {
+                "delta": -2.3066666666666666,
+                "z": -0.7085021473891688,
+                "signed_z": -0.7085021473891688,
+                "ci95": [
+                  -9.033666666666667,
+                  3.9803333333333315
+                ],
+                "p_beneficial": 0.22725
+              },
+              "score_ratio": {
+                "delta": -0.004279476477341935,
+                "z": -0.40161136488264887,
+                "signed_z": -0.40161136488264887,
+                "ci95": [
+                  -0.026102810388217546,
+                  0.015641456129461766
+                ],
+                "p_beneficial": 0.3135
+              },
+              "t100_production": {
+                "delta": 4.252666666666665,
+                "z": 1.240648648067234,
+                "signed_z": 1.240648648067234,
+                "ci95": [
+                  -2.7608333333333364,
+                  11.047891666666668
+                ],
+                "p_beneficial": 0.8825
+              }
+            }
+          },
+          {
+            "block": 1,
+            "start_seed": 1960800000,
+            "seed_first": 1960800000,
+            "seed_last": 1960800149,
+            "pairs": 150,
+            "changed_pairs": 150,
+            "composite_z": 2.4597402495925627,
+            "arm_vs_base_composite_z": -2.4597402495925627,
+            "best_metric": "t100_production",
+            "best_signed_z": 3.340961380471125,
+            "deity_signal": "helps",
+            "primary_metrics": {
+              "win_pp": {
+                "delta": 6.666666666666667,
+                "z": 2.1578345627040085,
+                "signed_z": 2.1578345627040085,
+                "ci95": [
+                  0.6666666666666666,
+                  12.666666666666666
+                ],
+                "p_beneficial": 0.98675
+              },
+              "turn_margin": {
+                "delta": 9.68,
+                "z": 2.318806415615946,
+                "signed_z": 2.318806415615946,
+                "ci95": [
+                  1.6920000000000002,
+                  17.614333333333327
+                ],
+                "p_beneficial": 0.9915
+              },
+              "score_ratio": {
+                "delta": 0.021247441208327583,
+                "z": 2.021358639579172,
+                "signed_z": 2.021358639579172,
+                "ci95": [
+                  0.0001420919772705681,
+                  0.04066900965111104
+                ],
+                "p_beneficial": 0.976
+              },
+              "t100_production": {
+                "delta": 14.313666666666668,
+                "z": 3.340961380471125,
+                "signed_z": 3.340961380471125,
+                "ci95": [
+                  6.1861250000000005,
+                  22.849474999999998
+                ],
+                "p_beneficial": 0.9995
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "tag": "settle-sooner",
+      "mode": "paired",
+      "baseline_default_on": false,
+      "replaced_siblings": [],
+      "pairs": 300,
+      "changed_pairs": 300,
+      "seed_first": 1960700000,
+      "seed_last": 1960800149,
+      "arm_vs_base_composite_z": -0.40122804905560494,
+      "on_summary": {
+        "games": 300,
+        "wins": 27,
+        "eliminations": 8,
+        "means": {
+          "win_pp": 9.0,
+          "alive_t80_pp": 100.0,
+          "alive_t100_pp": 100.0,
+          "cities_lost_100": 0.12,
+          "cities_lost": 0.54,
+          "score_ratio": 0.5035726120435593,
+          "score_share_pp": 10.539955094862089,
+          "turn_margin": -53.72666666666667,
+          "cities_taken": 0.03333333333333333,
+          "t100_production": 162.46583333333334,
+          "kd_ratio": 3.9751396841607174,
+          "capital_held_pp": 93.33333333333333,
+          "finish_pp": 23.133333333333333,
+          "game_elo": 56.81333333333333
+        },
+        "our_win_turn_median": 183.0,
+        "rival_win_turn_median": 185.0,
+        "rival_science_turn_median": 186.0,
+        "our_wins_by_victory": {
+          "science": 27
+        },
+        "rival_wins_by_victory": {
+          "culture": 11,
+          "religious": 4,
+          "science": 258
+        },
+        "field_check": []
+      },
+      "off_summary": {
+        "games": 300,
+        "wins": 34,
+        "eliminations": 11,
+        "means": {
+          "win_pp": 11.333333333333334,
+          "alive_t80_pp": 100.0,
+          "alive_t100_pp": 100.0,
+          "cities_lost_100": 0.12333333333333334,
+          "cities_lost": 0.69,
+          "score_ratio": 0.5046008884177445,
+          "score_share_pp": 10.550435232355763,
+          "turn_margin": -51.43333333333333,
+          "cities_taken": 0.006666666666666667,
+          "t100_production": 161.12683333333334,
+          "kd_ratio": 4.047679436336228,
+          "capital_held_pp": 92.0,
+          "finish_pp": 24.133333333333333,
+          "game_elo": 63.54666666666667
+        },
+        "our_win_turn_median": 185.5,
+        "rival_win_turn_median": 185.0,
+        "rival_science_turn_median": 185.0,
+        "our_wins_by_victory": {
+          "science": 34
+        },
+        "rival_wins_by_victory": {
+          "culture": 7,
+          "religious": 7,
+          "science": 252
+        },
+        "field_check": []
+      },
+      "metrics": {
+        "win_pp": {
+          "metric": "win_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 9.0,
+          "mean_off": 11.333333333333334,
+          "delta": -2.3333333333333335,
+          "se": 2.2357355755390564,
+          "z": -1.0436535334777886,
+          "signed_z": -1.0436535334777886,
+          "ci95": [
+            -7.0,
+            2.0
+          ],
+          "p_beneficial": 0.152
+        },
+        "alive_t80_pp": {
+          "metric": "alive_t80_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 100.0,
+          "mean_off": 100.0,
+          "delta": 0.0,
+          "se": 0.0,
+          "z": 0.0,
+          "signed_z": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "p_beneficial": 0.5
+        },
+        "alive_t100_pp": {
+          "metric": "alive_t100_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 100.0,
+          "mean_off": 100.0,
+          "delta": 0.0,
+          "se": 0.0,
+          "z": 0.0,
+          "signed_z": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "p_beneficial": 0.5
+        },
+        "cities_lost_100": {
+          "metric": "cities_lost_100",
+          "unit": "",
+          "higher_is_better": false,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 0.12,
+          "mean_off": 0.12333333333333334,
+          "delta": -0.0033333333333333335,
+          "se": 0.029676191273517824,
+          "z": -0.11232348863810916,
+          "signed_z": 0.11232348863810916,
+          "ci95": [
+            -0.06333333333333334,
+            0.05333333333333334
+          ],
+          "p_beneficial": 0.53925
+        },
+        "cities_lost": {
+          "metric": "cities_lost",
+          "unit": "",
+          "higher_is_better": false,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 0.54,
+          "mean_off": 0.69,
+          "delta": -0.15,
+          "se": 0.105175438718833,
+          "z": -1.4261884887497083,
+          "signed_z": 1.4261884887497083,
+          "ci95": [
+            -0.36,
+            0.05333333333333334
+          ],
+          "p_beneficial": 0.92625
+        },
+        "score_ratio": {
+          "metric": "score_ratio",
+          "unit": "x",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 0.5035726120435593,
+          "mean_off": 0.5046008884177445,
+          "delta": -0.0010282763741851647,
+          "se": 0.009326053336614954,
+          "z": -0.11025847023070905,
+          "signed_z": -0.11025847023070905,
+          "ci95": [
+            -0.018555312109415308,
+            0.01712796304885286
+          ],
+          "p_beneficial": 0.4505
+        },
+        "score_share_pp": {
+          "metric": "score_share_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 10.539955094862089,
+          "mean_off": 10.550435232355763,
+          "delta": -0.010480137493675162,
+          "se": 0.1606798938028405,
+          "z": -0.0652237018934966,
+          "signed_z": -0.0652237018934966,
+          "ci95": [
+            -0.33442986886200343,
+            0.29466284590474573
+          ],
+          "p_beneficial": 0.487
+        },
+        "turn_margin": {
+          "metric": "turn_margin",
+          "unit": "t",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": -53.72666666666667,
+          "mean_off": -51.43333333333333,
+          "delta": -2.2933333333333334,
+          "se": 2.9820200456372996,
+          "z": -0.7690536274860003,
+          "signed_z": -0.7690536274860003,
+          "ci95": [
+            -8.1235,
+            3.6466666666666665
+          ],
+          "p_beneficial": 0.22275
+        },
+        "cities_taken": {
+          "metric": "cities_taken",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 0.03333333333333333,
+          "mean_off": 0.006666666666666667,
+          "delta": 0.02666666666666667,
+          "se": 0.027490074557600965,
+          "z": 0.9700470841136142,
+          "signed_z": 0.9700470841136142,
+          "ci95": [
+            -0.01,
+            0.08666666666666667
+          ],
+          "p_beneficial": 0.82675
+        },
+        "t100_production": {
+          "metric": "t100_production",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 162.46583333333334,
+          "mean_off": 161.12683333333334,
+          "delta": 1.3390000000000013,
+          "se": 4.209984401261229,
+          "z": 0.31805343497207805,
+          "signed_z": 0.31805343497207805,
+          "ci95": [
+            -6.701604166666672,
+            9.513899999999996
+          ],
+          "p_beneficial": 0.6335
+        },
+        "kd_ratio": {
+          "metric": "kd_ratio",
+          "unit": "x",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 3.9751396841607174,
+          "mean_off": 4.047679436336228,
+          "delta": -0.07253975217551117,
+          "se": 0.24127424084050908,
+          "z": -0.3006527009381932,
+          "signed_z": -0.3006527009381932,
+          "ci95": [
+            -0.5253793687537102,
+            0.4015620218370996
+          ],
+          "p_beneficial": 0.385
+        },
+        "capital_held_pp": {
+          "metric": "capital_held_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 93.33333333333333,
+          "mean_off": 92.0,
+          "delta": 1.3333333333333333,
+          "se": 1.9453705921979183,
+          "z": 0.6853878323650955,
+          "signed_z": 0.6853878323650955,
+          "ci95": [
+            -2.3333333333333335,
+            5.333333333333333
+          ],
+          "p_beneficial": 0.76225
+        },
+        "finish_pp": {
+          "metric": "finish_pp",
+          "unit": "pp",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 23.133333333333333,
+          "mean_off": 24.133333333333333,
+          "delta": -1.0,
+          "se": 2.2350706233121285,
+          "z": -0.4474131553472392,
+          "signed_z": -0.4474131553472392,
+          "ci95": [
+            -5.335,
+            3.2666666666666666
+          ],
+          "p_beneficial": 0.32825
+        },
+        "game_elo": {
+          "metric": "game_elo",
+          "unit": "",
+          "higher_is_better": true,
+          "n_on": 300,
+          "n_off": 300,
+          "paired": true,
+          "mean_on": 56.81333333333333,
+          "mean_off": 63.54666666666667,
+          "delta": -6.733333333333333,
+          "se": 7.856675059792729,
+          "z": -0.8570207221362377,
+          "signed_z": -0.8570207221362377,
+          "ci95": [
+            -22.270999999999997,
+            8.574999999999992
+          ],
+          "p_beneficial": 0.1925
+        }
+      },
+      "prince": {
+        "rank": 30,
+        "default_on": false,
+        "diff_pp": 0.5,
+        "p_positive_pct": 95.3,
+        "versions": "1 | 1",
+        "batch_deltas": [
+          17,
+          10,
+          -1
+        ]
+      },
+      "verdict": {
+        "composite_z": -0.40122804905560494,
+        "best_metric": "win_pp",
+        "best_signed_z": -1.0436535334777886,
+        "primary_beneficial": 1,
+        "primary_active": 4,
+        "deity_signal": "flat",
+        "prince_vs_deity": "unresolved",
+        "inverted": false,
+        "deity_rank": 2
+      },
+      "block_confirmation": {
+        "num_blocks": 2,
+        "block_composite_zs": [
+          0.4093314818767195,
+          -0.8621312277098474
+        ],
+        "arm_vs_base_composite_zs": [
+          0.4093314818767195,
+          -0.8621312277098474
+        ],
+        "positive_blocks": 1,
+        "negative_blocks": 1,
+        "zero_blocks": 0,
+        "sign_consistent": false,
+        "sign_flip": true,
+        "strong_sign_flip": false,
+        "primary_metric_flips": [],
+        "max_block_spread": 1.271462709586567,
+        "status": "sign-flip",
+        "blocks": [
+          {
+            "block": 0,
+            "start_seed": 1960700000,
+            "seed_first": 1960700000,
+            "seed_last": 1960700149,
+            "pairs": 150,
+            "changed_pairs": 150,
+            "composite_z": 0.4093314818767195,
+            "arm_vs_base_composite_z": 0.4093314818767195,
+            "best_metric": "score_ratio",
+            "best_signed_z": 0.7856154891184165,
+            "deity_signal": "flat",
+            "primary_metrics": {
+              "win_pp": {
+                "delta": 0.0,
+                "z": 0.0,
+                "signed_z": 0.0,
+                "ci95": [
+                  -4.666666666666667,
+                  4.666666666666667
+                ],
+                "p_beneficial": 0.48825
+              },
+              "turn_margin": {
+                "delta": 0.46,
+                "z": 0.1315141594376231,
+                "signed_z": 0.1315141594376231,
+                "ci95": [
+                  -6.460333333333334,
+                  7.807999999999993
+                ],
+                "p_beneficial": 0.542
+              },
+              "score_ratio": {
+                "delta": 0.010568008124927052,
+                "z": 0.7856154891184165,
+                "signed_z": 0.7856154891184165,
+                "ci95": [
+                  -0.015752339930254638,
+                  0.03667230620355725
+                ],
+                "p_beneficial": 0.782
+              },
+              "t100_production": {
+                "delta": 3.7716666666666687,
+                "z": 0.7201962789508385,
+                "signed_z": 0.7201962789508385,
+                "ci95": [
+                  -6.782158333333326,
+                  14.179375000000006
+                ],
+                "p_beneficial": 0.778
+              }
+            }
+          },
+          {
+            "block": 1,
+            "start_seed": 1960800000,
+            "seed_first": 1960800000,
+            "seed_last": 1960800149,
+            "pairs": 150,
+            "changed_pairs": 150,
+            "composite_z": -0.8621312277098474,
+            "arm_vs_base_composite_z": -0.8621312277098474,
+            "best_metric": "win_pp",
+            "best_signed_z": -1.2596939907089386,
+            "deity_signal": "leans-hurts",
+            "primary_metrics": {
+              "win_pp": {
+                "delta": -4.666666666666667,
+                "z": -1.2596939907089386,
+                "signed_z": -1.2596939907089386,
+                "ci95": [
+                  -12.0,
+                  2.6666666666666665
+                ],
+                "p_beneficial": 0.103
+              },
+              "turn_margin": {
+                "delta": -5.046666666666667,
+                "z": -1.044312117311054,
+                "signed_z": -1.044312117311054,
+                "ci95": [
+                  -14.313833333333333,
+                  3.836166666666651
+                ],
+                "p_beneficial": 0.13575
+              },
+              "score_ratio": {
+                "delta": -0.012624560873297382,
+                "z": -0.9789412905314824,
+                "signed_z": -0.9789412905314824,
+                "ci95": [
+                  -0.0375150559480233,
+                  0.013362822415147855
+                ],
+                "p_beneficial": 0.162
+              },
+              "t100_production": {
+                "delta": -1.0936666666666666,
+                "z": -0.16557751228791462,
+                "signed_z": -0.16557751228791462,
+                "ci95": [
+                  -14.083816666666666,
+                  12.390283333333329
+                ],
+                "p_beneficial": 0.4285
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "block_baselines": [
+    {
+      "block": 0,
+      "start_seed": 1960700000,
+      "games": 150,
+      "summary": {
+        "games": 150,
+        "wins": 10,
+        "eliminations": 7,
+        "means": {
+          "win_pp": 6.666666666666667,
+          "alive_t80_pp": 100.0,
+          "alive_t100_pp": 100.0,
+          "cities_lost_100": 0.18,
+          "cities_lost": 0.8533333333333334,
+          "score_ratio": 0.49536207597835374,
+          "score_share_pp": 10.365615173003594,
+          "turn_margin": -57.973333333333336,
+          "cities_taken": 0.006666666666666667,
+          "t100_production": 154.52166666666668,
+          "kd_ratio": 3.889118591619366,
+          "capital_held_pp": 90.0,
+          "finish_pp": 20.266666666666666,
+          "game_elo": 47.093333333333334
+        },
+        "our_win_turn_median": 190.0,
+        "rival_win_turn_median": 185.0,
+        "rival_science_turn_median": 185.0,
+        "our_wins_by_victory": {
+          "science": 10
+        },
+        "rival_wins_by_victory": {
+          "culture": 5,
+          "religious": 4,
+          "science": 131
+        },
+        "field_check": [
+          {
+            "mark": "alive_100",
+            "label": "alive at t100",
+            "field": 1.0,
+            "live": 0.94,
+            "games": 150,
+            "live_games": 32,
+            "z": 1.3576450198781724,
+            "off": false
+          },
+          {
+            "mark": "cities_100",
+            "label": "our cities at t100",
+            "field": 7.413333333333333,
+            "live": 6.83,
+            "games": 150,
+            "live_games": 29,
+            "z": 1.0853260892231258,
+            "off": false
+          },
+          {
+            "mark": "population_100",
+            "label": "our population at t100",
+            "field": 48.49333333333333,
+            "live": 42.4,
+            "games": 150,
+            "live_games": 29,
+            "z": 1.7033178104751014,
+            "off": false
+          },
+          {
+            "mark": "science_100",
+            "label": "our Science a turn at t100",
+            "field": 73.075138359375,
+            "live": 62.3,
+            "games": 150,
+            "live_games": 29,
+            "z": 1.3869508829089767,
+            "off": false
+          },
+          {
+            "mark": "production_100",
+            "label": "our Production a turn at t100",
+            "field": 154.52166666666668,
+            "live": 91.7,
+            "games": 150,
+            "live_games": 29,
+            "z": 6.16257329231814,
+            "off": true
+          },
+          {
+            "mark": "techs_100",
+            "label": "our techs at t100",
+            "field": 27.106666666666666,
+            "live": 25.1,
+            "games": 150,
+            "live_games": 30,
+            "z": 1.8284444454692215,
+            "off": false
+          },
+          {
+            "mark": "rival_science_turn",
+            "label": "turn of a rival's Science win",
+            "field": 185.12977099236642,
+            "live": 188.0,
+            "games": 131,
+            "live_games": 17,
+            "z": -1.2172615836798901,
+            "off": false
+          }
+        ]
+      }
+    },
+    {
+      "block": 1,
+      "start_seed": 1960800000,
+      "games": 150,
+      "summary": {
+        "games": 150,
+        "wins": 24,
+        "eliminations": 4,
+        "means": {
+          "win_pp": 16.0,
+          "alive_t80_pp": 100.0,
+          "alive_t100_pp": 100.0,
+          "cities_lost_100": 0.06666666666666667,
+          "cities_lost": 0.5266666666666666,
+          "score_ratio": 0.5138397008571352,
+          "score_share_pp": 10.735255291707935,
+          "turn_margin": -44.89333333333333,
+          "cities_taken": 0.006666666666666667,
+          "t100_production": 167.732,
+          "kd_ratio": 4.206240281053091,
+          "capital_held_pp": 94.0,
+          "finish_pp": 28.0,
+          "game_elo": 80.0
+        },
+        "our_win_turn_median": 184.0,
+        "rival_win_turn_median": 185.0,
+        "rival_science_turn_median": 185.0,
+        "our_wins_by_victory": {
+          "science": 24
+        },
+        "rival_wins_by_victory": {
+          "culture": 2,
+          "religious": 3,
+          "science": 121
+        },
+        "field_check": [
+          {
+            "mark": "alive_100",
+            "label": "alive at t100",
+            "field": 1.0,
+            "live": 0.94,
+            "games": 150,
+            "live_games": 32,
+            "z": 1.3576450198781724,
+            "off": false
+          },
+          {
+            "mark": "cities_100",
+            "label": "our cities at t100",
+            "field": 7.806666666666667,
+            "live": 6.83,
+            "games": 150,
+            "live_games": 29,
+            "z": 1.8393560827565774,
+            "off": false
+          },
+          {
+            "mark": "population_100",
+            "label": "our population at t100",
+            "field": 51.18,
+            "live": 42.4,
+            "games": 150,
+            "live_games": 29,
+            "z": 2.453011310594152,
+            "off": false
+          },
+          {
+            "mark": "science_100",
+            "label": "our Science a turn at t100",
+            "field": 79.00027421875,
+            "live": 62.3,
+            "games": 150,
+            "live_games": 29,
+            "z": 2.153253771078707,
+            "off": false
+          },
+          {
+            "mark": "production_100",
+            "label": "our Production a turn at t100",
+            "field": 167.732,
+            "live": 91.7,
+            "games": 150,
+            "live_games": 29,
+            "z": 7.228637492386478,
+            "off": true
+          },
+          {
+            "mark": "techs_100",
+            "label": "our techs at t100",
+            "field": 27.953333333333333,
+            "live": 25.1,
+            "games": 150,
+            "live_games": 30,
+            "z": 2.5970034571961156,
+            "off": true
+          },
+          {
+            "mark": "rival_science_turn",
+            "label": "turn of a rival's Science win",
+            "field": 185.5206611570248,
+            "live": 188.0,
+            "games": 121,
+            "live_games": 17,
+            "z": -1.0487956956919608,
+            "off": false
+          }
+        ]
+      }
+    }
+  ],
+  "butterfly_bias": {
+    "flagged": true,
+    "reasons": [
+      "Cross-block sign flip on `settle-sooner` (B0=+0.41, B1=-0.86)",
+      "Primary-metric cross-block sign flip on `settler-founds-close-to-home`: turn_margin (-0.71/+2.32), score_ratio (-0.40/+2.02)",
+      "Baseline drift between Block 0 and Block 1 on `win_pp` (6.7pp vs 16.0pp, Welch z=-2.57)",
+      "Baseline drift between Block 0 and Block 1 on `turn_margin` (-58.0t vs -44.9t, Welch z=-2.68)"
+    ],
+    "same_sign_threshold": 0.8,
+    "min_arms": 3,
+    "blocks": [
+      {
+        "block": 0,
+        "n_arms": 2,
+        "n_active": 2,
+        "n_better_than_baseline": 1,
+        "n_worse_than_baseline": 1,
+        "same_sign_fraction": 0.5,
+        "majority_direction": "balanced",
+        "mean_arm_vs_base_z": 0.18834884896393272,
+        "binom_p": 1.0,
+        "flagged": false
+      },
+      {
+        "block": 1,
+        "n_arms": 2,
+        "n_active": 2,
+        "n_better_than_baseline": 0,
+        "n_worse_than_baseline": 2,
+        "same_sign_fraction": 1.0,
+        "majority_direction": "worse-than-baseline",
+        "mean_arm_vs_base_z": -1.660935738651205,
+        "binom_p": 0.5,
+        "flagged": false
+      }
+    ],
+    "pooled_same_sign": {
+      "n_arms": 2,
+      "n_active": 2,
+      "n_better_than_baseline": 0,
+      "n_worse_than_baseline": 2,
+      "same_sign_fraction": 1.0,
+      "majority_direction": "worse-than-baseline",
+      "mean_arm_vs_base_z": -1.1450471022487876,
+      "binom_p": 0.5,
+      "flagged": false
+    },
+    "sign_flip_arms": [
+      {
+        "tag": "settle-sooner",
+        "block_composite_zs": [
+          0.4093314818767195,
+          -0.8621312277098474
+        ],
+        "max_abs_block_z": 0.8621312277098474,
+        "strong": false,
+        "primary_metric_flips": []
+      }
+    ],
+    "strong_sign_flip_arms": [
+      {
+        "tag": "settler-founds-close-to-home",
+        "block_composite_zs": [
+          0.03263378394885409,
+          2.4597402495925627
+        ],
+        "max_abs_block_z": 2.4597402495925627,
+        "strong": true,
+        "primary_metric_flips": [
+          {
+            "metric": "turn_margin",
+            "block_signed_zs": [
+              -0.7085021473891688,
+              2.318806415615946
+            ],
+            "max_abs_signed_z": 2.318806415615946
+          },
+          {
+            "metric": "score_ratio",
+            "block_signed_zs": [
+              -0.40161136488264887,
+              2.021358639579172
+            ],
+            "max_abs_signed_z": 2.021358639579172
+          }
+        ]
+      }
+    ],
+    "baseline_block_drift": [
+      {
+        "block_a": 0,
+        "block_b": 1,
+        "metric": "win_pp",
+        "mean_a": 6.666666666666667,
+        "mean_b": 16.0,
+        "delta": -9.333333333333332,
+        "z": -2.5692928643470774
+      },
+      {
+        "block_a": 0,
+        "block_b": 1,
+        "metric": "turn_margin",
+        "mean_a": -57.973333333333336,
+        "mean_b": -44.89333333333333,
+        "delta": -13.080000000000005,
+        "z": -2.6832727648634793
+      }
+    ]
+  }
+}

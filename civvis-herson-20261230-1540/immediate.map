@@ -1,0 +1,11 @@
+gene     settler-turns-home-at-once
+flag     settler_turns_home_at_once
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: helps: +0.76 points of a seat's win rate with it on (z +10.5), newest 200,000 games
+Deity against RHAI: not measured: not on the live Diplomatic list that day, or only a real game acts on it
+
+1 read(s) of the flag:
+    src/ai/advanced/settler_founds_close_to_home.rs:242
