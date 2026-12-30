@@ -341,7 +341,7 @@ impl Game {
                 (top.0, top.1 + 1),
                 (top.0 - 1, top.1 + 2),
             ]
-            .map(|position| hex::canon(position, self.map.width)),
+            .map(|position| self.map.folded(position)),
         };
         let distinct = positions[0] != positions[1]
             && positions[0] != positions[2]
@@ -450,14 +450,13 @@ impl Game {
         // `self.map.tiles.values()` directly avoids per-tile map lookups and
         // `cities.get` calls on foreign or unowned tiles.
         let globe = self.map.sphere().is_some();
-        let width = self.map.width;
         let mut sites: Vec<[Pos; 4]> = Vec::new();
         for tile in self.map.tiles.values() {
             let top = tile.pos;
             let first_tile = if globe {
                 tile
             } else {
-                let first = hex::canon(top, width);
+                let first = self.map.folded(top);
                 if first == top {
                     tile
                 } else {
@@ -558,7 +557,7 @@ impl Game {
                                 (position.0, position.1 - 1),
                                 (position.0 + 1, position.1 - 2),
                             ] {
-                                candidate_tops.insert(hex::canon(top, self.map.width));
+                                candidate_tops.insert(self.map.folded(top));
                             }
                         }
                     }

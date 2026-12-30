@@ -207,10 +207,10 @@ impl AdvancedAi {
                     "social_media",
                 ]
             };
-        goals
-            .iter()
-            .copied()
-            .find(|civic| !g.players[pid].civics.contains(&Name::new(civic)))
+        goals.iter().copied().find(|civic| {
+            g.rules.civics.contains_key(*civic)
+                && !g.players[pid].civics.contains(&Name::new(civic))
+        })
     }
 
     /// Prioritizes `cultural_heritage` (+100% Art/Artifact Tourism) and
@@ -253,11 +253,16 @@ impl AdvancedAi {
                 "capitalism",
             ]
             .into_iter()
-            .find(|civic| !player.civics.contains(&Name::new(civic)))
+            .find(|civic| {
+                g.rules.civics.contains_key(*civic) && !player.civics.contains(&Name::new(civic))
+            })
         } else {
             ["cultural_heritage", "environmentalism"]
                 .into_iter()
-                .find(|civic| !player.civics.contains(&Name::new(civic)))
+                .find(|civic| {
+                    g.rules.civics.contains_key(*civic)
+                        && !player.civics.contains(&Name::new(civic))
+                })
         }
     }
 

@@ -566,7 +566,9 @@ mod government_legacies;
 mod great_people;
 mod growth;
 mod hidden_future_tree;
+mod notes;
 mod policy_ledger;
+mod stat_sources;
 mod unseen_units;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
@@ -865,6 +867,7 @@ mod zone_of_control;
 
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
+pub(crate) use stat_sources::{ProductionRates, StatLine, StatSources};
 
 #[cfg(test)]
 mod area_damage_unit_removal_tests;
@@ -2332,7 +2335,7 @@ pub struct VisionCache {
 /// [`VisionCache::rays_at`]: the rays, and the sight geometry they answer for.
 #[derive(Default)]
 struct RaysAt {
-    rays: crate::fast_map::FastMap<RayAt, SharedSight>,
+    rays: RayTable,
     /// The parts of `VisionCache::stamp`, when the cache was moved to it by
     /// [`VisionCache::rebase`]. `None` after a plain reset, and in a fresh
     /// clone: the next change of stamp then has nothing to compare with and
@@ -2347,28 +2350,15 @@ struct RaysAt {
 /// can say which tiles changed since an earlier sum, and a ray reads only the
 /// tiles within its reach of where it was cast. `rest` is everything else the
 /// stamp folds: the map's size and shape, arena and fog, any change to which
-/// can reach every ray, and last the cities' sight stamp. `cities` is what
-/// that stamp folds, city by city and with where each fact stands
-/// ([`Game::city_sight_spots`]): a ray reads a city only through the tiles it
-/// stands on, so a city's change reaches only rays near them.
-#[derive(Clone)]
+/// can reach every ray. The cities' part of the stamp is left out: a ray reads
+/// a city only through how high its viewer stands there, which [`RayAt`] holds.
+#[derive(Clone, Copy)]
 struct SightGeometry {
     map: u64,
-    rest: [u64; 6],
-    cities: Arc<Vec<CitySightSpots>>,
+    rest: [u64; 5],
 }
 
-/// Whether the ray cast from a position at a radius may be kept across a
-/// [`VisionCache::rebase`].
-type KeepRay<'a> = &'a dyn Fn(&Pos, i32) -> bool;
-
-/// One city's sight facts, folded, and the tiles they stand on: its centre,
-/// its districts and its defended districts. By city id.
-struct CitySightSpots {
-    city: u32,
-    key: u64,
-    tiles: Vec<Pos>,
-}
+type RayTable = crate::fast_map::FastMap<RayAt, SharedSight>;
 
 /// Everything [`Game::visible_tiles_from`] reads besides the sight geometry,
 /// whose stamp the cache holding these is kept under.
@@ -3461,7 +3451,7 @@ struct MovementProfile {
 }
 
 /// The unit's half of `Game::unit_step_cost`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct StepTerms {
     /// A religious unit whose religion flattens every step to 1 MP.
     religious_flat_movement: bool,
@@ -3592,22 +3582,15 @@ impl VisionCache {
 
     /// The geometry the kept rays were cast under, when it is known.
     fn ray_geometry(&self) -> Option<SightGeometry> {
-        self.rays_at.geometry.clone()
+        self.rays_at.geometry
     }
 
-    /// Move to `stamp`, whose parts are `geometry`, keeping the rays `keep`
-    /// accepts; `None` keeps none, as [`Self::reset`] does. Each unit's own
-    /// entry is dropped either way: a unit whose ray was kept finds it again
-    /// in `rays_at`.
-    fn rebase(&mut self, stamp: u64, geometry: SightGeometry, keep: Option<KeepRay<'_>>) {
-        let rays = match keep {
-            Some(keep) => {
-                let mut rays = std::mem::take(&mut self.rays_at.rays);
-                rays.retain(|at, _| keep(&at.origin, at.radius));
-                rays
-            }
-            None => Default::default(),
-        };
+    /// Move to `stamp`, whose parts are `geometry`, with the rays that `keep`
+    /// leaves in the table. Each unit's own entry is dropped: a unit whose ray
+    /// was kept finds it again in `rays_at`.
+    fn rebase(&mut self, stamp: u64, geometry: SightGeometry, keep: impl FnOnce(&mut RayTable)) {
+        let mut rays = std::mem::take(&mut self.rays_at.rays);
+        keep(&mut rays);
         self.reset(stamp);
         self.rays_at = RaysAt {
             rays,
@@ -5955,8 +5938,8 @@ mod city_roster {
         }
 
         #[inline]
-        fn entry_index(&self, cid: u32) -> Option<usize> {
-            self.per_city.binary_search_by_key(&cid, |&(id, _)| id).ok()
+        fn entry_index(&self, cid: u32) -> Result<usize, usize> {
+            self.per_city.binary_search_by_key(&cid, |&(id, _)| id)
         }
 
         #[inline]
@@ -6014,20 +5997,23 @@ mod city_roster {
         }
 
         /// Reconcile a previously built stamp snapshot against a small set of
-        /// mutated city IDs (`Cities::get_mut`). When none of the dirty cities
-        /// changed any sight-relevant field, returns `Arc::clone(base)` with
-        /// zero allocation; otherwise patches only the changed entries.
+        /// city IDs that were mutated (`Cities::get_mut`) or joined
+        /// (`Cities::insert`). When none of the dirty cities changed any
+        /// sight-relevant field, returns `Arc::clone(base)` with zero
+        /// allocation; otherwise patches only the changed entries.
         fn reconcile(base: &Arc<Self>, dirty: &[u32], map: &IdMap<City>) -> Arc<Self> {
-            if base.per_city.len() != map.len() {
+            let joined = dirty.iter().filter(|&&cid| base.entry_index(cid).is_err());
+            if base.per_city.len() + joined.count() != map.len() {
                 return Arc::new(Self::build(map));
             }
             let mut first_changed: Option<(usize, CityVisionEntry)> = None;
             for (i, &cid) in dirty.iter().enumerate() {
-                let (Some(city), Some(slot)) = (map.get(&cid), base.entry_index(cid)) else {
+                let Some(city) = map.get(&cid) else {
                     return Arc::new(Self::build(map));
                 };
                 let fresh = CityVisionEntry::of(city);
-                if base.per_city[slot].1 != fresh {
+                let known = base.entry_index(cid).map(|slot| base.per_city[slot].1);
+                if known != Ok(fresh) {
                     first_changed = Some((i, fresh));
                     break;
                 }
@@ -6042,18 +6028,21 @@ mod city_roster {
                 return Arc::clone(base);
             };
             let mut patched = (**base).clone();
-            let apply = |stamps: &mut Self, slot: usize, fresh: CityVisionEntry| {
-                let old = stamps.per_city[slot].1;
-                if old == fresh {
-                    return;
+            let apply = |stamps: &mut Self, cid: u32, fresh: CityVisionEntry| {
+                match stamps.entry_index(cid) {
+                    Ok(slot) => {
+                        let old = std::mem::replace(&mut stamps.per_city[slot].1, fresh);
+                        if old == fresh {
+                            return;
+                        }
+                        stamps.geom_sum = stamps.geom_sum.wrapping_sub(old.geom);
+                        let ob = &mut stamps.owners[old.owner];
+                        ob.count -= 1;
+                        ob.owned_sum = ob.owned_sum.wrapping_sub(old.owned);
+                    }
+                    Err(slot) => stamps.per_city.insert(slot, (cid, fresh)),
                 }
-                stamps.geom_sum = stamps
-                    .geom_sum
-                    .wrapping_sub(old.geom)
-                    .wrapping_add(fresh.geom);
-                let ob = &mut stamps.owners[old.owner];
-                ob.count -= 1;
-                ob.owned_sum = ob.owned_sum.wrapping_sub(old.owned);
+                stamps.geom_sum = stamps.geom_sum.wrapping_add(fresh.geom);
                 if fresh.owner >= stamps.owners.len() {
                     stamps
                         .owners
@@ -6062,18 +6051,13 @@ mod city_roster {
                 let nb = &mut stamps.owners[fresh.owner];
                 nb.count += 1;
                 nb.owned_sum = nb.owned_sum.wrapping_add(fresh.owned);
-                stamps.per_city[slot].1 = fresh;
             };
-            let first_slot = patched
-                .entry_index(dirty[start_idx])
-                .expect("checked above");
-            apply(&mut patched, first_slot, first_fresh);
+            apply(&mut patched, dirty[start_idx], first_fresh);
             for &cid in &dirty[start_idx + 1..] {
-                let (Some(city), Some(slot)) = (map.get(&cid), patched.entry_index(cid)) else {
+                let Some(city) = map.get(&cid) else {
                     return Arc::new(Self::build(map));
                 };
-                let fresh = CityVisionEntry::of(city);
-                apply(&mut patched, slot, fresh);
+                apply(&mut patched, cid, CityVisionEntry::of(city));
             }
             patched.finalize();
             #[cfg(debug_assertions)]
@@ -6134,8 +6118,9 @@ mod city_roster {
         vision: std::cell::RefCell<Option<Arc<CityVisionStamps>>>,
         /// Retained snapshot + inline dirty city ids for incremental O(1)
         /// vision-stamp reconciliation across `get_mut` writes with zero heap
-        /// allocation on `get_mut` or `Cities::clone`. Cleared on any
-        /// structural mutation (`insert`, `remove`, `clear`, `values_mut`).
+        /// allocation on `get_mut` or `Cities::clone`. A city that joins
+        /// (`insert`) is one more of them; `remove`, `clear` and `values_mut`
+        /// clear it.
         vision_base: Option<Arc<CityVisionStamps>>,
         vision_dirty: [u32; 8],
         vision_dirty_len: u8,
@@ -6519,13 +6504,21 @@ mod city_roster {
                     self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
                 }
             }
+            self.refold_vision_of(*id);
+            self.invalidate_non_vision();
+            Arc::make_mut(&mut self.map).get_mut(id)
+        }
+
+        /// City `cid` is about to change or to join: the next to ask for the
+        /// sight inputs folds its part again and keeps the others'.
+        #[inline]
+        fn refold_vision_of(&mut self, cid: u32) {
             if let Some(current) = self.vision.get_mut().take() {
                 self.vision_base = Some(current);
                 self.vision_dirty_len = 0;
             }
             if self.vision_base.is_some() {
                 let len = self.vision_dirty_len as usize;
-                let cid = *id;
                 if !self.vision_dirty[..len].contains(&cid) {
                     if len < self.vision_dirty.len() {
                         self.vision_dirty[len] = cid;
@@ -6536,8 +6529,6 @@ mod city_roster {
                     }
                 }
             }
-            self.invalidate_non_vision();
-            Arc::make_mut(&mut self.map).get_mut(id)
         }
 
         pub fn values_mut(&mut self) -> crate::idmap::ValuesMut<'_, City> {
@@ -6546,7 +6537,10 @@ mod city_roster {
         }
 
         pub fn insert(&mut self, id: u32, city: City) -> Option<City> {
-            self.invalidate();
+            self.refold_vision_of(id);
+            self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
+            self.last_mut_city = None;
+            self.invalidate_non_vision();
             Arc::make_mut(&mut self.map).insert(id, city)
         }
 
@@ -7722,6 +7716,10 @@ pub struct DiplomaticIncident {
 
 fn is_zero_f64(value: &f64) -> bool {
     *value == 0.0
+}
+
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
 }
 
 fn is_unset_turn(value: &u32) -> bool {
@@ -9588,6 +9586,10 @@ pub struct Player {
     pub holy_city: Option<u32>,
     #[serde(default)]
     pub religion_beliefs: Vec<Name>,
+    /// Non-pantheon religion beliefs reported by a modded host that fall outside
+    /// the vanilla belief tables (e.g. Religion Expanded, Harmony in Diversity).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub host_unmapped_religion_beliefs: usize,
     /// Beliefs of other founders' religions that Mvemba a Nzinga has a founder's
     /// share in (`game/borrowed_beliefs.rs`).
     #[serde(default)]
@@ -9898,6 +9900,7 @@ impl Player {
             religion: None,
             holy_city: None,
             religion_beliefs: Vec::new(),
+            host_unmapped_religion_beliefs: 0,
             borrowed_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
@@ -15355,6 +15358,22 @@ impl Game {
         self.military_power_reading(pid, ribbon)
     }
 
+    /// What `u` adds to its owner's military strength.
+    #[inline]
+    fn unit_military_power(&self, power_table: &UnitPowerTable, u: &Unit) -> f64 {
+        let base = power_table
+            .military_strength
+            .get(u.kind.id() as usize)
+            .copied()
+            .unwrap_or_else(|| Self::unit_military_strength(&self.rules.units[u.kind]));
+        let bonus = if u.formation == 0 {
+            0.0
+        } else {
+            self.unit_formation_bonus(u)
+        };
+        (base + bonus) * u.hp as f64 / 100.0
+    }
+
     /// `DiplomacyRibbon.lua` rounds `GetMilitaryStrengthWithoutTreasury`.
     /// Round the sum once, including any units outside the observer's sight.
     fn military_power_reading(&self, pid: usize, ribbon: bool) -> f64 {
@@ -15363,17 +15382,7 @@ impl Game {
             let mut sum = 0.0;
             for &uid in uids {
                 let u = &self.units[&uid];
-                let base = power_table
-                    .military_strength
-                    .get(u.kind.id() as usize)
-                    .copied()
-                    .unwrap_or_else(|| Self::unit_military_strength(&self.rules.units[u.kind]));
-                let bonus = if u.formation == 0 {
-                    0.0
-                } else {
-                    self.unit_formation_bonus(u)
-                };
-                sum += (base + bonus) * u.hp as f64 / 100.0;
+                sum += self.unit_military_power(power_table, u);
             }
             sum
         });

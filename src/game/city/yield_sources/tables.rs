@@ -166,6 +166,18 @@ impl BuildingCard {
         }
     }
 
+    /// `amount` of the yield the card multiplies.
+    pub(super) fn pays(self, amount: f64) -> Yields {
+        let mut paid = Yields::default();
+        match self {
+            Self::CampusScience | Self::LateMilitaryScience => paid.science = amount,
+            Self::CommercialHubGold | Self::LateGold => paid.gold = amount,
+            Self::TheaterSquareCulture | Self::LateCulture => paid.culture = amount,
+            Self::HolySiteFaith => paid.faith = amount,
+        }
+        paid
+    }
+
     /// Rationalism, Free Market, Grand Opera or Simultaneum: the one that
     /// multiplies what the buildings of `district` pay.
     pub(super) fn that_multiplies(district: Name) -> Option<Self> {

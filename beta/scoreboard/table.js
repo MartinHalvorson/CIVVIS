@@ -95,7 +95,9 @@
     };
     // The scale counts steps over Prince, whose own AI is not paid nothing.
     const PRINCE_AI = "Civilization VI’s own AI at Prince, where the scale starts, gains +8% Science/Culture/Faith, +20% Production/Gold and +10% unit XP.";
-    const modNote = (r) => r.kind === "mod" && /\bRHAI\b/.test(r.player || r.name || "") ? "\nRHAI = RomanHoliday\u2019s AI Rework." : "";
+    const modNote = (r) => r.kind === "mod" && /\bRHAI\b/.test(r.player || r.name || "")
+      ? "\nRHAI = RomanHoliday\u2019s AI Rework" + (/\bFair\b/.test(r.player || r.name || "") ? " (Fair variant: AI-only bonuses removed)." : ".")
+      : "";
     const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
       + "\n" + (r.cheat_note || (r.kind === "level" && !r.cheat && PRINCE_AI) || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince.")) + modNote(r);
     // The levels a player can have the AI bonuses of. Cheating opens a check
@@ -119,6 +121,7 @@
       jack: "Reads the map and pivots toward whichever victory path is most open.",
       forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
       foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory (formerly ProdMaxxer).",
+      tally: "Settles wide and adds districts, wonders and people for the highest score at the turn limit (ScoreToSettle).",
     };
     const playbookOf = (r) => r.kind === "agent" && PLAYBOOKS[r.id] ? "\nPlaybook: " + PLAYBOOKS[r.id] : "";
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
@@ -343,7 +346,7 @@
       check.type = "checkbox";
       check.dataset.fairLevel = String(level);
       check.addEventListener("change", () => { state.levels[check.checked ? "add" : "delete"](level); draw(); });
-      label.title = level === 4 ? "Players at Prince that still have AI bonuses of their own, such as RHAI. A player with none is under Non-cheating."
+      label.title = level === 4 ? "Players at Prince that still have AI bonuses of their own, such as RomanHoliday\u2019s AI Rework (RHAI). A player with none is under Non-cheating."
         : CHEAT_STEPS[level - 4];
       label.append(check, " Lv " + level + " (" + LEVELS[level] + ")");
       levelChecks.append(label);

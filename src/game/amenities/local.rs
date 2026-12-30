@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::game::city::placed_districts::Seat;
+use crate::game::notes::PaidBy;
 use std::cell::OnceCell;
 
 /// What the cities of one empire read alike while their Amenities are counted.
@@ -44,6 +45,38 @@ impl Game {
         let parks = self.established_national_parks(city.owner);
         let supply = empire.supply(city, &empire.grounds(city), &parks);
         supply - self.war_weariness_city_loss(city)
+    }
+
+    /// Where `city`'s Amenities come from and what takes from them, in the
+    /// terms of [`Game::city_amenity_surplus`], which their sum is.
+    pub(in crate::game) fn city_amenity_sources(&self, city: &City) -> Vec<(PaidBy, f64)> {
+        let empire = EmpireAmenities::of(self, city.owner);
+        let parks = self.established_national_parks(city.owner);
+        let supply = empire.supply_by_source(city, &empire.grounds(city), &parks);
+        let mut lines = supply.to_vec();
+        let host = self.observed_city_amenity_adjustments.get(&city.id);
+        lines.extend([
+            (PaidBy::Luxuries, self.city_luxury_amenities(city) as f64),
+            (
+                PaidBy::WarWeariness,
+                -(self.war_weariness_city_loss(city) as f64),
+            ),
+            (PaidBy::Host, host.copied().unwrap_or(0) as f64),
+            (
+                PaidBy::Bankruptcy,
+                -(self.players[city.owner].bankruptcy_amenity_penalty as f64),
+            ),
+            (
+                PaidBy::Population,
+                -(Self::city_amenities_required(city) as f64),
+            ),
+        ]);
+        // The city's own supply is rounded once, over all of it.
+        let told: f64 = lines.iter().map(|(_, paid)| paid).sum();
+        let left = self.city_amenity_surplus(city) as f64 - told;
+        lines.push((PaidBy::Other, left));
+        lines.retain(|(_, paid)| paid.abs() > 1e-7);
+        lines
     }
 
     /// What each of `cities`, all of `pid`'s, supplies itself with, in their order.
@@ -101,31 +134,50 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     fn supply(&self, city: &City, grounds: &Grounds, parks: &[Park]) -> i64 {
+        let sources = self.supply_by_source(city, grounds, parks);
+        sources.iter().map(|(_, paid)| paid).sum::<f64>().round() as i64
+    }
+
+    /// What each source pays `city`, but the Luxuries.
+    fn supply_by_source(
+        &self,
+        city: &City,
+        grounds: &Grounds,
+        parks: &[Park],
+    ) -> [(PaidBy, f64); 18] {
         let game = self.game;
         let (districts, specialties) = self.paid_by_districts(city);
-        let sources = [
-            self.tables.free_amenities,
-            self.paid_by_palace(city),
-            f64::from(city.keepsakes.amenities),
-            game.start_amenities(city) as f64,
-            game.leader_amenities(city),
+        [
+            (PaidBy::Base, self.tables.free_amenities),
+            (PaidBy::Palace, self.paid_by_palace(city)),
+            (PaidBy::GreatPeople, f64::from(city.keepsakes.amenities)),
+            (PaidBy::Base, game.start_amenities(city) as f64),
+            (PaidBy::Civilization, game.leader_amenities(city)),
             // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
-            game.city_active_project_effect(city, "amenity_while_active"),
-            districts,
-            self.paid_by_buildings(city),
-            self.paid_by_regional_buildings(city),
-            self.paid_by_wonders(city),
-            self.paid_by_far_wonders(city.pos),
-            self.paid_by_grounds(city, grounds),
-            self.paid_by_parks(city, parks),
-            self.paid_by_beliefs(city, specialties),
-            self.paid_by_government(specialties),
-            self.paid_by_cards(city, specialties),
+            (
+                PaidBy::Project,
+                game.city_active_project_effect(city, "amenity_while_active"),
+            ),
+            (PaidBy::Districts, districts),
+            (PaidBy::Buildings, self.paid_by_buildings(city)),
+            (PaidBy::FarBuildings, self.paid_by_regional_buildings(city)),
+            (PaidBy::Wonders, self.paid_by_wonders(city)),
+            (PaidBy::FarWonders, self.paid_by_far_wonders(city.pos)),
+            (PaidBy::Improvements, self.paid_by_grounds(city, grounds)),
+            (PaidBy::NationalParks, self.paid_by_parks(city, parks)),
+            (PaidBy::Beliefs, self.paid_by_beliefs(city, specialties)),
+            (PaidBy::Government, self.paid_by_government(specialties)),
+            (PaidBy::Policies, self.paid_by_cards(city, specialties)),
             // Amani's Promoter, in Rise and Fall.
-            game.governor_effect(self.pid, city.id, self.names.city_amenities),
-            game.housing_boom(city, crate::name!("district_amenity")),
-        ];
-        sources.iter().sum::<f64>().round() as i64
+            (
+                PaidBy::Governors,
+                game.governor_effect(self.pid, city.id, self.names.city_amenities),
+            ),
+            (
+                PaidBy::Civilization,
+                game.housing_boom(city, crate::name!("district_amenity")),
+            ),
+        ]
     }
 
     /// What the empire pays a city founded at `site`, which has nothing yet.

@@ -125,10 +125,16 @@ func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64) {
     if frames % 600 == 0 { CVMetalTextureCacheFlush(cache, 0) }
 }
 
-/// A film's frames from a moment on, one at a time.
+/// A film's frames from a moment on, one at a time. Hours into a film the decoder can stop ("Cannot Decode", 2026-12-30): the film
+/// is opened again just behind the last frame, and a second that will not play is stepped over with the picture before it held.
 final class Frames {
-    let reader: AVAssetReader, output: AVAssetReaderTrackOutput
+    let path: String, to: Double
+    var reader: AVAssetReader!, output: AVAssetReaderTrackOutput!, last: Double, start: Double
     init(_ path: String, from: Double, to: Double) {
+        self.path = path; self.to = to; last = -1; start = max(0, from)
+        open()
+    }
+    func open() {
         let asset = AVURLAsset(url: URL(fileURLWithPath: path), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let ready = DispatchSemaphore(value: 0)
         var found: AVAssetTrack?
@@ -139,17 +145,28 @@ final class Frames {
         output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferMetalCompatibilityKey as String: true])
         output.alwaysCopiesSampleData = false
         reader.add(output)
-        reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, from), preferredTimescale: 60000), end: CMTime(seconds: to, preferredTimescale: 60000))
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 60000), end: CMTime(seconds: to, preferredTimescale: 60000))
         guard reader.startReading() else { fail("cannot read \(path): \(String(describing: reader.error))") }
     }
     func next() -> (Double, CVPixelBuffer)? {
-        while let sample = output.copyNextSampleBuffer() {
-            if let image = CMSampleBufferGetImageBuffer(sample) { return (CMSampleBufferGetPresentationTimeStamp(sample).seconds, image) }
+        while true {
+            while let sample = output.copyNextSampleBuffer() {
+                let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                if at > last, let image = CMSampleBufferGetImageBuffer(sample) { last = at; return (at, image) }
+            }
+            if reader.status == .completed { return nil }
+            let again = last > start ? last : start + 1              // no frame since it was opened here: step over a second
+            FileHandle.standardError.write(String(format: "%@ stopped at %.2f s, opened again at %.2f s: %@\n", path, max(last, start), again,
+                                                  String(describing: reader.error)).data(using: .utf8)!)
+            reopened += 1
+            guard reopened <= 60 else { fail("the film breaks too often") }
+            if again >= to { return nil }
+            start = again
+            open()
         }
-        guard reader.status == .completed else { fail("reader: \(String(describing: reader.error))") }
-        return nil
     }
 }
+var reopened = 0
 
 let fps = Double(plan.fps), LEAD = 5.0, REPEAT = Int64(plan.fps) / 2
 var base: Int64 = 0

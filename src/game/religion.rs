@@ -285,11 +285,17 @@ impl Game {
     /// ReligionScreen.lua:12,1262 counts four entries in `religion.Beliefs`
     /// and displays the pantheon separately (:1022).
     pub(crate) fn religion_belief_count(&self, pid: usize) -> usize {
-        self.players[pid]
+        let player = &self.players[pid];
+        let pantheon = player.pantheon.as_deref();
+        player
             .religion_beliefs
             .iter()
-            .filter(|belief| !self.rules.beliefs.pantheon.contains_key(belief))
+            .filter(|belief| {
+                !self.rules.beliefs.pantheon.contains_key(belief)
+                    && pantheon != Some(belief.as_str())
+            })
             .count()
+            + player.host_unmapped_religion_beliefs
     }
 
     pub(super) fn pantheon_effect(
