@@ -339,10 +339,15 @@ class HealthAndRefillGuard(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             slot_file = root / "slot"
+            local_force = root / "local-force"
             first_rule = next(iter(screen.menu()))
             slot_file.write_text(first_rule + "\n", encoding="utf-8")
             out = io.StringIO()
-            with mock.patch.dict("os.environ", {}, clear=True), contextlib.redirect_stdout(out):
+            with (
+                mock.patch.object(screen, "LOCAL_FORCE", local_force),
+                mock.patch.dict("os.environ", {}, clear=True),
+                contextlib.redirect_stdout(out),
+            ):
                 code = screen.main(["health", "--slot", str(slot_file), "--json"])
             self.assertEqual(code, 0)
             parsed = json.loads(out.getvalue())
@@ -352,7 +357,11 @@ class HealthAndRefillGuard(unittest.TestCase):
             self.assertEqual(len(parsed["queue"]["menu_refill_plan"]), screen.MAX_RULES - 1)
             # Strict mode flags underfilled slots with exit 1.
             out_strict = io.StringIO()
-            with mock.patch.dict("os.environ", {}, clear=True), contextlib.redirect_stdout(out_strict):
+            with (
+                mock.patch.object(screen, "LOCAL_FORCE", local_force),
+                mock.patch.dict("os.environ", {}, clear=True),
+                contextlib.redirect_stdout(out_strict),
+            ):
                 code_strict = screen.main(["health", "--slot", str(slot_file), "--strict"])
             self.assertEqual(code_strict, 1)
 
@@ -466,6 +475,33 @@ class HealthAndRefillGuard(unittest.TestCase):
             self.assertIsNone(plan_fb["error"])
             self.assertEqual(len(plan_fb["after"]), 1)
             self.assertEqual(plan_fb["source_by_tag"][plan_fb["after"][0]], "ranking")
+
+    def test_repo_menu_unblocks_free_shot_slot_and_covers_top_unarmed_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot_file = root / "slot-free-shot"
+            local_force = root / "local-force"
+            slot_file.write_text("free-shot-is-taken\n", encoding="utf-8")
+            # Even when an operator overrides 8 earlier menu rules locally,
+            # free-shot-is-taken is recognized on the menu and refills to 4/4 orthogonal slots.
+            local_force.write_text(
+                "border-cities-wall-against-the-stronger,capital-founds-before-it-flees,"
+                "chemistry-before-the-rocket,culture-counter-declares,parity-reads-the-front,"
+                "shooters-man-the-capital,theology-fights-only-to-win,tribute-warms-the-neighbour\n",
+                encoding="utf-8",
+            )
+            plan = screen.plan_refill(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                environ={},
+                prefer="ranking",
+            )
+            self.assertIsNone(plan["error"])
+            self.assertEqual(plan["after"][0], "free-shot-is-taken")
+            self.assertEqual(len(plan["after"]), screen.MAX_RULES)
+            self.assertEqual(plan["open_slots_after"], 0)
+            candidates = screen.ranking_candidates(with_=local_force.read_text(encoding="utf-8").strip().split(","))
+            self.assertTrue(all(item["on_menu"] for item in candidates), candidates)
 
 
 if __name__ == "__main__":
