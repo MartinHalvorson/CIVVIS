@@ -2949,7 +2949,7 @@
   .city-head-name { color: var(--gold-bright); font: 600 20px/1 Georgia, serif; }
   .city-head-sub { margin-top: 5px; color: var(--muted); font-size: var(--type-small); letter-spacing: .05em; }
   .city-head button { margin: 0; padding: 6px 9px; flex: none; }
-  .city-dossier { min-height: 0; overflow: auto; padding: 10px 12px 12px; }
+  .city-dossier { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 12px 12px; }
   .city-build { padding: 0; }
   .build-head { padding: 11px 12px 0; border-bottom: 1px solid #40534b; }
   .build-title {
@@ -2965,7 +2965,7 @@
   }
   .build-tabs button:hover { color: var(--text); transform: none; }
   .build-tabs button[aria-selected="true"] { color: var(--gold-bright); border-color: #536c63; background: #1b2a23; }
-  .build-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 12px; }
+  .build-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 10px 12px; }
   .city-yields { display: grid; gap: 5px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 9px; }
   /* When the city card narrows (e.g. 1024px desktop beside the minimap and
      build drawer, or an 844x390 landscape phone split 50/50), six columns
@@ -4762,6 +4762,7 @@
   #capture-choice {
     position: absolute; z-index: 24; left: 50%; top: 50%;
     width: min(520px, calc(100% - 2 * var(--workspace-inline-inset)));
+    max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
     display: none; transform: translate(-50%, -50%); padding: var(--modal-padding);
     color: var(--text); border: 1px solid #9f8050; border-radius: 18px;
     background: radial-gradient(circle at 25% 0, #3a3024f8, #091310fc 62%);
@@ -7219,6 +7220,18 @@
       }
       .city-panel { flex: 1 1 50%; border-bottom: 0; border-right: 1px solid var(--line-soft); }
       .city-build { flex: 1 1 50%; }
+      .city-head { padding: 7px 10px 6px; }
+      .city-head-name { font-size: 17px; }
+      .city-head-sub { margin-top: 2px; }
+      .city-dossier { padding: 7px 10px 8px; }
+      .city-yields { gap: 4px; margin-bottom: 6px; }
+      .city-yield { padding: 3px 2px; gap: 1px; }
+      .city-yield-icon { width: 18px; height: 18px; }
+      .city-yield b { font-size: 13px; }
+      .city-facts { margin-top: 5px; }
+      .city-tools { margin-top: 7px; }
+      .build-head { padding: 8px 10px 0; }
+      .build-tabs { margin-top: 6px; }
     }
   }
   @media (max-width: 900px) {
@@ -7340,7 +7353,7 @@
   .fd-create-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 22px; min-height: 0; }
   #fd-leaders {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px;
-    align-content: start; overflow-y: auto; padding: 2px 6px 2px 2px; min-height: 0;
+    align-content: start; overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px 2px 2px; min-height: 0;
   }
   .fd-leader {
     display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; text-align: left;
@@ -7362,7 +7375,7 @@
   .fd-crest-random { background: radial-gradient(circle at 35% 30%, #5c6f68, #1c2a25); }
   .fd-crest-large { width: 84px; height: 84px; font-size: 30px; }
   .fd-crest-small { width: 30px; height: 30px; font-size: 12px; }
-  .fd-side { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; min-height: 0; padding-right: 4px; }
+  .fd-side { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-right: 4px; }
   #fd-dossier { display: flex; gap: 16px; padding: 14px; border-radius: 12px; background: #0c1a16; border: 1px solid #2b4138; }
   .fd-dossier-text { min-width: 0; }
   .fd-dossier-text h3 { margin: 0; font: 600 23px/1.15 Georgia, "Times New Roman", serif; color: var(--gold-bright); }
@@ -7401,7 +7414,7 @@
   #frontdoor.fd-centered { background: #050b09b8; align-items: center; justify-content: center; }
   .fd-pause, .fd-begin-card {
     display: flex; flex-direction: column; gap: 10px; width: min(420px, calc(100% - 32px));
-    max-height: calc(100dvh - 24px); overflow-y: auto; box-sizing: border-box;
+    max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
     padding: 26px; border-radius: 16px; border: 1px solid #d7b66a55; background: #0a1512f7;
     box-shadow: 0 30px 90px #000c; animation: fd-rise .22s ease-out both;
   }
@@ -7446,7 +7459,7 @@
   @media (max-width: 760px) {
     #frontdoor { background: #050b09e6; }
     .fd-menu { padding: 24px; width: 100%; }
-    .fd-create { display: flex; flex-direction: column; padding: 14px; overflow-y: auto; gap: 12px; }
+    .fd-create { display: flex; flex-direction: column; padding: 14px; overflow-y: auto; overscroll-behavior: contain; gap: 12px; }
     .fd-create-head { flex: none; flex-wrap: wrap; gap: 10px 12px; }
     .fd-create-head h2 { font-size: 22px; }
     #fd-search { flex: 1 1 100%; width: 100%; margin-left: 0; }
@@ -7464,17 +7477,34 @@
     .fd-entry b { font-size: 14px; }
     .fd-entry.fd-primary b { font-size: 16px; }
     .fd-entry small { font-size: 12px; }
-    .fd-pause, .fd-begin-card { padding: 14px 18px; gap: 7px; }
-    .fd-pause h2 { margin-bottom: 4px; font-size: 21px; }
-    .fd-begin-card h2 { font-size: 23px; }
-    .fd-crest-large { width: 54px; height: 54px; font-size: 20px; }
-    .fd-intro-kicker { margin-top: 2px; }
-    .fd-intro-ability { margin-top: 2px; font-size: 13.5px; line-height: 1.38; }
-    .fd-intro-goal { margin: 2px 0 4px; font-size: 12px; }
-    #fd-intro-go { padding: 9px 26px; font-size: 14px; }
-    .fd-create { padding: 12px clamp(14px, 3vw, 28px); gap: 10px; }
-    .fd-create-head h2 { font-size: 22px; }
-    #fd-begin { padding: 9px 28px; font-size: 15px; }
+    .fd-pause, .fd-begin-card { padding: 10px 16px; gap: 5px; }
+    .fd-pause h2 { margin-bottom: 2px; font-size: 20px; }
+    .fd-pause .fd-entry { padding: 7px 12px; }
+    .fd-begin-card { width: min(500px, calc(100% - 32px)); }
+    .fd-begin-card h2 { font-size: 20px; }
+    .fd-crest-large { width: 42px; height: 42px; font-size: 16px; }
+    .fd-intro-kicker { margin-top: 2px; font-size: 11px; }
+    .fd-intro-ability { margin-top: 2px; font-size: 13px; line-height: 1.32; }
+    .fd-intro-ability .fd-ability-part + .fd-ability-part { margin-top: 4px; }
+    .fd-intro-goal { margin: 2px 0 3px; font-size: 11.5px; line-height: 1.32; }
+    #fd-intro-go { padding: 8px 24px; font-size: 13px; }
+    .fd-create { padding: 8px clamp(12px, 3vw, 24px); gap: 7px; }
+    .fd-create-head h2 { font-size: 19px; }
+    .fd-back { padding: 6px 10px; }
+    #fd-search { padding: 6px 10px; }
+    .fd-create-body { gap: 14px; }
+    .fd-leader { padding: 6px 8px; gap: 8px; }
+    .fd-side { gap: 8px; }
+    #fd-dossier { padding: 9px 11px; gap: 10px; }
+    .fd-dossier-text h3 { font-size: 17px; }
+    .fd-dossier-sub { margin: 1px 0 4px; font-size: 12px; }
+    .fd-ability { font-size: 12.5px; line-height: 1.32; }
+    .fd-ability + .fd-ability { margin-top: 4px; }
+    #fd-begin { padding: 8px 24px; font-size: 14px; }
+    #capture-choice { padding: 14px 16px; }
+    .capture-title { margin-top: 4px; font-size: 20px; }
+    .capture-copy { margin: 6px 0 10px; line-height: 1.4; }
+    .capture-actions button { min-height: 36px; }
     #moments { top: calc(var(--civtop-height, 42px) + 4px); width: min(360px, calc(100% - 24px)); gap: 5px; }
     .moment { padding: 6px 14px; }
     .moment-big { padding: 8px 16px; }
@@ -7521,11 +7551,32 @@
 
   /* The combat forecast: what a blow would do, above the unit panel. */
   #combat-forecast {
-    position: absolute; left: 50%; bottom: 118px; z-index: 28; transform: translateX(-50%);
+    position: absolute; left: 50%;
+    bottom: max(118px, calc(var(--solo-unit-height, 0px) + var(--panel-edge, 8px) + 12px));
+    z-index: 28; transform: translateX(-50%);
     width: min(420px, calc(100% - 24px)); padding: 10px 14px 11px; color: #edf3f0; pointer-events: none;
     background: #0a1512f5; border: 1px solid #d7b66a66; border-radius: 12px; box-shadow: 0 14px 38px #000a;
   }
   #combat-forecast[hidden] { display: none; }
+  body.civ6-frame:has(#combat-forecast:not([hidden])) #modeline { visibility: hidden; }
+  @media (min-width: 641px) and (max-width: 900px) and (min-height: 521px) {
+    #combat-forecast {
+      bottom: max(220px, calc(var(--solo-unit-height, 0px) + var(--panel-control-height, 40px) + 2 * var(--panel-edge, 8px) + 12px));
+    }
+  }
+  @media (max-height: 520px) {
+    #combat-forecast {
+      top: calc(var(--civtop-height, 42px) + 4px); bottom: auto;
+      width: min(340px, calc(100% - 24px)); padding: 6px 10px 7px;
+    }
+    .cf-head { font-size: 10px; }
+    .cf-sides { margin-top: 2px; }
+    .cf-strength { font-size: 19px; }
+    .cf-hp { margin-top: 2px; font-size: 11px; }
+    .cf-verdict { margin-top: 3px; font-size: 11.5px; }
+    .cf-strike { min-height: 36px; margin-top: 5px; font-size: 14px; }
+    body.civ6-frame:has(#combat-forecast:not([hidden])) #moments { visibility: hidden; }
+  }
   .cf-head { font: 700 11px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: #a9bbb4; text-align: center; }
   .cf-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 6px; }
   .cf-side { min-width: 0; text-align: center; }
@@ -7567,6 +7618,13 @@
   body.site-picking #moments,
   body.site-picking #launchbar,
   body.site-picking #hooksbar { display: none; }
+  body.site-picking #modeline { visibility: hidden; }
+  @media (max-height: 520px) {
+    #site-pick {
+      top: calc(var(--civtop-height, 42px) + 4px);
+      padding: 6px 10px 6px 14px; gap: 10px; font-size: 14px;
+    }
+  }
   #site-pick button {
     flex: none; padding: 6px 10px; color: #dbe5e0; background: none; border: 1px solid #536c63; border-radius: 8px;
     font: 600 12px/1.2 var(--font-ui); cursor: pointer;
