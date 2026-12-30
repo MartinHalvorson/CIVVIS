@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -27,23 +28,29 @@ const EMPTY_SLOT: u64 = u64::MAX;
 /// every zero-based entry index fits below this sentinel.
 const EMPTY_INDEX: u16 = u16::MAX;
 
+///
+/// A copy shares every part with the map it was taken from until one of the
+/// two is changed, and then only what changed is its own. Boards hold rules
+/// that differ in a terrain or a few prerequisites, and each of those used to
+/// be a whole ruleset more in memory. An `Arc` of a slice is read as a `Vec`
+/// is: the entries are one pointer away.
 #[derive(Clone, Debug)]
 pub struct SpecMap<T> {
-    keys: Vec<Name>,
-    values: Vec<T>,
+    keys: Arc<[Name]>,
+    values: Arc<[T]>,
     /// Each key's text, index for index with `keys`, so a lookup by text
     /// confirms its hit without first reading the name registry's slot.
-    texts: Vec<&'static str>,
+    texts: Arc<[&'static str]>,
     /// Open-addressed slots: the entry index in the low 32 bits and the high
     /// 32 bits of the key's hash above it ([`EMPTY_SLOT`] when unused). A
     /// probe that meets another key's slot rejects it on the tag, without
     /// reading that key's text — and a miss, which is most of what the
     /// engine asks of the effect tables, then reads no text at all.
-    table: Vec<u64>,
+    table: Arc<[u64]>,
     /// Entry index by [`Name::slot`], so a caller holding an interned name
     /// answers its lookup with one array read — no hash, no string compare.
     /// Slot zero stays empty. A slot past the end is a miss.
-    by_slot: Vec<u16>,
+    by_slot: Arc<[u16]>,
     /// See [`Self::names_id`].
     names_id: u64,
 }
@@ -212,11 +219,11 @@ impl SpecKey for &&Name {
 impl<T> Default for SpecMap<T> {
     fn default() -> Self {
         SpecMap {
-            keys: Vec::new(),
-            values: Vec::new(),
-            texts: Vec::new(),
-            table: Vec::new(),
-            by_slot: Vec::new(),
+            keys: Arc::default(),
+            values: Arc::default(),
+            texts: Arc::default(),
+            table: Arc::default(),
+            by_slot: Arc::default(),
             names_id: 0,
         }
     }
@@ -251,16 +258,17 @@ impl<T> SpecMap<T> {
     /// never during play.
     fn reindex(&mut self) {
         let capacity = (self.keys.len() * 2).next_power_of_two().max(8);
-        self.table = vec![EMPTY_SLOT; capacity];
+        let mut table = vec![EMPTY_SLOT; capacity];
         let mask = capacity - 1;
         for (index, key) in self.keys.iter().enumerate() {
             let hash = hash_key(key);
             let mut slot = hash as usize & mask;
-            while self.table[slot] != EMPTY_SLOT {
+            while table[slot] != EMPTY_SLOT {
                 slot = (slot + 1) & mask;
             }
-            self.table[slot] = slot_value(hash, index);
+            table[slot] = slot_value(hash, index);
         }
+        self.table = table.into();
         self.texts = self.keys.iter().map(|key| key.as_str()).collect();
         let span = self
             .keys
@@ -268,10 +276,11 @@ impl<T> SpecMap<T> {
             .map(|key| key.slot())
             .max()
             .map_or(0, |top| top + 1);
-        self.by_slot = vec![EMPTY_INDEX; span];
+        let mut by_slot = vec![EMPTY_INDEX; span];
         for (index, key) in self.keys.iter().enumerate() {
-            self.by_slot[key.slot()] = index as u16;
+            by_slot[key.slot()] = index as u16;
         }
+        self.by_slot = by_slot.into();
         static NEXT: AtomicU64 = AtomicU64::new(1);
         self.names_id = NEXT.fetch_add(1, Ordering::Relaxed);
     }
@@ -299,11 +308,6 @@ impl<T> SpecMap<T> {
     #[inline]
     pub fn get_interned(&self, key: Name) -> Option<&T> {
         self.position_of(key).map(|index| &self.values[index])
-    }
-
-    #[inline]
-    pub fn get_interned_mut(&mut self, key: Name) -> Option<&mut T> {
-        self.position_of(key).map(|index| &mut self.values[index])
     }
 
     #[inline]
@@ -354,51 +358,8 @@ impl<T> SpecMap<T> {
     }
 
     #[inline]
-    pub fn get_mut(&mut self, key: impl SpecKey) -> Option<&mut T> {
-        key.position_in(self).map(|index| &mut self.values[index])
-    }
-
-    #[inline]
     pub fn contains_key(&self, key: impl SpecKey) -> bool {
         key.position_in(self).is_some()
-    }
-
-    pub fn insert(&mut self, key: String, value: T) -> Option<T> {
-        let key = Name::new(&key);
-        match self.keys.binary_search(&key) {
-            Ok(index) => Some(std::mem::replace(&mut self.values[index], value)),
-            Err(index) => {
-                self.keys.insert(index, key);
-                self.values.insert(index, value);
-                self.reindex();
-                None
-            }
-        }
-    }
-
-    pub fn remove(&mut self, key: &str) -> Option<T> {
-        let index = self
-            .keys
-            .binary_search_by(|probe| probe.as_str().cmp(key))
-            .ok()?;
-        self.keys.remove(index);
-        let value = self.values.remove(index);
-        self.reindex();
-        Some(value)
-    }
-
-    pub fn retain(&mut self, mut keep: impl FnMut(&str, &mut T) -> bool) {
-        let mut index = 0;
-        let mut kept = Vec::with_capacity(self.keys.len());
-        self.values.retain_mut(|value| {
-            let keeping = keep(&self.keys[index], value);
-            kept.push(keeping);
-            index += 1;
-            keeping
-        });
-        let mut decision = kept.into_iter();
-        self.keys.retain(|_| decision.next().unwrap_or(true));
-        self.reindex();
     }
 
     #[inline]
@@ -421,32 +382,99 @@ impl<T> SpecMap<T> {
         self.values.iter()
     }
 
-    #[inline]
-    pub fn values_mut(&mut self) -> std::slice::IterMut<'_, T> {
-        self.values.iter_mut()
-    }
-
-    #[inline]
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Name, &mut T)> {
-        self.keys.iter().zip(self.values.iter_mut())
-    }
-
     pub fn clear(&mut self) {
-        self.keys.clear();
-        self.values.clear();
-        self.texts.clear();
-        self.table.clear();
-        self.by_slot.clear();
-        self.names_id = 0;
+        *self = SpecMap::default();
     }
 
     #[inline]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&Name, &T)> + ExactSizeIterator {
         self.keys.iter().zip(self.values.iter())
     }
+}
+
+/// What changes a map. An entry comes or goes only while rules are loaded or a
+/// mod patches them, and takes copies of the lists; a table of many entries is
+/// collected at once.
+impl<T: Clone> SpecMap<T> {
+    #[inline]
+    pub fn get_interned_mut(&mut self, key: Name) -> Option<&mut T> {
+        self.position_of(key)
+            .map(|index| &mut Arc::make_mut(&mut self.values)[index])
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, key: impl SpecKey) -> Option<&mut T> {
+        key.position_in(self)
+            .map(|index| &mut Arc::make_mut(&mut self.values)[index])
+    }
+
+    pub fn insert(&mut self, key: String, value: T) -> Option<T> {
+        let key = Name::new(&key);
+        match self.keys.binary_search(&key) {
+            Ok(index) => Some(std::mem::replace(
+                &mut Arc::make_mut(&mut self.values)[index],
+                value,
+            )),
+            Err(index) => {
+                let mut keys = self.keys.to_vec();
+                keys.insert(index, key);
+                self.keys = keys.into();
+                let mut values = self.values.to_vec();
+                values.insert(index, value);
+                self.values = values.into();
+                self.reindex();
+                None
+            }
+        }
+    }
+
+    pub fn remove(&mut self, key: &str) -> Option<T> {
+        let index = self
+            .keys
+            .binary_search_by(|probe| probe.as_str().cmp(key))
+            .ok()?;
+        let mut keys = self.keys.to_vec();
+        keys.remove(index);
+        self.keys = keys.into();
+        let mut values = self.values.to_vec();
+        let value = values.remove(index);
+        self.values = values.into();
+        self.reindex();
+        Some(value)
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&str, &mut T) -> bool) {
+        let mut index = 0;
+        let mut kept = Vec::with_capacity(self.keys.len());
+        let mut values = self.values.to_vec();
+        values.retain_mut(|value| {
+            let keeping = keep(&self.keys[index], value);
+            kept.push(keeping);
+            index += 1;
+            keeping
+        });
+        self.values = values.into();
+        let mut decision = kept.into_iter();
+        let mut keys = self.keys.to_vec();
+        keys.retain(|_| decision.next().unwrap_or(true));
+        self.keys = keys.into();
+        self.reindex();
+    }
+
+    #[inline]
+    pub fn values_mut(&mut self) -> std::slice::IterMut<'_, T> {
+        Arc::make_mut(&mut self.values).iter_mut()
+    }
+
+    #[inline]
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Name, &mut T)> {
+        self.keys
+            .iter()
+            .zip(Arc::make_mut(&mut self.values).iter_mut())
+    }
 
     pub fn into_values(self) -> std::vec::IntoIter<T> {
-        self.values.into_iter()
+        self.values.to_vec().into_iter()
     }
 }
 
@@ -545,13 +573,15 @@ impl<T> FromIterator<(Name, T)> for SpecMap<T> {
     fn from_iter<I: IntoIterator<Item = (Name, T)>>(iter: I) -> Self {
         let ordered: BTreeMap<Name, T> = iter.into_iter().collect();
         let mut map = SpecMap::default();
-        (map.keys, map.values) = ordered.into_iter().unzip();
+        let (keys, values): (Vec<Name>, Vec<T>) = ordered.into_iter().unzip();
+        map.keys = keys.into();
+        map.values = values.into();
         map.reindex();
         map
     }
 }
 
-impl<T> Extend<(String, T)> for SpecMap<T> {
+impl<T: Clone> Extend<(String, T)> for SpecMap<T> {
     fn extend<I: IntoIterator<Item = (String, T)>>(&mut self, iter: I) {
         for (key, value) in iter {
             self.insert(key, value);
@@ -561,15 +591,17 @@ impl<T> Extend<(String, T)> for SpecMap<T> {
 
 impl<T> From<BTreeMap<String, T>> for SpecMap<T> {
     fn from(entries: BTreeMap<String, T>) -> Self {
+        let mut keys = Vec::with_capacity(entries.len());
+        let mut values = Vec::with_capacity(entries.len());
+        for (key, value) in entries {
+            keys.push(Name::new(&key));
+            values.push(value);
+        }
         let mut map = SpecMap {
-            keys: Vec::with_capacity(entries.len()),
-            values: Vec::with_capacity(entries.len()),
+            keys: keys.into(),
+            values: values.into(),
             ..SpecMap::default()
         };
-        for (key, value) in entries {
-            map.keys.push(Name::new(&key));
-            map.values.push(value);
-        }
         map.reindex();
         map
     }
@@ -595,7 +627,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for SpecMap<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{same_bytes, Name, SpecMap, EMPTY_INDEX};
+    use super::{same_bytes, Arc, Name, SpecMap, EMPTY_INDEX};
 
     #[test]
     fn keeps_entries_in_key_order() {
@@ -659,6 +691,62 @@ mod tests {
         map.insert(gap.to_string(), 2);
         assert_eq!(map[gap], 2);
         assert_eq!(map.get_interned(late), None);
+    }
+
+    #[test]
+    fn a_copy_shares_its_entries_until_one_of_the_two_is_changed() {
+        let words = ["archer", "slinger", "warrior"];
+        let map: SpecMap<String> = (words.iter())
+            .map(|key| (key.to_string(), key.to_string()))
+            .collect();
+        let shared = |a: &SpecMap<String>, b: &SpecMap<String>| {
+            (
+                std::ptr::eq(a.values().as_slice(), b.values().as_slice()),
+                Arc::ptr_eq(&a.by_slot, &b.by_slot) && Arc::ptr_eq(&a.table, &b.table),
+            )
+        };
+        let mut copy = map.clone();
+        assert_eq!(shared(&map, &copy), (true, true));
+        // Asking for a name nobody has changes nothing.
+        assert!(copy.get_mut("knight").is_none());
+        assert_eq!(shared(&map, &copy), (true, true));
+        // A changed entry leaves the other map as it was, and the names shared.
+        copy.get_mut("archer").unwrap().push('s');
+        assert_eq!(shared(&map, &copy), (false, true));
+        assert_eq!(
+            (map["archer"].as_str(), copy["archer"].as_str()),
+            ("archer", "archers")
+        );
+        // So does every other way to change one.
+        let mut copy = map.clone();
+        copy.values_mut().for_each(String::clear);
+        let mut copy = map.clone();
+        copy.iter_mut().for_each(|(_, value)| value.clear());
+        let mut copy = map.clone();
+        *copy.get_interned_mut(Name::new("slinger")).unwrap() = String::new();
+        let mut copy = map.clone();
+        copy.insert("warrior".to_string(), String::new());
+        copy.insert("knight".to_string(), String::new());
+        assert_eq!(
+            (copy.len(), copy.remove("archer").as_deref()),
+            (4, Some("archer"))
+        );
+        let mut copy = map.clone();
+        copy.retain(|key, value| {
+            value.clear();
+            key != "slinger"
+        });
+        assert!(copy
+            .keys()
+            .map(|key| key.as_str())
+            .eq(["archer", "warrior"]));
+        copy.clear();
+        assert!(copy.is_empty() && copy.get("archer").is_none());
+        assert!(map
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .eq(words.map(|key| (key, key))));
+        assert!(words.iter().all(|key| map[*key] == *key));
     }
 
     #[test]
