@@ -4853,6 +4853,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `claimed-holy-site-keeps-its-queue`: the production governor leaves a
+    /// Religion seat's newly claimed Holy Site in the queue. See
+    /// `advanced/claimed_holy_site_keeps_its_queue.rs`. Off by default.
+    claimed_holy_site_keeps_its_queue: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -10739,6 +10743,9 @@ mod outgunned_seat_opens_armed;
 mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
+/// `claimed-holy-site-keeps-its-queue`: see
+/// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+mod claimed_holy_site_keeps_its_queue;
 mod peacetime_republic;
 /// `research-parks-at-boost-line`: see
 /// `advanced/research_parks_at_boost_line.rs`.
@@ -19212,6 +19219,7 @@ impl AdvancedAi {
             let faith_building_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 self.religion_seat_faith_building_reserved(g, pid, cid, plan, item)
                     || self.religion_seat_recovery_site_reserved(g, pid, cid, plan, item)
+                    || self.claimed_holy_site_holds(g, pid, cid, plan, item)
             });
             // `prophet-race-earns-its-points`: the race's Shrine finishes
             // before routine rescoring can claim its Holy Site city.
@@ -20472,10 +20480,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && player.is_major()
-                    && g.is_at_war(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
             .peekable();
         if foes.peek().is_none() {

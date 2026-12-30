@@ -53,6 +53,15 @@
 //! CIVVIS one: to Culture on level terms and to Science above them. Never to
 //! Diplomacy: there the mod casts the ballots, not this planner.
 //!
+//! **Alone among the host's players on a big bonus of its own it leaves early
+//! too** (2026-12-29, [`AdvancedAi::science_lands_first`]). With Diplomacy closed
+//! and Emperor's bonus or more, Science lands first there, and a conquest with
+//! nothing taken by turn 75 only delays it. Six-player Deity seats dealt
+//! Domination on Emperor's bonus, on the same 600 maps under the old rule and
+//! this one: against RHAI 101 of 300 won and 115 do, against the Firaxis AI 245
+//! and 260, eight turns sooner. On Deity's own bonus either wins at least 90 in
+//! 100. Those that took a city by turn 75 stay on conquest.
+//!
 //! **Beside other CIVVIS rivals a conqueror far from the last capital leaves
 //! too** (2026-12-29, [`AdvancedAi::conquest_is_spent`]). One capital taken used
 //! to keep the seat on conquest to the end, with twelve to twenty-six cities and
@@ -124,13 +133,18 @@ impl AdvancedAi {
 
     /// A free-for-all against two rivals or more: the tables a conquest is left
     /// early at. In a live Civilization VI game only beside another CIVVIS rival
-    /// and against [`LIVE_EARLY_RIVALS`].
+    /// and against [`LIVE_EARLY_RIVALS`], or alone among the host's players where
+    /// Science lands first ([`Self::science_lands_first`]).
     fn conquest_among_several(&self, g: &Game, pid: usize) -> bool {
         Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
-            let three_with_another_of_ours =
-                rivals == LIVE_EARLY_RIVALS && self.table_seats.len() > 1;
             rivals > 1
-                && (three_with_another_of_ours || !self.conquest_keeps_the_live_clock(g, pid))
+                && if !self.conquest_keeps_the_live_clock(g, pid) {
+                    true
+                } else if self.table_seats.len() > 1 {
+                    rivals == LIVE_EARLY_RIVALS
+                } else {
+                    self.science_lands_first(g, pid, rivals + 1)
+                }
         })
     }
 
