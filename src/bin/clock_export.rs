@@ -265,6 +265,82 @@ impl Roster {
     }
 }
 
+/// The founder nearest a Religious Victory once at most two majors stand out,
+/// and what each of those holdouts has against it.
+fn holdouts(game: &Game, majors: &[usize]) -> Option<Value> {
+    let living: Vec<usize> = majors
+        .iter()
+        .copied()
+        .filter(|&pid| game.players[pid].alive)
+        .collect();
+    let (founder, faith, out) = living
+        .iter()
+        .filter_map(|&pid| {
+            let faith = game.players[pid].religion.clone()?;
+            let out: Vec<usize> = living
+                .iter()
+                .copied()
+                .filter(|&other| other != pid && !game.civ_follows_religion(other, &faith))
+                .collect();
+            Some((pid, faith, out))
+        })
+        .min_by_key(|(pid, _, out)| (out.len(), *pid))?;
+    if out.len() > 2 {
+        return None;
+    }
+    let seats: Vec<Value> = out
+        .iter()
+        .map(|&pid| {
+            let cities = game.player_city_ids(pid);
+            let lost = cities
+                .iter()
+                .filter(|cid| game.city_religion(&game.cities[cid]) == Some(faith.as_str()))
+                .count();
+            let near = |unit: &civvis::game::Unit| {
+                cities
+                    .iter()
+                    .any(|cid| game.wdist(game.cities[cid].pos, unit.pos) <= 6)
+            };
+            let spreaders = game
+                .units
+                .values()
+                .filter(|unit| {
+                    unit.owner == founder
+                        && game.rules.units[unit.kind].class == "religious"
+                        && near(unit)
+                })
+                .count();
+            let soldiers = game
+                .units
+                .values()
+                .filter(|unit| {
+                    unit.owner == pid
+                        && game.rules.units[unit.kind].class == "military"
+                        && near(unit)
+                })
+                .count();
+            let wars = living
+                .iter()
+                .filter(|&&other| other != pid && game.is_at_war(pid, other))
+                .count();
+            json!([
+                pid,
+                cities.len(),
+                lost,
+                game.players[pid].religion.is_some(),
+                game.is_at_war(pid, founder),
+                wars,
+                game.military_power(pid).round() as i64,
+                game.military_power(founder).round() as i64,
+                spreaders,
+                soldiers,
+                game.players[pid].faith.round() as i64
+            ])
+        })
+        .collect();
+    Some(json!([game.turn, founder, seats]))
+}
+
 fn option(args: &[String], flag: &str, default: &str) -> String {
     args.iter()
         .position(|arg| arg == flag)
@@ -585,7 +661,15 @@ fn main() {
         let mut timing = (0u128, 0u128, 0u32);
         // Of that, the readings: what a seat's roads share, then each road's.
         let mut reading_costs = [0u128; 6];
+        let mut faith_turn = None;
+        let mut faith_trace: Vec<Value> = Vec::new();
         while game.winner.is_none() && game.turn <= game.max_turns {
+            if faith_turn != Some(game.turn) {
+                faith_turn = Some(game.turn);
+                if let Some(entry) = holdouts(&game, &majors) {
+                    faith_trace.push(entry);
+                }
+            }
             if !brief && observed_turn != Some(game.turn) {
                 observed_turn = Some(game.turn);
                 for (index, &pid) in majors.iter().enumerate() {
@@ -688,7 +772,12 @@ fn main() {
             "winners": game.winning_players(), "end_turn": game.turn,
             "victory": game.victory_type,
             "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
-            "pulse": pulse, "samples": samples,
+            "pulse": pulse, "samples": samples, "holdouts": faith_trace,
+            "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
+                .filter(|(name, _)| name.starts_with("condemned:"))
+                .map(|(_, n)| *n as i64).sum::<i64>()).collect::<Vec<_>>(),
+            "inquisition": majors.iter().map(|&pid| game.players[pid].counters
+                .get("inquisition").map_or(0, |n| *n as i64)).collect::<Vec<_>>(),
         });
         if let Some(plan) = &roster {
             let labels = &plan.tables[&seed];

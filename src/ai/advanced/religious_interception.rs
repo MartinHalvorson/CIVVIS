@@ -39,6 +39,17 @@ pub(crate) const RELIGIOUS_INTERCEPTION_POWER_FLOOR: f64 = 1.0;
 pub(crate) const MATCH_POINT_DEFENCE_EDGE: f64 = 1.2;
 
 impl AdvancedAi {
+    /// Whether this seat's goal opens and holds the interception: Domination
+    /// always, and with `every-goal-intercepts-the-faith` every other goal
+    /// but Religion. A Science, Culture or Diplomatic seat loses to a
+    /// Religious Victory as surely as a Domination seat does, and the war
+    /// asks nothing of its army beyond the soldiers already at home.
+    fn goal_intercepts_the_faith(&self, g: &Game) -> bool {
+        let goal = self.active_victory_target(g);
+        goal == Some(VictoryTarget::Domination)
+            || (self.every_goal_intercepts_the_faith && goal != Some(VictoryTarget::Religion))
+    }
+
     /// `religious-match-point-defence`: whether `rival`'s founded faith is
     /// at the religious match point read on the religion lane alone
     /// (`one_war::faith_at_match_point`). A rival's strongest lane can mask
@@ -141,11 +152,13 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> bool {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || !self.deny_leaders
-            || !g.is_at_war(pid, rival)
-        {
+        if !self.goal_intercepts_the_faith(g) || !self.deny_leaders || !g.is_at_war(pid, rival) {
             return false;
+        }
+        // `every-goal-intercepts-the-faith`: peace would let the last
+        // spreaders walk in again, so the war stands while we hold out.
+        if self.every_goal_intercepts_the_faith && self.match_point_faith(g, rival) {
+            return true;
         }
         let Some(stakes) = self.religious_veto_engaged(g, pid) else {
             return false;
@@ -169,7 +182,7 @@ impl AdvancedAi {
             .filter(|p| p.is_major() && p.id != pid && g.is_at_war(pid, p.id))
             .map(|p| p.id)
             .collect();
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        if !self.goal_intercepts_the_faith(g)
             || !self.deny_leaders
             || !g.victory_conditions.religious
             || self.threatened_city(g, pid).is_some()

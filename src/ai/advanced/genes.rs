@@ -2269,6 +2269,10 @@ pub const GENES: &[Gene] = &[
     // condemns its spreader at home opens at 0.7 times its steady power.
     // See `match_point_last_holdout::last_holdout_interception`.
     Gene { tag: "match-point-interception-ignores-power", field: "match_point_interception_ignores_power", kind: Kind::OptIn, enable: AdvancedAi::enable_match_point_interception_ignores_power, disable: AdvancedAi::disable_match_point_interception_ignores_power },
+    // `every-goal-intercepts-the-faith`: only a Domination seat went to war to
+    // condemn the spreaders of a faith one civilization short of its victory.
+    // See `advanced/religious_interception.rs`.
+    Gene { tag: "every-goal-intercepts-the-faith", field: "every_goal_intercepts_the_faith", kind: Kind::OptIn, enable: AdvancedAi::enable_every_goal_intercepts_the_faith, disable: AdvancedAi::disable_every_goal_intercepts_the_faith },
     // `counterweight-finishes-one-shrine`: live Emperor G425 queued its one
     // Hindu city's Shrine 19 times (turns 86-92) while the siege reservation
     // replaced it with a Trebuchet each turn, started Holy Sites in five

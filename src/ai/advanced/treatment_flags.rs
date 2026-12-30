@@ -2246,6 +2246,9 @@ impl AdvancedAi {
         /// Opt-in gene `match-point-interception-ignores-power`; see
         /// [`Self::last_holdout_interception`].
         match_point_interception_ignores_power => enable_match_point_interception_ignores_power, disable_match_point_interception_ignores_power;
+        /// Opt-in gene `every-goal-intercepts-the-faith`; see
+        /// [`Self::religious_interception_opening`].
+        every_goal_intercepts_the_faith => enable_every_goal_intercepts_the_faith, disable_every_goal_intercepts_the_faith;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;

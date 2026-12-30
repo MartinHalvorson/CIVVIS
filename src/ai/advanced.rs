@@ -6993,6 +6993,11 @@ pub struct AdvancedAi {
     /// Religion at 98. See `advanced/match_point_last_holdout.rs`. Off by
     /// default.
     match_point_interception_ignores_power: bool,
+    /// `every-goal-intercepts-the-faith`: the religious interception opens
+    /// for every goal but Religion, not for Domination alone, and holds its
+    /// war while the faith stands at match point. See
+    /// `advanced/religious_interception.rs`. Off by default.
+    every_goal_intercepts_the_faith: bool,
     /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
     /// as the Amenity shortage wants.
