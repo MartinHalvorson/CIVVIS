@@ -44,6 +44,7 @@ mod banked_settler_resumes;
 /// `besieged-capital-holds-the-chest`: see
 /// `advanced/besieged_capital_holds_the_chest.rs`.
 mod besieged_capital_holds_the_chest;
+mod big_table_opening;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
