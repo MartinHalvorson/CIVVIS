@@ -1117,6 +1117,40 @@ for _, embedded in ipairs({true, false}) do
 	end
 end
 
+-- The End Turn button never says whose turn it is, not even between two frames: a screen reader speaks it at once.
+do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local function control()
+		local c = {}
+		function c:SetText(text) self.text = text end
+		function c:GetText() return self.text end
+		function c:SetToolTipString(text) self.tip = text end
+		function c:GetToolTipString() return self.tip end
+		return c
+	end
+	local text, button, playing, named = control(), control(), {}, 0
+	h.hudControls = {["/InGame/ActionPanel/EndTurnText"]=text, ["/InGame/ActionPanel/EndTurnButton"]=button}
+	local env = setmetatable({ContextPtr={GetID=function() return "ActionPanel" end}, ExposedMembers=h.X,
+		LuaEvents={CivvisSoloPlaying=event(playing)}}, {__index=_G})
+	local name = "ToolTipLoader_CivvisProduction.lua"
+	run(name, env); run(name, env)
+	function env.SetEndTurnWaiting()
+		named = named + 1
+		text:SetText("WAITING FOR JOHN CURTIN"); button:SetToolTipString("(John Curtin)")
+	end
+	fire(h.hooks.loaded); fire(playing); fire(playing)
+	h.toFirst()
+	assert(h.X.CivvisSoloOpen)
+	env.SetEndTurnWaiting()
+	assert(named == 1 and text.text == "LOC_ACTION_PANEL_PLEASE_WAIT" and button.tip == "LOC_ACTION_PANEL_PLEASE_WAIT_TOOLTIP")
+	-- In a game this script no longer runs the panel's words stand.
+	local mark = h.X.CivvisSoloMark
+	h.X.CivvisSoloMark = function() end
+	env.SetEndTurnWaiting()
+	assert(button.tip == "(John Curtin)")
+	h.X.CivvisSoloMark = mark
+end
+
 -- The slot table can be a network message ahead of the game core.
 -- The restored seat stays human until deactivation. Its release needs
 -- to reach gameplay by the next turn, when the close is recorded.
