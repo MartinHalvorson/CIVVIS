@@ -16,6 +16,7 @@ pub mod leader_roster;
 pub mod leaders;
 pub mod mods;
 pub mod pedia;
+pub mod per_rules;
 pub mod premier;
 pub mod rules;
 pub mod setup;

@@ -15,14 +15,20 @@ use std::sync::{Arc, Weak};
 const ROOM: usize = 32;
 
 /// One kind of table, for a `thread_local!`. `T` is a shared pointer to it.
-pub(crate) struct PerRules<T> {
+pub struct PerRules<T> {
     /// The copy last asked for comes first. The `Weak` keeps its address from
     /// being used again, so an equal address is the same rules.
     kept: RefCell<Vec<(Weak<Rules>, T)>>,
 }
 
+impl<T: Clone> Default for PerRules<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: Clone> PerRules<T> {
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             kept: RefCell::new(Vec::new()),
         }
@@ -30,7 +36,7 @@ impl<T: Clone> PerRules<T> {
 
     /// The table for `rules`, built the first time it is asked for.
     #[inline]
-    pub(crate) fn get(&self, rules: &Arc<Rules>, build: impl FnOnce(&Rules) -> T) -> T {
+    pub fn get(&self, rules: &Arc<Rules>, build: impl FnOnce(&Rules) -> T) -> T {
         let mut kept = self.kept.borrow_mut();
         let same = |held: &Weak<Rules>| std::ptr::eq(held.as_ptr(), Arc::as_ptr(rules));
         if let Some(at) = kept.iter().position(|(held, _)| same(held)) {
