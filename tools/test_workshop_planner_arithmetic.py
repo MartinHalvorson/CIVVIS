@@ -97,6 +97,10 @@ end
         # Loads and constants are read once, so these stay as they are.
         for same in ("N.bor(m[v0],v1)", "N.bor(v0,8)", "N.bor(N.bxor(v0,v1),v2)", "N.band(v0,v1)"):
             self.assertNotIn("==0", planner._shorten(same))
+
+    @unittest.skipUnless(bench.LUA, "lua5.1 is not installed")
+    def test_an_or_with_a_zero_gives_the_other_operand(self):
+        shortened = planner._shorten("local v0,v1=...\nreturn N.bor(v0,v1)+1")
         source = f"""
 local calls=0
 local function B(x,y) calls=calls+1 assert(x~=0 and y~=0) return -5 end
