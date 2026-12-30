@@ -4272,7 +4272,13 @@ fn step_policy_slots(ctx: &mut HostStepCtx<'_>) {
         diplomatic: host.diplomatic - ours.diplomatic,
         wildcard: host.wildcard - ours.wildcard,
     };
-    if [shift.military, shift.economic, shift.diplomatic, shift.wildcard] != [0; 4] {
+    if [
+        shift.military,
+        shift.economic,
+        shift.diplomatic,
+        shift.wildcard,
+    ] != [0; 4]
+    {
         game.players[0].host_slot_shift = Some((government, shift));
     }
 }
