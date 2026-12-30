@@ -28,7 +28,7 @@ say() { echo "$(date -u +%FT%TZ) game $game: $*"; }
 newest_main() {
     git -C "$runtime" fetch -q origin main ${overlay:+"$overlay"} || return 1
     git -C "$runtime" checkout -q --force --detach origin/main || return 1
-    if [ -n "$overlay" ] && ! git -C "$runtime" merge -q --no-edit "origin/$overlay"; then
+    if [ -n "$overlay" ] && ! git -C "$runtime" merge -q --no-edit "origin/$overlay" > /dev/null 2>&1; then
         git -C "$runtime" merge --abort
         say "$overlay no longer merges with main"
         return 1

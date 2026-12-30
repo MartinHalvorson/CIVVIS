@@ -27,7 +27,7 @@ request.** After each game, add its row.
 | Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself |
 | CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
 | RHAI level | 4, Prince | 4, Prince | 6, Emperor | 7, Immortal | 6, Emperor |
-| RHAI release | v5.222 Beta | v5.222 Beta | v5.222 Beta | v5.224 Beta | v5.224 Beta (Games 1 to 6) |
+| RHAI release | v5.222 Beta | v5.222 Beta | v5.222 Beta | v5.224 Beta | v5.224 Beta (Games 1 to 6), v5.227 Beta (from Game 7) |
 | Map | Small Continents | Small Continents | Small Continents | Large Pangaea | Large Pangaea |
 | Speed, last turn | Online, 250 | Online, 250 | Quick, 330 | Online, 250 | Online, 250 |
 | City-states | 9 | 9 | 9 | 15 | 15 |
@@ -64,6 +64,7 @@ started one again from them. The launcher has no seed option.
 |---|---|---|
 | RHAI v5.222 Beta | Workshop 3840533557, 2026-11-29 | `rhai-5` in `tools/civ6_control/rival_mods.py` |
 | RHAI v5.224 Beta | Workshop 3840533557, 2026-12-23, manifest 1527149517826749320 | digest `8dc96db0005b745768b85d0c59c4543f1af972f779728829e8ea123833f07da7` |
+| RHAI v5.227 Beta | Workshop 3840533557, 2026-12-30 (UTC) | `rhai-5-227` in `tools/civ6_control/rival_mods.py` |
 | Better Balanced Game (BBG) | 7.5.1 | `tools/civ6_control/cpl.py` |
 | Better Balanced Map (BBM) | 1.40.1 | `tools/civ6_control/cpl.py` |
 | Multiplayer Helper (MPH) | 1.8.0 | `tools/civ6_control/cpl.py` |
@@ -139,6 +140,19 @@ seat, and each seat plays one of its five at random. The five CIVVIS seats and w
 sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
 HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven and SiegeTheDay. SwingVote sits out, because
 the Diplomatic Victory is off.
+
+**From Series 5 Game 7 on** another computer plays, with
+[`tools/ops/series5.sh`](../tools/ops/series5.sh). `tools/civ6_hotseat.py --league ffa`
+installs the three league mods and sets the lobby above by itself, with these
+differences:
+
+- RHAI is v5.227, because the Workshop no longer serves v5.224.
+- The game draws the leaders, with *No Duplicate Civilizations* on. There is no draft.
+- Seat 0 is always a CIVVIS seat: Multiplayer Helper never lets the host's seat be
+  the computer's. The other four CIVVIS seats and the strategies are still drawn.
+- *Victory requirements* stays at BBG's own default (`BBGVictorySpeedSlider` = 5).
+  It gives the same victories, and Diplomatic is off as before.
+- `CPL_SMARTTIMER` is 0, the preset's value. No turn timer runs in Hot Seat.
 
 **What a CIVVIS seat knows.** What a person in that seat could see. It gets no
 extra information on RHAI, no rule of its own against RHAI, no sight of other
