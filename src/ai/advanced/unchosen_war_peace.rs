@@ -228,10 +228,13 @@ impl AdvancedAi {
         // A Religion seat's spreaders do not enter a civilization at war with
         // it, so the same war shuts that civilization out of the religious
         // victory: see "A Religion seat ends it too" in the module.
-        let peaceful_lane = matches!(
-            self.active_victory_target(g),
-            Some(VictoryTarget::Culture | VictoryTarget::Religion)
-        ) && (plan.strategy != GrandStrategy::Conquest
+        // Nor does the war serve a Science or Diplomacy seat: see "So do
+        // Science and Diplomacy seats" in the module.
+        let peaceful_lane = match self.active_victory_target(g) {
+            Some(VictoryTarget::Culture | VictoryTarget::Religion) => true,
+            Some(VictoryTarget::Science | VictoryTarget::Diplomacy) => self.plays_planning_rules(),
+            _ => false,
+        } && (plan.strategy != GrandStrategy::Conquest
             || plan.target_player != Some(rival));
         let stronger_front = if since.is_some() && !peaceful_lane && !outgunned {
             g.players.iter().find_map(|other| {
