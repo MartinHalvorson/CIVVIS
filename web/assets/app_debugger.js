@@ -11545,7 +11545,7 @@ function tomorrowMount() {
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "CIVVIS: Edge of Tomorrow");
   bar.innerHTML = `
-    <div class="tmr-name"><b>CIVVIS: Edge of Tomorrow</b> <span class="tmr-loop">Loop <i id="tmr-loop">1</i></span></div>
+    <div class="tmr-name" title="Play one civilization with time-loop checkpoints: jump back to turn 1 or your checkpoint whenever a timeline goes wrong"><b>CIVVIS: Edge of Tomorrow</b> <span class="tmr-loop" title="How many timelines you have lived through in this game">Loop <i id="tmr-loop">1</i></span></div>
     <div class="tmr-track">
       <div class="tmr-rail" id="tmr-rail" role="img"></div>
       <div class="tmr-said" id="tmr-said" role="status"></div>
@@ -12202,13 +12202,13 @@ function moneyballMount() {
   board.setAttribute("aria-label", "CIVVIS: Moneyball");
   board.innerHTML = `
     <div class="mb-head">
-      <h2 class="mb-title">CIVVIS: <i>Moneyball</i></h2>
-      <span class="mb-turn" id="mb-turn"></span>
+      <h2 class="mb-title" title="Draft anonymous CIVVIS AI strategies from their stats alone, several turns at a time, to guide your civ to victory">CIVVIS: <i>Moneyball</i></h2>
+      <span class="mb-turn" id="mb-turn" title="Current game turn and draft pick number"></span>
       <div class="mb-tools">
         <label title="How many turns each strategy simulates ahead before you choose your next pick">Turns a pick <select id="mb-turns"></select></label>
         <label title="How many anonymous AI strategies to compare side by side on each pick">Columns <select id="mb-columns"></select></label>
         <details class="mb-rows"><summary title="Choose which empire stats appear as rows in the comparison table">Stats</summary><div class="mb-row-list" id="mb-row-list"></div></details>
-        <button type="button" id="mb-names" aria-pressed="false" title="Show which player strategy each column is">Names</button>
+        <button type="button" id="mb-names" aria-pressed="false" title="Reveal or hide which CIVVIS AI strategy is behind each column (hover a revealed column to read its playbook)">Names</button>
         <button type="button" id="mb-away" aria-pressed="false" title="Fold the board up to look at the map">Map</button>
       </div>
     </div>
@@ -12341,19 +12341,31 @@ function moneyballDraw() {
       return node;
     };
     const head = document.createElement("thead"), headRow = document.createElement("tr");
-    headRow.appendChild(cell("th", "Stat"));
+    const statHead = cell("th", "Stat");
+    statHead.title = "Click any stat row to sort candidate strategies highest first";
+    headRow.appendChild(statHead);
     const nowHead = cell("th", "Now", "mb-now");
+    nowHead.title = `Your civilization’s current stats on turn ${dealt.turn} before picking the next strategy`;
     nowHead.appendChild(cell("small", `turn ${dealt.turn}`));
     headRow.appendChild(nowHead);
     const free = moneyballIdle() && !gameFinished(state) && state.turn === dealt.turn;
     for (const group of groups) {
       const th = cell("th", group.label);
       th.dataset.mbLetters = group.letters.join("");
-      if (group.columns.length > 1) {
-        th.classList.add("mb-same");
-        th.title = `${group.letters.slice(0, -1).join(", ")} and ${group.letters[group.letters.length - 1]} are the same world on turn ` +
-          `${dealt.turn + dealt.turns}: their strategies played these turns alike`;
-      }
+      const sameNote = group.columns.length > 1
+        ? `${group.letters.slice(0, -1).join(", ")} and ${group.letters[group.letters.length - 1]} are the same world on turn ` +
+          `${dealt.turn + dealt.turns}: their strategies played these turns alike`
+        : "";
+      if (sameNote) th.classList.add("mb-same");
+      const playbooks = moneyball.set.names
+        ? group.columns.map(column => {
+            const label = debugSearchAgent(column.name);
+            const blurb = strangeStrategyBlurb(column.name, label);
+            return blurb ? `${label}: ${blurb}` : label;
+          }).join("\n")
+        : "";
+      th.title = [sameNote, playbooks].filter(Boolean).join("\n")
+        || `Column ${group.label}: anonymous CIVVIS AI strategy simulated through turn ${dealt.turn + dealt.turns}. Toggle Names to reveal strategies.`;
       th.appendChild(cell("small", moneyball.set.names ? group.columns.map(column => debugSearchAgent(column.name)).join(" / ")
         : `turn ${dealt.turn + dealt.turns}`));
       // The column's Pick stands at its head (operator 2026-12-10: "in civ
@@ -12362,6 +12374,7 @@ function moneyballDraw() {
       const pick = cell("button", `Pick ${group.label}`, "mb-pick");
       pick.type = "button";
       pick.dataset.mbPick = group.first.letter;
+      pick.title = `Commit to ${group.label}’s simulated path through turn ${dealt.turn + dealt.turns}`;
       pick.disabled = !free || !group.first.seat;
       th.appendChild(pick);
       headRow.appendChild(th);
@@ -12398,7 +12411,9 @@ function moneyballDraw() {
     // Where each column's game would end if it played on.
     const ends = document.createElement("tr");
     ends.className = "mb-ends";
-    ends.appendChild(cell("th", "Game ends"));
+    const endsHead = cell("th", "Game ends");
+    endsHead.title = "Projected final winner, turn, and victory type if each strategy keeps playing your civ to the end";
+    ends.appendChild(endsHead);
     ends.appendChild(cell("td", "", "mb-now"));
     // A merged column's strategies part after the pick, so each says where
     // its own game ends, unless they all end alike.
@@ -12419,9 +12434,12 @@ function moneyballDraw() {
   picks.textContent = "";
   for (const pick of moneyball.picks) {
     const item = document.createElement("li");
+    const label = debugSearchAgent(pick.name);
+    const blurb = strangeStrategyBlurb(pick.name, label);
     // The turns it played: from the turn picked on to the one before the
     // turn the world then stands on.
-    item.textContent = `Turns ${pick.from}–${pick.to - 1}: ${pick.letter}, played by ${debugSearchAgent(pick.name)}`;
+    item.textContent = `Turns ${pick.from}–${pick.to - 1}: ${pick.letter}, played by ${label}`;
+    if (blurb) item.title = `${label}: ${blurb}`;
     picks.appendChild(item);
   }
 }
@@ -13061,7 +13079,7 @@ function frontsDraw() {
   const esc = escapeAttr;
   const chip = id => `--fr-civ:${esc(pcol(id))}`;
   const setHtml = (el, html) => { if (el.dataset.drawn !== html) { el.dataset.drawn = html; el.innerHTML = html; } };
-  setHtml(panel.querySelector(".fr-civs"), `<span class="fr-civs-label">Watching</span>` + majors.map(player =>
+  setHtml(panel.querySelector(".fr-civs"), `<span class="fr-civs-label" title="Click a civilization to follow wars and diplomacy from its point of view">Watching</span>` + majors.map(player =>
     `<button type="button" class="fr-civ${player.alive === false ? " is-out" : ""}" data-fr-seat="${player.id}" aria-pressed="${player.id === seat}" ` +
     `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join(""));
   const shape = fronts.shape;
@@ -13091,7 +13109,7 @@ function frontsDraw() {
     }
     const mine = typeof me?.military === "number" ? me.military : null, theirs = typeof rival.military === "number" ? rival.military : null;
     const arms = mine !== null && theirs !== null && mine + theirs > 0 && !gone && !pair?.gone
-      ? `<div class="fr-arms"><span>Army ${Math.round(mine)}</span><span class="fr-bar"><i style="width:${(mine / (mine + theirs) * 100).toFixed(1)}%;background:${esc(pcol(seat))}"></i>` +
+      ? `<div class="fr-arms" title="Current military strength: ${esc(me?.civ || "this civilization")} (${Math.round(mine)}) vs ${esc(rival.civ)} (${Math.round(theirs)})"><span>Army ${Math.round(mine)}</span><span class="fr-bar"><i style="width:${(mine / (mine + theirs) * 100).toFixed(1)}%;background:${esc(pcol(seat))}"></i>` +
         `<i style="flex:1;background:${esc(pcol(id))}"></i></span><span>${Math.round(theirs)}</span></div>` : "";
     const lines = fronts.lines.filter(line => frontsOnCard(line, seat) === id);
     return `<article class="fr-card${war ? " is-war" : ""}${gone ? " is-gone" : ""}" style="${chip(id)}" data-fr-rival="${id}">` +
@@ -13118,7 +13136,7 @@ function frontsDraw() {
   }
   const wire = fronts.lines.filter(line => line.kind !== "mood" && line.kind !== "arms" &&
     frontsOnCard(line, seat) === null && !(line.a === seat && line.b === null));
-  setHtml(panel.querySelector(".fr-wire"), `<h3>The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
+  setHtml(panel.querySelector(".fr-wire"), `<h3 title="Diplomatic status and war updates between the other civilizations you are not watching">The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
     (wire.length ? lineList(wire, FRONTS_WIRE_LINES) : `<div class="fr-none">No news from the other fronts yet.</div>`));
 }
 
@@ -13132,8 +13150,8 @@ function frontsMount() {
   panel.hidden = true;
   panel.setAttribute("aria-label", "Three Fronts");
   panel.innerHTML = `
-    <div class="fr-head"><h2 class="fr-title">Three Fronts</h2><span class="fr-turn"></span>
-      <button type="button" class="fr-fold" aria-controls="fronts-body">Hide</button></div>
+    <div class="fr-head"><h2 class="fr-title" title="Track every diplomatic border, active war, military balance, and war event across a four-civilization game">Three Fronts</h2><span class="fr-turn"></span>
+      <button type="button" class="fr-fold" aria-controls="fronts-body" title="Show or hide the Three Fronts panel">Hide</button></div>
     <div class="fr-body" id="fronts-body">
       <div class="fr-civs" role="group" aria-label="Civilization watched"></div>
       <div class="fr-shape" aria-live="polite"></div>
@@ -13249,11 +13267,10 @@ const WORLDSEND_STYLE = `
   #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
   #worldsend .we-none { color: var(--faint, #82958e); }
   @media (max-height: 500px) {
-    #worldsend.is-folded { top: auto; bottom: 66px; max-height: none; }
-    #worldsend:not(.is-folded) { top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100vh - var(--dbg-top, 0px) - 74px); }
-  }
-  @media (max-height: 480px) {
-    html.worldsend:has(#worldsend:not(.is-folded)) #modeline { visibility: hidden; }
+    body:not(.playing-solo) #worldsend.is-folded { top: auto; bottom: 66px; max-height: none; }
+    body:not(.playing-solo) #worldsend:not(.is-folded) { top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100vh - var(--dbg-top, 0px) - 74px); }
+    body.playing-solo #worldsend:not(.is-folded) { max-height: calc(100vh - var(--we-top, 10px) - 62px); }
+    html.worldsend:has(#worldsend:not([hidden])) #modeline { visibility: hidden; }
   }
   @media (pointer: coarse) {
     #worldsend button { min-height: 36px; min-width: 36px; padding: 4px 10px; box-sizing: border-box; }
@@ -13341,7 +13358,7 @@ function worldsendPlace() {
   if (panel.style.getPropertyValue("--we-left") !== nextLeft) panel.style.setProperty("--we-left", nextLeft);
   if (panel.style.getPropertyValue("--we-top") !== nextTop) panel.style.setProperty("--we-top", nextTop);
   if (panel.style.getPropertyValue("--we-room") !== nextRoom) panel.style.setProperty("--we-room", nextRoom);
-  const shortWin = innerHeight <= 500;
+  const shortWin = innerHeight <= 500 && !document.body.classList.contains("playing-solo");
   const effTop = shortWin ? (worldsend.folded ? innerHeight - 122 : (area ? area.top : 0) + 8) : top + 10;
   const effBot = shortWin ? innerHeight - 66 : (worldsend.folded ? effTop + 56 : Math.min(innerHeight - 62, effTop + 260));
   const coversMini = Boolean(chart && chart.height && chart.left < right && chart.right > left && chart.top < effBot && chart.bottom > effTop);
@@ -13396,9 +13413,9 @@ function worldsendMount() {
   panel.hidden = true;
   panel.setAttribute("aria-label", "At World's End");
   panel.innerHTML = `
-    <div class="we-head"><h2 class="we-title">At World's End</h2><span class="we-turn"></span>
+    <div class="we-head"><h2 class="we-title" title="Four civilizations on a two-sided Möbius strip world — sail once around to reach the opposite side, twice to come home">At World's End</h2><span class="we-turn"></span>
       <button type="button" class="we-strip"></button>
-      <button type="button" class="we-fold" aria-controls="worldsend-body">Hide</button></div>
+      <button type="button" class="we-fold" aria-controls="worldsend-body" title="Show or hide the At World's End panel">Hide</button></div>
     <div class="we-body" id="worldsend-body">
       <p class="we-how">The strip has two sides, each with its own ground: once round is the other side, twice is home. Gone round to the other side, as far as this seat has seen:</p>
       <div class="we-tally" role="group" aria-label="Crossings seen, by civilization"></div>

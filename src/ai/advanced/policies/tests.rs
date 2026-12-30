@@ -745,6 +745,104 @@ fn large_no_barbarians_culture_defense_slots_spare_culture_cards_behind_science_
         "frozen rival keeps stock Science deck: {:?}",
         g_frozen.players[0].policies
     );
+
+    // Renaissance BBG at 36% urgency with a single Theater Square slots
+    // `aesthetics` into spare Economic filler while protecting core Science and
+    // high-value Economic cards; stock GS, Barbarians, and frozen stay quiet.
+    let make_bbg_renaissance = |bbg: bool, barb: bool| {
+        let mut options = crate::game::GameOptions::new(6, 74, 46, 51_889, 250, 0);
+        options.barbarians = barb;
+        if bbg {
+            options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        }
+        let mut g = Game::new_with(options);
+        for other in 1..6 {
+            g.record_contact(0, other);
+        }
+        g.world_era = 3;
+        let c0 = g.found_city_for(0, (8, 8), None);
+        crate::game::install_test_district(&mut g, c0, "theater_square");
+        crate::game::install_test_district(&mut g, c0, "campus");
+        let city = g.cities.get_mut(&c0).unwrap();
+        city.pop = 15;
+        city.buildings
+            .extend([crate::name!("library"), crate::name!("university")]);
+        g.players[0].government = Some("merchant_republic".into());
+        g.players[0].civics.extend(
+            [
+                "exploration",
+                "medieval_faires",
+                "humanism",
+                "the_enlightenment",
+            ]
+            .into_iter()
+            .map(Name::new),
+        );
+        g.players[0].policies = [
+            "professional_army",
+            "natural_philosophy",
+            "triangular_trade",
+            "charismatic_leader",
+            "rationalism",
+            "medina_quarter",
+        ]
+        .into_iter()
+        .map(Name::new)
+        .collect();
+        let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.entry(0).or_default().domestic_tourists = Some(100);
+        stats.entry(1).or_default().foreign_tourists = Some(36);
+        g.board_written();
+        g
+    };
+
+    let mut bbg_ren = make_bbg_renaissance(true, false);
+    ai.strategic_policies(&mut bbg_ren, 0, GrandStrategy::Science);
+    assert!(
+        bbg_ren.players[0].policies.contains(&crate::name!("aesthetics")),
+        "BBG Renaissance bar holder at 36% with 1 Theater Square slots Aesthetics into spare filler: {:?}",
+        bbg_ren.players[0].policies
+    );
+    assert!(
+        bbg_ren.players[0]
+            .policies
+            .contains(&crate::name!("rationalism"))
+            && bbg_ren.players[0]
+                .policies
+                .contains(&crate::name!("natural_philosophy")),
+        "core Science multipliers stay protected in BBG Renaissance defense: {:?}",
+        bbg_ren.players[0].policies
+    );
+
+    let mut stock_ren = make_bbg_renaissance(false, false);
+    ai.strategic_policies(&mut stock_ren, 0, GrandStrategy::Science);
+    assert!(
+        !stock_ren.players[0]
+            .policies
+            .contains(&crate::name!("aesthetics")),
+        "stock GS keeps >= 50% threshold in Renaissance: {:?}",
+        stock_ren.players[0].policies
+    );
+
+    let mut barb_ren = make_bbg_renaissance(true, true);
+    ai.strategic_policies(&mut barb_ren, 0, GrandStrategy::Science);
+    assert!(
+        !barb_ren.players[0]
+            .policies
+            .contains(&crate::name!("aesthetics")),
+        "Barbarian-active BBG board keeps stock policy threshold: {:?}",
+        barb_ren.players[0].policies
+    );
+
+    let mut frozen_ren = make_bbg_renaissance(true, false);
+    frozen.strategic_policies(&mut frozen_ren, 0, GrandStrategy::Science);
+    assert!(
+        !frozen_ren.players[0]
+            .policies
+            .contains(&crate::name!("aesthetics")),
+        "frozen rival keeps stock policy threshold: {:?}",
+        frozen_ren.players[0].policies
+    );
 }
 
 #[test]

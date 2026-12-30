@@ -696,13 +696,19 @@ impl AdvancedAi {
 
         // On large No-Barbarians planning boards, when defending the Domestic
         // Tourist bar against an advanced threat (`culture_defense_urgency >=
-        // 0.50`), slot high-multiplier Culture cards into spare
-        // Diplomatic/Economic/Wildcard slots strictly behind core Science
-        // multipliers and high-value Economic cards (`ecommerce`,
-        // `market_economy`, `new_deal`, `medina_quarter`, `economic_union`,
-        // `cryptography`), displacing only routine tail filler.
+        // 0.50` in stock GS, `>= 0.35` in faster BBG 7.5.1), slot
+        // high-multiplier Culture cards into spare Diplomatic/Economic/Wildcard
+        // slots strictly behind core Science multipliers and high-value
+        // Economic cards (`ecommerce`, `market_economy`, `new_deal`,
+        // `medina_quarter`, `economic_union`, `cryptography`), displacing only
+        // routine tail filler.
+        let culture_defense_floor = if g.base_ruleset.uses_bbg() {
+            0.35
+        } else {
+            0.50
+        };
         if self.large_no_barbarians_planning_game(g)
-            && self.culture_defense_urgency(g, now.pid) >= 0.50
+            && self.culture_defense_urgency(g, now.pid) >= culture_defense_floor
         {
             let suzerains = g
                 .players
@@ -721,11 +727,12 @@ impl AdvancedAi {
                     g.city_has_district_family(&g.cities[cid], crate::name!("theater_square"))
                 })
                 .count();
+            let min_theaters = if g.base_ruleset.uses_bbg() { 1 } else { 2 };
             let mut defense_econ = Vec::new();
-            if theater_cities >= 2 && offered("grand_opera") {
+            if theater_cities >= min_theaters && offered("grand_opera") {
                 defense_econ.push("grand_opera");
             }
-            if theater_cities >= 2 {
+            if theater_cities >= min_theaters {
                 if offered("sports_media") {
                     defense_econ.push("sports_media");
                 } else if offered("aesthetics") {

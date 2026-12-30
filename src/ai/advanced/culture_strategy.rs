@@ -348,6 +348,21 @@ impl AdvancedAi {
             && pressure >= min_pressure
     }
 
+    /// Under BBG 7.5.1 (`VictoryCulturalSetting=2`, 150 Tourism per tourist),
+    /// Culture victories finish as early as turns 121-137 (just 10-15 turns
+    /// after Industrial Era opens). Wake domestic-tourist bar defense (and ONLY
+    /// domestic-bar defense, leaving trade denial and alliance pacts unchanged)
+    /// from Renaissance (`world_era >= 3`) at `>= 12` foreign tourists and
+    /// `>= 30%` pressure; `culture_defense_urgency` still restricts activation
+    /// strictly to seats already within 75% of the global domestic tourist bar.
+    fn is_early_large_nobarb_bbg_bar_defense(&self, g: &Game, rival: usize, pressure: i32) -> bool {
+        self.large_no_barbarians_planning_game(g)
+            && g.base_ruleset.uses_bbg()
+            && g.world_era >= 3
+            && g.foreign_tourists(rival) >= 12
+            && pressure >= 30
+    }
+
     /// Public counters, not score or our own small domestic total. Firaxis's
     /// WorldRankings.lua:1674-1687 compares visitors with the largest rival
     /// staycationer count. Halfway is a preparation threshold, not a forecast
@@ -604,7 +619,8 @@ impl AdvancedAi {
                     && !g.same_team(pid, *rival)
                     && g.has_met(pid, *rival)
                     && (*pressure >= CULTURE_THREAT_PRESSURE
-                        || self.is_early_large_nobarb_culture_threat(g, *rival, *pressure))
+                        || self.is_early_large_nobarb_culture_threat(g, *rival, *pressure)
+                        || self.is_early_large_nobarb_bbg_bar_defense(g, *rival, *pressure))
             })
             .map(|(rival, pressure)| {
                 let bar = g

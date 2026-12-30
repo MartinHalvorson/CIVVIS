@@ -530,26 +530,71 @@ fn large_nobarb_board_auto_arms_napoleon_report_check_and_pursuit() {
         }
         g.at_war.insert((0, 1));
         let home = g.cities[&g.player_city_ids(0)[0]].pos;
-        let stand = g
-            .nbrs(home)
-            .into_iter()
-            .find(|pos| g.unit_ids_at(*pos).is_empty())
-            .unwrap();
-        let target = g
-            .nbrs(stand)
-            .into_iter()
-            .find(|pos| *pos != home && g.city_at(*pos).is_none() && g.unit_ids_at(*pos).is_empty())
-            .unwrap();
+        // Pick an open-field pair >= 4 tiles from home so `holds_the_walls` is false.
+        let (stand, target) = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| {
+                g.wdist(*pos, home) >= 4
+                    && g.map
+                        .get(*pos)
+                        .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                    && g.city_at(*pos).is_none()
+                    && g.unit_ids_at(*pos).is_empty()
+            })
+            .find_map(|s| {
+                g.nbrs(s)
+                    .into_iter()
+                    .find(|t| {
+                        g.wdist(*t, home) >= 4
+                            && g.map.get(*t).is_some_and(|tile| {
+                                g.rules.is_passable(tile) && !g.rules.is_water(tile)
+                            })
+                            && g.city_at(*t).is_none()
+                            && g.unit_ids_at(*t).is_empty()
+                    })
+                    .map(|t| (s, t))
+            })
+            .expect("open-field pair away from home");
         let ours = g.spawn_test_unit("swordsman", 0, stand);
         let enemy = g.spawn_test_unit("warrior", 1, target);
         g.units.get_mut(&enemy).unwrap().hp = 40;
-        (g, ours, target)
+
+        // Also place a healthy defender holding the threatened home walls.
+        let wall_stand = g
+            .nbrs(home)
+            .into_iter()
+            .find(|pos| {
+                g.map
+                    .get(*pos)
+                    .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                    && g.unit_ids_at(*pos).is_empty()
+            })
+            .unwrap();
+        let wall_target = g
+            .nbrs(wall_stand)
+            .into_iter()
+            .find(|pos| {
+                *pos != home
+                    && g.wdist(*pos, home) <= 2
+                    && g.map
+                        .get(*pos)
+                        .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                    && g.city_at(*pos).is_none()
+                    && g.unit_ids_at(*pos).is_empty()
+            })
+            .unwrap();
+        let wall_defender = g.spawn_test_unit("archer", 0, wall_stand);
+        g.spawn_test_unit("warrior", 1, wall_target);
+        (g, ours, target, wall_defender, wall_target)
     };
 
     let ai = AdvancedAi::new();
     assert!(!ai.napoleon_checks_the_report && !ai.napoleon_keeps_pushing);
 
-    let (nobarb, ours, target) = make_board(false);
+    let (nobarb, ours, target, wall_defender, wall_target) = make_board(false);
     let weak_facts = BlowFacts {
         target,
         attack_value: -5.0,
@@ -566,7 +611,7 @@ fn large_nobarb_board_auto_arms_napoleon_report_check_and_pursuit() {
     assert!(
         ai.napoleon_blow(&nobarb, 0, &nobarb.units[&ours], false, weak_facts)
             .refuse,
-        "large No-Barbarians board auto-arms napoleon-checks-the-report"
+        "large No-Barbarians board auto-arms napoleon-checks-the-report in the open field"
     );
     assert!(
         ai.napoleon_blow(&nobarb, 0, &nobarb.units[&ours], false, good_facts)
@@ -574,8 +619,28 @@ fn large_nobarb_board_auto_arms_napoleon_report_check_and_pursuit() {
             > 0.0,
         "large No-Barbarians board auto-arms napoleon-keeps-pushing on wounded target"
     );
+    let wall_weak = BlowFacts {
+        target: wall_target,
+        ..weak_facts
+    };
+    assert!(
+        ai.holds_the_walls(&nobarb, 0, wall_defender),
+        "fixture: healthy defender within 2 tiles of besieged home holds the walls"
+    );
+    assert!(
+        !ai.napoleon_blow(&nobarb, 0, &nobarb.units[&wall_defender], true, wall_weak)
+            .refuse,
+        "large No-Barbarians auto-arm must not veto shots by defenders holding the walls"
+    );
+    let explicit = with(AdvancedAi::enable_napoleon_checks_the_report);
+    assert!(
+        explicit
+            .napoleon_blow(&nobarb, 0, &nobarb.units[&wall_defender], true, wall_weak)
+            .refuse,
+        "explicit napoleon-checks-the-report retains its exact opt-in refusal"
+    );
 
-    let (barb_g, b_ours, b_target) = make_board(true);
+    let (barb_g, b_ours, b_target, _, _) = make_board(true);
     let b_weak = BlowFacts {
         target: b_target,
         ..weak_facts
