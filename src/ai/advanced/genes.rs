@@ -2269,6 +2269,11 @@ pub const GENES: &[Gene] = &[
     // condemns its spreader at home opens at 0.7 times its steady power.
     // See `match_point_last_holdout::last_holdout_interception`.
     Gene { tag: "match-point-interception-ignores-power", field: "match_point_interception_ignores_power", kind: Kind::OptIn, enable: AdvancedAi::enable_match_point_interception_ignores_power, disable: AdvancedAi::disable_match_point_interception_ignores_power },
+    // `converter-gets-no-pact`: rides `faith-war-at-match-point-2`. A
+    // friendship or alliance signed while a faith was already converting others
+    // kept our soldiers off its converters to the end. See
+    // `advanced/faith_war_at_match_point_2.rs`, `converter_bars_pact`.
+    Gene { tag: "converter-gets-no-pact", field: "converter_gets_no_pact", kind: Kind::OptIn, enable: AdvancedAi::enable_converter_gets_no_pact, disable: AdvancedAi::disable_converter_gets_no_pact },
     // `counterweight-finishes-one-shrine`: live Emperor G425 queued its one
     // Hindu city's Shrine 19 times (turns 86-92) while the siege reservation
     // replaced it with a Trebuchet each turn, started Holy Sites in five
@@ -4191,6 +4196,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Series 5 Game 7 (2026-12-29): Neutral RHAI rivals took our friendship in
+    // 10 of 17 asks while at war with another person's seat and in 0 of 22
+    // otherwise, and were asked about once in 20 turns. Live only. Opt-in; see
+    // `advanced/friendship_asks_the_embattled.rs`.
+    Gene { tag: "friendship-asks-the-embattled", field: "friendship_asks_the_embattled", kind: Kind::OptIn, enable: AdvancedAi::enable_friendship_asks_the_embattled, disable: AdvancedAi::disable_friendship_asks_the_embattled },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
@@ -4510,6 +4520,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `magnus-chop-and-cluster-diamonds`: slot Public Works / Serfdom past
+    // Civil Engineering for due Builders, seat Magnus (+50% chop payout) in
+    // Spaceport and Victory-Wonder chop cities, buy an uncrewed Spaceport or
+    // Diplomatic-Wonder Chop Builder, and score multi-city Government Plaza /
+    // Industrial Zone / Aqueduct / Dam / Campus cluster diamonds. See
+    // `advanced/magnus_chop_clusters.rs`.
+    Gene { tag: "magnus-chop-and-cluster-diamonds", field: "magnus_chop_and_cluster_diamonds", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_chop_and_cluster_diamonds, disable: AdvancedAi::disable_magnus_chop_and_cluster_diamonds },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades
@@ -5487,6 +5504,13 @@ pub const GENES: &[Gene] = &[
     // against a known racer. See `advanced/policies/deck/spy_time.rs`.
     Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
     // ---- append: t-z ------------------------------------------------
+    // `victory-clock-critical-path`: steer production and project queues along
+    // the coupled Space Race critical-path bottleneck (research_ready vs
+    // production_ready from victory_portfolio), unblock Tier-1 Amphitheater and
+    // Broadcast Center on vanilla standing Theater Squares while key civics are
+    // open or a rival Culture clock threatens, and hold Culture when its clock
+    // outpaces Science. See `advanced/victory_clock_critical_path.rs`.
+    Gene { tag: "victory-clock-critical-path", field: "victory_clock_critical_path", kind: Kind::OptIn, enable: AdvancedAi::enable_victory_clock_critical_path, disable: AdvancedAi::disable_victory_clock_critical_path },
     // `timing-push-upgrade-wave`: pre-build cheap prior-tier hulls in the 1-10
     // turns before a +9 CS spike tech completes, reserve their Upgrade Gold and
     // steer toward Mercenaries (Professional Army), project ready upgrade power

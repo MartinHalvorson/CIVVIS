@@ -783,6 +783,16 @@
   .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; font-weight: 600; }
   .bt-workshop .bt-check a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .bt-workshop .bt-sep { color: #5f86a4; }
+  @media (max-width: 559px) {
+    .bt-workshop .bt-check { gap: 8px; }
+    .bt-workshop .bt-sep { display: none; }
+    .bt-workshop .bt-check a {
+      display: inline-flex; align-items: center; min-height: 34px; padding: 4px 12px;
+      border: 1px solid rgba(102, 192, 244, 0.24); border-radius: 999px;
+      background: rgba(18, 30, 44, 0.72); font-size: 12.5px; line-height: 1.25; text-decoration: none;
+    }
+    .bt-workshop .bt-check a:hover, .bt-workshop .bt-check a:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
+  }
   .bt-compare {
     margin: 0 0 22px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: linear-gradient(180deg, var(--panel-raised), var(--panel) 140px); box-shadow: var(--shadow-card);
@@ -1071,6 +1081,7 @@
   .site-foot p a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (pointer: coarse) {
     .bt-workshop .bt-check a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; }
+    @media (max-width: 559px) { .bt-workshop .bt-check a { padding: 6px 12px; } }
     .bt-copy, .foot-link { min-height: 36px; }
     .bt-more summary { padding: 8px 0; }
   }
@@ -1323,7 +1334,7 @@
             <div class="bt-mini-ui" aria-label="Example leader portrait tooltip and offline Your Elo estimate">
               <div class="bt-mini-hover">
                 <span class="bt-mini-badge"><span class="bt-mini-crest" aria-hidden="true">R</span>Rome</span>
-                <div class="bt-mini-tip"><b>Trajan (Rome)</b><span>Lv 4 (Prince) CIVVIS MoonshotMaven</span></div>
+                <div class="bt-mini-tip"><b>Trajan (Rome)</b><span>Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven</span></div>
               </div>
               <div class="bt-mini-elo"><b>Your Elo · 1580</b><span>Closest to Emperor · Win 1720 / Loss 1390</span></div>
             </div>
@@ -1350,7 +1361,7 @@
           <li><b>Built-in victory warnings:</b> Stock Civ VI only warns about Culture Victory. CIVVIS AI fix also adds fair World-Rankings alerts when an opponent nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital.</li>
           <li><b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings).</li>
           <li><b>CIVVIS last sightings</b> (optional in Advanced Setup) lets CIVVIS opponents remember plot details and foreign cities as they last saw them under fog of war — after reloading a save, they must scout those places again.</li>
-          <li><b>Show CIVVIS strategies</b> is on by default in new Single Player and Hot Seat games. Hover over the portrait of a CIVVIS leader you&#8217;ve met to see their strategy and bonuses. To hide them, uncheck the box below <b>Choose AI</b>. If your version leaves it off, check it before starting. To see recent decisions in Reports, turn on <b>CIVVIS open playbooks</b> in Advanced Setup.</li>
+          <li><b>Show CIVVIS strategies</b> is on by default in new Single Player and Hot Seat games. Hover over the portrait of a CIVVIS leader you&#8217;ve met to see their strategy and bonuses (showing <code>Prince, no bonuses</code> when using <b>Lv 4 (Prince) - No bonuses</b>). To hide them, uncheck the box below <b>Choose AI</b>. If your version leaves it off, check it before starting. To see recent decisions in Reports, turn on <b>CIVVIS open playbooks</b> in Advanced Setup.</li>
           <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> estimate with live win/loss stakes (starts turn 10 on Online speed or turn 20 on Standard), see your final match Elo on the <b>Victory/Defeat</b> screen, or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
           <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game (for full native CIVVIS turns in Hot Seat, use the <a href="#desktop-app">optional desktop app</a> below). From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
         </ul>

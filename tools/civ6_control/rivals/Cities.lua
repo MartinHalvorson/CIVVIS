@@ -244,7 +244,11 @@ local function sameWork(city, hash)
     -- A Corps or an Army bears the number of its unit: a city that trains one is left to it.
     if GameInfo.Units[hash] and read(city:GetBuildQueue(), "GetCurrentProductionTypeModifier", 0) ~= 0 then return nil end
     for kind, rows in pairs({UNIT = GameInfo.Units, BUILDING = GameInfo.Buildings, DISTRICT = GameInfo.Districts, PROJECT = GameInfo.Projects}) do
-        if rows[hash] then return buildOrder(rows[hash], kind) end
+        if rows[hash] then
+            -- Two cities can work on a project that is done only once. When the first is through, the second could not take it up again.
+            if kind == "PROJECT" and not canMake(city:GetBuildQueue(), rows[hash]) then return nil end
+            return buildOrder(rows[hash], kind)
+        end
     end
 end
 local function placeNext(city, current, order, plan)

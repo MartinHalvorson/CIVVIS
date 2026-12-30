@@ -3496,6 +3496,114 @@ fn modded_government_clears_stale_government_and_blocks_downgrade() {
 }
 
 #[test]
+fn a_known_government_has_the_slots_the_host_shows() {
+    use crate::ai::Ai;
+
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 100,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let mut state = StateSnapshot {
+        turn: 100,
+        government: Some("GOVERNMENT_CLASSICAL_REPUBLIC".into()),
+        policy_slots: 4,
+        civics: vec![
+            "CIVIC_CODE_OF_LAWS".into(),
+            "CIVIC_CRAFTSMANSHIP".into(),
+            "CIVIC_FOREIGN_TRADE".into(),
+            "CIVIC_STATE_WORKFORCE".into(),
+            "CIVIC_EARLY_EMPIRE".into(),
+            "CIVIC_POLITICAL_PHILOSOPHY".into(),
+        ],
+        cities: vec![StateCity {
+            id: 1,
+            name: "Capital".into(),
+            x: 3,
+            y: 3,
+            pop: 6,
+            capital: true,
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let shown = |game: &crate::game::Game| {
+        let slots = game.gov_slots(0);
+        [
+            slots.military,
+            slots.economic,
+            slots.diplomatic,
+            slots.wildcard,
+        ]
+    };
+    let held = |state: &StateSnapshot| {
+        let mut game = LiveMirror::new(&snapshot, state, 2, 1, 250, 0).game;
+        crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science).take_turn(&mut game, 0);
+        game.players[0].policies.len()
+    };
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let plain = shown(&mirror.game);
+    let cards = held(&state);
+    assert!(cards as i64 <= plain.iter().sum::<i64>());
+
+    // The same slots by kind change nothing.
+    let kinds = |slots: [i64; 4]| {
+        let names = [
+            "SLOT_MILITARY",
+            "SLOT_ECONOMIC",
+            "SLOT_DIPLOMATIC",
+            "SLOT_WILDCARD",
+        ];
+        let shown = names.into_iter().zip(slots).filter(|(_, count)| *count > 0);
+        Some(
+            shown
+                .map(|(kind, count)| (kind.to_string(), count))
+                .collect(),
+        )
+    };
+    state.policy_slot_types = kinds(plain);
+    mirror.sync(&snapshot, &state, 0);
+    assert!(mirror.game.players[0].host_slot_shift.is_none());
+    assert_eq!(held(&state), cards);
+
+    // Another mod gives two more and takes one.
+    let changed = [plain[0] + 1, plain[1], plain[2] - 1, plain[3] + 1];
+    state.policy_slot_types = kinds(changed);
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(shown(&mirror.game), changed);
+    let fresh = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(shown(&fresh.game), changed);
+    assert!(held(&state) > cards, "the slots it gained are filled");
+
+    // They belong to the government it is in, not to the next one.
+    let before = mirror.game.ruled_slots_under(0, Some("oligarchy"));
+    let next = mirror.game.gov_slots_under(0, Some("oligarchy"));
+    assert_eq!(
+        (before.military, before.wildcard),
+        (next.military, next.wildcard)
+    );
+    // And they are gone when the host no longer shows them.
+    state.policy_slot_types = kinds(plain);
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(shown(&mirror.game), plain);
+    state.policy_slot_types = None;
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(shown(&mirror.game), plain);
+
+    // America's Diplomatic slots are Wildcard ones by a modifier that the base
+    // game does not have (Expansion1_Civilizations.xml,
+    // TRAIT_ALL_DIPLO_POLICY_ARE_WILDCARDS).
+    state.seat.civ = "CIVILIZATION_AMERICA".into();
+    let expansion = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(shown(&expansion.game), [0, 2, 0, 2]);
+    state.policy_slot_types = kinds([0, 2, 1, 1]);
+    let base = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(shown(&base.game), [0, 2, 1, 1]);
+}
+
+#[test]
 fn lay_rivers_wraps_across_east_west_cylindrical_seam() {
     // Row 0: col 11's East neighbour (direction 0) wraps cylindrically to col 0.
     let mut east = host_grass(11, 0);

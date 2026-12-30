@@ -988,7 +988,8 @@ impl AdvancedAi {
             }
         }
         let bounded_neighbor_nudge =
-            self.iz_support_neighbor_adjacency_nudge(g, pid, *district, *pos, pricing_lane);
+            self.iz_support_neighbor_adjacency_nudge(g, pid, *district, *pos, pricing_lane)
+                + self.district_cluster_diamond_bonus(g, pid, cid, *district, *pos, pricing_lane);
         self.yield_value(site, pricing_lane) * 60.0
             + bounded_neighbor_nudge
             - self.seowon_site_loss_value(g, pid, *district, *pos, pricing_lane) * 60.0

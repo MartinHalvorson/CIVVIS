@@ -1370,6 +1370,9 @@ gets({now = CAMPUS, has = {CAMPUS}, open = true, placed = true, begun = CAMPUS, 
 gets({now = "UNIT_WARRIOR", can = {CAMPUS}, tiles = {1, 3}, laid = CAMPUS .. " 3"}, {war = 2}, "UNIT_WARRIOR")
 gets({now = "UNIT_WARRIOR", formation = 1, can = {CAMPUS}, tiles = {1, 3}}, {war = 2}, nil) -- a Corps bears the number of its unit
 gets({now = "UNIT_BUILDER", can = {CAMPUS}, tiles = {1, 3}}, {worked = {[3] = 1}}, nil) -- somebody works there
+-- A project goes on too, unless another city has finished it and it is done only once.
+gets({now = "PROJECT_LAUNCH_EARTH_SATELLITE", can = {CAMPUS, "PROJECT_LAUNCH_EARTH_SATELLITE"}, tiles = {1, 3}, laid = CAMPUS .. " 3"}, nil, "PROJECT_LAUNCH_EARTH_SATELLITE")
+gets({now = "PROJECT_LAUNCH_EARTH_SATELLITE", can = {CAMPUS}, tiles = {1, 3}}, nil, nil)
 gets({now = "UNIT_BUILDER", can = {LIBRARY, UNIVERSITY}}, nil, nil) -- a building has no site
 gets({now = "UNIT_BUILDER", can = {CAMPUS}, tiles = {1, 3}}, {support = "GUARD"}, nil)
 gets({now = "UNIT_BUILDER", can = {CAMPUS}, tiles = {1, 3}}, {count = 1, turn = 20}, nil) -- its first city trains Settlers first

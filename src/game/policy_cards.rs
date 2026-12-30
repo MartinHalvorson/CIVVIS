@@ -236,8 +236,28 @@ impl Game {
         self.gov_slots_under(pid, player.government.as_deref())
     }
 
-    /// The slots `pid` has, or would have, under `government`.
+    /// The slots `pid` has, or would have, under `government`. Under the one
+    /// it is in, a live host may show others than the rules give: another mod
+    /// can change a government's slots or add one of its own.
     pub(crate) fn gov_slots_under(
+        &self,
+        pid: usize,
+        government: Option<&str>,
+    ) -> crate::rules::PolicySlots {
+        let mut slots = self.ruled_slots_under(pid, government);
+        if let Some((under, shift)) = &self.players[pid].host_slot_shift {
+            if government == Some(under.as_str()) {
+                slots.military = (slots.military + shift.military).max(0);
+                slots.economic = (slots.economic + shift.economic).max(0);
+                slots.diplomatic = (slots.diplomatic + shift.diplomatic).max(0);
+                slots.wildcard = (slots.wildcard + shift.wildcard).max(0);
+            }
+        }
+        slots
+    }
+
+    /// [`Self::gov_slots_under`] by the rules alone.
+    pub(crate) fn ruled_slots_under(
         &self,
         pid: usize,
         government: Option<&str>,

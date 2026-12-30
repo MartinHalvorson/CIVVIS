@@ -443,7 +443,8 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
         seat(),
         Some(state.policy_slots as f64).filter(|slots| *slots > 0.0 && player.anarchy_turns == 0),
         {
-            let slots = game.gov_slots(0);
+            // By the rules alone: this asks how well they do.
+            let slots = game.ruled_slots_under(0, player.government.as_deref());
             (slots.military + slots.economic + slots.diplomatic + slots.wildcard) as f64
         },
     );

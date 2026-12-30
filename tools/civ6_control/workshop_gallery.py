@@ -684,7 +684,7 @@ def card_in_game_tools() -> str:
             </div>
             <div class="tooltip">
               <div class="tooltip-name">Trajan (Rome)</div>
-              <div class="tooltip-ai">Lv 4 (Prince) CIVVIS MoonshotMaven</div>
+              <div class="tooltip-ai">Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven</div>
               <div class="tooltip-meta">Hovered leader portrait · Top-right diplomacy ribbon</div>
             </div>
           </div>

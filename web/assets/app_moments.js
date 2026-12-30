@@ -1099,7 +1099,8 @@ function congressBallots() {
       `onchange="pickBallot(${escapeAttr(JSON.stringify(id))}, '${field}', this.value)">` +
       options.map(([value, words]) => `<option value="${escapeAttr(value)}"${String(value) === String(chosen)
         ? " selected" : ""}>${escapeAttr(words)}</option>`).join("") + `</select></label>`;
-    const button = (vote, words) => vote ? `<button type="button" onclick="${escapeAttr(
+    const button = (vote, words) => vote ? `<button type="button" title="${escapeAttr(
+      `Cast ${cast} vote${cast === 1 ? "" : "s"} (${cast > 1 ? `${price(cast)} Favor` : "free"}) for this side`)}" onclick="${escapeAttr(
       `send(${JSON.stringify({type: "congress_vote", resolution: id, choice: vote.choice, votes: cast})})`)}">${words}</button>` : "";
     const targets = [...new Set(votes.map(vote => vote.choice.slice(2)))];
     const plain = targets.every(target => target === "support" || target === "oppose");
