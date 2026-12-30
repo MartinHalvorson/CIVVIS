@@ -331,7 +331,7 @@ python3 -m unittest discover -s tools -p 'test_civ6_solo_embedded.py'
 ### Changing the translator
 
 `tools/civ6_control/planner/` turns WebAssembly into Lua 5.1, which has no
-integers, no bit operators and no `goto`. Five rules keep the result fast:
+integers, no bit operators and no `goto`. These rules keep the result fast:
 
 * A register is one Lua local for an i32 and two for an i64. Nothing is boxed.
   `lower.py` keeps track of how large each value can be and which low bits
@@ -343,6 +343,13 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   untouched new words read as zero without filling the table. This can save
   a seat from doubling its allocation when it crosses 256 pages. A missing
   word outside that seat's memory still reads as `nil`.
+* A byte or half word promises nothing about the alignment of the record it is
+  in. Fields 16 bytes or more from their pointer, and half words 4 or more, are
+  read as if the record were aligned: `m[a/4+4]%256` instead of a remainder, a
+  subtraction and a lookup. On ten recorded stretches that was right 99.7% of
+  the time. A wrong guess gives an index with a fraction, which the table never
+  holds, and its `__index` in `Memory.lua` puts the word together from its two
+  neighbors. Only reads may guess: a write at such an index would add an entry.
 * `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
   change, and computes it in front of a loop that never changes it.
 * `emit.py` writes nested `if` and `while` blocks, with a small number that
