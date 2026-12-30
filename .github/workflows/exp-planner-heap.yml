@@ -5,85 +5,96 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  ab:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: faf5d6eb0d1a20d2b53cefa59789fbcd818a6dde
-          fetch-depth: 80
+          ref: 2563cdec5302dedf00509b506b5b7847f40fcaa4
+          fetch-depth: 60
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
       - run: |
           set -euo pipefail
-          mkdir -p /tmp/out
-          cat > /tmp/build.py <<'PYEND'
-          import sys, shutil
-          sys.path[:0] = ['tools']
+          bash .github/scripts/install-apt-packages.sh lua5.1
+          git cat-file -e 05e8ffb5c215e0ae32beea871e5297104328f45b^{commit} || git fetch -q --depth=1 origin 05e8ffb5c215e0ae32beea871e5297104328f45b
+          cat > /tmp/ab.py <<'PYEND'
+          """Runner side: build the Workshop planner twice (HEAD's src, crates and stack size, then BASE's), compare every reply,
+          time both in Lua 5.1. Profile with local_prof.py from the artifact. Args: BASE OUT"""
+          import sys, os, json, re, subprocess, hashlib, tempfile, zipfile, time, shutil
           from pathlib import Path
-          import civ6_embedded_orders as worker
-          import subprocess
-          def git(*a): subprocess.run(['git', *a], check=True)
-          pools = Path('src/pools.rs')
-          def variant(name, most, slab):
-              kept = pools.read_text(); t = kept
-              for old, new in (("if IN_LUA { 128 }", f"if IN_LUA {{ {most} }}"), ("if IN_LUA { 64 * 1024 }", f"if IN_LUA {{ {slab} * 1024 }}")):
-                  assert t.count(old) == 1; t = t.replace(old, new)
-              pools.write_text(t); worker.build(Path(f'/tmp/out/{name}.wasm'), 4, symbols=True); pools.write_text(kept)
-          variant('v128', 128, 64)
-          variant('v256', 256, 64)
-          variant('v2048', 2048, 256)
-          p = Path('src/lib.rs'); text = p.read_text()
-          mine = "static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);"
-          assert text.count(mine) == 1
-          p.write_text(text.replace(mine, "static GLOBAL: probe::Traced = probe::Traced;") + """
-          #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
-          mod probe {
-              use std::alloc::{GlobalAlloc, Layout, System};
-              static UNDER: crate::pools::Pooled<System> = crate::pools::Pooled::new(System);
-              #[link(wasm_import_module = "probe")]
-              extern "C" {
-                  fn born(at: *mut u8, bytes: usize);
-                  fn gone(at: *mut u8);
-              }
-              pub struct Traced;
-              unsafe impl GlobalAlloc for Traced {
-                  unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-                      let p = UNDER.alloc(l);
-                      born(p, l.size());
-                      p
-                  }
-                  unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-                      let p = UNDER.alloc_zeroed(l);
-                      born(p, l.size());
-                      p
-                  }
-                  unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-                      gone(p);
-                      UNDER.dealloc(p, l)
-                  }
-                  unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
-                      gone(p);
-                      let q = UNDER.realloc(p, l, n);
-                      born(q, n);
-                      q
-                  }
-              }
-          }
-          """)
-          whole = worker.snapshot
-          worker.snapshot = lambda built, output: shutil.copy(built, output)
-          worker.build(Path('/tmp/out/traced.wasm'), 4, symbols=True)
-          git('checkout', '-q', '05e8ffb5c215e0ae32beea871e5297104328f45b', '--', 'src', 'crates')
-          worker.snapshot = whole
-          worker.build(Path('/tmp/out/base.wasm'), 4, symbols=True)
+          from collections import Counter
+          sys.path[:0] = ['tools']
+          import workshop_planner as wp, civ6_embedded_orders as worker
+          from civ6_control import planner, solo
+          BASE, OUT = sys.argv[1], Path(sys.argv[2]); OUT.mkdir(exist_ok=True)
+          saved = {}
+          orig = planner._functions
+          def functions(m):
+              parts = list(orig(m)); saved['m'], saved['parts'] = m, parts; return iter(parts)
+          planner._functions = functions
+          def names(m, parts):
+              fixed = set(m.exports.values()) | set(m.table.values())
+              slots = [i for i in range(1, len(m.code)) if i not in fixed]
+              uses = Counter(int(i) for part in parts for i in planner._FUNCTION.findall(part))
+              at = dict(zip(sorted(slots, key=uses.get, reverse=True), slots))
+              ids = sorted(m.names); text = subprocess.run(['c++filt', '-s', 'rust'], input='\n'.join(str(m.names[i]) for i in ids), text=True, stdout=subprocess.PIPE, check=True).stdout.splitlines()
+              return {at.get(i, i): re.sub(r'::h[0-9a-f]{16}$', '', t) for i, t in zip(ids, text)}
+          def make(label):
+              t = time.time(); d = OUT / label; d.mkdir(); wasm = OUT / f'{label}.wasm'
+              worker.build(wasm, 4, symbols=True); print(label, 'built', round(time.time() - t), 's', flush=True)
+              pages = planner.render(wasm.read_bytes())
+              for n, s in pages.items(): (d / n).write_bytes(s.encode())
+              (OUT / f'{label}-names.json').write_text(json.dumps(names(saved['m'], saved['parts'])))
+              with zipfile.ZipFile(OUT / f'{label}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+                  for n in pages: z.write(d / n, n)
+              print(label, 'pages', len(pages), 'after', round(time.time() - t), 's', flush=True); return wasm
+          new = make('new'); subprocess.run(['git', 'checkout', '-q', BASE, '--', 'src', 'crates', 'tools/civ6_embedded_orders.py'], check=True)
+          import importlib; stack = worker.STACK; importlib.reload(worker); print('stack new', stack, 'old', worker.STACK); old = make('old')
+          assert new.read_bytes() != old.read_bytes(), 'both builds are the same"'
+          EVENTS = wp.EVENTS
+          with worker.Instance(new) as a: plans = ['workshop:' + n for n in a.roster()] + sorted(set(solo.planner_lanes().values()))
+          print(len(plans), 'plans,', len(EVENTS), 'recordings'); same = differ = 0; cpu = Counter(); streams = {}
+          with worker.Instance(old) as a, worker.Instance(new) as b:
+              for ev in EVENTS:
+                  short = ev.name.replace('live_mirror_', '').replace('_events.jsonl', '').replace('events.jsonl', 'early')
+                  seat = next(worker.frames(ev, 1))[0]['seat']; bad = 0; n = 0
+                  for plan in plans:
+                      for x in (a, b): x.reset()
+                      told = worker.replay_table(ev, plan); keep = plan in ('workshop:jack', 'workshop:siege'); s = [f'reset {seat} 0\n'.encode()]
+                      for i, (stamp, prefix) in enumerate(worker.frames(ev, 0)):
+                          h = dict(stamp, plan=plan, format='tsv', **({'table': told} if told else {})); r = {}
+                          for k, x in ((('old', a), ('new', b)) if i % 2 else (('new', b), ('old', a))):
+                              t = time.perf_counter(); r[k] = x.ask(h, prefix); cpu[short, k] += time.perf_counter() - t
+                          n += 1; same += r['old'] == r['new']; bad += r['old'] != r['new']
+                          if keep:
+                              q, e, w = worker.lua_request(json.dumps(h, separators=(',', ':')).encode() + b'\n'), worker.lua_request(prefix), worker.lua_request(r['new'])
+                              s += [f'{plan}/{stamp["turn"]}/{stamp["frame"]} {len(q) + len(e)} {len(w)}\n'.encode(), q, e, w]
+                      if keep: p = OUT / f'{short}-{plan[9:]}.stream'; p.write_bytes(b''.join(s)); streams[short, plan[9:]] = p
+                  differ += bad; print(f'REPLIES {short}: {n} asked, {bad} differ; wasm old {cpu[short, "old"]:.2f} s new {cpu[short, "new"]:.2f} s', flush=True)
+          print(f'REPLIES total: {same} same, {differ} differ', flush=True)
+          lua = worker.lua_command(); drive = 'local measure=true\n' + wp.DRIVER
+          def play(label, key):
+              with streams[key].open('rb') as f: r = subprocess.run([lua, '-e', drive], cwd=OUT / label, stdin=f, stdout=subprocess.PIPE, check=True, timeout=900)
+              return [int(v) for v in r.stdout.split()][2:]
+          for key in (('war', 'siege'), ('assault', 'siege'), ('midgame', 'siege'), ('standard_rules', 'jack')):
+              t = {'old': [], 'new': []}
+              for i in range(5):
+                  for label in (('old', 'new') if i % 2 else ('new', 'old')): t[label].append(sum(play(label, key)) / 1e6)
+              lo, hi = (sorted(t[k]) for k in ('old', 'new')); print(f'LUA {key[0]}/{key[1]}: old median {lo[2]:.3f} s ({lo[0]:.3f}-{lo[-1]:.3f}), new {hi[2]:.3f} s ({hi[0]:.3f}-{hi[-1]:.3f}), {100 * (hi[2] / lo[2] - 1):+.1f}%', flush=True)
+          for k in ('new', 'old'): shutil.rmtree(OUT / k)
+          print('DONE', flush=True)
+
           PYEND
-          CIVVIS_WORKSHOP_CARGO_DIR=target python3 -u /tmp/build.py 2>&1 | grep -v "Compiling\|Downloaded"
-          ls -l /tmp/out
+          CIVVIS_WORKSHOP_CARGO_DIR=target python3 -u /tmp/ab.py 05e8ffb5c215e0ae32beea871e5297104328f45b /tmp/out 2>&1 | grep -v "Compiling\|Downloaded"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: planner-heap
-          path: /tmp/out/*.wasm
-          retention-days: 5
+          name: planner-ab
+          path: |
+            /tmp/out/*.zip
+            /tmp/out/*.json
+            /tmp/out/*.stream
+          retention-days: 3
