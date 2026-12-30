@@ -82,8 +82,10 @@ const DEBUG_BAR_STYLE = `
      a page that does not scroll until 2026-12-25: the bar under the map, and
      the button that opens the deck. */
   @media (max-width: 720px) {
+    html.dbg-docked { overflow: hidden; }
     html.dbg-docked #maparea { height: calc(100% - var(--dbg-top, 0px)); }
-    html.dbg-docked #side { margin-top: var(--dbg-top, 0px); }
+    html.dbg-docked #side { margin-top: 0; top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100dvh - var(--dbg-top, 0px) - 16px); }
+    html.dbg-docked.phone-stage #side { margin-top: var(--dbg-top, 0px); top: 0; max-height: calc(100dvh - var(--dbg-top, 0px)); }
   }
   /* Auto-play is in the header, so the left panel's own copy is put away. */
   html.dbg-docked #humanfooter { display: none !important; }
@@ -2558,8 +2560,9 @@ let debugFitted = "";
 function debugFit(bar) {
   const width = bar.clientWidth;
   if (width <= 0) return;
-  // A phone held sideways, and not one held upright whose keyboard is out.
-  const low = DEBUG_PANE === null && window.CIVVIS_PHONE_BOX === true && innerHeight <= 500 && innerWidth > innerHeight;
+  // A phone held sideways (and not one held upright whose keyboard is out),
+  // or a short landscape desktop/200%-zoomed window wide enough for the 3-row bar.
+  const low = DEBUG_PANE === null && innerHeight <= 500 && innerWidth > innerHeight && (window.CIVVIS_PHONE_BOX === true || width >= 640);
   bar.classList.toggle("dbg-low", low);
   const stacked = low || width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
   const fitKey = `${width}:${low ? 1 : 0}`;
@@ -11197,7 +11200,8 @@ const TOMORROW_STYLE = `
   @media (max-width: 380px) {
     #tmr-jump span { font-size: 10.5px; white-space: nowrap; }
   }
-  /* A phone held sideways has the width and not the height: the loop, the
+  /* A phone held sideways — or a short landscape desktop / 200%-zoomed window
+     with full-bar room — has the width and not the height: the loop, the
      pickers and the buttons are one row, over a lower line. The bar took 161
      of 390 pixels until 2026-12-25. */
   @media (max-height: 500px) and (orientation: landscape) {
@@ -11212,6 +11216,23 @@ const TOMORROW_STYLE = `
     html.phone #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
     html.phone #tomorrowbar .tmr-rail { height: 28px; }
     html.phone #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
+  }
+  @media (max-height: 500px) and (max-width: 720px) and (min-width: 640px) and (orientation: landscape),
+         (max-height: 500px) and (min-width: 900px) and (orientation: landscape) {
+    html.tomorrow #tomorrowbar { grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; padding: 5px 10px; }
+    html.tomorrow #tomorrowbar .tmr-name, html.tomorrow #tomorrowbar .tmr-acts { grid-column: auto; }
+    html.tomorrow #tomorrowbar .tmr-name b, html.tomorrow #tomorrowbar .autoplay-field > span { display: none; }
+    html.tomorrow #tomorrowbar .tmr-acts {
+      grid-template-columns: 64px minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, 1.1fr);
+      grid-template-areas: "turns ai jump auto wake"; gap: 0 7px;
+    }
+    html.tomorrow #tomorrowbar .autoplay-field select { padding: 0 4px; }
+    html.tomorrow #tomorrowbar .tmr-acts #tmr-jump, html.tomorrow #tomorrowbar .tmr-acts #tmr-wake, html.tomorrow #tomorrowbar .tmr-acts #autoplaybtn {
+      height: 36px; margin: 0; padding: 0 6px; white-space: nowrap; line-height: 1.15;
+    }
+    html.tomorrow #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
+    html.tomorrow #tomorrowbar .tmr-rail { height: 28px; }
+    html.tomorrow #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
   }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */
@@ -12496,7 +12517,7 @@ const FRONTS_STYLE = `
     bottom: var(--fr-bottom, 16px); width: min(350px, calc(100vw - 32px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
-    background: rgba(9, 18, 17, .96); border: 1px solid var(--line, #29413b); border-radius: 10px;
+    background: #091211; border: 1px solid var(--line, #29413b); border-radius: 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
   }
   #fronts[hidden] { display: none; }
@@ -12543,6 +12564,7 @@ const FRONTS_STYLE = `
   #fronts .fr-pair span:last-child { margin-left: auto; color: var(--muted, #a9bbb4); white-space: nowrap; }
   #fronts .fr-pair.is-war span:last-child { color: #ff8f84; font-weight: 700; }
   @media (max-width: 900px) {
+    html.fronts #livetracker { visibility: hidden; }
     #fronts {
       top: auto; left: var(--fr-left, 8px); right: 8px; bottom: var(--fr-sheet-bottom, 8px);
       width: auto; max-height: min(46vh, var(--fr-sheet-max, 46vh));
@@ -12557,6 +12579,7 @@ const FRONTS_STYLE = `
       top: var(--fr-top, 168px); left: auto; right: 8px; bottom: 8px;
       width: min(350px, 46vw); max-height: none;
     }
+    #fronts.is-folded { top: auto; bottom: 8px; width: auto; }
   }
   @media (pointer: coarse) {
     #fronts .fr-fold, #fronts .fr-civ { min-height: 36px; padding: 4px 11px; box-sizing: border-box; }
@@ -12980,7 +13003,20 @@ function frontsPositionPanel(panel) {
   const dock = document.getElementById("map-controls-dock")?.getBoundingClientRect();
   const frame = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
   const mini = frame && frame.width > 0 && frame.height > 0 ? frame : document.getElementById("mini")?.getBoundingClientRect();
-  const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
+  const areaTop = area && area.height ? Math.round(area.top + 8) : 64;
+  const belowHud = hud && hud.height ? Math.round(hud.bottom + 10) : areaTop;
+  // Only align to the minimap when it sits on the right side; in compact or
+  // Single Player layouts the minimap sits bottom-left and would push #fronts
+  // across the viewport onto #side.
+  const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
+  const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
+  const aboveMini = Boolean(onRight && mini.top > belowHud + 240);
+  const bottomVal = aboveMini ? Math.round(innerHeight - mini.top + 10) : 12;
+  const bottomPx = `${bottomVal}px`;
+  // When #playerhud leaves too little room below it on short or 200%-zoomed
+  // windows, anchor #fronts at the top of #maparea instead of crushing it into
+  // an unusable sliver; Hide folds it cleanly out of the way.
+  const top = innerHeight - belowHud - bottomVal >= 200 ? belowHud : areaTop;
   const topPx = `${top}px`;
   // Keep the narrow bottom-sheet clear of #side on tablets/landscape phones
   // and above the bottom map controls dock on phones.
@@ -12989,13 +13025,6 @@ function frontsPositionPanel(panel) {
     ? Math.max(8, Math.round(innerHeight - dock.top + 8)) : 8;
   const sheetBottomPx = `${sheetBottom}px`;
   const sheetMaxPx = `${Math.max(96, Math.round(innerHeight - top - sheetBottom))}px`;
-  // Only align to the minimap when it sits on the right side; in compact or
-  // Single Player layouts the minimap sits bottom-left and would push #fronts
-  // across the viewport onto #side.
-  const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
-  const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
-  const aboveMini = Boolean(onRight && mini.top > top + 240);
-  const bottomPx = `${aboveMini ? Math.round(innerHeight - mini.top + 10) : 12}px`;
   const setVar = (name, val) => { if (panel.style.getPropertyValue(name) !== val) panel.style.setProperty(name, val); };
   setVar("--fr-top", topPx);
   setVar("--fr-right", rightPx);
