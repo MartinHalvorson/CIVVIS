@@ -1278,6 +1278,63 @@ class LiveGenomeTest(unittest.TestCase):
         self.assertEqual([tag for tag in tags if tag in ladder], [], "none the ladder's list already arms")
         self.assertFalse({"founding-voyage", "founding-voyage-2"} <= set(tags), "one founding-voyage only")
 
+    def test_a_large_free_for_all_plays_its_own_genes_and_drops_the_deciders(self) -> None:
+        # large-table-force-on.txt adds; a withheld gene the decider plays by itself
+        # (`garrison-under-fire`) needs `--without`, one that is off already does not,
+        # and a seat keeps its own lane's gene.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            off, on, none = root / "off.txt", root / "on.txt", root / "none.txt"
+            off.write_text("garrison-under-fire\nmonument-first\nscience-seat-monuments\nsettle-sooner\n")
+            on.write_text("naval-recon-2\n")
+            none.write_text("")
+            asked = []
+
+            def run(command, **_):
+                asked.append(command)
+                without = [command[i + 1] for i, flag in enumerate(command) if flag == "--without"]
+                bad = next((tag for tag in without if tag in ("monument-first", "settle-sooner")), None)
+                return argparse.Namespace(
+                    returncode=2 if bad else 0, stdout="",
+                    stderr=f'civvis-orders: unknown --without treatment "{bad}"; this binary can' if bad else "")
+
+            def armed(**game):
+                args = game_args(genome="live", **game)
+                with patch.object(hotseat, "LARGE_TABLE_OFF_FILE", off), \
+                        patch.object(hotseat, "LARGE_TABLE_FORCE_FILE", on), \
+                        patch.object(hotseat, "HOTSEAT_FORCE_FILE", none), \
+                        patch.object(hotseat, "live_treatments",
+                                     return_value=(["recon-replacement", "monument-first"], "live")), \
+                        patch.object(hotseat.subprocess, "run", side_effect=run):
+                    return args, hotseat.live_genome(args, Path("/bin/civvis_orders"), root, lambda _: None)
+
+            args, record = armed(players=10, free_for_all=True)
+            self.assertEqual(args.treatments, ["recon-replacement", "naval-recon-2"])
+            self.assertEqual(args.withheld, ["garrison-under-fire", "science-seat-monuments"])
+            self.assertEqual(record["source"], "live + deploy/large-table-force-on.txt (1)"
+                                               " - deploy/large-table-force-off.txt (1)")
+            again = argparse.Namespace()
+            hotseat.kept_genome(again, root)
+            self.assertEqual(again.withheld, args.withheld, "--attach restarts the same seats")
+            lanes = {"science": ["science-seat-monuments"]}
+            self.assertEqual(hotseat.seat_withheld(args.withheld, lanes, "science"), ["garrison-under-fire"])
+            self.assertEqual(hotseat.seat_withheld(args.withheld, lanes, "culture"), args.withheld)
+            command = hotseat.brain_command(root, root / "o", Path("/bin/x"), "culture", ["a"], withheld=["b"])
+            self.assertEqual(command[command.index("--without") + 1], "b")
+
+            asked.clear()
+            args, record = armed(players=6, free_for_all=True)
+            self.assertEqual((args.treatments, args.withheld), (["recon-replacement", "monument-first"], []))
+            self.assertFalse([c for c in asked if "--without" in c])
+
+    def test_a_decider_that_cannot_say_what_it_withholds_withholds_nothing(self) -> None:
+        # A refused list would kill the seat's worker for the whole game.
+        with tempfile.TemporaryDirectory() as tmp:
+            for reply in (argparse.Namespace(returncode=2, stderr="no idea", stdout=""), OSError("gone")):
+                run = Mock(side_effect=[reply])
+                self.assertEqual(hotseat.withheld_from_decider(
+                    Path("/bin/x"), ["a"], ["b"], Path(tmp), run), [])
+
     def test_a_large_free_for_all_leaves_the_withheld_genes_off(self) -> None:
         # deploy/large-table-force-off.txt: measured at ten players on a Large map,
         # so a six-player table and a team game keep the ladder's whole list.
@@ -1293,6 +1350,7 @@ class LiveGenomeTest(unittest.TestCase):
             def armed(**game):
                 args = game_args(genome="live", **game)
                 with patch.object(hotseat, "LARGE_TABLE_OFF_FILE", off), \
+                        patch.object(hotseat, "LARGE_TABLE_FORCE_FILE", Path(tmp) / "no-file"), \
                         patch.object(hotseat, "HOTSEAT_FORCE_FILE", top), \
                         patch.object(hotseat, "live_treatments",
                                      return_value=(["recon-replacement", "monument-first"],
@@ -1313,13 +1371,15 @@ class LiveGenomeTest(unittest.TestCase):
                 self.assertEqual(args.treatments, whole, game)
                 self.assertNotIn("large-table", record["source"])
 
-    def test_the_shipped_withheld_list_names_genes_some_list_arms(self) -> None:
-        # A misspelt tag withholds nothing and says nothing.
+    def test_the_shipped_large_table_lists_name_registered_genes_once(self) -> None:
+        # A misspelt tag turns nothing on or off and says nothing.
+        genes = (hotseat.HERE.parent / "src" / "ai" / "advanced" / "genes.rs").read_text(encoding="utf-8")
+        registered = set(re.findall(r'Gene \{ tag: "([^"]+)"', genes))
         withheld = hotseat.hotseat_treatments(hotseat.LARGE_TABLE_OFF_FILE)
-        self.assertTrue(withheld, hotseat.LARGE_TABLE_OFF_FILE)
-        armed = {*hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8")),
-                 *hotseat.hotseat_treatments()}
-        self.assertEqual([tag for tag in withheld if tag not in armed], [])
+        played = hotseat.hotseat_treatments(hotseat.LARGE_TABLE_FORCE_FILE)
+        self.assertTrue(withheld and played)
+        self.assertEqual([tag for tag in withheld + played if tag not in registered], [])
+        self.assertEqual(set(withheld) & set(played), set(), "a gene is on or off")
 
     def test_live_is_the_default_and_stock_is_asked_for(self) -> None:
         for flags, want in (([], "live"), (["--genome", "stock"], "stock")):
