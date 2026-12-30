@@ -117,6 +117,14 @@ impl Game {
 
     /// Foreign Trade, leader abilities and trade buildings grant route slots.
     /// Commercial Hubs and Harbors unlock their respective trade building.
+    /// EXPERIMENT, never merged: whether `pid` is the measured seat, the one
+    /// major without the rivals' handicap, from turn 20 on.
+    pub(crate) fn exp_free_routes(&self, pid: usize) -> bool {
+        self.turn >= 20
+            && self.players.get(pid).is_some_and(|player| player.is_major())
+            && !self.takes_handicap(pid)
+    }
+
     pub fn trade_capacity(&self, pid: usize) -> i64 {
         if let Some(capacity) = self.observed_trade_capacity.get(&pid) {
             return *capacity;
@@ -137,6 +145,7 @@ impl Game {
         let names = TradeRouteNames::get();
         let has_carthage = self.grants_city_state_unique_bonus(pid, "Carthage");
         let mut cap = tree_capacity + leader_routes;
+        let exp_free = self.exp_free_routes(pid);
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let city = &self.cities[&cid];
@@ -147,6 +156,7 @@ impl Game {
                 // Commercial Hub and Harbor district rows attach no such modifier.
                 if self.city_has_active_building_family(city, names.market)
                     || self.city_has_active_building_family(city, names.lighthouse)
+                    || exp_free
                 {
                     cap += 1;
                 }

@@ -458,6 +458,21 @@ impl Game {
         self.reconcile_closed_border_units(Some(pid));
         self.lose_what_an_enemy_stands_on(pid);
         self.process_routes(pid);
+        if self.exp_free_routes(pid) {
+            // EXPERIMENT, never merged: a Trader for every slot without one.
+            let home = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos);
+            let idle = self
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| self.units[uid].kind == "trader")
+                .count() as i64;
+            let short = self.trade_capacity(pid) - self.active_routes(pid) - idle;
+            if let Some(home) = home {
+                for _ in 0..short.clamp(0, 2) {
+                    self.place_new_unit("trader", pid, home);
+                }
+            }
+        }
         self.process_great_people(pid);
         // Districts and buildings score a competition for being *maintained*,
         // so they pay once a turn like the yields above.
