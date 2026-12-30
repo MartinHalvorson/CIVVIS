@@ -608,3 +608,119 @@ fn mirror_standings_survive_the_followers_save_load_without_revealing_the_map() 
     assert!(session.mirror_standings().is_none());
     assert!(session.state()["players"][1]["mirror_standing"].is_null());
 }
+
+fn watched_after(turns: u32) -> Session {
+    let mut session = Session::new(Params {
+        spectate: true,
+        ..params()
+    });
+    session.autoplay(turns);
+    session
+}
+
+/// The figure a row of the standings shows for each box, by the box's name.
+const SHOWN: [(&str, &[&str]); 18] = [
+    ("cities", &["cities"]),
+    ("loyalty", &["avg_loyalty_per_turn"]),
+    ("population", &["population"]),
+    ("housing", &["avg_housing_surplus"]),
+    ("food", &["avg_food_surplus"]),
+    ("p10_happiness", &["p10_amenity_surplus"]),
+    ("happiness", &["avg_amenity_surplus"]),
+    ("production", &["production_base"]),
+    ("production_effective", &["production_effective"]),
+    ("science", &["yields", "science"]),
+    ("culture", &["yields", "culture"]),
+    ("faith", &["yields", "faith"]),
+    ("tourism", &["tourism_per_turn"]),
+    ("gold", &["gold_per_turn"]),
+    ("units", &["unit_count"]),
+    ("suzerain", &["suzerain_count"]),
+    ("wonders", &["wonder_count"]),
+    ("score", &["score"]),
+];
+
+#[test]
+fn every_box_of_the_standings_tells_what_makes_its_figure() {
+    let mut session = watched_after(60);
+    let players = session.state()["players"].clone();
+    for pid in 0..2 {
+        let told = stat_sources(&session, &format!("/stat-sources?player={pid}"));
+        assert_eq!(told["known"], true);
+        assert_eq!(told["turn"], session.game.turn);
+        for (key, path) in SHOWN {
+            let stat = &told["stats"][key];
+            let shown = path.iter().fold(&players[pid], |row, step| &row[*step]);
+            let (shown, total) = (shown.as_f64().unwrap(), stat["total"].as_f64().unwrap());
+            assert!((shown - total).abs() < 0.051, "{key}: {shown} and {total}");
+            // As printed, to the tenth, the lines are the whole of it.
+            let lines = stat["lines"].as_array().unwrap();
+            let tenths = |value: &Value| (value["amount"].as_f64().unwrap() * 10.0).round() as i64;
+            let sum: i64 = lines.iter().map(tenths).sum();
+            assert!(lines.len() <= STAT_LINES, "{key}: {}", lines.len());
+            if !lines.is_empty() {
+                assert_eq!(sum, (total * 10.0).round() as i64, "{key}: {lines:?}");
+            }
+        }
+        assert!(told["stats"]["military"]["total"].as_f64().unwrap() > 0.0);
+    }
+
+    let city = session.game.player_city_ids(0)[0];
+    let told = stat_sources(&session, &format!("/stat-sources?player=0&city={city}"));
+    let cities = session.state()["cities"].clone();
+    let row = cities.as_array().unwrap().iter();
+    let row = row.clone().find(|row| row["id"] == city).unwrap();
+    assert_eq!(told["stats"]["science"]["total"], row["yields"]["science"]);
+    assert_eq!(told["stats"]["food"]["total"], row["yields"]["food"]);
+    assert_eq!(told["stats"]["production"]["total"], row["production_base"]);
+}
+
+#[test]
+fn a_seat_is_not_told_what_makes_a_rivals_figures() {
+    let mut session = watched_after(60);
+    session.set_view_player(Some(0)).unwrap();
+    let own = stat_sources(&session, "/stat-sources?player=0");
+    assert_eq!(own["known"], true);
+    assert!(own["stats"]["science"].is_object());
+
+    let met = session.game.has_met(0, 1);
+    let rival = stat_sources(&session, "/stat-sources?player=1");
+    assert_eq!(rival["known"], false);
+    let told: Vec<&String> = rival["stats"].as_object().unwrap().keys().collect();
+    assert_eq!(told, if met { vec!["score"] } else { vec![] });
+    let row = &session.state()["players"][1];
+    assert!(row["production_base"].is_null() && row["production_effective"].is_null());
+
+    let city = session.game.player_city_ids(1)[0];
+    let inside = stat_sources(&session, &format!("/stat-sources?player=1&city={city}"));
+    if inside["known"] == false {
+        assert!(inside["stats"].as_object().unwrap().is_empty());
+    }
+    for wrong in ["", "?player=99", "?player=x", "?player=0&city=99999"] {
+        let answer = stat_sources(&session, &format!("/stat-sources{wrong}"));
+        assert!(answer["error"].is_string(), "{wrong}: {answer}");
+    }
+}
+
+#[test]
+fn a_long_box_tells_its_smallest_lines_together() {
+    let line = |at: usize| StatLine {
+        label: format!("line {at}"),
+        count: at % 3,
+        amount: at as f64 + 0.25,
+    };
+    let lines: Vec<StatLine> = (1..=20).map(line).collect();
+    let told = stat_box(StatSources {
+        total: lines.iter().map(|line| line.amount).sum(),
+        lines,
+        ..StatSources::default()
+    });
+    let lines = told["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), STAT_LINES);
+    assert_eq!(lines[STAT_LINES - 1]["label"], "7 smaller sources");
+    let sum: f64 = lines
+        .iter()
+        .map(|line| line["amount"].as_f64().unwrap())
+        .sum();
+    assert!((sum - 215.0).abs() < 1e-6, "{sum}");
+}

@@ -391,7 +391,8 @@ const PLAYER_HUD_HEAD_EXPLAIN = {
   food:"Average food left per city after feeding its citizens. More means faster growth.",
   p10_happiness:"Happiness near the bottom of its cities (10th percentile), so one unhappy city does not set it. Click a cell to go to the city there.",
   happiness:"Average amenities beyond what each city needs. 3 or more is happy; below 0 hurts.",
-  production:"Production per turn, all cities.", science:"Science per turn.",
+  production:"Production per turn, all cities, whatever they are building.",
+  production_effective:"Production that goes into what the cities are building now. A city with 6 and +100% toward ships puts 12 into a ship.", science:"Science per turn.",
   culture:"Culture per turn.", tourism:"Tourism per turn: its culture’s pull on other civs.",
   faith:"Faith per turn. * means it founded a religion.", gold:"Gold per turn after costs.",
   units:"Units it fields, of every kind.", military:"Strength of its fighting units.",
@@ -410,6 +411,8 @@ function hudExplainBox() {
 }
 function hideHudExplain() {
   clearTimeout(hudExplainTimer);
+  clearInterval(hudStatTimer);
+  hudStatCell = null;
   const box = document.getElementById("hudexplain");
   if (box) box.hidden = true;
 }
@@ -420,12 +423,151 @@ function showHudExplain(head) {
     : PLAYER_HUD_HEAD_EXPLAIN[key];
   if (!text || !head.isConnected) return hideHudExplain();
   const box = hudExplainBox();
+  box.className = "";
   box.innerHTML = `<b>${PLAYER_HUD_HEAD_LABELS[key][1]}</b>${text}<small>Click to sort · drag to move</small>`;
   box.hidden = false;
   const at = head.getBoundingClientRect(), width = box.offsetWidth;
   box.style.left = `${Math.max(6, Math.min(at.left, innerWidth - width - 6))}px`;
   box.style.top = `${at.bottom + 4}px`;
 }
+
+// ------------------------------------------------ what a figure is made of
+// Resting on a figure opens what makes it: Poland's Science, by Campus, Library
+// and city-state (operator, 2026-12-30: "if you hover over a given box (like
+// poland sci) you get a quick breakdown of how poland is getting all their
+// science ... lets do this for everything"). The engine takes the figure apart
+// (`GET /stat-sources`, src/game/stat_sources.rs) when a row is pointed at, all
+// its figures at once, so going along the row asks nothing more. A cell the
+// engine has no lines for, the odds or the age, tells what its tooltip did.
+//
+// PROD is two figures since then ("lets also split prod into base prod and
+// effective prod"): what the cities make whatever they build, and what goes
+// into the builds at hand. Of a rival under fog only the public figure is known.
+function productionRow(key, player) {
+  const base = player.production_base ?? player.yields?.production, effective = player.production_effective ?? null;
+  return key === "production" ? [key, "B PROD", base, `Base production: ${exactStat(base)} per turn`]
+    : [key, "E PROD", effective, effective === null ? "Effective production: not shown to this view"
+      : `Effective production: ${exactStat(effective)} per turn toward what is being built`];
+}
+function playerHudCityYield(city, key) {
+  return playerHudCityFigure(key === "production" ? city.production_base ?? city.yields?.production
+    : key === "production_effective" ? city.production_effective : city.yields?.[key]);
+}
+const playerHudYieldName = key => key === "production" ? "base production"
+  : key === "production_effective" ? "effective production" : key;
+
+// The box stands in for the browser's own tooltip, which would open over it.
+function explainedCell(column, markup) {
+  return column.key === "lock" || column.key === "watch" ? markup : markup.replaceAll(' title="', ' data-tip="');
+}
+
+const hudStatAnswers = new Map();
+let hudStatCell = null, hudStatShown = "", hudStatAsking = false, hudStatTimer = 0;
+const hudStatRow = cell => {
+  const row = cell.closest(".diplomacy-card"), of = cell.dataset.hudCiv ?? row?.querySelector("[data-hud-civ]")?.dataset.hudCiv;
+  const city = cell.dataset.hudOfCity;
+  return {player:Number(of), city:city === undefined ? null : Number(city), key:`${of}:${city ?? ""}`};
+};
+// A figure's answer is good for the turn on the page. At full speed the engine
+// is a turn ahead of it, and a page looking back at an old turn has none.
+const hudStatFresh = held => held && held.turn === state?.turn && held.seed === state?.seed && held.view === state?.view_player;
+function hudStatAnswer(row) {
+  const held = hudStatAnswers.get(row.key);
+  if (!hudStatFresh(held) && !hudStatAsking) {
+    const asked = {turn:state.turn, seed:state.seed, view:state.view_player, answer:null};
+    hudStatAsking = true;
+    fetchJSON(`/stat-sources?player=${row.player}` + (row.city === null ? "" : `&city=${row.city}`)).catch(() => null).then(answer => {
+      hudStatAsking = false;
+      if (hudStatAnswers.size > 40) hudStatAnswers.clear();
+      const ahead = answer?.stats ? answer.turn - asked.turn : NaN;
+      hudStatAnswers.set(row.key, {...asked, answer:ahead >= 0 && ahead <= 2 ? answer : null});
+      if (hudStatCell) drawHudStat();
+    });
+  }
+  return held && held.seed === state?.seed && held.view === state?.view_player ? held : null;
+}
+
+// Tenths only where a line of the box has some, so the points line up.
+function hudStatNumber(value, tenths) {
+  const size = Math.abs(value).toLocaleString("en-US", {minimumFractionDigits:tenths ? 1 : 0, maximumFractionDigits:tenths ? 1 : 0});
+  return `${value < 0 ? "−" : ""}${size}`;
+}
+function hudStatLines(stat, key) {
+  const tenths = [stat.total, ...stat.lines.map(line => line.amount)].some(value => value % 1);
+  const pair = (name, said, tone = "") => `<span class="hud-stat-name">${name}</span><span class="hud-stat-said${tone}">${said}</span>`;
+  const total = `${PLAYER_HUD_AVERAGES.has(key) && stat.total > 0 ? "+" : ""}${hudStatNumber(stat.total, tenths)}`;
+  const facts = stat.facts.map(([name, said]) => pair(escapeAttr(name), escapeAttr(said))).join("");
+  const lines = stat.lines.map(line => pair(escapeAttr(line.label) + (line.count ? ` <i>×${line.count}</i>` : ""),
+    hudStatNumber(line.amount, tenths), line.amount < 0 ? " less" : " sum")).join("");
+  const list = !stat.list ? "" : `<em>${escapeAttr(stat.list.title)}</em>` +
+    stat.list.rows.map(([name, said]) => pair(escapeAttr(name), escapeAttr(said))).join("");
+  return {total, body:[facts, lines, list].filter(Boolean).map(part => `<div class="hud-stat-part">${part}</div>`).join("")};
+}
+function drawHudStat() {
+  const cell = hudStatCell;
+  if (!cell?.isConnected || !state) return hideHudExplain();
+  const key = cell.dataset.hudCol, row = hudStatRow(cell), player = state.players?.[row.player];
+  const tip = cell.querySelector("[data-tip]")?.dataset.tip ?? cell.dataset.tip ?? "";
+  if (!player) return hideHudExplain();
+  const city = row.city === null ? null : state.cities?.find(one => one.id === row.city);
+  const counted = PLAYER_HUD_COLUMN_BY_KEY.get(key)?.block === "stats" && key !== "game_elo";
+  const held = counted ? hudStatAnswer(row) : null, stat = held?.answer?.stats?.[key];
+  let [first, ...rest] = tip.split(" · ").filter(Boolean);
+  let total = "", body = "";
+  // "Game ELO est · 1550 · 7 above its own": the heading has said the first.
+  if (key === "game_elo" && rest.length > 1) { first = ""; total = escapeAttr(rest.shift()); }
+  if (stat) ({total, body} = hudStatLines(stat, key));
+  else {
+    // What the page itself has to say: its own tooltip, a line each.
+    body = [first, ...rest].filter(Boolean).map(line => `<p>${escapeAttr(line)}</p>`).join("");
+    if (counted && held?.answer && !held.answer.known) body += `<p class="hud-stat-note">What makes it is hidden from this view.</p>`;
+  }
+  if (!body && !total) return hideHudExplain();
+  const does = stat && row.city === null ? rest.find(part => /^(Watch|Open|Close|Go to|List|Hide) /.test(part)) : "";
+  const html = `<b class="hud-stat-head"><span>${escapeAttr(city?.name ?? player.civ)} · ${escapeAttr(PLAYER_HUD_HEAD_LABELS[key]?.[1] ?? "")}</span>` +
+    `<span>${total}</span></b>${body}${does ? `<small>Click to ${escapeAttr(does[0].toLowerCase() + does.slice(1))}</small>` : ""}`;
+  const box = hudExplainBox();
+  if (html !== hudStatShown || box.hidden) {
+    box.className = "hud-stat-box";
+    box.innerHTML = hudStatShown = html;
+    box.hidden = false;
+  }
+  // Under its cell, or over it where the page ends first.
+  const at = cell.getBoundingClientRect(), {offsetWidth:width, offsetHeight:height} = box;
+  const under = at.bottom + 5, top = under + height <= innerHeight - 6 ? under : at.top - height - 5;
+  box.style.left = `${Math.max(6, Math.min(at.left, innerWidth - width - 6))}px`;
+  box.style.top = `${top >= 6 ? top : Math.max(6, innerHeight - height - 6)}px`;
+}
+function showHudStat(cell) {
+  hudStatCell = cell;
+  clearInterval(hudStatTimer);
+  // The turns go on under the pointer, and a row may change its civilization.
+  hudStatTimer = setInterval(drawHudStat, 250);
+  drawHudStat();
+}
+const hudStatCellAt = event => event.target?.closest?.("#playerhud .diplomacy-card [data-hud-col]:not(.hud-city-blank)");
+document.addEventListener("pointerover", event => {
+  // A finger opens it by holding a figure (app_touch.js), and it stays.
+  const cell = event.pointerType === "touch" ? null : hudStatCellAt(event);
+  if (!cell || cell.contains(event.relatedTarget)) return;
+  if (cell.dataset.hudCol === "lock" || cell.dataset.hudCol === "watch") return;
+  clearTimeout(hudExplainTimer);
+  // Once one is open the next opens at once, as a menu does.
+  hudExplainTimer = setTimeout(() => showHudStat(cell), hudStatLeft + 300 > performance.now() ? 0 : 160);
+});
+let hudStatLeft = -1e9;
+document.addEventListener("pointerout", event => {
+  const cell = event.pointerType === "touch" ? null : hudStatCellAt(event);
+  if (!cell || cell.contains(event.relatedTarget)) return;
+  if (hudStatCell) hudStatLeft = performance.now();
+  hideHudExplain();
+});
+document.addEventListener("focusin", event => {
+  const cell = hudStatCellAt(event);
+  if (cell && cell.matches(":focus-visible") && !/^(lock|watch)$/.test(cell.dataset.hudCol)) showHudStat(cell);
+});
+document.addEventListener("focusout", event => { if (hudStatCellAt(event)) hideHudExplain(); });
+
 const hudExplainHead = event => event.target?.closest?.("#playerhud .hud-head-cell[data-hud-col]");
 document.addEventListener("pointerover", event => {
   const head = hudExplainHead(event);

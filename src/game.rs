@@ -566,7 +566,9 @@ mod government_legacies;
 mod great_people;
 mod growth;
 mod hidden_future_tree;
+mod notes;
 mod policy_ledger;
+mod stat_sources;
 mod unseen_units;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
@@ -865,6 +867,7 @@ mod zone_of_control;
 
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
+pub(crate) use stat_sources::{ProductionRates, StatLine, StatSources};
 
 #[cfg(test)]
 mod area_damage_unit_removal_tests;
@@ -15364,6 +15367,22 @@ impl Game {
         self.military_power_reading(pid, ribbon)
     }
 
+    /// What `u` adds to its owner's military strength.
+    #[inline]
+    fn unit_military_power(&self, power_table: &UnitPowerTable, u: &Unit) -> f64 {
+        let base = power_table
+            .military_strength
+            .get(u.kind.id() as usize)
+            .copied()
+            .unwrap_or_else(|| Self::unit_military_strength(&self.rules.units[u.kind]));
+        let bonus = if u.formation == 0 {
+            0.0
+        } else {
+            self.unit_formation_bonus(u)
+        };
+        (base + bonus) * u.hp as f64 / 100.0
+    }
+
     /// `DiplomacyRibbon.lua` rounds `GetMilitaryStrengthWithoutTreasury`.
     /// Round the sum once, including any units outside the observer's sight.
     fn military_power_reading(&self, pid: usize, ribbon: bool) -> f64 {
@@ -15372,17 +15391,7 @@ impl Game {
             let mut sum = 0.0;
             for &uid in uids {
                 let u = &self.units[&uid];
-                let base = power_table
-                    .military_strength
-                    .get(u.kind.id() as usize)
-                    .copied()
-                    .unwrap_or_else(|| Self::unit_military_strength(&self.rules.units[u.kind]));
-                let bonus = if u.formation == 0 {
-                    0.0
-                } else {
-                    self.unit_formation_bonus(u)
-                };
-                sum += (base + bonus) * u.hp as f64 / 100.0;
+                sum += self.unit_military_power(power_table, u);
             }
             sum
         });
