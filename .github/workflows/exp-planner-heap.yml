@@ -1,0 +1,76 @@
+name: exp-planner-heap
+on:
+  pull_request:
+    paths: [".github/workflows/exp-planner-heap.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4081d9eb18cfcdb40ff4389af5a9d545737567fc
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: |
+          set -euo pipefail
+          mkdir -p /tmp/out
+          cat > /tmp/build.py <<'PYEND'
+          import sys, shutil
+          sys.path[:0] = ['tools']
+          from pathlib import Path
+          import civ6_embedded_orders as worker
+          worker.build(Path('/tmp/out/plain.wasm'), 4, symbols=True)
+          p = Path('src/lib.rs'); text = p.read_text()
+          mine = "static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);"
+          assert text.count(mine) == 1
+          p.write_text(text.replace(mine, "static GLOBAL: std::alloc::System = std::alloc::System;"))
+          worker.build(Path('/tmp/out/nopools.wasm'), 4, symbols=True)
+          p.write_text(text.replace(mine, "static GLOBAL: probe::Traced = probe::Traced;") + """
+          #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
+          mod probe {
+              use std::alloc::{GlobalAlloc, Layout, System};
+              static UNDER: crate::pools::Pooled<System> = crate::pools::Pooled::new(System);
+              #[link(wasm_import_module = "probe")]
+              extern "C" {
+                  fn born(at: *mut u8, bytes: usize);
+                  fn gone(at: *mut u8);
+              }
+              pub struct Traced;
+              unsafe impl GlobalAlloc for Traced {
+                  unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+                      let p = UNDER.alloc(l);
+                      born(p, l.size());
+                      p
+                  }
+                  unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+                      let p = UNDER.alloc_zeroed(l);
+                      born(p, l.size());
+                      p
+                  }
+                  unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+                      gone(p);
+                      UNDER.dealloc(p, l)
+                  }
+                  unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+                      gone(p);
+                      let q = UNDER.realloc(p, l, n);
+                      born(q, n);
+                      q
+                  }
+              }
+          }
+          """)
+          worker.snapshot = lambda built, output: shutil.copy(built, output)
+          worker.build(Path('/tmp/out/traced.wasm'), 4, symbols=True)
+          PYEND
+          CIVVIS_WORKSHOP_CARGO_DIR=target python3 -u /tmp/build.py 2>&1 | grep -v "Compiling\|Downloaded"
+          ls -l /tmp/out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-heap
+          path: /tmp/out/*.wasm
+          retention-days: 5
