@@ -914,9 +914,9 @@ fn main() {
             "pulse": pulse, "samples": samples, "holdouts": faith_trace,
             "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
                 .filter(|(name, _)| name.starts_with("condemned:"))
-                .map(|(_, n)| *n as i64).sum::<i64>()).collect::<Vec<_>>(),
+                .map(|(_, n)| *n).sum::<i64>()).collect::<Vec<_>>(),
             "inquisition": majors.iter().map(|&pid| game.players[pid].counters
-                .get("inquisition").map_or(0, |n| *n as i64)).collect::<Vec<_>>(),
+                .get("inquisition").copied().unwrap_or(0)).collect::<Vec<_>>(),
         });
         if let Some(plan) = &roster {
             let labels = &plan.tables[&seed];
