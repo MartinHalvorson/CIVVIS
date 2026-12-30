@@ -89,7 +89,7 @@ impl AdvancedAi {
                     ))
                 && !self.capture_stood_down_holds(g, city.id)
                 && !Self::should_defer_city_capture(g, pid, city.id)
-                && self.war_staging_route(g, pid, owner, city.pos).is_some()
+                && self.army_reaches_staging(g, pid, owner, city.pos)
         };
         let kept = committed
             .and_then(|id| g.cities.get(&id))
