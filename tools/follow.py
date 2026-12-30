@@ -294,7 +294,40 @@ def rivals_mod(run_dir):
     if not cache.get("rival_mods"):
         return None
     from civ6_control import rival_mods  # noqa: PLC0415 - read only for a modded game
-    return rival_mods.label_for_ids(cache["rival_mods"])
+    # Two releases of one mod share its id: the Hot Seat table says which it is.
+    return rival_mods.label_for_ids(cache["rival_mods"], hotseat_table(run_dir).get("rival_mods"))
+
+
+def hotseat_table(run_dir):
+    """The table a Hot Seat seat's run belongs to, as its launcher wrote it
+    (`table.json` beside the seats' folders); empty for any other run."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.realpath(run_dir)), "table.json"),
+                  encoding="utf-8") as handle:
+            table = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return table if isinstance(table, dict) else {}
+
+
+def table_seats(run_dir):
+    """The lane of every other CIVVIS seat at a Hot Seat table, by the seat the
+    page draws it in; empty for any other run.
+
+    The page puts the seat it shows first and keeps the others in the game's own
+    order (`mirror::host_major_seat_map`). Series 5 Game 9 has five CIVVIS seats
+    and five on RHAI, and the page called all nine others RHAI (operator,
+    2026-12-30: "the game looks to have 9 rhais").
+    """
+    from hotseat_options import AGENT_LANES  # noqa: PLC0415 - read only at a table
+    table = hotseat_table(run_dir)
+    shown = re.search(r"-p(\d+)$", os.path.basename(os.path.normpath(run_dir)))
+    agents, slots = table.get("agents"), table.get("civvis_slots")
+    if not shown or not isinstance(agents, list) or not isinstance(slots, list):
+        return {}
+    shown = int(shown[1])
+    return {slot + (slot < shown): AGENT_LANES[agent] for agent, slot in zip(agents, slots)
+            if isinstance(slot, int) and slot != shown and agent in AGENT_LANES}
 
 
 def mirror_axis(height):
@@ -764,7 +797,8 @@ def start_visible_server(run_dir, players, keep_reporting=None):
                 game, _ = rebuild(run_dir, players)
                 if game is not None:
                     http_post(PORT, "/load",
-                              mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir)))
+                              mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir),
+                                                table_seats(run_dir)))
             hold_the_frame()
             refresh_mirror_page(process.pid)
             # Chrome reconnects after the server answers and may restore its
@@ -837,18 +871,21 @@ def decider_lane(run_dir):
     return None
 
 
-def mirror_frame_body(game, lane=None, rivals=None):
+def mirror_frame_body(game, lane=None, rivals=None, seats=None):
     """Publish the board and its restricted, paused view in one transaction.
 
     `lane` rides along as `mirror_strategy` so the frame also says what our
-    seat is playing, and `rivals` as `mirror_rivals`, the AI mod the others
-    play with. A server that predates a field ignores it.
+    seat is playing, `rivals` as `mirror_rivals`, the AI mod the others play
+    with, and `seats` as `mirror_seats`, the lanes of the other seats that are
+    CIVVIS too. A server that predates a field ignores it.
     """
     body = {"game": game, "mirror_player": 0}
     if lane:
         body["mirror_strategy"] = lane
     if rivals:
         body["mirror_rivals"] = rivals
+    if seats:
+        body["mirror_seats"] = seats
     return json.dumps(body).encode()
 
 
@@ -1514,7 +1551,8 @@ def main():
             continue
 
         try:
-            body = mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir))
+            body = mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir),
+                                     table_seats(run_dir))
             answer = json.loads(http_post(PORT, "/load", body))
         except Exception as error:
             log(f"could not publish: {error}")

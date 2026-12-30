@@ -380,9 +380,31 @@ class LabSeat(unittest.TestCase):
         rhai_id = rival_mods.REGISTRY["rhai-5"].mod_id
         treated.event("base", self.good)
         self.assertIn("wrong seat", treated.fault)
+        for observed in [None, "rhai-5", [rhai_id, rival_mods.OWN_MOD_ID], [rhai_id, "unknown"]]:
+            with self.subTest(observed=observed):
+                treated.fault = None
+                treated.event("base", {**self.good, "rival_mods": observed})
+                self.assertIn("wrong seat", treated.fault or "")
         treated.fault = None
-        treated.event("base", {**self.good, "rival_mods": [rhai_id]})
+        treated.event("base", {**self.good, "rival_mods": [rhai_id.upper()]})
         self.assertIsNone(treated.fault)
+
+    def test_own_and_trial_mods_use_their_own_install_options(self):
+        from civ6_control import rival_mods
+
+        for name, trial in [(rival_mods.OWN_NAME, False), (rival_mods.TRIAL_NAME, True)]:
+            self.args.rival_mods = seat.rival_mod_names(name)
+            game = seat.Seat(self.args, self.binary)
+            with mock.patch.object(lab.Game, "prepare"), mock.patch.object(lab, "BROKEN_OFF", threading.Event()), \
+                    mock.patch.object(rival_mods, "sync") as sync:
+                game.prepare()
+            sync.assert_called_once_with(game.root / lab.DOCUMENTS / "Mods", [], own=not trial, trial=trial)
+            self.assertEqual(game.controller_config()["AiFixSeats"], "1,2,3,4,5")
+            mod_id = rival_mods.TRIAL_MOD_ID if trial else rival_mods.OWN_MOD_ID
+            game.event("base", {**self.good, "rival_mods": [mod_id]})
+            self.assertIsNone(game.fault)
+        with self.assertRaises(argparse.ArgumentTypeError):
+            seat.rival_mod_names("rhai-5,rhai-5-227")
 
 
 if __name__ == "__main__":

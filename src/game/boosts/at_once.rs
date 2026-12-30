@@ -102,6 +102,8 @@ impl Game {
         }
         if !self.is_finished() && self.current == pid && self.players[pid].alive {
             self.earn_boosts_now(pid);
+            // A boost can finish a city-state's quest.
+            self.end_broken_levies();
         }
     }
 

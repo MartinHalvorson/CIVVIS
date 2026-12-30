@@ -223,6 +223,14 @@ impl Game {
             .or_else(|| self.religion_or_majority_of(pid))
     }
 
+    /// Whether this board may hold only part of `pid`'s empire: it has a public
+    /// record of it, and `pid` is not the simulated seat whose own view this is
+    /// (that one holds all of its own cities as they are).
+    pub(crate) fn knows_only_the_public_record_of(&self, pid: usize) -> bool {
+        let own_view = self.observed_by == Some(pid) && self.host_observed.is_empty();
+        !own_view && self.observed_public_empire_stats.contains_key(&pid)
+    }
+
     /// The religion a majority of `pid`'s cities follow — the shipped test for
     /// a civilization being converted (`GetReligionInMajorityOfCities`,
     /// WorldRankings.lua:2049): the host's answer where the mirror recorded
@@ -237,7 +245,7 @@ impl Game {
         // list may cover only part of the empire. Missing host majority data
         // cannot establish conversion from that subset. The mirror supplies
         // our own majority from its complete current owned-city export.
-        if self.observed_public_empire_stats.contains_key(&pid) {
+        if self.knows_only_the_public_record_of(pid) {
             return None;
         }
         self.cities.with_ids_for_owner(pid, |cids| {
@@ -337,6 +345,26 @@ impl Game {
             .filter(|target| *target > 0)
     }
 
+    /// The visiting tourists `pid` needs for a Culture Victory: the host's or
+    /// the view's own number, else one more than the most any living major
+    /// outside its team keeps at home on this board.
+    pub(crate) fn culture_visitors_needed(&self, pid: usize) -> i64 {
+        self.observed_culture_target(pid).unwrap_or_else(|| {
+            1 + self
+                .players
+                .iter()
+                .filter(|other| {
+                    other.is_major()
+                        && other.alive
+                        && other.id != pid
+                        && !self.same_team(pid, other.id)
+                })
+                .map(|other| self.domestic_tourists(other.id))
+                .max()
+                .unwrap_or(0)
+        })
+    }
+
     /// The host's own turns until `pid` wins on Culture, when observed: see
     /// `ObservedPublicEmpireStats::culture_turns_to_victory`. A native game
     /// has none.
@@ -389,18 +417,8 @@ impl Game {
         }
         .clamp(0.0, 100.0);
 
-        let rival_domestic = self
-            .observed_culture_target(pid)
-            .map(|target| target - 1)
-            .unwrap_or_else(|| {
-                living_majors
-                    .iter()
-                    .filter(|candidate| **candidate != pid && !self.same_team(pid, **candidate))
-                    .map(|candidate| self.domestic_tourists(*candidate))
-                    .max()
-                    .unwrap_or(0)
-            });
-        let culture_target = rival_domestic + 1;
+        let culture_target = self.culture_visitors_needed(pid);
+        let rival_domestic = culture_target - 1;
         let leading_domestic = all_majors
             .iter()
             .map(|candidate| self.domestic_tourists(*candidate))

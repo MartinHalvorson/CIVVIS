@@ -7,6 +7,7 @@ from itertools import pairwise
 import re
 from string import ascii_letters
 import subprocess
+import sys
 from pathlib import Path
 
 from .emit import Output
@@ -51,6 +52,9 @@ _SHORT = _CALLS | _REGISTERS | _POWERS
 _TOKEN = re.compile(r"\b([MN]\.\w+\(|[qstuvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 _WORD_SLOT = re.compile(r"m\[\(([qstuvw]\d+|r\[\d+\])\+(\d+)\)/4\]")
+# Three of four calls to the word OR have a zero. Answer those in place. AND
+# and XOR meet one less often: the same for them gained nothing.
+_EITHER_ZERO = re.compile(r"\bN\.bor\(([qstvw]\d+),([qstvw]\d+)\)")
 _OPERAND = re.compile(r"(?<=[,(])\(([\w\[\]+*/%^-]+)\)(?=[,)])")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
@@ -156,13 +160,16 @@ end
 # library that changed its mind, simply keeps the compiled form.
 I = b"\x7f"
 NATIVE = {
-    "memchr": (re.compile(r"6memchr6memchr6memchr$"), (I * 4, b"")),
+    "memchr": (re.compile(r"6memchr6memchr6memchr$|4core5slice6memchr14memchr_aligned$"), (I * 4, b"")),
     "memmem": (re.compile(r"6memmem8searcher(21searcher_kind_two_way|36searcher_kind_two_way_with_prefilter)$"),
                (I * 7, b"")),
     "link_words": (re.compile(r"6mirror15embedded_search10link_words$"), (I * 5, b"")),
     "line_break": (re.compile(r"6mirror15embedded_search10line_break$"), (I * 3, b"")),
     "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
-    "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
+    "same_bytes": (re.compile(r"17civvis_foundation7specmap10same_bytes$"), (I * 4, I)),
+    "roundf": (re.compile(r"^roundf$"), (b"\x7d", b"\x7d")),
+    # Without its second argument when every caller passes the same one.
+    "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b""), (I, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
                      (I, I)),
     "json_tape": (re.compile(r"6mirror9json_tape3lay$"), (I * 6, I)),
@@ -175,10 +182,19 @@ def natives(m: Module) -> dict[int, str]:
     found = {}
     for i, name in m.names.items():
         if i < len(m.signatures):
-            for key, (pattern, signature) in NATIVE.items():
-                if pattern.search(name) and m.types[m.signatures[i]] == signature:
+            for key, (pattern, *signatures) in NATIVE.items():
+                if pattern.search(name) and m.types[m.signatures[i]] in signatures:
                     found[i] = key
     return found
+
+
+def reshaped(m: Module) -> list[str]:
+    """The functions above that this build passes other arguments, and so runs
+    in translated form. The answers stay right, only slower."""
+    own = natives(m)
+    names = {i: re.sub(r"(\.\d+)+$", "", name) for i, name in m.names.items()
+             if i < len(m.signatures) and i not in own}
+    return sorted({key for name in names.values() for key, (pattern, *_) in NATIVE.items() if pattern.search(name)})
 
 
 def _ungroup(match: re.Match[str]) -> str:
@@ -214,6 +230,7 @@ def _function_names(tokens: list[str]) -> dict[str, str]:
 
 def _shorten(code: str) -> str:
     code = _WORD_SLOT.sub(_word_slot, code)
+    code = _EITHER_ZERO.sub(r"(\2==0 and \1 or \1==0 and \2 or N.bor(\1,\2))", code)
     # Split once for both counting and writing. The capturing group returns
     # the names, helper calls and powers in the odd slots.
     parts = _TOKEN.split(code)
@@ -382,6 +399,10 @@ def render(binary: bytes) -> dict[str, str]:
 def _render_validated(binary: bytes) -> dict[str, str]:
     """Translate bytes already accepted by WebAssembly.Module in this build or reference test."""
     m = Module.read(binary)
+    for name in reshaped(m):
+        print("::warning title=A planner routine lost its Lua form::The compiler changed the arguments of "
+              f"{name}. It runs translated and slower until NATIVE in tools/civ6_control/planner knows them.",
+              file=sys.stderr, flush=True)
     abi = {"input": (b"\x7f", b"\x7f"), "decide": (b"\x7f", b"\x7f"), "output_len": (b"", b"\x7f")}
     for name, sig in abi.items():
         ty = m.signatures[m.exports[name]] if name in m.exports else None

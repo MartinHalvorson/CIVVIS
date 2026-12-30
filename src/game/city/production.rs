@@ -1269,6 +1269,11 @@ impl Game {
             .collect()
     }
 
+    /// [`Menu::may_have_one_of`].
+    pub(crate) fn player_may_have_district_of(&self, pid: usize, cid: u32, family: Name) -> bool {
+        Menu::of(self, pid, cid).may_have_one_of(family)
+    }
+
     /// [`Menu::units_but_for_resources`].
     pub(in crate::game) fn units_a_city_could_train(&self, pid: usize, cid: u32) -> Vec<Name> {
         Menu::of(self, pid, cid).units_but_for_resources()

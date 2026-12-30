@@ -1,4 +1,6 @@
 """Release builds identify library searches without packaging Rust symbols."""
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 import shutil
 import subprocess
@@ -43,6 +45,69 @@ class SearchBuild(unittest.TestCase):
         pages = release.planner.render(named(b"memcmp"))
         self.assertEqual(release.search_helpers(pages), ["memcmp"])
         self.assertFalse(any(marker.decode() in page for page in pages.values()))
+
+        # One that takes other arguments than the Lua form knows, or a clone of
+        # it, still runs, and the build says so.
+        for name in (b"roundf", b"memcmp.12", b"_RNvNtC_17civvis_foundation7specmap10same_bytes"):
+            with redirect_stderr(StringIO()) as said:
+                self.assertEqual(release.search_helpers(release.planner.render(named(name))), [])
+            self.assertIn("::warning title=A planner routine lost its Lua form", said.getvalue())
+        for name in (b"memcmp", b"bcmp", b"memcmp_12"):
+            with redirect_stderr(StringIO()) as said:
+                release.planner.render(named(name))
+            self.assertEqual(said.getvalue(), "")
+
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
+    def test_the_search_for_an_escape_stops_at_every_byte_that_ends_text(self):
+        subprocess.run([LUA, "-e", """
+            M,X = {},{}
+            dofile("Memory.lua")
+            dofile("Natives.lua")
+            local work = 0
+            M.step = function(_,n) work=work+n end
+            local m = setmetatable({}, {__index=function() error("past memory") end})
+            -- The slice ends where the memory does. Its header lies in front.
+            local size = 12*4
+            local function text(filler)
+                for i=0,size-1 do M.store8(m,64+i,filler(i)) end
+            end
+            for i=0,15+size/4 do m[i]=0 end
+            local function ask(base,length,index,control)
+                m[0],m[1],m[2] = base,length,index
+                X.skip_to_escape(m,0,control)
+                assert(m[0]==base and m[1]==length)
+                return m[2]
+            end
+            local function ends(c,strict) return c==34 or c==92 or strict and c<32 end
+            for c=0,255 do
+                for _,at in ipairs{0,1,2,3,4,5,6,7,21,46,47} do
+                    text(function(i) return i==at and c or 97+i%7 end)
+                    for start=0,at,at>8 and 5 or 1 do
+                        for base=64,67 do
+                            local index = start+64-base
+                            if index>=0 then
+                                local length = 64+size-base
+                                -- Without the argument controls are forbidden.
+                                for control=0,2 do
+                                    local strict = control>0
+                                    local want = ends(c,strict) and at+64-base or length
+                                    local argument = nil
+                                    if control<2 then argument=control end
+                                    assert(ask(base,length,index,argument)==want)
+                                end
+                                -- A shorter slice ends in front of the byte.
+                                assert(ask(base,at+64-base,index)==at+64-base)
+                            end
+                        end
+                    end
+                end
+            end
+            -- A long text lets the interface run in between.
+            for i=16,16+4095 do m[i]=0x61626364 end
+            m[16+4096]=0x61622264
+            work = 0
+            assert(ask(64,4*4096+4,0)==4*4096+1 and work==2048)
+        """], cwd=release.planner.HERE, check=True)
 
     @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_memcmp_uses_only_the_first_differing_byte_within_the_slice(self):

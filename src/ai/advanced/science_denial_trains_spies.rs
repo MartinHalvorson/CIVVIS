@@ -149,6 +149,23 @@ impl AdvancedAi {
         if !self.science_denial_trains_spies_active(g) || self.spy_losses_pause_training(g) {
             return;
         }
+        let spy = Item::Unit {
+            unit: crate::name!("spy"),
+        };
+        let city_ids = g.player_city_ids(pid);
+        let queued = city_ids
+            .iter()
+            .filter(|cid| g.cities[cid].queue.contains(&spy))
+            .count();
+        let held = g.spy_agents(pid);
+        // Under that gene the target is our whole capacity, whoever races. Ask
+        // it before every rival's Science is summed to name a stand-in.
+        if self.denial_spies_fill_every_slot_on(g) {
+            let capacity = self.denial_training_target(g, pid, &BTreeSet::new());
+            if self.denial_training_claims(g, held, queued, capacity) == 0 {
+                return;
+            }
+        }
         // `denial-spies-fill-every-slot-3`: from the first slot, a stand-in
         // racer. Exactly `denial_spy_racers` with that gene off.
         let racers = self.denial_training_racers(g, pid);
@@ -161,15 +178,6 @@ impl AdvancedAi {
         if stand_in && plan.strategy == GrandStrategy::Recovery {
             return;
         }
-        let spy = Item::Unit {
-            unit: crate::name!("spy"),
-        };
-        let city_ids = g.player_city_ids(pid);
-        let queued = city_ids
-            .iter()
-            .filter(|cid| g.cities[cid].queue.contains(&spy))
-            .count();
-        let held = g.spy_agents(pid);
         let needed = self.denial_training_target(g, pid, &racers);
         // One Spy in training at a time, in the best city: the host trains
         // them one by one. Live G411 (civvis-20261008T151915Z) sent a second

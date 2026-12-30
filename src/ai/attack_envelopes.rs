@@ -1011,18 +1011,9 @@ impl BasicAi {
     /// The units' part of [`Self::attack_envelope_fingerprint`]: every unit
     /// but `skip_owner`'s, by what an enemy's reach reads of it.
     fn envelope_units_fold(g: &Game, skip_owner: Option<usize>) -> u64 {
-        const LANE1_SEED: u64 = FINGERPRINT_SEED ^ 0x9e37_79b9_7f4a_7c15;
-        const LANE2_SEED: u64 = FINGERPRINT_SEED ^ 0xbf58_476d_1ce4_e5b9;
-        let mut h0 = FINGERPRINT_SEED;
-        let mut h1 = LANE1_SEED;
-        let mut h2 = LANE2_SEED;
+        let mut fold = crate::game::RosterKey::new();
         #[inline(always)]
-        fn mix_lane(mut h: u64, value: u64) -> u64 {
-            h = (h ^ value).wrapping_mul(FINGERPRINT_SEED);
-            h ^ (h >> 29)
-        }
-        #[inline(always)]
-        fn fold_unit(h0: &mut u64, h1: &mut u64, h2: &mut u64, unit: &crate::game::Unit) {
+        fn fold_unit(fold: &mut crate::game::RosterKey, unit: &crate::game::Unit) {
             // Pack disjoint fields into 3 independent lanes so the 64-bit
             // multiplies execute in parallel instead of a 3-deep serial chain.
             // Cast each signed axial coordinate to its own 32-bit half before widening.
@@ -1054,30 +1045,26 @@ impl BasicAi {
                 | (u64::from(patrol.is_some()) << 13)
                 | owner_bits
                 | (u64::from(unit.linked_to.unwrap_or_default()) << 32);
-            *h0 = mix_lane(*h0, w0);
-            *h1 = mix_lane(*h1, w1);
-            *h2 = mix_lane(*h2, w2);
+            fold.unit([w0, w1, w2]);
             if !owner_inline {
-                *h2 = mix_lane(*h2, unit.owner as u64);
+                fold.more(2, unit.owner as u64);
             }
             if let Some((q, r)) = patrol {
-                *h1 = mix_lane(*h1, (u64::from(q as u32) << 32) | u64::from(r as u32));
+                fold.more(1, (u64::from(q as u32) << 32) | u64::from(r as u32));
             }
         }
         if let Some(skip) = skip_owner {
             for unit in g.units.values() {
                 if unit.owner != skip {
-                    fold_unit(&mut h0, &mut h1, &mut h2, unit);
+                    fold_unit(&mut fold, unit);
                 }
             }
         } else {
             for unit in g.units.values() {
-                fold_unit(&mut h0, &mut h1, &mut h2, unit);
+                fold_unit(&mut fold, unit);
             }
         }
-        let mut hash = mix_lane(h0, h1 ^ 0x94d0_49bb_1331_11eb);
-        hash = mix_lane(hash, h2 ^ 0x517c_c1b7_2722_0a95);
-        hash
+        fold.done()
     }
 
     /// The tiles a board change must touch before an envelope is worth

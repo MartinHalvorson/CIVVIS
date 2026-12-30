@@ -7,13 +7,17 @@ into Lua the same way as the planner itself.
 """
 from __future__ import annotations
 
+from math import isnan
+import operator
 from pathlib import Path
 import random
+import re
 import struct
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from civ6_control.planner.lower import REAL  # noqa: E402
 from civ6_control.planner.wasm import NUMERIC  # noqa: E402
 import test_workshop_planner as bench  # noqa: E402
 from test_workshop_planner import F32, F64, I32, I64, ROOT, const, get, put  # noqa: E402
@@ -104,6 +108,49 @@ class Numbers(unittest.TestCase):
     def test_the_list_is_complete(self):
         self.assertEqual(len(list(instructions())), 136)
 
+    def test_comparisons_with_a_nan_also_hold_in_the_games_own_lua(self):
+        # Civ VI runs Havok Script. There a NaN is less than, equal to and
+        # greater than every number, itself included, and never unequal.
+        class Game(float):
+            def __lt__(self, other):
+                return isnan(self) or isnan(other) or float(self) < float(other)
+
+            def __gt__(self, other):
+                return isnan(self) or isnan(other) or float(self) > float(other)
+
+            def __le__(self, other):
+                return isnan(self) or isnan(other) or float(self) <= float(other)
+
+            def __ge__(self, other):
+                return isnan(self) or isnan(other) or float(self) >= float(other)
+
+            def __eq__(self, other):
+                return isnan(self) or isnan(other) or float(self) == float(other)
+
+            def __ne__(self, other):
+                return not self == other
+
+        nan = float("nan")
+        self.assertTrue(Game(nan) < Game(1) and Game(nan) == Game(nan) and not Game(nan) != Game(1))
+        for name, text in REAL.items():
+            code = compile(text.format(a="a", b="b").replace("~=", "!="), name, "eval")
+            for a in (-1.0, 0.0, 2.0, float("inf"), nan):
+                for b in (-1.0, 0.0, 2.0, float("inf"), nan):
+                    want = getattr(operator, name)(a, b)
+                    for lua in (float, Game):
+                        with self.subTest(op=name, a=a, b=b, lua=lua.__name__):
+                            self.assertEqual(eval(code, {"a": lua(a), "b": lua(b)}), want)
+
+    def test_every_check_for_a_nan_works_in_the_games_own_lua(self):
+        source = (Path(bench.planner.__file__).parent / "Numbers.lua").read_text(encoding="utf-8")
+        checks = [line.strip() for line in source.splitlines()
+                  if re.search(r"\b(\w+) ~= \1\b", line) and not line.strip().startswith("--")]
+        self.assertGreater(len(checks), 5)
+        for line in checks:
+            # Alone it is enough only where the NaN goes back as it came.
+            self.assertTrue(re.search(r"\b(\w+) ~= \1 or \1 < \1\b", line) or "then return x end" in line
+                            or line.startswith("if a ~= a or a "), line)
+
     @bench.TOOLS
     def test_bitwise_masks_in_either_register_and_both_halves(self):
         # The low byte pair (0, 0) is still read when the upper bytes
@@ -131,6 +178,21 @@ class Numbers(unittest.TestCase):
                         asked.append((0, struct.pack("<IIQQ", root + 1, 0, a, b) + bytes(8)))
         self.assertEqual(len(asked), 6 * len(words) ** 2)
         bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
+    def test_a_negative_zero_is_an_ordinary_zero_once_it_is_an_integer(self):
+        # Lua keeps the sign, and only a number made from the integer shows it.
+        module = bench.Builder()
+        asked = []
+        for code, name, source, result, _ in instructions():
+            if "_trunc_" in name:
+                back = (b"\xb7" if result == I32 else b"\xb9") + b"\xbd"     # to f64, then its bits
+                root = module.add(ROOT, I64, [], operand(source, 1) + code + back)
+                for x in (0.0, -0.0, 0.75, -0.75, 1.0, 255.5):
+                    asked.append((0, struct.pack("<IIQ", root + 1, 0, float_bits(x, 32 if source == F32 else 64))
+                                  + bytes(16)))
+        self.assertEqual(len(asked), 16 * 6)
+        self.assertNotIn("trap", bench.compare(bench.finish(module), asked))
 
     @bench.TOOLS
     def test_products_with_a_small_sum_of_words(self):

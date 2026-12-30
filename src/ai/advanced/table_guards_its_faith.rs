@@ -68,7 +68,7 @@ impl AdvancedAi {
                     && (self.has_met_the_persons_faith(g, pid)
                         || (!self.plays_as_a_live_seat(g, pid)
                             && (rivals < SMALL_TABLE
-                                || !self.table_has_one_faith
+                                || self.answers_founders_at_a_large_table()
                                 || stronger_founder())))
             });
     }
@@ -91,10 +91,20 @@ impl AdvancedAi {
         !self.is_our_tables_faith(g, rival)
             && (self.faith_war_at_match_point_2
                 || (self.guards_its_faith
-                    && ((!self.table_has_one_faith && !self.plays_as_a_live_seat(g, pid))
+                    && ((self.answers_founders_at_a_large_table()
+                        && !self.plays_as_a_live_seat(g, pid))
                         || Self::rivals_without_teams(g, pid)
                             .is_some_and(|rivals| rivals < SMALL_TABLE)
                         || self.meets_the_converter_early(g, pid, rival))))
+    }
+
+    /// Whether five civilizations or more are a table that answers every founder.
+    /// Not where Religion is left to one of the table's own seats, and not for
+    /// the chairs that stand for RHAI (`set_rival_rules_frozen`): they keep the
+    /// rules they were measured with. It reached them for some hours on
+    /// 2026-12-30, and our Religion seat won 9 of 192 Series 5 tables, not 21.
+    fn answers_founders_at_a_large_table(&self) -> bool {
+        !self.table_has_one_faith && !self.rival_rules_frozen
     }
 
     /// Whether this seat plays `faith-war-at-match-point-2` against anybody:

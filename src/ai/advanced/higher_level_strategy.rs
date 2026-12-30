@@ -282,10 +282,21 @@ impl AdvancedAi {
         {
             return None;
         }
+        let cities = g.player_city_ids(pid);
+        // Only an idle, quiet city is ever given the answer, and on most looks
+        // at a turn there is none. Ask before every seat's cities are priced.
+        let may_take = |cid: u32| {
+            let city = &g.cities[&cid];
+            city.queue.is_empty()
+                && plan.threatened_city != Some(cid)
+                && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+        };
+        if !cities.iter().any(|cid| may_take(*cid)) {
+            return None;
+        }
         // Read-only from here: every seat's yields are swept below, and each
         // city's derivation shares its owner's luxury allocation.
         let _memo = g.query_memo();
-        let cities = g.player_city_ids(pid);
         let counts = self.counts(g, pid);
         if self.live_war_economy_requires_recovery(g, pid, &counts) {
             return None;
@@ -405,11 +416,7 @@ impl AdvancedAi {
         let mut best: Option<(Debt, f64, u32, String, Item)> = None;
         for cid in cities {
             let city = &g.cities[&cid];
-            if !city.queue.is_empty()
-                || plan.threatened_city == Some(cid)
-                || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-                || self.base.barbarian_local_alarm_for_controller(g, pid, cid)
-            {
+            if !may_take(cid) || self.base.barbarian_local_alarm_for_controller(g, pid, cid) {
                 continue;
             }
             // An unfilled first route and local defence retain their reserves.

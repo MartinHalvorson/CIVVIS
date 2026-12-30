@@ -141,3 +141,29 @@ fn district_layout_cannot_raise_the_airfield_slot_veto() {
     ai.district_plan_adjust_menu_scores(&g, &plan, first, &planned, &items, &mut scores);
     assert!(scores[0] > 0.0, "ordinary layout floor remains available");
 }
+
+/// The slot is the threatened city's to lose and the next best host's to gain.
+#[test]
+fn the_slot_moves_on_from_a_threatened_city() {
+    let (mut g, ai, _, first, second) = fixture();
+    let (at_first, at_second) = (hub(&g, first), hub(&g, second));
+    let reserves = |g: &Game| {
+        let ask = || {
+            [(first, &at_first), (second, &at_second)]
+                .map(|(city, item)| ai.air_surge_reserves_field_slot(g, 0, city, item))
+        };
+        let answer = ask();
+        // A scoring batch keeps its first answer for the rest of the menu.
+        let _batch = ai.open_air_surge_status_frame();
+        assert_eq!([ask(), ask()], [answer, answer]);
+        answer
+    };
+    assert_eq!(reserves(&g), [true, false]);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    for pos in [(7, 12), (5, 12)] {
+        g.spawn_unit("knight", 1, pos);
+    }
+    assert_eq!(ai.threatened_city(&g, 0), Some(first));
+    assert_eq!(reserves(&g), [false, true]);
+}

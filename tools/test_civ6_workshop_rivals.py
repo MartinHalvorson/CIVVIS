@@ -249,6 +249,11 @@ class RivalsBuild(unittest.TestCase):
             "without map flicker or opponent unit sounds",
             "First-game tip:",
             "step up toward King–Deity+2",
+            "3, 5, 7 or 9 opponents",
+            "Prince, no bonuses",
+            "CQUI",
+            "BBG (Gathering Storm)",
+            "Tech/Civic Shuffle",
         ):
             self.assertIn(essential, options)
         modinfo = (rivals.SOURCE / rivals.MANIFEST).read_text(encoding="utf-8")

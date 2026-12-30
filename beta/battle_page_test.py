@@ -172,7 +172,11 @@ class SetupPage(unittest.TestCase):
     def test_newcomer_pillars_expectations_and_strategy_roster_are_present(self):
         hero = said(PAGE.split('id="bt-setup"', 1)[1].split('id="steam-workshop"', 1)[0])
         for phrase in ("Full AI engine inside Civ VI", "Fair play, zero hidden cheats",
-                       "Purpose-built victory strategies", "fog of war"):
+                       "Purpose-built victory strategies", "fog of war",
+                       "no modded units or balance changes",
+                       "replaces the AI brain itself",
+                       "beating Lv 8 Deity with zero AI bonuses",
+                       "open-source simulator (civvis.ai)"):
             self.assertIn(phrase, hero)
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         visible = said(card.split('<details class="bt-ai-help">', 1)[0])
@@ -227,6 +231,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("CIVVIS partial", said(card))
         self.assertIn("Turns feel slow late game or HUD flashes between turns?", said(card))
         self.assertIn("without map flicker or opponent unit sounds", said(card))
+        self.assertIn("1v1 and last-opponent turns", said(card))
         self.assertIn("Hide HUD between turns", said(card))
         self.assertIn("Built-in victory warnings", said(card))
         self.assertIn("pause the game", said(card))
@@ -265,7 +270,11 @@ class SetupPage(unittest.TestCase):
         for phrase in ("How CIVVIS AI fix compares", "1. Fog of war enforced",
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
                        "Stock Firaxis AI", "Weight-tweak AI mods (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+)",
-                       "CIVVIS's own AI engine", "Zero hidden cheats, full fog of war",
+                       "Nudges Civ VI's built-in AI priorities",
+                       "CIVVIS's own AI engine", "replaces the AI brain",
+                       "Zero hidden cheats, full fog of war",
+                       "proven beating Lv 8 Deity with zero AI bonuses",
+                       "no rule/balance changes",
                        "8 distinct strategies built and tested across millions of simulator games",
                        "In-game tools & alerts", "Offline Your Elo",
                        "Install free Steam Workshop mod (3 steps)",

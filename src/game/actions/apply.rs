@@ -131,6 +131,7 @@ impl Game {
             .blow_lands_on()
             .and_then(|target| self.blow_at(pid, target));
         self.carry_out(pid, action)?;
+        self.end_broken_levies();
         self.count_from_this_offer(pid, action);
         self.weary_of(pid, action, blow);
         self.settle(pid, action, before);

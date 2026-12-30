@@ -220,33 +220,93 @@ do
         return 0
     end
 
+    -- specmap::same_bytes(a, its length, b, its length): are the texts equal?
+    function X.same_bytes(m,a,n,b,k)
+        if n~=k then return 0 end
+        if a%4+b%4>0 then return X.memcmp(m,a,b,n)==0 and 1 or 0 end
+        a, b = a/4, b/4
+        while n>=4 do
+            if m[a]~=m[b] then return 0 end
+            a, b, n = a+1, b+1, n-4
+        end
+        return (n==0 or (m[a]-m[b])%shift[n]==0) and 1 or 0
+    end
+
+    -- The C library's roundf: to the nearest whole number, halves away from
+    -- zero. The sum is exact, since a float has less than half a double's digits.
+    local floor = math.floor
+    function X.roundf(m,x)
+        if x>0 then return floor(x+0.5) end
+        if x<0 then return -floor(0.5-x) end
+        return x                -- both zeros and what is no number
+    end
+
     -- serde_json's SliceRead::skip_to_escape(&mut self, forbid_control).
-    -- self is the slice's address, its length and the index to move on.
+    -- self is the slice's address, its length and the index to move on. The
+    -- compiler drops the second argument when every caller forbids controls.
     local stops = {[34]=true, [92]=true}
     local strict = {[34]=true, [92]=true}
     for i=0,31 do strict[i]=true end
+    -- Which halves of a word hold two bytes to pass over. Text repeats the
+    -- same few thousand pairs, so each is looked at once.
+    local loose, tight = {}, {}
+    local function passes(known,stop,pair)
+        local c = pair%256
+        local ok = not (stop[c] or stop[(pair-c)/256])
+        known[pair] = ok
+        return ok
+    end
     function X.skip_to_escape(m,self,control)
-        local base, n, at = m[self/4], m[self/4+1], m[self/4+2]
-        local stop = control%2==0 and stops or strict
-        local a, last = base+at, base+n
+        local at = self/4
+        local base = m[at]
+        local a, last = base+m[at+2], base+m[at+1]
+        local stop, known = strict, tight
+        if control and control%2==0 then stop, known = stops, loose end
         local t = a%4
-        local i = (a-t)/4
-        local u = m[i]
-        if t~=0 then u = (u-u%P[8*t])/P[8*t] end
-        local left = 4-t
-        while a<last do
-            local c = u%256
-            if stop[c] then break end
-            a, left = a+1, left-1
-            if left==0 then
-                i, left = i+1, 4
-                u = m[i]
-                if i%256==0 then M.step(m,1024) end
-            else
+        if t~=0 and a<last then
+            local u = m[(a-t)/4]
+            u = (u-u%shift[t])/shift[t]
+            repeat
+                local c = u%256
+                if stop[c] then m[at+2]=a-base return end
                 u = (u-c)/256
+                a, t = a+1, t+1
+            until t==4 or a==last
+        end
+        if a<last then
+            local i, ends = a/4, (last-last%4)/4
+            local found
+            while i<ends and not found do
+                -- A run without yielding is short enough for a slice.
+                local pause = i+512
+                if pause>ends then pause=ends end
+                local first = i
+                while i<pause do
+                    local u = m[i]
+                    local low = u%65536
+                    local high = (u-low)/65536
+                    if not (known[low] and known[high])
+                            and not (passes(known,stop,low) and passes(known,stop,high)) then
+                        found = true
+                        break
+                    end
+                    i = i+1
+                end
+                M.step(m,(i-first)/2)
+            end
+            a = i*4
+            if a<last then
+                -- The byte that ends the text, or the last of the slice.
+                local u = m[i]
+                repeat
+                    local c = u%256
+                    if stop[c] then break end
+                    u = (u-c)/256
+                    a = a+1
+                until a==last
             end
         end
-        m[self/4+2] = a-base
+        m[at+2] = a-base
     end
 
     -- serde_json's Deserializer::ignore_value(&mut self), which steps over a

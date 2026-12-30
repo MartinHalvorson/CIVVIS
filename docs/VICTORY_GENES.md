@@ -2097,6 +2097,41 @@ Beside a person, five or more still leave the crusade of their own table's Relig
 seat alone. A live Civilization VI board, and so the Steam mod, keeps the genes it
 was given.
 
+### How close a Culture seat is, is public too (2026-12-30)
+
+World Rankings prints every met rival's visiting tourists and how many it needs. A
+simulated seat had the first number and worked the second out, wrongly: it knew no
+tourists of civilizations it had not met, and it counted its own tourists abroad as
+at home. Once everybody had met, a rival's need read 1.03 to 1.19 times too high at
+the median and up to 1.95. At ten players from turn 150, 395 readings had a rival
+past half of its need and the seats saw 295. The view now carries the number (#12990),
+as live seats had it from the mod.
+
+One Culture seat at each table, every other seat another goal, maps nobody had used:
+
+| Players | Maps | Culture seat's wins before | Now | An even share |
+|---:|---:|---:|---:|---:|
+| 4 | 400 | 202 | **176** | 100 |
+| 6 | 400 | 127 | **125** | 67 |
+| 10 | 150 | 8 | **7** | 15 |
+
+Together 337 to 308 of 950 (41 games lost before and not now, 12 the other way,
+p = 0.00008). Space-race seats took most of them, 26.2 to 28.6% of all games.
+
+**Our own tourists too (#12997).** What a seat still misread most was its own tourists
+at home: rivals' Tourism against it is not shown, so it counted those abroad as at home,
+in 71 to 87% of the readings once everybody had met. The view now carries its own two
+numbers as well, from the first major it meets. The same kind of table, unused maps:
+
+| Players | Maps | Culture seat's wins before | Now |
+|---:|---:|---:|---:|
+| 4 | 800 | 361 | **346** |
+| 6 | 400 | 126 | **117** |
+| 10 | 150 | 6 | 9 |
+
+Together 493 to 472 of 1,350 (53 games lost before and not now, 32 the other way,
+p = 0.029).
+
 ### And against more bonuses it answers at once (2026-12-25)
 
 That defence waits until a faith is one civilization from winning. Against a
@@ -2282,6 +2317,46 @@ tournament's own games (six players at Prince, random genomes, 200 on the same m
 time a game (standard error 0.9%) and an end 1.7 turns later, most of it from games that
 went another way. Assigned Science seats won 25 of 169 with it and 26 without, HammerTime
 43 of 138 and 36, assigned Culture 22 of 133 and 26. Five players were not played.
+
+### The whole table answers whoever leads the Culture race (2026-12-30)
+
+One Science seat that fights an ordinary Culture leader gains too little to tell with four
+players. Everybody doing it is another matter. Every seat of ours now does, on any plan and
+at any table but a duel: no new pact from a tenth of the leader's race on, war at a quarter
+(`answers_an_ordinary_leader` in `culture_leader_war.rs`). One seat alone that does it won
+168 of 750 games and 160 without.
+
+Two things go with it, because the first version cost the standard player 108 to 64 of 500
+games: all but two free seats of a table play for Culture, and fought each other.
+
+- **Free seats spare each other.** The line-up says who they are. A game with a person in it
+  announces nobody; every computer seat there is a free one, and only the person is answered.
+- **Beside a named player no free seat runs for Culture** (`reads_the_line_up.rs`). It takes
+  Diplomacy. That alone won it 47 of 240 games, with the war 62, neither 40.
+
+Games won at Prince with every victory open, the same maps, not used before:
+
+| Who | Players | Maps | Before | Now |
+|---|---:|---:|---:|---:|
+| One Culture seat | 4 | 300 | 133 | **29** |
+| One Culture seat | 6 | 200 | 77 | **4** |
+| One Culture seat | 10 | 100 | 4 | **0** |
+| The standard player, any players beside it | 4 | 500 | 95 | **116** |
+| The standard player, any players beside it | 6 | 250 | 51 | **55** |
+| One challenger against standard players | 4 | 400 | 92 | **74** |
+| One challenger against standard players | 6 | 200 | 49 | **28** |
+| A person's chair on Culture | 4 | 200 | 17 | **1** |
+| A person's chair on Culture | 6 | 100 | 0 | **0** |
+| One Religion seat | 4 | 300 | 71 | **73** |
+| One Religion seat | 6 | 150 | 28 | **34** |
+
+The Religion seat's gain is no more than chance (p = 0.34). Games of mixed tables end 8
+turns later with four players and 7 with six, and the World Congress now decides 520 of
+those 750 games where it decided 358.
+
+On maps used before, waiting with the war until half of the race, or refusing pacts alone,
+held the Culture seat to 109 of 400 games; both together held it to 29, and neither to 165.
+Live seats, the Workshop's rivals, teams and duels play as before.
 
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
 

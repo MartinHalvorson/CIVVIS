@@ -24,7 +24,11 @@ do
         return targets[idx]
     end
     local function decide(self,request,tick)
-        local m = self.memory
+        local m = M.fit(self.memory,tick)
+        if m~=self.memory then
+            self.memory = m
+            M.sweep(tick)
+        end
         m.yield = tick
         local len = #request
         local ptr = F[exports.input](m,len)

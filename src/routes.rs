@@ -675,21 +675,33 @@ pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Res
             .map(str::trim)
             .filter(|label| (1..=48).contains(&label.chars().count()))
             .map(str::to_string);
+        let seats = parsed["mirror_seats"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(seat, lane)| {
+                let lane = crate::strategies::LiveLane::from_id(lane.as_str()?)?;
+                Some((seat.parse().ok()?, lane))
+            })
+            .collect();
         let standings_raw = parsed
             .get_mut("game")
             .and_then(Value::as_object_mut)
             .and_then(|g| g.remove("mirror_standings"))
             .unwrap_or(Value::Null);
         let standings = serde_json::from_value(standings_raw).unwrap_or_default();
-        Some((seat, lane, rivals_mod, standings))
+        Some((seat, lane, rivals_mod, seats, standings))
     } else {
         None
     };
 
-    let loaded: Result<crate::protocol::Saved, String> = if !parsed["game"].is_null() {
-        crate::protocol::saved_from(parsed["game"].take())
-    } else if parsed.get("save_format_version").is_some() {
+    // A direct save also has a "game" field. Keep its envelope intact so
+    // saved_from checks the format and restores the rivals and AI memory.
+    // A request wrapper can have its own protocol_version and no save version.
+    let loaded = if parsed.get("save_format_version").is_some() || parsed.get("format").is_some() {
         crate::protocol::saved_from(parsed)
+    } else if !parsed["game"].is_null() {
+        crate::protocol::saved_from(parsed["game"].take())
     } else {
         Err("load needs a game".to_string())
     };
@@ -709,12 +721,13 @@ pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Res
     // A mirror publishes a frame, not a playable save. Seat and pause it
     // before replacing the session so concurrent polls cannot see the full
     // world between /load and the follower's later /view request.
-    let next = if let Some((seat_res, lane, rivals_mod, standings)) = mirror_meta {
+    let next = if let Some((seat_res, lane, rivals_mod, seats, standings)) = mirror_meta {
         let seat = seat_res?;
         let table = server::MirrorTable {
             seat,
             lane,
             rivals_mod,
+            seats,
             standings,
         };
         let mut next = Session::from_mirror(params, game, table);
