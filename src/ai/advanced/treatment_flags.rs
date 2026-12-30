@@ -202,10 +202,9 @@ impl AdvancedAi {
         /// Opt-in gene `besieged-capital-holds-the-chest`; see
         /// `advanced/besieged_capital_holds_the_chest.rs`.
         besieged_capital_holds_the_chest => enable_besieged_capital_holds_the_chest, disable_besieged_capital_holds_the_chest;
-        /// Opt-in gene `pressed-site-sends-the-governor`: a settle site whose
-        /// Loyalty forecast fails only by a Governor's 8 is held by the
-        /// Governor we can send, and it goes at once; see
-        /// `ai/pressed_site_sends_the_governor.rs`.
+        /// Opt-in gene `pressed-site-sends-the-governor`: a settle site whose Loyalty
+        /// forecast fails only by a Governor's 8 is held by the Governor CIVVIS can send, and
+        /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `claimed-holy-site-keeps-its-queue`: a Religion seat's
@@ -403,13 +402,13 @@ impl AdvancedAi {
         /// lane follows its lane at its core of cities; see
         /// `advanced/culture_core_ends_expansion.rs`.
         culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
-        /// Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization
-        /// war keeps its offensive through a threatened city while our army
-        /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
+        /// Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
+        /// offensive through a threatened city while CIVVIS's army leads by a quarter; see
+        /// `advanced/duel_lead_keeps_the_offensive.rs`.
         duel_lead_keeps_the_offensive => enable_duel_lead_keeps_the_offensive, disable_duel_lead_keeps_the_offensive;
-        /// Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization
-        /// Domination seat leaves Expansion for its lane once our army leads
-        /// by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`.
+        /// Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+        /// leaves Expansion for its lane once its army leads by a quarter; see
+        /// `advanced/duel_lead_hands_over_the_lane.rs`.
         duel_lead_hands_over_the_lane => enable_duel_lead_hands_over_the_lane, disable_duel_lead_hands_over_the_lane;
         /// Opt-in gene `duel-capital-calls-the-garrisons`; see
         /// `advanced/duel_capital_calls_the_garrisons.rs`.
@@ -449,9 +448,9 @@ impl AdvancedAi {
         /// governor starts a Settler only from a city the site gate admits
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
         delegated_settler_asks_the_walker => enable_delegated_settler_asks_the_walker, disable_delegated_settler_asks_the_walker;
-        /// Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family;
-        /// the duel capital climbs its walls at peace while the rival outguns
-        /// us; see `advanced/duel_war_learns_the_castle_3.rs`.
+        /// Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family; the duel
+        /// capital climbs its walls at peace while the rival outguns CIVVIS; see
+        /// `advanced/duel_war_learns_the_castle_3.rs`.
         duel_war_learns_the_castle_3 => enable_duel_war_learns_the_castle_3, disable_duel_war_learns_the_castle_3;
         /// Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall
         /// breach counts Particle-Beam GDRs and in-range Bombers; see
@@ -473,9 +472,8 @@ impl AdvancedAi {
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
         every_plaza_seats_the_ministry => enable_every_plaza_seats_the_ministry, disable_every_plaza_seats_the_ministry;
-        /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
-        /// cold rival grants our Open Borders too; see
-        /// `bin/civvis_orders/friend_price.rs`.
+        /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a cold rival grants
+        /// CIVVIS's Open Borders too; see `bin/civvis_orders/friend_price.rs`.
         friend_gift_grants_borders => enable_friend_gift_grants_borders, disable_friend_gift_grants_borders;
         /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
         /// as Neutral is asked for a friendship too; see
@@ -522,9 +520,9 @@ impl AdvancedAi {
         /// Darwin with no reachable site buys one Open Borders grant; see
         /// `advanced/foreign_site_open_border.rs`.
         foreign_site_buys_the_open_border => enable_foreign_site_buys_the_open_border, disable_foreign_site_buys_the_open_border;
-        /// Opt-in gene `fresh-war-holds-the-home`: a war declared on us at
-        /// parity keeps the Settlers off the declarer's ground and buys one
-        /// shooter; see `advanced/fresh_war_holds_the_home.rs`.
+        /// Opt-in gene `fresh-war-holds-the-home`: a war declared on CIVVIS at parity keeps
+        /// the Settlers off the declarer's ground and buys one shooter; see
+        /// `advanced/fresh_war_holds_the_home.rs`.
         fresh_war_holds_the_home => enable_fresh_war_holds_the_home, disable_fresh_war_holds_the_home;
         /// Opt-in gene `founding-voyage-2`: a cityless seat's embarked
         /// Settler sails for land with its escort alongside; see
@@ -715,8 +713,8 @@ impl AdvancedAi {
         /// Opt-in gene `napoleon-camps-away-from-the-enemy`; see
         /// `advanced/napoleon_campaign.rs`.
         napoleon_camps_away_from_the_enemy => enable_napoleon_camps_away_from_the_enemy, disable_napoleon_camps_away_from_the_enemy;
-        /// Napoleon's maxim XXXV: a city site four or five tiles from a city
-        /// of ours is credited, one beyond six debited. Opt-in gene `napoleon-
+        /// Napoleon's maxim XXXV: a city site four or five tiles from a CIVVIS city is
+        /// credited, one beyond six debited. Opt-in gene `napoleon-
         /// camps-protect-each-other`; see `advanced/napoleon_campaign.rs`.
         napoleon_camps_protect_each_other => enable_napoleon_camps_protect_each_other, disable_napoleon_camps_protect_each_other;
         /// Napoleon's maxim LIX: at peace in the first 60% of the game, every
@@ -733,18 +731,17 @@ impl AdvancedAi {
         /// establishments-before-the-army`; see
         /// `advanced/napoleon_campaign.rs`.
         napoleon_establishments_before_the_army => enable_napoleon_establishments_before_the_army, disable_napoleon_establishments_before_the_army;
-        /// Napoleon's maxim XL: at peace, the walled share of our cities
-        /// lowers the army floor by up to 0.4 a city. Opt-in gene `napoleon-
-        /// fortresses-spare-the-army`; see `advanced/napoleon_campaign.rs`.
+        /// Napoleon's maxim XL: at peace, the walled share of CIVVIS cities lowers the army
+        /// floor by up to 0.4 a city. Opt-in gene `napoleon- fortresses-spare-the-army`; see
+        /// `advanced/napoleon_campaign.rs`.
         napoleon_fortresses_spare_the_army => enable_napoleon_fortresses_spare_the_army, disable_napoleon_fortresses_spare_the_army;
         /// Napoleon's maxim I: at peace behind distance, water or mountains,
         /// the early army floor is halved. Opt-in gene `napoleon-frontier-
         /// rests-on-nature`; see `advanced/napoleon_campaign.rs`.
         napoleon_frontier_rests_on_nature => enable_napoleon_frontier_rests_on_nature, disable_napoleon_frontier_rests_on_nature;
-        /// Napoleon's maxim X: against 1.25x our strength, in the field or in
-        /// a major's army, soldiers keep out of reach and price the reply
-        /// higher. Opt-in gene `napoleon-inferior-avoids-the-battle`; see
-        /// `advanced/napoleon_campaign.rs`.
+        /// Napoleon's maxim X: against 1.25x CIVVIS's strength, in the field or in a major's
+        /// army, soldiers keep out of reach and price the reply higher. Opt-in gene
+        /// `napoleon-inferior-avoids-the-battle`; see `advanced/napoleon_campaign.rs`.
         napoleon_inferior_avoids_the_battle => enable_napoleon_inferior_avoids_the_battle, disable_napoleon_inferior_avoids_the_battle;
         /// Napoleon's maxim XII: a peaceful strategy holds for 24 Standard
         /// turns before another replaces it. Opt-in gene `napoleon-keeps-one-
@@ -772,10 +769,9 @@ impl AdvancedAi {
         /// 1.5x its power. Opt-in gene `napoleon-reserves-every-chance`; see
         /// `advanced/napoleon_campaign.rs`.
         napoleon_reserves_every_chance => enable_napoleon_reserves_every_chance, disable_napoleon_reserves_every_chance;
-        /// Napoleon's maxim XLII: with a city threatened and no enemy of twice
-        /// our strength, the army attacks rather than waits. Opt-in gene
-        /// `napoleon-sallies-from-the-lines`; see
-        /// `advanced/napoleon_campaign.rs`.
+        /// Napoleon's maxim XLII: with a city threatened and no enemy of twice CIVVIS's
+        /// strength, the army attacks rather than waits. Opt-in gene
+        /// `napoleon-sallies-from-the-lines`; see `advanced/napoleon_campaign.rs`.
         napoleon_sallies_from_the_lines => enable_napoleon_sallies_from_the_lines, disable_napoleon_sallies_from_the_lines;
         /// Napoleon's maxim LXXVIII: a policy card's science counts 1.5x in
         /// the choice of cards. Opt-in gene `napoleon-studies-the-great-
@@ -886,13 +882,13 @@ impl AdvancedAi {
         /// projected income to zero or below; see
         /// `advanced/policy_swap_keeps_the_army_paid.rs`.
         policy_swap_keeps_the_army_paid => enable_policy_swap_keeps_the_army_paid, disable_policy_swap_keeps_the_army_paid;
-        /// Opt-in gene `passage-waits-past-the-opening`: no Open Borders bought
-        /// in the opening, none after it from a rival over 1.5x our military;
-        /// see `advanced/passage_waits_past_the_opening.rs`.
+        /// Opt-in gene `passage-waits-past-the-opening`: no Open Borders bought in the
+        /// opening, none after it from a rival over 1.5x CIVVIS's military; see
+        /// `advanced/passage_waits_past_the_opening.rs`.
         passage_waits_past_the_opening => enable_passage_waits_past_the_opening, disable_passage_waits_past_the_opening;
-        /// Opt-in gene `religion-seat-seeks-the-unseen-rival`: each met rival
-        /// whose cities we cannot see enough of has a spreader looking for
-        /// them; see `advanced/religion_seat_seeks_the_unseen_rival.rs`.
+        /// Opt-in gene `religion-seat-seeks-the-unseen-rival`: each met rival whose cities
+        /// CIVVIS cannot see enough of has a spreader looking for them; see
+        /// `advanced/religion_seat_seeks_the_unseen_rival.rs`.
         religion_seat_seeks_the_unseen_rival => enable_religion_seat_seeks_the_unseen_rival, disable_religion_seat_seeks_the_unseen_rival;
         /// Opt-in gene `religion-seat-second-city-first`: a one-city Religion
         /// seat's first Settler before the Holy Site chain; see
@@ -910,12 +906,11 @@ impl AdvancedAi {
         /// seat's next Settler before the first Shrine and Prayers; see
         /// `advanced/religion_seat_third_city_first.rs`.
         religion_seat_third_city_first => enable_religion_seat_third_city_first, disable_religion_seat_third_city_first;
-        /// Opt-in gene `refused-friendship-waits`: a major that refused our
-        /// friendship is not asked again for ten turns; see
-        /// `advanced/refused_friendship_waits.rs`.
+        /// Opt-in gene `refused-friendship-waits`: a major that refused CIVVIS's friendship
+        /// is not asked again for ten turns; see `advanced/refused_friendship_waits.rs`.
         refused_friendship_waits => enable_refused_friendship_waits, disable_refused_friendship_waits;
-        /// Opt-in gene `person-units-threaten-civilians` (hotseat): a person's
-        /// soldiers threaten our civilians at any war state; see
+        /// Opt-in gene `person-units-threaten-civilians` (hotseat): a person's soldiers
+        /// threaten CIVVIS civilians at any war state; see
         /// `advanced/person_units_threaten_civilians.rs`.
         person_units_threaten_civilians => enable_person_units_threaten_civilians, disable_person_units_threaten_civilians;
         /// Opt-in gene `palace-makes-room-for-the-music`; see
@@ -988,9 +983,9 @@ impl AdvancedAi {
         /// Opt-in gene `science-ladder-takes-the-merchant-republic`; see
         /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
         science_ladder_takes_the_merchant_republic => enable_science_ladder_takes_the_merchant_republic, disable_science_ladder_takes_the_merchant_republic;
-        /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
-        /// trails a rival, the Statue of Liberty goes back to the head of a city
-        /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
+        /// Opt-in gene `statue-outranks-the-lost-race`: while CIVVIS's space race trails a
+        /// rival, the Statue of Liberty goes back to the head of a city that space race had
+        /// taken; see `advanced/statue_outranks_the_lost_race.rs`.
         statue_outranks_the_lost_race => enable_statue_outranks_the_lost_race, disable_statue_outranks_the_lost_race;
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
@@ -1071,9 +1066,9 @@ impl AdvancedAi {
         /// Opt-in gene `spreaders-spread-before-they-chart`; see
         /// `advanced/spreaders_spread_before_they_chart.rs`.
         spreaders_spread_before_they_chart => enable_spreaders_spread_before_they_chart, disable_spreaders_spread_before_they_chart;
-        /// Opt-in gene `stacked-shooter-steps-out`: a crowded City Center keeps
-        /// one shooter and steps our other soldiers beside it, so the shooters
-        /// can fire; see `advanced/stacked_shooter_steps_out.rs`.
+        /// Opt-in gene `stacked-shooter-steps-out`: a crowded City Center keeps one shooter
+        /// and steps its other soldiers beside it, so the shooters can fire; see
+        /// `advanced/stacked_shooter_steps_out.rs`.
         stacked_shooter_steps_out => enable_stacked_shooter_steps_out, disable_stacked_shooter_steps_out;
         /// Opt-in gene `science-seat-monuments`: a Science seat's cities
         /// claim their Monument from the third city; see
@@ -1083,9 +1078,9 @@ impl AdvancedAi {
         /// asks the host for a Production focus until the Settler is done;
         /// see `advanced/settler_pump_leans_on_production.rs`.
         settler_pump_leans_on_production => enable_settler_pump_leans_on_production, disable_settler_pump_leans_on_production;
-        /// Opt-in gene `stacked-soldiers-step-apart`: soldiers of ours the
-        /// unit pass leaves on one tile step apart, so each can take a hold;
-        /// see `advanced/stacked_soldiers_step_apart.rs`.
+        /// Opt-in gene `stacked-soldiers-step-apart`: CIVVIS soldiers the unit pass leaves on
+        /// one tile step apart, so each can take a hold; see
+        /// `advanced/stacked_soldiers_step_apart.rs`.
         stacked_soldiers_step_apart => enable_stacked_soldiers_step_apart, disable_stacked_soldiers_step_apart;
         /// Opt-in gene `science-seat-writes-first`: a Science seat's research
         /// takes Writing once it knows two techs; see
@@ -1183,9 +1178,8 @@ impl AdvancedAi {
         /// `spare-charges-hold-the-majority`: see
         /// `advanced/spare_charges_hold_the_majority.rs`.
         spare_charges_hold_the_majority => enable_spare_charges_hold_the_majority, disable_spare_charges_hold_the_majority;
-        /// A Settler three Online turns out goes straight to the best known
-        /// site near our cities. See
-        /// `advanced/settler_founds_close_to_home.rs`.
+        /// A Settler three Online turns out goes straight to the best known site near
+        /// CIVVIS's cities. See `advanced/settler_founds_close_to_home.rs`.
         settler_founds_close_to_home => enable_settler_founds_close_to_home, disable_settler_founds_close_to_home;
         /// Opt-in gene `settler-turns-home-at-once`: the walk to a site near
         /// home starts on the Settler's first turn; see
@@ -1251,8 +1245,8 @@ impl AdvancedAi {
         /// Opt-in gene `walls-for-the-war-front`; see
         /// `advanced/walls_for_the_war_front.rs`.
         walls_for_the_war_front => enable_walls_for_the_war_front, disable_walls_for_the_war_front;
-        /// Opt-in gene `taken-settler-is-retaken`: a hostile standing on a
-        /// civilian it took from us is struck for the civilian; see
+        /// Opt-in gene `taken-settler-is-retaken`: a hostile standing on a civilian it took
+        /// from CIVVIS is struck for the civilian; see
         /// `advanced/taken_settler_is_retaken.rs`.
         taken_settler_is_retaken => enable_taken_settler_is_retaken, disable_taken_settler_is_retaken;
         /// Opt-in gene `unfriendly-soldiers-make-a-neighbour`; see
@@ -1373,9 +1367,9 @@ impl AdvancedAi {
         ///
         /// Off by default: it changes play and has not been screened.
         engine_faith_price => enable_engine_faith_price, disable_engine_faith_price;
-        /// Raise the wartime army target when the enemy outweighs us, instead of
-        /// counting only our own cities. Native tournament games leave this
-        /// disabled so their recorded ladders stay comparable.
+        /// Raise the wartime army target when the enemy outweighs CIVVIS, instead of counting
+        /// only its own cities. Native tournament games leave this disabled so their recorded
+        /// ladders stay comparable.
         army_target_weighs_the_enemy => enable_army_target_weighs_the_enemy, disable_army_target_weighs_the_enemy;
         /// Credit the envoy scorer with the resources, bonuses and points a
         /// suzerainty pays, amortised over envoys still needed. See
@@ -1425,11 +1419,11 @@ impl AdvancedAi {
         /// climbed, not only from the launches it has made. See
         /// [`Self::science_chain_alarm`].
         science_chain_alarm => enable_science_chain_alarm, disable_science_chain_alarm;
-        /// Measure the elective war against the weakest rival we can reach rather
-        /// than the weakest on the board. See [`Self::elective_war_in_reach`].
+        /// Measure the elective war against the weakest rival CIVVIS can reach rather than
+        /// the weakest on the board. See [`Self::elective_war_in_reach`].
         elective_war_in_reach => enable_elective_war_in_reach, disable_elective_war_in_reach;
-        /// Stop a war we choose from taking the grand strategy while our own
-        /// victory lane is live. See [`Self::elective_war_yields_to_a_lane`].
+        /// Stop a war CIVVIS chooses from taking the grand strategy while its own victory
+        /// lane is live. See [`Self::elective_war_yields_to_a_lane`].
         elective_war_yields_to_a_lane => enable_elective_war_yields_to_a_lane, disable_elective_war_yields_to_a_lane;
         /// Raise the Culture and Diplomacy denial alarms early, since countering an
         /// accumulated stock takes many turns. See
@@ -1586,12 +1580,11 @@ impl AdvancedAi {
         /// was bought. See [`AdvancedAi::religious_veto_defence`]. Opt-in gene
         /// `religious-veto-defence`.
         religious_veto_defence => enable_religious_veto_defence, disable_religious_veto_defence;
-        /// Pick the trade quote with the best net value to us instead of the most
-        /// balanced exchange. A quote is chosen by our own net value instead of the
-        /// most balanced exchange on the board (`min(our gain, their gain)`), which
-        /// threw away the ordering `Game::quick_deals` already produced by our
-        /// gain. See `BasicAi::deals_for_our_gain`. Opt-in gene
-        /// `deals-for-our-gain`.
+        /// Pick the trade quote with the best net value to CIVVIS instead of the most
+        /// balanced exchange. A quote is chosen by our own net value instead of the most
+        /// balanced exchange on the board (`min(our gain, their gain)`), which threw away the
+        /// ordering `Game::quick_deals` already produced by our gain. See
+        /// `BasicAi::deals_for_our_gain`. Opt-in gene `deals-for-our-gain`.
         base.deals_for_our_gain => enable_deals_for_our_gain, disable_deals_for_our_gain;
         /// Price a trade quote at the counterparty's walk-away point less two Gold,
         /// falling back to the midpoint if refused. The chosen quote's Gold is
@@ -1617,11 +1610,10 @@ impl AdvancedAi {
         /// Filed here rather than under a marker: the append-point check reads a
         /// method line's first identifier.
         base.naval_threat_triage => enable_naval_threat_triage, disable_naval_threat_triage;
-        /// Convert the first six Standard-speed turns after a surprise war is
-        /// declared against us into a bounded defensive mobilization. Off
-        /// everywhere by default; opt-in gene `surprise-war-mobilization`. Filed
-        /// here rather than under a marker: the append-point check reads a method
-        /// line's first identifier.
+        /// Convert the first six Standard-speed turns after a surprise war is declared
+        /// against CIVVIS into a bounded defensive mobilization. Off everywhere by default;
+        /// opt-in gene `surprise-war-mobilization`. Filed here rather than under a marker:
+        /// the append-point check reads a method line's first identifier.
         surprise_war_mobilization => enable_surprise_war_mobilization, disable_surprise_war_mobilization;
         /// Widen the science lane's land grab, deferring its city cap, while a
         /// founded city can still mature; then revert and grow.
@@ -1671,12 +1663,11 @@ impl AdvancedAi {
         /// gene `quest-production`; see `advanced/city_state_quests.rs`.
         /// Operator request, 2026-08-26.
         quest_production => enable_quest_production, disable_quest_production;
-        /// Sends the Trader to the city-state that is asking us for a trade route, for the Envoy.
-        /// The destination score carries the Envoy an outstanding
-        /// `send_trade_route` quest pays, on any of that city-state's cities, so
-        /// the ordinary yield terms still choose between them. Opt-in gene
-        /// `quest-trade-route`; see `advanced/city_state_quests.rs`. Operator
-        /// request, 2026-08-26.
+        /// Sends the Trader to the city-state that is asking CIVVIS for a trade route, for
+        /// the Envoy. The destination score carries the Envoy an outstanding
+        /// `send_trade_route` quest pays, on any of that city-state's cities, so the ordinary
+        /// yield terms still choose between them. Opt-in gene `quest-trade-route`; see
+        /// `advanced/city_state_quests.rs`. Operator request, 2026-08-26.
         quest_trade_route => enable_quest_trade_route, disable_quest_trade_route;
         /// Runs the camp errand against the outpost a city-state named, from further out than the usual ring.
         /// A `clear_barbarian_camp` quest names one outpost within five tiles of
@@ -1853,10 +1844,10 @@ impl AdvancedAi {
         /// reserve one taker and walk in when the city is within its blow. See
         /// `siege_train`.
         siege_train => enable_siege_train, disable_siege_train;
-        /// The land group nearest a threatened city of ours holds it as a
-        /// formation — a shooter on the centre, melee on the front tiles that
-        /// face the enemy, the rest within two, the wounded rotated into the
-        /// city — in place of the relief hold point. See `siege_train`.
+        /// The land group nearest a threatened CIVVIS city holds it as a formation — a
+        /// shooter on the centre, melee on the front tiles that face the enemy, the rest
+        /// within two, the wounded rotated into the city — in place of the relief hold point.
+        /// See `siege_train`.
         anvil => enable_anvil, disable_anvil;
         /// Upgrade the standing army before the purchase pass, at strategic
         /// moments. See `AdvancedAi::modernize_before_spending`; default-on gene
@@ -1884,11 +1875,11 @@ impl AdvancedAi {
         /// `war-policy-via-board`: target feasibility, the declaration and the
         /// peace term read off the board. See `advanced/war_policy.rs`.
         war_policy_via_board => enable_war_policy_via_board, disable_war_policy_via_board;
-        /// `strike-reach`: the battle planner's danger field reads every hostile's
-        /// reach the way the engine resolves a blow — a unit that stops in our
-        /// zone of control keeps its movement for the strike, so a melee unit
-        /// two tiles off can close and hit — and on the mirrored board a ranged
-        /// hostile needs no line of sight of its own. See `battle_planner`.
+        /// `strike-reach`: the battle planner's danger field reads every hostile's reach the
+        /// way the engine resolves a blow — a unit that stops in CIVVIS's zone of control
+        /// keeps its movement for the strike, so a melee unit two tiles off can close and hit
+        /// — and on the mirrored board a ranged hostile needs no line of sight of its own.
+        /// See `battle_planner`.
         strike_reach => enable_strike_reach, disable_strike_reach;
         /// `safest-stand`: when the battle planner's heal rotation finds no tile
         /// the danger field reads as zero, the wounded or exposed unit takes the
@@ -2431,10 +2422,10 @@ impl AdvancedAi {
         /// Let a friendship lapse once the friend is racing to win. See
         /// [`Self::friendship_ends_at_the_race`].
         friendship_ends_at_the_race => enable_friendship_ends_at_the_race, disable_friendship_ends_at_the_race;
-        /// Offer a friendship only to a rival at least as strong as us. See
+        /// Offer a friendship only to a rival at least as strong as CIVVIS. See
         /// [`Self::friendship_only_with_the_stronger`].
         friendship_only_with_the_stronger => enable_friendship_only_with_the_stronger, disable_friendship_only_with_the_stronger;
-        /// Send a diplomatic mission to every rival we have met. See
+        /// Send a diplomatic mission to every rival CIVVIS has met. See
         /// [`Self::delegations_reach_every_rival`].
         delegations_reach_every_rival => enable_delegations_reach_every_rival, disable_delegations_reach_every_rival;
         /// Buy the threatened city a defender of its era, not the cheapest
@@ -2459,7 +2450,7 @@ impl AdvancedAi {
         /// Opt-in gene `the-giant-gets-the-peace-offer`; see
         /// [`Self::the_giant_gets_the_peace_offer`].
         the_giant_gets_the_peace_offer => enable_the_giant_gets_the_peace_offer, disable_the_giant_gets_the_peace_offer;
-        /// Offer no friendship to the founder whose faith we must fight. See
+        /// Offer no friendship to the founder whose faith CIVVIS must fight. See
         /// [`Self::friendship_spares_the_converter`].
         friendship_spares_the_converter => enable_friendship_spares_the_converter, disable_friendship_spares_the_converter;
         /// Let a Spy in the space racer's city disrupt before it trains on Gain
@@ -3081,8 +3072,8 @@ impl AdvancedAi {
         self.conversion_majority_alarm_2 = false;
     }
 
-    /// Measure the Recovery power gap against the war we are actually
-    /// fighting. See [`Self::recovery_reads_the_war`].
+    /// Measure the Recovery power gap against the war CIVVIS is actually fighting. See
+    /// [`Self::recovery_reads_the_war`].
     pub fn enable_recovery_reads_the_war(&mut self) {
         self.recovery_reads_the_war = true;
     }
@@ -3544,8 +3535,8 @@ impl AdvancedAi {
         self.never_an_empty_queue_2 = false;
     }
 
-    /// Climb past tier two, and keep climbing while the field out-slots us.
-    /// See `government_ladder_rung`.
+    /// Climb past tier two, and keep climbing while the field out-slots CIVVIS. See
+    /// `government_ladder_rung`.
     pub fn enable_government_ladder_2(&mut self) {
         self.government_ladder_2 = true;
         self.government_ladder_3 = false;
@@ -3607,11 +3598,10 @@ impl AdvancedAi {
         self.treasury_at_work_2 = false;
     }
 
-    /// A declared war's objective nobody of ours has been near for
-    /// `CAPTURE_GO_TURNS` consecutive turns is stood down explicitly and the
-    /// strategy re-assessed, instead of being held unprosecuted. Filed here
-    /// rather than under a marker: a whole function under one reads as an
-    /// entry. See `capture_go_or_stand_down` and `advanced/commitments.rs`.
+    /// A declared war's objective no CIVVIS unit has been near for `CAPTURE_GO_TURNS`
+    /// consecutive turns is stood down explicitly and the strategy re-assessed, instead of
+    /// being held unprosecuted. Filed here rather than under a marker: a whole function under
+    /// one reads as an entry. See `capture_go_or_stand_down` and `advanced/commitments.rs`.
     pub fn enable_capture_go_or_stand_down(&mut self) {
         self.capture_go_or_stand_down = true;
     }
@@ -3646,9 +3636,8 @@ impl AdvancedAi {
         self.swap_rotation = false;
     }
 
-    /// While a city of ours is threatened or bleeding, every ordinary Gold
-    /// purchase leaves one emergency defender's price in the treasury. See
-    /// `threatened_city_reserve`.
+    /// While a CIVVIS city is threatened or bleeding, every ordinary Gold purchase leaves one
+    /// emergency defender's price in the treasury. See `threatened_city_reserve`.
     pub fn enable_threatened_city_reserve(&mut self) {
         self.threatened_city_reserve = true;
     }
@@ -3863,12 +3852,11 @@ impl AdvancedAi {
         self.city_campaign_2 = false;
     }
 
-    /// Version two's staged opportunity at peace, and the war in hand: a
-    /// major war already open draws a one-city plan against that rival when
-    /// the field army carries the city's bill, keeps it for a twenty-turn
-    /// clock, offers peace once the city is ours, and holds the generic Siege
-    /// row against a rival none of whose cities the army can take. Opt-in
-    /// gene `city-campaign-3`; see `advanced/city_campaign.rs` and
+    /// Version two's staged opportunity at peace, and the war in hand: a major war already
+    /// open draws a one-city plan against that rival when the field army carries the city's
+    /// bill, keeps it for a twenty-turn clock, offers peace once CIVVIS holds the city, and
+    /// holds the generic Siege row against a rival none of whose cities the army can take.
+    /// Opt-in gene `city-campaign-3`; see `advanced/city_campaign.rs` and
     /// `docs/OFFENSIVE_CAMPAIGN.md`.
     pub fn enable_city_campaign_3(&mut self) {
         self.city_campaign_2 = false;

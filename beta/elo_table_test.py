@@ -702,7 +702,7 @@ class Drawn(unittest.TestCase):
             self.assertIn(former, guide_text)
         table_js = (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8")
         self.assertIn("tally: ", table_js)
-        self.assertIn("ScoreToSettle", table_js)
+        self.assertIn("RunUpTheScore", table_js)
         self.assertIn("Scale of Cheating 0 (none)", read["titles"][3][2])
         self.assertIn("Real Strategy v2.3.1 makes no AI-only rules changes", read["titles"][3][2])
         # No star is no bonus: the cell says "(none)", a little faint
@@ -884,7 +884,7 @@ class Drawn(unittest.TestCase):
             [deity_i] = [i for i, row in enumerate(cheating["rows"]) if row[2] == "Lv 8 (Deity) Firaxis"]
             self.assertEqual(cheating["titles"][deity_i][4],
                              "Lv 8 (Deity) Firaxis · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥2150; "
-                             "the simulator’s stand-in for it, our agent with Deity’s handicap; Lv 4 (Prince) won none there, so it could be far higher")
+                             "the simulator’s stand-in for it, a CIVVIS agent with Deity’s handicap; Lv 4 (Prince) won none there, so it could be far higher")
 
     def test_home_s_switch_swaps_the_same_table_to_civvis_self_play(self):
         # Operator 2026-12-10: "we should expand the first table with an
@@ -925,7 +925,7 @@ class Drawn(unittest.TestCase):
                                                "±30 (95% interval 1807–1867); won 250 of 400 self-play tables (read at the 6P Continents, "
                                                "Diplomatic victory off self-play fit, the nearest one played)")
         self.assertEqual(read["titles"][2][3], "Lv 4 (Prince) Firaxis · 6P Continents, every victory on, CIVVIS self-play: the simulator’s "
-                                               "stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other "
+                                               "stand-in for it, a CIVVIS agent with Prince’s handicap, held at 1000: the baseline every other "
                                                "figure is measured from")
         self.assertEqual(read["titles"][5][4], "Lv 4 (Prince) Human Dev · 6P Continents, Diplomatic victory off, CIVVIS self-play: plays no CIVVIS self-play")
         self.assertEqual(read["titles"][3][3], "Lv 4 (Prince) CIVVIS MoonshotMaven · 6P Continents, every victory on, CIVVIS self-play: not rated there yet")

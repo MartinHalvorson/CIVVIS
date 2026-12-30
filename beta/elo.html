@@ -885,7 +885,7 @@
       jack: "Reads the map and pivots toward whichever victory path is most open.",
       forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
       foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory (formerly ProdMaxxer).",
-      tally: "Settles wide and adds districts, wonders and people for the highest score at the turn limit (ScoreToSettle).",
+      tally: "Settles wide and adds districts, wonders and people for the highest score at the turn limit (RunUpTheScore).",
       stock: "Lighter balanced baseline strategy used in simulator testing (ByTheBook).",
       oldguard: "Frozen historical CIVVIS reference agent used to track progress over time (OldGuard).",
       wheels: "Gentler scripted opponent designed for a first browser game (TrainingWheels).",
@@ -990,7 +990,7 @@
         const { hardest, lead } = (table.columns || []).find((c) => c.key === column) || {};
         const real = row("agent", (r) => r.id === ours.key), deity = row("level", (r) => "lv" + r.level === theirs.key);
         const known = hardest && "lv" + hardest.level === theirs.key ? hardest.margins[ours.key] : 0;
-        const who = "On the leaderboard above, " + ours.short + " (our best by self-play) ";
+        const who = "On the leaderboard above, " + ours.short + " (CIVVIS’s best by self-play) ";
         if (known && real && deity && !real.bound && !deity.bound) {
           const gap = Math.round(real.elo) - Math.round(deity.elo), margin = known;
           say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself, " + count(Math.round(real.elo)) + " to " + count(Math.round(deity.elo)) + "."),
@@ -1004,7 +1004,7 @@
         const first = lead && lead.id !== ours.key && (table.rows || []).find((r) => r.kind === "agent" && !r.cheat && r.id === lead.id), top = first && first.elo[column];
         if (top && !top.bound) {
           const clear = Object.keys(lead.gaps).every((id) => { const other = row("agent", (r) => r.id === id); return other && top.elo - other.elo > lead.gaps[id]; });
-          say.append(" Our highest there is " + first.name + ", " + count(Math.round(top.elo)) + (top.games ? " from " + count(top.games) + (top.games === 1 ? " game" : " games") : "")
+          say.append(" CIVVIS’s highest there is " + first.name + ", " + count(Math.round(top.elo)) + (top.games ? " from " + count(top.games) + (top.games === 1 ? " game" : " games") : "")
             + (clear ? ", clear of the rest." : ", but it is not clearly ahead."));
         }
       }
@@ -1019,7 +1019,7 @@
         bounds.push("↑ CIVVIS ratings are floors (“at least”) since " + day(new Date(since).toISOString()) + ": the simulator’s Lv 4 (Prince), which sets the scale, won none of its games.");
       }
       const beaten = lines.filter((l) => !l.agent && newest(l).bound === "upper").map((l) => l.short);
-      if (beaten.length) bounds.push("↓ " + beaten.join(" and ") + (beaten.length > 1 ? " are ceilings" : " is a ceiling") + " (“at most”): no win over us.");
+      if (beaten.length) bounds.push("↓ " + beaten.join(" and ") + (beaten.length > 1 ? " are ceilings" : " is a ceiling") + " (“at most”): no win over CIVVIS.");
       floors.textContent = bounds.join(" ");
       floors.hidden = !bounds.length;
       const keyHint = document.getElementById("elo-key-hint");
@@ -1345,14 +1345,14 @@
         tbody.append(tr);
       }
       document.getElementById("elo-over-time-note").textContent =
-        "An agent\u2019s line moves each time we publish new ratings from the simulator\u2019s " + BOARD_NAME[board] + " games (" + count(view.fits)
+        "An agent\u2019s line moves each time CIVVIS publishes new ratings from the simulator\u2019s " + BOARD_NAME[board] + " games (" + count(view.fits)
         + " so far with the Diplomatic victory " + side + ") and is flat in between. "
         + (afresh.length ? "The ratings of " + afresh.map((fit) => day(new Date(fit.t).toISOString())).join(", ").replace(/, ([^,]*)$/, " and $1")
           + " are from new games only; the ones just before " + (afresh.length === 1 ? "it" : "each") + " also counted older games. So the step on " + (afresh.length === 1 ? "that day" : "those days")
           + " shows every change made to the agents since those older games. " : "")
         + "A Firaxis level\u2019s line has a point for each day, from the benchmark games of the "
         + (firaxis ? firaxis.days : 30) + " days before it when there are at least three: "
-        + (firaxis ? count(firaxis.all_games) : "the") + " games in all, each set against our agent\u2019s self-play rating of its day. New ratings for our agents do not move the Firaxis lines, so the heights of the two halves cannot be compared. Games against AI mods are not counted. Hover a name in the key to pick its line out, or click to pin it.";
+        + (firaxis ? count(firaxis.all_games) : "the") + " games in all, each set against the CIVVIS agent\u2019s self-play rating of its day. New ratings for CIVVIS agents do not move the Firaxis lines, so the heights of the two halves cannot be compared. Games against AI mods are not counted. Hover a name in the key to pick its line out, or click to pin it.";
     };
     const drawn6p = SIDES.filter((side) => VIEWS_6P[side] && linesOf(VIEWS_6P[side]).length);
     const drawn4p = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);

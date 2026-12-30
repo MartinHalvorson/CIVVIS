@@ -90,6 +90,34 @@ local function positionOf(player, id)
     return seen
 end
 
+-- Each rival's position is read once a turn, by the first that deals with it.
+local places, placed = {}, nil
+local function placeOf(id)
+    local turn = Game.GetCurrentGameTurn()
+    if placed ~= turn then places, placed = {}, turn end
+    places[id] = places[id] or Price.position(positionOf(Players[id], id))
+    return places[id]
+end
+
+-- What rival `id` pays rival `other` for one copy of the luxury `wish`, in Gold a turn, and the most it should: halfway, and three
+-- quarters of the way, from the least the one would sell for to the most the other would pay, each by its own price. With `mine`
+-- it gives a copy of that as well, and pays what evens the two gains out. Nil when there is too little in it for either.
+function fairTerms(id, other, wish, mine)
+    local function copy(index)
+        return {{type = "RESOURCE", class = "luxury", name = GameInfo.Resources[index].ResourceType, amount = 1, duration = 30}}
+    end
+    local ours, theirs = placeOf(id), placeOf(other)
+    local want, give = copy(wish), mine and copy(mine) or {}
+    local worth, cost = Price.net(ours, give, want, theirs), -Price.net(theirs, want, give, ours)
+    local gain, turnly = worth - cost, Price.net(ours, {}, {{type = "GOLD", amount = 1, duration = 30}}, theirs)
+    -- Each side should come away with 5 Gold, the least a deal has to bring (`Price.margin`).
+    if not (gain >= 10 and gain < math.huge) then return nil end
+    local price = math.max(math.floor((worth + cost) / 2 / turnly + 0.5), 0)
+    -- A swap that leaves us less than a quarter of the gain, and the other has nothing to pay with, is not fair either.
+    if worth - price * turnly < gain / 4 then return nil end
+    return price, math.floor((cost + gain * 3 / 4) / turnly)
+end
+
 -- One item of the screen, as Price.lua takes it (DiplomacyDealView.lua:2244-2290 and :2495).
 local function itemOf(item)
     local kind, found = item:GetType(), {id = item:GetID(), amount = item:GetAmount() or 0, duration = item:GetDuration() or 0, type = "OTHER"}
@@ -159,7 +187,13 @@ local function rewrite(deal, giver, old, new)
 end
 
 -- What each rival is asked for its terms, and the deal it has turned down though Civ VI's AI would take it.
-local asked, vetoed = {}, {}
+local asked, vetoed, dealTurn = {}, {}, nil
+local function freshDeals()
+    local turn = Game and Game.GetCurrentGameTurn and Game.GetCurrentGameTurn()
+    if turn and turn ~= dealTurn then
+        asked, vetoed, dealTurn = {}, {}, turn
+    end
+end
 
 -- Put the rival's own terms on the screen and before Civ VI's AI, which has to take them as well. `old` is the deal it was asked about.
 local function propose(p, from, to, partner, holds, old)
@@ -534,6 +568,7 @@ end
 -- and is nil while they put the deal together themselves. Returns the answer to show and the leader's words, false while the
 -- rival waits for Civ VI's word on its own terms, and nil when the answer stands.
 function answerDeal(from, to, action, press)
+    freshDeals()
     local say = DealProposalAction
     if not managed(from, to) then return end
     local deal = DealManager.GetWorkingDeal(DealDirection.INCOMING, to, from)

@@ -93,9 +93,13 @@ local function tell(city, order)
     CityManager.RequestOperation(city, CityOperationTypes.BUILD, order)
 end
 local function holdOn(city, current)
-    local key = city:GetOwner() .. "/" .. city:GetID()
+    local key, now = city:GetOwner() .. "/" .. city:GetID(), Game.GetCurrentGameTurn()
     local last = toldTo[key]
-    if not last or last.turn == Game.GetCurrentGameTurn() then return end
+    if not last or last.turn == now then return end
+    if now < last.turn then
+        toldTo[key] = nil
+        return
+    end
     if last.item and last.item == current then CityManager.RequestOperation(city, CityOperationTypes.BUILD, last.order)
     else toldTo[key] = nil end
 end
@@ -872,7 +876,10 @@ function claimStatue(player, taken, atWar, finish)
                     best, order, least = city, buildOrder(statue, "BUILDING"), 0
                 elseif left / pace <= least then
                     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_BUILDING_TYPE] = statue.Hash})
-                    local _, index = next(offer and offer[CityOperationResults.PLOTS] or {})
+                    local index
+                    for _, candidate in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
+                        if not index or candidate < index then index = candidate end
+                    end
                     local plot = index and Map.GetPlotByIndex(index)
                     if plot then
                         best, order, least = city, buildOrder(statue, "BUILDING"), left / pace
@@ -1084,7 +1091,11 @@ do
 -- the others builds the zone, the Workshop, the Factory and the plant before all work that can wait, and after it the
 -- one that reaches most of the rest.
 local industryPlan = {"BUILDING_FACTORY", "BUILDING_WORKSHOP", "DISTRICT_INDUSTRIAL_ZONE"}
-local powerPlants = {BUILDING_COAL_POWER_PLANT = "RESOURCE_COAL", BUILDING_FOSSIL_FUEL_POWER_PLANT = "RESOURCE_OIL", BUILDING_POWER_PLANT = "RESOURCE_URANIUM"}
+local powerPlants = {
+    {"BUILDING_COAL_POWER_PLANT", "RESOURCE_COAL"},
+    {"BUILDING_FOSSIL_FUEL_POWER_PLANT", "RESOURCE_OIL"},
+    {"BUILDING_POWER_PLANT", "RESOURCE_URANIUM"},
+}
 function regionalIndustry(player, taken, atWar)
     local techs, first = player:GetTechs(), GameInfo.Technologies.TECH_APPRENTICESHIP
     local factory = GameInfo.Buildings.BUILDING_FACTORY
@@ -1128,13 +1139,25 @@ function regionalIndustry(player, taken, atWar)
         if row.factory then
             reached(row, true)
             -- The plant, where the fuel for it is at hand.
-            for name, fuel in pairs(powerPlants) do
-                local plant, resource = GameInfo.Buildings[name], GameInfo.Resources[fuel]
-                if plant and row.now == plant.Hash then taken[row.city:GetID()] = true
-                elseif plant and free(row) and canMake(row.queue, plant)
-                    and (not burns or resource and read(player:GetResources(), "GetResourceAmount", 0, resource.Index) > 0) then
-                    taken[row.city:GetID()] = true
-                    tell(row.city, buildOrder(plant, "BUILDING"))
+            local makingPlant = false
+            for _, entry in ipairs(powerPlants) do
+                local plant = GameInfo.Buildings[entry[1]]
+                if plant and row.now == plant.Hash then
+                    makingPlant = true
+                    break
+                end
+            end
+            if makingPlant then
+                taken[row.city:GetID()] = true
+            elseif free(row) then
+                for _, entry in ipairs(powerPlants) do
+                    local plant, resource = GameInfo.Buildings[entry[1]], GameInfo.Resources[entry[2]]
+                    if plant and canMake(row.queue, plant)
+                        and (not burns or resource and read(player:GetResources(), "GetResourceAmount", 0, resource.Index) > 0) then
+                        taken[row.city:GetID()] = true
+                        tell(row.city, buildOrder(plant, "BUILDING"))
+                        break
+                    end
                 end
             end
         end
@@ -1416,7 +1439,14 @@ if civvisGame and not GameConfiguration.IsAnyMultiplayer() and Events and Events
     end)
 end
 
+local citiesTurn
 function directCities(id, lane, job, support, picked, settlerLimit)
+    local now = Game and Game.GetCurrentGameTurn and Game.GetCurrentGameTurn()
+    if now and citiesTurn and now < citiesTurn then
+        toldTo, launchSites, spaceJob = {}, {}, {}
+        for k in pairs(earning) do earning[k] = nil end
+    end
+    if now then citiesTurn = now end
     local player = Players[id]
     if not eligible(player, id) or not (CityManager and CityManager.RequestOperation) then return end
     cityTypes()

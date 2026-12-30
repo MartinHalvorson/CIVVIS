@@ -591,7 +591,7 @@ def lessons(doses: list[dict], found: list[dict], tried: list[str] | None = None
             "luck",
             f"0 of {len(tried)}",
             "differences between civilizations tell who comes through",
-            "No shelter we could measure",
+            "No shelter found",
             f"{', '.join(tried)[:1].upper()}{', '.join(tried)[1:]}: none can be told from chance in "
             f"{doses[0]['games']} worlds. What decides is how hard the storm is.",
         )

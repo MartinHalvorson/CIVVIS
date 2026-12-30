@@ -1227,7 +1227,7 @@
       <section class="tour-section" id="tour-mod" hidden aria-labelledby="tour-mod-title">
         <header class="tour-elo-head">
           <div>
-            <h2 class="rank-title" id="tour-mod-title">Testing our AI mod</h2>
+            <h2 class="rank-title" id="tour-mod-title">Testing CIVVIS&#8217;s AI mod</h2>
             <p class="rank-sub" data-sub></p>
           </div>
           <p class="tour-elo-more"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play CIVVIS AI fix in Civ VI →</a></p>
@@ -1299,7 +1299,7 @@
       <details class="fine">
         <summary>How it is counted</summary>
         <p class="tour-legend">
-          A win is any victory. A loss is a rival&#8217;s victory, our elimination, or a game conceded early.
+          A win is any victory. A loss is a rival&#8217;s victory, CIVVIS&#8217;s elimination, or a game conceded early.
           A launch that never reached a board is not a game.
           Dates are UTC, on the 24-hour clock.
           Wall time is from a tournament&#8217;s first game starting to its last game ending.
@@ -1468,7 +1468,7 @@
         </div>
         <p class="tour-win-rates-more"><a href="../elo-rankings/">ELO Rankings</a></p>
       </header>
-      <p class="tour-bench-note">No-cheat CIVVIS vs. RomanHoliday&#8217;s AI Rework (RHAI) and other AI mods. Standard RHAI builds (v3.2.8, v5.222 Beta) add extra AI-only bonuses (+1&#9733;); Real Strategy, AI+, and Fair variants add none. Know another Civ&nbsp;VI AI mod to test? <a href="../../home/?kind=feature#report" title="Suggest another Civilization VI AI mod to benchmark against CIVVIS">Let us know</a>.</p>
+      <p class="tour-bench-note">No-cheat CIVVIS vs. RomanHoliday&#8217;s AI Rework (RHAI) and other AI mods. Standard RHAI builds (v3.2.8, v5.222 Beta) add extra AI-only bonuses (+1&#9733;); Real Strategy, AI+, and Fair variants add none. Know another Civ&nbsp;VI AI mod to test? <a href="../../home/?kind=feature#report" title="Suggest another Civilization VI AI mod to benchmark against CIVVIS">Suggest it</a>.</p>
       <div id="res-mods"></div>
       <p class="res-scale-key">
         <span><i class="res-scale-swatch is-low" aria-hidden="true"></i>Below par</span>
@@ -1708,7 +1708,7 @@
       ForwardSettle: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
       HammerTime: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
       ProdMaxxer: "Former name of HammerTime — builds an Industrial Zone core first, then channels high Production into an open victory.",
-      ScoreToSettle: "Settles wide and adds districts, wonders, and population for the highest score at the turn limit.",
+      RunUpTheScore: "Settles wide and adds districts, wonders, and population for the highest score at the turn limit.",
     };
     const playerTip = (p) => {
       const name = String(p.name || "");
@@ -1933,7 +1933,7 @@
     const benchBox = document.getElementById("tour-benchmark");
     if (benchmark) {
       benchBox.querySelector("[data-cards]").append(playing(benchmark));
-      benchBox.querySelector("[data-sub]").textContent = "Our official benchmark against the Firaxis AI"
+      benchBox.querySelector("[data-sub]").textContent = "CIVVIS’s official benchmark against the Firaxis AI"
         + (benchmark.resting ? ", paused" : ", played whenever no tournament is")
         + (benchmark.last ? ". Last game finished " + fmtStamp(benchmark.last) : "") + ".";
       benchBox.hidden = false;
@@ -2575,7 +2575,7 @@
         religious: "LeapOfFaith — races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
         diplomatic: "SwingVote — courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
         domination: "SiegeTheDay — assembles a combined field army and late air power to press directly for capitals.",
-        score: "ScoreToSettle — settles wide and plays for the highest score at the turn limit.",
+        score: "RunUpTheScore — settles wide and plays for the highest score at the turn limit.",
         production: "HammerTime — builds an Industrial Zone core first, then channels high Production into an open victory.",
         civvis: "JackOfAllTrades / ForwardSettle — reads the map and pivots dynamically toward whichever victory path is most open.",
       };

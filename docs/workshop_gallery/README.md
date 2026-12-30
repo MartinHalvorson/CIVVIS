@@ -23,7 +23,7 @@ steps, and all 8 zero-cheat strategies at a glance.
 
 ![Eight distinct strategies](03-eight-strategies.jpg)
 
-## 4. Tested in our simulator, proven beating Lv 8 Deity in real Civ VI
+## 4. Tested in the CIVVIS simulator, proven beating Lv 8 Deity in real Civ VI
 
 ![Real Civ VI and live browser simulator](04-real-civ6-and-simulator.jpg)
 
