@@ -2230,6 +2230,7 @@ local function survey()
 		-- A computer player's seat, with the bonuses the difficulty gives it. `is_human`
 		-- cannot say so: the seat counts as a person's while its turn is open.
 		computer = cfg.SoloSeat == true or nil,
+		lines_up_titles = cfg.SoloSeat == true and CivvisTitles ~= nil or nil,
 		civ = (pid ~= nil and pid >= 0) and try(function()
 			return PlayerConfigurations[pid]:GetCivilizationTypeName();
 		end, "?") or "?",
@@ -39083,6 +39084,65 @@ CivvisQueue.foundFollowsWalk = function(pid, rows, index)
 	return atX ~= nil and atY ~= nil and (atX ~= x or atY ~= y);
 end;
 
+-- A rival's Governor Titles are spent one behind the other. Civ VI takes a new
+-- Governor's promotion only once the appointment is in (`CanEarnPromotion`,
+-- GovernorDetailsPanel.lua:189), so the engine used to send one title for each look at the
+-- board, two or three a turn. A late start brings ten, and while one is unspent the
+-- rival's turn ends by the switch, which blinks on the map (CivvisSoloMark.lua,
+-- `governed`): the first 30 rival turns of a Standard map from the Information Era
+-- (film18, 2026-12-30).
+--
+-- `lines_up_titles` in the seat's export tells the engine to send them all. They are taken
+-- out of the batch and go out one at a time, each when the one before it is counted as
+-- spent (`GetGovernorPointsSpent`) and an appointed Governor has a city. A promotion
+-- refused then is refused for good (another mod can change what it needs) and costs no
+-- wait. A request Civ VI never carries out holds the turn for a second.
+CivvisTitles = { rows = {} };
+CivvisTitles.spent = function(player)
+	return try(function() return player:GetGovernors():GetGovernorPointsSpent(); end);
+end;
+-- True for an order that is sent later.
+CivvisTitles.hold = function(player, kind, row, turn)
+	if cfg.SoloSeat ~= true or (kind ~= "governor_appoint" and kind ~= "governor_promote") then return false; end
+	local t = CivvisTitles;
+	if t.turn ~= turn then
+		local spent = t.spent(player);
+		if type(spent) ~= "number" then return false; end
+		t.turn, t.rows, t.since, t.goal = turn, {}, nil, CivvisK.titlesSpent(turn, spent);
+	end
+	t.rows[#t.rows + 1] = row;
+	return true;
+end;
+-- True while the turn has to wait. `apply` sends one order.
+CivvisTitles.settle = function(player, pid, turn, now, apply)
+	local t = CivvisTitles;
+	if t.turn == nil then return false; end
+	if t.turn == turn and type(now) == "number" then
+		if t.since == nil or now < t.since then t.since = now; end
+		local spent, posting = t.spent(player), pendingGovernorAssignments[pid];
+		local landed = type(spent) == "number" and spent >= t.goal
+			and not (posting ~= nil and posting.kind == "appoint" and posting.title == turn)
+			and try(function() return UI.IsGameCoreBusy(); end, false) ~= true;
+		if not landed and now - t.since < 1 then return true; end
+		local row = table.remove(t.rows, 1);
+		if row ~= nil then
+			if not landed then t.goal = tonumber(spent) or t.goal; end
+			local called, ok, why = pcall(apply, row);
+			if called and ok == true then
+				t.goal = t.goal + 1;
+				posting = pendingGovernorAssignments[pid];
+				if row.kind == "governor_appoint" and posting ~= nil then posting.title = turn; end
+			end
+			emit("title_followed", { turn = turn, ok = called and ok == true,
+				reason = tostring(called and why or ok), waited = now - t.since, left = #t.rows });
+			t.since = now;
+			return true;
+		end
+	end
+	t.turn, t.rows = nil, {};
+	return false;
+end;
+
 local function applyOrders(player, pid, turn, rows)
 	-- A regular poll can deliver the current plan without a peek. Date
 	-- the batch before any command so the verifier can use host moves
@@ -39285,6 +39345,13 @@ local function applyOrders(player, pid, turn, rows)
 			countRefusal(kind, "concert_waits_for_the_deal_session");
 			ordered[index] = true;
 			return false, "concert_waits_for_the_deal_session";
+		end
+		if CivvisTitles.hold(player, kind, row, turn) then
+			deferred = deferred + 1;
+			byKind[kind] = (byKind[kind] or 0) + 1;
+			seenByKind[kind] = (seenByKind[kind] or 0) + 1;
+			ordered[index] = true;
+			return true, "title_waits";
 		end
 		local fromX, fromY;
 		local watched = (kind == "unit" and verb == "MOVE_TO"
@@ -40531,6 +40598,9 @@ local function settleTurn(player, pid, turn, playFallback)
 			end
 			CivvisQueue.drain(player, pid, turn);
 			if CivvisQueue.pendingCount() > 0 then return false; end
+		end
+		if CivvisTitles ~= nil and CivvisTitles.settle(player, pid, turn, CivvisClock.now(), function(row) return applyOrder(player, pid, row, turn); end) then
+			return false;
 		end
 		-- Everything issued has settled. If a strike went out this frame, or
 		-- ground was revealed that somebody can still act on, and frames are
