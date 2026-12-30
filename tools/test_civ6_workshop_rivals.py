@@ -261,7 +261,9 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn("For your first game", modinfo)
         bonus_sql = (rivals.SOURCE / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
         self.assertIn("First game? Try Lv 4 (Prince) - No bonuses", bonus_sql)
+        self.assertIn("CIVVIS beats Lv 8 Deity with zero AI bonuses", bonus_sql)
         self.assertIn("Recommended first game.", bonus_sql)
+        self.assertIn("Pure CIVVIS strategy proven beating Lv 8 Deity with zero AI cheats", bonus_sql)
         self.assertTrue(bonus_sql.isascii(), "Keep CivvisBonusOptions.sql ASCII-safe for every Civ VI font")
         self.assertIn("RomanHoliday's AI Rework / RHAI", rivals.DESCRIPTION)
         self.assertIn("no modded units, civs, or balance changes", rivals.DESCRIPTION)
@@ -278,8 +280,13 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn("Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.", report)
         self.assertIn("Adaptive expansion playbook that founds new cities wherever they pay back their cost.", report)
         self.assertNotIn("Aggressive expansion playbook", report)
-        self.assertIn("Normal Civ VI rules; zero hidden cheats.", report)
+        self.assertEqual(report.count("Normal Civ VI rules; zero hidden cheats."), 2)
+        self.assertIn("Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.", report)
+        self.assertNotIn("follows a rival religion", report)
         self.assertNotIn("Claim contested land early with aggressive Settlers", report)
+        player_elo = (rivals.SOURCE / "PlayerElo.lua").read_text(encoding="utf-8")
+        self.assertTrue(player_elo.isascii(), "Keep PlayerElo.lua ASCII-safe for every Civ VI font")
+        self.assertIn("Stays offline. Full breakdown: Reports (top-right) / Global / CIVVIS / Your Elo", player_elo)
 
     SETUP_TABLES = """
                 CREATE TABLE Parameters(

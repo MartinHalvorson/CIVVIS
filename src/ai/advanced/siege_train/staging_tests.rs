@@ -378,6 +378,15 @@ fn a_march_takes_the_land_road_around_a_bay() {
     assert_eq!(dry_march_step(&g, warrior, target, STAGING_FAR), Some(dry));
     // A road longer than the slack allows yields to the ordinary route.
     assert_eq!(g.route_step_dry(warrior, target, STAGING_FAR, 2), None);
+    // With the bay filled in, the ordinary route is dry and keeps its step.
+    for tile in g.map.tiles.values_mut() {
+        if tile.terrain == crate::name!("coast") {
+            tile.terrain = crate::name!("plains");
+        }
+    }
+    let ordinary = g.route_step(warrior, target, STAGING_FAR);
+    assert_eq!(dry_march_step(&g, warrior, target, STAGING_FAR), None);
+    assert_eq!(march_step(&g, warrior, target, STAGING_FAR), ordinary);
 }
 
 /// See `siege_spotter`: an invested train that cannot see its city steps

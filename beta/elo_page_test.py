@@ -1455,11 +1455,11 @@ class Testable(unittest.TestCase):
     in the simulator alone, and no Elo table lists one."""
 
     #: The roster on 2026-12-23: the six a Civilization VI seat is rated as,
-    #: and the six of the simulator alone. ScoreToSettle joined after the last
+    #: and the six of the simulator alone. RunUpTheScore joined after the last
     #: rating run, so the published fits do not have to know it yet.
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
     SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
-                 "foundry": "HammerTime", "tally": "ScoreToSettle"}
+                 "foundry": "HammerTime", "tally": "RunUpTheScore"}
     UNRATED = {"tally"}
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):

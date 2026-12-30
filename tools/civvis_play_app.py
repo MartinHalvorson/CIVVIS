@@ -150,11 +150,11 @@ SINGLE_SETUP = "single"
 SINGLE_PLAYER_COMMAND = "single-player"
 SINGLE_STATUS = "single-player.json"
 SINGLE_NOTE = (
-    "Press Play, then start or load a Gathering Storm game in Civ VI. The native desktop "
-    "engine plays up to eleven CIVVIS opponents faster than the in-game script (for most "
-    "players, CIVVIS AI fix on Steam Workshop already runs offline without this app). "
-    "Opponents match the game difficulty unless you set separate CIVVIS bonuses "
-    "(try Lv 4 with no bonuses first for fair play with zero AI cheats)."
+    "Press Play, then start or load a Gathering Storm game in Civ VI (normal Civ VI rules, "
+    "no modded units or balance changes). The native desktop engine plays up to eleven CIVVIS "
+    "opponents faster than the in-game script (for most players, CIVVIS AI fix on Steam Workshop "
+    "already runs offline without this app). Opponents match the game difficulty unless you set "
+    "separate CIVVIS bonuses (try Lv 4 with no bonuses first for fair play with zero AI cheats)."
 )
 MINE_NOTE = (
     "Press Play to open Civ VI's Hot Seat setup screen with your CIVVIS opponent rows "
@@ -1131,8 +1131,9 @@ SINGLE_STEPS = (
     "With CIVVIS AI fix, pick your lineup under Choose AI. In Advanced Setup → CIVVIS bonuses, "
     "keep Match game difficulty or pick a level (try Lv 4 with no bonuses first for zero AI "
     "cheats, or scale up to Lv 10, in the Ancient Era or later eras).",
-    "Press Start Game. After turn 1, check Reports → Global for CIVVIS app (or CIVVIS active). "
-    "To join a game already in progress, save it and load it again.",
+    "Press Start Game. After turn 1, open Reports → Global (top-right toolbar in Civ VI) and "
+    "check for CIVVIS app (or CIVVIS active). To join a game already in progress, save it and "
+    "load it again.",
 )
 
 VICTORY_LABELS = {
@@ -1579,9 +1580,10 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                                    snapshot.civ_running, want.single),
                         primary=("Play again", "play"), options=True)
         return View("ready", "Play Civilization VI against CIVVIS",
-                    "Press Play. CIVVIS adds itself to Civilization VI, starts the game, "
-                    "and plays every opponent you seat it in. Your own turns play like "
-                    "single player.", primary=("Play", "play"), options=True)
+                    "Press Play. CIVVIS adds itself to Civilization VI (normal rules, no modded "
+                    "units or balance changes), starts the game, and plays every opponent you "
+                    "seat it in with zero hidden cheats. Your own turns play like single player.",
+                    primary=("Play", "play"), options=True)
     # The player pressed Play.
     if want.stopping:
         return View("stopping", "Stopping CIVVIS",

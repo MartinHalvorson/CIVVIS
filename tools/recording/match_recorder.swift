@@ -26,6 +26,7 @@ let fps = Int(opts["--fps"] ?? "60")!, bitrate = Int(opts["--bitrate"] ?? "24000
 let titleBar = Double(opts["--title-bar"] ?? "28")!
 let sound = opts["--sound"] == "yes"     // the application's own sound, as AAC beside the picture
 _ = NSApplication.shared
+let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Film the game window")
 
 func gameWindow() async throws -> SCWindow? {
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -75,6 +76,8 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
     let voice: AVAssetWriterInput?
     let lock = NSLock()
     var frames = 0, dropped = 0, firstPTS = CMTime.invalid, lastPTS = CMTime.invalid, firstWall = 0.0
+    var lastStream = ProcessInfo.processInfo.systemUptime, stills = 0, missed = 0, pending = false, closing = false
+    var quiet: Bool { ProcessInfo.processInfo.systemUptime - lastStream >= 0.75 }
     var ended: ((String) -> Void)?
     init(_ url: URL, _ c: SCStreamConfiguration) throws {
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -97,7 +100,7 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ s: SCStream, didOutputSampleBuffer b: CMSampleBuffer, of type: SCStreamOutputType) {
         if type == .audio {
             lock.lock(); defer { lock.unlock() }
-            if let voice, firstPTS.isValid, b.isValid, CMSampleBufferGetPresentationTimeStamp(b) >= firstPTS,
+            if !closing, let voice, firstPTS.isValid, b.isValid, CMSampleBufferGetPresentationTimeStamp(b) >= firstPTS,
                voice.isReadyForMoreMediaData { voice.append(b) }
             return
         }
@@ -105,18 +108,50 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
               let info = (CMSampleBufferGetSampleAttachmentsArray(b, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
               let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete else { return }
         lock.lock(); defer { lock.unlock() }
+        append(b, still: false)
+    }
+
+    // On another Space a window can keep drawing but send the stream just two frames a minute.
+    // Ask for individual frames of that same window until the stream comes back. Never film the desktop.
+    func checkStream(_ filter: SCContentFilter, _ source: @autoclosure () -> CGRect) {
+        lock.lock()
+        guard !closing, !pending, quiet else { lock.unlock(); return }
+        pending = true
+        lock.unlock()
+        let c = configuration(source())
+        c.capturesAudio = false
+        SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: c) { [self] sample, error in
+            lock.lock(); defer { pending = false; lock.unlock() }
+            guard !closing, quiet else { return }
+            guard let sample, sample.isValid, CMSampleBufferGetImageBuffer(sample) != nil else {
+                if missed == 0 { say("window frame unavailable: \(String(describing: error))") }
+                missed += 1
+                return
+            }
+            append(sample, still: true)
+        }
+    }
+
+    // Both kinds of sample carry host-clock presentation times. The caller holds lock.
+    func append(_ b: CMSampleBuffer, still: Bool) {
         let t = CMSampleBufferGetPresentationTimeStamp(b)
+        guard !closing, t.isNumeric else { return }
         if !firstPTS.isValid {
             firstPTS = t; firstWall = Date().timeIntervalSince1970
             writer.startSession(atSourceTime: t)
             say("recording started (first frame at \(firstWall))")
         }
         if lastPTS.isValid, t <= lastPTS { return }
-        if input.isReadyForMoreMediaData, input.append(b) { frames += 1; lastPTS = t } else { dropped += 1 }
+        if input.isReadyForMoreMediaData, input.append(b) {
+            frames += 1; lastPTS = t
+            if still { stills += 1 } else { lastStream = ProcessInfo.processInfo.systemUptime }
+        } else { dropped += 1 }
         if writer.status == .failed { ended?("writer-failed: \(String(describing: writer.error))") }
     }
     func stream(_ s: SCStream, didStopWithError e: Error) { ended?("stream-error: \(e.localizedDescription)") }
-    var seconds: Double { lastPTS.isValid ? (lastPTS - firstPTS).seconds : 0 }
+    // The end of the writer's session is exclusive. Give the last image one tick on screen.
+    var endPTS: CMTime { lastPTS + CMTime(value: 1, timescale: CMTimeScale(fps)) }
+    var seconds: Double { lastPTS.isValid ? (endPTS - firstPTS).seconds : 0 }
 }
 
 Task {
@@ -147,12 +182,13 @@ Task {
             once.lock(); if done { once.unlock(); return }; done = true; once.unlock()
             say("stopping: \(reason)")
             stream.stopCapture { _ in
-                film.lock.lock(); let last = film.lastPTS; film.lock.unlock()
+                film.lock.lock(); film.closing = true; let end = film.endPTS; film.lock.unlock()
                 film.input.markAsFinished(); film.voice?.markAsFinished()
-                if last.isValid { film.writer.endSession(atSourceTime: last) }
+                if end.isValid { film.writer.endSession(atSourceTime: end) }
                 film.writer.finishWriting {
                     let side: [String: Any] = ["first_frame_wall": film.firstWall, "started": began, "stopped": Date().timeIntervalSince1970,
                         "duration_seconds": film.seconds, "frames": film.frames, "dropped": film.dropped, "fps": fps, "bitrate": bitrate,
+                        "window_stills": film.stills, "missed_stills": film.missed,
                         "codec": "hevc", "captures_audio": sound, "output_size": [config.width, config.height],
                         "dest_rect": [0, 0, config.width, config.height], "window_frame_pt": frame,
                         "title_bar_cropped_pt": titleBar, "stop_reason": reason, "civ_pid": Int(pid)]
@@ -176,15 +212,19 @@ Task {
         let beat = DispatchSource.makeTimerSource(queue: .global()); beat.schedule(deadline: .now() + 60, repeating: 60)
         beat.setEventHandler {
             let free = (try? FileManager.default.attributesOfFileSystem(forPath: "/")[.systemFreeSize] as? Int) ?? nil
-            say("heartbeat: frames=\(film.frames) dropped=\(film.dropped) dur=\(String(format: "%.0f", film.seconds))s")
+            film.lock.lock()
+            say("heartbeat: frames=\(film.frames) dropped=\(film.dropped) dur=\(String(format: "%.0f", film.seconds))s stills=\(film.stills) missed=\(film.missed)")
+            film.lock.unlock()
             if let free, free < 20_000_000_000 { finish("low-disk") }
             if kill(pid, 0) != 0 { finish("civ6-exited") }
         }
         beat.resume(); timers.append(beat)
         // The window moved or was resized: the same film goes on, cut to where its picture is now.
-        let size = DispatchSource.makeTimerSource(queue: .global()); size.schedule(deadline: .now() + 0.5, repeating: 0.5)
+        let size = DispatchSource.makeTimerSource(queue: .global()); size.schedule(deadline: .now() + 0.2, repeating: 0.2)
         size.setEventHandler {
-            guard let now = liveFrame(window.windowID), now.size != shown.size, now.width > 300 else { return }
+            guard let now = liveFrame(window.windowID), now.width > 300, now.height > 300 else { return }
+            film.checkStream(filter, source(now))
+            guard now.size != shown.size else { return }
             shown = now
             say("window now \(now)")
             stream.updateConfiguration(configuration(source(now))) { if let e = $0 { say("update failed: \(e)") } }

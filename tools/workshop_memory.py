@@ -12,7 +12,7 @@ import re
 # input. A change to the call shape requires another look before instrumenting.
 # Keep a return-value assignment attached to the call in newer packages.
 CALL = re.compile(r"(?:local\s+\w+\s*=\s*)?CivvisSolo\.channel\.emit\((?P<kind>\w+),(?P<event>\w+),"
-                  r"\w+\((?P=event),\w+\),\w+\);")
+                  r"\w+\((?P=event),\w+\),\w+\)")
 GEOGRAPHY = {"x", "y", "t", "ct", "w", "lk", "rv", "ri", "cf", "cl", "i"}
 
 # Before encoding, so the sight receipt and the actual request describe

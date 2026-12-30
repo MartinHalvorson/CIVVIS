@@ -312,6 +312,29 @@ local function validWorking(deal)
     return true
 end
 
+-- The least Gold the rival `from` sells what it has on the table for, to the last coin, and how the person can pay it: `lump`
+-- now and `turnly` a turn. `short` when they cannot. Nil for what has no price of the rival's own, as a city.
+local function leastFor(from, to, deal)
+    local p, other = contextOf(from, to)
+    if not p or not deal then return nil end
+    local give, get = sides(deal, from)
+    local ours, unpriced = Price.priced(give)
+    if #ours == 0 or unpriced > 0 or #get > 0 then return nil end
+    local cost = -Price.net(p, ours, {}, other)
+    if cost ~= cost or cost == math.huge then return nil end
+    -- The margin is 5 Gold or a twentieth of what changes hands. Nothing below this start can be enough.
+    local price = math.max(1, math.floor(math.max(cost + 5, cost / 0.95)))
+    while not Price.fair(p, ours, withAmounts({}, price, 0), other) do price = price + 1 end
+    local purse, income = goldCaps(deal, to)
+    if price <= purse then return {price = price, lump = price, turnly = 0} end
+    local factor = math.max(Price.net(p, {}, {{type = "GOLD", amount = 1, duration = 30}}, other), 1)
+    local first = math.max(1, math.floor((price - purse) / factor))
+    for turnly = first, math.min(first + 2, income) do
+        if Price.fair(p, ours, withAmounts({}, purse, turnly), other) then return {price = price, lump = purse, turnly = turnly} end
+    end
+    return {price = price, short = true}
+end
+
 local function quoteQuickDeal(from, to, deal, mode, opts)
     local p, other = contextOf(from, to)
     if not p or not deal then return false, false end
@@ -498,6 +521,7 @@ function quickDeal(op, from, to, deal, mode, opts)
         return evaluate(p, give, get, other) == true
     end
     if op == "quote" then return quoteQuickDeal(from, to, deal, mode, opts) end
+    if op == "least" then return leastFor(from, to, deal) end
     -- The most it lends this person, nil without a limit.
     if op == "credit" then
         local p = contextOf(from, to)
