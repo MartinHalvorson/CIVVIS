@@ -265,6 +265,19 @@ pub const ROSTER: &[PlayerStrategy] = &[
         genes: &[],
         aliases: &[],
     },
+    // It names no genes: the deployment genome already carries the rules written
+    // for a Score seat that the gene screen kept (`score-seat-*`).
+    PlayerStrategy {
+        id: "tally",
+        handle: "ScoreToSettle",
+        tilt: "Score",
+        blurb: "Settles wide, piles up points and leads the count when time runs out.",
+        chassis: Chassis::Deployment,
+        target: Some(VictoryTarget::Score),
+        industry_first: false,
+        genes: &[],
+        aliases: &[],
+    },
     // Since 2026-12-05 every deployment agent carries `no-city-limit`
     // (`DEPLOYMENT_CHASSIS_GENES`), so this row now plays as `jack` does. It is
     // kept, frozen, so its recorded games and rating still resolve.
@@ -855,8 +868,8 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
 /// The roster agent the live decider is on `lane`: the deployment agent
 /// contracted to that victory, or `jack` with no contract. Hot Seat
 /// (`tools/hotseat_options.py` `AGENT_LANES`) and the ELO tables
-/// (`beta/elo_page.py` `TWINS`) pair them the same way. `None` for Score, which
-/// no roster agent plays for.
+/// (`beta/elo_page.py` `TWINS`) pair them the same way, but for Score: Hot Seat
+/// does not offer `tally`, and the tables rate a live Score seat as `jack`.
 fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
     let target = match lane {
         LiveLane::Adaptive => None,
@@ -1535,15 +1548,14 @@ mod tests {
 
     #[test]
     fn our_mirrored_seat_names_the_agent_it_plays() {
-        // Every id the live decider accepts names the roster agent it plays;
-        // no agent plays for Score.
+        // Every id the live decider accepts names the roster agent it plays.
         for (id, handle) in [
             ("science", "CIVVIS MoonshotMaven"),
             ("culture", "CIVVIS CultureShock"),
             ("religious", "CIVVIS LeapOfFaith"),
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),
-            ("score", "CIVVIS Score"),
+            ("score", "CIVVIS ScoreToSettle"),
             ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));

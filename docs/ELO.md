@@ -718,15 +718,15 @@ official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
 `ADAPTIVE`): Science is MoonshotMaven, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
-JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other five,
-ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
+JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other six,
+ScoreToSettle, ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
 Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
 the graph, in Firaxis play or in self-play. The record leaves them out of
 every reading (`elo_page.listed`, `agents`, `scoreboard`) and names them under
 `unlisted`; the table says in self-play that only the strategies Civilization
 VI can test are listed. Nothing else changes:
-`strategy_elo` rates all eleven in the simulator, the published files carry
+`strategy_elo` rates all twelve in the simulator, the published files carry
 each one from its first rating run on, and the game's own lists of agents (below) are the whole
 roster. A strategy joins the tables the day a seat in Civilization VI is
 rated as it, which is a row in `TWINS`.
