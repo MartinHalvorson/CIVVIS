@@ -11612,6 +11612,9 @@ CivvisExportClock.mark = function(name)
 	local marks = CivvisExportClock.marks;
 	if marks == nil then return; end
 	marks[#marks + 1] = { name = name, at = CivvisExportClock.now() };
+	-- Between two sections a board read ahead of its turn gives the draw back.
+	local read = CivvisTiles.reading;
+	if read and read.pause and name ~= "start" then read.pause(); end
 end;
 -- ★ AND WHERE INSIDE `cities` IT GOES. In a 19-city empire (G138,
 -- civvis-20261005T150407Z) an export cost 117 ms, 46% of it `cities`, ~2.8 ms
@@ -38270,6 +38273,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.reason = nil;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
+	CivvisFrames.foreseen, CivvisFrames.news = nil, nil;
 	-- True once the turn declined its next frame: `settleTurn` is called
 	-- again on every later tick of the turn (blockers, end-turn retries),
 	-- and the sweep must not run on each of them.
@@ -38604,6 +38608,11 @@ CivvisFrames.why = function()
 	if CivvisFrames.strikes > 0 and current < CivvisFrames.max() then
 		return "strike";
 	end
+	-- This turn's orders were planned ahead of it, and since then something was
+	-- finished, learned or offered that they could not answer.
+	if CivvisFrames.news ~= nil and current == 0 and CivvisFrames.replanMax() > 0 then
+		return "news";
+	end
 	if current < CivvisFrames.replanMax() and not CivvisFrames.costly
 			and CivvisFrames.revealed > 0 and CivvisFrames.movers > 0 then
 		return "revealed";
@@ -38782,6 +38791,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	CivvisFrames.revealed = 0;
 	awaiting.frame = CivvisFrames.current;
 	CivvisFrames.requested = false;
+	CivvisFrames.news = nil;
 	CivvisFrames.contact = nil;
 	awaiting.done, awaiting.carriedOut = false, nil;
 	awaiting.polls = 0;
@@ -39796,6 +39806,10 @@ local function applyOrders(player, pid, turn, rows)
 		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
 		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
 	end
+	-- An order planned ahead that no longer fits asks for another look.
+	if refused > 0 and CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
+		CivvisFrames.news = CivvisFrames.news or "refused";
+	end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,
@@ -40077,6 +40091,30 @@ local function reportLostCities(player, pid, turn)
 	lastRoster = now;
 end
 
+-- The opening board: the ground first, then what takes long, then the state that
+-- wakes the planner. `read` is given by a seat that reads it ahead of its turn. If
+-- that turn has opened meanwhile (`late`), only the ground is still wanted.
+function CivvisTiles.publish(player, pid, turn, read)
+	exportTiles(player, pid, turn);
+	if read then
+		read.mapped = true;
+		if read.late then return; end
+	end
+	CivvisK.readAhead(player);
+	exportState(player, pid, turn);
+end
+
+-- Whether the game has answered all that the export itself follows up: a religion
+-- asked for, a city's food focus let go. The export asks again there, which a board
+-- read ahead of the turn must not (`test_a_board_read_ahead_orders_nothing`).
+function CivvisTiles.settledOrders()
+	if pendingReligionChoice ~= nil then return false; end
+	for _, phase in pairs(CivvisCitizenGrowth.managed) do
+		if phase == "releasing" or phase == "recovering" then return false; end
+	end
+	return true;
+end
+
 local function beginTurn(player, pid, turn)
 	-- A check game's seat that loses on purpose (`CivvisSeat.diagLose`).
 	if cfg.HotseatDiagLoseSeat ~= nil then pcall(CivvisSeat.diagLose, player, pid, turn); end
@@ -40164,9 +40202,12 @@ local function beginTurn(player, pid, turn)
 	CivvisNameRockBands(player, pid, turn);
 	-- The worker wakes on state. Finish the terrain export before that
 	-- trigger so its captured board cannot contain the previous turn's map.
-	exportTiles(player, pid, turn);
-	CivvisK.readAhead(player);
-	exportState(player, pid, turn);
+	-- A Single Player rival can have planned this turn ahead (CivvisSoloSeat.lua).
+	-- If that plan stands, the board of this moment is read once its orders are
+	-- out, and only when something new asks for it (`CivvisFrames.why`).
+	local foreseen = cfg.SoloEmbedded == true and CivvisSolo.foresaw ~= nil
+		and CivvisSolo.foresaw(player, pid, turn);
+	if not foreseen then CivvisTiles.publish(player, pid, turn); end
 	-- ★★★★ WHAT THE LAST WORLD CONGRESS SESSION DECIDED, AND WHO GAINED FROM IT.
 	--
 	-- Seven Settler games of 2026-08-16 ended early on a rival's DIPLOMATIC
@@ -40496,6 +40537,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.openingPathWait = 0;
 	awaiting.frame = 0;
 	CivvisFrames.reset();
+	if foreseen then CivvisFrames.foreseen, CivvisFrames.news = true, CivvisSolo.news; end
 	CivvisFrames.cityBlowTurn, CivvisFrames.wakeCityBlow = nil, nil;
 	-- Per turn, like everything else in this handshake: a queue that outlived
 	-- its turn is reported and dropped, never carried into a board CIVVIS has

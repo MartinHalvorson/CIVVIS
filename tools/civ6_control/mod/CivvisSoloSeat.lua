@@ -51,7 +51,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end
 	-- Whose seat this copy answers for: its own while its turn is open, and
 	-- while it hears that turn end (the news arrives after the close).
-	function CivvisSolo.mine() return CivvisSolo.ending == true or CivvisSolo.open(); end
+	-- And while it reads its coming board early (`look`, below), which only reads.
+	function CivvisSolo.mine()
+		return CivvisSolo.ending == true or CivvisSolo.looking == true or CivvisSolo.open();
+	end
 	-- A table that answers with the shipped one's functions, but for `ours`.
 	function CivvisSolo.over(shipped, ours)
 		return setmetatable(ours, { __index = function(_, key) return shipped[key]; end });
@@ -102,6 +105,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		HasSentTurnComplete = function() return false; end,
 		GetInterfaceMode = function() return InterfaceModeTypes.SELECTION; end,
 		SetInterfaceMode = function() end,
+		-- A board read ahead is read, and nothing else (`look`, below).
+		RequestPlayerOperation = function(...)
+			if CivvisSolo.looking then error("an order while reading ahead"); end
+			return CivvisSolo.shipped.UI.RequestPlayerOperation(...);
+		end,
 		-- The person's own camera, sound and selection are not this seat's.
 		LookAtPlot = function() end, LookAtPlotScreenPosition = function() end,
 		SelectUnit = function() end, SelectCity = function() end,
@@ -554,6 +562,216 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				CivvisSolo.dropAsk(to);
 				if CivvisTrade.sessions[to] ~= nil then CivvisTrade.close(CivvisSolo.seat, to, "solo_asked"); end
 			end
+		end
+	end
+	-- ★ THE FIRST LOOK OF ITS NEXT TURN, WHILE THE PERSON STILL PLAYS. The engine side
+	-- and why: `foresight` in CivvisSoloEmbedded.lua. This is what the seat itself does
+	-- for it: it reads its coming board a few milliseconds a draw (`look`), and when its
+	-- turn opens it says whether the plan made on that board still stands (`foresaw`).
+	--
+	-- What broke a plan in 1,200 simulated tables of six, where seats that planned ahead
+	-- won and scored as often as the others: a war begun or ended, a unit or a city of
+	-- its own gone, moved or badly hurt, an enemy near them that came, left, moved or was
+	-- hurt. What was finished, learned, met or offered in between breaks nothing. The
+	-- early board still shows it under way, so the plan leaves it alone, and `news` has
+	-- the seat look again once the orders are out.
+	do
+		local NEAR, HURT = 4, 10;
+		local reading, plan = nil, nil;
+		local function each(player, list, visit)
+			local held = player[list](player);
+			if held ~= nil then for _, thing in held:Members() do visit(thing); end end
+		end
+		-- What a plan rests on, as this seat sees it. An error here means no plan.
+		local function ground(player, pid)
+			local g = { own = {}, cities = {}, wars = {}, foes = {} };
+			each(player, "GetUnits", function(unit)
+				local row = GameInfo.Units[unit:GetUnitType()];
+				local kind = row and row.UnitType or "?";
+				-- A Trader walks its route by itself, and a Spy its mission.
+				local errand = kind == "UNIT_SPY" or (row and (row.MakeTradeRoute == true or row.MakeTradeRoute == 1));
+				g.own[unit:GetID()] = { kind = kind, x = unit:GetX(), y = unit:GetY(), hurt = unit:GetDamage(), errand = errand };
+			end);
+			each(player, "GetCities", function(city)
+				local x, y = city:GetX(), city:GetY();
+				local center = CityManager.GetDistrictAt(Map.GetPlot(x, y));
+				local hurt = center and (center:GetDamage(DefenseTypes.DISTRICT_GARRISON) or 0)
+					+ (center:GetDamage(DefenseTypes.DISTRICT_OUTER) or 0) or 0;
+				g.cities[city:GetID()] = { x = x, y = y, hurt = hurt };
+			end);
+			local diplomacy = player:GetDiplomacy();
+			for id = 0, 63 do
+				local other = id ~= pid and Players[id];
+				if other and other:IsAlive() and (other:IsBarbarian() or diplomacy:IsAtWarWith(id)) then
+					g.wars[id] = true;
+					each(other, "GetUnits", function(unit)
+						local seen, x, y = CivvisUnitVisible(pid, unit);
+						if seen then g.foes[id .. ":" .. unit:GetID()] = { x = x, y = y, hurt = unit:GetDamage() }; end
+					end);
+				end
+			end
+			return g;
+		end
+		-- Why a plan made on `was` does not stand on `now`, or nil.
+		local function broken(was, now)
+			for id in pairs(was.wars) do if not now.wars[id] then return "peace"; end end
+			for id in pairs(now.wars) do if not was.wars[id] then return "war"; end end
+			for id, unit in pairs(was.own) do
+				local is = now.own[id];
+				if not unit.errand then
+					if not is or is.kind ~= unit.kind or is.x ~= unit.x or is.y ~= unit.y then return "units"; end
+					if is.hurt > unit.hurt + HURT then return "hurt"; end
+				end
+			end
+			for id, city in pairs(was.cities) do
+				if not now.cities[id] or now.cities[id].hurt > city.hurt + HURT then return "cities"; end
+			end
+			for id in pairs(now.cities) do if not was.cities[id] then return "cities"; end end
+			local moved = {};
+			local function compare(one, other)
+				for id, foe in pairs(one) do
+					local is = other[id];
+					if not is or is.x ~= foe.x or is.y ~= foe.y or is.hurt ~= foe.hurt then moved[#moved + 1] = foe; end
+				end
+			end
+			compare(was.foes, now.foes);
+			compare(now.foes, was.foes);
+			if #moved == 0 then return nil; end
+			for _, list in ipairs({ now.own, now.cities }) do
+				for _, mine in pairs(list) do
+					for _, foe in ipairs(moved) do
+						if Map.GetPlotDistance(mine.x, mine.y, foe.x, foe.y) <= NEAR then return "enemies"; end
+					end
+				end
+			end
+		end
+		-- What waits for a word of this seat. Each on its own: a rule set can lack any.
+		local ASKED = {
+			research = function(player) return player:GetTechs():GetResearchingTech(); end,
+			civic = function(player) return player:GetCulture():GetProgressingCivic(); end,
+			production = function(player)
+				local at = {};
+				each(player, "GetCities", function(city)
+					at[#at + 1] = city:GetID() .. "=" .. tostring(city:GetBuildQueue():GetCurrentProductionTypeHash());
+				end);
+				table.sort(at);
+				return table.concat(at, ",");
+			end,
+			units = function(player)
+				local at = {};
+				each(player, "GetUnits", function(unit) at[#at + 1] = unit:GetID(); end);
+				table.sort(at);
+				return table.concat(at, ",");
+			end,
+			envoys = function(player) return player:GetInfluence():GetTokensToGive(); end,
+			titles = function(player) return player:GetGovernors():GetGovernorPoints(); end,
+			beliefs = function(player) return player:GetReligion():GetNumBeliefsEarned(); end,
+			pantheon = function(player) return player:GetReligion():CanCreatePantheon(); end,
+			era = function() return Game.GetEras():GetCurrentEra(); end,
+			dedication = function(_, pid) return Game.GetEras():GetPlayerNumAllowedCommemorations(pid); end,
+			people = function(_, pid)
+				local people, at = Game.GetGreatPeople(), {};
+				for _, entry in ipairs(people:GetTimeline()) do
+					if entry.Claimant == nil and people:CanRecruitPerson(pid, entry.Individual) then at[#at + 1] = entry.Individual; end
+				end
+				table.sort(at);
+				return table.concat(at, ",");
+			end,
+			met = function(player, pid)
+				local diplomacy, n = player:GetDiplomacy(), 0;
+				for id = 0, 63 do
+					if id ~= pid and Players[id] and Players[id]:IsAlive() and diplomacy:HasMet(id) then n = n + 1; end
+				end
+				return n;
+			end,
+			offers = function(_, pid)
+				local at, person = {}, CivvisSolo.person();
+				if CivvisSolo.shipped.DealManager.HasPendingDeal(person, pid) == true then at[1] = "person"; end
+				for key, offer in pairs(ExposedMembers.CivvisSoloMail or {}) do
+					if string.match(key, ":(%d+)$") == tostring(pid) then at[#at + 1] = key .. "@" .. tostring(offer.turn); end
+				end
+				table.sort(at);
+				return table.concat(at, ",");
+			end,
+		};
+		local function asked(player, pid)
+			local at = {};
+			for key, read in pairs(ASKED) do
+				local ok, value = pcall(read, player, pid);
+				at[key] = ok and tostring(value) or "?";
+			end
+			return at;
+		end
+		-- One more stretch of the early read, of `limit` seconds. Its thread is its own:
+		-- the agent's other parts never see a read of theirs in it.
+		local function stretch(read)
+			local outer = CivvisTiles.reading;
+			CivvisTiles.reading, CivvisSolo.looking = read, true;
+			read.slice = CivvisK.wallSeconds();
+			local ok, why = coroutine.resume(read.thread);
+			CivvisTiles.reading, CivvisSolo.looking = outer, nil;
+			if not ok then CivvisK.noteError(why, "look ahead"); end
+			return ok and coroutine.status(read.thread) == "suspended";
+		end
+		-- Called by the scheduler: true for more to come, "done" when the board is with
+		-- the engine, false when there is none this turn.
+		function CivvisSolo.look(limit)
+			if reading == nil then
+				local pid = CivvisSolo.seat;
+				local player, turn = Players[pid], CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
+				plan = nil;
+				-- An answer of the game's to an earlier order is still on its way.
+				if CivvisFrames == nil or CivvisTiles.publish == nil or not CivvisTiles.settledOrders() then return false; end
+				local read = { open = { seat = pid, turn = CivvisSolo.shipped.Game.GetCurrentGameTurn() }, turn = turn, ahead = true };
+				read.pause = function()
+					local now = CivvisK.wallSeconds();
+					if not now or not read.slice or now - read.slice >= read.limit then coroutine.yield(); end
+				end;
+				read.thread = coroutine.create(function()
+					local early = { turn = turn, ground = ground(player, pid), asked = asked(player, pid) };
+					read.pause();
+					CivvisTiles.publish(player, pid, turn, read);
+					if not read.late then plan = early; end
+				end);
+				reading = read;
+			end
+			reading.limit = limit;
+			if stretch(reading) then return true; end
+			reading = nil;
+			return plan ~= nil and "done";
+		end
+		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).
+		-- True when a plan made ahead stands and is this turn's first answer.
+		function CivvisSolo.foresaw(player, pid, turn)
+			CivvisSolo.news = nil;
+			local channel = CivvisSolo.channel;
+			if reading ~= nil then
+				-- Half of the ground is noted as sent. Send the other half too; the rest
+				-- of that board is not worth finishing.
+				local read = reading;
+				reading, plan, read.late = nil, nil, true;
+				read.limit = 0.016;
+				while not read.mapped and stretch(read) do coroutine.yield(); end
+			end
+			local ahead = channel and channel.foreseen and channel.foreseen(turn);
+			if ahead == nil then return false; end
+			local early, why = plan, "old";
+			plan = nil;
+			if ahead and early ~= nil and early.turn == turn then
+				local ok, reason = pcall(function() return broken(early.ground, ground(player, pid)); end);
+				why = reason;
+				if not ok then why = "error"; CivvisK.noteError(reason, "look ahead"); end
+			end
+			channel.settle(turn, why == nil, why);
+			if why == nil then
+				local now = asked(player, pid);
+				for key, value in pairs(now) do
+					if early.asked[key] ~= value then CivvisSolo.news = key; end
+				end
+				return true;
+			end
+			while channel.busy() do coroutine.yield(); end
+			return false;
 		end
 	end
 	-- The turn's beginning and end, as this seat sees them.

@@ -125,6 +125,17 @@ end
 -- every other pair of rivals. Start at the same limit as clear() so
 -- building an engine below that limit still incurs no extra steps.
 local function loadingSweep() sweep(LOAD_KB); end
+-- A rival that plans ahead while the person plays leaves scraps as well. A whole
+-- step here would be seen, so clear a bite a draw: about as much as it makes.
+X.CivvisSoloTidy = function()
+	local grown = growth();
+	if grown > 2097152 then
+		if grown < 4194304 - CLEAR_KB then kept = collectgarbage("count"); end
+		return;
+	end
+	if grown < CLEAR_KB / 4 then return; end
+	if collectgarbage("step", 1024) then kept = collectgarbage("count"); end
+end
 local function clear(seat)
 	local grown = growth();
 	-- Each built-in planner keeps its own engine. On a Huge save the
