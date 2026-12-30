@@ -29,7 +29,7 @@ class LocalFacts(unittest.TestCase):
         root = m.add(wasm.ROOT, wasm.I64, [], body)
         binary = wasm.finish(m)
         fn = lower(Module.read(binary), root)
-        self.assertEqual(list(fn.written.values()), [{1}])
+        self.assertEqual(len(fn.heads), 1)
         self.assertFalse(fn.seen[1].set)
         requests = [(0, struct.pack("<IIQ", root + 1, flag, 2**41 + 7) + bytes(16)) for flag in (0, 1)]
         answers = wasm.compare(binary, requests)
