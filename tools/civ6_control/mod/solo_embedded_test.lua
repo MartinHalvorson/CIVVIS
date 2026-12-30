@@ -1061,4 +1061,76 @@ do
     assert(not h.scheduler.start({1}, ","))
     h.scheduler.shutdown()
 end
+
+-- Long wartime unit movement, combat playback and multi-frame board exports
+-- keep the seat alive past 40 s of non-thinking wall time, whereas periodic
+-- heartbeats or a frozen mid-combat pause still hit the 40 s idle cutoff and
+-- continuous non-closing events still hit the 300 s execution ceiling.
+do
+    local h = game()
+    local agent = h.agent(1)
+    assert(h.scheduler.start({1}, ","))
+    local open = h.open(1, 15)
+    agent.send("seat", {local_player=1})
+    -- 30 s of multi-frame map reading before the first state arrives.
+    for _ = 1, 6 do
+        h.scheduler.noteActivity(open)
+        for _ = 1, 3 do h.frame(2.0) end
+        assert(h.live() and not open.close)
+    end
+    agent.send("tiles", {turn=15})
+    agent.send("state", {turn=15, frame=0})
+    h.response, h.work = "15\t0\t1\nunit\t1\tATTACK\t3\t4\n", 10
+    h.frame(0.02)
+    assert(agent.CivvisOrdersReady(15, 0) == 1)
+    agent.send("orders", {turn=15, frame=0, source="civvis", seen=1, applied=1, queued=1})
+    -- 96 s of sequential order queue / combat animation playback (well past 40 s),
+    -- interspersed with unread heartbeat probes that must not reset idle on their own.
+    for step = 1, 16 do
+        if step % 2 == 0 then
+            agent.send("orders_queue", {turn=15, queued=16 - step, applied=step, refused=0})
+        else
+            h.scheduler.noteActivity(open)
+        end
+        for _ = 1, 3 do
+            agent.send("pulse_tick", {turn=15})
+            agent.send("stall_probe", {turn=15})
+            h.frame(2.0)
+        end
+        assert(h.live() and not open.close and not h.scheduler.rests(1), "wartime playback timed out at step "..step)
+    end
+    -- Replan frame 1 lands cleanly after >120 s of playback + reading.
+    agent.send("state", {turn=15, frame=1})
+    h.response, h.work = "15\t1\t0\n", 5
+    h.frame(0.02)
+    assert(agent.CivvisOrdersReady(15, 1) == 0 and h.live() and h.X.CivvisRivalsEngine == "active")
+    open.close = "agent"
+    h.frame(0.02)
+
+    -- A turn where combat starts once and then freezes silent (while heartbeats continue)
+    -- must still fail after 40 s of silence.
+    h.turn(nil, 16)
+    local frozen = h.open(1, 16)
+    h.scheduler.noteActivity(frozen)
+    h.frame(2.0)
+    for _ = 1, 20 do
+        agent.send("pulse_tick", {turn=16})
+        agent.send("stall_probe", {turn=16})
+        h.frame(2.0)
+        assert(not frozen.close)
+    end
+    h.frame(2.0)
+    assert(frozen.close == "planner" and h.scheduler.rests(1))
+
+    -- Even continuous progress events cannot hold a single turn past 300 s of execution.
+    h.turn(nil, 17)
+    local endless = h.open(1, 17)
+    for i = 1, 151 do
+        h.scheduler.noteActivity(endless)
+        h.frame(2.0)
+        if i <= 150 then assert(not endless.close, "stopped early at "..i) end
+    end
+    assert(endless.close == "planner" and h.scheduler.rests(1))
+    h.scheduler.shutdown()
+end
 print("solo_embedded_test: ok")
