@@ -19,6 +19,44 @@ pub(super) struct HostNode {
     pub can: Option<bool>,
 }
 
+/// Whether a directed subgraph of unowned foreign prerequisites contains a cycle.
+fn has_foreign_cycle(edges: &[(&str, &str)]) -> bool {
+    if edges.is_empty() {
+        return false;
+    }
+    let mut next: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for &(from, to) in edges {
+        next.entry(from).or_default().push(to);
+    }
+    let mut state: BTreeMap<&str, u8> = BTreeMap::new(); // 1 = visiting, 2 = done
+    for &start in next.keys() {
+        if state.contains_key(start) {
+            continue;
+        }
+        let mut stack = vec![(start, 0usize)];
+        state.insert(start, 1);
+        while let Some((u, idx)) = stack.last_mut() {
+            let children = next.get(*u).map(Vec::as_slice).unwrap_or(&[]);
+            if *idx < children.len() {
+                let v = children[*idx];
+                *idx += 1;
+                match state.get(v).copied() {
+                    Some(1) => return true,
+                    Some(2) => {}
+                    _ => {
+                        state.insert(v, 1);
+                        stack.push((v, 0));
+                    }
+                }
+            } else {
+                state.insert(*u, 2);
+                stack.pop();
+            }
+        }
+    }
+    false
+}
+
 /// The nodes `known` names, each with the nodes it names in front of it.
 /// `done` is what the seat has. None if `known` names every one. A node
 /// behind an unknown one the host does not show is left out.
@@ -41,6 +79,8 @@ pub(super) fn bridged(
         let mut seen = BTreeSet::new();
         // Is an unknown node still to come, and is there nothing else to wait for?
         let [mut to_come, mut clear] = [false, true];
+        let mut has_open_foreign = false;
+        let mut foreign_edges: Vec<(&str, &str)> = Vec::new();
         // A node, and whether it is in front of an unknown one the seat has.
         // That one can have come without it, by a free technology or a boost.
         let mut ahead: Vec<(&str, bool)> = Vec::new();
@@ -51,8 +91,12 @@ pub(super) fn bridged(
                 continue;
             }
             if known(name) {
-                requires.insert(name);
-                clear &= has;
+                if name == node.name.as_str() {
+                    clear = false;
+                } else {
+                    requires.insert(name);
+                    clear &= has;
+                }
             } else {
                 let Some(row) = foreign.get(name) else {
                     if past {
@@ -62,11 +106,22 @@ pub(super) fn bridged(
                 };
                 let ready = (row.requires.iter()).all(|parent| done.contains(parent.as_str()));
                 to_come |= !has;
+                has_open_foreign |= !has && ready && row.can != Some(false);
                 clear &= has || !ready || row.can != Some(false);
+                if !past && !has {
+                    for parent in &row.requires {
+                        if !known(parent) && !done.contains(parent.as_str()) {
+                            foreign_edges.push((name, parent.as_str()));
+                        }
+                    }
+                }
                 ahead.extend(row.requires.iter().map(|parent| (parent.as_str(), has)));
             }
         }
-        let opens = to_come && clear && !done.contains(node.name.as_str());
+        if has_foreign_cycle(&foreign_edges) {
+            clear = false;
+        }
+        let opens = to_come && clear && has_open_foreign && !done.contains(node.name.as_str());
         Some(HostNode {
             name: node.name.clone(),
             requires: requires.into_iter().map(str::to_owned).collect(),
@@ -184,6 +239,36 @@ mod tests {
             node("X2", &["X1"], false),
             node("A", &["X1"], false),
         ];
-        assert_eq!(ours(&ring, &[]).unwrap()[0].requires, Vec::<String>::new());
+        let out = ours(&ring, &[]).unwrap();
+        assert_eq!(out[0].requires, Vec::<String>::new());
+        assert_eq!(
+            out[0].can,
+            Some(false),
+            "a foreign cycle must not fabricate can_research=true"
+        );
+    }
+
+    #[test]
+    fn a_foreign_cycle_beside_an_open_foreign_branch_stays_closed() {
+        let tree = [
+            node("X1", &["X2"], false),
+            node("X2", &["X1"], false),
+            node("X3", &[], true),
+            node("A", &["X1", "X3"], false),
+        ];
+        let out = ours(&tree, &[]).unwrap();
+        assert_eq!(out[0].can, Some(false));
+    }
+
+    #[test]
+    fn a_vanilla_foreign_cycle_omits_self_dependency() {
+        let tree = [
+            node("X1", &["A"], false),
+            node("A", &["X1"], false),
+            node("B", &[], true),
+        ];
+        let out = ours(&tree, &[]).unwrap();
+        assert_eq!(out[0], node("A", &[], false));
+        assert_eq!(out[1], node("B", &[], true));
     }
 }
