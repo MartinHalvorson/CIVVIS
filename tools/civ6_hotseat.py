@@ -6231,7 +6231,16 @@ def seat_the_table(args: argparse.Namespace) -> None:
             )
         args.civvis_slots = parsed
     elif randomize:
-        args.civvis_slots = random.SystemRandom().sample(range(args.players), args.civvis_seats)
+        # Multiplayer Helper leaves the host's row alone: its list never opens,
+        # so in a league table the host is always one of ours (live 2026-12-29).
+        host = [0] if getattr(args, "league", None) else []
+        draw = random.SystemRandom()
+        slots = host + draw.sample(range(len(host), args.players), args.civvis_seats - len(host))
+        draw.shuffle(slots)
+        args.civvis_slots = slots
+    if getattr(args, "league", None) and args.civvis_seats and 0 not in (args.civvis_slots or [0]):
+        raise Refused("--league: Multiplayer Helper keeps the host's row a person's, so "
+                      "--civvis-slots needs seat 0")
 
 
 def check_cheat_levels(args: argparse.Namespace) -> None:
@@ -6459,8 +6468,8 @@ class ScriptedTable(HotseatRun):
         # keeps the seat's layout.
         # The league mods put forty more options on the setup page: at half a
         # laptop's screen its text is too small to read (live 2026-12-29).
-        READ_QUARTERS["on"] = bool(self.args.league)
-        if self.nobody_there and not self.args.league:
+        READ_QUARTERS["on"] = bool(getattr(self.args, "league", None))
+        if self.nobody_there and not getattr(self.args, "league", None):
             play.place_game(play.GAME_SIDE, play.GAME_FRACTION, play.GAME_VFRACTION)
         else:
             play.place_game("left", 1.0, 1.0)

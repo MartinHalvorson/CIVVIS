@@ -319,7 +319,8 @@ def _seat_options(ap: argparse.ArgumentParser) -> None:
                          "when 0 is omitted); count must match --civvis-seats")
     ap.add_argument("--randomize-seats", action="store_true",
                     help="unattended: draw --civvis-seats distinct player numbers from "
-                         "0..--players-1 at random before launch (recorded as civvis_slots)")
+                         "0..--players-1 at random before launch (recorded as civvis_slots); "
+                         "with --league seat 0, the host, is always one of them")
     ap.add_argument("--firaxis-seats", type=int, default=0, metavar="N",
                     help="a person's table: the last N seats are Civ VI's own AI at "
                          "--difficulty, CIVVIS plays the seats between yours and theirs "
