@@ -630,7 +630,8 @@ end
 -- replacement, which includes Expansion1, which includes the base.
 local CHAINED = {
 	NaturalDisasterPopup = "NaturalDisasterPopup_GranColombia_Maya",
-	DiplomacyActionView = "DiplomacyActionView_Expansion2",
+	DiplomacyActionView = { "DiplomacyActionView_Expansion2", "DiplomacyActionView_Expansion1" },
+	TradeOverview = "tradeoverview_bbg",
 	-- Sukritact's Simple UI Adjustments is a later replacement in the stock
 	-- install. It includes the Firaxis popup and only changes the wonder audio;
 	-- retaining it here prevents the high-load-order closer from regressing that
@@ -665,6 +666,7 @@ local function haveScreen()
 		or type(OnClosePopup) == "function"
 		or type(OnHideScreen) == "function"        -- GreatWorkShowcase
 		or type(OnButton1) == "function"           -- ChooseArtifact
+		or type(OnButton2) == "function"           -- ChooseArtifact / secondary option
 		or type(OnButton4) == "function"           -- EspionageEscape city-center route
 		or type(ReleaseEventLock) == "function"    -- WorldCongressBetweenTurns
 		or type(OnAccept) == "function"            -- WorldCongressPopup
@@ -691,9 +693,21 @@ end
 -- loads it first where it is installed: its file includes the stock chain
 -- itself (diplomacyactionview_qd.lua:4-16, Expansion2 first) and keeps its own
 -- deal screen working (:28-57), which the shipped chain alone would drop.
-if NAME == "DiplomacyActionView" then pcall(function() include("diplomacyactionview_qd"); end); end
+if NAME == "DiplomacyActionView" then
+	pcall(function() include("diplomacyactionview_qd"); end);
+	if not haveScreen() then pcall(function() include("diplomacyactionview_MPH"); end); end
+end
 if CHAINED[NAME] then
-	if type(QD_BASE_LateInitialize) ~= "function" then pcall(function() include(CHAINED[NAME]); end); end
+	if type(QD_BASE_LateInitialize) ~= "function" and not haveScreen() then
+		if type(CHAINED[NAME]) == "table" then
+			for _, target in ipairs(CHAINED[NAME]) do
+				pcall(function() include(target); end);
+				if haveScreen() then break; end
+			end
+		else
+			pcall(function() include(CHAINED[NAME]); end);
+		end
+	end
 end
 if not haveScreen() then pcall(function() include(NAME); end); end
 
@@ -2840,7 +2854,7 @@ CivvisCoverQueue.LEFT = {
 	NaturalWonderPopup = true, NaturalDisasterPopup = true,
 	WonderBuiltPopup = true, ProjectBuiltPopup = true,
 	GreatWorkShowcase = true, EventPopup = true,
-	RockBandMoviePopup = true,
+	RockBandMoviePopup = true, RockBandPopup = true,
 	CreateCorporationPopup = true, HeroesPopup = true,
 	SecretSocietyPopup = true,
 };
@@ -2871,8 +2885,12 @@ function CivvisCoverQueue.closeLeft()
 		OnClose();        -- :241-243 (not Continue, which raises a dedication for whoever is local)
 	elseif NAME == "GreatWorkShowcase" and type(OnHideScreen) == "function" then
 		OnHideScreen();
-	elseif NAME == "CreateCorporationPopup" and type(OnConfirm) == "function" then
-		OnConfirm();
+	elseif NAME == "CreateCorporationPopup" then
+		-- Release the exclusive popup lock without calling OnConfirm (which issues
+		-- NAME_CORPORATION as the local human player).
+		if type(OnClose) == "function" then OnClose();
+		elseif type(Close) == "function" then Close();
+		else UIManager:DequeuePopup(ContextPtr); end
 	elseif type(OnClose) == "function" then
 		OnClose();
 	elseif type(Close) == "function" then
