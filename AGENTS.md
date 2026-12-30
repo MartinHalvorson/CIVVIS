@@ -38,6 +38,14 @@ For an authorized change, summarize the specific request on a single
 - Run `python3 tools/live_status.py` first. It prints where the live seat
   stands against Civilization VI from the live ledger; no document here
   carries those numbers, so read them there and nowhere else.
+- **Every playtest game plays the newest `main`** (operator, 2026-12-29:
+  "always use the latest version of civvis for each game, so we are actively
+  testing our latest code too"). Before each game, on every machine and at
+  every table (Hot Seat series, ladder, lab), fetch `origin/main` and take the
+  decider, the control mod, the `deploy/` lists and the harness from that one
+  commit. A game under way keeps the build it started with. If the newest
+  commit does not build or start, say so and play the newest one that does.
+  A comparison of two named builds is not a playtest and keeps its builds.
 - The Lv 8 Deity win rate is the project's first number. Every task is ranked
   by its expected effect on it ([docs/ROADMAP.md](docs/ROADMAP.md),
   "Objectives (ranked 2026-11-27)").
