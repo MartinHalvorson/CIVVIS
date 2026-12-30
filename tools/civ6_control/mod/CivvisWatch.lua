@@ -19,7 +19,8 @@
 --    the agent issues it): a wide shot holds nearby moves together on AI tables.
 --    The `Caption` names the action ("Archer fires on Barbarian Spearman",
 --    "Settler heads for a spot 3 tiles away").
---  * `Ticker`: the seat's turn so far, newest last.
+--  * `Ticker`: the seat's turn so far, newest last. ★ The only panel on screen
+--    unless `HotseatWatchOneWindow` is off (`ONE_WINDOW`).
 --  * The map's yield icons, on in every CIVVIS seat's turn (the operator,
 --    2026-12-29), whatever the Map Options box says.
 --  * `Round`: every seat's turn read the same way side by side, the person's
@@ -527,7 +528,14 @@ end
 
 -- ------------------------------------------------------------- the screen
 
+-- ONE CIVVIS WINDOW (the operator, 2026-12-29: "show one and only one civvis
+-- window while running civ games"): the list on the right is the only panel. Its
+-- head says whose turn it is, and every action, city choice and policy change is
+-- a line in it, so nothing the other panels said is lost. `--watch-all-panels`
+-- brings the banner, the caption, the card and the round panel back.
+local ONE_WINDOW = cfg.HotseatWatchOneWindow == true;
 local function show(name, on)
+	if ONE_WINDOW and name ~= "Ticker" then on = false; end
 	pcall(function() Controls[name]:SetHide(not on); end);
 end
 local function text(name, value)
@@ -683,7 +691,8 @@ end
 function CivvisWatch.addLine(line)
 	W.lines[#W.lines + 1] = "- " .. line;
 	while #W.lines > W.MAX_LINES do table.remove(W.lines, 1); end
-	text("TickerText", table.concat(W.lines, "[NEWLINE]"));
+	local lines = table.concat(W.lines, "[NEWLINE]");
+	text("TickerText", W.player ~= nil and (W.player .. "[NEWLINE]" .. lines) or lines);
 	fit("Ticker", "TickerBack", "TickerText", 34, 12, 60, 420);
 	show("Ticker", true);
 end
@@ -912,6 +921,7 @@ function CivvisWatch.onTurnBegin()
 	W.mine = nil;
 	W.turnStart[pid] = W.snapshot(pid);
 	W.queue, W.current, W.lines, W.pending = {}, nil, {}, nil;
+	W.player = nil;
 	W.publishBusy();
 	show("Card", false);
 	show("Caption", false);
@@ -930,8 +940,13 @@ function CivvisWatch.onTurnBegin()
 			if primary ~= nil then Controls.BannerStripe:SetColor(primary); end
 		end);
 		show("Banner", true);
-		text("TickerHead", "Turn " .. tostring(turn) .. " · " .. W.shortName(pid));
-		text("TickerText", "");
+		text("TickerHead", "Turn " .. tostring(turn) .. " · " .. (ONE_WINDOW and who or W.shortName(pid)));
+		-- The list says which CIVVIS player it is when the banner does not.
+		if ONE_WINDOW then
+			W.player = tostring(seat) .. ((agent ~= nil and agent ~= "") and (" (" .. agent .. ")") or "");
+		end
+		text("TickerText", W.player);
+		fit("Ticker", "TickerBack", "TickerText", 34, 12, 60, 420);
 		show("Ticker", true);
 		W.report("watch_seat_begin", { { "pid", pid }, { "turn", turn }, { "banner", banner } });
 		-- Nobody at the Mac: the last round goes up as the first seat starts.
