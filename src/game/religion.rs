@@ -21,20 +21,23 @@ struct BeliefSlot {
     idx: u16,
     eff_start: u16,
     eff_len: u8,
+    /// One past its row in `founder_rows`, or zero without one.
+    founder_row: u16,
     effect_mask: u64,
 }
 
 pub(crate) struct BeliefEffectTable {
     by_id: Vec<BeliefSlot>,
     effects_flat: Vec<(Name, f64)>,
-    /// Pre-extracted 12 founder-belief yield coefficients per belief `Name::id()`:
+    /// Pre-extracted 12 founder-belief yield coefficients of each belief that has any,
+    /// found through its slot. Names number in the thousands and beliefs do not:
     /// `[gold_per_city, gold_per_followers, gold_per_commercial_hub,
     ///   culture_per_followers, culture_per_foreign_followers, culture_per_theater_square,
     ///   science_per_followers, science_per_campus,
     ///   faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city,
     ///   gold_per_city_at_theology, faith_per_city_at_theology,
     ///   foreign_followers_per_culture, foreign_followers_per_science]`.
-    founder_rows: Vec<Option<[f64; 16]>>,
+    founder_rows: Vec<[f64; 16]>,
     /// Whether this belief contributes any science or culture via founder yields.
     founder_has_sci_cul: Vec<bool>,
 }
@@ -49,13 +52,14 @@ impl BeliefEffectTable {
     fn build(rules: &crate::rules::Rules) -> Self {
         let mut by_id: Vec<BeliefSlot> = Vec::new();
         let mut effects_flat: Vec<(Name, f64)> = Vec::new();
-        let mut founder_rows: Vec<Option<[f64; 16]>> = Vec::new();
+        let mut founder_rows: Vec<[f64; 16]> = Vec::new();
         let mut founder_has_sci_cul: Vec<bool> = Vec::new();
         let empty = BeliefSlot {
             cat: Self::NONE_CAT,
             idx: 0,
             eff_start: 0,
             eff_len: 0,
+            founder_row: 0,
             effect_mask: 0,
         };
         let mut insert_map = |cat: u8, map: &crate::specmap::SpecMap<crate::rules::BeliefSpec>| {
@@ -63,7 +67,6 @@ impl BeliefEffectTable {
                 let id = name.id() as usize;
                 if id >= by_id.len() {
                     by_id.resize(id + 1, empty);
-                    founder_rows.resize(id + 1, None);
                     founder_has_sci_cul.resize(id + 1, false);
                 }
                 if by_id[id].cat == Self::NONE_CAT && idx <= usize::from(u16::MAX) {
@@ -85,6 +88,7 @@ impl BeliefEffectTable {
                         idx: idx as u16,
                         eff_start: eff_start_u16,
                         eff_len: eff_len_u8,
+                        founder_row: 0,
                         effect_mask: mask,
                     };
                     if !spec.effects.is_empty() {
@@ -149,7 +153,8 @@ impl BeliefEffectTable {
                                 .unwrap_or(0.0),
                         ];
                         if row.iter().any(|&v| v != 0.0) {
-                            founder_rows[id] = Some(row);
+                            founder_rows.push(row);
+                            by_id[id].founder_row = founder_rows.len() as u16;
                             founder_has_sci_cul[id] = row[3] != 0.0
                                 || row[4] != 0.0
                                 || row[5] != 0.0
@@ -185,8 +190,15 @@ impl BeliefEffectTable {
                 idx: 0,
                 eff_start: 0,
                 eff_len: 0,
+                founder_row: 0,
                 effect_mask: 0,
             })
+    }
+
+    #[inline]
+    fn founder_row(&self, belief: Name) -> Option<&[f64; 16]> {
+        let row = usize::from(self.by_id.get(belief.id() as usize)?.founder_row);
+        self.founder_rows.get(row.checked_sub(1)?)
     }
 
     #[inline]
@@ -756,7 +768,7 @@ impl Game {
         let mut coeffs = [0.0f64; 16];
         let mut any_coeff = false;
         for &belief in beliefs {
-            if let Some(Some(row)) = table.founder_rows.get(belief.id() as usize) {
+            if let Some(row) = table.founder_row(belief) {
                 any_coeff = true;
                 for (acc, &v) in coeffs.iter_mut().zip(row.iter()) {
                     *acc += v;
