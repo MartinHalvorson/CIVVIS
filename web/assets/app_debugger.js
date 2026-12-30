@@ -6781,11 +6781,12 @@ const STRANGE_PANE_STYLE = `
   #strange-result-chip { position: fixed; left: 10px; top: 10px; z-index: 40; color: var(--sr-ink); background: #08100ee6; border-color: var(--sr-ink); }
 `;
 
-// Whether the climb was left on a log scale the last time: the page
-// remembers which scale it was flipped to (`strangeScaleFlip`).
+// Whether the climb is on a log scale: it opens on one, as every chart does
+// (operator, 2026-12-30), and the page remembers which scale it was flipped
+// to (`strangeScaleFlip`).
 const STRANGE_LOG_KEY = "civvis-strange-climb-log";
 function strangeLogKept() {
-  try { return localStorage.getItem(STRANGE_LOG_KEY) === "1"; } catch (_) { return false; }
+  try { return localStorage.getItem(STRANGE_LOG_KEY) !== "0"; } catch (_) { return true; }
 }
 // Browser-local play counts for the Thought exercises / Minigames shown on
 // Home (`beta/landing.html`, `#games-thought-exercises`): Edge of Tomorrow

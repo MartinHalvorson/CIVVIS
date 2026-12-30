@@ -8426,9 +8426,9 @@ impl Chronicle {
 /// fired, from what, or with which device — so the engine writes the account
 /// once and everybody reads it.
 /// One major civilization's empire for one turn, as `begin_turn` paid it:
-/// the Science, Culture, Production, Faith and net Gold it collected and the
-/// cities it held. The result screen draws the whole game from these rows,
-/// the way Civ VI's end-of-game graphs do.
+/// the Science, Culture, Production, Faith and net Gold it collected, the
+/// cities it held and its score. The result screen draws the whole game from
+/// these rows, the way Civ VI's end-of-game graphs do.
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
 pub struct TurnStats {
     pub turn: u32,
@@ -8439,6 +8439,9 @@ pub struct TurnStats {
     pub production: f32,
     pub faith: f32,
     pub gold: f32,
+    /// `None` in a row saved before the record kept it (2026-12-30).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<i32>,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
