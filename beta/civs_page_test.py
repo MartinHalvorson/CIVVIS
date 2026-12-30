@@ -2576,6 +2576,10 @@ class TheTablesNotOpenedOn(unittest.TestCase):
             'corner.title = "Policy card slotted by CIVVIS during the game";',
             "Typical position in CIVVIS’s research order",
             "How many tech-tree slots earlier (+) or later (−)",
+            'sum.title = "Expand the underlying counts, win rates, par, and 95% confidence intervals as a table";',
+            'reset.title = "Clear the search query and slot filter to show all policy cards";',
+            'clear.title = "Clear the tech search query to show all technologies";',
+            'emptyClear.title = "Clear the civilization search query to show all civilizations";',
         ):
             self.assertIn(phrase, PAGE)
 

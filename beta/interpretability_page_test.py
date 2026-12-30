@@ -1589,6 +1589,9 @@ class TheSiteList(unittest.TestCase):
         self.assertIn("const STATUS_TIPS = {", PAGE)
         self.assertIn('gSort.title = "Choose how to order matching rules";', PAGE)
         self.assertIn('gMoreBtn.title = "Expand or collapse the full list of matching rules";', PAGE)
+        self.assertIn('th.title = "Games won by " + VICTORY[v] + " Victory when starting with this strategy";', PAGE)
+        self.assertIn('row.title = subjectSummary + " \\u2014 click to filter the rules below";', PAGE)
+        self.assertIn('b.title = set.at < 0 ? "Show rule effects averaged across every tested game setup"', PAGE)
         desc = re.search(r'<meta name="description" content="([^"]+)">', PAGE).group(1)
         self.assertLessEqual(len(desc), 155)
         for col in ("Aiming for", "Win rate", "95% range", "Rule", "Win-rate points", "Sure it helps", "Sure it hurts", "On now"):
