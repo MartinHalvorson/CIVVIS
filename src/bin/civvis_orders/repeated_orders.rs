@@ -35,16 +35,6 @@ pub(super) fn drop_repeated_orders(
     );
     dropped("fortify_after_move_dropped", units, ", ");
     if ai.attack_goes_once_a_turn_enabled() {
-        let mut targets = Vec::new();
-        if state.frame > 0 && state.seat.no_barbarians == Some(true) && !state.hostiles.is_empty() {
-            for order in orders.iter() {
-                if order.kind == "unit" && order.verb.as_deref() == Some("ATTACK") {
-                    if let Some(pos) = order.pos {
-                        targets.push(pos);
-                    }
-                }
-            }
-        }
         let attacks = refusals
             .attacks
             .keep_once(orders, state.turn, state.frame, |unit| {
@@ -54,8 +44,8 @@ pub(super) fn drop_repeated_orders(
                     .find(|own| own.id == unit)
                     .and_then(|own| own.attacks_remaining)
             });
-        if !attacks.is_empty() && !targets.is_empty() {
-            let held = hold_civilians_behind_missing_attacks(state, targets, orders);
+        if state.seat.no_barbarians == Some(true) && !state.hostiles.is_empty() {
+            let held = hold_civilians_for_visible_raiders(state, orders);
             dropped("civilian_waits_for_clear", held, ", ");
         }
         dropped("attack_sent_this_turn", attacks, "; ");
@@ -71,24 +61,13 @@ pub(super) fn drop_repeated_orders(
     }
 }
 
-/// The plan can kill a raider with a repeat of an attack already sent.
-/// If that attack was removed and the raider still stands there, wait for
-/// the next observation before walking a civilian onto its tile or doing
-/// work that depends on arriving. Keep another soldier's actual attack.
-fn hold_civilians_behind_missing_attacks(
+/// A shot can fall short and an attack can be withheld above. Wait for
+/// the host to show the raider gone before walking a civilian onto its
+/// tile or doing work there. The attack itself still goes through.
+fn hold_civilians_for_visible_raiders(
     state: &mirror::StateSnapshot,
-    mut targets: Vec<(i32, i32)>,
     orders: &mut Vec<Order>,
 ) -> Vec<String> {
-    targets.retain(|&at| {
-        state
-            .hostiles
-            .iter()
-            .any(|u| !u.free && (u.combat > 0.0 || u.ranged > 0.0) && (u.x, u.y) == at)
-    });
-    if targets.is_empty() {
-        return Vec::new();
-    }
     let mut held = std::collections::BTreeSet::new();
     orders.retain(|order| {
         if order.kind != "unit" {
@@ -100,13 +79,14 @@ fn hold_civilians_behind_missing_attacks(
         if held.contains(&id) {
             return false;
         }
-        if order.verb.as_deref() == Some("ATTACK") {
-            targets.retain(|&pos| Some(pos) != order.pos);
-        }
         if order.verb.as_deref() == Some("MOVE_TO")
-            && order.pos.is_some_and(|pos| targets.contains(&pos))
             && own_unit(state, id)
                 .is_some_and(|u| matches!(u.kind.as_str(), "UNIT_BUILDER" | "UNIT_SETTLER"))
+            && state.hostiles.iter().any(|u| {
+                order.pos == Some((u.x, u.y))
+                    && (u.combat > 0.0 || u.ranged > 0.0)
+                    && !mirror::hostile_is_free_cities(state, u)
+            })
         {
             held.insert(id);
             return false;

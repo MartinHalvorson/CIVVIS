@@ -2044,7 +2044,7 @@ pub fn refresh_city_memory(game: &mut crate::game::Game) {
 /// Whether a `hostiles[]` entry is a Free Cities unit: flagged `free` by a current
 /// mod, or carrying the `player` of the exported Free Cities minor on an older one.
 /// Everything else on that list is a barbarian.
-fn hostile_is_free_cities(state: &StateSnapshot, unit: &StateUnit) -> bool {
+pub fn hostile_is_free_cities(state: &StateSnapshot, unit: &StateUnit) -> bool {
     unit.free
         || (unit.player >= 0
             && state
