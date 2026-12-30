@@ -21,7 +21,7 @@ jobs:
           bash .github/scripts/install-apt-packages.sh lua5.1
           git cat-file -e df43b7ac6bcf1b2808cd8affd73f1631fc9ef2ef^{commit} || git fetch -q --depth=1 origin df43b7ac6bcf1b2808cd8affd73f1631fc9ef2ef
           cat > /tmp/ab.py <<'PYEND'
-          """Runner side: build the Workshop planner twice (HEAD's src, then BASE's), compare every reply,
+          """Runner side: build the Workshop planner twice (HEAD's src, crates and stack size, then BASE's), compare every reply,
           time both in Lua 5.1. Profile with local_prof.py from the artifact. Args: BASE OUT"""
           import sys, os, json, re, subprocess, hashlib, tempfile, zipfile, time, shutil
           from pathlib import Path
@@ -51,7 +51,9 @@ jobs:
               with zipfile.ZipFile(OUT / f'{label}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
                   for n in pages: z.write(d / n, n)
               print(label, 'pages', len(pages), 'after', round(time.time() - t), 's', flush=True); return wasm
-          new = make('new'); subprocess.run(['git', 'checkout', '-q', BASE, '--', 'src'], check=True); old = make('old')
+          new = make('new'); subprocess.run(['git', 'checkout', '-q', BASE, '--', 'src', 'crates', 'tools/civ6_embedded_orders.py'], check=True)
+          import importlib; stack = worker.STACK; importlib.reload(worker); print('stack new', stack, 'old', worker.STACK); old = make('old')
+          assert new.read_bytes() != old.read_bytes(), 'both builds are the same"'
           EVENTS = wp.EVENTS
           with worker.Instance(new) as a: plans = ['workshop:' + n for n in a.roster()] + sorted(set(solo.planner_lanes().values()))
           print(len(plans), 'plans,', len(EVENTS), 'recordings'); same = differ = 0; cpu = Counter(); streams = {}
