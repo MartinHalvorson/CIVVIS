@@ -4028,6 +4028,7 @@ class Monitor:
             self.read_back_victories(seat, event)
             self.read_back_rival_mods(seat, event)
             self.read_back_difficulties(seat, event)
+            self.read_back_league(seat, event)
             if getattr(self.args, "free_for_all", False):
                 teams = event.get("free_for_all_teams")
                 self.seat_info[seat].update(free_for_all=event.get("free_for_all"), teams=teams)
@@ -4115,6 +4116,20 @@ class Monitor:
             self.setup_fault = (f"the game's difficulties are {', '.join(map(str, read or ['unread']))}; "
                                 f"asked for {', '.join(want)}")
             self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
+
+    def read_back_league(self, seat: int, event: dict) -> None:
+        """A `--league` table is one only when the running game says so: Better
+        Balanced Game on, and each lobby switch the mod reports as the preset
+        has it. Anything else, an unread switch too, stops the table."""
+        if not getattr(self.args, "league", None):
+            return
+        off = [name for name in cpl.LEAGUE_SIGNS if event.get(name) is not True]
+        if off:
+            if self.setup_fault is None:
+                self.setup_fault = "not the league's table, the game does not have: " + ", ".join(off)
+                self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
+        else:
+            self.say(f"{self.name(seat)}: the league's rules are on, read back from the game")
 
     def read_back_rival_mods(self, seat: int, event: dict) -> None:
         """The rival AI mods asked for are the ones the game has on only when

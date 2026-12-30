@@ -87,6 +87,9 @@ HOTSEAT_MODS = ("BetterBalancedGame", "BetterBalancedStarts", "MultiplayerHelper
 #: The folder name prefix of an installed copy, beside CIVVIS Control. Only
 #: folders with this prefix are ever written or removed.
 INSTALLED_PREFIX = "CivvisLeague_"
+#: What CIVVIS Control's `seat` event says of a game that plays by `ffa`.
+LEAGUE_SIGNS = ("bbg", "no_barbarians", "no_trading_gold", "no_trading_strategics",
+                "no_trading_favor", "no_military_alliance")
 #: What a table sets for itself, so the preset does not (`_frontend_defaults_xml`).
 TABLE_OWN = {"MAP_SIZE", "GAME_TURN_LIMIT"}
 #: Preset values that name a type: the game stores their hash.

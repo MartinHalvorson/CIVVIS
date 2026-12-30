@@ -1,0 +1,116 @@
+#!/bin/bash
+# Series 5: ten-player free-for-alls in the real Civilization VI, one after
+# another until told to halt. Five CIVVIS strategies at Prince against five
+# computer players at Emperor running RHAI, on Large Pangaea at Online speed by
+# the CPL free-for-all's rules (docs/eval/2026-12-29-ten-player-field.md).
+#
+#   nohup tools/ops/series5.sh FIRST_GAME > ~/civvis-series5/series.log 2>&1 &
+#   touch ~/civvis-series5/halt      # stop after the game being played
+#
+# Every game plays the newest `origin/main` at its start (AGENTS.md): decider,
+# mod, `deploy/` lists and harness all come from one checkout of it. OVERLAY
+# names a branch merged on top until main has it.
+#
+# `~/civvis-series5/gap` holds the start of the next game while it exists, for
+# another session that needs the installation between two games.
+set -u
+game=${1:?the number of the first game to play}
+root=${CIVVIS_SERIES_HOME:-$HOME/civvis-series5}
+runtime=$root/runtime
+runs=$HOME/civvis-civ6-runs/hotseat
+rival=${RIVAL:-rhai-5-227}
+overlay=${OVERLAY:-}
+export CARGO_TARGET_DIR=$root/target
+mkdir -p "$root"
+
+say() { echo "$(date -u +%FT%TZ) game $game: $*"; }
+
+newest_main() {
+    git -C "$runtime" fetch -q origin main ${overlay:+"$overlay"} || return 1
+    git -C "$runtime" checkout -q --force --detach origin/main || return 1
+    if [ -n "$overlay" ] && ! git -C "$runtime" merge -q --no-edit "origin/$overlay"; then
+        git -C "$runtime" merge --abort
+        say "$overlay no longer merges with main"
+        return 1
+    fi
+    (cd "$runtime" && nice cargo build --release --locked --bin civvis_orders) \
+        > "$root/build.log" 2>&1
+}
+
+free_seat() {
+    [ ! -e "$root/gap" ] && ! pgrep -xq Civ6_Exe &&
+        (cd "$runtime" && python3 tools/civ6_control/gamelock.py --status | grep -q '^free')
+}
+
+# What the run directory says of its game: the summary's `result`, or nothing.
+result_of() {
+    python3 - "$runs/$1/summary.json" <<'PY'
+import json, sys
+try:
+    result = json.load(open(sys.argv[1])).get("result")
+except (OSError, ValueError):
+    result = None
+print(json.dumps(result) if result else "")
+PY
+}
+
+# The newest save the mod made of a run (`<tag>-T<turn>`, every 10 turns).
+newest_save() {
+    (cd "$runtime/tools" && python3 - "$1" <<'PY'
+import sys
+import civ6_hotseat as hotseat
+saves = [p for p in hotseat.hotseat_saves() if p.stem.startswith(sys.argv[1] + "-T")]
+print(max(saves, key=lambda p: p.stat().st_mtime) if saves else "")
+PY
+    )
+}
+
+play() {  # the harness on this game, with whatever the caller adds
+    (cd "$runtime" && caffeinate -dims python3 -u tools/civ6_hotseat.py \
+        --orders-bin "$CARGO_TARGET_DIR/release/civvis_orders" --genome live \
+        --fast-turns --no-notify "$@") >> "$root/game-$game.log" 2>&1
+}
+
+failures=0
+while [ ! -e "$root/halt" ]; do
+    if ! newest_main; then
+        say "could not build the newest main; trying again in 5 minutes"
+        sleep 300
+        continue
+    fi
+    until free_seat; do sleep 15; done
+    [ -e "$root/halt" ] && break
+    tag=rhai5-ffa-$(date -u +%Y%m%dT%H%M%SZ)
+    agents=$(python3 -c 'import random; a = "jack moonshot siege holy tourist".split(); random.shuffle(a); print(",".join(a))')
+    say "$tag on main $(git -C "$runtime" rev-parse --short origin/main), agents $agents"
+    play --tag "$tag" --civvis-seats 5 --players 10 --randomize-seats --free-for-all \
+        --map Pangaea.lua --map-size MAPSIZE_LARGE --speed GAMESPEED_ONLINE \
+        --difficulty DIFFICULTY_PRINCE --rival-difficulty DIFFICULTY_EMPEROR \
+        --victories-off VICTORY_DIPLOMATIC --rival-mods "$rival" --league ffa \
+        --agents "$agents" --leader random
+    code=$?
+    # A game Civ VI dropped goes on from its newest save, on the same build.
+    last=$tag
+    for part in 1 2 3 4 5 6; do
+        [ -n "$(result_of "$last")" ] && break
+        save=$(newest_save "$last")
+        [ -z "$save" ] || [ -e "$root/halt-now" ] && break
+        say "ended without a result (exit $code); going on from $(basename "$save")"
+        until free_seat; do sleep 15; done
+        last=$tag-cont$part
+        play --tag "$last" --resume "$save"
+        code=$?
+    done
+    result=$(result_of "$last")
+    if [ -n "$result" ]; then
+        say "over: $result"
+        echo "$game $tag $last $result" >> "$root/results.txt"
+        game=$((game + 1))
+        failures=0
+    else
+        failures=$((failures + 1))
+        say "$tag gave no result (exit $code), $failures in a row"
+        sleep $((failures > 5 ? 1800 : 60 * failures))
+    fi
+done
+say "halted before this game"

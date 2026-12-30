@@ -1692,6 +1692,34 @@ class RivalDifficultyTest(unittest.TestCase):
         # A table with one difficulty is recorded, never stopped over it.
         self.assertEqual(fault(self.table(rival_difficulty=None), asked), (None, asked))
 
+    def test_a_league_table_stops_unless_the_game_says_it_is_one(self) -> None:
+        def fault(league, event):
+            with tempfile.TemporaryDirectory() as tmp:
+                monitor = hotseat.Monitor(Path(tmp), "hs", [0, 1, 2], self.table(league=league), lambda m: None)
+                monitor.read_back_league(0, event)
+                monitor.close()
+                return monitor.setup_fault
+        on = dict.fromkeys(hotseat.cpl.LEAGUE_SIGNS, True)
+        self.assertIsNone(fault("ffa", on))
+        self.assertIn("no_barbarians", fault("ffa", {**on, "no_barbarians": None}))
+        self.assertIn("bbg", fault("ffa", {}))
+        self.assertIsNone(fault(None, {}))
+
+    def test_a_league_table_is_unattended_and_stays_one_on_a_resume(self) -> None:
+        config = hotseat.hotseat_config(self.table(league="ffa"), Path("/tmp/hs"), Path("/tmp/hs/o.sqlite"))
+        self.assertEqual(config["League"], "ffa")
+        self.assertEqual(hotseat.settings_from_config(config)["league"], "ffa")
+        self.assertIn("league", hotseat.SAVE_OWN)
+        self.assertNotIn("League", hotseat.hotseat_config(self.table(), Path("/tmp/hs"), Path("/tmp/hs/o.sqlite")))
+        with patch.object(hotseat.cpl, "problem", return_value=None):
+            self.assertIsNone(hotseat.league_problem(self.table(league="ffa")))
+            self.assertIn("unattended", hotseat.league_problem(self.table(league="ffa", civvis_seats=None)))
+
+    def test_ten_seats_fit_a_large_map(self) -> None:
+        parsed = hotseat.build_parser("x\ny", "--manual-lobby").parse_args(
+            ["--players", "10", "--map-size", "MAPSIZE_LARGE", "--league", "ffa"])
+        self.assertEqual((parsed.players, parsed.map_size, parsed.league), (10, "MAPSIZE_LARGE", "ffa"))
+
     def test_it_needs_a_row_civ_vis_own_ai_plays(self) -> None:
         for command in (["--players", "4", "--civvis-seats", "4"], ["--players", "4"]):
             with patch.object(hotseat, "run") as run, patch.object(hotseat, "read_current", return_value=None), \
