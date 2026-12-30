@@ -36,6 +36,23 @@ class WordOperations(unittest.TestCase):
         self.assertIn("M.load16(", body)   # An unaligned half can cross a word.
 
     @TOOLS
+    def test_short_read_can_replace_its_pointer_or_keep_an_older_copy(self):
+        data = struct.pack("<8H", 0, 0xffff, 0x8000, 0x7fff, 1, 0, 0xff00, 0xff)
+        module = Builder(data)
+        requests = []
+        for op, hint in ((0x2d, 0), (0x2f, 1)):
+            load = get(0) + access(op, hint)
+            for code in (load + tee(0) + get(0) + b"\x6a", get(0) + load + tee(0) + b"\x6b"):
+                root = module.add(ROOT, I64, [], code + b"\xad")
+                for i in range(0, len(data), 1 << hint):
+                    requests.append((0, struct.pack("<II", root + 1, DATA + i) + bytes(24)))
+        answers, pages = compare_pages(finish(module), requests)
+        self.assertNotIn("trap", answers)
+        body = pages["CivvisPlanner0000.lua"]
+        self.assertIn("if z~=0 then z=W[z]", body)
+        self.assertRegex(body, r"if z==0 then (\w+)=m\[\1/4\]")
+
+    @TOOLS
     def test_single_bit_masks_wrap_at_64_and_preserve_both_words(self):
         module = Builder()
         mask = const(I64, 1) + get(0) + b"\xad\x86"
