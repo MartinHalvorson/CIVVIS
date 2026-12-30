@@ -380,12 +380,12 @@ impl AdvancedAi {
         let building_era = |bspec: &crate::rules::BuildingSpec| -> usize {
             bspec
                 .tech
-                .and_then(|tech| g.rules.techs.get(&tech))
+                .and_then(|tech| g.rules.techs.get(tech))
                 .map(|tech| tech.era)
                 .or_else(|| {
                     bspec
                         .civic
-                        .and_then(|civic| g.rules.civics.get(&civic))
+                        .and_then(|civic| g.rules.civics.get(civic))
                         .map(|civic| civic.era)
                 })
                 .unwrap_or(0)
@@ -393,11 +393,11 @@ impl AdvancedAi {
         let building_unlocked_soon = |bspec: &crate::rules::BuildingSpec, max_era: usize| -> bool {
             let tech_ok = bspec.tech.is_none_or(|tech| {
                 player.techs.contains(&tech)
-                    || g.rules.techs.get(&tech).is_some_and(|t| t.era <= max_era)
+                    || g.rules.techs.get(tech).is_some_and(|t| t.era <= max_era)
             });
             let civic_ok = bspec.civic.is_none_or(|civic| {
                 player.civics.contains(&civic)
-                    || g.rules.civics.get(&civic).is_some_and(|c| c.era <= max_era)
+                    || g.rules.civics.get(civic).is_some_and(|c| c.era <= max_era)
             });
             tech_ok && civic_ok
         };
