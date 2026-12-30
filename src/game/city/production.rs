@@ -245,6 +245,13 @@ impl Game {
                 return price;
             }
             let price = self.district_cost_for_placement(pid, district);
+            // EXPERIMENT, never merged.
+            let price = if self.players[pid].counters.contains_key("exp_price_on") {
+                self.exp_locked_price(pid, cid, *district)
+                    .map_or(price, |low| low.min(price))
+            } else {
+                price
+            };
             return self.price_after_a_late_start(item, self.game_speed.scale(price).floor());
         }
         // Nothing was ever paid for a City Center, so its repair is the whole

@@ -3649,6 +3649,20 @@ impl Game {
         // Freeze the same quote the city used to choose this site. In a
         // mirror the host may already be offering a different discount.
         let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
+        // EXPERIMENT, never merged.
+        if self.planning_role == PlanningRole::Off
+            && self.players[pid].is_major()
+            && std::env::var_os("CIVVIS_EXP_LOG").is_some()
+        {
+            let now = self.district_cost_for_placement(pid, district.as_str());
+            eprintln!(
+                "DP|{}|{}|{pid}|{}|{cid}|{district}|{cost}|{now}|{}",
+                self.seed,
+                self.turn,
+                self.players[pid].counters.contains_key("exp_price_on") as u8,
+                self.exp_locked_price(pid, cid, district).unwrap_or(now)
+            );
+        }
         let spec = &self.rules.districts[district];
         let specialty = spec.specialty;
         let kept = self.players[pid].civ == "Vietnam" && specialty;

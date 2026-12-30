@@ -458,21 +458,7 @@ impl Game {
         self.reconcile_closed_border_units(Some(pid));
         self.lose_what_an_enemy_stands_on(pid);
         self.process_routes(pid);
-        if self.exp_free_routes(pid) {
-            // EXPERIMENT, never merged: a Trader for every slot without one.
-            let home = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos);
-            let idle = self
-                .player_unit_ids(pid)
-                .into_iter()
-                .filter(|uid| self.units[uid].kind == "trader")
-                .count() as i64;
-            let short = self.trade_capacity(pid) - self.active_routes(pid) - idle;
-            if let Some(home) = home {
-                for _ in 0..short.clamp(0, 2) {
-                    self.place_new_unit("trader", pid, home);
-                }
-            }
-        }
+        self.exp_free_things(pid);
         self.process_great_people(pid);
         // Districts and buildings score a competition for being *maintained*,
         // so they pay once a turn like the yields above.
@@ -600,6 +586,457 @@ impl Game {
             self.earn_boosts_now(pid);
         }
         self.rebels_rise(pid);
+    }
+
+    /// EXPERIMENT, never merged: whether this seat gets the free things of
+    /// `CIVVIS_EXP`. The seat without a handicap where the rivals have one;
+    /// at a table without handicaps, half the seats by a coin of seed and seat.
+    fn exp_gets(&self, pid: usize) -> bool {
+        if self.planning_role != PlanningRole::Off || !self.players[pid].is_major() {
+            return false;
+        }
+        let exempt = (0..self.players.len())
+            .any(|other| self.players[other].is_major() && !self.takes_handicap(other));
+        if exempt {
+            return !self.takes_handicap(pid);
+        }
+        let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (x ^ (x >> 31)) & 1 == 1
+    }
+
+    /// EXPERIMENT, never merged: `CIVVIS_EXP=routes` gives a trade slot for
+    /// every city without a Market or Lighthouse from turn 20 and a Trader for
+    /// every empty slot; `CIVVIS_EXP=plaza` finishes the Government Plaza and
+    /// then the Ancestral Hall as soon as a city may build them.
+    fn exp_free_things(&mut self, pid: usize) {
+        static MODE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let mode = MODE.get_or_init(|| std::env::var("CIVVIS_EXP").unwrap_or_default());
+        let has = |name: &str| mode.split(',').any(|part| part == name);
+        static LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *LOG.get_or_init(|| std::env::var("CIVVIS_EXP_LOG").is_ok())
+            && self.planning_role == PlanningRole::Off
+            && self.players[pid].is_major()
+            && self.turn % 20 == 0
+        {
+            let mine = self.player_city_ids(pid);
+            let plaza = mine.iter().any(|cid| {
+                self.city_has_district_family(&self.cities[cid], crate::name!("government_plaza"))
+            });
+            let tier = mine.iter().any(|cid| {
+                self.cities[cid].buildings.iter().any(|built| {
+                    matches!(
+                        built.as_str(),
+                        "ancestral_hall" | "audience_chamber" | "warlords_throne"
+                    )
+                })
+            });
+            eprintln!(
+                "AG|{}|{}|{pid}|{}|{:?}|{:?}|{}|{:?}",
+                self.seed,
+                self.turn,
+                self.exp_gets(pid) as u8,
+                self.players[pid].age,
+                self.players[pid].dedications,
+                self.players[pid].gp_claimed.values().sum::<i64>(),
+                self.players[pid].gp_claimed
+            );
+            // What a card that doubles the hubs' and harbours' adjacency is worth now:
+            // the bonus without it, whether Free Inquiry pays it again as Science,
+            // and the cards in hand.
+            let mut bare = [0.0_f64; 4];
+            for cid in &mine {
+                let city = &self.cities[cid];
+                for (&district, &pos) in &city.districts {
+                    let slot = match self.district_family(district).as_str() {
+                        "commercial_hub" => 0,
+                        "harbor" => 1,
+                        "campus" => 2,
+                        "theater_square" => 3,
+                        _ => continue,
+                    };
+                    if !self.district_is_active(city, district, pos) {
+                        continue;
+                    }
+                    let spec = &self.rules.districts[&district].yields;
+                    let paid = self.district_yields_for_city(city, district, pos, None);
+                    bare[slot] += match slot {
+                        0 | 1 => paid.gold - spec.gold,
+                        2 => paid.science - spec.science,
+                        _ => paid.culture - spec.culture,
+                    };
+                }
+            }
+            let has =
+                |card: &str| self.players[pid].policies.iter().any(|held| *held == card) as u8;
+            eprintln!(
+                "FI|{}|{}|{pid}|{}|{:.1}|{:.1}|{:.1}|{:.1}|{}|{}|{}|{}|{:?}",
+                self.seed,
+                self.turn,
+                self.dedication_active(pid, "free_inquiry") as u8,
+                bare[0],
+                bare[1],
+                bare[2],
+                bare[3],
+                has("town_charters"),
+                has("naval_infrastructure"),
+                has("natural_philosophy"),
+                has("aesthetics"),
+                self.players[pid].policies
+            );
+            eprintln!(
+                "PZ|{}|{}|{pid}|{}|{}|{}|{}",
+                self.seed,
+                self.turn,
+                self.exp_gets(pid) as u8,
+                plaza as u8,
+                tier as u8,
+                self.trade_capacity(pid)
+            );
+        }
+        if self.planning_role == PlanningRole::Off
+            && self.players[pid].is_major()
+            && (has("price") || LOG.get().copied().unwrap_or(false))
+        {
+            self.exp_note_lowest_prices(pid, has("price") && self.exp_gets(pid));
+        }
+        // What each city has in hand early on, and the Settlers afield.
+        if LOG.get().copied().unwrap_or(false)
+            && self.planning_role == PlanningRole::Off
+            && self.players[pid].is_major()
+            && (6..=48).contains(&self.turn)
+        {
+            let afield = self
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| self.units[uid].kind == "settler")
+                .count();
+            let hands: Vec<String> = self
+                .player_city_ids(pid)
+                .iter()
+                .map(|cid| {
+                    let city = &self.cities[cid];
+                    let item = city.queue.first().map_or_else(
+                        || "-".to_string(),
+                        |item| match item {
+                            Item::Unit { unit } => unit.to_string(),
+                            Item::Building { building } => building.to_string(),
+                            Item::District { district, .. } => district.to_string(),
+                            other => format!("{other:?}").chars().take(12).collect(),
+                        },
+                    );
+                    format!(
+                        "{}:{}:{:.0}",
+                        item,
+                        city.pop,
+                        self.city_yields(*cid).production
+                    )
+                })
+                .collect();
+            eprintln!(
+                "CV|{}|{}|{pid}|{}|{}|{:?}",
+                self.seed,
+                self.turn,
+                self.players[pid]
+                    .civics
+                    .contains(&crate::name!("early_empire")) as u8,
+                self.players[pid].civics.len(),
+                self.players[pid].policies
+            );
+            eprintln!(
+                "SQ|{}|{}|{pid}|{afield}|{}",
+                self.seed,
+                self.turn,
+                hands.join(",")
+            );
+        }
+        if mode.is_empty() || !self.exp_gets(pid) {
+            return;
+        }
+        let cities = self.player_city_ids(pid);
+        let Some(first) = cities.first().copied() else {
+            return;
+        };
+        // A Golden Age when the Ancient era ends, whatever was earned.
+        if has("golden") && self.world_era == 0 && self.turn >= 10 {
+            let player = &mut self.players[pid];
+            player.era_score = player.era_score.max(player.golden_age_threshold);
+        }
+        // One district project's worth, every six turns from turn 30 to 100: its
+        // points, or its price in Production for the capital's build.
+        if (has("gpp") || has("prod") || has("prodnew") || has("foodnew"))
+            && (30..=100).contains(&self.turn)
+            && self.turn % 6 == 0
+        {
+            let best = [
+                ("commercial_hub", "commercial_hub_investment", "merchant"),
+                ("campus", "campus_research_grants", "scientist"),
+                ("industrial_zone", "industrial_zone_logistics", "engineer"),
+            ]
+            .into_iter()
+            .filter(|(family, ..)| {
+                cities
+                    .iter()
+                    .any(|cid| self.city_has_district_family(&self.cities[cid], Name::new(family)))
+            })
+            .map(|(_, project, kind)| {
+                let held = self.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
+                (self.gp_cost(pid, kind) - held, project, kind)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, project, kind)) = best {
+                let points = self
+                    .project_completion_gpp_awards(pid, project)
+                    .get(kind)
+                    .copied()
+                    .unwrap_or(0.0);
+                let price = self.item_cost_for_city(
+                    pid,
+                    first,
+                    &Item::Project {
+                        project: Name::new(project),
+                    },
+                );
+                if *LOG.get().unwrap_or(&false) {
+                    eprintln!(
+                        "GP|{}|{}|{pid}|{kind}|{points}|{price}",
+                        self.seed, self.turn
+                    );
+                }
+                if has("gpp") {
+                    *self.players[pid].gpp.entry(kind.to_string()).or_insert(0.0) += points;
+                } else {
+                    let smallest = cities
+                        .iter()
+                        .copied()
+                        .min_by_key(|cid| (self.cities[cid].pop, std::cmp::Reverse(*cid)))
+                        .unwrap_or(first);
+                    let into = if has("prod") { first } else { smallest };
+                    if *LOG.get().unwrap_or(&false) {
+                        eprintln!(
+                            "GC|{}|{}|{pid}|{}",
+                            self.seed, self.turn, self.cities[&into].pop
+                        );
+                    }
+                    if let Some(city) = self.cities.get_mut(&into) {
+                        if has("foodnew") {
+                            city.food += price;
+                        } else {
+                            city.production += price;
+                        }
+                    }
+                }
+            }
+        }
+        // An early card's worth until the seat holds the card itself.
+        for (arm, card, from) in [
+            ("colo", "colonization", 20),
+            ("urban", "urban_planning", 10),
+        ] {
+            if !has(arm)
+                || !(from..60).contains(&self.turn)
+                || self.players[pid].policies.iter().any(|held| *held == card)
+            {
+                continue;
+            }
+            let mut given = 0.0;
+            for cid in &cities {
+                let on_settler = matches!(
+                    self.cities[cid].queue.first(),
+                    Some(Item::Unit { unit }) if *unit == "settler"
+                );
+                let extra = match arm {
+                    "colo" if on_settler => 0.5 * self.city_yields(*cid).production,
+                    "urban" => 1.0,
+                    _ => continue,
+                };
+                if let Some(city) = self.cities.get_mut(cid) {
+                    city.production += extra;
+                    given += extra;
+                }
+            }
+            if *LOG.get().unwrap_or(&false) {
+                eprintln!("CG|{}|{}|{pid}|{arm}|{given:.1}", self.seed, self.turn);
+            }
+        }
+        // The price of a Settler, four times early on, spent on one kind of thing.
+        if matches!(self.turn, 14 | 20 | 26 | 32) && mode.contains("inv_") {
+            let settler = Item::Unit {
+                unit: crate::name!("settler"),
+            };
+            let purse = self.item_cost_for_city(pid, first, &settler);
+            if has("inv_prod") {
+                if let Some(city) = self.cities.get_mut(&first) {
+                    city.production += purse;
+                }
+                if *LOG.get().unwrap_or(&false) {
+                    eprintln!("IV|{}|{}|{pid}|capital|{purse}", self.seed, self.turn);
+                }
+            } else {
+                let kept = self.players[pid]
+                    .counters
+                    .get("exp_purse")
+                    .copied()
+                    .unwrap_or(0);
+                let mut left = purse + kept as f64;
+                let wanted: Vec<Item> = if has("inv_settler") {
+                    vec![settler]
+                } else if has("inv_builder") {
+                    vec![Item::Unit {
+                        unit: crate::name!("builder"),
+                    }]
+                } else {
+                    ["monument", "granary"]
+                        .into_iter()
+                        .map(|name| Item::Building {
+                            building: Name::new(name),
+                        })
+                        .collect()
+                };
+                for _ in 0..6 {
+                    let mut by_size = self.player_city_ids(pid);
+                    by_size.sort_by_key(|cid| (std::cmp::Reverse(self.cities[cid].pop), *cid));
+                    let next = wanted.iter().find_map(|item| {
+                        by_size
+                            .iter()
+                            .copied()
+                            .find(|cid| self.can_produce(pid, *cid, item))
+                            .map(|cid| (cid, item.clone()))
+                    });
+                    let Some((cid, item)) = next else {
+                        break;
+                    };
+                    let price = self.item_cost_for_city(pid, cid, &item);
+                    if price > left || !self.complete_item(pid, cid, &item) {
+                        break;
+                    }
+                    left -= price;
+                    if *LOG.get().unwrap_or(&false) {
+                        eprintln!("IV|{}|{}|{pid}|{:?}|{price}", self.seed, self.turn, item);
+                    }
+                }
+                self.players[pid]
+                    .counters
+                    .insert("exp_purse".to_string(), left as i64);
+            }
+        }
+        if has("routes") && self.turn >= 20 {
+            let bare = cities
+                .iter()
+                .filter(|cid| {
+                    !self.cities[*cid].buildings.iter().any(|built| {
+                        self.rules
+                            .buildings
+                            .get(built)
+                            .is_some_and(|spec| spec.trade_route_capacity > 0)
+                    })
+                })
+                .count() as i64;
+            let counters = &mut self.players[pid].counters;
+            let given = counters.get("exp_free_slots").copied().unwrap_or(0);
+            *counters.entry("exp_free_slots".to_string()).or_insert(0) = bare;
+            *counters
+                .entry("great_person_trade_capacity".to_string())
+                .or_insert(0) += bare - given;
+            let idle = self
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| self.units[uid].kind == "trader")
+                .count() as i64;
+            let short = self.trade_capacity(pid) - self.active_routes(pid) - idle;
+            let home = self.cities[&first].pos;
+            for _ in 0..short.clamp(0, 2) {
+                self.place_new_unit("trader", pid, home);
+            }
+        }
+        if has("plaza") {
+            let family = crate::name!("government_plaza");
+            let holder = cities
+                .iter()
+                .copied()
+                .find(|cid| self.city_has_district_family(&self.cities[cid], family));
+            if let Some(cid) = holder {
+                let hall = Item::Building {
+                    building: crate::name!("ancestral_hall"),
+                };
+                if self.can_produce(pid, cid, &hall) {
+                    self.complete_item(pid, cid, &hall);
+                }
+                return;
+            }
+            for cid in cities {
+                let best = self
+                    .district_sites(cid, family)
+                    .iter()
+                    .copied()
+                    .map(|pos| (self.district_yields(family, pos).total(), pos))
+                    .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+                if let Some((_, pos)) = best {
+                    let plaza = Item::District {
+                        district: family,
+                        pos,
+                    };
+                    if self.can_produce(pid, cid, &plaza) && self.complete_item(pid, cid, &plaza) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// EXPERIMENT, never merged: the lowest price each specialty district has
+    /// had since this city's slot stood open, which is what placing it early
+    /// would have locked in. `on` makes the city pay it (`exp_locked_price`).
+    fn exp_note_lowest_prices(&mut self, pid: usize, on: bool) {
+        if on {
+            self.players[pid]
+                .counters
+                .insert("exp_price_on".to_string(), 1);
+        }
+        let kinds: Vec<(Name, f64)> = self
+            .rules
+            .districts
+            .iter()
+            .filter(|(_, spec)| spec.specialty && self.unlocked(pid, &spec.tech, &spec.civic))
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|name| (name, self.district_cost_for_placement(pid, name.as_str())))
+            .collect();
+        for cid in self.player_city_ids(pid) {
+            let city = &self.cities[&cid];
+            let open = self.city_specialty_district_capacity(city)
+                > self.city_specialty_district_count(city) + self.city_foundation_count(city, None);
+            let head = format!("exp_lock|{cid}|");
+            let counters = &mut self.players[pid].counters;
+            if !open {
+                // No slot, no price to lock: far above any real one.
+                for (name, _) in &kinds {
+                    counters.insert(format!("{head}{name}"), 1_000_000);
+                }
+                continue;
+            }
+            for (name, price) in &kinds {
+                let low = counters
+                    .entry(format!("{head}{name}"))
+                    .or_insert(*price as i64);
+                *low = (*low).min(*price as i64);
+            }
+        }
+    }
+
+    /// EXPERIMENT, never merged: see `exp_note_lowest_prices`.
+    pub(in crate::game) fn exp_locked_price(
+        &self,
+        pid: usize,
+        cid: u32,
+        district: Name,
+    ) -> Option<f64> {
+        self.players[pid]
+            .counters
+            .get(&format!("exp_lock|{cid}|{district}"))
+            .map(|price| *price as f64)
     }
 
     /// Only the turn processing that finished a district holds it back from
