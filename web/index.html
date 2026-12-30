@@ -2712,7 +2712,7 @@
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e); border-color: #efd184;
   }
   :is(#pedia, #tree, #empire, #diplomacy, #trade) .ghost { flex: none; white-space: nowrap; }
-  .empire-body { flex: 1; overflow: auto; padding: 16px 20px 20px; }
+  .empire-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
   .empire-group + .empire-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
   .empire-heading {
     display: flex; align-items: baseline; gap: 9px; margin-bottom: 9px;
@@ -2849,7 +2849,7 @@
   }
   .diplo-title { color: var(--gold-bright); font: 600 22px/1 Georgia, serif; }
   .diplo-subtitle { margin-top: 5px; color: var(--muted); font-size: var(--type-small); letter-spacing: .05em; }
-  .diplo-body { flex: 1; overflow: auto; padding: 16px 20px 20px; }
+  .diplo-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
   .diplo-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .leader {
     display: flex; flex-direction: column; gap: 9px; padding: 13px 14px;
@@ -3288,7 +3288,7 @@
     --result-x: 50%; --result-y: 50%; --result-width: 100%; --result-height: 100%;
     position: absolute; z-index: 18; top: var(--result-y); left: var(--result-x); transform: translate(-50%,-50%);
     display: none; width: min(520px, calc(var(--result-width) - 2 * var(--panel-edge)));
-    max-height: calc(var(--result-height) - 2 * var(--panel-edge)); overflow-y: auto;
+    max-height: calc(var(--result-height) - 2 * var(--panel-edge)); overflow-y: auto; overscroll-behavior: contain;
     min-width: 0; padding: clamp(22px, 4vmin, 34px) clamp(22px, 5vmin, 44px); text-align: center;
     color: var(--gold-bright); font: 600 28px/1.2 Georgia, serif;
     background: radial-gradient(circle at top, #2c3524, #0c1714f7 65%); border: 1px solid var(--gold);
@@ -4556,7 +4556,7 @@
   }
   #pediaq:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   #pediabody { display: grid; flex: 1; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; min-height: 0; }
-  #pedialist { min-width: 0; overflow-y: auto; padding-right: 4px; }
+  #pedialist { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   #pedialist .pedia-cat {
     margin: 10px 0 4px; color: #82968f; font-size: var(--type-small); font-weight: 850; letter-spacing: .08em;
   }
@@ -4566,7 +4566,7 @@
     overflow-wrap: break-word; cursor: pointer;
   }
   #pedialist button:hover, #pedialist button.on { background: #ffffff14; }
-  #pediadetail { min-width: 0; overflow-y: auto; padding-right: 4px; }
+  #pediadetail { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   #pediadetail h3 { margin: 0 0 2px; font-size: 17px; }
   #pediadetail .pedia-summary { margin-bottom: 12px; color: var(--muted); }
   #pediadetail .pedia-fact { display: flex; gap: 10px; padding: 3px 0; border-top: 1px solid #ffffff0d; }
@@ -4603,7 +4603,7 @@
   #treetitle .tree-study b { color: var(--blue); }
   #tree[data-kind="civics"] #treetitle .tree-study b { color: #c9a2ee; }
   #treetitle .tree-tally { color: var(--faint); font-weight: 700; }
-  #treecols { position: relative; display: flex; gap: 46px; flex: 1; overflow: auto; align-items: flex-start; padding-bottom: 6px; }
+  #treecols { position: relative; display: flex; gap: 46px; flex: 1; overflow: auto; overscroll-behavior: contain; align-items: flex-start; padding-bottom: 6px; }
   .tlines { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; overflow: visible; }
   .tlines path { fill: none; stroke: #3a5249; stroke-width: 1.5; opacity: .55; transition: stroke .12s, opacity .12s; }
   .tlines path.studied { stroke: #4f7f60; opacity: .5; }
@@ -4707,7 +4707,7 @@
   .trade-filter { width: auto; margin: 0; padding: 7px 12px; border-radius: 999px; background: #12221e; border-color: #344c43; font-size: var(--type-small); }
   .trade-filter.active { color: #201b0e; background: var(--gold-bright); border-color: var(--gold-bright); }
   #tradecount { margin-left: auto; color: var(--faint); font-size: var(--type-small); letter-spacing: .07em; text-transform: uppercase; }
-  #tradelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 14px 20px 24px; overflow-y: auto; }
+  #tradelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 14px 20px 24px; overflow-y: auto; overscroll-behavior: contain; }
   .quick-deal { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: 92px; padding: 12px; border: 1px solid #344d43; border-radius: 14px; background: linear-gradient(135deg, #12241f, #0c1714); box-shadow: inset 0 1px #ffffff08; }
   .quick-deal:hover { border-color: #7b8263; background: linear-gradient(135deg, #182d26, #101d19); }
   .deal-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: #d7b66a12; border: 1px solid #d7b66a35; font-size: 22px; }
@@ -6050,7 +6050,7 @@
       grid-template-columns: var(--turn-plate-width, 140px) minmax(0, 1fr);
       --hud-ident-min: 27.5px;
       --hud-watch-column: 70px;
-      --hud-stat-min: 32px; --hud-stat-gap: 2px;
+      --hud-stat-min: 33px; --hud-stat-gap: 4px;
     }
     /* Watch-as takes no width override here. The All button above it does not
        narrow at this breakpoint either, and this column is the one the two
@@ -6130,7 +6130,7 @@
        outranks every other plate track, so it has to read the same property. */
     grid-template-columns: var(--turn-plate-width, 140px) minmax(0, 1fr);
     --hud-lock-column: 11px; --hud-watch-column: 70px; --hud-ident-min: 27.5px;
-    --hud-stat-min: 32px; --hud-stat-gap: 2px;
+    --hud-stat-min: 33px; --hud-stat-gap: 4px;
   }
   #maparea.player-hud-compact #victoryhud {
     top: calc(var(--player-hud-top, var(--panel-edge)) + min(var(--player-hud-height, 106px), var(--player-hud-max-height)) + var(--panel-gap));
@@ -6206,11 +6206,11 @@
   body.display-dedicated #maparea #victoryhud .victory-track { border-left: 0; border-top: 1px solid #ffffff0b; }
   body.display-dedicated #maparea #victoryhud .victory-track:first-child { border-top-color: transparent; }
   #maparea.player-hud-narrow #playerhud {
-    --hud-watch-column: 68px; --hud-ident-min: 21px; --hud-stat-min: 30px; --hud-stat-gap: 2px;
+    --hud-watch-column: 68px; --hud-ident-min: 21px; --hud-stat-min: 33px; --hud-stat-gap: 4px;
   }
   /* 68px holds a civilization's name and its mark: a row that cannot say whose
      it is says nothing. The table scrolls sideways for the rest. */
-  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
+  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 33px; --hud-stat-gap: 4px; }
   /* When the standings scroll sideways with the corner close button visible,
      keep the scroll viewport clear of it so column headings do not sit under ✕. */
   #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: var(--hud-close-gutter); }
@@ -6260,7 +6260,7 @@
   #playerhud[data-type-size="compact"] {
     grid-template-columns: var(--turn-plate-width, clamp(148px, 33%, 164px)) minmax(0, 1fr);
     --hud-ident-min: 25px;
-    --hud-stat-min: 32px; --hud-stat-gap: 2px;
+    --hud-stat-min: 33px; --hud-stat-gap: 4px;
   }
   #playerhud[data-type-size="compact"] > .player-standings:focus-visible {
     outline: 1px solid #d7b66a70; outline-offset: -1px; border-radius: 6px;
@@ -7294,7 +7294,7 @@
   #frontdoor[hidden] { display: none; }
   #frontdoor button, #frontdoor select, #frontdoor input { font: inherit; }
   .fd-menu {
-    width: min(460px, 100%); max-height: 100dvh; overflow-y: auto; box-sizing: border-box;
+    width: min(460px, 100%); max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
     padding: clamp(24px, 7vh, 72px) 44px;
     display: flex; flex-direction: column; justify-content: safe center; gap: 28px;
     animation: fd-rise .42s ease-out both;
@@ -7475,6 +7475,12 @@
     .fd-create { padding: 12px clamp(14px, 3vw, 28px); gap: 10px; }
     .fd-create-head h2 { font-size: 22px; }
     #fd-begin { padding: 9px 28px; font-size: 15px; }
+    #moments { top: calc(var(--civtop-height, 42px) + 4px); width: min(360px, calc(100% - 24px)); gap: 5px; }
+    .moment { padding: 6px 14px; }
+    .moment-big { padding: 8px 16px; }
+    .moment-name { font-size: 16px; }
+    .moment-big .moment-name { font-size: 19px; }
+    .moment-note { font-size: 12px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .fd-menu, .fd-create, .fd-pause, .fd-begin-card, .moment { animation: none; }
@@ -7504,6 +7510,14 @@
   .lens-choice:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .lens-choice[aria-pressed="true"] { color: #1a1407; background: var(--gold-bright); }
   .lens-choice-all { grid-column: 1 / -1; border-top: 1px solid #d7b66a33; border-radius: 0 0 8px 8px; }
+  @media (max-height: 520px) {
+    #lens-picker {
+      bottom: 58px; width: min(416px, calc(100% - 24px));
+      grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 6px;
+      max-height: calc(100dvh - 110px);
+    }
+    .lens-choice { padding: 5px 6px; gap: 5px; font-size: 12px; }
+  }
 
   /* The combat forecast: what a blow would do, above the unit panel. */
   #combat-forecast {
@@ -7630,13 +7644,14 @@
     #livetracker .lt-grip { width: 24px; height: 24px; background: repeating-linear-gradient(135deg, #0000 0 2px, #d7e2dd 2px 3.5px) top left / 15px 15px no-repeat; }
     #livetracker .lt-govs { padding-left: 22px; }
     #side input[type="checkbox"] { width: 20px; height: 20px; }
-    .lens-choice { min-height: 38px; box-sizing: border-box; }
+    .lens-choice { min-height: 36px; box-sizing: border-box; }
     .overlay-menu > summary { min-height: 36px; }
     .overlay-menu > summary > input[type="checkbox"] { width: 22px; height: 22px; }
     .empire-tabs button { min-height: 36px; box-sizing: border-box; }
     #pediaq { min-height: 36px; box-sizing: border-box; }
     #pedialist button { min-height: 36px; box-sizing: border-box; }
-    #treehead button, #pediahead button, .trade-head button { min-height: 36px; box-sizing: border-box; }
+    #treehead button, #pediahead button, .trade-head button, .empire-head button, .diplo-head button { min-height: 36px; box-sizing: border-box; }
+    #winner input[type="checkbox"] { width: 20px; height: 20px; }
     #side .section-back { min-width: 36px; min-height: 36px; box-sizing: border-box; }
     .home-menu { gap: 5px; }
     .home-menu > .home-link { min-height: 36px; display: flex; align-items: center; padding: 4px 8px; box-sizing: border-box; }
