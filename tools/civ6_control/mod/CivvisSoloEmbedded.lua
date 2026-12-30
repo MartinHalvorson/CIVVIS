@@ -33,6 +33,14 @@ do
 			wc_ballot_hooked wc_ballot_verdict wc_outcome zombie_defense zombie_project]]):gmatch("%S+") do
 		unread[kind] = true;
 	end
+	-- Events that prove the open seat is actively scanning the map or executing
+	-- orders (excluding periodic heartbeats such as pulse_tick and stall_probe).
+	local progressKinds = {};
+	for kind in ([[combat_frame order order_failed order_verified orders
+			orders_queue replan_frame strike_reserve_released tiles tiles_delta
+			tiles_done]]):gmatch("%S+") do
+		progressKinds[kind] = true;
+	end
 
 	-- Before encoding, keep the dispatch counters that emit handles
 	-- locally. Only the barter ledger reads successes back from the
@@ -128,7 +136,7 @@ do
 		local extra = GameConfiguration.GetValue("CIVVIS_LIVE_RULES");
 		local liveRules = extra == true or extra == 1;
 		local seats = 0;
-		local pending, watched, idle, working, frames = nil, nil, 0, 0, 0;
+		local pending, watched, idle, working, executing, frames, progressed = nil, nil, 0, 0, 0, 0, false;
 		-- Where a seat's turn goes, in seconds: up to its first board, the
 		-- engine, its orders up to the next board, those after its last answer,
 		-- and from its end turn to the next player. Only an automated game
@@ -338,7 +346,8 @@ do
 				return;
 			end
 			if open ~= watched then
-				watched, idle, working, frames, charged, now = open, 0, 0, 0, nil, open.turn;
+				watched, idle, working, executing, frames, charged, now = open, 0, 0, 0, 0, nil, open.turn;
+				progressed, open.embeddedProgressed = open.embeddedProgressed == true, nil;
 				scrolling = 0;
 			end
 			if open.close then stage = "closing"; return; end
@@ -428,14 +437,24 @@ do
 			-- Bound the whole turn, including replans, even without a clock.
 			-- No frame takes this long but the one after the computer slept.
 			local request, passed = pending, math.min(dt, 2);
-			if request then working = working + passed; else idle = idle + passed; end
+			if request then
+				working, progressed = working + passed, false;
+			else
+				executing = executing + passed;
+				if progressed then
+					idle = 0;
+				else
+					idle = idle + passed;
+				end
+			end
 			-- Two minutes without a single dispatch since loading is too slow
 			-- for this computer. A later timeout can be one busy seat (Windows
 			-- v13, t91 and t100). Keep its limit and the repeated-wait cutoff.
 			if working > 120 and not dispatched then stop("time limit"); return; end
-			if working > 120 or idle > 40 or frames > 15000 then fail(open.seat, "time limit", true); return; end
+			if working > 120 or idle > 40 or executing > 300 or frames > 15000 then fail(open.seat, "time limit", true); return; end
 			if not request then
 				if times.looks > 0 then stage = "last"; end
+				if progressed then progressed, open.embeddedProgressed = false, nil; return true; end
 				return;
 			end
 			-- Leave two idle frames for the last script and a delayed
@@ -558,6 +577,12 @@ do
 				-- already requested handoff. Keep receipts for the next turn.
 				if kind == "state" and port.closing(payload.turn) then return; end
 				local turn = (tonumber(payload.turn) or 0) + late();
+				local current = X.CivvisSoloOpen;
+				if progressKinds[kind] and current and current.seat == seat
+						and not current.close and turn == current.turn then
+					idle, progressed, current.activity = 0, true, true;
+					if current ~= watched then current.embeddedProgressed = true; end
+				end
 				if kind == "orders" and payload.source == "civvis" and w.answer
 						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0) then
 					dispatched = true;
@@ -692,6 +717,12 @@ do
 		CivvisEmbedded = {
 			start = start,
 			rests = resting,
+			noteActivity = function(open)
+				if live() and open and open == X.CivvisSoloOpen and not open.close then
+					idle, progressed = 0, true;
+					if open ~= watched then open.embeddedProgressed = true; end
+				end
+			end,
 			timeout = function()
 				local open = X.CivvisSoloOpen;
 				if open then fail(open.seat, "time limit", true); end
