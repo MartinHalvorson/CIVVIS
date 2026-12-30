@@ -3321,28 +3321,25 @@ pub(crate) const BUILDER_ROUTE_ATTEMPTS: usize = 2;
 /// factor, level 0 being the rule of the day, so one batch of games prices them
 /// all. A seat's draws follow from the game's seed and the seat alone.
 const X_FACTORS: &[&[&str]] = &[
-    &["pantheon_ground"],
-    &[
-        "gov_merchant",
-        "gov_monarchy",
-        "gov_communism",
-        "gov_merchant_communism",
-    ],
-    X_WONDERS,
-    X_WONDERS,
-    &["campus", "holy_site"],
-    &["no_heartbeat"],
-    &["no_bodyguard"],
-    // The Religion seat's own choices; the others draw them for nothing.
-    &["rel_firm"],
-    &["rel_nowiden"],
-    &["rel_finish", "rel_cheap"],
-    &["rel_spare0", "rel_spare2"],
-    &["rel_m_early", "rel_value", "rel_both"],
-    &["rel_theocracy"],
-    &["rel_brave"],
-    &["rel_nohome"],
-    &["rel_nobuilder"],
+    // The first sixteen are read (commits 521473d and 58ddcbf) and drawn no more.
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    // Early builds chosen by playing them forward: `advanced/x_look_ahead.rs`.
+    &["look", "look_later"],
 ];
 pub(crate) const X_WONDERS: &[&str] = &[
     "alhambra",
@@ -3377,6 +3374,10 @@ impl BasicAi {
 
     /// Whether this seat drew that choice.
     pub(crate) fn x_set(&self, name: &str) -> bool {
+        // Main has this one since #13141.
+        if name == "pantheon_ground" {
+            return self.x_key.is_some();
+        }
         // `X_ONLY=a+b`: every seat has these and draws nothing.
         static ONLY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
         if let Some(only) = ONLY.get_or_init(|| std::env::var("X_ONLY").ok()) {

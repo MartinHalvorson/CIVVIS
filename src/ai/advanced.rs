@@ -2322,6 +2322,9 @@ pub struct AdvancedAi {
     /// used by `decision_corpus collect --domain early-prod-queue`; `None` in
     /// ordinary play.
     forced_early_prod: Option<(u32, u32, Item)>,
+    x_rolling: bool,
+    x_pins: BTreeMap<u32, (u32, Item)>,
+    x_looked: BTreeMap<u32, u32>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -10998,6 +11001,7 @@ mod standing_army_supply;
 /// Keeping that routing out of the controller avoids growing another shared
 /// treatment/flag anchor. See `advanced/victory_heuristics.rs`.
 mod victory_heuristics;
+mod x_look_ahead;
 
 #[cfg(test)]
 mod domination_target_tests;

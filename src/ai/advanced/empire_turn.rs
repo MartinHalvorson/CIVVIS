@@ -828,6 +828,8 @@ impl AdvancedAi {
     ) -> Openings {
         let early_prod_hook = self.early_prod_ranker.is_some()
             || self.mid_late_prod_ranker.is_some()
+            || self.x_rolling
+            || self.x_looks_ahead()
             || self.forced_early_prod.is_some();
         let idle_cities_before: Vec<u32> = if early_prod_hook {
             g.player_city_ids(pid)
@@ -858,6 +860,10 @@ impl AdvancedAi {
         self.hand_queues_to_the_defense(g, pid, plan, &war, &before, continents_shooter);
         if early_prod_hook {
             self.apply_early_prod_ranker(g, pid, plan, &idle_cities_before);
+            if self.x_looks_ahead() {
+                self.x_choose_by_looking(g, pid, plan, &idle_cities_before);
+            }
+            self.x_hold_the_pins(g, pid, &idle_cities_before);
         }
         openings
     }
@@ -1618,6 +1624,7 @@ impl AdvancedAi {
         {
             self.reassert_early_prod_override(g, pid);
         }
+        self.x_hold_the_pins(g, pid, &[]);
         self.review_queue_production_cards(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.

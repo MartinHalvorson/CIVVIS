@@ -298,6 +298,9 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.policy_window.open(game, pid);
         let deck = game.players[pid].policies.clone();
         let mut view = open_view(ai, game, &refused);
+        if frame == 0 {
+            ai.x_compare_with_the_real_game(game, &view, pid);
+        }
         // The live seat plans on the future tree the host has shown it, with
         // its own guess for every hidden node. See
         // `game/hidden_future_tree.rs`.

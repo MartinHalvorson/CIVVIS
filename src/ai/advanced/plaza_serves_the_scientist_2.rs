@@ -181,6 +181,7 @@ impl AdvancedAi {
 
     /// EXPERIMENT: the drawn wonder goes first in the city that finishes it soonest.
     pub(super) fn x_claim_wonder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.x_fill_land(g, pid, plan);
         for name in crate::ai::X_WONDERS {
             if self.base.x_set(name) && g.turn <= 135 {
                 self.x_claim_one_wonder(g, pid, plan, name);
@@ -192,6 +193,73 @@ impl AdvancedAi {
                 {
                     eprintln!("XHAS {pid} {name} {}", g.turn);
                 }
+            }
+        }
+    }
+
+    /// EXPERIMENT: from turn 40 to 110 train Settlers while a free site is worth one.
+    fn x_fill_land(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let width = if self.base.x_set("fill1") {
+            1
+        } else if self.base.x_set("fill2") {
+            2
+        } else if self.base.x_set("fill3") {
+            3
+        } else {
+            return;
+        };
+        if !(40..=110).contains(&g.turn) || self.base.minor {
+            return;
+        }
+        let settler = Item::Unit {
+            unit: crate::name!("settler"),
+        };
+        for _ in 0..width {
+            let cities = g.player_city_ids(pid);
+            let (walkers, queued) = Self::early_settler_census(g, pid);
+            let in_flight = walkers + queued;
+            if cities.len() < 3 || in_flight >= width {
+                return;
+            }
+            let mut best: Option<(f64, u32)> = None;
+            for cid in cities {
+                let city = &g.cities[&cid];
+                if city.pop < 3
+                    || plan.threatened_city == Some(cid)
+                    || city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4
+                    || Self::early_settler_raider_near(g, pid, city.pos)
+                    || !g.can_produce(pid, cid, &settler)
+                {
+                    continue;
+                }
+                let made = g.city_yields(cid).production.max(0.5);
+                if let Some(head) = city.queue.first() {
+                    let left = g.item_cost_for_city(pid, cid, head)
+                        - g.item_invested_production(cid, head);
+                    if left <= 2.0 * made
+                        || matches!(head, Item::Unit { unit } if *unit == "settler")
+                    {
+                        continue;
+                    }
+                }
+                let turns = g.item_remaining_cost_for_city(pid, cid, &settler)
+                    / (made * g.item_prod_mult(pid, cid, Some(&settler)).max(0.1));
+                if turns > 10.0 || best.is_some_and(|(least, _)| least <= turns) {
+                    continue;
+                }
+                if self.settler_site_gate(g, pid, city.pos, in_flight).is_ok() {
+                    best = Some((turns, cid));
+                }
+            }
+            let Some((_, city)) = best else {
+                return;
+            };
+            if std::env::var_os("X_LOG").is_some() {
+                eprintln!("XFIL {pid} {} {}", g.turn, g.player_city_ids(pid).len());
+            }
+            let item = settler.clone();
+            if g.apply(pid, &Action::Produce { city, item }).is_err() {
+                return;
             }
         }
     }
