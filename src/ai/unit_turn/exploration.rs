@@ -223,8 +223,7 @@ impl Fog<'_> {
 
     /// The open tiles on the first ring that has one, and on `beyond` more rings.
     fn nearest(&self, beyond: i32) -> Frontier {
-        // A deep search nearly always reaches around a flat map. A ring counts a tile there by
-        // its longer way as well, and that search counts how many tiles it has tried.
+        // A deep search nearly always reaches around the map, where the rows give up.
         let rows = self
             .rows
             .filter(|_| beyond < EXPLORE_CONTACT_SWEEP_LOOKAHEAD);
@@ -232,7 +231,8 @@ impl Fog<'_> {
             .unwrap_or_else(|| self.nearest_by_rings(beyond))
     }
 
-    /// `None` for a unit that stands on no row of the map.
+    /// `None` where the search would reach around the map: a ring counts a tile there by its
+    /// longer way as well.
     fn nearest_by_rows(&self, rows: SeenRows, beyond: i32) -> Option<Frontier> {
         let here = self.origin.1;
         if !(0..rows.height).contains(&here) {
@@ -261,10 +261,11 @@ impl Fog<'_> {
                 }
             }
         }
-        Some(nearby.frontier())
+        let meets_itself = rows.wraps && nearby.reach().saturating_mul(2) >= rows.width;
+        (nearby.found.is_empty() || !meets_itself).then(|| nearby.frontier())
     }
 
-    /// The same from the list of all tiles.
+    /// The same from the list of all tiles, for a globe: its rings show each tile once.
     fn nearest_by_list(&self, beyond: i32) -> Frontier {
         let mut nearby = Nearby::new(self, beyond);
         for (index, tile) in self.g.map.tiles.values().enumerate() {
@@ -811,8 +812,8 @@ mod tests {
         }
     }
 
-    /// However the frontier is looked for, it holds the same tiles: ring by ring, from the
-    /// rows of a flat map, or from the list of tiles.
+    /// However the frontier is looked for, it holds the same tiles as often: ring by ring, from
+    /// the rows of a flat map, or from the list of a globe's tiles.
     #[test]
     fn every_search_finds_the_same_frontier() {
         use crate::game::GameOptions;
@@ -845,7 +846,7 @@ mod tests {
                 &|g, at, pos| at % 11 == 2 && far(g, pos),
                 &|g, _, pos| !land(g, pos),
             ];
-            let mut by_list = 0;
+            let (mut by_list, mut twice) = (0, 0);
             for unseen in kept {
                 let seen = tiles.iter().enumerate();
                 let seen: Vec<Pos> = seen
@@ -869,7 +870,12 @@ mod tests {
                     reserved: &[],
                 };
                 assert_eq!(fog.rows.is_some(), topology == MapTopology::Flat);
-                for beyond in [0, 3, EXPLORE_COMMIT_LOOKAHEAD] {
+                for beyond in [
+                    0,
+                    3,
+                    EXPLORE_COMMIT_LOOKAHEAD,
+                    EXPLORE_CONTACT_SWEEP_LOOKAHEAD,
+                ] {
                     let ring_by_ring = |radius: i32| {
                         let on_ring = tiles.iter().copied();
                         let on_ring = on_ring.filter(|pos| g.wdist(origin, *pos) == radius);
@@ -882,18 +888,41 @@ mod tests {
                     let nearest = (1..=60).find(|radius| !ring_by_ring(*radius).is_empty());
                     let rings = nearest.map_or(0..0, |near| near..near + beyond + 1);
                     let expected: FastSet<Pos> = rings.flat_map(ring_by_ring).collect();
-                    let same = |search: &str, frontier: Frontier| {
-                        assert_eq!(frontier.nearest, nearest, "{search} {topology:?} {beyond}");
-                        let found: FastSet<Pos> = frontier.tiles.into_iter().collect();
-                        assert_eq!(found, expected, "{search} {topology:?} {beyond}");
+                    let sorted = |frontier: Frontier| {
+                        assert_eq!(frontier.nearest, nearest, "{topology:?} {beyond}");
+                        let mut tiles = frontier.tiles;
+                        tiles.sort_unstable();
+                        tiles
                     };
-                    same("nearest", fog.nearest(beyond));
-                    same("rings", fog.nearest_by_rings(beyond));
-                    same("list", fog.nearest_by_list(beyond));
+                    // Only the list on a globe and the rows on a flat map stand in for rings.
+                    let mut one_by_one = Vec::new();
+                    let mut globe = g.map.sphere().and_then(|s| s.outward_ring_search(origin));
+                    for radius in 1..=nearest.map_or(0, |near| near + beyond) {
+                        let mut visit = |pos: Pos| {
+                            if fog.is_open(g.map.tiles.index_of(pos).unwrap(), pos) {
+                                one_by_one.push(pos);
+                            }
+                        };
+                        match &mut globe {
+                            Some(search) => search.visit_next_ring(&mut visit),
+                            None => fog.visit_flat_ring(radius, &mut visit),
+                        };
+                    }
+                    one_by_one.sort_unstable();
+                    assert_eq!(one_by_one.iter().copied().collect::<FastSet<_>>(), expected);
+                    if globe.is_some() {
+                        assert_eq!(sorted(fog.nearest(beyond)), one_by_one);
+                        assert_eq!(sorted(fog.nearest_by_list(beyond)), one_by_one);
+                    } else if let Some(rows) = fog.nearest_by_rows(fog.rows.unwrap(), beyond) {
+                        assert_eq!(sorted(rows), one_by_one, "{beyond}");
+                    } else {
+                        twice += usize::from(one_by_one.len() > expected.len());
+                    }
                     by_list += usize::from(nearest.is_none_or(|near| near > 11));
                 }
             }
             assert!(by_list >= 6, "{topology:?}: the rings were never left");
+            assert_eq!(twice > 0, topology == MapTopology::Flat, "{twice}");
         }
     }
 
