@@ -13,6 +13,7 @@
 use super::kept_ground::Laid;
 use super::plot_index::Known;
 use super::*;
+use crate::shared_sort::SharedSort;
 
 /// Fold `improved` events onto the assembled map, so a finished improvement is
 /// on the board before the next sweep repeats it.
@@ -1159,10 +1160,10 @@ pub(super) fn apply_territory(
     // follow the old row order. Within a row, axial q and offset x differ
     // by one constant. Only the entries we will use need putting in order.
     let row_order = |&(q, r): &crate::Pos| (r, q);
-    improvements.sort_unstable_by_key(|(pos, _)| row_order(pos));
-    improved_abroad.sort_unstable_by_key(row_order);
-    changes.sort_unstable_by_key(|(pos, _)| row_order(pos));
-    sites.sort_unstable_by_key(|(pos, _)| row_order(pos));
+    improvements.sort_unstable_by_key_shared(|(pos, _)| row_order(pos));
+    improved_abroad.sort_unstable_by_key_shared(row_order);
+    changes.sort_unstable_by_key_shared(|(pos, _)| row_order(pos));
+    sites.sort_unstable_by_key_shared(|(pos, _)| row_order(pos));
     for (pos, improver) in improvements {
         game.map.tiles.get_mut(&pos).unwrap().improvement_owner = improver;
     }
