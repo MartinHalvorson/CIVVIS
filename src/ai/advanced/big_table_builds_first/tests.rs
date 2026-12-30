@@ -84,26 +84,30 @@ fn an_assigned_race_a_bonus_and_a_lobby_without_science_change_nothing() {
 }
 
 #[test]
-fn beside_named_players_it_builds_first_and_leaves_religion_its_one_seat() {
-    let g = table(10, ALL);
-    let line = "jack,siege,jack,moonshot,tourist,jack,holy,tally,jack,foundry";
+fn beside_named_players_it_builds_first_only_where_the_line_up_says_science() {
+    let line = "jack,siege,jack,moonshot,tourist,jack,holy,tally,foundry,jack";
+    let no_congress = "science,culture,religious,domination,score";
+    let g = table(10, no_congress);
     for pid in [0, 2, 5] {
         assert!(
             opened_beside(&g, line, pid).plays_industry_first,
             "seat {pid}"
         );
     }
-    // HolyRoller has Religion and the last free seat the World Congress.
-    let last = opened_beside(&g, line, 8);
-    assert_eq!(last.victory_target(), Some(VictoryTarget::Diplomacy));
-    // SwingVote has that, and the last free seat takes Religion.
-    let line = "jack,siege,jack,moonshot,tourist,jack,swing,tally,jack,foundry";
-    let last = opened_beside(&g, line, 8);
+    // The last seat is dealt Religion and keeps it.
+    let last = opened_beside(&g, line, 9);
     assert_eq!(last.victory_target(), Some(VictoryTarget::Religion));
+    // With a World Congress to win they play for that.
+    let g = table(10, ALL);
+    for pid in [0, 2, 5, 9] {
+        let ai = opened_beside(&g, line, pid);
+        let race = ai.victory_target();
+        assert_eq!(race, Some(VictoryTarget::Diplomacy), "seat {pid}");
+    }
     // At a small table the line-up decides as it did.
-    let six = table(6, ALL);
-    let ai = opened_beside(&six, "jack,siege,jack,moonshot,tourist,jack", 0);
-    assert!(!ai.plays_industry_first);
+    let line = "jack,siege,jack,moonshot,tourist,jack";
+    let ai = opened_beside(&table(6, no_congress), line, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
 }
 
 #[test]

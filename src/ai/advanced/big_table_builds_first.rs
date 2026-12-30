@@ -10,9 +10,11 @@
 //! 8,769 and 22.5% of 8,612.
 //!
 //! So where the opening would be Culture, such a seat plays that plan instead: no
-//! race until turn 120 Online, then Science. That holds beside named players too,
-//! where the line-up sends the seats off Culture to a race they all share
-//! (`reads_the_line_up.rs`). One that it leaves Religion to plays for Religion.
+//! race until turn 120 Online, then Science. It does so too where the lobby shows
+//! named players and, with Diplomacy closed, the line-up sends the seat to Science
+//! (`reads_the_line_up.rs`). One that the line-up gives Diplomacy or Religion plays
+//! for that: at a standard table of ten Diplomacy won it 24.5% of its seats and
+//! this plan 16.2% of the same ones.
 //!
 //! Games won by free seats, the same maps with and without the rule:
 //!
@@ -61,25 +63,24 @@ impl AdvancedAi {
             && g.world_era < MEDIEVAL
             && Self::on_level_terms(g)
             && (opening == VictoryTarget::Culture
-                || self.was_sent_off_culture(g, pid, majors, opening));
+                || self.was_sent_to_science(g, pid, majors, opening));
         if builds {
             self.play_industry_first();
         }
         builds
     }
 
-    /// Whether this seat's place deals it Culture and the line-up gave it `opening`
-    /// instead, a race it shares with every other free seat.
-    fn was_sent_off_culture(
+    /// Whether this seat's place deals it Culture and the line-up sent it to Science.
+    fn was_sent_to_science(
         &self,
         g: &Game,
         pid: usize,
         majors: usize,
         opening: VictoryTarget,
     ) -> bool {
-        !self.line_up.is_empty()
+        opening == VictoryTarget::Science
+            && !self.line_up.is_empty()
             && !g.is_human_seat(pid)
-            && opening != VictoryTarget::Religion
             && Self::split_opening(g, pid, majors) == Some(VictoryTarget::Culture)
     }
 }
