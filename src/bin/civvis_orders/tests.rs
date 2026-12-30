@@ -6747,31 +6747,85 @@ fn without_the_capability_the_followups_still_wait() {
 
 #[test]
 fn governor_followups_wait_for_the_next_observed_firaxis_frame() {
-    let (orders, deferred) = defer_governor_followups(vec![
-        Order {
-            kind: "governor_appoint",
-            subject: Some(65_536),
-            verb: Some("GOVERNOR_THE_DEFENDER".to_string()),
-            pos: Some((0, -1)),
-        },
-        Order {
-            kind: "governor_promote",
-            subject: None,
-            verb: Some("GOVERNOR_THE_DEFENDER,GOVERNOR_PROMOTION_GARRISON_COMMANDER".to_string()),
-            pos: None,
-        },
-        Order {
-            kind: "research",
-            subject: None,
-            verb: Some("TECH_WRITING".to_string()),
-            pos: None,
-        },
-    ]);
+    let (orders, deferred) = defer_governor_followups(
+        vec![
+            Order {
+                kind: "governor_appoint",
+                subject: Some(65_536),
+                verb: Some("GOVERNOR_THE_DEFENDER".to_string()),
+                pos: Some((0, -1)),
+            },
+            Order {
+                kind: "governor_promote",
+                subject: None,
+                verb: Some(
+                    "GOVERNOR_THE_DEFENDER,GOVERNOR_PROMOTION_GARRISON_COMMANDER".to_string(),
+                ),
+                pos: None,
+            },
+            Order {
+                kind: "research",
+                subject: None,
+                verb: Some("TECH_WRITING".to_string()),
+                pos: None,
+            },
+        ],
+        false,
+    );
 
     assert_eq!(deferred, 1);
     assert_eq!(orders.len(), 2);
     assert_eq!(orders[0].kind, "governor_appoint");
     assert_eq!(orders[1].kind, "research");
+}
+
+/// A Single Player rival's mod waits for each title itself, so it gets them all at once.
+#[test]
+fn a_mod_that_lines_up_titles_gets_every_one_before_the_first_move() {
+    let order = |kind: &'static str, verb: &str| Order {
+        kind,
+        subject: None,
+        verb: Some(verb.to_string()),
+        pos: None,
+    };
+    let batch = || {
+        vec![
+            order("governor_appoint", "GOVERNOR_THE_EDUCATOR"),
+            order("research", "TECH_WRITING"),
+            order("governor_promote", "GOVERNOR_THE_EDUCATOR,A"),
+            order("governor_appoint", "GOVERNOR_THE_BUILDER"),
+            order("governor_assign", "GOVERNOR_THE_EDUCATOR"),
+            order("governor_promote", "GOVERNOR_THE_BUILDER,B"),
+        ]
+    };
+    let kinds = |orders: &[Order]| orders.iter().map(|order| order.kind).collect::<Vec<_>>();
+
+    let (orders, deferred) = defer_governor_followups(batch(), true);
+    assert_eq!(deferred, 1, "a title after a move waits for the next look");
+    assert_eq!(
+        kinds(&orders),
+        [
+            "governor_appoint",
+            "research",
+            "governor_promote",
+            "governor_appoint",
+            "governor_assign",
+        ]
+    );
+
+    let mut moves_first = batch();
+    moves_first.swap(0, 4);
+    let (orders, deferred) = defer_governor_followups(moves_first, true);
+    assert_eq!(
+        (kinds(&orders), deferred),
+        (vec!["governor_assign", "research"], 4)
+    );
+
+    let (orders, deferred) = defer_governor_followups(batch(), false);
+    assert_eq!(
+        (kinds(&orders), deferred),
+        (vec!["governor_appoint", "research"], 4)
+    );
 }
 
 #[test]

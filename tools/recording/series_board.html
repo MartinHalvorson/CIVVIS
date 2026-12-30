@@ -56,6 +56,78 @@ function ground(p) {
 }
 const light = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return .299 * r + .587 * g + .114 * b; };
 
+const overlaps = (a, b, gap = 0) => a[0] < b[0] + b[2] + gap && b[0] < a[0] + a[2] + gap &&
+  a[1] < b[1] + b[3] + gap && b[1] < a[1] + a[3] + gap;
+
+// Use this frame's capital, then its first known city. A border can appear before either.
+// Keep a stable home through changes of score and population. Never follow a wandering unit.
+function civLabels(s, at, g) {
+  const {width, height} = g.canvas, pins = [], labels = [];
+  for (const row of s.rows) {
+    if (row.gone || !row.met || !row.name || row.name === '?') continue;
+    const towns = s.cities.filter(c => c.o === row.id && !c.minor);
+    let home = towns.find(c => c.cap) || towns[0];
+    if (!home) {
+      for (const p of plots.values()) {
+        if (p.o === row.id && !s.cities.some(c => c.x === p.x && c.y === p.y)) { home = p; break; }
+      }
+    }
+    if (!home) continue;
+    const [x, y] = at(home.x, home.y);
+    pins.push({row, x, y, w: Math.ceil(g.measureText(row.name).width) + 26});
+  }
+  // Give long names first choice. Start just above or below the pin, then try farther lanes.
+  for (const pin of pins.sort((a, b) => b.w - a.w || a.row.id - b.row.id)) {
+    const {x, y, w} = pin, h = 44;
+    let best, distance = Infinity;
+    for (let offset = 0; offset < Math.min(height, distance); offset += h + 10) {
+      for (const side of [-1, 1]) {
+        const top = Math.round(y + side * (19 + offset) - (side < 0 ? h : 0));
+        if (top < 6 || top + h > height - 6) continue;
+        for (const shift of [0, -.32, .32, -.55, .55, -1, 1]) {
+          const left = Math.max(6, Math.min(width - w - 6, Math.round(x - w / 2 + shift * w)));
+          const cost = Math.abs(x - left - w / 2) + offset + (side > 0 ? 6 : 0);
+          if (cost >= distance) continue;
+          const box = [left, top, w, h];
+          if (labels.some(l => overlaps(l.box, box, 9)) || pins.some(p => overlaps([p.x, p.y, 0, 0], box, 12))) continue;
+          best = box; distance = cost;
+        }
+      }
+    }
+    if (best) labels.push({...pin, box: best});
+  }
+  return labels;
+}
+
+// Choose the higher-contrast lettering against the standings colour, including alternate jerseys.
+function labelInk(colour) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16) / 255)
+    .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff';
+}
+
+function drawCivs(g, labels) {
+  for (const {row, x, y, box: [l, t, w, h]} of labels) {
+    const X = Math.min(l + w - 10, Math.max(l + 10, x)), Y = t > y ? t : t + h;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y);
+    g.lineWidth = 7; g.strokeStyle = '#07101e'; g.stroke();
+    g.lineWidth = 3.5; g.strokeStyle = '#fff'; g.stroke();
+    g.beginPath(); g.arc(x, y, 8, 0, 7);
+    g.lineWidth = 7; g.strokeStyle = '#061021'; g.stroke();
+    g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+    g.fillStyle = row.colors[0]; g.fill();
+  }
+  for (const {row, box} of labels) {
+    const [l, t, w, h] = box, [a, b] = row.colors;
+    g.beginPath(); g.roundRect(...box, 9);
+    g.lineWidth = 7; g.strokeStyle = '#040b15'; g.stroke();
+    g.fillStyle = a; g.fill();
+    g.lineWidth = 2; g.strokeStyle = b; g.stroke();
+    g.fillStyle = labelInk(a);
+    g.fillText(row.name, l + w / 2, t + h / 2 + 2);
+  }
+}
+
 function drawMap(s) {
   const cv = $('map'), g = cv.getContext('2d');
   g.fillStyle = '#0a1220'; g.fillRect(0, 0, cv.width, cv.height);
@@ -92,19 +164,28 @@ function drawMap(s) {
     const [X, Y] = at(u.x, u.y), k = s.colors[u.o] || ['#c22', '#fff'];
     g.beginPath(); g.arc(X, Y, Math.max(3, R * .42), 0, 7); g.fillStyle = k[0]; g.fill(); g.strokeStyle = k[1]; g.lineWidth = Math.max(1.2, R * .14); g.stroke();
   }
-  const F = Math.max(15, Math.min(24, R * 1.1)), put = [];
-  g.font = `700 ${F}px "Avenir Next",Arial`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (const c of [...s.cities].sort((a, b) => (b.cap ? 1 : 0) - (a.cap ? 1 : 0) || b.pop - a.pop)) {
-    const [X, Y] = at(c.x, c.y), k = s.colors[c.o] || ['#ddd', '#222'], r = Math.max(5, R * .62);
+  const font = '700 31px "Avenir Next",Arial';
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const labels = civLabels(s, at, g), put = labels.flatMap(l => [l.box, [l.x - 10, l.y - 10, 20, 20]]);
+  const F = 20, r = Math.max(5, R * .62);
+  for (const c of s.cities) {
+    const [X, Y] = at(c.x, c.y), k = s.colors[c.o] || ['#ddd', '#222'];
     g.beginPath(); c.minor ? g.rect(X - r * .75, Y - r * .75, r * 1.5, r * 1.5) : g.arc(X, Y, r, 0, 7);
     g.fillStyle = k[0]; g.fill(); g.strokeStyle = k[1]; g.lineWidth = Math.max(2, R * .2); g.stroke();
-    if (c.minor && R < 13) continue;
-    const w = g.measureText(c.name).width + 10, b = [X - w / 2, Y - r - F - 3, w, F + 3];
-    if (b[1] < 0) b[1] = Y + r + 3;
-    if (put.some(q => b[0] < q[0] + q[2] && q[0] < b[0] + b[2] && b[1] < q[1] + q[3] && q[1] < b[1] + b[3])) continue;
-    put.push(b); g.fillStyle = 'rgba(4,8,16,.72)'; g.beginPath(); g.roundRect(...b, 4); g.fill();
-    g.fillStyle = c.minor ? '#dfe6e9' : light(k[1]) > .33 ? k[1] : light(k[0]) > .33 ? k[0] : '#fff'; g.fillText(c.name, b[0] + w / 2, b[1] + b[3] / 2 + 1);
   }
+  // Keep every city dot. At world scale, save the smaller captions for major capitals.
+  g.font = `600 ${F}px "Avenir Next",Arial`;
+  for (const c of [...s.cities].sort((a, b) => Number(b.cap) - Number(a.cap) || b.pop - a.pop)) {
+    if (!c.name || ((c.minor || !c.cap) && R < 13) || labels.some(l => l.row.id === c.o && l.row.name === c.name)) continue;
+    const [X, Y] = at(c.x, c.y), w = g.measureText(c.name).width + 12, h = F + 4, gap = Math.max(16, r + 6);
+    const b = [Y + gap, Y - gap - h].map(t => [X - w / 2, t, w, h]).find(box =>
+      box[0] > 0 && box[0] + w < cv.width && box[1] > 0 && box[1] + h < cv.height && !put.some(q => overlaps(box, q, 5)));
+    if (!b) continue;
+    put.push(b); g.fillStyle = 'rgba(4,8,16,.86)'; g.beginPath(); g.roundRect(...b, 4); g.fill();
+    g.fillStyle = '#eef3f8'; g.fillText(c.name, X, b[1] + b[3] / 2 + 1);
+  }
+  g.font = font;
+  drawCivs(g, labels);
 }
 
 const num = v => v == null ? '–' : Math.abs(v) >= 9999.5 ? (v / 1000).toFixed(1) + 'k' : String(Math.round(v));

@@ -164,7 +164,7 @@ impl Worker {
             use civvis::strategies::{Chassis, ROSTER};
             let players: std::collections::BTreeMap<_, _> = ROSTER
                 .iter()
-                .filter(|row| row.chassis == Chassis::Deployment)
+                .filter(|row| row.chassis == Chassis::Deployment && !row.by_name_only())
                 .map(|row| (row.id, row.handle))
                 .collect();
             return serde_json::to_string(&players).map_err(|err| err.to_string());

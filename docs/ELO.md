@@ -718,18 +718,34 @@ official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
 `ADAPTIVE`): Science is MoonshotMaven, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
-JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other five,
-ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
+JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other six,
+ScoreToSettle, ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
 Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
 the graph, in Firaxis play or in self-play. The record leaves them out of
 every reading (`elo_page.listed`, `agents`, `scoreboard`) and names them under
 `unlisted`; the table says in self-play that only the strategies Civilization
 VI can test are listed. Nothing else changes:
-`strategy_elo` rates all eleven in the simulator, the published files carry
+`strategy_elo` rates all twelve in the simulator, the published files carry
 each one from its first rating run on, and the game's own lists of agents (below) are the whole
 roster. A strategy joins the tables the day a seat in Civilization VI is
 rated as it, which is a row in `TWINS`.
+
+**ScoreToSettle** (`tally`, 2026-12-30) plays for the highest score at the turn
+limit, on the deployment genome as it is. 920 tables of six on new maps, Prince,
+Online, 250 turns, the roster dealt as `strategy_elo` deals it:
+
+| Victories open | Tables | Its wins | Its mean score | Highest score at the table |
+| --- | --- | --- | --- | --- |
+| Every one | 600 | 12 of 300 (4%), all Science | 1,046; the others 734 to 907 | 51% of its games |
+| Score alone | 320 | 39 of 160 (24%) | 1,408; the others 1,377 to 1,429 | 24% |
+
+"The others" are the eight other deployment agents. So it does what it is
+named for, and that rarely wins a game with every victory open: none of the 600
+was settled on score. With Score alone the others play for it too, and it is
+one of nine alike. That is why it is played by name only
+(`strategies::BY_NAME_ONLY`): the Steam mod does not offer it and the watched
+table does not deal it.
 
 **The scale of cheating.** The home page carries the ranking too, over its
 benchmark, in the operator's format (2026-11-27: "put the elo chart at the
@@ -965,7 +981,16 @@ denote cheat level"); a cell says its number to a reader who is read the page. A
 says "(none)" there, a little faint (operator 2026-12-13: "add a somewhat
 faint (none) to the scale of cheating col for strategies that don't cheat").
 **Non-cheating**, checked when the page opens, lists the rows at 0;
-**Cheating** lists the rows above it.
+**Cheating** lists the rows above it. Checking it opens a check for each
+level, **Lv 4 (Prince)** to **Lv 8 (Deity)**, all checked (operator
+2026-12-30: "we should also allow users to select the cheat levels they want
+to include, when cheating filter is selected. they can include Lv4 (prince)
+through lv 8 (deity). and check or uncheck any of them. these checking options
+can just pop up if cheating is selected on civvis.ai"). An unchecked level
+takes its players with bonuses off the table and leaves the Non-cheating ones.
+Lv 4 lists the players that have bonuses at Prince: the RHAI versions, which
+add their own. A level past Deity gets a check once a player there is rated.
+A CIVVIS strategy with bonuses is listed only in the play that has rated it.
 Both checked rank every player together; a column's name ranks by it, and
 the page opens ranked by **6P Continents · No Diplo** (operator 2026-12-13:
 "lets make 6p continents no diplo the default col to sort the elo table by"),

@@ -810,11 +810,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- to wait for, in nine turns of ten that were planned ahead.
 		local function patient(turn) return turn >= (CivvisFrames.GROUND_LOOKS_TO or math.huge); end
 		-- What was new when the turn opened and can do without another look then: a build or
-		-- a technology that the plan had taken for finished, and a new unit, an Envoy or a
-		-- Governor title, which has its orders a turn later. A city without a build that
-		-- nobody foresaw cannot wait.
+		-- a technology that the plan had taken for finished, and a new unit or an Envoy,
+		-- which has its orders a turn later. A city without a build that nobody foresaw
+		-- cannot wait, nor can a Governor title: unspent, it ends the turn by the switch
+		-- (CivvisSoloMark.lua, `governed`), which costs more than the look.
 		local function waits(player, early, key)
-			if key == "units" or key == "envoys" or key == "titles" then return true; end
+			if key == "units" or key == "envoys" then return true; end
 			if key == "research" then return early.finishing.research ~= nil; end
 			if key ~= "production" then return false; end
 			local idle = false;

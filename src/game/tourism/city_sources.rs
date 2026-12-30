@@ -49,6 +49,7 @@ struct Draw {
     secular: f64,
     religious: f64,
     by_plot: Option<BTreeMap<Pos, f64>>,
+    by_source: Option<Paid>,
 }
 
 impl Draw {
@@ -60,6 +61,14 @@ impl Draw {
     fn add_religious(&mut self, plot: Pos, amount: f64) {
         self.religious += amount;
         self.show(plot, amount);
+    }
+
+    /// What was added since the last of these came from `by`.
+    fn note(&mut self, by: PaidBy) {
+        let so_far = self.secular + self.religious;
+        if let Some(sources) = self.by_source.as_mut() {
+            sources.reach(by, so_far);
+        }
     }
 
     fn show(&mut self, plot: Pos, amount: f64) {
@@ -114,28 +123,42 @@ impl<'a> Attractions<'a> {
         }
     }
 
-    /// What `city` draws. Each plot's share of it is added to `plots`.
+    /// What `city` draws. Each plot's share of it is added to `plots`, and what
+    /// each source pays before the empire's percentages to `sources`.
     pub(super) fn draw_of(
         &self,
         city: &City,
         plots: Option<&mut BTreeMap<Pos, f64>>,
+        sources: Option<&mut Vec<(PaidBy, f64)>>,
     ) -> CityTourism {
         let mut draw = Draw {
             by_plot: plots.is_some().then(BTreeMap::new),
+            by_source: sources.is_some().then(Paid::default),
             ..Draw::default()
         };
         self.leader_sites(city, &mut draw);
+        draw.note(PaidBy::Civilization);
         self.wonders(city, &mut draw);
+        draw.note(PaidBy::Wonders);
         self.products(city, &mut draw);
+        draw.note(PaidBy::Products);
         self.gifted_districts(city, &mut draw);
+        draw.note(PaidBy::GreatPeople);
         self.governed_districts(city, &mut draw);
+        draw.note(PaidBy::Government);
         self.district_adjacency(city, &mut draw);
+        draw.note(PaidBy::GreatPeople);
         self.great_works(city, &mut draw);
+        draw.note(PaidBy::GreatWorks);
         self.holy_city(city, &mut draw);
+        draw.note(PaidBy::HolyCity);
         self.district_culture(city, &mut draw);
+        draw.note(PaidBy::Districts);
         self.buildings(city, &mut draw);
+        draw.note(PaidBy::Buildings);
         self.improvements(city, &mut draw);
         self.power_plants(city, &mut draw);
+        draw.note(PaidBy::Buildings);
         let whole = |raw: f64| (raw * (100.0 + self.empire_pct) / 100.0).trunc() * self.field;
         let paid = CityTourism {
             secular: whole(draw.secular),
@@ -149,6 +172,9 @@ impl<'a> Attractions<'a> {
             for (plot, amount) in by_plot {
                 *plots.entry(plot).or_default() += amount * share;
             }
+        }
+        if let (Some(sources), Some(by_source)) = (sources, draw.by_source) {
+            sources.extend(by_source.lines);
         }
         paid
     }
@@ -436,6 +462,7 @@ impl<'a> Attractions<'a> {
                 let culture = improved.gain(|yields| yields.culture);
                 draw.add(plot, culture * golden_gate.unwrap_or(1.0));
             }
+            draw.note(PaidBy::Improvement(improvement));
         }
     }
 

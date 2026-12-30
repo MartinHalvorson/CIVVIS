@@ -1290,8 +1290,12 @@ fn first_unknown_coalesced_steps(
 /// titles in one simulated planning pass, but each later appointment/promotion was
 /// chosen against the result of the prior one. Send only the first and re-plan from
 /// the next authoritative host frame.
-fn defer_governor_followups(orders: Vec<Order>) -> (Vec<Order>, usize) {
-    let mut sent = false;
+///
+/// A seat whose mod lines up the titles (`Seat::lines_up_titles`) gets every appointment
+/// and promotion up to the first move of a Governor. The mod waits for each to land, and
+/// what the host then refuses is dropped. A late start brings a rival ten titles at once.
+fn defer_governor_followups(orders: Vec<Order>, lines_up_titles: bool) -> (Vec<Order>, usize) {
+    let mut open = true;
     let mut deferred = 0;
     let orders = orders
         .into_iter()
@@ -1299,13 +1303,13 @@ fn defer_governor_followups(orders: Vec<Order>) -> (Vec<Order>, usize) {
             if !order.kind.starts_with("governor_") {
                 return true;
             }
-            if sent {
+            let title = matches!(order.kind, "governor_appoint" | "governor_promote");
+            let send = open;
+            open &= lines_up_titles && title;
+            if !send {
                 deferred += 1;
-                false
-            } else {
-                sent = true;
-                true
             }
+            send
         })
         .collect();
     (orders, deferred)

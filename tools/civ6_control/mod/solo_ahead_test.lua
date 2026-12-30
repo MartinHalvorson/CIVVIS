@@ -67,6 +67,7 @@ local function world(set)
 				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end } end,
 			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end } end,
 			GetInfluence = function() return { GetTokensToGive = function() return g.envoys or 0 end } end,
+			GetGovernors = function() return { GetGovernorPoints = function() return g.titles or 0 end } end,
 			GetDiplomacy = function() return {
 				IsAtWarWith = function(_, to) return g.wars[id .. ">" .. to] == true end,
 				HasMet = function(_, to) return true end } end,
@@ -325,6 +326,8 @@ do
 	stands("late, a new unit", function() noted = nil; g.unit(1, 15, 1, 5, 5) end)
 	check("is written down", noted, "1true")
 	stands("late, an Envoy", function() g.envoys = 1 end)
+	-- Unspent, a title would end the turn by the switch.
+	stands("late, a Governor title", function() g.titles = 1 end, "titles")
 	stands("late, a civic", function() noted, g.civic = nil, -1 end, "civic")
 	check("nothing is written down for a look that comes", noted, nil)
 	stands("late, the civic after it", function() g.civic = 4 end, "civic")

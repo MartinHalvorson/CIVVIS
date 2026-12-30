@@ -2,7 +2,7 @@
 
 use super::units_and_cities::CityMetrics;
 use super::*;
-use crate::game::Player;
+use crate::game::{Player, ProductionRates};
 
 /// The units a civilization fields, and those of them that fight.
 #[derive(Clone, Copy, Default)]
@@ -20,6 +20,9 @@ struct CityAverages {
     amenity_surplus: Option<f64>,
     /// The city at the tenth percentile, and its reading there.
     p10_happiness: Option<(u32, f64)>,
+    /// What its cities make, and what they make whatever they build and put
+    /// into the builds at hand.
+    production: Option<(f64, ProductionRates)>,
 }
 
 /// The player rows of a spectator observation, built only for the seats a
@@ -201,6 +204,14 @@ impl<'a> Standings<'a> {
         let avg_food_surplus = (city_count > 0)
             .then(|| round1((output.food - 2.0 * f64::from(total_population)) / city_count as f64));
         let averages = self.city_averages(o.id);
+        // CIVVIS: "split prod into base prod and effective prod" (operator
+        // 2026-12-30). Both carry what the empire makes beside its cities.
+        // What a city builds is not for a rival to read, so there both are
+        // empty and the page falls back on the public figure.
+        let production = averages.production.map(|(cities, rates)| {
+            let beside = output.production - cities;
+            (rates.base + beside, rates.effective + beside)
+        });
         let mission_to_them = g.diplomatic_mission_to(pid, o.id);
         let mission_to_me = g.diplomatic_mission_to(o.id, pid);
         // A finished device is an empire-scale fact of the same kind as
@@ -294,6 +305,8 @@ impl<'a> Standings<'a> {
             // keeps its name for recorded replays.
             "founded_religion_exists": o.religion.is_some(),
             "yields": tenths(&output),
+            "production_base": production.map(|(base, _)| round1(base)),
+            "production_effective": production.map(|(_, effective)| round1(effective)),
             // The yields added up over the turns this world has played.
             // A mirrored board's rivals are read from the host, which
             // keeps no such record, so they have none.
@@ -371,16 +384,21 @@ impl<'a> Standings<'a> {
         let mut housing_sum = 0.0_f64;
         let mut amenity_sum = 0_i64;
         let mut happiness: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
+        let mut made = 0.0_f64;
+        let mut production = ProductionRates::default();
         for city in cities {
-            let metrics =
-                self.city_metrics
-                    .get(&city.id)
-                    .copied()
-                    .unwrap_or_else(|| CityObsMetrics {
-                        housing_headroom: g.city_housing_headroom(city),
-                        loyalty_per_turn: g.city_loyalty_per_turn(city),
-                        amenity_surplus: g.city_amenity_surplus(city),
-                    });
+            let metrics = self.city_metrics.get(&city.id).copied().unwrap_or_else(|| {
+                let made = g.city_yields(city.id).production;
+                CityObsMetrics {
+                    housing_headroom: g.city_housing_headroom(city),
+                    loyalty_per_turn: g.city_loyalty_per_turn(city),
+                    amenity_surplus: g.city_amenity_surplus(city),
+                    made,
+                    production: g.city_production_rates(city, made),
+                }
+            });
+            made += metrics.made;
+            production.add(metrics.production);
             loyalty_sum += metrics.loyalty_per_turn;
             housing_sum += metrics.housing_headroom;
             amenity_sum += metrics.amenity_surplus;
@@ -392,6 +410,7 @@ impl<'a> Standings<'a> {
             housing_surplus: Some(round1(housing_sum / count)),
             amenity_surplus: Some(round1(amenity_sum as f64 / count)),
             p10_happiness: tenth_percentile(happiness),
+            production: Some((made, production)),
         }
     }
 }

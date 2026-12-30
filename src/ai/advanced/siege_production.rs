@@ -158,20 +158,26 @@ impl AdvancedAi {
         if city.owner == pid || city.wall_hp <= 0 {
             return None;
         }
-        let buildable = g
-            .player_city_ids(pid)
-            .into_iter()
-            .flat_map(|ours| g.producible_items(pid, ours))
-            .filter_map(|item| match item {
-                Item::Unit { unit } => self.breaker_city_attack_strength(g, pid, unit),
-                _ => None,
-            });
         let fielded = g
             .units
             .values()
             .filter(|unit| unit.owner == pid)
-            .filter_map(|unit| self.breaker_city_attack_strength(g, pid, unit.kind));
-        let attack = buildable.chain(fielded).reduce(f64::max)?;
+            .filter_map(|unit| self.breaker_city_attack_strength(g, pid, unit.kind))
+            .reduce(f64::max);
+        // Of what our cities can build only a stronger gun matters. Ask for the
+        // strongest first, by itself: a whole menu also ranks every district's
+        // sites.
+        let mut guns: Vec<(f64, Name)> = (g.rules.units.keys())
+            .filter_map(|unit| Some((self.breaker_city_attack_strength(g, pid, *unit)?, *unit)))
+            .filter(|(strength, _)| fielded.is_none_or(|fielded| *strength > fielded))
+            .collect();
+        guns.sort_by_shared(|a, b| b.0.total_cmp(&a.0));
+        let cities = g.player_city_ids(pid);
+        let buildable = guns.into_iter().find(|(_, unit)| {
+            let gun = Item::Unit { unit: *unit };
+            cities.iter().any(|ours| g.can_produce(pid, *ours, &gun))
+        });
+        let attack = buildable.map(|(strength, _)| strength).or(fielded)?;
         let defense = g.city_strength(cid);
         let hit = g.expected_city_damage(attack, defense);
         let train: Vec<u32> = g

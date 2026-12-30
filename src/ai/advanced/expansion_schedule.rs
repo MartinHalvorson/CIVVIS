@@ -155,7 +155,9 @@ impl AdvancedAi {
     /// The turn the winning band is measured at.
     pub(super) fn expansion_band_turn(g: &Game) -> u32 {
         g.turn_limit()
-            .map(|limit| ((limit as f64) * EXPANSION_BAND_SHARE) as u32)
+            .map(|limit| {
+                ((limit.min(g.game_speed.turn_limit()) as f64) * EXPANSION_BAND_SHARE) as u32
+            })
             .unwrap_or_else(|| g.standard_duration(EXPANSION_BAND_STANDARD))
             .max(1)
     }

@@ -7036,7 +7036,7 @@ fn browser_standings_city_count_opens_that_empires_cities_under_its_row() {
     assert!(EMBEDDED_INDEX
         .contains("if (key === \"population\") return playerHudCityFigure(city.pop);"));
     assert!(EMBEDDED_INDEX.contains(
-        "if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) return playerHudCityFigure(city.yields?.[key]);"
+        "if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) return playerHudCityYield(city, key);"
     ));
     assert!(
         EMBEDDED_INDEX.contains(

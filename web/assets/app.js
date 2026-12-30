@@ -1894,6 +1894,12 @@ function clampMapAreaInsets(insets, width, height) {
 // The ground a result card may stand on: the map, less the standings and the
 // tracker where a map area set by hand runs under them. A phone's, or a window
 // so short that they leave less than a card can be read in, is all of it.
+//
+// Within that ground the card stands as near the middle of the window as it
+// can (operator, 2026-12-30: "more centered on the overall screen, not just
+// centered vertically on the map area. still only covering the map area
+// though"). The page's own rule for `#winner` does the holding, for only it
+// knows how tall the card came out.
 const RESULT_ROOM_MIN = 320;
 function syncResultRoom(insets, width, height) {
   const card = document.getElementById("winner");
@@ -1904,8 +1910,11 @@ function syncResultRoom(insets, width, height) {
   let bottom = height - Math.max(insets.bottom, open ? height - open.bottom : 0);
   if (right - left < Math.min(RESULT_ROOM_MIN, width) || bottom - top < Math.min(RESULT_ROOM_MIN, height))
     [left, top, right, bottom] = [0, 0, width, height];
-  setCssProp(card.style, "--result-x", `${Math.round((left + right) / 2)}px`);
-  setCssProp(card.style, "--result-y", `${Math.round((top + bottom) / 2)}px`);
+  const from = area.getBoundingClientRect(), view = windowSize();
+  setCssProp(card.style, "--result-x", `${Math.round(view.width / 2 - from.left)}px`);
+  setCssProp(card.style, "--result-y", `${Math.round(view.height / 2 - from.top)}px`);
+  setCssProp(card.style, "--result-left", `${Math.ceil(left)}px`);
+  setCssProp(card.style, "--result-top", `${Math.ceil(top)}px`);
   setCssProp(card.style, "--result-width", `${Math.floor(right - left)}px`);
   setCssProp(card.style, "--result-height", `${Math.floor(bottom - top)}px`);
 }
@@ -2312,7 +2321,8 @@ const PLAYER_HUD_COLUMNS = [
   ...[["cities", "Cities"], ["loyalty", "Average loyalty per turn", worldStandingsInPlay], // app_standings.js
       ["population", "Population", worldStandingsInPlay], ["housing", "Average housing surplus", worldStandingsInPlay],
       ["food", "Average food surplus", worldStandingsInPlay], ["p10_happiness", "10th percentile happiness", worldStandingsInPlay],
-      ["happiness", "Average happiness", worldStandingsInPlay], ["production", "Production"],
+      ["happiness", "Average happiness", worldStandingsInPlay],
+      ["production", "Base production"], ["production_effective", "Effective production"], // app_standings.js
       ["science", "Science", worldStandingsInPlay],
       ["culture", "Culture", worldStandingsInPlay],
       // Tourism stands beside the Culture it is the export of: the pressure a
@@ -2419,6 +2429,12 @@ try {
       const at = rest.indexOf("culture");
       rest.splice(at < 0 ? rest.length : at + 1, 0, "tourism");
       merged = rest;
+    }
+    // PROD became two columns, side by side, and hidden together if it was.
+    if (!known.includes("production_effective")) {
+      merged = merged.filter(key => key !== "production_effective");
+      merged.splice(merged.indexOf("production") + 1, 0, "production_effective");
+      if (Array.isArray(saved.hidden) && saved.hidden.includes("production")) saved.hidden.push("production_effective");
     }
     // Units joined just before Military, which is where it goes in a layout
     // saved before it existed, wherever that viewer has put Military.
@@ -2814,7 +2830,7 @@ function sortedPlayerHudPlayers(players, statsByPlayer, rankById) {
 // first: two open lists in a masthead a few rows tall is a scroll, not a
 // comparison, and the count that is lit says whose cities these are.
 let hudOpenCityList = null;
-const PLAYER_HUD_CITY_YIELD_KEYS = new Set(["food", "production", "science", "culture", "faith", "gold"]);
+const PLAYER_HUD_CITY_YIELD_KEYS = new Set(["food", "production", "production_effective", "science", "culture", "faith", "gold"]);
 // The seats always fit the masthead exactly as they did; the open list may
 // grow it further, but only to this share of the map area. Past that the
 // ribbon scrolls, so a twenty-city empire never swallows the world under it.
@@ -2844,7 +2860,7 @@ function playerHudCityProduction(city) {
 // no such fact, or where fog hides it.
 function playerHudCitySortValue(city, key) {
   if (key === "population") return playerHudCityFigure(city.pop);
-  if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) return playerHudCityFigure(city.yields?.[key]);
+  if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) return playerHudCityYield(city, key); // app_standings.js
   if (key === "military") return playerHudCityFigure(city.defense);
   if (key === "wonders") return playerHudCityWonderCount(city);
   if (key === "civ" || key === "leader" || key === "player") return city.name || null;
@@ -2940,7 +2956,8 @@ const PLAYER_HUD_HEAD_LABELS = {
   cities:["CITY", "Cities controlled"], loyalty:["LOY", "Average loyalty per turn"],
   population:["POP", "Total population"], housing:["HOUS", "Average housing surplus"],
   food:["FOOD", "Average food surplus"], p10_happiness:["P10 HAP", "10th percentile happiness"],
-  happiness:["HAP", "Average happiness"], production:["PROD", "Production per turn"],
+  happiness:["HAP", "Average happiness"], production:["B PROD", "Base production per turn"],
+  production_effective:["E PROD", "Effective production per turn"],
   science:["SCI", "Science per turn"], culture:["CUL", "Culture per turn"],
   tourism:["TOUR", "Tourism per turn"],
   faith:["FPT", "Faith per turn"], gold:["GPT", "Net Gold per turn"],
@@ -27832,7 +27849,7 @@ function playerHudStats(player, rank) {
     averageRow("food", "FOOD", player.avg_food_surplus, "Average food surplus", true, ` · ${exactStat(y.food)} Food per turn in all`),
     p10HappinessRow("p10_happiness", player),
     averageRow("happiness", "HAP", player.avg_amenity_surplus, "Average happiness"),
-    ["production", "PROD", y.production, `Production: ${exactStat(y.production)} per turn`],
+    productionRow("production", player), productionRow("production_effective", player), // app_standings.js
     ["science", "SCI", y.science, `Science: ${exactStat(y.science)} per turn`],
     ["culture", "CUL", y.culture, `Culture: ${exactStat(y.culture)} per turn`],
     ["tourism", "TOUR", player.tourism_per_turn,
@@ -28297,8 +28314,8 @@ function drawPlayerHud() {
       // Every cell the jersey plate runs under says so, so its type can take
       // the jersey's ink whichever column the viewer has stood there.
       const rowCell = (column, index) => jersey && index >= jersey.first && index <= jersey.last
-        ? cellMarkup(column).replace("data-hud-col=", "data-hud-jersey data-hud-col=")
-        : cellMarkup(column);
+        ? explainedCell(column, cellMarkup(column)).replace("data-hud-col=", "data-hud-jersey data-hud-col=")
+        : explainedCell(column, cellMarkup(column)); // app_standings.js
       // A grid line named `auto` is the row's own padding edge, which is how
       // a flush plate reaches the corner.
       const jerseyStyle = jersey
@@ -28511,15 +28528,15 @@ function playerHudCityRows(player, cities, hidden, visibleColumns) {
         `<span class="diplomacy-civ">${name}${capital ? " ♛" : ""}</span></span></button>`;
     const cell = column => {
       if (column.key === "plan" && production)
-        return `<span class="diplomacy-identity hud-city-plan" data-hud-col="plan">` +
-          `<span class="diplomacy-identity-field diplomacy-strategy" title="${name} is building ${escapeAttr(production)}">` +
+        return `<span class="diplomacy-identity hud-city-plan" data-hud-col="plan" data-hud-of-city="${city.id}">` +
+          `<span class="diplomacy-identity-field diplomacy-strategy" data-tip="${name} is building ${escapeAttr(production)}">` +
           `<span class="ai-plan">${escapeAttr(production)}</span></span></span>`;
       if (column.block !== "stats") return blank(column);
       const stat = playerHudCityStat(city, column.key);
       if (!stat) return blank(column);
       const [figure, title] = stat;
       return `<span class="ribbon-stat ${column.key} hud-city-stat" data-hud-col="${column.key}" ` +
-        `title="${escapeAttr(title)}"><b>${figure}</b></span>`;
+        `data-hud-civ="${player.id}" data-hud-of-city="${city.id}" data-tip="${escapeAttr(title)}"><b>${figure}</b></span>`;
     };
     const cells = [];
     for (let index = 0; index < visibleColumns.length; index++) {
@@ -28554,8 +28571,7 @@ function playerHudCityStat(city, key) {
   if (key === "population")
     return [ribbonStat(city.pop), `${name} · population ${exactStat(city.pop)}`];
   if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) {
-    const value = playerHudCityFigure(city.yields?.[key]);
-    const label = titleCase(key);
+    const value = playerHudCityYield(city, key), label = titleCase(playerHudYieldName(key)); // app_standings.js
     return value === null ? fogged(label)
       : [ribbonStat(value), `${name} · ${label}: ${exactStat(value)} per turn`];
   }

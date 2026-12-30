@@ -21,7 +21,10 @@
            official game seats, have no row in either play. The first two
            checks say which rows are listed by the Scale of Cheating: the
            players at 0 ("Non-cheating", checked when the page opens) and
-           those above it ("Cheating"). The third, "Include centaur games"
+           those above it ("Cheating"), which opens a check for each level it
+           lists (operator, 2026-12-30: "we should also allow users to select
+           the cheat levels they want to include, when cheating filter is
+           selected"). The third, "Include centaur games"
            (operator, 2026-12-09: "on our home/ elo chart, we should have an
            option to check "include centaur games" and add the centaur games
            into the elo table"), off when the page opens, lists the
@@ -48,7 +51,7 @@
           <p><b>Higher Elo means stronger play.</b> Lv 4 (Prince) Firaxis is pinned at 1000; every +400 Elo is roughly 10-to-1 head-to-head odds. Click a column heading to sort, or hover a CIVVIS strategy name for its playbook and any rating cell for its game record and 95% interval. “6P” means six players, “No Diplo” turns off Diplomatic victory, and larger ± means more uncertainty.</p>
           <p><b>Names and provisional estimates:</b> Each row shows bonus tier, AI maker and strategy, and build date (e.g. 20261228); in older videos, <b>LeapOfFaith</b> was HolyRoller, <b>CultureShock</b> was TouristTrap, and <b>HammerTime</b> was ProdMaxxer. <b>≈</b> marks a one-game estimate with the result below it; two versions that each lost once to the same opponent can tie, and equal ratings share a place.</p>
           <p><b>Firaxis play</b> measures real games inside <cite>Civilization VI</cite> against its built-in AI (Firaxis) and AI mods; results across difficulties inform each rating. In <b>CIVVIS self-play</b>, strategies play fast games in the simulator with a baseline CIVVIS agent standing in for Firaxis.</p>
-          <p><b>Scale of Cheating</b> counts extra AI difficulty bonuses above Prince — one star (★) per step (★★★★ at Deity, up to ★★★★★★ for Lv 9–10), plus an extra ★ for AI mods like standard RomanHoliday&#8217;s AI Rework (RHAI) that add their own AI-only bonuses (<b>Fair</b> variants remove them); <b>(none)</b> means fair play with no extra AI bonuses. In a <b>centaur game</b>, a person starts and CIVVIS finishes.</p>
+          <p><b>Scale of Cheating</b> counts extra AI difficulty bonuses above Prince — one star (★) per step (★★★★ at Deity, up to ★★★★★★ for Lv 9–10), plus an extra ★ for AI mods like standard RomanHoliday&#8217;s AI Rework (RHAI) that add their own AI-only bonuses (<b>Fair</b> variants remove them); <b>(none)</b> means fair play with no extra AI bonuses. Check <b>Cheating</b> to list the players with bonuses, then check or uncheck each level from Lv 4 (Prince) to Lv 8 (Deity). In a <b>centaur game</b>, a person starts and CIVVIS finishes.</p>
         </details>
         <div class="fair-elo-bar">
           <div class="fair-elo-play" role="group" aria-label="The games that rate the players">
@@ -57,8 +60,11 @@
           </div>
           <fieldset class="fair-elo-checks" aria-label="Which players to list">
             <label title="Show AI strategies and opponents with no extra difficulty bonuses above Prince (Scale of Cheating: none)"><input type="checkbox" data-fair-check="fair" checked> Non-cheating</label>
-            <label title="Show AI opponents given difficulty bonuses above Prince (King &#9733; through Deity &#9733;&#9733;&#9733;&#9733; and Lv 9&#8211;10 &#9733;&#9733;&#9733;&#9733;&#9733;&#9733;, plus bonus-adding AI mods)"><input type="checkbox" data-fair-check="cheat"> Cheating</label>
+            <label title="Show players given AI bonuses (King &#9733; through Deity &#9733;&#9733;&#9733;&#9733; and Lv 9&#8211;10 &#9733;&#9733;&#9733;&#9733;&#9733;&#9733;, plus bonus-adding AI mods), and pick their levels"><input type="checkbox" data-fair-check="cheat"> Cheating</label>
             <label title="Games a person began and a CIVVIS AI strategy finished. dev-54-leapoffaith is a game the developer played to turn 54, counted at Online speed, and LeapOfFaith finished"><input type="checkbox" data-fair-check="centaur"> Include centaur games</label>
+          </fieldset>
+          <fieldset class="fair-elo-checks fair-elo-levels" data-fair-levels aria-label="Which cheating levels to list" hidden>
+            <span class="fair-elo-levels-name" aria-hidden="true">Cheating levels</span>
           </fieldset>
         </div>
         <p class="fair-elo-sub" data-fair-sub aria-live="polite">The Firaxis AI at Lv 4 (Prince) is set at 1000.</p>
@@ -86,7 +92,7 @@
             </table>
           </div>
           <ul class="fair-elo-key" data-fair-key aria-label="What the marks say"></ul>
-          <p class="fair-elo-empty" data-fair-empty aria-live="polite" hidden>Check Non-cheating, Cheating or Include centaur games to list players. <button type="button" class="fair-elo-hint-btn" data-fair-show-fair title="Restore the default no-cheat AI leaderboard">Show non-cheating AI</button></p>
+          <p class="fair-elo-empty" data-fair-empty aria-live="polite" hidden><span data-fair-empty-says>Check Non-cheating, Cheating or Include centaur games to list players.</span> <button type="button" class="fair-elo-hint-btn" data-fair-show-fair title="Restore the default no-cheat AI leaderboard">Show non-cheating AI</button></p>
         </div>
       </div>
       <!-- fair-elo: end -->

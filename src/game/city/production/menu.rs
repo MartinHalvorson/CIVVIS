@@ -690,6 +690,13 @@ impl<'a> Menu<'a> {
             Some(society) => self.society == Some(society),
             None => spec.buildable,
         };
+        let host_offered = || {
+            self.host.offered.is_some_and(|offered| {
+                offered.contains_key(
+                    &Game::production_key(&Item::Building { building: name }).to_block_string(),
+                )
+            })
+        };
         is_buildable
             && self.is_ours(row.civ)
             && row.civ.is_none_or(|civ| {
@@ -700,10 +707,11 @@ impl<'a> Menu<'a> {
                 )
             })
             && self.unlocked(&spec.tech, &spec.civic)
-            && self.has_whole_district(row.district)
             && !self.city.buildings.contains(&name)
             && !self.building_is_replaced(building)
-            && self.has_buildings(&spec.requires, &spec.requires_any)
+            && ((self.has_whole_district(row.district)
+                && self.has_buildings(&spec.requires, &spec.requires_any))
+                || host_offered())
             && !spec
                 .excludes
                 .iter()
@@ -1024,6 +1032,13 @@ impl<'a> Menu<'a> {
                 self.add_district_sites(name, wants_dry_pad, items);
             }
         }
+    }
+
+    /// Whether the player builds a district of this family anywhere. No menu of
+    /// its cities has one before.
+    pub(super) fn may_have_one_of(&self, family: Name) -> bool {
+        (self.tables.districts(self.rules))
+            .any(|district| district.row.family == family && self.may_have(&district))
     }
 
     /// Whether the player builds this district anywhere.

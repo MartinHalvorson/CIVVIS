@@ -21,6 +21,7 @@
 //! `paused` are kept here because `/state` is expected to carry them back.
 
 use super::http::request_path;
+use super::wasm_request::WasmRequestEnvelope;
 use super::*;
 use std::cell::{Cell, RefCell};
 
@@ -545,6 +546,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
 
         ("GET", "/pedia") => with_session(|session| crate::routes::pedia(session)),
         ("GET", "/reasoning") => with_session(|session| crate::routes::reasoning(session, target)),
+        ("GET", "/stat-sources") => {
+            with_session(|session| crate::routes::stat_sources(session, target))
+        }
         ("GET", "/policy-effects") => {
             with_session(|session| crate::routes::policy_effects(session))
         }
@@ -922,18 +926,6 @@ pub unsafe extern "C" fn civvis_free(ptr: *mut u8, len: usize) {
         }
         drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)));
     }
-}
-
-#[derive(Default, serde::Deserialize)]
-struct WasmRequestEnvelope<'a> {
-    #[serde(borrow, default)]
-    method: Option<std::borrow::Cow<'a, str>>,
-    #[serde(borrow, default)]
-    path: Option<std::borrow::Cow<'a, str>>,
-    #[serde(borrow, default)]
-    body: Option<std::borrow::Cow<'a, str>>,
-    #[serde(default)]
-    seed: Option<u64>,
 }
 
 /// Answer one request.

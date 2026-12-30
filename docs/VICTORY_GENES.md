@@ -1492,7 +1492,75 @@ game reports which AI mods its seats run (`rival_mods` in the seat event), so a
 board whose rivals play RHAI v5 (`Game::rivals_play_rhai_5`) keeps the order from
 before: Diplomacy, or Science with it closed.
 
+### With every victory open the opening hardly matters at Deity (2026-12-30)
+
+The same 150 maps (seeds from 996000000, `a48a6c5cf3`), six players at Deity, our
+seat without a bonus, dealt a victory or left free:
+
+| Our seat | Firaxis rivals | RHAI rivals | Out of the game, RHAI |
+|---|---:|---:|---:|
+| Religion | 143 | 75 | 42 |
+| Diplomacy | 142 | 77 | 45 |
+| Science | 140 | 62 | 59 |
+| free (opens on Religion) | 144 | 70 | 48 |
+
+Nearly all wins are Diplomatic whatever the seat plays for: 121 to 141 of them
+against the Firaxis AI, 62 to 77 against RHAI. No difference from the free seat
+passes z 1.5, so the opening stays.
+
+**Nor is there a choice to learn map by map.** Against RHAI the free seat and the
+one dealt Religion, which open alike, end differently on 35 of the 150 maps.
+Religion and Diplomacy do on 24. What separates two victories on one map is
+no larger than what separates two plays of the same one.
+
+### Below Deity Religion is still the best opening (2026-12-30)
+
+Our seat dealt each victory on the same maps, six players, no bonus of its own
+(`ffd5c827e5`). With Diplomacy closed, 150 maps a cell (seeds from 961000000):
+
+| Difficulty | Firaxis rivals, Religion and Science | RHAI rivals, Religion and Science |
+|---|---:|---:|
+| King | **146** and 135 | **93** and 67 |
+| Emperor | **129** and 81 | **26** and 17 |
+| Immortal | **96** and 30 | **11** and 3 |
+
+With every victory open, 100 maps a cell (seeds from 962000000):
+
+| Difficulty | Firaxis rivals: Religion, Diplomacy, Science | RHAI rivals: the same |
+|---|---:|---:|
+| King | 100, 100, 100 | 92, 86, 92 |
+| Emperor | 99, 99, 99 | 69, 68, 64 |
+| Immortal | 92, 95, 95 | **53**, 41, 38 |
+
+So a live seat keeps opening on Religion in both lobbies. The Science opening
+below is for the lobby with Religion closed as well.
+
+### With Religion and Diplomacy closed a live seat above Prince opens on Science (2026-12-30)
+
+This replaces the Culture opening of 2026-12-24, below. A free seat without a
+bonus, six players, Science, Culture, Domination and Score open, the old opening
+and the new one on the same maps, two blocks of 150 a cell (seeds from 988000000
+and 989000000; at Deity 986000000 and 987000000):
+
+| Difficulty | Firaxis rivals, Culture to Science | z | RHAI rivals, Culture to Science | z |
+|---|---:|---:|---:|---:|
+| King | 162 to **254** of 300 | 8.1 | 79 to **126** of 300 | 5.2 |
+| Emperor | 93 to **121** | 2.7 | 9 to 16 | 1.6 |
+| Immortal | 32 to **56** | 3.0 | 1 to 6 | 2.2 |
+| Deity | 12 to **23** | 2.2 | 0 to 1 | 1.0 |
+
+No block of the sixteen has fewer wins on Science. Seats dealt the two victories
+say the same against the Firaxis AI: 73 and 114 of 250 at Emperor, 26 and 45 at
+Immortal, 12 and 20 of 300 at Deity.
+
+The games of 12-24 had it the other way round, on the same kind of table. Both
+the simulated rivals and our Science play have changed since, and which of them
+turned it was not looked into. These are simulated games; a table of four was not
+played, and follows the same rule as before.
+
 ### A live seat above Prince opens on Culture when Religion and Diplomacy are closed (2026-12-24)
+
+**Replaced on 2026-12-30, see above.**
 
 With both closed the same seat opened on Science. Our seat assigned each victory,
 on the same maps, six players, Science, Culture, Domination and Score open, rivals
@@ -2317,6 +2385,62 @@ tournament's own games (six players at Prince, random genomes, 200 on the same m
 time a game (standard error 0.9%) and an end 1.7 turns later, most of it from games that
 went another way. Assigned Science seats won 25 of 169 with it and 26 without, HammerTime
 43 of 138 and 36, assigned Culture 22 of 133 and 26. Five players were not played.
+
+### The whole table answers whoever leads the Culture race (2026-12-30)
+
+One Science seat that fights an ordinary Culture leader gains too little to tell with four
+players. Everybody doing it is another matter. Every seat of ours now does, on any plan and
+at any table but a duel: no new pact from a tenth of the leader's race on, war at a quarter
+(`answers_an_ordinary_leader` in `culture_leader_war.rs`). One seat alone that does it won
+168 of 750 games and 160 without.
+
+Two things go with it, because the first version cost the standard player 108 to 64 of 500
+games: all but two free seats of a table play for Culture, and fought each other.
+
+- **Free seats spare each other.** The line-up says who they are. A game with a person in it
+  announces nobody; every computer seat there is a free one, and only the person is answered.
+- **Beside a named player no free seat runs for Culture** (`reads_the_line_up.rs`). It takes
+  Diplomacy. That alone won it 47 of 240 games, with the war 62, neither 40.
+
+Games won at Prince with every victory open, the same maps, not used before:
+
+| Who | Players | Maps | Before | Now |
+|---|---:|---:|---:|---:|
+| One Culture seat | 4 | 300 | 133 | **29** |
+| One Culture seat | 6 | 200 | 77 | **4** |
+| One Culture seat | 10 | 100 | 4 | **0** |
+| The standard player, any players beside it | 4 | 500 | 95 | **116** |
+| The standard player, any players beside it | 6 | 250 | 51 | **55** |
+| One challenger against standard players | 4 | 400 | 92 | **74** |
+| One challenger against standard players | 6 | 200 | 49 | **28** |
+| A person's chair on Culture | 4 | 200 | 17 | **1** |
+| A person's chair on Culture | 6 | 100 | 0 | **0** |
+| One Religion seat | 4 | 300 | 71 | **73** |
+| One Religion seat | 6 | 150 | 28 | **34** |
+
+The Religion seat's gain is no more than chance (p = 0.34). Games of mixed tables end 8
+turns later with four players and 7 with six, and the World Congress now decides 520 of
+those 750 games where it decided 358.
+
+On maps used before, waiting with the war until half of the race, or refusing pacts alone,
+held the Culture seat to 109 of 400 games; both together held it to 29, and neither to 165.
+Live seats, the Workshop's rivals, teams and duels play as before.
+
+**With Diplomacy closed that free seat plays for Science** (2026-12-30). The games above had
+every victory open. Without a World Congress the free seat stayed on Culture and was fought
+for it. Games it won in mixed tables at Prince, on the same maps, not used before:
+
+| Closed | Players | Maps | Before the war rule | On Culture with it | On Science with it |
+|---|---:|---:|---:|---:|---:|
+| Diplomacy | 4 | 300 | 60 | 46 | 88 |
+| Diplomacy | 6 | 150 | 22 | 16 | 48 |
+| Diplomacy and Religion | 4 | 300 | 66 | 55 | 89 |
+| Diplomacy and Religion | 6 | 150 | 27 | 18 | 46 |
+
+Culture seats won 184 of those 900 games before and 84 now, and games end 7 turns later than
+before the war rule. Tables of three and eight were only probed, with a trial build on 120
+and 60 maps for each lobby: with the war rule the free seat won 39 of 240 and 20 of 120 games
+on Culture, 58 and 45 on Science.
 
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
 

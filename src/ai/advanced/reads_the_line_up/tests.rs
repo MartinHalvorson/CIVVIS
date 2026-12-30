@@ -42,7 +42,8 @@ fn a_free_seat_takes_the_race_the_named_players_left() {
         ("jack,swing,holy,siege,moonshot,foundry", Diplomacy),
         // The last free seat chooses first.
         ("jack,swing,tourist,siege,moonshot,forward", Diplomacy),
-        ("jack,swing,holy,siege,moonshot,forward", Culture),
+        // Nobody free runs for Culture beside players that fight its leader.
+        ("jack,swing,holy,siege,moonshot,forward", Diplomacy),
     ] {
         assert_eq!(opening(&six, line, 0), Some(expected), "{line}");
     }
@@ -50,7 +51,7 @@ fn a_free_seat_takes_the_race_the_named_players_left() {
     for (line, expected) in [
         ("jack,holy,tourist,siege", Diplomacy),
         ("jack,swing,tourist,siege", Religion),
-        ("jack,swing,holy,siege", Culture),
+        ("jack,swing,holy,siege", Diplomacy),
     ] {
         assert_eq!(opening(&four, line, 0), Some(expected), "{line}");
     }
@@ -79,9 +80,45 @@ fn a_line_up_without_such_a_player_changes_nothing() {
     };
     let six = lobby(6, "prince", EVERY);
     split(&six, "jack,forward,jack,jack,forward,jack", "all free");
-    split(&six, "jack,tourist,jack,siege,foundry,moonshot", "others");
+    split(&six, "jack,foundry,jack,person,jack,stock", "nobody named");
     let closed = lobby(6, "prince", "science,culture,religious,domination,score");
-    split(&closed, "jack,swing,holy,jack,jack,jack", "no Congress");
+    split(
+        &closed,
+        "jack,forward,jack,jack,forward,jack",
+        "no Congress",
+    );
+}
+
+#[test]
+fn beside_a_named_player_no_free_seat_runs_for_culture() {
+    let six = lobby(6, "prince", EVERY);
+    for named in ["tourist", "siege", "moonshot", "swing", "holy"] {
+        let line = format!("jack,jack,jack,jack,jack,{named}");
+        for pid in 0..5 {
+            let race = opening(&six, &line, pid);
+            assert!(
+                race.is_some() && race != Some(Culture),
+                "{line}, seat {pid}"
+            );
+        }
+    }
+    // Without a World Congress it goes to space, and without that it stays.
+    for (victories, race) in [
+        (
+            "science,culture,religious,domination,score",
+            VictoryTarget::Science,
+        ),
+        ("science,culture,domination,score", VictoryTarget::Science),
+        ("culture,religious,domination,score", Culture),
+    ] {
+        for majors in [4, 6] {
+            let g = lobby(majors, "prince", victories);
+            let named = ["jack", "siege", "jack", "jack", "jack", "jack"][..majors].join(",");
+            assert_eq!(opening(&g, &named, 0), Some(race), "{victories}, {majors}");
+            let free = vec!["jack"; majors].join(",");
+            assert_eq!(opening(&g, &free, 0), Some(Culture), "all free, {majors}");
+        }
+    }
 }
 
 #[test]

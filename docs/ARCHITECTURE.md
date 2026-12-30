@@ -144,6 +144,29 @@ the migration one-way and explicit. Save files are written atomically, and
 the same decoder is used by named saves, autosaves, uploads, and the browser
 build so the two runtimes cannot silently develop different formats.
 
+## Where a figure of the standings comes from
+
+Pointing at a figure of Player stats opens what makes it: a civilization's
+Science by Campus, Library, city-state and wonder. `GET /stat-sources?player=ID`
+(`&city=ID` for one city) answers with every figure of that row at once, and the
+page asks when somebody points at one, so a turn nobody asks about costs nothing.
+
+The lines are not a second calculation. The rules that add up a city's yields,
+its Loyalty, its Amenities, its Tourism and the speed of its build hand each sum
+so far to a `Notes` or `Tally` (`src/game/notes.rs`), and what the sum grew by is
+what that source pays. Every other caller passes `NoNotes`, whose methods are
+empty. A new source of a yield therefore needs one line after it,
+`notes.flat(PaidBy::..., &ys)`. Without that line its pay goes to the next source noted, so
+the box still adds up but names the wrong one. `src/game/stat_sources.rs` gathers the notes and
+its tests hold every box to the figure beside it.
+
+**B PROD** is what the cities make whatever they are building, and **E PROD** what
+goes into the builds at hand (`Game::city_production_rates`): a city with 6 and
++100% toward ships makes 6 and puts 12 into a Galley. Production that only counts
+toward one kind of build, such as what Envoys to militaristic and industrial
+city-states pay, is in the second and not in the first. A seat sees its own
+civilization taken apart and a rival's figures alone, except for the score.
+
 ## Turn lifecycle
 
 Players act sequentially. At a turn boundary the engine refreshes units and

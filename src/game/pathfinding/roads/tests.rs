@@ -55,6 +55,50 @@ fn ground_without_a_road_is_searched_once() {
     assert!(g.route_step(one, to, 0).is_some());
 }
 
+/// The same with a tunnel on the board: a trip through the mountains is a way on too, until
+/// a border closes its far end, and once that opens it is again.
+#[test]
+fn ground_without_a_road_is_searched_once_beside_a_tunnel() {
+    let (mut g, _) = plains();
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    // A wall two thick all the way round, and a hole on each face of it.
+    let (south, north) = ((3, 7), (8, 6));
+    for (pos, tile) in &mut g.map.tiles {
+        if pos.1 == 6 || pos.1 == 7 {
+            tile.terrain = crate::name!("mountain");
+        }
+        if pos == south || pos == north {
+            tile.improvement = Some(crate::name!("mountain_tunnel"));
+        }
+    }
+    let city = g.found_city_for(1, (18, 2), None);
+    let row = |g: &Game, hole: Pos, row: i32| -> Vec<Pos> {
+        let beside = g.nbrs(hole).into_iter();
+        beside.filter(|pos| pos.1 == row).collect()
+    };
+    let (here, ends) = (row(&g, south, 8), row(&g, north, 5));
+    let to = (ends[0].0, 3);
+    let far = g.spawn_test_unit("warrior", 0, (here[0].0, 11));
+    let near = g.spawn_test_unit("warrior", 0, here[0]);
+    assert!(g.route_step(far, to, 0).is_some());
+    for end in &ends {
+        g.map.tiles.get_mut(end).unwrap().owner_city = Some(city);
+    }
+    forget_boards();
+    let known = || UNREACHABLE_COMPONENT_CACHE.with(|kept| kept.borrow().len());
+    for uid in [far, near, far] {
+        assert_eq!(g.route_step(uid, to, 0), None);
+        assert_eq!(known(), 1, "what was found is kept, for {uid}");
+    }
+    // Land elsewhere changes hands, and the regions are still the same ones.
+    g.map.tiles.get_mut(&(18, 3)).unwrap().owner_city = Some(city);
+    assert_eq!(g.route_step(near, to, 0), None);
+    assert_eq!(known(), 1);
+    g.map.tiles.get_mut(&ends[0]).unwrap().owner_city = None;
+    assert_eq!(g.route_step(near, to, 0), Some(ends[0]));
+    assert!(g.route_step(far, to, 0).is_some());
+}
+
 /// `uid` with all of its movement.
 fn rest(g: &mut Game, uid: u32) {
     let whole = g.unit_max_moves(uid);
@@ -302,6 +346,84 @@ fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
     assert!(slower.len() * 50 <= trips, "{slower:?}");
     // The page draws the turn it arrives, over water too.
     assert!(misdrawn.is_empty(), "{misdrawn:?}");
+}
+
+/// Prices kept from other searches lead no unit another way than prices read for its own, while
+/// roads are built, woods go and cities are founded, and units that pay less for hills, woods or
+/// a shore ask in turn.
+#[test]
+fn kept_prices_lead_the_same_way() {
+    let mut rng = crate::rng::Rng::new(79);
+    let mut options = GameOptions::new(3, 44, 28, 5, 250, 0);
+    options.map_script = MapScript::Continents;
+    let mut g = Game::new_with(options);
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    let everything: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    g.players[0].explored.extend(everything);
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    let tiles = g.map.tiles.values().as_slice().iter();
+    let land: Vec<Pos> = tiles
+        .filter(|tile| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+        .map(|tile| tile.pos)
+        .collect();
+    let any = |rng: &mut crate::rng::Rng| land[rng.randint(0, land.len() as i32 - 1) as usize];
+    let kinds = [
+        "settler", "scout", "horseman", "warrior", "scout", "warrior",
+    ];
+    let units: Vec<u32> = (kinds.iter())
+        .map(|kind| g.spawn_test_unit(kind, 0, any(&mut rng)))
+        .collect();
+    let learn = |g: &mut Game, unit: usize, promotion: &str| {
+        let unit = g.units.get_mut(&units[unit]).unwrap();
+        unit.promotions.insert(promotion.into());
+    };
+    learn(&mut g, 4, "alpine");
+    learn(&mut g, 5, "amphibious");
+    for &unit in &units {
+        rest(&mut g, unit);
+    }
+    let known = || {
+        ROADS.with_borrow(|roads| {
+            roads
+                .prices
+                .iter()
+                .map(|kept| kept.from.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    forget_boards();
+    let (mut roads, mut reused) = (0, 0);
+    for round in 0..60 {
+        let changed = any(&mut rng);
+        match round % 4 {
+            0 => g.map.tiles.get_mut(&changed).unwrap().road = 1 + (round / 4 % 4) as u8,
+            1 => g.map.tiles.get_mut(&changed).unwrap().feature = None,
+            2 if round < 20 && g.city_at(changed).is_none() => {
+                g.place_city(0, changed, None);
+            }
+            _ => {}
+        }
+        for _ in 0..8 {
+            let (unit, to) = (units[rng.randint(0, 5) as usize], any(&mut rng));
+            let road = |g: &Game| {
+                g.forget_road(unit);
+                g.route_preview(unit, to)
+            };
+            let before = known();
+            let kept = road(&g);
+            reused += usize::from(before.len() == known().len());
+            roads += usize::from(kept.is_some());
+            let of_others = ROADS.with(RefCell::take);
+            assert_eq!(kept, road(&g), "round {round}: {unit} to {to:?}");
+            ROADS.with(|roads| roads.replace(of_others));
+        }
+        assert!(known().len() <= KEPT_PAYERS);
+    }
+    assert!(roads > 200 && reused > 200, "{roads} {reused}");
+    forget_boards();
+    assert!(known().is_empty());
 }
 
 /// [`nearest_whole`] is `f64::round`, at the halves and right beside them too.

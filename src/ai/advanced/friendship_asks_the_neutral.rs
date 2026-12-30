@@ -48,6 +48,7 @@
 //! `Kind::OptIn`.
 
 use super::*;
+use crate::game::{DELEGATION_GOLD, EMBASSY_GOLD};
 
 /// Standard turns before the same rival, still or again Neutral, is asked
 /// again.
@@ -56,10 +57,6 @@ pub(super) const NEUTRAL_FRIENDSHIP_RETRY: u32 = 30;
 /// Turns before the same rival is sent another Gold gift; the mod's
 /// `TributeRetryTurns` default.
 const FRIEND_GIFT_RETRY: u32 = 30;
-
-/// Gold the host charges for a Delegation (`DiplomaticActions.xml`,
-/// `DIPLOACTION_DIPLOMATIC_DELEGATION`).
-const HOST_DELEGATION_GOLD: f64 = 25.0;
 
 impl AdvancedAi {
     /// Whether the host reads `other` as Neutral toward us and the gene is on.
@@ -110,10 +107,20 @@ impl AdvancedAi {
             .then_some("friendship-asks-the-neutral: our Delegation goes first")
     }
 
-    /// Whether our Delegation to `other` can go this frame: three points of
-    /// opinion for 25 Gold, so nothing else is paid for them before it.
+    /// Let a mission we can pay for go before the gift or friendship ask.
+    /// On Online speed the host charges 10 Gold for a Delegation. With 16
+    /// Gold in hand at turn 25 of Series 5 Game 4, the Science seat sent one
+    /// and had 6 left. Diplomatic Service replaces it with an Embassy.
     pub fn mission_goes_first(&self, g: &Game, pid: usize, other: usize) -> bool {
-        g.players[pid].gold >= HOST_DELEGATION_GOLD
+        let standard = if g.players[pid]
+            .civics
+            .contains(&crate::name!("diplomatic_service"))
+        {
+            EMBASSY_GOLD
+        } else {
+            DELEGATION_GOLD
+        };
+        g.players[pid].gold >= g.diplomatic_mission_gold(standard)
             && self.mission_cadence_due(g, pid)
             && self.mission_partner_open(g, pid, other)
     }

@@ -275,6 +275,16 @@ impl AdvancedAi {
         }
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
+        // Ottawa, 20261228T020543Z t55: the cheap site test still said yes
+        // while the first Settler kept finding no route. Respect the same
+        // recent search failure as the governor before starting another.
+        // A long walk alone need not stop the early expansion wave.
+        if !self.rival_rules_frozen
+            && n_cities >= BasicAi::SETTLER_BACKLOG_MIN_CITIES
+            && self.stranded_settlers_out(g, pid) > 0
+        {
+            return;
+        }
         let at_major_war = g.at_war_with_a_major(pid);
         let wide = self.no_city_limit_width(g, pid);
         let min_parallel_soldiers =
