@@ -1,0 +1,13 @@
+gene     capital-campus-before-the-plaza
+flag     capital_campus_before_the_plaza
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: hurts: -0.38 points of a seat's win rate with it on (z -5.1), newest 200,000 games
+Deity against RHAI: no effect shown: -1.4 ± 1.6 points of win rate with it on (z -0.8, 4 needed), 6,560 simulated games of 2026-12-26
+
+3 read(s) of the flag:
+    src/ai/advanced/capital_campus_claim.rs:49
+    src/ai/advanced/capital_campus_claim.rs:122
+    src/ai/advanced/capital_campus_claim.rs:148

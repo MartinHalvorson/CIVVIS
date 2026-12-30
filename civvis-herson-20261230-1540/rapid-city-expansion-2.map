@@ -1,0 +1,26 @@
+gene     rapid-city-expansion-2
+flag     rapid_city_expansion_2
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: helps: +1.46 points of a seat's win rate with it on (z +20.2), newest 200,000 games
+Deity against RHAI: no effect shown: +1.7 ± 1.6 points of win rate with it on (z +1.1, 4 needed), 6,560 simulated games of 2026-12-26
+
+16 read(s) of the flag:
+    src/ai/advanced/assessment/city_target.rs:213
+    src/ai/advanced/higher_level_strategy.rs:463
+    src/ai/advanced/policies/deck.rs:858
+    src/ai/advanced/settler_admission_journal.rs:151
+    src/ai/advanced/settler_target_floor.rs:59
+    src/ai/advanced.rs:14133
+    src/ai/advanced.rs:14245
+    src/ai/advanced.rs:21213
+    src/ai/advanced.rs:21766
+    src/ai/advanced.rs:22066
+    src/ai/production_choice/next_build.rs:280
+    src/ai/settlers.rs:242
+    src/ai/settlers.rs:1070
+    src/ai/settlers.rs:1079
+    src/ai.rs:4028
+    src/ai.rs:6014

@@ -1,0 +1,15 @@
+gene     settle-sooner
+flag     settle_sooner
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: off
+self-play: helps: +0.16 points of a seat's win rate with it on (z +2.2), newest 200,000 games
+Deity against RHAI: not measured: not on the live Diplomatic list that day, or only a real game acts on it
+
+5 read(s) of the flag:
+    src/ai/advanced/lens_reads_beside_the_site.rs:105
+    src/ai/advanced/lens_reads_beside_the_site.rs:112
+    src/ai/advanced/settling/settler_turn.rs:59
+    src/ai/advanced/settling.rs:2606
+    src/ai/advanced/settling.rs:2969
