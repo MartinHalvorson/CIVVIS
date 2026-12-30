@@ -1894,6 +1894,12 @@ function clampMapAreaInsets(insets, width, height) {
 // The ground a result card may stand on: the map, less the standings and the
 // tracker where a map area set by hand runs under them. A phone's, or a window
 // so short that they leave less than a card can be read in, is all of it.
+//
+// Within that ground the card stands as near the middle of the window as it
+// can (operator, 2026-12-30: "more centered on the overall screen, not just
+// centered vertically on the map area. still only covering the map area
+// though"). The page's own rule for `#winner` does the holding, for only it
+// knows how tall the card came out.
 const RESULT_ROOM_MIN = 320;
 function syncResultRoom(insets, width, height) {
   const card = document.getElementById("winner");
@@ -1904,8 +1910,11 @@ function syncResultRoom(insets, width, height) {
   let bottom = height - Math.max(insets.bottom, open ? height - open.bottom : 0);
   if (right - left < Math.min(RESULT_ROOM_MIN, width) || bottom - top < Math.min(RESULT_ROOM_MIN, height))
     [left, top, right, bottom] = [0, 0, width, height];
-  setCssProp(card.style, "--result-x", `${Math.round((left + right) / 2)}px`);
-  setCssProp(card.style, "--result-y", `${Math.round((top + bottom) / 2)}px`);
+  const from = area.getBoundingClientRect(), view = windowSize();
+  setCssProp(card.style, "--result-x", `${Math.round(view.width / 2 - from.left)}px`);
+  setCssProp(card.style, "--result-y", `${Math.round(view.height / 2 - from.top)}px`);
+  setCssProp(card.style, "--result-left", `${Math.ceil(left)}px`);
+  setCssProp(card.style, "--result-top", `${Math.ceil(top)}px`);
   setCssProp(card.style, "--result-width", `${Math.floor(right - left)}px`);
   setCssProp(card.style, "--result-height", `${Math.floor(bottom - top)}px`);
 }

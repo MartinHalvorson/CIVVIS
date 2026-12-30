@@ -40,6 +40,8 @@ class Page(unittest.TestCase):
         self.assertIn("Single Player", intro)
         self.assertIn(f'href="{item}"', intro)
         self.assertIn("CIVVIS AI fix", intro)
+        self.assertIn("normal Civ VI rules (no modded units or balance changes)", intro)
+        self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", intro)
         self.assertIn('href="../battle-civvis-ai-in-civ-6/"', intro)
         self.assertIn('href="../battle-civvis-ai-in-civ-6/#strategies"', intro)
         self.assertIn('href="../battle-civvis-ai-in-civ-6/#bonus-levels"', intro)

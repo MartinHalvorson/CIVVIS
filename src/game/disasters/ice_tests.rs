@@ -13,9 +13,13 @@ fn world(script: MapScript, shape: MapTopology, poles: MapPoles) -> Game {
 }
 
 #[test]
-fn the_sea_opens_layer_by_layer_and_the_permanent_cap_stays() {
-    for shape in [MapTopology::Flat, MapTopology::Planet] {
-        let mut game = world(MapScript::Continents, shape, MapPoles::Poles);
+fn the_sea_opens_layer_by_layer_until_no_ice_is_left() {
+    for (script, shape) in [
+        (MapScript::Continents, MapTopology::Flat),
+        (MapScript::Continents, MapTopology::Planet),
+        (MapScript::TiltedAxis, MapTopology::Flat),
+    ] {
+        let mut game = world(script, shape, MapPoles::Poles);
         let layers = game.map.polar_thaw.clone();
         assert_eq!(layers.len(), 7);
         let ice: Vec<_> = game
@@ -31,9 +35,12 @@ fn the_sea_opens_layer_by_layer_and_the_permanent_cap_stays() {
                 )
             })
             .collect();
-        assert!(ice.iter().any(|t| t.2.is_none()), "no permanent cap");
-        assert!(ice.iter().any(|t| t.2.is_some_and(|i| i < 3)));
-        assert!(ice.iter().any(|t| t.2.is_some_and(|i| i >= 3)));
+        assert!(!ice.is_empty() && ice.iter().all(|t| t.2.is_some()));
+        // The game lays no melting layer on a tilted world, so all of its ice
+        // is the share that waits for the last rise.
+        let early = ice.iter().any(|t| t.2.is_some_and(|i| i < 3));
+        assert_eq!(early, script != MapScript::TiltedAxis);
+        assert!(ice.iter().any(|t| t.2 == Some(6)));
         game.players[0].co2_emissions = 10.0 * game.co2_per_climate_point();
         for phase in 1..=7 {
             game.process_climate();
@@ -42,7 +49,11 @@ fn the_sea_opens_layer_by_layer_and_the_permanent_cap_stays() {
                 let tile = &game.map.tiles[&pos];
                 let open = layer.is_some_and(|i| i < usize::from(phase));
                 assert_eq!(tile.terrain, ground);
-                assert_eq!(tile.feature.is_none(), open, "{shape:?} {phase} {pos:?}");
+                assert_eq!(
+                    tile.feature.is_none(),
+                    open,
+                    "{script:?} {shape:?} {phase} {pos:?}"
+                );
                 assert_eq!(game.is_open_sea(tile), open);
             }
             if phase == 3 {
@@ -50,6 +61,11 @@ fn the_sea_opens_layer_by_layer_and_the_permanent_cap_stays() {
                 assert_eq!(game.map.polar_thaw, layers);
             }
         }
+        assert!(game
+            .map
+            .tiles
+            .values()
+            .all(|t| t.feature.as_deref() != Some("ice")));
     }
 }
 

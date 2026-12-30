@@ -198,6 +198,11 @@ end
 local function managed(from, to)
     local player = Players[from]
     if to ~= Game.GetLocalPlayer() or not inLineup(player, from) or read(player, "IsHuman", false) then return nil end
+    local partner = Players[to]
+    if partner then
+        local myTeam, theirTeam = read(player, "GetTeam", nil), read(partner, "GetTeam", nil)
+        if myTeam ~= nil and myTeam == theirTeam then return nil end
+    end
     if read(player:GetDiplomacy(), "IsAtWarWith", false, to) then return nil end
     return player
 end

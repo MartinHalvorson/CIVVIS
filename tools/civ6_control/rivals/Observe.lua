@@ -323,9 +323,17 @@ local function cityRings(x, y)
     local rings = {}
     for dir = 0, 5 do
         local sx, sy = adjacent(x, y, dir)
+        local cx, cy, ax, ay
         if sx then
-            local cx, cy = adjacent(sx, sy, dir)
-            local ax, ay = adjacent(sx, sy, (dir+1)%6)
+            cx, cy = adjacent(sx, sy, dir)
+            ax, ay = adjacent(sx, sy, (dir+1)%6)
+        else
+            -- On flat-map borders where `dir` steps off-map, check the
+            -- flanking ring-1 tile to keep ring-2 diagonal threat detection.
+            local fx, fy = adjacent(x, y, (dir+1)%6)
+            if fx then ax, ay = adjacent(fx, fy, dir) end
+        end
+        if sx or ax then
             rings[dir] = {sx, sy, cx, cy, ax, ay}
         end
     end

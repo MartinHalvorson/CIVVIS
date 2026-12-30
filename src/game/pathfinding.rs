@@ -4062,9 +4062,11 @@ impl Game {
     /// `relax_movement_indexed_core` (`passable`, `enters_enemy_zoc`, `can_stop`,
     /// `adjacent_movement`, `guru_adjacent`) falls strictly inside this set,
     /// avoiding the redundant Ring-2 expansion and Ring-1 of unexpanded
-    /// zero-movement fringe tiles.
+    /// zero-movement fringe tiles. A trip through the mountains makes its far
+    /// end one more neighbour of the tile it leaves, entered or not.
     fn flood_region_ring1_and_occupants(
         &self,
+        mover: &Unit,
         start: Pos,
         reached: &[(usize, Pos)],
         ring1_sources: &[u32],
@@ -4143,6 +4145,17 @@ impl Game {
                     }
                 }
             }
+            if let Some(tunnels) = self.tunnels() {
+                let left = start_idx.into_iter();
+                for from in left.chain(ring1_sources.iter().map(|&source| source as usize)) {
+                    for end in self.ways_through(&tunnels, mover, from) {
+                        if seen_gen[end] != cur_gen {
+                            seen_gen[end] = cur_gen;
+                            touched.push(end as u32);
+                        }
+                    }
+                }
+            }
             let region: Box<[u32]> = touched.as_slice().into();
             let mut occupants = Vec::new();
             for &idx_u32 in touched.iter() {
@@ -4190,7 +4203,7 @@ impl Game {
             }
         }
         let (region, occupants) =
-            self.flood_region_ring1_and_occupants(start, reached, ring1_sources);
+            self.flood_region_ring1_and_occupants(u, start, reached, ring1_sources);
         if stops.len() <= 16 {
             for i in 1..stops.len() {
                 let mut j = i;
@@ -4310,7 +4323,8 @@ impl Game {
             reach_vec.sort_unstable();
         }
         let reach: Arc<[Pos]> = Arc::from(reach_vec);
-        let (region, occupants) = self.flood_region_ring1_and_occupants(start, &reached.0, &ring1);
+        let (region, occupants) =
+            self.flood_region_ring1_and_occupants(&self.units[&uid], start, &reached.0, &ring1);
         let mut buf = reached.0;
         buf.clear();
         REACHED_SCRATCH.with(|cell| {
@@ -4340,11 +4354,6 @@ impl Game {
         kind: KeptFloodKind,
         read: impl FnOnce(&KeptThreatReach) -> R,
     ) -> Option<R> {
-        // Which units a flood read is worked out from the ground around it,
-        // and a trip ends far from there.
-        if self.tunnels().is_some() {
-            return None;
-        }
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
         if !kept
             .stamp
@@ -4387,9 +4396,6 @@ impl Game {
     /// Keep a flood just taken under the board's stamp, taking the stamp
     /// first if nothing is kept.
     fn keep_flood(&self, uid: u32, kind: KeptFloodKind, entry: Option<KeptThreatReach>) {
-        if self.tunnels().is_some() {
-            return; // see `kept_flood_read`
-        }
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
         if kept.stamp.is_none() {
             kept.stamp = Some(ThreatReachStamp::of(self));

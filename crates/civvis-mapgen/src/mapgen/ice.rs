@@ -11,6 +11,10 @@
 //! Seven layers on, the ice is a ragged band a few rows deep with open leads
 //! along the coasts.
 //!
+//! The game keeps that first share, 15% of the ice, whatever the climate does.
+//! CIVVIS melts it with the last rise ([`melt_the_rest`]), so no sea ice is
+//! left once the climate has run its course.
+//!
 //! On a globe the first and last rows are the polar caps, so the ice grows
 //! outward from the two poles ([`Rows::on_edge`]), and the share is counted
 //! over the rows a flat map would have iced: the outermost fifteen percent.
@@ -27,7 +31,8 @@ const ICE_TILES_PERCENT: f64 = 15.0;
 
 /// `RandomEvents.IceLoss` for the seven `SEA_LEVEL` events, mildest first
 /// (`Expansion2_RandomEvents.xml`): the share of the ice each rise has melted
-/// by the time it arrives.
+/// by the time it arrives. The last row stops at 85; here that rise takes the
+/// rest as well ([`melt_the_rest`]).
 const ICE_LOSS: [f64; 7] = [10.0, 20.0, 30.0, 40.0, 55.0, 70.0, 85.0];
 
 /// `TerrainBuilder.CanHaveFeature(plot, g_FEATURE_ICE)`: open Coast or Ocean
@@ -84,7 +89,8 @@ fn target_tiles(wm: &WorldMap, rows: Rows, more: f64) -> f64 {
 ///
 /// The script goes on to the layers the shared rule lays, and lays none of
 /// them. It never sets the plot it means to freeze (`kPlotDetails.PlotIndex =
-/// i`, where there is no `i`), so no water beside the ice is ever chosen.
+/// i`, where there is no `i`), so no water beside the ice is ever chosen. All
+/// of this ice therefore waits for the last rise.
 pub(super) fn add_ice_round_the_pole(wm: &mut WorldMap, rows: Rows, rng: &mut Rng) {
     const RADIUS: i32 = 4;
     let target = wm.tiles.len() as f64 * ICE_TILES_PERCENT / 100.0 / 2.0;
@@ -95,6 +101,46 @@ pub(super) fn add_ice_round_the_pole(wm: &mut WorldMap, rows: Rows, rng: &mut Rn
         if near && can_freeze(&wm.tiles[&pos]) && rng.below(65) as f64 <= percent {
             freeze(wm, pos);
         }
+    }
+    let mut thaw = vec![Vec::new(); ICE_LOSS.len()];
+    melt_the_rest(wm, &mut thaw);
+    keep(wm, thaw);
+}
+
+/// CIVVIS rule (operator, 2026-12-30: "our last phase should probably have all
+/// the ice gone"). Whatever no earlier rise has taken goes with the last one,
+/// from the open water inward like the rest.
+fn melt_the_rest(wm: &WorldMap, layers: &mut [Vec<Pos>]) {
+    let taken: BTreeSet<Pos> = layers.iter().flatten().copied().collect();
+    let mut left: BTreeSet<Pos> = wm
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| tile.feature.as_deref() == Some("ice") && !taken.contains(pos))
+        .map(|(pos, _)| *pos)
+        .collect();
+    let Some(last) = layers.last_mut() else {
+        return;
+    };
+    while !left.is_empty() {
+        let mut rim: Vec<Pos> = left
+            .iter()
+            .copied()
+            .filter(|pos| wm.neighbors(*pos).iter().any(|n| !left.contains(n)))
+            .collect();
+        if rim.is_empty() {
+            // A world of nothing but ice has no rim to start from.
+            rim.extend(&left);
+        }
+        for pos in &rim {
+            left.remove(pos);
+        }
+        last.extend(rim);
+    }
+}
+
+fn keep(wm: &mut WorldMap, thaw: Vec<Vec<Pos>>) {
+    if thaw.iter().any(|layer| !layer.is_empty()) {
+        wm.polar_thaw = std::sync::Arc::new(thaw);
     }
 }
 
@@ -155,7 +201,7 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
     let target = target_tiles(wm, rows, more);
     let order = rows.south_to_north(wm);
 
-    // Phase one: the ice no rise melts, on the edge rows, clear of land.
+    // Phase one: the ice the game never melts, on the edge rows, clear of land.
     let permanent = target * (100.0 - ICE_LOSS[ICE_LOSS.len() - 1]) / 100.0;
     let edge: Vec<Pos> = order
         .iter()
@@ -174,7 +220,7 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
     }
 
     // Phase two: one layer for each rise, the last to melt laid first.
-    // Keep the actual rolls so the permanent core never enters the thaw.
+    // Keep the actual rolls, so this core outlasts every layer but the last.
     let mut thaw = vec![Vec::new(); ICE_LOSS.len()];
     for phase in (0..ICE_LOSS.len()).rev() {
         let share = if phase == 0 {
@@ -208,6 +254,7 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
         }
     }
     retreat_from_edges(wm, &mut thaw);
+    melt_the_rest(wm, &mut thaw);
 
     // CIVVIS land rule. A pole can be a continent (Earth's south pole),
     // with no open water on the last row to seed a sea-ice sheet. Retreat
@@ -222,9 +269,7 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
             thaw[((degrees - 60.0) / 3.0) as usize].push(pos);
         }
     }
-    if thaw.iter().any(|layer| !layer.is_empty()) {
-        wm.polar_thaw = std::sync::Arc::new(thaw);
-    }
+    keep(wm, thaw);
 }
 
 #[test]

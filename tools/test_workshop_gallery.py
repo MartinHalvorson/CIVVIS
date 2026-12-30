@@ -55,11 +55,16 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 1: core differentiation & myth-busters.
         how = cards["01-how-civvis-works.jpg"]
         for phrase in (
+            "no modded units or balance changes",
+            "replaces the AI brain itself",
+            "beating Lv 8 Deity with zero AI bonuses",
             "not an LLM",
             "offline",
             "No external app or API key",
             "Fog of war",
             "Zero hidden cheats",
+            "open-source simulator (civvis.ai)",
+            "Nudges Civ VI’s built-in AI weights",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
             "8 distinct victory strategies",
             "millions of simulator games",
@@ -114,6 +119,8 @@ class WorkshopGalleryTest(unittest.TestCase):
         for phrase in (
             "Tested in Our Simulator",
             "Verified in Real Civ VI",
+            "Beats Lv 8 Deity (0% Bonuses)",
+            "Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
             "Try Live in Browser",
             "AI Debugger",

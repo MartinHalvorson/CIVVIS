@@ -269,23 +269,32 @@ PRIORITIES["STAGES"] = {"Districts": ["THEATER"]}
 # to nobody. One opinion for each leader, so a rival fears the right one; the game
 # script hands it out (`fear` in Coalition.lua) and it fades by a point a turn.
 # Opinion decides who accepts a friendship, denounces and goes to war.
-FEARS = """INSERT INTO Requirements (RequirementId, RequirementType)
-SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES' FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
-INSERT INTO RequirementArguments (RequirementId, Name, Value)
-SELECT 'CIVVIS_IS_' || LeaderType, 'LeaderType', LeaderType FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
-INSERT INTO RequirementSets (RequirementSetId, RequirementSetType)
-SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENTSET_TEST_ALL' FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
-INSERT INTO RequirementSetRequirements (RequirementSetId, RequirementId)
-SELECT 'CIVVIS_IS_' || LeaderType, 'CIVVIS_IS_' || LeaderType FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
-INSERT INTO Modifiers (ModifierId, ModifierType, SubjectRequirementSetId)
+FEARS = """CREATE TEMP TABLE CivvisMajorLeaders AS
+SELECT DISTINCT LeaderType FROM Leaders
+WHERE InheritFrom = 'LEADER_DEFAULT'
+   OR (
+       (InheritFrom IS NULL OR InheritFrom NOT LIKE 'LEADER_MINOR_CIV%')
+       AND LeaderType NOT IN ('LEADER_DEFAULT', 'LEADER_BARBARIAN', 'LEADER_FREE_CITIES', 'LEADER_SPECTATOR')
+       AND LeaderType NOT LIKE 'LEADER_MINOR_CIV%'
+   );
+INSERT OR IGNORE INTO Requirements (RequirementId, RequirementType)
+SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES' FROM CivvisMajorLeaders;
+INSERT OR IGNORE INTO RequirementArguments (RequirementId, Name, Value)
+SELECT 'CIVVIS_IS_' || LeaderType, 'LeaderType', LeaderType FROM CivvisMajorLeaders;
+INSERT OR IGNORE INTO RequirementSets (RequirementSetId, RequirementSetType)
+SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENTSET_TEST_ALL' FROM CivvisMajorLeaders;
+INSERT OR IGNORE INTO RequirementSetRequirements (RequirementSetId, RequirementId)
+SELECT 'CIVVIS_IS_' || LeaderType, 'CIVVIS_IS_' || LeaderType FROM CivvisMajorLeaders;
+INSERT OR IGNORE INTO Modifiers (ModifierId, ModifierType, SubjectRequirementSetId)
 SELECT 'CIVVIS_FEARS_' || LeaderType, 'MODIFIER_PLAYER_DIPLOMACY_SIMPLE_MODIFIER', 'CIVVIS_IS_' || LeaderType
-FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+FROM CivvisMajorLeaders;
 CREATE TEMP TABLE CivvisFear (Argument TEXT, Amount TEXT);
 INSERT INTO CivvisFear VALUES ('InitialValue', '-30'), ('ReductionValue', '-1'), ('ReductionTurns', '1'),
 ('SimpleModifierDescription', 'LOC_DIPLO_MODIFIER_CLOSE_TO_VICTORY');
-INSERT INTO ModifierArguments (ModifierId, Name, Value)
-SELECT 'CIVVIS_FEARS_' || LeaderType, Argument, Amount FROM Leaders, CivvisFear WHERE InheritFrom = 'LEADER_DEFAULT';
-DROP TABLE CivvisFear;"""
+INSERT OR IGNORE INTO ModifierArguments (ModifierId, Name, Value)
+SELECT 'CIVVIS_FEARS_' || LeaderType, Argument, Amount FROM CivvisMajorLeaders, CivvisFear;
+DROP TABLE CivvisFear;
+DROP TABLE CivvisMajorLeaders;"""
 
 PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
