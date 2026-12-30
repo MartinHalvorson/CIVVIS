@@ -4853,6 +4853,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `claimed-holy-site-keeps-its-queue`: the production governor leaves a
+    /// Religion seat's newly claimed Holy Site in the queue. See
+    /// `advanced/claimed_holy_site_keeps_its_queue.rs`. Off by default.
+    claimed_holy_site_keeps_its_queue: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -10739,6 +10743,9 @@ mod outgunned_seat_opens_armed;
 mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
+/// `claimed-holy-site-keeps-its-queue`: see
+/// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+mod claimed_holy_site_keeps_its_queue;
 mod peacetime_republic;
 /// `research-parks-at-boost-line`: see
 /// `advanced/research_parks_at_boost_line.rs`.
@@ -15638,19 +15645,25 @@ impl AdvancedAi {
                 })
             };
             let returning = g.players[pid].past_governments.contains(&government);
+            let unmapped_gov = g.players[pid].host_unmapped_government;
             let current_capacity = g.players[pid]
                 .government
                 .as_deref()
-                .map_or(0, policy_capacity);
+                .map_or(0, policy_capacity)
+                .max(if unmapped_gov {
+                    g.players[pid].host_policy_slots.unwrap_or(i64::MAX)
+                } else {
+                    0
+                });
             let choice_capacity = policy_capacity(&government);
             // A newly tried government is free, but dropping from a mature
             // eight-slot government to a six-slot faith or military stopgap
             // invites an expensive return as soon as the adaptive plan moves
             // again. Never give up policy capacity; among equal-capacity
-            // governments a first adoption remains free, while a repeat is
-            // still blocked by the Anarchy guard below.
+            // governments a first adoption remains free, while a repeat (or an
+            // active modded government of equal capacity) is blocked.
             if choice_capacity < current_capacity
-                || (returning && choice_capacity == current_capacity)
+                || ((returning || unmapped_gov) && choice_capacity == current_capacity)
             {
                 think!(self.journal(), Government, Detail,
                        "Staying under {}",
@@ -19212,6 +19225,7 @@ impl AdvancedAi {
             let faith_building_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 self.religion_seat_faith_building_reserved(g, pid, cid, plan, item)
                     || self.religion_seat_recovery_site_reserved(g, pid, cid, plan, item)
+                    || self.claimed_holy_site_holds(g, pid, cid, plan, item)
             });
             // `prophet-race-earns-its-points`: the race's Shrine finishes
             // before routine rescoring can claim its Holy Site city.
@@ -20472,10 +20486,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && player.is_major()
-                    && g.is_at_war(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
             .peekable();
         if foes.peek().is_none() {

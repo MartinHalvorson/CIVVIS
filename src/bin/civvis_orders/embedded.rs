@@ -208,13 +208,20 @@ impl Worker {
 
 /// The five columns consumed by the existing Civ VI order dispatcher, in
 /// plan order followed by verdicts. An empty cell denotes a SQL NULL.
+/// Individual orders whose kind or verb contains TSV control characters
+/// (`\t`, `\r`, `\n`, e.g. from a malformed modded identifier) are skipped
+/// rather than failing the entire turn batch.
 pub(super) fn tsv(stamp: (u32, u32), rows: &[super::Order]) -> Result<String, String> {
-    let mut result = format!("{}\t{}\t{}\n", stamp.0, stamp.1, rows.len());
-    for row in rows {
+    let valid: Vec<&super::Order> = rows
+        .iter()
+        .filter(|row| {
+            let verb = row.verb.as_deref().unwrap_or_default();
+            !row.kind.contains(['\t', '\r', '\n']) && !verb.contains(['\t', '\r', '\n'])
+        })
+        .collect();
+    let mut result = format!("{}\t{}\t{}\n", stamp.0, stamp.1, valid.len());
+    for row in valid {
         let verb = row.verb.as_deref().unwrap_or_default();
-        if row.kind.contains(['\t', '\r', '\n']) || verb.contains(['\t', '\r', '\n']) {
-            return Err("invalid order field".to_owned());
-        }
         result.push_str(row.kind);
         result.push('\t');
         if let Some(subject) = row.subject {
@@ -284,4 +291,39 @@ pub extern "C" fn output_len() -> usize {
 pub extern "C" fn reset() {
     BRIDGE.with_borrow_mut(|bridge| *bridge = Bridge::default());
     mirror::append_embedded_events(std::path::Path::new("/seat/events.jsonl"), "", true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tsv_skips_malformed_modded_verbs_without_aborting_batch() {
+        let rows = vec![
+            super::super::Order {
+                kind: "research",
+                subject: None,
+                verb: Some("TECH_POTTERY".into()),
+                pos: None,
+            },
+            super::super::Order {
+                kind: "produce",
+                subject: Some(65536),
+                verb: Some("BUILDING_BAD\tNAME".into()),
+                pos: None,
+            },
+            super::super::Order {
+                kind: "civic",
+                subject: None,
+                verb: Some("CIVIC_CODE_OF_LAWS".into()),
+                pos: None,
+            },
+        ];
+        let out = tsv((10, 1), &rows).expect("valid orders must survive a malformed modded verb");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "10\t1\t2");
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].starts_with("research\t\tTECH_POTTERY\t"));
+        assert!(lines[2].starts_with("civic\t\tCIVIC_CODE_OF_LAWS\t"));
+    }
 }

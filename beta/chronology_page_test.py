@@ -584,6 +584,7 @@ class ThePage(unittest.TestCase):
         self.assertLess(PUBLISH.index('pages+=("$random_at")'), PUBLISH.index('pages+=("$chronology_at")'))
         self.assertEqual(verify.PAGES["charts/project-chronology"], b'id="chronology-data"')
         self.assertIn(verify.PAGES["charts/project-chronology"], PAGE.encode())
+        self.assertIn('btn.title = "Clear category, Major only, and search filters to show all milestones";', PAGE)
 
 
 if __name__ == "__main__":

@@ -9492,6 +9492,14 @@ pub struct Player {
     pub is_free_city: bool,
     #[serde(default)]
     pub government: Option<String>,
+    /// True when a live host reports an active modded government outside the
+    /// vanilla ruleset so the planner does not downgrade into Anarchy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub host_unmapped_government: bool,
+    /// Policy-slot capacity observed on the host when `host_unmapped_government`
+    /// is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_policy_slots: Option<i64>,
     /// Every form of government this civilization has already run. Trying one
     /// for the first time is free; the people remember the rest, and going
     /// back to one of them costs Anarchy.
@@ -9849,6 +9857,8 @@ impl Player {
             is_barbarian: false,
             is_free_city: false,
             government: None,
+            host_unmapped_government: false,
+            host_policy_slots: None,
             past_governments: CowSet::new(),
             tier_one_government: None,
             tier_one_legacy_unlocked: false,
