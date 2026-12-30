@@ -11,7 +11,7 @@
 The lobby's Game mode select offers two public worlds, and both of them are
 ours: an AI-only simulation and a single-player game, played in the engine in
 `src/game.rs`. For browser verification it retains a hidden third `civ6`
-option. The world that option starts is not ours at all — it is a real game of
+option. The world that option starts is not CIVVIS's at all — it is a real game of
 Sid Meier's Civilization VI, running on this computer, with CIVVIS occupying a
 seat and playing it.
 
@@ -49,7 +49,7 @@ So the settings follow single player — a difficulty is chosen, and it means
 something — and the controls follow the simulation: there is nothing to press
 once it starts.
 
-## The settings are Civilization VI's, not ours
+## The settings are Civilization VI's, not CIVVIS's
 
 When browser verification selects the mode, it re-points the setup panel at the
 other game's vocabulary, because that is the game being configured. Three of
@@ -65,7 +65,7 @@ Civilization VI's own tables.
 | Game speed | `GAMESPEED_ONLINE` … `GAMESPEED_MARATHON` | `--speed` |
 | Turn limit | — | `--max-turns`, from the speed |
 
-The map list is **replaced**, not filtered. Civilization VI's roster and ours
+The map list is **replaced**, not filtered. Civilization VI's roster and CIVVIS's
 overlap but neither contains the other: Grand Canals is a CIVVIS world with no
 counterpart in the other game, and Fractal, Shuffle, Terra and Splintered
 Fractal are Civilization VI worlds with no counterpart here. A choice that
