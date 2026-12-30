@@ -199,6 +199,11 @@ impl AdvancedAi {
             return;
         };
         self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
+        let target = if Self::races_for_space_at_a_big_table(g, pid, target) {
+            VictoryTarget::Science
+        } else {
+            target
+        };
         if self.builds_first_at_a_big_table(g, pid, target) {
             return;
         }

@@ -34,54 +34,42 @@
 use super::adaptive_early_victory::MEDIEVAL;
 use super::*;
 
-/// How many players make a big table.
-const BIG_TABLE: usize = 10;
-/// The same where neither Religion nor the World Congress can end the game.
-const BIG_TABLE_WITHOUT_THEM: usize = 8;
+/// How many players make a table at which a free seat builds first, where neither
+/// Religion nor the World Congress can end the game.
+const BIG_TABLE: usize = 8;
 
 impl AdvancedAi {
-    /// Whether a free seat about to open on `opening` builds first instead, and
-    /// has now been told to.
+    /// Whether a free seat about to open on Culture plays for Science instead,
+    /// and stays on it ([`AdvancedAi::the_space_race_decides`]).
+    pub(super) fn races_for_space_at_a_big_table(
+        g: &Game,
+        pid: usize,
+        opening: VictoryTarget,
+    ) -> bool {
+        opening == VictoryTarget::Culture
+            && g.world_era < MEDIEVAL
+            && Self::the_space_race_decides(g, pid)
+    }
+
+    /// Whether a free seat about to open on Culture builds first instead, and has
+    /// now been told to.
     pub(super) fn builds_first_at_a_big_table(
         &mut self,
         g: &Game,
         pid: usize,
         opening: VictoryTarget,
     ) -> bool {
-        let Some(rivals) = Self::rivals_without_teams(g, pid) else {
-            return false;
-        };
-        let majors = rivals + 1;
         let rules = &g.victory_conditions;
-        let big = if rules.religious || rules.diplomatic {
-            BIG_TABLE
-        } else {
-            BIG_TABLE_WITHOUT_THEM
-        };
-        let builds = majors >= big
+        let builds = opening == VictoryTarget::Culture
             && rules.science
+            && !(rules.religious || rules.diplomatic)
             && g.world_era < MEDIEVAL
             && Self::on_level_terms(g)
-            && (opening == VictoryTarget::Culture
-                || self.was_sent_to_science(g, pid, majors, opening));
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals + 1 >= BIG_TABLE);
         if builds {
             self.play_industry_first();
         }
         builds
-    }
-
-    /// Whether this seat's place deals it Culture and the line-up sent it to Science.
-    fn was_sent_to_science(
-        &self,
-        g: &Game,
-        pid: usize,
-        majors: usize,
-        opening: VictoryTarget,
-    ) -> bool {
-        opening == VictoryTarget::Science
-            && !self.line_up.is_empty()
-            && !g.is_human_seat(pid)
-            && Self::split_opening(g, pid, majors) == Some(VictoryTarget::Culture)
     }
 }
 
