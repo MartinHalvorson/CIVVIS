@@ -8,15 +8,21 @@ def exact(up,down):
  return min(1,2*sum(math.comb(n,i) for i in range(min(up,down)+1))/(2**n))
 def analyze(label):
  root=LAB/label;result=process(label)
- assert rev==result['build']
+ if label=='sim-unassisted':
+  assert result['build']==(LAB/'unassisted-revision').read_text().strip()
+  assert result['seat_bonus'] in (None,0)
+ else:assert rev==result['build']
  h=[]
  for f in sorted(root.glob('block_*.jsonl')):
   with f.open()as file:
    for line in file:
     x=json.loads(line)
     if x.get('kind')!='header':continue
-    assert x['build']['commit']==rev and not x['build']['dirty']
+    assert x['build']['commit']==result['build'] and not x['build']['dirty']
     assert x['rival_chairs']==5
+    assert (x['map'],x['width'],x['height'],x['players'],x['city_states'],x['turns'],x['speed'])==('continents',74,46,6,9,250,'online')
+    if label!='sim-whole':
+     assert x['target_mix']=='science' and set(x['victories'].split(','))==set('science,culture,religious,domination,score'.split(','))
     h.append(x)
  assert len(set(x['build']['binary_sha256'] for x in h))==1
  readback={k:v for k,v in h[0].items() if k not in ('genes','families','prior','contested_field_genes','batch')}
