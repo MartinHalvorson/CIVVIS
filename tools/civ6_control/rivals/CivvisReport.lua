@@ -169,21 +169,29 @@ end
 
 local books = {
     {"LeapOfFaith", "Religion", "Rush a Prophet, establish a second Holy Site, then send Apostles.",
-        "Protect your Holy Sites. Keep Faith in reserve so you can defend your majority when the next wave arrives."},
+        "Protect your Holy Sites. Keep Faith in reserve so you can defend your majority when the next wave arrives.",
+        tip="LeapOfFaith (formerly HolyRoller) - Religion specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"CultureShock", "Culture", "Develop a four-city core, fill theaters, then race to Flight and Computers.",
-        "Build up domestic tourists with Culture. Compete for Great Writers early and watch your open borders."},
+        "Build up domestic tourists with Culture. Compete for Great Writers early and watch your open borders.",
+        tip="CultureShock (formerly TouristTrap) - Culture and Tourism specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"MoonshotMaven", "Science", "Prioritize the first Campus and fund a manufacturing base for space projects.",
-        "Train spies before Rocketry. Watch the science rankings for a launch and disrupt the leading Spaceport."},
+        "Train spies before Rocketry. Watch the science rankings for a launch and disrupt the leading Spaceport.",
+        tip="MoonshotMaven - Science and Space Race specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"SwingVote", "Diplomacy", "Court city-states, bank Favor and build a Harbor for the Statue of Liberty.",
-        "Check the diplomatic standings before voting. The Statue of Liberty is worth four points in Gathering Storm."},
+        "Check the diplomatic standings before voting. The Statue of Liberty is worth four points in Gathering Storm.",
+        tip="SwingVote - Diplomacy and World Congress specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"SiegeTheDay", "Domination", "Gather a field army before pressing for capitals. Bring air power into late wars.",
-        "Scout the approaches to your capital. Protect ranged units behind walls and deny the attacker a safe base for aircraft."},
+        "Scout the approaches to your capital. Protect ranged units behind walls and deny the attacker a safe base for aircraft.",
+        tip="SiegeTheDay - Domination and late-game air power playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"JackOfAllTrades", "Balanced", "Expand steadily, play to the map and civ strengths, then pivot to the most open victory.",
-        "Watch which districts it stacks first to spot its pivot early. Keep pace in cities and Science."},
+        "Watch which districts it stacks first to spot its pivot early. Keep pace in cities and Science.",
+        tip="JackOfAllTrades - Balanced adaptive playbook that pivots to the most open victory.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"ForwardSettle", "Expansion", "Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.",
-        "Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science."},
+        "Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.",
+        tip="ForwardSettle - Aggressive expansion playbook that settles early before pivoting.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"HammerTime", "Industry", "Build an Industrial Zone core first, then use high Production to rush an open victory.",
-        "Contest Great Engineers and keep your Production up. Pillage Industrial Zones if war breaks out."},
+        "Contest Great Engineers and keep your Production up. Pillage Industrial Zones if war breaks out.",
+        tip="HammerTime (formerly ProdMaxxer) - Industry-first playbook that builds Production early to rush an open victory.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
 }
 local names = {
     FOUND = "Race for a Prophet", TEMPLE = "Establish Holy Sites", SPREAD = "Send Apostles",
@@ -444,7 +452,9 @@ local function drawClock()
             row.Row:SetToolTipString(band.games .. " simulated wins. Shaded range covers the middle 50% at your game speed.")
         else
             row.Range:SetText(enabled[key] and "Too few wins" or "Disabled")
-            row.Row:SetToolTipString("")
+            row.Row:SetToolTipString(enabled[key]
+                and "Not enough simulated wins of this victory type in this match setup to plot a pace band."
+                or (labels[key] .. " victory is disabled in this game."))
         end
     end
     Controls.ClockRows:CalculateSize()
@@ -486,7 +496,8 @@ local function collect()
                     local cfg = PlayerConfigurations[rival]
                     pages[#pages+1] = {Locale.Lookup(cfg:GetCivilizationDescription()),
                         Locale.Lookup(cfg:GetLeaderName()), why or events[1],
-                        table.concat(events, "[NEWLINE]"), true}
+                        table.concat(events, "[NEWLINE]"), true,
+                        tip="Live priority log for this met opponent (enabled by CIVVIS open playbooks in Advanced Setup).[NEWLINE]Shows only priorities that actually fired; never peeks through fog of war."}
                 end
             end
         end
@@ -495,7 +506,8 @@ local function collect()
         local page = elo.page(id)
         if page then pages[#pages+1] = page end
     end
-    pages[#pages+1] = {"Victory pace", clock=true}
+    pages[#pages+1] = {"Victory pace", clock=true,
+        tip="Typical finish turns for CIVVIS AI across all five victory paths, scaled to your game speed.[NEWLINE]Each teal bar spans the middle 50% of simulated wins; the gold line marks your current turn."}
     for _, book in ipairs(books) do pages[#pages+1] = book end
 end
 
@@ -564,6 +576,7 @@ local function attach()
 end
 
 Controls.RivalsButton:RegisterCallback(Mouse.eLClick, open)
+Controls.Close:SetToolTipString("Close this report (Esc)")
 Controls.Close:RegisterCallback(Mouse.eLClick, close)
 Controls.Next:RegisterCallback(Mouse.eLClick, function() display(1) end)
 Controls.Previous:RegisterCallback(Mouse.eLClick, function() display(-1) end)
