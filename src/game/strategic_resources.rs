@@ -208,6 +208,11 @@ impl Game {
             (2.0, 0.0)
         } else if resource == names.uranium && self.dedication_active(pid, "automaton_warfare") {
             (1.0, 3.0)
+        } else if (resource == names.horses || resource == names.iron || resource == names.niter)
+            && self.drums_of_war(pid)
+        {
+            // Free imports once revealed, regardless of improved sources.
+            (0.0, 2.0)
         } else {
             (0.0, 0.0)
         }
