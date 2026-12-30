@@ -1,0 +1,1482 @@
+{
+ "civvis-t12-20261229T014207Z": {
+  "tag": "civvis-t12-20261229T014207Z",
+  "label": "study",
+  "tape": "0d0c06cf5de1f698d39051c55ca4589d79ae7cde07ea2809d051d45ea733c8c8",
+  "game_seed": -485011072,
+  "map_seed": -485011071,
+  "opening": "0e2a304cf31b4077cfa2568b9ce73dbd8eb18f4697540adeb61ee79c5a91cae8",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "culture"
+ },
+ "civvis-20261223T170821Z": {
+  "tag": "civvis-20261223T170821Z",
+  "label": "study",
+  "tape": "c654f2d640a3be80f99e8de8ca0cfc5b4a290d1e7a760be1c62d143d4eb0f805",
+  "game_seed": 1639734016,
+  "map_seed": 1639734017,
+  "opening": "25395bb0b0d30e492dea7941504cf3e061c4621afffdbca61886adf5a909bb31",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-20261224T012700Z": {
+  "tag": "civvis-20261224T012700Z",
+  "label": "study",
+  "tape": "071ee7a328e6c7ef279c3da753f97ad8aeb14f3f34121a268b7662a3cc4f1acb",
+  "game_seed": -217976704,
+  "map_seed": -217976703,
+  "opening": "36d6a32e554ad8bcc210f2be1fde328e5622a7033da19c2ab86f98183e5c8fbb",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t11-20261228T005633Z": {
+  "tag": "civvis-t11-20261228T005633Z",
+  "label": "study",
+  "tape": "6f715335aa736c3c76b968c8ee688f0a771867289659314445f889d56f95d65f",
+  "game_seed": 1768186496,
+  "map_seed": 1768186497,
+  "opening": "0a19daee0474a89b26fa58a17e01eda503e86208c2d87b42157492e8b2e1d846",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t11-20261228T011145Z": {
+  "tag": "civvis-t11-20261228T011145Z",
+  "label": "study",
+  "tape": "2690e7f6f6f8158a01f059cf5808af95c9daedd8f0cea9125cfccd70ab9ccd82",
+  "game_seed": 2138251904,
+  "map_seed": 2138251905,
+  "opening": "47f03f58430731d02d4929d2b246a2b61711ba75ce787088813953aa0dfb25c0",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t11-20261228T041544Z": {
+  "tag": "civvis-t11-20261228T041544Z",
+  "label": "study",
+  "tape": "634e4809b24add502e87e8eeba59db30952efe9cda3cf4bf6dddbdfaf9e48184",
+  "game_seed": 1129102208,
+  "map_seed": 1129102209,
+  "opening": "ef4f02f6cf9ccb9c4aa1bf6375b47f32245f1ad9cc2a1e3c9c031cd7545b841a",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t11-20261229T051458Z": {
+  "tag": "civvis-t11-20261229T051458Z",
+  "label": "study",
+  "tape": "44ec810725f35c38bb729fb2a66b389edb9abb987da60bfca41e753a55c6a450",
+  "game_seed": -1584029952,
+  "map_seed": -1584029951,
+  "opening": "ad6f0584cba194419071183838d78d566ba19fc4847ccc29a4e60780869e798c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261224T191127Z": {
+  "tag": "civvis-t12-20261224T191127Z",
+  "label": "study",
+  "tape": "7f8bf61e70f50827a0b8b902c257c1994ce6872d5f2b12938152a22300ff6852",
+  "game_seed": -1518103808,
+  "map_seed": -1518103807,
+  "opening": "420e186ef1049677ee4aaccb440084b2c14fc0955cf123a05cbd7b993151682f",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261224T192803Z": {
+  "tag": "civvis-t12-20261224T192803Z",
+  "label": "study",
+  "tape": "c0c55a1c88382f33907707a48df7e13e926e46bb9dc6cbeb41250f9ae08dbfc3",
+  "game_seed": -148038400,
+  "map_seed": -148038399,
+  "opening": "69c427e75edbeb9b01074784d1904bf00289b593dfc01f193783ecc3320e861c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261224T194046Z": {
+  "tag": "civvis-t12-20261224T194046Z",
+  "label": "study",
+  "tape": "f9da346f2d6508a482a951e0ec64a7b7df5b020d696d124943a8db8d9efbcfbd",
+  "game_seed": -1087972992,
+  "map_seed": -1087972991,
+  "opening": "ab4ed6aadf1cbef2d0a712f3ae52e4c47e481e16fcbf0be89f343e7caed0f7d0",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261224T195337Z": {
+  "tag": "civvis-t12-20261224T195337Z",
+  "label": "study",
+  "tape": "314c9bd3db58839df6becc56f4ca6cba12fef5c950ae91dda8d2881ddf9a259d",
+  "game_seed": -1987907584,
+  "map_seed": -1987907583,
+  "opening": "3376f11c63f6f6237440842a63fa846b29d81b13619777983f047c48a2918f38",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261224T200507Z": {
+  "tag": "civvis-t12-20261224T200507Z",
+  "label": "study",
+  "tape": "ae5d2de2656a0c7e11c04c546200a098d29cd639d3527c818e801a3784d7d81a",
+  "game_seed": 1567125120,
+  "map_seed": 1567125121,
+  "opening": "17d6b5731671c21566a38b6978d25f2d9170208a05db96e078157543837ff1a9",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261224T201046Z": {
+  "tag": "civvis-t12-20261224T201046Z",
+  "label": "study",
+  "tape": "a083f0b56bb8f5a218f7200f135d4f4cb33dbd59ffc9a000dc126537d7fe99c6",
+  "game_seed": -287842176,
+  "map_seed": -287842175,
+  "opening": "551d2967c63d394d61a0183ff6f083a1ffe8061a0f9e035cd01c2dccd06e4594",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T013647Z": {
+  "tag": "civvis-t12-20261228T013647Z",
+  "label": "study",
+  "tape": "b79a24c3b82a5c2bb6a7953e7eb5debb44bfc7e4fa58d2a60f4811ca99673265",
+  "game_seed": -41617280,
+  "map_seed": -41617279,
+  "opening": "17dd2a30e379453d0d72b9387d04906092cb247673c603d3623f194c4be1ac66",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T015046Z": {
+  "tag": "civvis-t12-20261228T015046Z",
+  "label": "study",
+  "tape": "8d77cea8832847f6aea8da76988e2071a645d1023acc12b4123cc3d2d2ba75d6",
+  "game_seed": -71551872,
+  "map_seed": -71551871,
+  "opening": "e3f88263a066e58b07140a029410438dcd618e3b9275445d126cd17d8720ea7a",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T020543Z": {
+  "tag": "civvis-t12-20261228T020543Z",
+  "label": "study",
+  "tape": "42edd701a66c6a2c753130b90ab32b14ebe5f40108c2a091e76f2336ee20ade6",
+  "game_seed": 158513536,
+  "map_seed": 158513537,
+  "opening": "15e8b7ee48b1f6b39fe98395c094406cc3ea399c4632ef288f4bf19e1a7aabbc",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T022501Z": {
+  "tag": "civvis-t12-20261228T022501Z",
+  "label": "study",
+  "tape": "ffe76ecc9e267455b2bceb9896d0776f187e007f5f8ab2ecd5c7402b2702e749",
+  "game_seed": -856388352,
+  "map_seed": -856388351,
+  "opening": "f75963932d6369cbd4ce6c2f5af86c5055f45ec782ca10f524714b545afe1f3d",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T024416Z": {
+  "tag": "civvis-t12-20261228T024416Z",
+  "label": "study",
+  "tape": "41b639b2a4f3b004d94c2d36648fbc3f924e0e38128761b7af589ad6eadde727",
+  "game_seed": 1833677056,
+  "map_seed": 1833677057,
+  "opening": "c2601b2e60b4fdef6e6624a62b8791f5b736bec148c4566a09d1257438880c36",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T030424Z": {
+  "tag": "civvis-t12-20261228T030424Z",
+  "label": "study",
+  "tape": "d330c63c67a82867e351ecd2739b74a4bb7029ee8da146b6d2f772c1848b89e7",
+  "game_seed": 1968775168,
+  "map_seed": 1968775169,
+  "opening": "894352aad822819ab318133ccc14b44b2f00cb1562dafde6fb25ae0522ba7407",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T031417Z": {
+  "tag": "civvis-t12-20261228T031417Z",
+  "label": "study",
+  "tape": "bac40bef081675216eda4d5bd8a9350e1195ba9aa2766b64b86046b8ee747b06",
+  "game_seed": -1691159424,
+  "map_seed": -1691159423,
+  "opening": "70e498d515f46a16d645c1a84283e4efeec9939b0f90d09f01f0d70a10237af5",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T052321Z": {
+  "tag": "civvis-t12-20261228T052321Z",
+  "label": "study",
+  "tape": "e04e764928ffb2c9f86534b1c7c4024559f1909c7da75eff041e44cc2749e838",
+  "game_seed": -1560570752,
+  "map_seed": -1560570751,
+  "opening": "079a3ae1305da07171679761519fb021a7adbb9b8aecfaff1bb000c36c0a8879",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T195514Z": {
+  "tag": "civvis-t12-20261228T195514Z",
+  "label": "study",
+  "tape": "569c255c5c3c50184ba8236db029974fd1b2befc559094e4bb3e7cde89ef042e",
+  "game_seed": 1918386432,
+  "map_seed": 1918386433,
+  "opening": "ee84a448f9f20367fe204965d641f2d374bdf383e0e637d1bb89583c5f0e3fae",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-20261223T052403Z": {
+  "tag": "civvis-20261223T052403Z",
+  "label": "study",
+  "tape": "099192117e3a85947270515e527780c9d258a36532e58d50e3df5ebb8920b66a",
+  "game_seed": -423470976,
+  "map_seed": -423470975,
+  "opening": "db4eab9d5d1e0b80abdd1113d9333f1a9ee697dacd7876451145640a005a3865",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261223T070733Z": {
+  "tag": "civvis-20261223T070733Z",
+  "label": "study",
+  "tape": "3bdbd536b3139c8b469635942b734594830531acfa03d6cb176fcf5d553c8da9",
+  "game_seed": 1546986880,
+  "map_seed": 1546986881,
+  "opening": "f9ffac9c2385f7b35cea6baebdd4d7ba5493352b42f0dc35db15154e52ce214c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261223T073909Z": {
+  "tag": "civvis-20261223T073909Z",
+  "label": "study",
+  "tape": "d4434fd346c0a27caf0b3ace5a0538656054194e93274c7d8bab95feed95de17",
+  "game_seed": -967849600,
+  "map_seed": -967849599,
+  "opening": "8cbe138204a84316ce2659702fa18d126ef3e022ddbad97acf8efc5da0287345",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261223T084202Z": {
+  "tag": "civvis-20261223T084202Z",
+  "label": "study",
+  "tape": "ed832201c3c5acfe9492840bc7699b6234ffcdd6f842e58007fb122fd8340ce3",
+  "game_seed": -1892555264,
+  "map_seed": -1892555263,
+  "opening": "febe16068f3e5f34b843ad270492845c36be74b24dda7cb3382be607f1e4b4d7",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261223T093630Z": {
+  "tag": "civvis-20261223T093630Z",
+  "label": "study",
+  "tape": "6890d81d016b99ce0c98998e9b93c1e7c5aeca26423a2fd2af3c0f667e37d5f1",
+  "game_seed": 712673664,
+  "map_seed": 712673665,
+  "opening": "e4f44722064d28c1145882c08266c4da726c449223206187d3243d14ff9215a9",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261224T003101Z": {
+  "tag": "civvis-20261224T003101Z",
+  "label": "study",
+  "tape": "93824d88a2259d1fec84c3ffcc940492cd9113331e8b041654e66b81667d71ed",
+  "game_seed": 541761664,
+  "map_seed": 541761665,
+  "opening": "b4f87189d5b251ff495503c203bbb28b8e4010a633021a9a14aeb4225da3e65a",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261224T005956Z": {
+  "tag": "civvis-20261224T005956Z",
+  "label": "study",
+  "tape": "b8e596be0099efcf386ae1c780195e0afbb57542ccad6d90773074f27eaf00c8",
+  "game_seed": 731892480,
+  "map_seed": 731892481,
+  "opening": "0a4fd9f1df3498b0c846777e8738dc4e5c4e9450f0ea23d8635a769d5d960985",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261224T014001Z": {
+  "tag": "civvis-20261224T014001Z",
+  "label": "study",
+  "tape": "1c2dfca933e4b0e06b86999a7a8f940678aae9ad2221fece907df449ed921d80",
+  "game_seed": -1007911296,
+  "map_seed": -1007911295,
+  "opening": "34604def46c1daa5d10201cb4a9b16989ad16bf023cf0b1cbd7a2bd35f8049b7",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261224T022943Z": {
+  "tag": "civvis-20261224T022943Z",
+  "label": "study",
+  "tape": "794d85d3da993e25dec604646849403c64d6a0b4094947d9aa0934e99137a0b9",
+  "game_seed": -1262682368,
+  "map_seed": -1262682367,
+  "opening": "3fce995bc551a67e708a360f3816283c6af88424c7570e42bddd6fe146dea274",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261224T030320Z": {
+  "tag": "civvis-20261224T030320Z",
+  "label": "study",
+  "tape": "fe65b0b12c75395031fa4cea10892103f0299592f9a2851ce6a1f97603ff6cf0",
+  "game_seed": 1737448448,
+  "map_seed": 1737448449,
+  "opening": "c2762716338022c3e8b18bee83122c961b8994ce0f9cd26ef73733ee2ef95ba5",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261229T002614Z": {
+  "tag": "civvis-t12-20261229T002614Z",
+  "label": "study",
+  "tape": "e68fd5dfb7f4ebac79154ca02d94f1a8bee677284157f1359dbd95c958756190",
+  "game_seed": 1289629184,
+  "map_seed": 1289629185,
+  "opening": "6eb356642d1752ba9852d0ed8784ede0b60389274caf5eaef77388b292b51c07",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261223T152003Z": {
+  "tag": "civvis-20261223T152003Z",
+  "label": "study",
+  "tape": "c76af619de7aa45042dd1141854765586a9d71f6d502479d51301d5017ef00d3",
+  "game_seed": 694243456,
+  "map_seed": 694243457,
+  "opening": "5623d10677ebfd01daeb1ddca46ed4fd0bba147731ad3912eb9d50ea602c2d1a",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261229T042750Z": {
+  "tag": "civvis-t11-20261229T042750Z",
+  "label": "study",
+  "tape": "bd7260d43a6e3ec0f9b859e224179679c980efc4dc50f2659927713a1a7bf44c",
+  "game_seed": 210741120,
+  "map_seed": 210741121,
+  "opening": "92f93f056d5e260757aef39ff3593ee01a33bb499918dca4c73ee59674efc910",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261224T202542Z": {
+  "tag": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "tape": "ee8bf856ab4f14f6a47702a8c0f1f2bf34d45dfe11f1cf7ef3391e51c336c110",
+  "game_seed": 112223232,
+  "map_seed": 112223233,
+  "opening": "54e5b04c4b922a13b412c50e703f4bad33f0ea940f384022e4c07c6a31752df3",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261224T203545Z": {
+  "tag": "civvis-t12-20261224T203545Z",
+  "label": "study",
+  "tape": "26def3a4d4e8d8dd7859b93b6c04395026b7e11a5e2782206b7c2ca6202c6fe8",
+  "game_seed": 1827255936,
+  "map_seed": 1827255937,
+  "opening": "795d0ab9305db7579e1758c08796baeded8dac4ea28469dca56076ef164e9c80",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261224T204824Z": {
+  "tag": "civvis-t12-20261224T204824Z",
+  "label": "study",
+  "tape": "2685f297625151daa41db7a6f3be434a3f88bb43e60e9f0a85b2c2688ec0a630",
+  "game_seed": 817321344,
+  "map_seed": 817321345,
+  "opening": "ed9ec4e7bb19b7708cbf7ddc1a4e2232edcf38801b3d4d0b3ce74d51ea7610b6",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261224T205307Z": {
+  "tag": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "tape": "8319cbd13fe1a78f35840906bf0bdf0990243435a9d553cf127d36b10eec72ff",
+  "game_seed": -647645952,
+  "map_seed": -647645951,
+  "opening": "5a2b4ead7e1d19908fdfe7fe4100c56ddbeb1d146fb275268fcc2a040bc7b0d6",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261229T012213Z": {
+  "tag": "civvis-t12-20261229T012213Z",
+  "label": "study",
+  "tape": "6396972651a123b4884ce1a205a7720785e7120bdd5c7070c53194b9185efe1b",
+  "game_seed": 469890816,
+  "map_seed": 469890817,
+  "opening": "131499b61da1a3f06e3cb6ea619e35c053200a36595f91efb6aec2224f903237",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261216T030430Z": {
+  "tag": "civvis-t11-20261216T030430Z",
+  "label": "holdout",
+  "tape": "3174b5bbf9af3fd96500884a23e074932157445b8f548dc7354ef4353d04c5c2",
+  "game_seed": 1099827712,
+  "map_seed": 1099827713,
+  "opening": "e79a82ecf7ab0d0dc0fa46620fe43f059b809a162815ed4986eff68ecdbc7c39",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261216T033220Z": {
+  "tag": "civvis-t11-20261216T033220Z",
+  "label": "holdout",
+  "tape": "fec96ee8f7da7b865569e40f0dbefbb88ad30332ae245b49175c837ab4f2f374",
+  "game_seed": 619958528,
+  "map_seed": 619958529,
+  "opening": "a558cfaa2f08a78cfce62b3ba848a232f02ae4686d644e067fe378b769b500ca",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t11-20261216T041222Z": {
+  "tag": "civvis-t11-20261216T041222Z",
+  "label": "holdout",
+  "tape": "1ded9395fb95b961fd69f09d274b7fa7e963e4065b4dc8ddaefe60af5e4c4ebe",
+  "game_seed": -1119845248,
+  "map_seed": -1119845247,
+  "opening": "3195921eebaa877792964fb5d95b14db2195fa13df65ed4edf75b952e1dc6127",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t11-20261216T044030Z": {
+  "tag": "civvis-t11-20261216T044030Z",
+  "label": "holdout",
+  "tape": "0707a21408286230edb80cd40398fe16866b75f9d3b1180e20c8531d86681f29",
+  "game_seed": -1449714432,
+  "map_seed": -1449714431,
+  "opening": "b4b6cfee3196f3ba5685726b4f30097275097e17c3473c13733d15e4624f7f40",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "civvis"
+ },
+ "civvis-t11-20261216T051158Z": {
+  "tag": "civvis-t11-20261216T051158Z",
+  "label": "holdout",
+  "tape": "cb5f5e2305e51cd1d9f70248c0f1975a63c0beb62d212c0dfb7f3585c37f36d5",
+  "game_seed": 570416384,
+  "map_seed": 570416385,
+  "opening": "3a8fec6c77d66c90ea311c94f09d173b49cdd5cb5f7653d6f561bb86082a97f7",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261216T054425Z": {
+  "tag": "civvis-t11-20261216T054425Z",
+  "label": "holdout",
+  "tape": "ef53de1014716312f615a20c10aaf3924d1bcdfea454fdc3351de591acfabd5c",
+  "game_seed": -1704420096,
+  "map_seed": -1704420095,
+  "opening": "c47ce5f1fbcc9da25fde5ea6321c59c137986dc6606be90d4054ade35fd125bc",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t11-20261216T062147Z": {
+  "tag": "civvis-t11-20261216T062147Z",
+  "label": "holdout",
+  "tape": "9041457e69b466bd1f59d3257e08d2719909a82c5fd519bbb8a89de276d3e469",
+  "game_seed": -749256576,
+  "map_seed": -749256575,
+  "opening": "b3f4f678443832fa1cae6dd87ccb1431dcc9002ac3a7aa1f16c65154efcd6eb5",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t11-20261216T071536Z": {
+  "tag": "civvis-t11-20261216T071536Z",
+  "label": "holdout",
+  "tape": "a72526e72969e1bbd6e9380b20e7e5854807de0f377245e4abed504da0b86888",
+  "game_seed": 1445972352,
+  "map_seed": 1445972353,
+  "opening": "351837839103857bcc152fed3406989e88de980447911a6ba07d65e9a59fa830",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261216T081546Z": {
+  "tag": "civvis-t11-20261216T081546Z",
+  "label": "holdout",
+  "tape": "fc3e1787fe5f1cff7eb99e4d0c773733e33e4dc0f61aaf41ec9e54c14a7397ae",
+  "game_seed": -1098733312,
+  "map_seed": -1098733311,
+  "opening": "85a6a76b0d72e4318cf1f2372776620e111936a27c6125976950284e8e4c4546",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261216T091725Z": {
+  "tag": "civvis-t11-20261216T091725Z",
+  "label": "holdout",
+  "tape": "84af7d2ade4f88841e7cf9f5c7a9a01c60c6bed62c83eb76b85e31af9f58e9ef",
+  "game_seed": 1511528320,
+  "map_seed": 1511528321,
+  "opening": "2cede531f9ff3d60548f7daad4eedd63c98454c749208974b07e0e108399bd46",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t11-20261216T095939Z": {
+  "tag": "civvis-t11-20261216T095939Z",
+  "label": "holdout",
+  "tape": "d6c817915c8a1dd2071e8ae5d50f9afc76004943db1963cf0212e3c8c2c7abd6",
+  "game_seed": 1201724544,
+  "map_seed": 1201724545,
+  "opening": "c85f5893fced37f04f3b704d1e3c9bd5d5f2a5f484826ff92fd8f44f3d11b83c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t11-20261216T105335Z": {
+  "tag": "civvis-t11-20261216T105335Z",
+  "label": "holdout",
+  "tape": "18cfd2a7b763e87438664243f296b1c9a86cd93c45ab906395c90b31a909e94b",
+  "game_seed": -878013824,
+  "map_seed": -878013823,
+  "opening": "9711671614906e5b96b8b08b339a8939b3999a6ada0b6f675d08a58b17b14d6a",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261216T113058Z": {
+  "tag": "civvis-t11-20261216T113058Z",
+  "label": "holdout",
+  "tape": "e97191a9a2b56ccdd990eab51c7d824a65f1ebd772f0fa2af431b106db0bf355",
+  "game_seed": -2850304,
+  "map_seed": -2850303,
+  "opening": "bf7f53ec70ebdc9befea7733733cf0cbd04e4cdc6a19397c3fe17f5e51bfa33b",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t11-20261216T114458Z": {
+  "tag": "civvis-t11-20261216T114458Z",
+  "label": "holdout",
+  "tape": "eabca65120a1f8d3537333096a645a44215720744f8499aec72edc0f0cfdeaf8",
+  "game_seed": -192784896,
+  "map_seed": -192784895,
+  "opening": "65d308f1f3cba7e77866eebfcda82ab7cb011d8bbf9d6b9caba8ba8bb664928a",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261216T115656Z": {
+  "tag": "civvis-t11-20261216T115656Z",
+  "label": "holdout",
+  "tape": "bc85904dde7b08e8773bdace5c82b2dc45ce8afbae57a46244e8792cb63b9dc3",
+  "game_seed": -1612719488,
+  "map_seed": -1612719487,
+  "opening": "fa70d1c7a8124f1996456aeb3ab6d30c820d4d120c7f8b63892e0e902b141b53",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t11-20261216T121042Z": {
+  "tag": "civvis-t11-20261216T121042Z",
+  "label": "holdout",
+  "tape": "13e4aa3c3860862906bd72fb942448a80c57b4d321325084d34db588ab863a6e",
+  "game_seed": -1942654080,
+  "map_seed": -1942654079,
+  "opening": "85ead29739d64d2946b991ca9639e01879e840b5fc65af90adf8832ec4a9b89c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261216T122450Z": {
+  "tag": "civvis-t11-20261216T122450Z",
+  "label": "holdout",
+  "tape": "e398253f969a6de3752523018a244db0c8d1fcb2d615f9807a4dbef81fec0dc9",
+  "game_seed": -2072588672,
+  "map_seed": -2072588671,
+  "opening": "6ed1996348b8bf28dac9af4c132271e1e2c7c8345b1701d66131d2a1b6e0a241",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t11-20261222T204318Z": {
+  "tag": "civvis-t11-20261222T204318Z",
+  "label": "holdout",
+  "tape": "353caccaae03961fa43bd6890212229d8434305a3b53e5b022c52cb07317b3d6",
+  "game_seed": 969141632,
+  "map_seed": 969141633,
+  "opening": "26a618be5cf5df3bf6f6e3732a7195569c14548d33f01d0887424b0f79d60c8a",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261222T205532Z": {
+  "tag": "civvis-t11-20261222T205532Z",
+  "label": "holdout",
+  "tape": "633687c9487ebe75d1b3ebdb21d3f94dc9aa1fb8f8d64a8efaba3aef9fdc1af1",
+  "game_seed": -540792960,
+  "map_seed": -540792959,
+  "opening": "1f411e2c3c090453d42360f0f7c2898a588b8d7995a9f24d92695995a8d86d9c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t11-20261222T211604Z": {
+  "tag": "civvis-t11-20261222T211604Z",
+  "label": "holdout",
+  "tape": "dfa31a9891489921c517faa2ccedc3638352b2117a410b252188543f679938c7",
+  "game_seed": -1165694848,
+  "map_seed": -1165694847,
+  "opening": "0f031be577a0b51a48a2dd7fcd55dd1ca79bafd90e2e6b7e8b98d771faadd39f",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261215T001116Z": {
+  "tag": "civvis-t12-20261215T001116Z",
+  "label": "holdout",
+  "tape": "315f19cbd7a654cf4160d4be8e5f394ac5dd73097b3a319977b5376b47d942a6",
+  "game_seed": -542530688,
+  "map_seed": -542530687,
+  "opening": "7f7a47a0f7875f21126642a614ea3141995503ca8a5229be2010beb08e67d3f4",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261215T012008Z": {
+  "tag": "civvis-t12-20261215T012008Z",
+  "label": "holdout",
+  "tape": "b7253a8e934eb0e8fc391460f5acc55c34630ed0f65b8e8b780d198d98806617",
+  "game_seed": 2112763648,
+  "map_seed": 2112763649,
+  "opening": "82d6702e1b203ff0e52ab1e046d1d961454d8b34847c5ba02100a90acdcf8aae",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261215T032652Z": {
+  "tag": "civvis-t12-20261215T032652Z",
+  "label": "holdout",
+  "tape": "34b05f1343566dd1ddf47eca07c682e9436b10c979feba3baf2d885eb3102498",
+  "game_seed": 853352320,
+  "map_seed": 853352321,
+  "opening": "b9742a4648c4ade3c624022195b23ff40823ed6c6125ca632d6f3e5a69894efb",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "domination"
+ },
+ "civvis-t12-20261215T064447Z": {
+  "tag": "civvis-t12-20261215T064447Z",
+  "label": "holdout",
+  "tape": "d18a5813a4f7b741e84d4d0907f53ad94465a487636fad79e0ec327974a613d8",
+  "game_seed": -665731968,
+  "map_seed": -665731967,
+  "opening": "2a6a504ae8308bb7a428a5453fddb4c3ea0d8e749ca947ca3261a48853a7609c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261215T093620Z": {
+  "tag": "civvis-t12-20261215T093620Z",
+  "label": "holdout",
+  "tape": "4e183273070988e607d2f13a7e89a2ecab3ff7db507dba0a1fbb3b28704bec43",
+  "game_seed": -774947072,
+  "map_seed": -774947071,
+  "opening": "6254dd1798ce701a7bea1d13eb9029209adcc997f97ace0acae96e4a33d165d8",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261215T113524Z": {
+  "tag": "civvis-t12-20261215T113524Z",
+  "label": "holdout",
+  "tape": "647844db58d2e6f1315cd686aab364af4be38edc9a90031902ceef6eb1332927",
+  "game_seed": 1945576192,
+  "map_seed": 1945576193,
+  "opening": "c461f579e5fce211e271e202e562324ab5b76e1d71fd08328c569aeacaea6e27",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261215T123133Z": {
+  "tag": "civvis-t12-20261215T123133Z",
+  "label": "holdout",
+  "tape": "3fb21d2eab1b479c14e68bc61b68a46486f5f1983b3f54ee5d0a8806ee882c7b",
+  "game_seed": 1265837824,
+  "map_seed": 1265837825,
+  "opening": "7a31812f916b65bb67710c3147b09a0f03c4f12ebe7ccfd0cf7e3349bb876a6b",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261215T184227Z": {
+  "tag": "civvis-t12-20261215T184227Z",
+  "label": "holdout",
+  "tape": "b63adea9b1047d48e43101844e0e5a570869e410fcb10c5a67f9d295f3abe8c2",
+  "game_seed": 487538432,
+  "map_seed": 487538433,
+  "opening": "414788f9473a44dc9af67df66a7f464c049828dd12bf450d7cec21a6408171b7",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "domination"
+ },
+ "civvis-t12-20261215T200850Z": {
+  "tag": "civvis-t12-20261215T200850Z",
+  "label": "holdout",
+  "tape": "4425cdff91fd60104367b7417e97bd52e380789f0ac5c1680228ce7ec51e9d46",
+  "game_seed": 777930880,
+  "map_seed": 777930881,
+  "opening": "a4ca2b26c15e29a5f8d24f0edb1fb462fe1d6664d9a439035ab88dd999d63d6b",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261215T205415Z": {
+  "tag": "civvis-t12-20261215T205415Z",
+  "label": "holdout",
+  "tape": "3ad4e6f1478e257a0118c43c33446936111bb9ddc02c94e3b6efb4b453754f51",
+  "game_seed": -2046840192,
+  "map_seed": -2046840191,
+  "opening": "a99ea676d4bab81c98cd24564c6f8235c8d54097dc5e06b8a5167c215decddc9",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261215T213826Z": {
+  "tag": "civvis-t12-20261215T213826Z",
+  "label": "holdout",
+  "tape": "39f5506124a76dd7e5a6c9fe5053a3b77707c016b03b5d2e13333f6acb726a1f",
+  "game_seed": -1286643968,
+  "map_seed": -1286643967,
+  "opening": "1ea74da6caa67a861b9a8a4e571cc2621e716dc68bc89489722de8bc0c63cd2d",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261215T231203Z": {
+  "tag": "civvis-t12-20261215T231203Z",
+  "label": "holdout",
+  "tape": "ec824a67cfdff0d4235a7a09f56f263f651825380084062ed0e780caba1a0215",
+  "game_seed": -1218816,
+  "map_seed": -1218815,
+  "opening": "f39fbefd2b8543d8c3ed8f509f65ee1782c1e078f7957b0df16fd1600032fd55",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261216T015048Z": {
+  "tag": "civvis-t12-20261216T015048Z",
+  "label": "holdout",
+  "tape": "820b37014e69e08bebaa26489ea9ac8c596c78b9af94215ef56c9ddb5b516194",
+  "game_seed": -250499328,
+  "map_seed": -250499327,
+  "opening": "e345fd09edf1c981575c5925b6787c9ad54aa4dfcd361466cb2914f5b1b82e1c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261216T124807Z": {
+  "tag": "civvis-t12-20261216T124807Z",
+  "label": "holdout",
+  "tape": "d5d86df82ecd84fdcab158d5e944fbe8df5d61903b3fd4ee187b310d53caf5f2",
+  "game_seed": -977490560,
+  "map_seed": -977490559,
+  "opening": "f7e17da1e63d64c18b3d7e660bccd92f7168e8a05a3c7ccb05235e8d251c3561",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261216T184711Z": {
+  "tag": "civvis-t12-20261216T184711Z",
+  "label": "holdout",
+  "tape": "2e56597deaae5b28ef8d96d418d09781f837e18bf0b8634de8a81640758afed4",
+  "game_seed": -275855360,
+  "map_seed": -275855359,
+  "opening": "ab08bdc4390688ed55123c0c11bdc4bfb295895aad8bcc3234e3e4d42d051676",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261216T195718Z": {
+  "tag": "civvis-t12-20261216T195718Z",
+  "label": "holdout",
+  "tape": "11d0c543dca064a5aedf6e5f7cdee62acd908e1f016abeadf50e059476e7699f",
+  "game_seed": -1155528320,
+  "map_seed": -1155528319,
+  "opening": "9a0edbfe49705a31ae4d310cabdf4dd7a706fa7372a5e0a2e5107ddd5088e86e",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261216T203122Z": {
+  "tag": "civvis-t12-20261216T203122Z",
+  "label": "holdout",
+  "tape": "4825cffc0cf6b2ffe69969edc65489ef59be97cb20d790f2db147a956ecd2578",
+  "game_seed": 2094602496,
+  "map_seed": 2094602497,
+  "opening": "fb7d2e63a561110e6975dfbbc63ca932237472870a6188261d23706e1e78da72",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261216T210358Z": {
+  "tag": "civvis-t12-20261216T210358Z",
+  "label": "holdout",
+  "tape": "b78e612fcf008f2f94ae17f519d9b6dfe60e8644825fa23deacf0ac9b28f1459",
+  "game_seed": 189766016,
+  "map_seed": 189766017,
+  "opening": "15e15a8565f874f70f2047d294e559658e8bffe7152dcde0e80f7e23f548b938",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261216T213656Z": {
+  "tag": "civvis-t12-20261216T213656Z",
+  "label": "holdout",
+  "tape": "b2e1bd8c186e99b843f7da98462bf7a99382b2d433fcd6f55d87d7c69897d105",
+  "game_seed": -1515070464,
+  "map_seed": -1515070463,
+  "opening": "f6ecd4d8a51e32adda7c0c86f2587298b1bc9fededb6b475b65219cd434e8693",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261216T232714Z": {
+  "tag": "civvis-t12-20261216T232714Z",
+  "label": "holdout",
+  "tape": "3ba6f4c45607c4e216e87ee08edcc23e4214106c6363ff05a4afb64931daf473",
+  "game_seed": 240420096,
+  "map_seed": 240420097,
+  "opening": "a451fdbc0baaf5cc1d424114805f2caec56ef17bd331d33b2c9d2db0bf534017",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261217T011231Z": {
+  "tag": "civvis-t12-20261217T011231Z",
+  "label": "holdout",
+  "tape": "b2a2861a0a6d1f85051919066a95e8687368410bd1793a56c7051c2baea388ff",
+  "game_seed": -1004089344,
+  "map_seed": -1004089343,
+  "opening": "ba6bacd790ab4cc06190f72a665a34df00b87ab7007cc749f8685d8663b7441c",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261220T082237Z": {
+  "tag": "civvis-t12-20261220T082237Z",
+  "label": "holdout",
+  "tape": "a93904bb7866bb1653205fbbe25037df94c7b88b3f3e573467ac8a7ba73d8ecf",
+  "game_seed": 1542593408,
+  "map_seed": 1542593409,
+  "opening": "0b0038370496824eb88be8aee930abbce95639fb8c1984394ab545cf2295e386",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T083418Z": {
+  "tag": "civvis-t12-20261220T083418Z",
+  "label": "holdout",
+  "tape": "b85d3a0acb3f4fbdc8cc9fff4b59ad29afd4f479ffec88268ac8ac7444bbea08",
+  "game_seed": 192658816,
+  "map_seed": 192658817,
+  "opening": "7b2d5c8f04c50f93270ff6fa947047d5548c4c3749db19a6ea154955d5e79413",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261220T100353Z": {
+  "tag": "civvis-t12-20261220T100353Z",
+  "label": "holdout",
+  "tape": "2836b799d14c69fb7b5b3c033a85009d80b94abc2f6e579adc7bc838ab9e8836",
+  "game_seed": 2133051264,
+  "map_seed": 2133051265,
+  "opening": "26df01217d5e67adcb64ddbc18b4dd54f4fdf4816d7c44916d10d4c44b19db44",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261220T104509Z": {
+  "tag": "civvis-t12-20261220T104509Z",
+  "label": "holdout",
+  "tape": "e0ed07438024395240bb1a58b8955f8f5caec0de487f313d9266ce2b1666f52d",
+  "game_seed": 1113247488,
+  "map_seed": 1113247489,
+  "opening": "00d1bb19b5049b617360d75cea46cb7b8c64dba828cf16774d2048ed0b0e4b59",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T105534Z": {
+  "tag": "civvis-t12-20261220T105534Z",
+  "label": "holdout",
+  "tape": "9711765912d190647d1e4ffb39d34f40bf34c2d5c77a17b8bd718e68358b1ab2",
+  "game_seed": -1216687104,
+  "map_seed": -1216687103,
+  "opening": "9592ebac5d85c87de55f45b73e4fbad9549b6da3b6961e08925808051e173d31",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261220T122446Z": {
+  "tag": "civvis-t12-20261220T122446Z",
+  "label": "holdout",
+  "tape": "f76fc3b6fb2534824224224a8cffa79904cc0291cfdc7bf4d98aa6f161677e74",
+  "game_seed": 763705344,
+  "map_seed": 763705345,
+  "opening": "a432827e51cf4e8a7d950102c9702b000458e4ec9e55153000ed3014ba78ea33",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T135642Z": {
+  "tag": "civvis-t12-20261220T135642Z",
+  "label": "holdout",
+  "tape": "0661a1723634bab3c9da4afcdbc4c615ae4635d8fc51889574c975db1b180349",
+  "game_seed": 59130496,
+  "map_seed": 59130497,
+  "opening": "fa79d54be2055a49bbec8c949f615cdf4362d0fc4424506c3dcf8fa64e41cd97",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261220T141023Z": {
+  "tag": "civvis-t12-20261220T141023Z",
+  "label": "holdout",
+  "tape": "2033d0de71d0920f1a02d77788ea5db9e78f8ba78ccf9c53e480002f66a60965",
+  "game_seed": -300804096,
+  "map_seed": -300804095,
+  "opening": "e2ce99298a6671e059b3c05de5f8d6df0170802a53158f08f6c19b4c2c5a0b0e",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T151253Z": {
+  "tag": "civvis-t12-20261220T151253Z",
+  "label": "holdout",
+  "tape": "fa5f782ea63fba4a82f49d21314ef3c33fd0abccb21ccec1904cbf4505b0d22d",
+  "game_seed": -1445509760,
+  "map_seed": -1445509759,
+  "opening": "467efa1542a88c4907dc78dd3112adbb39648ed7912cf12fb599bbf5fd615ec4",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261220T161342Z": {
+  "tag": "civvis-t12-20261220T161342Z",
+  "label": "holdout",
+  "tape": "1dd9672ff9c75266b1ec77838d2269cf496e468d822154ca3678c9f128bb3533",
+  "game_seed": 674751872,
+  "map_seed": 674751873,
+  "opening": "8b31919d993e12c158184f1b2571c970697be4fca16ef139d9a9a53b33682ae2",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T183325Z": {
+  "tag": "civvis-t12-20261220T183325Z",
+  "label": "holdout",
+  "tape": "9d36c768af29353a064124d8e785a29ea79e74446acc0aba03500195020c81af",
+  "game_seed": -1394594048,
+  "map_seed": -1394594047,
+  "opening": "1531e42d482e071a95196d6f0f7d1cafafd1442358c8f4a16bf84c246c8b9ed2",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T190321Z": {
+  "tag": "civvis-t12-20261220T190321Z",
+  "label": "holdout",
+  "tape": "8f4ab3f6513105aae6747787f7ba575f67cd54fbf9a2c82b4f0a6916e5c03ad1",
+  "game_seed": -614463232,
+  "map_seed": -614463231,
+  "opening": "7850142b900a56c0a528369c7f466ae979dd8ef408bbf29a5359e58a8b702a97",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T204120Z": {
+  "tag": "civvis-t12-20261220T204120Z",
+  "label": "holdout",
+  "tape": "0c84dbf00f87dbe9221a394bde056b5d21281084c66735f4d1ee933228772b72",
+  "game_seed": -1954005376,
+  "map_seed": -1954005375,
+  "opening": "fc3161f56c760d5c4bbca21fdae72f0c538e24fd5cb360a3c570e5bf5aa4f722",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T213945Z": {
+  "tag": "civvis-t12-20261220T213945Z",
+  "label": "holdout",
+  "tape": "418951796167f6fd839ebe1668270daf277a028de91c06b5cc0d83e01dc5a77e",
+  "game_seed": -1263743744,
+  "map_seed": -1263743743,
+  "opening": "bdbecad9d2f31ad15688f87d3efab8ad6fef31901eb1a2eb1daa0f4db8575866",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261220T225428Z": {
+  "tag": "civvis-t12-20261220T225428Z",
+  "label": "holdout",
+  "tape": "bda7ed57447b0cf2cca40fdda8f982928a160ec5a943adf99ca8c0bf614377b1",
+  "game_seed": 616583296,
+  "map_seed": 616583297,
+  "opening": "4330a6d8f7fa1925340fca74381643158827d3f27fb0c247ef818e7b3bc51510",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261220T232724Z": {
+  "tag": "civvis-t12-20261220T232724Z",
+  "label": "holdout",
+  "tape": "3726b0f8f54865068ba9bb18d6e0a3ee4dcf8d63ecdeca85576e0e7893a16280",
+  "game_seed": -1098253184,
+  "map_seed": -1098253183,
+  "opening": "ca0549ed3e00f8ef274a390ea7c0b9a1913e4e2943ca69f225d8c13454d925e5",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "domination"
+ },
+ "civvis-t12-20261221T010720Z": {
+  "tag": "civvis-t12-20261221T010720Z",
+  "label": "holdout",
+  "tape": "d1e66420bcc3fbd64e35f68bb1101c27ac4c9ac6f28379f6d407b33bcb7208e4",
+  "game_seed": -1277795328,
+  "map_seed": -1277795327,
+  "opening": "c661edb1c3ff0ef6b1359f70b2c1b12cc4bbd32f99d402677af41aacd205e27d",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261221T013606Z": {
+  "tag": "civvis-t12-20261221T013606Z",
+  "label": "holdout",
+  "tape": "98cd8c960eca081b727b596d76dcb555be03a651f8c19967c3029ab1227d879d",
+  "game_seed": -1187664512,
+  "map_seed": -1187664511,
+  "opening": "1898b0c1de214f24cfc8a144d3b729424b536b1186b41669004145c71b6e4064",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261221T051321Z": {
+  "tag": "civvis-t12-20261221T051321Z",
+  "label": "holdout",
+  "tape": "0820ef3f48d0022c96c9daf99e45ba388665a86a8b7c949ed907eebb96592050",
+  "game_seed": 1583316608,
+  "map_seed": 1583316609,
+  "opening": "8bdf81342213a22017500ed7ee4a9af8304ef78f9b995b6fea09daf977bf63be",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261222T103440Z": {
+  "tag": "civvis-t12-20261222T103440Z",
+  "label": "holdout",
+  "tape": "669c1e04b0b6bce2d7ad33008d2a9a8646b3f0e6a3a2336df3d3ef82ac78cad9",
+  "game_seed": 551361792,
+  "map_seed": 551361793,
+  "opening": "82ca98b4596f76cb9e15fd3135c42416456588bbfc0f28998fddb65ff7367ee9",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261222T133547Z": {
+  "tag": "civvis-t12-20261222T133547Z",
+  "label": "holdout",
+  "tape": "f6d72b0388a85323b3f96ff6f70c8a46f70f57f2c39f31eda1fcd888f8e362ce",
+  "game_seed": 1847179392,
+  "map_seed": 1847179393,
+  "opening": "4795ea93ff2f2b23e1115c4faea770c5ef33cd7d65b0cb9fef11b99b4ca0429b",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261222T154244Z": {
+  "tag": "civvis-t12-20261222T154244Z",
+  "label": "holdout",
+  "tape": "d7ee8466f2034d56de988d0b2be2a6e8ff4d0d7757ebb9a3fceb862f3c317bfa",
+  "game_seed": 767768064,
+  "map_seed": 767768065,
+  "opening": "994e3917061dd9c64ec582b27be766938b9f42b8a2bbc93d900f8bfd4c45a9ac",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-t12-20261222T192525Z": {
+  "tag": "civvis-t12-20261222T192525Z",
+  "label": "holdout",
+  "tape": "f92a1fe2022596d7af803b0284dd11708ed192785960f85420f82de74221695a",
+  "game_seed": 1223781888,
+  "map_seed": 1223781889,
+  "opening": "9073eea08e56f8a174c6ddee6ca33c2b4c44fda6dc7866202ba45a5b6eec8040",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "religious"
+ },
+ "civvis-20261223T042011Z": {
+  "tag": "civvis-20261223T042011Z",
+  "label": "recent",
+  "tape": "0ee9b5554c8b9768abc8369245978ff06cf1746872b27e4303462ed39b1b5847",
+  "game_seed": -108765312,
+  "map_seed": -108765311,
+  "opening": "86470ddc6a2f69f034ddc0d83a7d056a0b91ee825e8c7e9a5fbb7d7e6e204d74",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-20261223T043102Z": {
+  "tag": "civvis-20261223T043102Z",
+  "label": "recent",
+  "tape": "64f3c3f4910a5fedb0880bd09c786e310c190981ae54365249f8732a60eb15f9",
+  "game_seed": 2116267392,
+  "map_seed": 2116267393,
+  "opening": "c4f02b157191b91442587adba630546de1714c8d07ac2e6823cd75b4f5c98c7f",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261223T044323Z": {
+  "tag": "civvis-20261223T044323Z",
+  "label": "recent",
+  "tape": "4b18b48ea6e1fdde55963c7f51d4de7e247e1de6395957343588b8f848b9145f",
+  "game_seed": 946332800,
+  "map_seed": 946332801,
+  "opening": "d3a4d06a7990f210c46e2be456c89bdea3684f9f7d8e0cf4b690e6ef3b181334",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261223T045429Z": {
+  "tag": "civvis-20261223T045429Z",
+  "label": "recent",
+  "tape": "7eece9ea03927aa3dff1ef31aecc1a87032808978135c667e1bdc1054f523c6f",
+  "game_seed": -993601792,
+  "map_seed": -993601791,
+  "opening": "9d789418ab2fc44f5751da0c4ef946fa3292d02353d62664ed7d8f7e65afb3a1",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-20261223T054123Z": {
+  "tag": "civvis-20261223T054123Z",
+  "label": "recent",
+  "tape": "016f84d0240f3bb47d01eb659972302c386e27b68f2e77d33ea7a126ae01db66",
+  "game_seed": 1376594432,
+  "map_seed": 1376594433,
+  "opening": "60283be3218b1058951339c4cf06e845aadf74dd2f0736d123fac9176de53c11",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261223T055317Z": {
+  "tag": "civvis-20261223T055317Z",
+  "label": "recent",
+  "tape": "05390b52b738de85f2a4b7f6ced727cefbf126e721135910c6c2fb0826b76716",
+  "game_seed": -73340160,
+  "map_seed": -73340159,
+  "opening": "5449c5daa1c1c481dd26459a83ae80f3d9c37eb2cac5f70709d56f381c825d57",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-20261223T060358Z": {
+  "tag": "civvis-20261223T060358Z",
+  "label": "recent",
+  "tape": "29b2b7f083a96afa110af1d36657d6dc4af531bd40005f7a7ed7160baf032357",
+  "game_seed": 2021692544,
+  "map_seed": 2021692545,
+  "opening": "0cf38196f94d8eba56c39479c9e9e38127185f73c1b4e25fbbba4c7b9a793d90",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-20261223T063452Z": {
+  "tag": "civvis-20261223T063452Z",
+  "label": "recent",
+  "tape": "65ad16cc24572027903b9ee48063f7981fa1e40716077c7d5f5df7a24eeb477b",
+  "game_seed": -903143936,
+  "map_seed": -903143935,
+  "opening": "25b491503076d9b1bcd7b2aaee89336380b04206910101f682958ceebf36f97d",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-20261223T072510Z": {
+  "tag": "civvis-20261223T072510Z",
+  "label": "recent",
+  "tape": "8fd38cf5977ee878b5c0d540d5ebf002c4db5417504faf2d10dd63b55055d7d9",
+  "game_seed": -787915008,
+  "map_seed": -787915007,
+  "opening": "5f1adaa474b4fc960c3e9eae7423fe8dbb1805176fa212ebfc0c03f8640c627c",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261223T085519Z": {
+  "tag": "civvis-20261223T085519Z",
+  "label": "recent",
+  "tape": "1963f069ab6db1549d712455aaa4488523cce137266726f7948243248f92df77",
+  "game_seed": 1762477440,
+  "map_seed": 1762477441,
+  "opening": "8bb83988a8038fea75fbcb06eb92b345f0520d2a70ab5fc0e2aed60d77a3dc15",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261224T002222Z": {
+  "tag": "civvis-20261224T002222Z",
+  "label": "recent",
+  "tape": "95a58707a77dd6a88691f0c55b0505573705b2328a939b87045be75cdcfaf345",
+  "game_seed": -363271040,
+  "map_seed": -363271039,
+  "opening": "19ff22679c685e5867910036c2d8a33d50c1697c3939b8b7fe36b5ec21e01f79",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261224T004640Z": {
+  "tag": "civvis-20261224T004640Z",
+  "label": "recent",
+  "tape": "a79bcab2696d329e9c19b22b3d20bc2812387ab6edcf013f82a1958fc6b5c958",
+  "game_seed": 1341827072,
+  "map_seed": 1341827073,
+  "opening": "a1dcddde767eadc5c8e7a04bf657261e16a5257b1c66bcfcb74ea06618378c40",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261224T011144Z": {
+  "tag": "civvis-20261224T011144Z",
+  "label": "recent",
+  "tape": "f881efc7193ae88156f51a8d417522dde1346306faabe93c15a00b6fbca97974",
+  "game_seed": -798042112,
+  "map_seed": -798042111,
+  "opening": "e07be8c9e195160e6f76dce840ad9373aed55823b12c0416e61a881f9a553aa3",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261224T012734Z": {
+  "tag": "civvis-20261224T012734Z",
+  "label": "recent",
+  "tape": "ec96f3ac115d70a326f86735228715c9819a40aaf9c29da196761e946d56807a",
+  "game_seed": 122023296,
+  "map_seed": 122023297,
+  "opening": "1cfdc84394caedc974d6e1fbab073a133430111ada9a019ec77fc2d1d9216fc5",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261224T021453Z": {
+  "tag": "civvis-20261224T021453Z",
+  "label": "recent",
+  "tape": "f72f02db2e70fea6a8a4775644dab46a6c673dfddbc3ca77f4c2bfa3483b1971",
+  "game_seed": -1572747776,
+  "map_seed": -1572747775,
+  "opening": "b59ee66329cc0884835835aaa4a1cf9a1bcb689370d00f80cb932122f874c0ad",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-20261224T024734Z": {
+  "tag": "civvis-20261224T024734Z",
+  "label": "recent",
+  "tape": "616e90d70fbcb90733a5aafbba82d4bec0a76cdcb92906ebfbd118ca2a393306",
+  "game_seed": 867383040,
+  "map_seed": 867383041,
+  "opening": "0b4628a4e4498cbf23e010109df248bde403bed4ce79362f53ccb105b4e8447c",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "religious"
+ },
+ "civvis-t11-20261229T000810Z": {
+  "tag": "civvis-t11-20261229T000810Z",
+  "label": "recent",
+  "tape": "362ceef97345f34bd62c0b4608d2d4ddc05683192502d1681c19b4041beab988",
+  "game_seed": -930436224,
+  "map_seed": -930436223,
+  "opening": "2f54dc7562d44974a783285039870837f7c8a088823ab0cc6e1cec6e96607dcc",
+  "level": "DIFFICULTY_IMMORTAL",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261225T081718Z": {
+  "tag": "civvis-t12-20261225T081718Z",
+  "label": "recent",
+  "tape": "8292c1e6ca17b274592f71325cf06bf9e02100060ab3e76fb61331c54148bfc6",
+  "game_seed": 1870460928,
+  "map_seed": 1870460929,
+  "opening": "15f888b0b493a05043b9fe6c4ce0b5e16070c455827184c8266e1edec3d6fad9",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261225T083604Z": {
+  "tag": "civvis-t12-20261225T083604Z",
+  "label": "recent",
+  "tape": "1b22ac3c80b2517bbdaa535a74bcbe382d164d989382b7ade42957a9fa84a886",
+  "game_seed": 265559040,
+  "map_seed": 265559041,
+  "opening": "f6c70279090396dc563a0a8241ef33b58594d0a69fb8afd65fcb193ba137fc49",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261225T085238Z": {
+  "tag": "civvis-t12-20261225T085238Z",
+  "label": "recent",
+  "tape": "0eaf9acdcf444926a02a526cc5fe98f3e3f2ec75f66b38706777c5a1d5f0dbe2",
+  "game_seed": 1595624448,
+  "map_seed": 1595624449,
+  "opening": "8d3dce0f866060227810bf69454105849321c1c92bdb9779f6dda4906cdadb25",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261225T090806Z": {
+  "tag": "civvis-t12-20261225T090806Z",
+  "label": "recent",
+  "tape": "57fcef33e857c19ac807e6b06a2bf47cbdb2d2184e87347067a4cc976d427bdc",
+  "game_seed": -2029277440,
+  "map_seed": -2029277439,
+  "opening": "927b331793622949aebbd0db9bd6ead3686622a2c7d38c50aac765c92a64e60f",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261225T094553Z": {
+  "tag": "civvis-t12-20261225T094553Z",
+  "label": "recent",
+  "tape": "d7123f266bb975878f8c135d15192f0cc20f4fe63972e6338718967e92a011f2",
+  "game_seed": -794113920,
+  "map_seed": -794113919,
+  "opening": "698c741c19bb9e411edde454c2e55dffd1309b2f3ff5cb27836ab19bea70cf1f",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261225T100353Z": {
+  "tag": "civvis-t12-20261225T100353Z",
+  "label": "recent",
+  "tape": "76643500f9c73df774f47630f788751d3ae1b75b37ebaba0a28eb766525ed253",
+  "game_seed": 1395951488,
+  "map_seed": 1395951489,
+  "opening": "3163c8a151344639f8d72a50fb0a7d049c823413c6e117b7444fb1fc90efec3b",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261228T183436Z": {
+  "tag": "civvis-t12-20261228T183436Z",
+  "label": "recent",
+  "tape": "0fb72245d195fbc63d1a289c3027abebeaf3cf3589d018e938a22e5c9cfab2da",
+  "game_seed": 773026688,
+  "map_seed": 773026689,
+  "opening": "67abd145397d81d7621f9832749d912cecae77d26a4676d1c15275a4c7a779af",
+  "level": "DIFFICULTY_IMMORTAL",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T185529Z": {
+  "tag": "civvis-t12-20261228T185529Z",
+  "label": "recent",
+  "tape": "65c46ad78f448fb5d32befdcbe1dd6ece7755e568c140d7dd3367ec640a06754",
+  "game_seed": 418124800,
+  "map_seed": 418124801,
+  "opening": "a216f0b0531f855dd743f2f4a9abc32d3c86d84a2e2e2718f279feee55ba28d5",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261228T191416Z": {
+  "tag": "civvis-t12-20261228T191416Z",
+  "label": "recent",
+  "tape": "93caf1e839ffcf8f794e91b5ffb52c46130ae6f93cf6381fed81c82bdd7267ea",
+  "game_seed": -1196777088,
+  "map_seed": -1196777087,
+  "opening": "968d6a1cceb3b0822df6d7a863dcbb97ad239d7ba875c76844497357bd04a84f",
+  "level": "DIFFICULTY_EMPEROR",
+  "lane": "religious"
+ },
+ "civvis-t12-20261228T194208Z": {
+  "tag": "civvis-t12-20261228T194208Z",
+  "label": "recent",
+  "tape": "200627d972b971247b3505d2fb3691670669a637e5dbe911d2bd88cb8c9bfa25",
+  "game_seed": -1476646272,
+  "map_seed": -1476646271,
+  "opening": "584d6968b3e836541c6333faf8a856b610996fbc7d97bddc90a2736726375129",
+  "level": "DIFFICULTY_IMMORTAL",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261228T204141Z": {
+  "tag": "civvis-t12-20261228T204141Z",
+  "label": "recent",
+  "tape": "f9761ae3648023962acb38526458381b675e26c841cba1a47de1af0507bd857b",
+  "game_seed": -356384640,
+  "map_seed": -356384639,
+  "opening": "644590bfc944d32f48d430e428eca9a1d6fa309669db58f76f54504a56a247dd",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261228T205550Z": {
+  "tag": "civvis-t12-20261228T205550Z",
+  "label": "recent",
+  "tape": "f5d77464df5215bc79d8d9e089ed0d3a24ddb6f9caaf886571aab80048b46fea",
+  "game_seed": -446319232,
+  "map_seed": -446319231,
+  "opening": "4329721c3d7002ea1ef7a1854c919382f0e31c528da1aa4772725510de799802",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261228T214031Z": {
+  "tag": "civvis-t12-20261228T214031Z",
+  "label": "recent",
+  "tape": "9dfc288384e2e5976c1af9ddf491b477e8a8353db8f48269119e8055ca5efecc",
+  "game_seed": 583876992,
+  "map_seed": 583876993,
+  "opening": "77a25c984d36ee6cd8befc767fc612105632c3df7e80c7c4ed851307bb6e80dc",
+  "level": "DIFFICULTY_EMPEROR",
+  "lane": "science"
+ },
+ "civvis-t12-20261228T221024Z": {
+  "tag": "civvis-t12-20261228T221024Z",
+  "label": "recent",
+  "tape": "1787610c629089bfc13b7b382b3143563d53f5af9cbd603b9b48415f40df5205",
+  "game_seed": 1624007808,
+  "map_seed": 1624007809,
+  "opening": "4c6f70a2e05b1a64465e109ac93b09165981ffba196bf74c207b006dc627c6b2",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261228T231750Z": {
+  "tag": "civvis-t12-20261228T231750Z",
+  "label": "recent",
+  "tape": "1862a21b172b35c949cfc91725e9eface76159627350d003019081173e8eea6d",
+  "game_seed": -1135665152,
+  "map_seed": -1135665151,
+  "opening": "7e7f89f3400eec7788f27c25aacd1fcb9deb3c86299d9d6f6936398dd717eb74",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261228T232903Z": {
+  "tag": "civvis-t12-20261228T232903Z",
+  "label": "recent",
+  "tape": "2427ee1b1e47b562185a19c2891da4aa6628673c272663c9dd4787849d2d46ee",
+  "game_seed": 1419367552,
+  "map_seed": 1419367553,
+  "opening": "b4df1587aa813549606b38e7c5749ce02e9e6710aa8023e8f9d8fc2d61c408c0",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261228T234628Z": {
+  "tag": "civvis-t12-20261228T234628Z",
+  "label": "recent",
+  "tape": "df4dfeaa391025d477a155de42c9280291926154c61f9c15c5b44ec55ec4c1bc",
+  "game_seed": -135534336,
+  "map_seed": -135534335,
+  "opening": "88512e7408ab46ba8dfb43ec1fa89aab7df329885985e9bd2884a114c5f8254b",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "science"
+ },
+ "civvis-t12-20261229T004333Z": {
+  "tag": "civvis-t12-20261229T004333Z",
+  "label": "recent",
+  "tape": "6d32479b7e0595a05888bb780a953452d8497495dc370f39ac46b1c0be2bd6b6",
+  "game_seed": -1195272704,
+  "map_seed": -1195272703,
+  "opening": "a43f04ced29aa300191068a048c09f58c375649857277b0ba51824b5e575e082",
+  "level": "DIFFICULTY_IMMORTAL",
+  "lane": "religious"
+ },
+ "civvis-t12-20261229T013956Z": {
+  "tag": "civvis-t12-20261229T013956Z",
+  "label": "recent",
+  "tape": "e93200ce9b69a0f9649e452310c8929ce33f100bd278619f2d916be7e8087410",
+  "game_seed": -1785011072,
+  "map_seed": -1785011071,
+  "opening": "cbc4890540718e010b27f04cb5170154395c69c25590520871800931266d2a94",
+  "level": "DIFFICULTY_EMPEROR",
+  "lane": "diplomatic"
+ },
+ "civvis-t12-20261229T015807Z": {
+  "tag": "civvis-t12-20261229T015807Z",
+  "label": "recent",
+  "tape": "84b865fe45de742c077661e4907c0782df324c8e9aa0310a646f7cd1b52b8341",
+  "game_seed": 585054336,
+  "map_seed": 585054337,
+  "opening": "54dfd29846a942d87a85fc832af68e7690914ac640462c95862f82cee0940983",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261229T035818Z": {
+  "tag": "civvis-t12-20261229T035818Z",
+  "label": "recent",
+  "tape": "cd05e5863702e0deafade15b01421943eda5dde29c8154142460aeffea512afc",
+  "game_seed": -299389696,
+  "map_seed": -299389695,
+  "opening": "21463e27e58da1e681971b293b35bef66f35dd60f5ab418778b97e53093e4e98",
+  "level": "DIFFICULTY_KING",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261229T044437Z": {
+  "tag": "civvis-t12-20261229T044437Z",
+  "label": "recent",
+  "tape": "3fe31bec1d42fb224cf9ded654ed8b14c375267e7379db3742add7fda25f82b6",
+  "game_seed": 1670806528,
+  "map_seed": 1670806529,
+  "opening": "694e78a5c3823efb6f8fc8af35b568419dcd50d0dbfb75451b56faa5ca125a7b",
+  "level": "DIFFICULTY_KING",
+  "lane": "religious"
+ },
+ "civvis-t12-20261229T045909Z": {
+  "tag": "civvis-t12-20261229T045909Z",
+  "label": "recent",
+  "tape": "5182826c20ac887f806216b15152b25e33fc23be6b586a7a10cc413cdbb65d5a",
+  "game_seed": 1820871936,
+  "map_seed": 1820871937,
+  "opening": "b69ff6273684cf3be2dd4bd8808c07f8d510e79cb6129234693803b8e3e5b568",
+  "level": "DIFFICULTY_IMMORTAL",
+  "lane": "civvis"
+ },
+ "civvis-t12-20261230T043633Z": {
+  "tag": "civvis-t12-20261230T043633Z",
+  "label": "recent",
+  "tape": "d516ce755477d2e888bf3f7fe6e9505c50f90967c52481353277f3734d5c86b4",
+  "game_seed": 1827347328,
+  "map_seed": 1827347329,
+  "opening": "133e94232359f34eb0064c84a87b849f52c9ee1d4cff7f5451017d1873b2d229",
+  "level": "DIFFICULTY_PRINCE",
+  "lane": "culture"
+ },
+ "civvis-t12-20261230T045335Z": {
+  "tag": "civvis-t12-20261230T045335Z",
+  "label": "recent",
+  "tape": "cac64889251b98ce1170490f665b480dd0e9a1d82f2546e0c00eea481a15d08a",
+  "game_seed": -827554560,
+  "map_seed": -827554559,
+  "opening": "cfe0a007fcd69d61daee1854fd7634deeef6fc23084264b9d4d631871f38dd7d",
+  "level": "DIFFICULTY_IMMORTAL",
+  "lane": "science"
+ },
+ "civvis-t12-20261230T050730Z": {
+  "tag": "civvis-t12-20261230T050730Z",
+  "label": "recent",
+  "tape": "ee69def18680cc7892506847c9f06320c03fa0faf72451ef842593ba90430b6a",
+  "game_seed": -1067489152,
+  "map_seed": -1067489151,
+  "opening": "98e0a48dbde36a1d284f5bd459adaa1551c0ed9330ccb9d95290f824a7f80ef2",
+  "level": "DIFFICULTY_DEITY",
+  "lane": "science"
+ },
+ "civvis-t12-20261230T052357Z": {
+  "tag": "civvis-t12-20261230T052357Z",
+  "label": "recent",
+  "tape": "97bf0681b211ab06388bafbe956cb32345af26a24e2071f2f55d346a28fc839b",
+  "game_seed": 212576256,
+  "map_seed": 212576257,
+  "opening": "893b161c904cb57b42c40939102dc9802a9a0733a3095694d153bb8961a103ec",
+  "level": "DIFFICULTY_IMMORTAL",
+  "lane": "diplomatic"
+ }
+}

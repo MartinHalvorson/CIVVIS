@@ -1,0 +1,4434 @@
+[
+ {
+  "t": 160,
+  "tag": "civvis-20261223T042011Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 396,
+  "gpt": 276.25,
+  "lux": {
+   "RESOURCE_DYES": 3,
+   "RESOURCE_GYPSUM": 3,
+   "RESOURCE_INCENSE": 4,
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_MERCURY": 1,
+   "RESOURCE_TURTLES": 2
+  },
+  "unpriced": [
+   "1"
+  ],
+  "menu": {
+   "1": [
+    "RESOURCE_PEARLS"
+   ],
+   "2": [],
+   "3": [
+    "RESOURCE_COTTON",
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_PEARLS",
+    "RESOURCE_TRUFFLES"
+   ],
+   "4": [
+    "RESOURCE_TRUFFLES"
+   ],
+   "5": [
+    "RESOURCE_COTTON",
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_TRUFFLES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 5,
+    "want": "RESOURCE_COTTON;RESOURCE_INCENSE=1,RESOURCE_DYES=1",
+    "reason": "asked",
+    "ceiling": 275,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TRUFFLES",
+    "reason": "asked",
+    "ceiling": 150,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_PEARLS",
+    "reason": "asked",
+    "ceiling": 150,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY;RESOURCE_INCENSE=1,RESOURCE_DYES=1"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "5",
+   "4",
+   "1"
+  ],
+  "observed": {
+   "5": "RESOURCE_COTTON",
+   "4": "RESOURCE_TRUFFLES",
+   "1": "RESOURCE_PEARLS"
+  },
+  "new": [
+   "4",
+   "5",
+   "1"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 88,
+  "tag": "civvis-20261223T043102Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 77,
+  "gpt": 18.2109,
+  "lux": {
+   "RESOURCE_INCENSE": 1,
+   "RESOURCE_TEA": 3,
+   "RESOURCE_WHALES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "3": [
+    "RESOURCE_FURS",
+    "RESOURCE_OLIVES"
+   ],
+   "4": [
+    "RESOURCE_OLIVES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_FURS;RESOURCE_TEA=1",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_OLIVES",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY;RESOURCE_TEA=1"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "3",
+   "4"
+  ],
+  "observed": {
+   "3": "RESOURCE_FURS",
+   "4": "RESOURCE_OLIVES"
+  },
+  "new": [
+   "4",
+   "3"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 142,
+  "tag": "civvis-20261223T043102Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 766,
+  "gpt": 147.117,
+  "lux": {
+   "RESOURCE_DYES": 1,
+   "RESOURCE_INCENSE": 1,
+   "RESOURCE_TEA": 5,
+   "RESOURCE_WHALES": 2
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_HONEY",
+    "RESOURCE_JADE"
+   ],
+   "2": [
+    "RESOURCE_COCOA",
+    "RESOURCE_COFFEE",
+    "RESOURCE_COTTON"
+   ],
+   "3": [
+    "RESOURCE_FURS",
+    "RESOURCE_OLIVES"
+   ],
+   "4": [
+    "RESOURCE_OLIVES"
+   ],
+   "5": [
+    "RESOURCE_AMBER",
+    "RESOURCE_COTTON",
+    "RESOURCE_DIAMONDS"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 5,
+    "want": "RESOURCE_DIAMONDS;RESOURCE_TEA=1,RESOURCE_WHALES=1",
+    "reason": "asked",
+    "ceiling": 245,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "want": "RESOURCE_FURS",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_JADE",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_OLIVES",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY;RESOURCE_TEA=1,RESOURCE_WHALES=1"
+   },
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "5",
+   "3",
+   "1",
+   "4"
+  ],
+  "observed": {
+   "5": "RESOURCE_DIAMONDS",
+   "3": "RESOURCE_FURS",
+   "1": "RESOURCE_JADE",
+   "4": "RESOURCE_OLIVES"
+  },
+  "new": [
+   "5",
+   "4",
+   "3",
+   "1"
+  ],
+  "bounds": [
+   4,
+   4,
+   4
+  ]
+ },
+ {
+  "t": 118,
+  "tag": "civvis-20261224T002222Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 223,
+  "gpt": 72.0859,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_COTTON": 2,
+   "RESOURCE_GYPSUM": 1,
+   "RESOURCE_INCENSE": 1,
+   "RESOURCE_IVORY": 2,
+   "RESOURCE_PEARLS": 2,
+   "RESOURCE_TEA": 2,
+   "RESOURCE_TRUFFLES": 3
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_COCOA"
+   ],
+   "2": [
+    "RESOURCE_SUGAR"
+   ],
+   "3": [],
+   "4": [
+    "RESOURCE_COCOA",
+    "RESOURCE_COFFEE"
+   ],
+   "5": []
+  },
+  "deal_offer": [
+   {
+    "target": 2,
+    "want": "RESOURCE_SUGAR;RESOURCE_AMBER=1,RESOURCE_COTTON=1",
+    "reason": "asked",
+    "ceiling": 265,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_COCOA",
+    "reason": "asked",
+    "ceiling": 150,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "reason": "buy_no_luxury",
+    "ceiling": 150,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY;RESOURCE_AMBER=1,RESOURCE_COTTON=1"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "2",
+   "4",
+   "1"
+  ],
+  "observed": {
+   "2": "RESOURCE_SUGAR",
+   "4": "RESOURCE_COCOA",
+   "1": null
+  },
+  "new": [
+   "2",
+   "1",
+   "4"
+  ],
+  "bounds": [
+   2,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 148,
+  "tag": "civvis-20261224T012734Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 167,
+  "gpt": 46.207,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_COFFEE": 6,
+   "RESOURCE_HONEY": 1,
+   "RESOURCE_SALT": 5,
+   "RESOURCE_SPICES": 1,
+   "RESOURCE_TRUFFLES": 3,
+   "RESOURCE_TURTLES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_COTTON",
+    "RESOURCE_TEA"
+   ],
+   "2": [
+    "RESOURCE_COTTON",
+    "RESOURCE_SILVER",
+    "RESOURCE_TEA"
+   ],
+   "3": [
+    "RESOURCE_COTTON",
+    "RESOURCE_SILVER",
+    "RESOURCE_TEA"
+   ],
+   "4": [
+    "RESOURCE_CITRUS"
+   ],
+   "5": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_OLIVES",
+    "RESOURCE_TOBACCO",
+    "RESOURCE_TOYS"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_TEA;RESOURCE_COFFEE=1,RESOURCE_SALT=1",
+    "reason": "asked",
+    "ceiling": 285,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_TOBACCO",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_CITRUS",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [],
+  "order_failed": [],
+  "old": [
+   "1",
+   "5",
+   "4"
+  ],
+  "observed": {
+   "1": "RESOURCE_TEA",
+   "5": "RESOURCE_TOBACCO",
+   "4": "RESOURCE_CITRUS"
+  },
+  "new": [
+   "1",
+   "4",
+   "5"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 166,
+  "tag": "civvis-20261224T024734Z",
+  "frame": 0,
+  "cities": [
+   [
+    1,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 230,
+  "gpt": 130.664,
+  "lux": {
+   "RESOURCE_DYES": 4,
+   "RESOURCE_MARBLE": 2,
+   "RESOURCE_SPICES": 3,
+   "RESOURCE_SUGAR": 4,
+   "RESOURCE_TURTLES": 1
+  },
+  "unpriced": [
+   "2"
+  ],
+  "menu": {
+   "1": [
+    "RESOURCE_HONEY",
+    "RESOURCE_IVORY",
+    "RESOURCE_MERCURY",
+    "RESOURCE_TRUFFLES"
+   ],
+   "3": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_COCOA",
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_JADE"
+   ],
+   "4": [
+    "RESOURCE_PEARLS"
+   ],
+   "5": [
+    "RESOURCE_PEARLS",
+    "RESOURCE_TOYS"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_MERCURY;RESOURCE_DYES=1,RESOURCE_SUGAR=1",
+    "reason": "asked",
+    "ceiling": 245,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_PEARLS",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "reason": "buy_no_luxury",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY;RESOURCE_DYES=1,RESOURCE_SUGAR=1"
+   },
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "1",
+   "5",
+   "4"
+  ],
+  "observed": {
+   "1": "RESOURCE_MERCURY",
+   "5": "RESOURCE_PEARLS",
+   "4": null
+  },
+  "new": [
+   "1",
+   "4",
+   "5"
+  ],
+  "bounds": [
+   2,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 160,
+  "tag": "civvis-t11-20261229T000810Z",
+  "frame": 0,
+  "cities": [
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ]
+  ],
+  "gold": 364,
+  "gpt": 72.9531,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_CITRUS": 1,
+   "RESOURCE_COFFEE": 1,
+   "RESOURCE_GYPSUM": 2,
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_SILK": 1,
+   "RESOURCE_WINE": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "2": [
+    "RESOURCE_INCENSE",
+    "RESOURCE_TOBACCO"
+   ],
+   "3": [
+    "RESOURCE_TOBACCO"
+   ],
+   "4": [],
+   "5": []
+  },
+  "deal_offer": [
+   {
+    "target": 2,
+    "want": "RESOURCE_INCENSE",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "want": "RESOURCE_TOBACCO",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "2",
+   "3"
+  ],
+  "observed": {
+   "2": "RESOURCE_INCENSE",
+   "3": "RESOURCE_TOBACCO"
+  },
+  "new": [
+   "3",
+   "2"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 118,
+  "tag": "civvis-t12-20261225T085238Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 514,
+  "gpt": 150.488,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_COCOA": 1,
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_MARBLE": 1,
+   "RESOURCE_MERCURY": 1,
+   "RESOURCE_SUGAR": 3
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_OLIVES"
+   ],
+   "2": [
+    "RESOURCE_OLIVES",
+    "RESOURCE_TURTLES"
+   ],
+   "3": [
+    "RESOURCE_INCENSE"
+   ],
+   "4": []
+  },
+  "deal_offer": [
+   {
+    "target": 2,
+    "want": "RESOURCE_TURTLES;RESOURCE_SUGAR=1",
+    "reason": "asked",
+    "ceiling": 245,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_OLIVES",
+    "reason": "asked",
+    "ceiling": 245,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY;RESOURCE_SUGAR=1"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "2",
+   "1"
+  ],
+  "observed": {
+   "2": "RESOURCE_TURTLES",
+   "1": "RESOURCE_OLIVES"
+  },
+  "new": [
+   "1",
+   "2"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 214,
+  "tag": "civvis-t12-20261225T100353Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 694,
+  "gpt": 536.262,
+  "lux": {
+   "RESOURCE_COFFEE": 2,
+   "RESOURCE_INCENSE": 1,
+   "RESOURCE_SUGAR": 1,
+   "RESOURCE_WHALES": 3,
+   "RESOURCE_WINE": 2
+  },
+  "unpriced": [],
+  "menu": {
+   "2": [
+    "RESOURCE_COTTON",
+    "RESOURCE_GYPSUM",
+    "RESOURCE_OLIVES",
+    "RESOURCE_PEARLS",
+    "RESOURCE_TEA"
+   ],
+   "3": [
+    "RESOURCE_COTTON",
+    "RESOURCE_GYPSUM",
+    "RESOURCE_OLIVES",
+    "RESOURCE_PEARLS"
+   ],
+   "4": [
+    "RESOURCE_PEARLS"
+   ],
+   "5": [
+    "RESOURCE_IVORY",
+    "RESOURCE_PEARLS",
+    "RESOURCE_SILK",
+    "RESOURCE_SILVER",
+    "RESOURCE_SPICES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_COTTON;RESOURCE_COFFEE=1,RESOURCE_WINE=1",
+    "reason": "asked",
+    "ceiling": 245,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_PEARLS",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_SPICES",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_OLIVES",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY;RESOURCE_COFFEE=1,RESOURCE_WINE=1"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "3",
+   "4",
+   "5",
+   "2"
+  ],
+  "observed": {
+   "3": "RESOURCE_COTTON",
+   "4": "RESOURCE_PEARLS",
+   "5": "RESOURCE_SPICES",
+   "2": "RESOURCE_OLIVES"
+  },
+  "new": [
+   "4",
+   "3",
+   "5",
+   "2"
+  ],
+  "bounds": [
+   4,
+   4,
+   4
+  ]
+ },
+ {
+  "t": 142,
+  "tag": "civvis-t12-20261228T191416Z",
+  "frame": 0,
+  "cities": [
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 393,
+  "gpt": 148.523,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_CITRUS": 1,
+   "RESOURCE_FURS": 1,
+   "RESOURCE_GYPSUM": 1,
+   "RESOURCE_MERCURY": 1,
+   "RESOURCE_OLIVES": 2,
+   "RESOURCE_PEARLS": 3,
+   "RESOURCE_SALT": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_COFFEE",
+    "RESOURCE_COSMETICS",
+    "RESOURCE_IVORY"
+   ],
+   "2": [
+    "RESOURCE_IVORY"
+   ],
+   "3": [
+    "RESOURCE_INCENSE",
+    "RESOURCE_JEANS",
+    "RESOURCE_SPICES"
+   ],
+   "4": [
+    "RESOURCE_COFFEE",
+    "RESOURCE_IVORY",
+    "RESOURCE_MARBLE",
+    "RESOURCE_TOYS"
+   ],
+   "5": [
+    "RESOURCE_INCENSE",
+    "RESOURCE_SPICES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_INCENSE",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_SPICES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_COFFEE",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_IVORY",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 3,
+    "want": "RESOURCES:18",
+    "gave": "RESOURCE_INCENSE",
+    "pay": 58,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "5",
+   "1",
+   "2"
+  ],
+  "observed": {
+   "3": "RESOURCE_INCENSE",
+   "5": "RESOURCE_SPICES",
+   "1": "RESOURCE_COFFEE",
+   "2": "RESOURCE_IVORY"
+  },
+  "new": [
+   "3",
+   "5",
+   "2",
+   "1"
+  ],
+  "bounds": [
+   4,
+   4,
+   4
+  ]
+ },
+ {
+  "t": 148,
+  "tag": "civvis-t12-20261228T191416Z",
+  "frame": 0,
+  "cities": [
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 399,
+  "gpt": 77.25,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_FURS": 1,
+   "RESOURCE_GYPSUM": 1,
+   "RESOURCE_INCENSE": 1,
+   "RESOURCE_MERCURY": 1,
+   "RESOURCE_OLIVES": 2,
+   "RESOURCE_PEARLS": 3,
+   "RESOURCE_SALT": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_COFFEE",
+    "RESOURCE_COSMETICS",
+    "RESOURCE_IVORY"
+   ],
+   "2": [
+    "RESOURCE_IVORY"
+   ],
+   "3": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_JEANS",
+    "RESOURCE_SPICES"
+   ],
+   "4": [
+    "RESOURCE_COFFEE",
+    "RESOURCE_IVORY",
+    "RESOURCE_MARBLE",
+    "RESOURCE_TOYS"
+   ],
+   "5": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_SPICES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_CITRUS",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_IVORY",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "reason": "buy_no_luxury",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [],
+  "order_failed": [
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "1",
+   "2"
+  ],
+  "observed": {
+   "3": "RESOURCE_CITRUS",
+   "1": "RESOURCE_IVORY",
+   "2": null
+  },
+  "new": [
+   "3",
+   "2",
+   "1"
+  ],
+  "bounds": [
+   2,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 94,
+  "tag": "civvis-t12-20261228T194208Z",
+  "frame": 0,
+  "cities": [
+   [
+    2,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 157,
+  "gpt": 41.7031,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_SILK": 1,
+   "RESOURCE_SUGAR": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_DIAMONDS"
+   ],
+   "2": [
+    "RESOURCE_COTTON",
+    "RESOURCE_INCENSE",
+    "RESOURCE_SALT"
+   ],
+   "3": [
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_PEARLS"
+   ],
+   "5": [
+    "RESOURCE_TURTLES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_PEARLS;RESOURCE_IRON=5",
+    "reason": "asked",
+    "ceiling": 165,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_INCENSE",
+    "reason": "asked",
+    "ceiling": 165,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_TURTLES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_DIAMONDS",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 3,
+    "want": "RESOURCES:23",
+    "gave": "RESOURCE_PEARLS;RESOURCE_IRON=5",
+    "pay": 0,
+    "ceiling": 165,
+    "asked_verb": "LUXURY_ANY;RESOURCE_IRON=5",
+    "sent": true
+   },
+   {
+    "from": 2,
+    "want": "RESOURCES:18",
+    "gave": "RESOURCE_INCENSE",
+    "pay": 14,
+    "ceiling": 165,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   },
+   {
+    "from": 5,
+    "want": "RESOURCES:51",
+    "gave": "RESOURCE_TURTLES",
+    "pay": 16,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY;RESOURCE_IRON=5"
+   },
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "2",
+   "5",
+   "1"
+  ],
+  "observed": {
+   "3": "RESOURCE_PEARLS",
+   "2": "RESOURCE_INCENSE",
+   "5": "RESOURCE_TURTLES",
+   "1": "RESOURCE_DIAMONDS"
+  },
+  "new": [
+   "1",
+   "3",
+   "2",
+   "5"
+  ],
+  "bounds": [
+   4,
+   4,
+   4
+  ]
+ },
+ {
+  "t": 118,
+  "tag": "civvis-t12-20261228T194208Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 197,
+  "gpt": 66.6016,
+  "lux": {
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_TURTLES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_AMBER",
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_SILK",
+    "RESOURCE_SUGAR",
+    "RESOURCE_TOYS"
+   ],
+   "3": [
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_SILK",
+    "RESOURCE_SUGAR"
+   ],
+   "5": [
+    "RESOURCE_SILK"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_SILK;RESOURCE_IRON=3",
+    "reason": "asked",
+    "ceiling": 145,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "reason": "buy_no_luxury",
+    "ceiling": 145,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [],
+  "order_failed": [
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY;RESOURCE_IRON=3"
+   },
+   {
+    "subject": 5,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "5"
+  ],
+  "observed": {
+   "3": "RESOURCE_SILK",
+   "5": null
+  },
+  "new": [
+   "5",
+   "3"
+  ],
+  "bounds": [
+   1,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 100,
+  "tag": "civvis-t12-20261228T204141Z",
+  "frame": 0,
+  "cities": [
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 111,
+  "gpt": 38,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_COCOA": 2,
+   "RESOURCE_COFFEE": 2,
+   "RESOURCE_HONEY": 2,
+   "RESOURCE_TOBACCO": 2
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [],
+   "2": [
+    "RESOURCE_SALT",
+    "RESOURCE_SILVER",
+    "RESOURCE_TEA"
+   ],
+   "4": [
+    "RESOURCE_TEA"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 2,
+    "want": "RESOURCE_SILVER;RESOURCE_COCOA=1,RESOURCE_HONEY=1",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TEA",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 2,
+    "want": "RESOURCES:26",
+    "gave": "RESOURCE_SILVER;RESOURCE_COCOA=1,RESOURCE_HONEY=1",
+    "pay": 79,
+    "ceiling": 215,
+    "asked_verb": "LUXURY_ANY;RESOURCE_COCOA=1,RESOURCE_HONEY=1",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY;RESOURCE_COCOA=1,RESOURCE_HONEY=1"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "2",
+   "4"
+  ],
+  "observed": {
+   "2": "RESOURCE_SILVER",
+   "4": "RESOURCE_TEA"
+  },
+  "new": [
+   "4",
+   "2"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 124,
+  "tag": "civvis-t12-20261228T205550Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 723,
+  "gpt": 202.848,
+  "lux": {
+   "RESOURCE_COFFEE": 4,
+   "RESOURCE_HONEY": 3,
+   "RESOURCE_IVORY": 3,
+   "RESOURCE_TRUFFLES": 1,
+   "RESOURCE_TURTLES": 1,
+   "RESOURCE_WHALES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "2": [],
+   "3": [
+    "RESOURCE_SILVER",
+    "RESOURCE_WINE"
+   ],
+   "4": [
+    "RESOURCE_SILVER"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_WINE",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_SILVER",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "4"
+  ],
+  "observed": {
+   "3": "RESOURCE_WINE",
+   "4": "RESOURCE_SILVER"
+  },
+  "new": [
+   "4",
+   "3"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 130,
+  "tag": "civvis-t12-20261228T205550Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 681,
+  "gpt": 164.848,
+  "lux": {
+   "RESOURCE_COFFEE": 4,
+   "RESOURCE_HONEY": 3,
+   "RESOURCE_IVORY": 4,
+   "RESOURCE_TRUFFLES": 1,
+   "RESOURCE_TURTLES": 1,
+   "RESOURCE_WHALES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "2": [],
+   "3": [
+    "RESOURCE_OLIVES",
+    "RESOURCE_SILVER",
+    "RESOURCE_WINE"
+   ],
+   "4": [
+    "RESOURCE_SILVER"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_OLIVES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_SILVER",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "3",
+   "4"
+  ],
+  "observed": {
+   "3": "RESOURCE_OLIVES",
+   "4": "RESOURCE_SILVER"
+  },
+  "new": [
+   "4",
+   "3"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 190,
+  "tag": "civvis-t12-20261228T205550Z",
+  "frame": 0,
+  "cities": [
+   [
+    2,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 1123,
+  "gpt": 632.461,
+  "lux": {
+   "RESOURCE_CINNAMON": 1,
+   "RESOURCE_CLOVES": 1,
+   "RESOURCE_COFFEE": 3,
+   "RESOURCE_HONEY": 3,
+   "RESOURCE_IVORY": 4,
+   "RESOURCE_SILK": 1,
+   "RESOURCE_TRUFFLES": 1,
+   "RESOURCE_TURTLES": 2,
+   "RESOURCE_WHALES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_SPICES"
+   ],
+   "2": [],
+   "3": [
+    "RESOURCE_OLIVES",
+    "RESOURCE_SILVER",
+    "RESOURCE_WINE"
+   ],
+   "4": [
+    "RESOURCE_SILVER"
+   ],
+   "5": [
+    "RESOURCE_COCOA",
+    "RESOURCE_DIAMONDS",
+    "RESOURCE_SPICES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_OLIVES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_DIAMONDS",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_SPICES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_SILVER",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "5",
+   "1",
+   "4"
+  ],
+  "observed": {
+   "3": "RESOURCE_OLIVES",
+   "5": "RESOURCE_DIAMONDS",
+   "1": "RESOURCE_SPICES",
+   "4": "RESOURCE_SILVER"
+  },
+  "new": [
+   "4",
+   "3",
+   "5",
+   "1"
+  ],
+  "bounds": [
+   4,
+   4,
+   4
+  ]
+ },
+ {
+  "t": 106,
+  "tag": "civvis-t12-20261228T214031Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 221,
+  "gpt": 118.109,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_DYES": 1,
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_OLIVES": 1,
+   "RESOURCE_TOBACCO": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_INCENSE",
+    "RESOURCE_MARBLE",
+    "RESOURCE_SILVER",
+    "RESOURCE_TURTLES"
+   ],
+   "3": [
+    "RESOURCE_SILVER"
+   ],
+   "4": [
+    "RESOURCE_FURS",
+    "RESOURCE_GYPSUM"
+   ],
+   "5": [
+    "RESOURCE_SILVER"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 4,
+    "want": "RESOURCE_FURS;RESOURCE_COAL=8",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_TURTLES",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_SILVER",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "reason": "buy_no_luxury",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 4,
+    "want": "RESOURCES:16",
+    "gave": "RESOURCE_FURS;RESOURCE_COAL=8",
+    "pay": 0,
+    "ceiling": 215,
+    "asked_verb": "LUXURY_ANY;RESOURCE_COAL=8",
+    "sent": true
+   },
+   {
+    "from": 1,
+    "want": "RESOURCES:51",
+    "gave": "RESOURCE_TURTLES",
+    "pay": 9,
+    "ceiling": 100,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY;RESOURCE_COAL=8"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 5,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "4",
+   "1",
+   "5",
+   "3"
+  ],
+  "observed": {
+   "4": "RESOURCE_FURS",
+   "1": "RESOURCE_TURTLES",
+   "5": "RESOURCE_SILVER",
+   "3": null
+  },
+  "new": [
+   "4",
+   "5",
+   "1",
+   "3"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 214,
+  "tag": "civvis-t12-20261228T214031Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -3,
+    -20
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 605,
+  "gpt": 139.801,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_PERFUME": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_DYES",
+    "RESOURCE_INCENSE",
+    "RESOURCE_JEANS",
+    "RESOURCE_MARBLE",
+    "RESOURCE_MERCURY",
+    "RESOURCE_OLIVES",
+    "RESOURCE_SILVER",
+    "RESOURCE_SPICES",
+    "RESOURCE_TURTLES"
+   ],
+   "2": [
+    "RESOURCE_COSMETICS",
+    "RESOURCE_FURS",
+    "RESOURCE_GYPSUM",
+    "RESOURCE_IVORY",
+    "RESOURCE_TOBACCO",
+    "RESOURCE_TURTLES"
+   ],
+   "3": [
+    "RESOURCE_DYES",
+    "RESOURCE_OLIVES",
+    "RESOURCE_SILVER"
+   ],
+   "4": [
+    "RESOURCE_TOBACCO"
+   ],
+   "5": [
+    "RESOURCE_TOYS"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_OLIVES",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_IVORY",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TOBACCO",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 3,
+    "want": "RESOURCES:50",
+    "gave": "RESOURCE_OLIVES",
+    "pay": 25,
+    "ceiling": 100,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 5,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY;RESOURCE_ALUMINUM=6"
+   },
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "2",
+   "4"
+  ],
+  "observed": {
+   "3": "RESOURCE_OLIVES",
+   "2": "RESOURCE_IVORY",
+   "4": "RESOURCE_TOBACCO"
+  },
+  "new": [
+   "3",
+   "4",
+   "2"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 172,
+  "tag": "civvis-t12-20261228T221024Z",
+  "frame": 0,
+  "cities": [
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    4,
+    10
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 591,
+  "gpt": 251.906,
+  "lux": {
+   "RESOURCE_CITRUS": 1,
+   "RESOURCE_DIAMONDS": 1,
+   "RESOURCE_FURS": 1,
+   "RESOURCE_GYPSUM": 1,
+   "RESOURCE_INCENSE": 1,
+   "RESOURCE_IVORY": 3,
+   "RESOURCE_MARBLE": 1,
+   "RESOURCE_MERCURY": 1,
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_TRUFFLES": 1
+  },
+  "unpriced": [
+   "4"
+  ],
+  "menu": {
+   "1": [
+    "RESOURCE_TOBACCO",
+    "RESOURCE_WHALES",
+    "RESOURCE_WINE"
+   ],
+   "2": [
+    "RESOURCE_WHALES"
+   ],
+   "3": [
+    "RESOURCE_JADE"
+   ],
+   "4": [
+    "RESOURCE_TOYS"
+   ],
+   "5": []
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_TOBACCO",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "want": "RESOURCE_JADE",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_WHALES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [],
+  "order_failed": [
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "1",
+   "3",
+   "2"
+  ],
+  "observed": {
+   "1": "RESOURCE_TOBACCO",
+   "3": "RESOURCE_JADE",
+   "2": "RESOURCE_WHALES"
+  },
+  "new": [
+   "2",
+   "1",
+   "3"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 82,
+  "tag": "civvis-t12-20261229T035818Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 100,
+  "gpt": 25.1055,
+  "lux": {
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_SALT": 2,
+   "RESOURCE_SILVER": 2
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_WINE"
+   ],
+   "3": [
+    "RESOURCE_OLIVES",
+    "RESOURCE_SILK",
+    "RESOURCE_TURTLES",
+    "RESOURCE_WINE"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_WINE;RESOURCE_SALT=1",
+    "reason": "asked",
+    "ceiling": 205,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "reason": "buy_no_luxury",
+    "ceiling": 205,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY;RESOURCE_SALT=1"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "1"
+  ],
+  "observed": {
+   "3": "RESOURCE_WINE",
+   "1": null
+  },
+  "new": [
+   "1",
+   "3"
+  ],
+  "bounds": [
+   1,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 94,
+  "tag": "civvis-t12-20261229T035818Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 81,
+  "gpt": 15,
+  "lux": {
+   "RESOURCE_GYPSUM": 1,
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_SALT": 4,
+   "RESOURCE_SILVER": 3
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_WINE"
+   ],
+   "3": [
+    "RESOURCE_OLIVES",
+    "RESOURCE_SILK",
+    "RESOURCE_TURTLES",
+    "RESOURCE_WINE"
+   ],
+   "4": [
+    "RESOURCE_TURTLES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_SILK",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TURTLES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_WINE",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 3,
+    "want": "RESOURCES:25",
+    "gave": "RESOURCE_SILK",
+    "pay": 12,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "3",
+   "4",
+   "1"
+  ],
+  "observed": {
+   "3": "RESOURCE_SILK",
+   "4": "RESOURCE_TURTLES",
+   "1": "RESOURCE_WINE"
+  },
+  "new": [
+   "4",
+   "1",
+   "3"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 136,
+  "tag": "civvis-t12-20261229T035818Z",
+  "frame": 0,
+  "cities": [
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 454,
+  "gpt": 173,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_COTTON": 1,
+   "RESOURCE_GYPSUM": 1,
+   "RESOURCE_IVORY": 2,
+   "RESOURCE_OLIVES": 1,
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_SALT": 5,
+   "RESOURCE_SILK": 1,
+   "RESOURCE_SILVER": 3
+  },
+  "unpriced": [],
+  "menu": {
+   "2": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_COCOA",
+    "RESOURCE_TEA",
+    "RESOURCE_TURTLES"
+   ],
+   "3": [
+    "RESOURCE_TOYS",
+    "RESOURCE_TURTLES",
+    "RESOURCE_WINE"
+   ],
+   "4": [
+    "RESOURCE_TURTLES"
+   ],
+   "5": []
+  },
+  "deal_offer": [
+   {
+    "target": 2,
+    "want": "RESOURCE_TEA",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TURTLES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [],
+  "order_failed": [
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "2",
+   "4"
+  ],
+  "observed": {
+   "2": "RESOURCE_TEA",
+   "4": "RESOURCE_TURTLES"
+  },
+  "new": [
+   "4",
+   "2"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 142,
+  "tag": "civvis-t12-20261229T035818Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 474,
+  "gpt": 168,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_COTTON": 1,
+   "RESOURCE_IVORY": 2,
+   "RESOURCE_OLIVES": 1,
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_SALT": 5,
+   "RESOURCE_SILK": 1,
+   "RESOURCE_SILVER": 5
+  },
+  "unpriced": [],
+  "menu": {
+   "2": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_COCOA",
+    "RESOURCE_TEA",
+    "RESOURCE_TURTLES"
+   ],
+   "3": [
+    "RESOURCE_TOYS",
+    "RESOURCE_TURTLES",
+    "RESOURCE_WINE"
+   ],
+   "4": [
+    "RESOURCE_TURTLES"
+   ],
+   "5": []
+  },
+  "deal_offer": [
+   {
+    "target": 2,
+    "want": "RESOURCE_TEA",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TURTLES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "want": "RESOURCE_WINE",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [],
+  "order_failed": [
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "2",
+   "4",
+   "3"
+  ],
+  "observed": {
+   "2": "RESOURCE_TEA",
+   "4": "RESOURCE_TURTLES",
+   "3": "RESOURCE_WINE"
+  },
+  "new": [
+   "4",
+   "2",
+   "3"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 148,
+  "tag": "civvis-t12-20261229T035818Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 452,
+  "gpt": 167.707,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_COTTON": 1,
+   "RESOURCE_IVORY": 2,
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_SALT": 6,
+   "RESOURCE_SILK": 1,
+   "RESOURCE_SILVER": 5
+  },
+  "unpriced": [],
+  "menu": {
+   "2": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_COCOA",
+    "RESOURCE_TEA",
+    "RESOURCE_TURTLES"
+   ],
+   "3": [
+    "RESOURCE_OLIVES",
+    "RESOURCE_TOYS",
+    "RESOURCE_TURTLES",
+    "RESOURCE_WINE"
+   ],
+   "4": [
+    "RESOURCE_TURTLES"
+   ],
+   "5": []
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_OLIVES;RESOURCE_SALT=1,RESOURCE_SILVER=1",
+    "reason": "asked",
+    "ceiling": 235,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_TEA",
+    "reason": "asked",
+    "ceiling": 235,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TURTLES;RESOURCE_IVORY=1",
+    "reason": "asked",
+    "ceiling": 235,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [],
+  "order_failed": [
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY;RESOURCE_SALT=1,RESOURCE_SILVER=1"
+   },
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY;RESOURCE_IVORY=1"
+   }
+  ],
+  "old": [
+   "3",
+   "2",
+   "4"
+  ],
+  "observed": {
+   "3": "RESOURCE_OLIVES",
+   "2": "RESOURCE_TEA",
+   "4": "RESOURCE_TURTLES"
+  },
+  "new": [
+   "4",
+   "3",
+   "2"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 148,
+  "tag": "civvis-t12-20261229T044437Z",
+  "frame": 0,
+  "cities": [
+   [
+    3,
+    10
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    3,
+    10
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ]
+  ],
+  "gold": 1006,
+  "gpt": 455.895,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_INCENSE": 2,
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_JADE": 2,
+   "RESOURCE_MERCURY": 1,
+   "RESOURCE_SUGAR": 1,
+   "RESOURCE_TOBACCO": 1,
+   "RESOURCE_TRUFFLES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_OLIVES",
+    "RESOURCE_TOYS",
+    "RESOURCE_WHALES"
+   ],
+   "2": [
+    "RESOURCE_COTTON",
+    "RESOURCE_SILVER"
+   ],
+   "3": [
+    "RESOURCE_WHALES"
+   ],
+   "5": [
+    "RESOURCE_COTTON",
+    "RESOURCE_SILVER",
+    "RESOURCE_WHALES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 5,
+    "want": "RESOURCE_WHALES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "reason": "buy_no_luxury",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_COTTON",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 5,
+    "want": "RESOURCES:32",
+    "gave": "RESOURCE_WHALES",
+    "pay": 50,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 2,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "5",
+   "3",
+   "2"
+  ],
+  "observed": {
+   "5": "RESOURCE_WHALES",
+   "3": null,
+   "2": "RESOURCE_COTTON"
+  },
+  "new": [
+   "3",
+   "5",
+   "2"
+  ],
+  "bounds": [
+   2,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 106,
+  "tag": "civvis-t12-20261230T043633Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 330,
+  "gpt": 124,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_DIAMONDS": 3,
+   "RESOURCE_SALT": 4,
+   "RESOURCE_TEA": 3
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_TOBACCO"
+   ],
+   "2": [
+    "RESOURCE_TOBACCO",
+    "RESOURCE_WHALES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 2,
+    "want": "RESOURCE_TOBACCO",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "reason": "buy_no_luxury",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 2,
+    "want": "RESOURCES:30",
+    "gave": "RESOURCE_TOBACCO",
+    "pay": 63,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "2",
+   "1"
+  ],
+  "observed": {
+   "2": "RESOURCE_TOBACCO",
+   "1": null
+  },
+  "new": [
+   "1",
+   "2"
+  ],
+  "bounds": [
+   1,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 136,
+  "tag": "civvis-t12-20261230T043633Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 749,
+  "gpt": 252,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_DIAMONDS": 2,
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_SALT": 6,
+   "RESOURCE_TEA": 3,
+   "RESOURCE_TRUFFLES": 1,
+   "RESOURCE_WINE": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_TOBACCO"
+   ],
+   "2": [
+    "RESOURCE_TOBACCO",
+    "RESOURCE_WHALES"
+   ],
+   "3": [],
+   "4": [
+    "RESOURCE_OLIVES"
+   ],
+   "5": [
+    "RESOURCE_COTTON",
+    "RESOURCE_OLIVES",
+    "RESOURCE_SUGAR"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 5,
+    "want": "RESOURCE_SUGAR",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_TOBACCO",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_WHALES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_OLIVES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 5,
+    "want": "RESOURCES:28",
+    "gave": "RESOURCE_SUGAR",
+    "pay": 37,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   },
+   {
+    "from": 1,
+    "want": "RESOURCES:30",
+    "gave": "RESOURCE_TOBACCO",
+    "pay": 34,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "5",
+   "1",
+   "2",
+   "4"
+  ],
+  "observed": {
+   "5": "RESOURCE_SUGAR",
+   "1": "RESOURCE_TOBACCO",
+   "2": "RESOURCE_WHALES",
+   "4": "RESOURCE_OLIVES"
+  },
+  "new": [
+   "4",
+   "5",
+   "1",
+   "2"
+  ],
+  "bounds": [
+   4,
+   4,
+   4
+  ]
+ },
+ {
+  "t": 106,
+  "tag": "civvis-t12-20261230T050730Z",
+  "frame": 0,
+  "cities": [
+   [
+    -2,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 176,
+  "gpt": 27.6055,
+  "lux": {
+   "RESOURCE_FURS": 1,
+   "RESOURCE_MARBLE": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_INCENSE",
+    "RESOURCE_PEARLS",
+    "RESOURCE_SALT",
+    "RESOURCE_SILVER",
+    "RESOURCE_TURTLES"
+   ],
+   "2": [
+    "RESOURCE_DYES",
+    "RESOURCE_IVORY",
+    "RESOURCE_PEARLS",
+    "RESOURCE_SILK",
+    "RESOURCE_SPICES",
+    "RESOURCE_SUGAR",
+    "RESOURCE_TEA"
+   ],
+   "4": [
+    "RESOURCE_TURTLES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_PEARLS",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TURTLES",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_SILK",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 1,
+    "want": "RESOURCES:23",
+    "gave": "RESOURCE_PEARLS",
+    "pay": 12,
+    "ceiling": 100,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   },
+   {
+    "from": 2,
+    "want": "RESOURCES:25",
+    "gave": "RESOURCE_SILK",
+    "pay": 36,
+    "ceiling": 100,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "1",
+   "4",
+   "2"
+  ],
+  "observed": {
+   "1": "RESOURCE_PEARLS",
+   "4": "RESOURCE_TURTLES",
+   "2": "RESOURCE_SILK"
+  },
+  "new": [
+   "4",
+   "1",
+   "2"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 148,
+  "tag": "civvis-t12-20261230T050730Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 199,
+  "gpt": 39,
+  "lux": {
+   "RESOURCE_FURS": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_INCENSE",
+    "RESOURCE_MARBLE",
+    "RESOURCE_PEARLS",
+    "RESOURCE_SALT",
+    "RESOURCE_SILVER",
+    "RESOURCE_TURTLES"
+   ],
+   "3": [
+    "RESOURCE_INCENSE",
+    "RESOURCE_MARBLE",
+    "RESOURCE_PEARLS",
+    "RESOURCE_SALT",
+    "RESOURCE_SILVER",
+    "RESOURCE_TOYS",
+    "RESOURCE_TURTLES"
+   ],
+   "4": [
+    "RESOURCE_TURTLES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_PEARLS",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "want": "RESOURCE_INCENSE",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_TURTLES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 1,
+    "want": "RESOURCES:23",
+    "gave": "RESOURCE_PEARLS",
+    "pay": 14,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "1",
+   "3",
+   "4"
+  ],
+  "observed": {
+   "1": "RESOURCE_PEARLS",
+   "3": "RESOURCE_INCENSE",
+   "4": "RESOURCE_TURTLES"
+  },
+  "new": [
+   "4",
+   "1",
+   "3"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 100,
+  "tag": "civvis-t12-20261230T052357Z",
+  "frame": 0,
+  "cities": [
+   [
+    2,
+    0
+   ],
+   [
+    3,
+    10
+   ],
+   [
+    3,
+    10
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "gold": 232,
+  "gpt": 159.941,
+  "lux": {
+   "RESOURCE_COCOA": 1,
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_SILVER": 1,
+   "RESOURCE_SPICES": 1,
+   "RESOURCE_SUGAR": 1,
+   "RESOURCE_TEA": 2,
+   "RESOURCE_TOBACCO": 1,
+   "RESOURCE_TURTLES": 1
+  },
+  "unpriced": [
+   "4"
+  ],
+  "menu": {
+   "1": [
+    "RESOURCE_DYES"
+   ],
+   "2": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_HONEY",
+    "RESOURCE_OLIVES",
+    "RESOURCE_PEARLS"
+   ],
+   "3": [
+    "RESOURCE_DYES",
+    "RESOURCE_PEARLS"
+   ],
+   "4": [
+    "RESOURCE_DYES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_DYES",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "reason": "buy_no_luxury",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_HONEY",
+    "reason": "asked",
+    "ceiling": 75,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [
+   {
+    "from": 3,
+    "want": "RESOURCES:15",
+    "gave": "RESOURCE_DYES",
+    "pay": 13,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   },
+   {
+    "from": 2,
+    "want": "RESOURCES:53",
+    "gave": "RESOURCE_HONEY",
+    "pay": 35,
+    "ceiling": 75,
+    "asked_verb": "LUXURY_ANY",
+    "sent": true
+   }
+  ],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "1",
+   "2"
+  ],
+  "observed": {
+   "3": "RESOURCE_DYES",
+   "1": null,
+   "2": "RESOURCE_HONEY"
+  },
+  "new": [
+   "1",
+   "3",
+   "2"
+  ],
+  "bounds": [
+   2,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 136,
+  "tag": "civvis-t12-20261230T052357Z",
+  "frame": 0,
+  "cities": [
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    -3,
+    -20
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "gold": 365,
+  "gpt": 157.719,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_COCOA": 1,
+   "RESOURCE_PEARLS": 1,
+   "RESOURCE_SILVER": 1,
+   "RESOURCE_SPICES": 2,
+   "RESOURCE_SUGAR": 1,
+   "RESOURCE_TEA": 1,
+   "RESOURCE_TOBACCO": 1,
+   "RESOURCE_TURTLES": 2
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_DYES"
+   ],
+   "3": [
+    "RESOURCE_DYES",
+    "RESOURCE_TOYS"
+   ],
+   "4": [
+    "RESOURCE_DYES"
+   ],
+   "5": []
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_DYES",
+    "reason": "asked",
+    "ceiling": 150,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "reason": "buy_no_luxury",
+    "ceiling": 150,
+    "verb": "LUXURY_ANY",
+    "submitted": false
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [],
+  "order_failed": [
+   {
+    "subject": 3,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "old": [
+   "3",
+   "4"
+  ],
+  "observed": {
+   "3": "RESOURCE_DYES",
+   "4": null
+  },
+  "new": [
+   "4",
+   "3"
+  ],
+  "bounds": [
+   1,
+   2,
+   2
+  ]
+ }
+]

@@ -1,0 +1,1004 @@
+[
+ {
+  "t": 184,
+  "tag": "civvis-t11-20261216T062147Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 522,
+  "gpt": 130.121,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_HONEY": 1,
+   "RESOURCE_JEANS": 2,
+   "RESOURCE_MARBLE": 1,
+   "RESOURCE_MERCURY": 2,
+   "RESOURCE_SPICES": 1,
+   "RESOURCE_SUGAR": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_GYPSUM",
+    "RESOURCE_OLIVES",
+    "RESOURCE_SALT",
+    "RESOURCE_WHALES"
+   ],
+   "2": [
+    "RESOURCE_COSMETICS",
+    "RESOURCE_IVORY",
+    "RESOURCE_OLIVES",
+    "RESOURCE_SILK",
+    "RESOURCE_TOBACCO"
+   ],
+   "3": [
+    "RESOURCE_WHALES"
+   ],
+   "4": [
+    "RESOURCE_WHALES"
+   ],
+   "5": [
+    "RESOURCE_WHALES"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_GYPSUM;RESOURCE_MERCURY=1",
+    "reason": "asked",
+    "ceiling": 205,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_WHALES",
+    "reason": "asked",
+    "ceiling": 205,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY;RESOURCE_MERCURY=1"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "1",
+   "4"
+  ],
+  "observed": {
+   "1": "RESOURCE_GYPSUM",
+   "4": "RESOURCE_WHALES"
+  },
+  "new": [
+   "4",
+   "1"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 142,
+  "tag": "civvis-t11-20261216T121042Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    -3,
+    -20
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    0
+   ]
+  ],
+  "gold": 380,
+  "gpt": 63.3984,
+  "lux": {
+   "RESOURCE_COCOA": 1,
+   "RESOURCE_DIAMONDS": 2,
+   "RESOURCE_HONEY": 2,
+   "RESOURCE_SALT": 1,
+   "RESOURCE_SILK": 1,
+   "RESOURCE_TOBACCO": 1,
+   "RESOURCE_TURTLES": 2,
+   "RESOURCE_WINE": 2
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_COFFEE"
+   ],
+   "3": [
+    "RESOURCE_COFFEE",
+    "RESOURCE_PEARLS"
+   ],
+   "4": []
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_PEARLS;RESOURCE_COAL=2",
+    "reason": "asked",
+    "ceiling": 185,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_COFFEE",
+    "reason": "asked",
+    "ceiling": 185,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY;RESOURCE_COAL=2"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "3",
+   "1"
+  ],
+  "observed": {
+   "3": "RESOURCE_PEARLS",
+   "1": "RESOURCE_COFFEE"
+  },
+  "new": [
+   "1",
+   "3"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 154,
+  "tag": "civvis-t11-20261222T205532Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 668,
+  "gpt": 255.68,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_COFFEE": 3,
+   "RESOURCE_COTTON": 2,
+   "RESOURCE_INCENSE": 2,
+   "RESOURCE_MERCURY": 1,
+   "RESOURCE_OLIVES": 1,
+   "RESOURCE_WHALES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_DYES",
+    "RESOURCE_MARBLE"
+   ],
+   "2": [
+    "RESOURCE_HONEY",
+    "RESOURCE_SILK",
+    "RESOURCE_TOBACCO"
+   ],
+   "3": [
+    "RESOURCE_DYES",
+    "RESOURCE_FURS",
+    "RESOURCE_HONEY",
+    "RESOURCE_IVORY",
+    "RESOURCE_MARBLE",
+    "RESOURCE_SILK",
+    "RESOURCE_TOBACCO"
+   ],
+   "4": [],
+   "5": [
+    "RESOURCE_IVORY"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 2,
+    "want": "RESOURCE_SILK;RESOURCE_COFFEE=1,RESOURCE_COTTON=1",
+    "reason": "asked",
+    "ceiling": 235,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 1,
+    "want": "RESOURCE_MARBLE",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "want": "RESOURCE_DYES",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_IVORY",
+    "reason": "asked",
+    "ceiling": 100,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY;RESOURCE_COFFEE=1,RESOURCE_COTTON=1"
+   },
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "2",
+   "1",
+   "3",
+   "5"
+  ],
+  "observed": {
+   "2": "RESOURCE_SILK",
+   "1": "RESOURCE_MARBLE",
+   "3": "RESOURCE_DYES",
+   "5": "RESOURCE_IVORY"
+  },
+  "new": [
+   "2",
+   "1",
+   "5",
+   "3"
+  ],
+  "bounds": [
+   4,
+   4,
+   4
+  ]
+ },
+ {
+  "t": 130,
+  "tag": "civvis-t12-20261215T200850Z",
+  "frame": 0,
+  "cities": [
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 463,
+  "gpt": 24.2109,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_COTTON": 1,
+   "RESOURCE_HONEY": 1,
+   "RESOURCE_IVORY": 2,
+   "RESOURCE_SPICES": 3,
+   "RESOURCE_TEA": 1,
+   "RESOURCE_TURTLES": 3
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_COFFEE",
+    "RESOURCE_MARBLE"
+   ],
+   "2": [],
+   "3": [
+    "RESOURCE_COFFEE"
+   ],
+   "4": [],
+   "5": [
+    "RESOURCE_GYPSUM"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_MARBLE;RESOURCE_SPICES=2",
+    "reason": "asked",
+    "ceiling": 225,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 5,
+    "want": "RESOURCE_GYPSUM",
+    "reason": "asked",
+    "ceiling": 225,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "want": "RESOURCE_COFFEE;RESOURCE_TURTLES=2",
+    "reason": "asked",
+    "ceiling": 225,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY"
+   },
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY;RESOURCE_TURTLES=2"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 1,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY;RESOURCE_SPICES=2"
+   }
+  ],
+  "old": [
+   "1",
+   "5",
+   "3"
+  ],
+  "observed": {
+   "1": "RESOURCE_MARBLE",
+   "5": "RESOURCE_GYPSUM",
+   "3": "RESOURCE_COFFEE"
+  },
+  "new": [
+   "3",
+   "1",
+   "5"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 142,
+  "tag": "civvis-t12-20261216T195718Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 833,
+  "gpt": 310.34,
+  "lux": {
+   "RESOURCE_AMBER": 1,
+   "RESOURCE_CITRUS": 1,
+   "RESOURCE_COFFEE": 1,
+   "RESOURCE_COTTON": 1,
+   "RESOURCE_DIAMONDS": 1,
+   "RESOURCE_HONEY": 1,
+   "RESOURCE_SUGAR": 1,
+   "RESOURCE_TOBACCO": 1,
+   "RESOURCE_TURTLES": 6
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_COCOA",
+    "RESOURCE_INCENSE"
+   ],
+   "2": [
+    "RESOURCE_PEARLS"
+   ],
+   "3": [
+    "RESOURCE_DYES",
+    "RESOURCE_PEARLS",
+    "RESOURCE_SILVER"
+   ],
+   "4": [
+    "RESOURCE_DYES",
+    "RESOURCE_PEARLS",
+    "RESOURCE_SILVER"
+   ],
+   "5": [
+    "RESOURCE_DYES",
+    "RESOURCE_PEARLS"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 3,
+    "want": "RESOURCE_DYES;RESOURCE_TURTLES=1",
+    "reason": "asked",
+    "ceiling": 235,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_PEARLS",
+    "reason": "asked",
+    "ceiling": 235,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_SILVER;RESOURCE_ALUMINUM=5",
+    "reason": "asked",
+    "ceiling": 235,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY;RESOURCE_TURTLES=1"
+   },
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [
+   {
+    "subject": 4,
+    "reason": "no_deal_response",
+    "verb": "LUXURY_ANY;RESOURCE_ALUMINUM=5"
+   }
+  ],
+  "old": [
+   "3",
+   "2",
+   "4"
+  ],
+  "observed": {
+   "3": "RESOURCE_DYES",
+   "2": "RESOURCE_PEARLS",
+   "4": "RESOURCE_SILVER"
+  },
+  "new": [
+   "2",
+   "3",
+   "4"
+  ],
+  "bounds": [
+   3,
+   3,
+   3
+  ]
+ },
+ {
+  "t": 184,
+  "tag": "civvis-t12-20261216T213656Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 653,
+  "gpt": 140.059,
+  "lux": {
+   "RESOURCE_DIAMONDS": 3,
+   "RESOURCE_IVORY": 1,
+   "RESOURCE_MARBLE": 2,
+   "RESOURCE_TRUFFLES": 2,
+   "RESOURCE_TURTLES": 2,
+   "RESOURCE_WHALES": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_AMBER",
+    "RESOURCE_DYES",
+    "RESOURCE_INCENSE",
+    "RESOURCE_JADE",
+    "RESOURCE_MERCURY"
+   ],
+   "2": [
+    "RESOURCE_DYES",
+    "RESOURCE_HONEY",
+    "RESOURCE_SPICES"
+   ],
+   "3": [
+    "RESOURCE_AMBER"
+   ],
+   "4": [
+    "RESOURCE_JEANS"
+   ],
+   "5": []
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_JADE;RESOURCE_DIAMONDS=1,RESOURCE_MARBLE=1",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 3,
+    "want": "RESOURCE_AMBER",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY;RESOURCE_DIAMONDS=1,RESOURCE_MARBLE=1"
+   },
+   {
+    "subject": 3,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "1",
+   "3"
+  ],
+  "observed": {
+   "1": "RESOURCE_JADE",
+   "3": "RESOURCE_AMBER"
+  },
+  "new": [
+   "3",
+   "1"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 82,
+  "tag": "civvis-t12-20261220T190321Z",
+  "frame": 0,
+  "cities": [
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 96,
+  "gpt": 14.3477,
+  "lux": {
+   "RESOURCE_AMBER": 2,
+   "RESOURCE_COCOA": 2,
+   "RESOURCE_JADE": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "2": [
+    "RESOURCE_COFFEE"
+   ],
+   "5": [
+    "RESOURCE_COFFEE",
+    "RESOURCE_SILK",
+    "RESOURCE_TURTLES",
+    "RESOURCE_WINE"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 5,
+    "want": "RESOURCE_SILK;RESOURCE_AMBER=1",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 2,
+    "want": "RESOURCE_COFFEE",
+    "reason": "asked",
+    "ceiling": 215,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 5,
+    "verb": "LUXURY_ANY;RESOURCE_AMBER=1"
+   },
+   {
+    "subject": 2,
+    "verb": "LUXURY_ANY"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "5",
+   "2"
+  ],
+  "observed": {
+   "5": "RESOURCE_SILK",
+   "2": "RESOURCE_COFFEE"
+  },
+  "new": [
+   "2",
+   "5"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ },
+ {
+  "t": 112,
+  "tag": "civvis-t12-20261220T190321Z",
+  "frame": 0,
+  "cities": [
+   [
+    -2,
+    -10
+   ],
+   [
+    -3,
+    -20
+   ],
+   [
+    -3,
+    -20
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -2,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ],
+   [
+    -1,
+    -10
+   ]
+  ],
+  "gold": 57,
+  "gpt": 10.6797,
+  "lux": {
+   "RESOURCE_AMBER": 3,
+   "RESOURCE_GYPSUM": 1,
+   "RESOURCE_JADE": 1
+  },
+  "unpriced": [],
+  "menu": {
+   "1": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_DYES",
+    "RESOURCE_MARBLE",
+    "RESOURCE_MERCURY",
+    "RESOURCE_TURTLES"
+   ],
+   "3": [
+    "RESOURCE_CITRUS",
+    "RESOURCE_MARBLE",
+    "RESOURCE_MERCURY"
+   ],
+   "4": [
+    "RESOURCE_DYES"
+   ],
+   "5": [
+    "RESOURCE_COCOA",
+    "RESOURCE_COFFEE",
+    "RESOURCE_SILK",
+    "RESOURCE_TOYS",
+    "RESOURCE_TURTLES",
+    "RESOURCE_WINE"
+   ]
+  },
+  "deal_offer": [
+   {
+    "target": 1,
+    "want": "RESOURCE_MARBLE;RESOURCE_AMBER=1",
+    "reason": "asked",
+    "ceiling": 166,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   },
+   {
+    "target": 4,
+    "want": "RESOURCE_DYES;RESOURCE_HORSES=3",
+    "reason": "asked",
+    "ceiling": 141,
+    "verb": "LUXURY_ANY",
+    "submitted": true
+   }
+  ],
+  "deal_closed": [],
+  "order_verified": [
+   {
+    "subject": 1,
+    "verb": "LUXURY_ANY;RESOURCE_AMBER=1"
+   },
+   {
+    "subject": 4,
+    "verb": "LUXURY_ANY;RESOURCE_HORSES=3"
+   }
+  ],
+  "order_failed": [],
+  "old": [
+   "1",
+   "4"
+  ],
+  "observed": {
+   "1": "RESOURCE_MARBLE",
+   "4": "RESOURCE_DYES"
+  },
+  "new": [
+   "4",
+   "1"
+  ],
+  "bounds": [
+   2,
+   2,
+   2
+  ]
+ }
+]
