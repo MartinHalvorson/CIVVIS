@@ -57,7 +57,6 @@ impl AdvancedAi {
                 Some(VictoryTarget::Diplomacy)
             }
             Some(5) if !g.victory_conditions.diplomatic => None,
-            Some(7..) => None,
             Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
                 Some(VictoryTarget::Culture)
             }

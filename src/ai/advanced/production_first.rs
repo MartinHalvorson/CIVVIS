@@ -153,7 +153,8 @@ impl AdvancedAi {
     /// citizens still on Production it won 143 (`docs/PRODUCTION_FIRST.md`).
     fn production_first_share(&self, g: &Game, pid: usize) -> f64 {
         let sooner = self.plays_industry_first
-            && !Self::on_level_terms(g)
+            && (!Self::on_level_terms(g)
+                || Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= 7))
             && !self.plays_as_a_live_seat(g, pid)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && self.industry_feeds(g, pid).is_none();
