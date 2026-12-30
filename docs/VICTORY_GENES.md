@@ -1492,7 +1492,53 @@ game reports which AI mods its seats run (`rival_mods` in the seat event), so a
 board whose rivals play RHAI v5 (`Game::rivals_play_rhai_5`) keeps the order from
 before: Diplomacy, or Science with it closed.
 
+### With every victory open the opening hardly matters at Deity (2026-12-30)
+
+The same 150 maps (seeds from 996000000, `a48a6c5cf3`), six players at Deity, our
+seat without a bonus, dealt a victory or left free:
+
+| Our seat | Firaxis rivals | RHAI rivals | Out of the game, RHAI |
+|---|---:|---:|---:|
+| Religion | 143 | 75 | 42 |
+| Diplomacy | 142 | 77 | 45 |
+| Science | 140 | 62 | 59 |
+| free (opens on Religion) | 144 | 70 | 48 |
+
+Nearly all wins are Diplomatic whatever the seat plays for: 121 to 141 of them
+against the Firaxis AI, 62 to 77 against RHAI. No difference from the free seat
+passes z 1.5, so the opening stays.
+
+**Nor is there a choice to learn map by map.** Against RHAI the free seat and the
+one dealt Religion, which open alike, end differently on 35 of the 150 maps.
+Religion and Diplomacy do on 24. What separates two victories on one map is
+no larger than what separates two plays of the same one.
+
+### With Religion and Diplomacy closed a live seat above Prince opens on Science (2026-12-30)
+
+This replaces the Culture opening of 2026-12-24, below. A free seat without a
+bonus, six players, Science, Culture, Domination and Score open, the old opening
+and the new one on the same maps, two blocks of 150 a cell (seeds from 988000000
+and 989000000; at Deity 986000000 and 987000000):
+
+| Difficulty | Firaxis rivals, Culture to Science | z | RHAI rivals, Culture to Science | z |
+|---|---:|---:|---:|---:|
+| King | 162 to **254** of 300 | 8.1 | 79 to **126** of 300 | 5.2 |
+| Emperor | 93 to **121** | 2.7 | 9 to 16 | 1.6 |
+| Immortal | 32 to **56** | 3.0 | 1 to 6 | 2.2 |
+| Deity | 12 to **23** | 2.2 | 0 to 1 | 1.0 |
+
+No block of the sixteen has fewer wins on Science. Seats dealt the two victories
+say the same against the Firaxis AI: 73 and 114 of 250 at Emperor, 26 and 45 at
+Immortal, 12 and 20 of 300 at Deity.
+
+The games of 12-24 had it the other way round, on the same kind of table. Both
+the simulated rivals and our Science play have changed since, and which of them
+turned it was not looked into. These are simulated games; a table of four was not
+played, and follows the same rule as before.
+
 ### A live seat above Prince opens on Culture when Religion and Diplomacy are closed (2026-12-24)
+
+**Replaced on 2026-12-30, see above.**
 
 With both closed the same seat opened on Science. Our seat assigned each victory,
 on the same maps, six players, Science, Culture, Domination and Score open, rivals

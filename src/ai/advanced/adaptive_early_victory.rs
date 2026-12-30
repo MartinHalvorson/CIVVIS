@@ -46,9 +46,9 @@
 //! Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
 //! assigned Diplomacy 13 and 60. The same opponent-general rule applies
 //! regardless of which rival AI mod is installed. With Religion and Diplomacy
-//! both closed it opens on Culture, not Science: on the
-//! same maps a seat assigned Culture won 66 of 117 games at Emperor, 70 of 231
-//! at Immortal and 25 of 128 at Deity, and one assigned Science 39, 27 and 6.
+//! both closed it opens on Science. From 2026-12-24 to 12-30 it was Culture; on
+//! 300 fresh maps a level against the Firaxis AI that won 162 games at King, 93
+//! at Emperor, 32 at Immortal and 12 at Deity, and Science 254, 121, 56 and 23.
 //!
 //! That is a seat without a bonus. One that was given Emperor's or more itself
 //! opens on Science with Diplomacy closed. Of 96 Deity games each, a seat
@@ -379,8 +379,8 @@ impl AdvancedAi {
     /// often for one seat: Religion with up to four civilizations on level
     /// terms and Culture with more; against a difficulty bonus Religion
     /// ([`Self::strangers_at_a_bonus`]) or, on a bonus of its own, Science
-    /// ([`Self::launches_on_its_own_bonus`]); Culture with both Religion and
-    /// Diplomacy closed, then Diplomacy, then Science.
+    /// ([`Self::launches_on_its_own_bonus`]); Science with both Religion and
+    /// Diplomacy closed, and Culture without it.
     fn opening_among_strangers(
         &self,
         g: &Game,
@@ -407,8 +407,8 @@ impl AdvancedAi {
             if Self::may_found(g, pid, majors) {
                 return Some(Religion);
             }
-            if rules.culture && !rules.religious && !rules.diplomatic {
-                return Some(Culture);
+            if rules.science && !rules.religious && !rules.diplomatic {
+                return Some(Science);
             }
         }
         let builder = Self::opening_beside_religion(g, majors);
