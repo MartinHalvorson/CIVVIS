@@ -731,6 +731,22 @@ each one from its first rating run on, and the game's own lists of agents (below
 roster. A strategy joins the tables the day a seat in Civilization VI is
 rated as it, which is a row in `TWINS`.
 
+**ScoreToSettle** (`tally`, 2026-12-30) plays for the highest score at the turn
+limit, on the deployment genome as it is. 920 tables of six on new maps, Prince,
+Online, 250 turns, the roster dealt as `strategy_elo` deals it:
+
+| Victories open | Tables | Its wins | Its mean score | Highest score at the table |
+| --- | --- | --- | --- | --- |
+| Every one | 600 | 12 of 300 (4%), all Science | 1,046; the others 734 to 907 | 51% of its games |
+| Score alone | 320 | 39 of 160 (24%) | 1,408; the others 1,377 to 1,429 | 24% |
+
+"The others" are the eight other deployment agents. So it does what it is
+named for, and that rarely wins a game with every victory open: none of the 600
+was settled on score. With Score alone the others play for it too, and it is
+one of nine alike. That is why it is played by name only
+(`strategies::BY_NAME_ONLY`): the Steam mod does not offer it and the watched
+table does not deal it.
+
 **The scale of cheating.** The home page carries the ranking too, over its
 benchmark, in the operator's format (2026-11-27: "put the elo chart at the
 top of home/ too, above the benchmarks. expand the format to: Player. Scale
