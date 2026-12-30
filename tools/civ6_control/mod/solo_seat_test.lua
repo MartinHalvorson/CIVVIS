@@ -4280,6 +4280,13 @@ end
 g.now = 46; g.frame(0.01)
 assert(g.X.CivvisSoloOpen.close == "timeout")
 
+-- The agent that ends its turn hears that no unit is to be parked any more this turn.
+g = game(); g.toFirst(); g.agent.CivvisQueue = {}
+g.agent.UI.RequestAction("other")
+assert(g.agent.CivvisQueue.handedOverTurn == nil)
+g.agent.UI.RequestAction("end")
+assert(g.X.CivvisSoloOpen.close == "agent" and g.agent.CivvisQueue.handedOverTurn == g.agent.Game.GetCurrentGameTurn())
+
 -- A fight nobody watches releases its strike.
 g = game(); g.toFirst()
 local done, killed = nil, nil
