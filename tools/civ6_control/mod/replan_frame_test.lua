@@ -1129,6 +1129,29 @@ do
 	revealed[key(3, 0)] = true
 	frames.observe(player, PID, 12)
 	check("embedded: nobody left to use the ground", frames.why(), nil)
+	-- Late in a game new ground alone opens none, and no sweep is made for it.
+	local late = frames.GROUND_LOOKS_TO
+	CivvisSolo.shipped.Game.GetCurrentGameTurn = function() return late end
+	host.units[1].moves = 2
+	told.tiles_delta = nil
+	revealed[key(0, 1)] = true
+	frames.observe(player, PID, late, true)
+	check("embedded: late, new ground opens nothing", frames.why(), nil)
+	check("embedded: late, nothing is read for it", told.tiles_delta, nil)
+	host.units[3] = { id = 3, x = 0, y = 0, moves = 2, attacks = 1, kind = "UNIT_WARRIOR" }
+	frames.observe(player, PID, late, true)
+	check("embedded: late, a new unit still opens a look", frames.why(), "revealed")
+	check("embedded: late, with the ground on its board", told.tiles_delta, 1)
+	frames.newcomers(player, true)
+	frames.revealed, frames.strikes = 0, 1
+	revealed[key(1, 1)] = true
+	frames.observe(player, PID, late, true)
+	check("embedded: late, a strike still opens a look", frames.why(), "strike")
+	check("embedded: late, and its board has the ground", told.tiles_delta, 1)
+	frames.strikes = 0
+	revealed[key(2, 1)] = true
+	frames.observe(player, PID, late - 1, true)
+	check("embedded: the turn before, ground opens a look", frames.why(), "revealed")
 	CivvisControlConfig.SoloEmbedded, CivvisControlConfig.SoloSeat = nil, nil
 end
 

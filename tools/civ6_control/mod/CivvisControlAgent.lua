@@ -38102,7 +38102,16 @@ CivvisFrames.newcomers = function(player, note)
 	if note then CivvisFrames.roster = now; end
 	return more;
 end;
-CivvisFrames.observe = function(player, pid, turn)
+-- From this turn on new ground alone opens no look in the built-in engine. In
+-- 800 simulated tables of six where every other seat played so, those seats
+-- scored 1.6 +/- 1.0% more and won 0.8 +/- 1.2 points more often. In recorded
+-- games such looks were two of three later ones by then, each with a board to
+-- read and a plan to wait for. Turns and not eras: a unit walks as far in one
+-- at every speed.
+CivvisFrames.GROUND_LOOKS_TO = 75;
+-- `asking`: no frame is due yet. Without one, a late turn needs no sweep: the
+-- next turn's opening board reports the same plots.
+CivvisFrames.observe = function(player, pid, turn, asking)
 	if CivvisFrames.replanMax() <= 0 then return true; end
 	-- Resume a long post-order scan through the same poll as the
 	-- opening board. On re-entry consume its count exactly once,
@@ -38113,9 +38122,15 @@ CivvisFrames.observe = function(player, pid, turn)
 		-- from turn 40 on, and in the simulator, where this AI is tuned, they
 		-- open none (`execute_past_refusals`). New ground does, and so does
 		-- something of our own that this turn's last board did not have.
+		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
+		if late and asking and CivvisFrames.delta == nil and CivvisFrames.why() == nil
+				and CivvisTiles.reading == nil and CivvisFrames.newcomers(player) == 0 then
+			CivvisFrames.revealed, CivvisFrames.movers = 0, 0;
+			return true;
+		end
 		if CivvisFrames.delta == nil and not CivvisTiles.openBoard(function()
 			local changed, uncovered = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1);
-			CivvisFrames.delta = (uncovered or changed or 0) + CivvisFrames.newcomers(player);
+			CivvisFrames.delta = (late and 0 or uncovered or changed or 0) + CivvisFrames.newcomers(player);
 		end, player, pid, turn) then return false; end
 		CivvisFrames.revealed, CivvisFrames.delta = CivvisFrames.delta, nil;
 	else
@@ -40096,7 +40111,7 @@ local function settleTurn(player, pid, turn, playFallback)
 				return false;
 			end
 			if CivvisFrames.contactWaits(pid) then return false; end
-			if not CivvisFrames.observe(player, pid, turn) then return false; end
+			if not CivvisFrames.observe(player, pid, turn, true) then return false; end
 			if CivvisFrames.wanted() then
 				CivvisFrames.begin(player, pid, turn);
 				return false;
