@@ -490,6 +490,11 @@ class Repository(unittest.TestCase):
 
     def test_a_milestone_is_dated_by_the_first_report_that_shows_it_or_by_its_document(self):
         marks = {mark["title"]: mark for mark in self.record["milestones"]}
+        # The gene tournament has dealt two kinds of game since #12569, and the
+        # milestone comes with the first such batch that is published: a date
+        # written here would hold up the very report that brings it.
+        mixes = {name for name, report in self.found if report["profile"].get("table_mix")}
+        mixed = [row["date"] for row in self.rows if row["file"] in mixes and row["date"]]
         self.assertEqual({title: mark["date"] for title, mark in marks.items()}, {
             "Paired games": "2026-08-19",
             "One kind of game": "2026-08-22",
@@ -502,6 +507,7 @@ class Repository(unittest.TestCase):
             "Three sets of victories": "2026-12-12",
             "The big cut": "2026-12-17",
             "The evidence rule": "2026-12-22",
+            **({"Two kinds of game": min(mixed)} if mixed else {}),
         })
         self.assertEqual([mark["date"] for mark in self.record["milestones"]], sorted(mark["date"] for mark in self.record["milestones"]))
         # The five no report can date, each held to its document's sentence.

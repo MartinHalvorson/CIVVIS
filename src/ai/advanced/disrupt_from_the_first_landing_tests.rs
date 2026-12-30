@@ -212,3 +212,35 @@ fn past_the_match_point_the_gene_is_silent() {
     on.journal_first_landing_release(&g, spy, &legal);
     assert!(release_lines(&journal).is_empty());
 }
+
+#[test]
+fn large_nobarb_board_auto_arms_disrupt_from_the_first_landing() {
+    let (nobarb, _, spy) = racer_with_a_pad_count(6, 74, 46);
+    let mut barb_g = nobarb.clone();
+    barb_g.barb_pid = Some(6);
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_disrupt_waits_for_the_match_point();
+    assert!(!ai.disrupt_from_the_first_landing);
+
+    assert_eq!(ai.match_point_stages_on(&nobarb), DISRUPT_FROM_STAGES);
+    assert_eq!(ai.disrupt_from_stages_on(&nobarb), DISRUPT_FROM_STAGES);
+    assert!(
+        !ai.disrupt_held_for_the_match_point(&nobarb, spy),
+        "large No-Barbarians planning board releases Disrupt Rocketry after 1st landing"
+    );
+
+    assert_eq!(ai.match_point_stages_on(&barb_g), MATCH_POINT_STAGES);
+    assert!(
+        ai.disrupt_held_for_the_match_point(&barb_g, spy),
+        "Barbarian board keeps match-point hold opt-in"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.match_point_stages_on(&nobarb), MATCH_POINT_STAGES);
+    assert!(
+        frozen.disrupt_held_for_the_match_point(&nobarb, spy),
+        "frozen rival keeps match-point hold opt-in"
+    );
+}

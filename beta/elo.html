@@ -12,8 +12,34 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>ELO Rankings · CIVVIS.ai</title>
-<meta name="description" content="Live Elo leaderboard comparing CIVVIS’s tested no-cheat Civ VI AI strategies directly against Firaxis AI (Prince to Deity) and popular AI mods in real Civilization VI games, plus self-play ratings over time.">
+<meta name="description" content="Live Elo leaderboard comparing no-cheat CIVVIS AI strategies against Firaxis AI (Prince to Deity) and AI mods in real Civ VI games and fast self-play.">
 <link rel="canonical" href="https://civvis.ai/charts/elo-rankings/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  "name": "CIVVIS Civilization VI AI Elo Rankings",
+  "url": "https://civvis.ai/charts/elo-rankings/",
+  "description": "Live Elo ratings comparing zero-bonus CIVVIS AI strategies against Civilization VI's built-in Firaxis AI (Prince through Deity) and AI mods including RomanHoliday's AI Rework (RHAI), Real Strategy, and AI+, alongside simulator self-play ratings.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "creator": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  },
+  "keywords": [
+    "Civilization VI AI",
+    "Civ 6 AI mod",
+    "CIVVIS AI fix",
+    "Elo rankings",
+    "no-cheat AI",
+    "Firaxis AI benchmark",
+    "RomanHoliday's AI Rework",
+    "RHAI"
+  ]
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -59,6 +85,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -375,6 +402,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -404,6 +432,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -439,6 +474,15 @@
   .elo-leaderboard-cta a:hover, .elo-leaderboard-cta a:focus-visible { text-decoration: underline; }
   .elo-leaderboard-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .elo-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .elo-leaderboard-cta { gap: 6px 8px; }
+    .elo-leaderboard-cta a { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: rgba(32, 43, 59, 0.72); }
+    .elo-leaderboard-cta a:hover, .elo-leaderboard-cta a:focus-visible { border-color: var(--accent); background: var(--panel-raised); text-decoration: none; }
+    .elo-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .elo-leaderboard-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   /* scoreboard: rules */
   .rank-swatch { display: inline-block; width: 12px; height: 0; margin-right: 6px; border-top: 2px solid; vertical-align: 3px; }
   .rank-swatch.is-dotted { border-top-style: dotted; }
@@ -479,6 +523,7 @@
   .elo-legend li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 0; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
   .elo-legend .rank-swatch { width: 14px; margin-right: 0; }
   .elo-legend li:hover { background: var(--panel-raised); }
+  .elo-legend li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .elo-legend li[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .elo-legend li[data-dim] { opacity: 0.36; }
   .elo-key-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -520,6 +565,7 @@
   .elo-tip span.n { margin-left: auto; padding-left: 8px; color: var(--faint); }
   .elo-details { margin-top: 10px; }
   .elo-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .elo-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .elo-say { margin: 4px 0 8px; color: var(--text); font-size: 13.5px; line-height: 1.5; }
   .elo-say b { color: #fff; }
   .elo-scroll { overflow-x: auto; }
@@ -570,7 +616,8 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .elo-details summary { padding: 7px 0; }
+    .fine > summary, .elo-details summary { padding: 9px 0; }
+    .elo-legend li, .foot-link { min-height: 36px; }
   }
 </style>
 </head>
@@ -624,12 +671,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -638,6 +693,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -670,7 +730,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -719,16 +779,16 @@
         <p class="rank-sub" id="elo-over-time-floor" hidden></p>
         <div class="elo-controls">
           <div class="res-seg" id="elo-board" role="group" aria-label="Board setup" hidden>
-            <button type="button" data-board="6p" aria-pressed="true">6P Continents</button>
-            <button type="button" data-board="4p" aria-pressed="false">4P Pangaea</button>
+            <button type="button" title="Six-player Continents games at Online speed" data-board="6p" aria-pressed="true">6P Continents</button>
+            <button type="button" title="Four-player Pangaea games at Online speed" data-board="4p" aria-pressed="false">4P Pangaea</button>
           </div>
           <div class="res-seg" id="elo-diplo" role="group" aria-label="Diplomatic victory" hidden>
-            <button type="button" data-diplo="on" aria-pressed="true">Diplo on</button>
-            <button type="button" data-diplo="off" aria-pressed="false">Diplo off</button>
+            <button type="button" title="Games with all six victory types enabled" data-diplo="on" aria-pressed="true">Diplo on</button>
+            <button type="button" title="Games with Diplomatic victory disabled" data-diplo="off" aria-pressed="false">Diplo off</button>
           </div>
           <div class="res-seg" id="elo-ci-toggle" role="group" aria-label="Confidence intervals">
-            <button type="button" data-ci="off" aria-pressed="true">Lines only</button>
-            <button type="button" data-ci="on" aria-pressed="false">95% CI bands</button>
+            <button type="button" title="Show Elo trend lines without shaded confidence bands" data-ci="off" aria-pressed="true">Lines only</button>
+            <button type="button" title="Show shaded 95% confidence interval bands (wider bands mean more uncertainty)" data-ci="on" aria-pressed="false">95% CI bands</button>
           </div>
         </div>
         <ul class="elo-legend" id="elo-legend" aria-label="Lines"></ul>
@@ -740,12 +800,12 @@
           <span>Hover or click any name above to pin.</span>
         </p>
         <details class="elo-details">
-          <summary>Every point as a table</summary>
+          <summary title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>
           <div class="elo-scroll">
             <table class="rank-table" id="elo-points"><thead></thead><tbody></tbody></table>
           </div>
         </details>
-        <details class="fine" id="elo-over-time-fine">
+        <details class="fine" id="elo-over-time-fine" title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">
           <summary>How it is counted</summary>
           <p class="rank-note" id="elo-over-time-note"></p>
         </details>
@@ -815,6 +875,24 @@
     const LEVEL_INK = "#b8c2ce", LEVEL_DASH = "7 4";
     const LEVEL_INKS = { 8: "#f4f7fb", 7: "#ccd4de", 6: "#a6b1be", 5: "#828e9c", 4: "#626e7d" };
     const LEVEL_DASHES = { 8: "11 3", 7: "8 4", 6: "6 4", 5: "4 4", 4: "2 4" };
+    const PLAYBOOKS = {
+      holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+      siege: "Assembles a combined field army and late air power to press directly for capitals.",
+      jack: "Reads the map and pivots toward whichever victory path is most open.",
+      forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
+      foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+    };
+    const LEVEL_TIPS = {
+      8: "Civ VI AI bonuses: +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
+      7: "Civ VI AI bonuses: +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
+      6: "Civ VI AI bonuses: +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
+      5: "Civ VI AI bonuses: +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder.",
+      4: "Base Civ VI Prince AI: +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP.",
+    };
+    const lineNote = (line) => line.agent ? (PLAYBOOKS[line.key] || "") : (LEVEL_TIPS[line.level] || "");
     // Two readings of every figure (operator 2026-11-24: "add a second elo
     // for games with diplo off. we should maintain this because diplo on or
     // off makes a big difference"): the games with every victory on, the
@@ -866,7 +944,7 @@
       }
       for (const l of view.levels) {
         const points = (l.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3], games: p[4] })).filter((p) => !isNaN(p.t));
-        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l) + " Firaxis", player: levelName(l) + " Firaxis", short: levelName(l), colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
+        if (points.length) lines.push({ key: "lv" + l.level, level: l.level, name: levelName(l) + " Firaxis", player: levelName(l) + " Firaxis", short: levelName(l), colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
       }
       return lines;
     };
@@ -976,7 +1054,8 @@
         li.tabIndex = 0;
         li.setAttribute("role", "button");
         li.setAttribute("aria-pressed", "false");
-        li.title = "Hover to preview, click to pin " + line.name;
+        const note = lineNote(line);
+        li.title = line.name + (note ? " \u2014 " + note : "") + " Hover to preview, click to pin.";
         const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
         key.style.borderTopColor = line.colour;
         li.append(key, document.createTextNode(line.name));
@@ -1235,8 +1314,16 @@
       // Every point as a table: a row per moment a line has a point, a
       // column per line, so no figure needs a hover.
       const head = el("tr");
-      head.append(el("th", "", "When (UTC)"));
-      for (const line of lines) head.append(el("th", "", line.name));
+      const whenTh = el("th", "", "When (UTC)");
+      whenTh.scope = "col";
+      head.append(whenTh);
+      for (const line of lines) {
+        const th = el("th", "", line.name);
+        th.scope = "col";
+        const note = lineNote(line);
+        if (note) th.title = line.name + " \u2014 " + note;
+        head.append(th);
+      }
       document.querySelector("#elo-points thead").append(head);
       const tbody = document.querySelector("#elo-points tbody");
       for (const t of times) {

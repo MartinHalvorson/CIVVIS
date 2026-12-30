@@ -641,6 +641,66 @@ class ScannedUserModsFolder(unittest.TestCase):
                 self.assertIsNone(civ6_env.scanned_user_mods_dir())
 
 
+class WindowsProcessHandles(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_last_exit_code_cannot_keep_a_dead_child_alive(self):
+        # Keep our process handle open after the wait so OpenProcess can
+        # still find the child. Its actual exit code is STILL_ACTIVE.
+        with subprocess.Popen([sys.executable, "-I", "-S", "-c", "import os; os._exit(259)"],
+                              creationflags=subprocess.CREATE_NO_WINDOW) as child:
+            self.assertEqual(child.wait(timeout=10), 259)
+            self.assertFalse(civ6_env.pid_alive(child.pid))
+            with mock.patch.object(civ6_env, "windows_command_lines",
+                                   side_effect=AssertionError("started PowerShell")):
+                self.assertEqual(civ6_env.process_command(child.pid), "")
+
+    def test_out_of_range_pids_do_not_alias_this_process(self):
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+                mock.patch.object(ctypes, "WinDLL", create=True,
+                                  side_effect=AssertionError("truncated a PID")), \
+                mock.patch.object(civ6_env, "windows_command_lines",
+                                  side_effect=AssertionError("started PowerShell")):
+            for invalid in (os.getpid() + 2**32, os.getpid() + 2**64, os.getpid() - 2**32):
+                with self.subTest(pid=invalid):
+                    self.assertFalse(civ6_env.pid_alive(invalid))
+                    self.assertEqual(civ6_env.windows_command_line(invalid), "")
+                    self.assertEqual(civ6_env.process_command(invalid), "")
+
+    def test_only_confirmed_exit_releases_a_lock(self):
+        kernel = mock.Mock()
+        kernel.OpenProcess.side_effect = [0, 0, 0, 21, 22, 23]
+        kernel.WaitForSingleObject.side_effect = [258, 0xFFFFFFFF, 0]  # timeout, failed, signaled
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+                mock.patch.object(civ6_env, "_windows_handle_api", return_value=kernel), \
+                mock.patch.object(ctypes, "get_last_error", create=True, side_effect=[87, 5, 8]):
+            # Missing, denied, out of memory, then three opened handles.
+            self.assertEqual([civ6_env.pid_alive(55) for _ in range(6)],
+                             [False, True, True, True, True, False])
+        kernel.OpenProcess.assert_called_with(0x100000, False, 55)
+        self.assertEqual(kernel.WaitForSingleObject.call_args_list,
+                         [mock.call(handle, 0) for handle in (21, 22, 23)])
+        self.assertEqual(kernel.CloseHandle.call_args_list,
+                         [mock.call(handle) for handle in (21, 22, 23)])
+
+    def test_command_probe_reuses_bindings_and_checks_failed_reads_against_fresh_handles(self):
+        for bind in (civ6_env._windows_handle_api, civ6_env._windows_command_api):
+            bind.cache_clear()
+            self.addCleanup(bind.cache_clear)
+        kernel, nt = mock.Mock(), mock.Mock()
+        kernel.OpenProcess.side_effect = [31, 32, 33, 34]
+        kernel.WaitForSingleObject.side_effect = [0, 258]
+        # Neither query reports a length. Only the second process is
+        # still live, so the caller should take its WMI fallback.
+        with mock.patch.object(ctypes, "WinDLL", create=True,
+                               side_effect=[kernel, nt]) as load:
+            self.assertEqual(civ6_env.windows_command_line(61), "")
+            self.assertIsNone(civ6_env.windows_command_line(62))
+        self.assertEqual(load.call_count, 2)
+        self.assertEqual(nt.NtQueryInformationProcess.call_count, 2)
+        self.assertEqual(kernel.CloseHandle.call_args_list,
+                         [mock.call(handle) for handle in (32, 31, 34, 33)])
+
+
 class WindowsProcessSnapshots(unittest.TestCase):
     def setUp(self):
         civ6_env._windows_process_api.cache_clear()

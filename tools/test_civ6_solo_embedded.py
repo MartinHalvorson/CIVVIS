@@ -234,7 +234,10 @@ class EmbeddedController(unittest.TestCase):
             assert(cfg.LaneCongressRacer == other and cfg.ScienceCongressRacer == science)
             assert(b.CivvisCongressRacer(b.CivvisControlConfig) == (other or race))
             X.CivvisSoloOpen = {seat=1,turn=4}
-            a.CivvisSolo.channel.emit("state",{turn=4},"{}")
+            X.CivvisSoloOpen.close = "agent"
+            assert(not a.CivvisSolo.channel.emit("state",{turn=4},"{}"))
+            X.CivvisSoloOpen.close = nil
+            assert(a.CivvisSolo.channel.emit("state",{turn=4},"{}"))
             for i=1,1000 do
                 mark.CivvisEmbedded.advance(X.CivvisSoloOpen,0.01)
                 if a.CivvisOrdersReady(4) then break end

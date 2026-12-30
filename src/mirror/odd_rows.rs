@@ -50,8 +50,10 @@ fn repair(
         let Err(error) = parse(&text) else {
             return Some(gone);
         };
-        // A text that is no JSON has no rest to read.
-        if !error.is_data() || error.line() != 1 {
+        // The head has shown that this is JSON. What serde still calls a fault of
+        // the text is a list with more values than it may have, or a number too
+        // large for its type.
+        if error.line() != 1 {
             return None;
         }
         let odd = Part::at(&text, error.column())?;

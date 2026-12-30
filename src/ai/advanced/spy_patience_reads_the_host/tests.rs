@@ -29,7 +29,7 @@ fn a_spy_the_host_reports_idle_spends_its_patience_on_a_later_turn() {
     host.insert(8, facts(Some("steal_tech_boost"), false));
     host.insert(9, facts(None, true));
 
-    ai.release_spent_spy_patience(&g);
+    ai.release_spent_spy_patience(&g, 0);
     assert!(
         !ai.spy_orders_until.contains_key(&7),
         "idle on a later turn: spent"
@@ -40,6 +40,48 @@ fn a_spy_the_host_reports_idle_spends_its_patience_on_a_later_turn() {
         "ordered this turn: kept"
     );
     assert!(ai.spy_orders_until.contains_key(&10), "no host facts: kept");
+}
+
+#[test]
+fn on_a_board_of_our_own_the_spys_record_ends_its_patience() {
+    let mut g = Game::new(2, 16, 12, 7, 250, 0);
+    g.turn = 40;
+    let agent = |id: u32, owner: usize, ready_turn: u32, busy: bool| crate::game::Spy {
+        id,
+        owner,
+        level: 0,
+        promotions: BTreeSet::new(),
+        city: None,
+        ready_turn,
+        mission: busy.then(|| crate::game::SpyMission {
+            kind: "gain_sources".to_string(),
+            city: 1,
+            target: (3, 3),
+            started: 39,
+            ends: 43,
+        }),
+        sources_city: None,
+        sources_until: 0,
+        captured_by: None,
+    };
+    // 7 is free, 8 is on a mission, 9 is still on its way, 10 is a rival's and
+    // 11 was only ordered this turn.
+    for spy in [
+        agent(7, 0, 38, false),
+        agent(8, 0, 38, true),
+        agent(9, 0, 41, false),
+        agent(10, 1, 38, false),
+        agent(11, 0, 38, false),
+    ] {
+        g.spies.insert(spy.id, spy);
+    }
+    let mut ai = AdvancedAi::new();
+    ai.spy_orders_until = (7..=11).map(|spy| (spy, 44)).collect();
+    ai.spy_order_turns = BTreeMap::from([(7, 39), (8, 39), (9, 39), (10, 39), (11, 40)]);
+
+    ai.release_spent_spy_patience(&g, 0);
+    let waiting: Vec<u32> = ai.spy_orders_until.keys().copied().collect();
+    assert_eq!(waiting, [8, 9, 10, 11]);
 }
 
 #[test]

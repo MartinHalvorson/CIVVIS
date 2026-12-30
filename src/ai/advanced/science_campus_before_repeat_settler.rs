@@ -29,10 +29,15 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> bool {
+        let min_cities = if self.large_no_barbarians_planning_game(g) {
+            5
+        } else {
+            2
+        };
         self.science_campus_before_repeat_settler
             && g.victory_conditions.science
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            && g.player_city_ids(pid).len() >= 2
+            && g.player_city_ids(pid).len() >= min_cities
             && matches!(
                 plan.strategy,
                 GrandStrategy::Science | GrandStrategy::Expansion

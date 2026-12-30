@@ -211,6 +211,40 @@ static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 /// plays the measured seats' own list, so both sides get what it adds.
 static SEAT_GENES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
+/// `--lane-genes FILE` (2026-12-29): the genes a measured seat of each lane
+/// plays over its genome, a JSON object of lane to tags, as a filmed seat adds
+/// those of `deploy/lane-force-on/<lane>.txt`. [`SEAT_GENES`] is one list for
+/// every seat.
+static LANE_GENES: std::sync::OnceLock<BTreeMap<String, Vec<String>>> = std::sync::OnceLock::new();
+
+/// `--one-of-each-lane` (2026-12-29): the measured seats of a game play the
+/// victories of `--target-mix` in turn, in an order drawn from the seed, as a
+/// filmed table seats one of each strategy. Without it each seat draws its own,
+/// and 24 games in 25 of five seats and five lanes miss a lane.
+static ONE_OF_EACH_LANE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// `--auto-arms-off PERMILLE` (2026-12-29): how many in a thousand of the rules
+/// a large game without Barbarians arms by itself each measured seat leaves off
+/// ([`AdvancedAi::set_auto_arms_off`]). They are no genes, so a row does not
+/// name them: the seat's key is [`auto_arm_key`].
+static AUTO_ARMS_OFF: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+fn auto_arm_key(seed: u64, index: usize) -> u64 {
+    seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add((index as u64).wrapping_mul(0xD1B5_4A32_D192_ED03))
+}
+
+/// The lane of the `rank`th measured seat of game `seed`: `mix` in an order
+/// drawn from the seed, and again from its start past the last lane.
+fn lane_in_turn(seed: u64, rank: usize, mix: &[SeatPlan]) -> SeatPlan {
+    let mut order: Vec<usize> = (0..mix.len()).collect();
+    let mut rng = Rng::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x51ED_270B_9F6C_A1D3);
+    for last in (1..order.len()).rev() {
+        order.swap(last, rng.below(last + 1));
+    }
+    mix[order[rank % mix.len()]]
+}
+
 fn give_genes(tags: &[String], ai: &mut AdvancedAi) {
     for gene in tags.iter().filter_map(|tag| civvis::ai::gene(tag)) {
         (gene.enable)(ai);
@@ -2074,6 +2108,14 @@ struct Row {
     score_share: f64,
     /// 1 = highest score among majors.
     rank: usize,
+    /// ⭐ The share of the other majors this seat finished ahead of: 1 for a win,
+    /// then by how close to winning the last board had each
+    /// ([`civvis::game_elo::finish`]). A game tells about twice as much about how
+    /// well a seat played this way as by its win alone (docs/ELO.md, "In self-play").
+    /// `None` in rows written before 2026-12-29 and in a game that ended with no
+    /// winner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    finish: Option<f64>,
     cities: usize,
     alive: bool,
     /// Whole-game wall seconds; every seat of one game carries the same value.
@@ -2937,6 +2979,16 @@ struct Header {
     /// `genome` does not say it. See [`SEAT_GENES`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     seat_genes: Vec<String>,
+    /// What `--lane-genes` gave the measured seats of each lane over their
+    /// genome, which the rows' `genome` does not say either.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    lane_genes: BTreeMap<String, Vec<String>>,
+    /// `--one-of-each-lane`. See [`ONE_OF_EACH_LANE`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    one_of_each_lane: bool,
+    /// `--auto-arms-off`, and 0 without it. See [`AUTO_ARMS_OFF`].
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    auto_arms_off: u32,
     /// ⭐ The gene FAMILIES: every versioned gene with its versions, in
     /// version order, base first (`war-economy`, `war-economy-2`, …). A seat
     /// plays at most one version of a family, so the screen can say whether
@@ -3876,6 +3928,7 @@ fn row_for_seat(
             0.0
         },
         rank,
+        finish: None,
         cities: game.player_city_ids(seat).len(),
         alive: game.players[seat].alive,
         secs,
@@ -6794,6 +6847,9 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_cheat_level != found.seat_cheat_level
                                 || first.seat_civ != found.seat_civ
+                                || first.lane_genes != found.lane_genes
+                                || first.one_of_each_lane != found.one_of_each_lane
+                                || first.auto_arms_off != found.auto_arms_off
                                 || first.all_seats != found.all_seats
                                 || first.design != found.design
                                 || first.prior != found.prior
@@ -8966,6 +9022,9 @@ mod tests {
             p_default_on: 0.75,
             deployment_genome: false,
             seat_genes: Vec::new(),
+            lane_genes: BTreeMap::new(),
+            one_of_each_lane: false,
+            auto_arms_off: 0,
             families: Vec::new(),
             build: Build::default(),
             batch: Batch::default(),
@@ -9191,6 +9250,7 @@ mod tests {
             score: 0,
             score_share: if win { 0.4 } else { 0.2 },
             rank: 1,
+            finish: None,
             cities: 0,
             alive: true,
             secs: 0.0,

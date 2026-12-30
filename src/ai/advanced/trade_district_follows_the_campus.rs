@@ -240,6 +240,14 @@ impl AdvancedAi {
             {
                 Some(SCIENCE_TRADE_ANCHOR)
             }
+            // On large No-Barbarians planning boards, adaptive (`None`) seats
+            // also continue adding Commercial Hubs / Harbors after Campus +
+            // Library so midgame trade capacity scales with empire width.
+            None if self.trade_district_follows_the_campus
+                && self.large_no_barbarians_planning_game(g) =>
+            {
+                Some(SCIENCE_TRADE_ANCHOR)
+            }
             Some(VictoryTarget::Culture) if self.culture_trade_district_follows_the_theater => {
                 Some(CULTURE_TRADE_ANCHOR)
             }
@@ -289,14 +297,24 @@ impl AdvancedAi {
 
     /// `trade-district-before-the-library`: whether the empire holds or has
     /// queued fewer Commercial Hubs and Harbors (one per city) than one for
-    /// every [`TRADE_FLOOR_CITIES_PER_DISTRICT`] cities. Always false with
-    /// the gene off and below three cities.
+    /// every [`TRADE_FLOOR_CITIES_PER_DISTRICT`] cities (or half of cities
+    /// from three cities on large No-Barbarians planning boards). Always false
+    /// with the gene off and below three cities.
     pub(super) fn trade_floor_open(&self, g: &Game, pid: usize) -> bool {
         if !self.trade_district_before_the_library {
             return false;
         }
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
         g.cities.with_ids_for_owner(pid, |cities| {
-            let floor = cities.len() / TRADE_FLOOR_CITIES_PER_DISTRICT;
+            let floor = if large_nobarb {
+                if cities.len() >= 3 {
+                    cities.len() / 2
+                } else {
+                    0
+                }
+            } else {
+                cities.len() / TRADE_FLOOR_CITIES_PER_DISTRICT
+            };
             cities
                 .iter()
                 .filter(|cid| Self::trade_district_held_or_queued(g, **cid))

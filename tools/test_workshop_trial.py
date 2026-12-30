@@ -538,7 +538,11 @@ class TrialTests(unittest.TestCase):
             log.write_text(good + "CIVVISLAB frame playback changed\n")
             w.handoff_report(log, [1], True, trace=True)
         self.assertEqual(trace["frame_ms"], dict(p95=103, p99=103, maximum=103, over_100=1))
-        for bad in (away + home, away + frame + home, good.replace(frame, "CIVVISLAB frame 2 9.000\n"),
+        alone = "CIVVIS_SOLO close human=false seat=1 turn=8 why=agent presses=0 quiet\n"
+        log.write_text(playback + frame + alone)
+        self.assertEqual(w.handoff_report(log, [1], True, trace=True)["checked_frames"], 1)
+        for bad in (away + home, away + frame + home, playback + alone,
+                    good.replace(frame, "CIVVISLAB frame 2 9.000\n"),
                     good + "CIVVISLAB frame error\n", good + "CIVVISLAB frame interrupted\n",
                     good + "CIVVISLAB production closed\n",
                     good + "CIVVISLAB mixer Sound SFX Volume 0 0 0 nil\n",
@@ -561,12 +565,23 @@ class TrialTests(unittest.TestCase):
         for enabled in (True, False):
             log.write_text(good if enabled else good.replace("true", "false"))
             self.assertEqual(w.handoff_report(log, [1, 2], enabled),
-                             dict(seats=[1, 2], restored=2, same_frame=True, yields=enabled))
+                             dict(seats=[1, 2], restored=2, without_switch=0, same_frame=True, yields=enabled))
         log.write_text(good * 2)
         self.assertEqual(w.handoff_report(log, [1, 2], True, rounds=2)["restored"], 4)
         log.write_text(good * 2 + away + home)
         with self.assertRaisesRegex(ValueError, "coverage.*seat 1.*expected 2.*observed 3"):
             w.handoff_report(log, [1, 2], True, rounds=2)
+        # A turn that ended by itself has no switch to observe, and one with both is a fault.
+        alone = "CIVVIS_SOLO close human=false seat=2 turn=8 why=agent presses=0 quiet\n"
+        log.write_text(good + away + home + alone)
+        report = w.handoff_report(log, [1, 2], True, rounds=2)
+        self.assertEqual((report["restored"], report["without_switch"]), (3, 1))
+        log.write_text(alone + alone.replace("seat=2", "seat=1"))
+        self.assertEqual(w.handoff_report(log, [1, 2], True)["restored"], 0)
+        for bad in (good + alone, alone, alone + away + home + alone, away + home + alone.replace(" quiet", "")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "coverage"):
+                log.write_text(bad)
+                w.handoff_report(log, [1, 2], True)
         for missing in (good, good + away + home, good + (away + home) * 2):
             log.write_text(missing)
             with self.assertRaisesRegex(ValueError, "coverage"):
@@ -707,6 +722,20 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(w.lab.LAB, self.root)
         self.assertEqual(w.lab.SEAT, key)
         self.assertTrue(self.root.is_dir())
+
+    def test_a_profile_inside_a_trial_keeps_the_seat_the_trial_holds(self):
+        with patch.object(w.gamelock, "LOCK", self.root / "seat"), \
+                patch.object(w.gamelock, "operator_halt", return_value=None), \
+                patch.object(w.gamelock, "foreign_run", return_value=None):
+            with w.profile():
+                self.assertIsNone(w.lab.hold_seat())
+                outer = w.lab.LAB
+                with w.profile():
+                    self.assertNotEqual(w.lab.LAB, outer)
+                    self.assertIsNone(w.lab.hold_seat())
+                self.assertEqual(w.lab.LAB, outer)
+                self.assertTrue(w.gamelock.LOCK.exists(), "the trial still has the seat")
+            self.assertFalse(w.gamelock.LOCK.exists())
 
     def test_lineup_observer_handles_no_property_before_the_first_save(self):
         self.write_controller_manifest()
