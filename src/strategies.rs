@@ -1859,7 +1859,10 @@ mod tests {
         let lanes: BTreeSet<&str> = ROSTER
             .iter()
             .filter(|row| {
-                row.chassis == Chassis::Deployment && row.genes.is_empty() && !row.industry_first
+                row.chassis == Chassis::Deployment
+                    && row.genes.is_empty()
+                    && !row.industry_first
+                    && !row.by_name_only()
             })
             .map(|row| row.id)
             .collect();

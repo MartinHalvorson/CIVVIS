@@ -874,6 +874,16 @@ Scale of Cheating, in the four setups the table has a column for.
   `--bonuses` only this one: in a full run 240 tables a step in each six-player
   setup and 720 in the duel, which seat each strategy 120 times at a step's
   own tables.
+- **What the first two runs say** (2026-12-30, 3,600 tables). Each step's
+  bonuses won 67% to 90% of the tables against one step fewer, and on average
+  a level is worth 140 to 450 Elo over the one below. MoonshotMaven leads at
+  every level in the three six-player setups; in the duel LeapOfFaith leads at
+  Lv 5 to Lv 7 and CultureShock at Lv 8. LeapOfFaith won none of its 60 tables
+  at Lv 8 with the Diplomatic victory off, so it is listed there as "at most"
+  (`≤`). Margins are ±150 to ±280, so neighbours on the table are often not
+  told apart.
+- **The count on the page.** The line over the table counts these tables among
+  the simulated games while Cheating lists a level over Lv 4.
 - **What differs from a table without bonuses.** A seat with none is handed
   what any seat at a Prince table is, nothing. The agents' forecast of who will
   win has no fit for tables where seats have different bonuses
