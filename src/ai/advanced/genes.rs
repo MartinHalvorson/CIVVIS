@@ -3684,6 +3684,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Series 5 Game 7 (2026-12-29): the Religion seat claimed seven Holy Sites
+    // after t47 and the production governor replaced each in the same turn.
+    // Opt-in; see `advanced/claimed_holy_site_keeps_its_queue.rs`.
+    Gene { tag: "claimed-holy-site-keeps-its-queue", field: "claimed_holy_site_keeps_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_claimed_holy_site_keeps_its_queue, disable: AdvancedAi::disable_claimed_holy_site_keeps_its_queue },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

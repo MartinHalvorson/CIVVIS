@@ -426,7 +426,7 @@ class RivalsBuild(unittest.TestCase):
             with self.subTest(standard=standard), closing(sqlite3.connect(":memory:")) as db:
                 db.executescript("""
                     CREATE TABLE Types(Type);
-                    CREATE TABLE MajorStartingUnits(AiOnly, Era);
+                    CREATE TABLE MajorStartingUnits(AiOnly, Era, District DEFAULT 'DISTRICT_CITY_CENTER');
                     CREATE TABLE GlobalParameters(Name, Value);
                     CREATE TABLE TraitModifiers(TraitType, ModifierId);
                     CREATE TABLE Modifiers(ModifierId PRIMARY KEY, ModifierType, RunOnce, Permanent,
@@ -458,6 +458,9 @@ class RivalsBuild(unittest.TestCase):
                 db.execute("INSERT INTO GlobalParameters VALUES ('CIVVIS_EXACT_OPENING','1')")
                 db.executemany("INSERT INTO GlobalParameters VALUES (?,?)",
                                [("CIVVIS_OPENING_" + era, units[0]) for era, units in verify.START_ERAS.items()])
+                # Non-City-Center AiOnly rows (e.g. RHAI Spaceport defenses) are left intact
+                # by CivvisOpening.sql and must pass verification.
+                db.execute("INSERT INTO MajorStartingUnits(AiOnly, Era, District) VALUES (1, 'ERA_ANCIENT', 'DISTRICT_SPACEPORT')")
                 self.assertTrue(check(db, payload)["bonus_exact_opening"])
                 key = "CIVVIS_HANDICAP_RAISE_4_TO_6_HIGH_DIFFICULTY_SCIENCE_SCALING"
                 for damage, message in (
@@ -471,8 +474,8 @@ class RivalsBuild(unittest.TestCase):
                     ("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", "shared trait"),
                     ("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', "
                      "'HIGH_DIFFICULTY_SCIENCE_SCALING')", "stock AI effects"),
-                    ("INSERT INTO MajorStartingUnits VALUES (1,'ERA_ANCIENT')", "stock AI starting units"),
-                    ("INSERT INTO MajorStartingUnits VALUES (1,'ERA_ATOMIC')", "stock AI starting units"),
+                    ("INSERT INTO MajorStartingUnits(AiOnly, Era) VALUES (1,'ERA_ANCIENT')", "stock AI starting units"),
+                    ("INSERT INTO MajorStartingUnits(AiOnly, Era) VALUES (1,'ERA_ATOMIC')", "stock AI starting units"),
                     ("DELETE FROM GlobalParameters WHERE Name='CIVVIS_OPENING_ERA_MODERN'", "ERA_MODERN"),
                 ):
                     with self.subTest(damage=damage):
@@ -482,6 +485,22 @@ class RivalsBuild(unittest.TestCase):
                             check(db, payload)
                         db.execute("ROLLBACK TO mutation")
                         db.execute("RELEASE mutation")
+                # Balance mods flattening a bonus to ARGTYPE_IDENTITY (Value='0') pass verification.
+                db.execute("DELETE FROM Modifiers WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'")
+                db.execute("DELETE FROM ModifierArguments WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'")
+                db.execute("DELETE FROM ModifierStrings WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'")
+                db.execute("DELETE FROM GlobalParameters")
+                db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', 'HIGH_DIFFICULTY_COMBAT_SCALING')")
+                for name in ("SCIENCE", "CULTURE", "FAITH", "GOLD", "PRODUCTION", "UNIT_XP"):
+                    db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)",
+                               (f"HIGH_DIFFICULTY_{name}_SCALING",))
+                if standard:
+                    for name in ("FREE_TECH_BOOSTS", "FREE_CIVIC_BOOSTS"):
+                        db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)",
+                                   (f"HIGH_DIFFICULTY_{name}",))
+                db.execute("UPDATE ModifierArguments SET Type='ARGTYPE_IDENTITY', Value='0', Extra=NULL "
+                           "WHERE ModifierId='HIGH_DIFFICULTY_COMBAT_SCALING' AND Name='Amount'")
+                self.assertEqual(check(db, payload)["bonus_database"], "replayed in memory")
 
     def test_exact_opening_moves_only_complete_stock_packages(self):
         script = rivals.files()["CivvisOpening.sql"]
@@ -1427,6 +1446,33 @@ class NativeLists(unittest.TestCase):
                 "SELECT ParameterId, SortIndex FROM Parameters WHERE ParameterId IN ('CivvisNetworkLineup', 'CivvisBonuses')"))
             self.assertNotEqual(sort_idx["CivvisBonuses"], 55)
             self.assertGreater(sort_idx["CivvisBonuses"], sort_idx["CivvisNetworkLineup"])
+
+    def test_setup_tooltips_clarify_offline_engine_and_all_eight_strategies(self):
+        sql = (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8")
+        self.assertTrue(sql.isascii(), "CivvisSetup.sql must remain strictly ASCII for Civ VI")
+        self.assertNotRegex(sql, r"(?i)\brivals?\b")
+        payload = rivals.files()
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(RivalsBuild.SETUP_TABLES + payload["CivvisSetup.sql"])
+            lineup_desc = db.execute(
+                "SELECT Description FROM Parameters WHERE ParameterId = 'CivvisLineup'"
+            ).fetchone()[0]
+            self.assertIn("offline Single Player AI engine, no external app", lineup_desc)
+            descs = dict(db.execute(
+                "SELECT Value, Description FROM DomainValues WHERE Domain = 'CivvisLineups'"
+            ))
+            for key, expected in (
+                ("jack", "Balanced / Adaptive:"),
+                ("forward", "Expansion:"),
+                ("foundry", "Industry (formerly ProdMaxxer):"),
+                ("holy", "Religion (formerly HolyRoller):"),
+                ("tourist", "Culture (formerly TouristTrap):"),
+                ("moonshot", "Science:"),
+                ("swing", "Diplomacy:"),
+                ("siege", "Domination:"),
+            ):
+                with self.subTest(strategy=key):
+                    self.assertIn(expected, descs[key])
 
 
 if __name__ == "__main__":

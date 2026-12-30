@@ -1622,6 +1622,7 @@
       for (const v of VICTORIES) {
         const th = el("th", "", VICTORY[v] + " wins");
         th.scope = "col";
+        th.title = "Games won by " + VICTORY[v] + " Victory when starting with this strategy";
         headRow.append(th);
       }
       const aimRows = {};
@@ -2160,7 +2161,9 @@
             figure.append(el("span", "int-margin", margin(k.se)));
             const clearLabel = [k.pos ? fmt(k.pos) + " clearly help" + (k.pos === 1 ? "s" : "") : "", k.neg ? fmt(k.neg) + (k.pos ? "" : " clearly") + " hurt" + (k.neg === 1 ? "s" : "") : ""].filter(Boolean).join(", ");
             row.append(name, track, figure, el("small", "", clearLabel));
-            row.setAttribute("aria-label", k.name + ": " + counted(k.n) + ", " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.pos) + " clearly " + (k.pos === 1 ? "adds" : "add") + " wins, " + fmt(k.neg) + " clearly " + (k.neg === 1 ? "costs" : "cost") + " wins");
+            const subjectSummary = k.name + ": " + counted(k.n) + ", " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.pos) + " clearly " + (k.pos === 1 ? "adds" : "add") + " wins, " + fmt(k.neg) + " clearly " + (k.neg === 1 ? "costs" : "cost") + " wins";
+            row.setAttribute("aria-label", subjectSummary);
+            row.title = subjectSummary + " \u2014 click to filter the rules below";
             row.addEventListener("click", () => {
               gState.subject = gState.subject === k.at ? -1 : k.at;
               gState.showAll = false;
@@ -2486,6 +2489,7 @@
         for (const set of [{ at: -1, name: "All games" }, ...SETS]) {
           const b = el("button", "", set.name);
           b.type = "button";
+          b.title = set.at < 0 ? "Show rule effects averaged across every tested game setup" : "Show rule effects measured in " + set.name + " games";
           b.setAttribute("aria-pressed", String(set.at < 0));
           b.addEventListener("click", () => {
             if (b.getAttribute("aria-pressed") === "true") return;

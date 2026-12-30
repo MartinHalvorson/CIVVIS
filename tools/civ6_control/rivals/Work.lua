@@ -3,10 +3,10 @@
 local function stepCost(from, to)
     local cost, one, two = math.max(1, to:GetMovementCost()), GameInfo.Routes[from:GetRouteType()], GameInfo.Routes[to:GetRouteType()]
     local road = one and two and not from:IsRoutePillaged() and not to:IsRoutePillaged()
-    if to:IsCity() then cost = tonumber(GlobalParameters.CITY_MOVEMENT_COST) or 1 end
+    if to:IsCity() then cost = tonumber(GlobalParameters and GlobalParameters.CITY_MOVEMENT_COST) or 1 end
     if road then cost = math.min(cost, math.max(one.MovementCost, two.MovementCost)) end
     if from:IsRiverCrossingToPlot(to) and not from:IsCity() and not to:IsCity() and not (road and one.SupportsBridges and two.SupportsBridges) then
-        cost = cost + GlobalParameters.MOVEMENT_RIVER_COST
+        cost = cost + (tonumber(GlobalParameters and GlobalParameters.MOVEMENT_RIVER_COST) or 2)
     end
     return cost
 end
@@ -35,21 +35,23 @@ local function walk(unit, steps, sure)
         if had <= 0 or cost > had and had < unit:GetMaxMoves() then return false end
         UnitManager.MoveUnit(unit, to:GetX(), to:GetY())
         if unit:GetX() == from:GetX() and unit:GetY() == from:GetY() then
-            local free
-            while steps[at + 1] and not free and ours(unit, to) do
+            local free, crossed = nil, to:IsWater() ~= afloat
+            while steps[at + 1] and not free and not crossed and ours(unit, to) do
                 local before = to
                 at = at + 1
                 to = Map.GetPlotByIndex(steps[at])
+                if not to then break end
                 cost = cost + stepCost(before, to)
                 free = #(Units.GetUnitsInPlot(to) or {}) == 0
-                if cost > had and not sure or to:IsWater() ~= afloat or before:IsWater() ~= afloat then break end
+                crossed = before:IsWater() ~= afloat or to:IsWater() ~= afloat
+                if cost > had and not sure or crossed then break end
             end
-            if free and (sure or cost <= had) and to:IsWater() == afloat then UnitManager.PlaceUnit(unit, to:GetX(), to:GetY()) end
+            if free and not crossed and (sure or cost <= had) and to and to:IsWater() == afloat then UnitManager.PlaceUnit(unit, to:GetX(), to:GetY()) end
             if unit:GetX() == from:GetX() and unit:GetY() == from:GetY() then cost = 0 end
         end
         local due = math.max(0, had - cost) - unit:GetMovesRemaining()
-        if due ~= 0 and to:IsWater() == afloat and not unit:HasMovedIntoZOC() then unit:ChangeMovesRemaining(due) end
-        if unit:GetX() ~= to:GetX() or unit:GetY() ~= to:GetY() then return false end
+        if due ~= 0 and to and to:IsWater() == afloat and not unit:HasMovedIntoZOC() then unit:ChangeMovesRemaining(due) end
+        if not to or unit:GetX() ~= to:GetX() or unit:GetY() ~= to:GetY() then return false end
         at = at + 1
     end
     return true
@@ -104,7 +106,12 @@ local function foundPantheon(player, lane)
     if own:GetPantheon() >= 0 or not own:CanCreatePantheon() then return end
     local beliefs = Game.GetReligion()
     -- The game says yes to a rival without any Faith and lets it run into debt: it waits until it has the price.
-    local price = GameInfo.GlobalParameters.RELIGION_PANTHEON_MIN_FAITH.Value * GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier / 100
+    local minRow = GameInfo.GlobalParameters and GameInfo.GlobalParameters.RELIGION_PANTHEON_MIN_FAITH
+    local minFaith = (minRow and tonumber(minRow.Value))
+        or tonumber(GlobalParameters and GlobalParameters.RELIGION_PANTHEON_MIN_FAITH) or 25
+    local speed = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local mult = speed and tonumber(speed.CostMultiplier)
+    local price = minFaith * (mult and mult > 0 and mult or 100) / 100
     if own:GetFaithBalance() < price then return end
     local works, count, seen, adjacent = {}, {}, {}, {sand = 0, jungle = 0, cold = 0}
     for row in GameInfo.Improvement_ValidResources() do
@@ -178,7 +185,7 @@ local function leadSettlers(player)
             if guard:GetMovesRemaining() > 0 then UnitManager.FinishMoves(guard) end
         end
         local goal, cities, founded = Map.GetPlotByIndex(job.goal), player:GetCities(), false
-        if unit and not job.lost and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0 then
+        if unit and goal and not job.lost and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0 then
             if cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then
                 local before = cities:GetCount()
                 cities:Create(goal:GetX(), goal:GetY())

@@ -527,6 +527,6 @@ local function chooseGovernors(id, lane, support)
     return nil
 end
 
-if ExposedMembers then
+if localGame and ExposedMembers then
     ExposedMembers.CivvisRivalsGovernors = civvisGame and chooseGovernors or nil
 end

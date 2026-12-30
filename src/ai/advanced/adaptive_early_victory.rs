@@ -389,10 +389,10 @@ impl AdvancedAi {
     ) -> Option<VictoryTarget> {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
+        if self.science_lands_first(g, pid, majors) {
+            return Some(Science);
+        }
         if self.strangers_at_a_bonus(g, pid, majors) {
-            if rules.science && !rules.diplomatic && Self::launches_on_its_own_bonus(g, pid) {
-                return Some(Science);
-            }
             // On a large table (8+ majors) against difficulty-bonus rivals
             // with Diplomatic Victory closed, converting 8-10 civilizations
             // is a low-odds crusade compared with racing Science (or Culture).
@@ -432,6 +432,17 @@ impl AdvancedAi {
     /// opponent rather than branching on installed rival mod IDs.
     fn strangers_at_a_bonus(&self, g: &Game, pid: usize, majors: usize) -> bool {
         majors >= CRUSADE_MAJORS && !Self::on_level_terms(g) && self.plays_as_a_live_seat(g, pid)
+    }
+
+    /// Whether Science is this seat's best race among the host's players: they
+    /// have a difficulty bonus, it has one big enough to land first, and
+    /// Diplomacy is closed. An idle conquest leaves for it early too
+    /// (`stalled_conquest_takes_science.rs`).
+    pub(super) fn science_lands_first(&self, g: &Game, pid: usize, majors: usize) -> bool {
+        g.victory_conditions.science
+            && !g.victory_conditions.diplomatic
+            && self.strangers_at_a_bonus(g, pid, majors)
+            && Self::launches_on_its_own_bonus(g, pid)
     }
 
     /// Whether this seat has a bonus of its own big enough to land first.

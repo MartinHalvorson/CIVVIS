@@ -99,7 +99,8 @@ end
 -- Civ VI counts the bytes in 64 bits, but the script reads the lower 32 of them, with a
 -- sign: from 2 GB on the count is negative, and at 4 GB it begins again. By estimate a Huge
 -- map with eleven rivals holds that much. So take the difference round that circle.
-local CLEAR_KB, kept = 64 * 1024, 0;
+local initialCount = collectgarbage("count");
+local CLEAR_KB, kept = 64 * 1024, initialCount < 0 and initialCount or 0;
 local LOAD_KB = 3 * CLEAR_KB;
 local started = {};
 local function growth()
@@ -112,7 +113,12 @@ end
 -- or fall behind, clear() still checks the full limit after every seat.
 local function sweep(minimum)
 	local grown = growth();
-	if grown < (minimum or CLEAR_KB / 4) or grown > 2097152 then return; end
+	if grown > 2097152 then
+		-- Re-anchor only after a substantial heap drop (> 64 MiB), not small jitter.
+		if grown < 4194304 - CLEAR_KB then kept = collectgarbage("count"); end
+		return;
+	end
+	if grown < (minimum or CLEAR_KB / 4) then return; end
 	if collectgarbage("step", CLEAR_KB) then kept = collectgarbage("count"); end
 end
 -- Loading a Huge save can otherwise put a full collection between
@@ -127,7 +133,11 @@ local function clear(seat)
 	-- seat. A second turn or the companion uses the usual 64 MB limit.
 	local first = X.CivvisSoloPlanner and not started[seat];
 	started[seat] = true;
-	if grown < (first and LOAD_KB or CLEAR_KB) or grown > 2097152 then return; end
+	if grown > 2097152 then
+		if grown < 4194304 - CLEAR_KB then kept = collectgarbage("count"); end
+		return;
+	end
+	if grown < (first and LOAD_KB or CLEAR_KB) then return; end
 	collectgarbage("collect");
 	kept = collectgarbage("count");
 end
@@ -312,13 +322,25 @@ end);
 -- Two CIVVIS rivals become friends or allies: one engine asked, the other had said it
 -- would accept, and the game had offered it (CivvisSoloSeat.lua, `CivvisSolo.pact`).
 GameEvents.CivvisSoloPact.Add(function(pid, order)
-	local diplomacy = Players[pid]:GetDiplomacy();
-	if not diplomacy:HasMet(order.Target) or diplomacy:IsAtWarWith(order.Target) then return; end
+	if type(order) ~= "table" or order.Target == nil then return; end
+	local player = Players[pid];
+	local diplomacy = player and player:GetDiplomacy();
+	if not diplomacy or not diplomacy:HasMet(order.Target) or diplomacy:IsAtWarWith(order.Target) then return; end
 	if order.Alliance == nil then
-		diplomacy:SetHasDeclaredFriendship(order.Target, true);
+		pcall(function() diplomacy:SetHasDeclaredFriendship(order.Target, true); end);
 	else
+		local alliances = GameInfo and GameInfo.Alliances;
+		if alliances == nil then
+			-- Base Game (RULESET_STANDARD) has no Alliances table; SetHasAllied takes a boolean.
+			if order.Alliance == "ALLIANCE" then
+				pcall(function() diplomacy:SetHasAllied(order.Target, true); end);
+			end
+			return;
+		end
+		local row = alliances[order.Alliance];
+		if row == nil or row.Index == nil then return; end
 		-- The kind, not a yes: the game's own code reads a number here, and -1 is none.
-		diplomacy:SetHasAllied(order.Target, GameInfo.Alliances[order.Alliance].Index);
+		pcall(function() diplomacy:SetHasAllied(order.Target, row.Index); end);
 	end
 end);
 

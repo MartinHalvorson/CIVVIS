@@ -2200,7 +2200,9 @@
           table.append(tr);
         });
         const details = el("details", "civ-table");
-        details.append(el("summary", "", "Table"), table);
+        const sum = el("summary", "", "Table");
+        sum.title = "Expand the underlying counts, win rates, par, and 95% confidence intervals as a table";
+        details.append(sum, table);
         const axisName = el("p", "civ-axis-name", words.axis);
         axisName.append(el("span", "civ-axis-games", " \u00b7 " + many + " under each span"));
         host.replaceChildren(plot, axis, axisName, details);
@@ -2532,6 +2534,7 @@
           none.append(el("span", "", q ? "No policy cards match \u201c" + filterState.cardQuery.trim() + "\u201d." : "No policy cards match the current filter."));
           const reset = el("button", "civ-clear", "Reset filters");
           reset.type = "button";
+          reset.title = "Clear the search query and slot filter to show all policy cards";
           reset.addEventListener("click", () => {
             filterState.cardQuery = "";
             filterState.cardSlot = "all";
@@ -2745,6 +2748,7 @@
           none.append(el("span", "", "No techs match \u201c" + filterState.techQuery.trim() + "\u201d."));
           const clear = el("button", "civ-clear", "Clear filter");
           clear.type = "button";
+          clear.title = "Clear the tech search query to show all technologies";
           clear.addEventListener("click", () => {
             filterState.techQuery = "";
             if (techSearch) techSearch.value = "";
@@ -2938,6 +2942,7 @@
       const emptyText = el("span", "", "");
       const emptyClear = el("button", "civ-clear", "Clear filter");
       emptyClear.type = "button";
+      emptyClear.title = "Clear the civilization search query to show all civilizations";
       emptyClear.addEventListener("click", () => { input.value = ""; apply(); input.focus(); });
       emptyNote.append(emptyText, emptyClear);
       emptyNote.hidden = true;

@@ -7,7 +7,7 @@ if not civvisGame or not localGame then
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
         ExposedMembers.CivvisRivalsWars, ExposedMembers.CivvisRivalsOriginal = nil, nil
-        ExposedMembers.CivvisRivalsGovernments = nil
+        ExposedMembers.CivvisRivalsGovernments, ExposedMembers.CivvisRivalsGovernors = nil, nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
         ExposedMembers.CivvisRivalsEarning = nil
@@ -503,9 +503,16 @@ local function display(direction)
     showBonuses()
     index = 1 + ((index - 1 + direction) % #pages)
     local page = pages[index]
+    local function navLabel(p)
+        if p.elo then return "Your Elo" end
+        if p.clock then return "Victory pace" end
+        return p[2] and (p[1] .. " (" .. p[2] .. ")") or p[1]
+    end
     Controls.Title:SetText(page[1])
     Controls.Title:SetToolTipString(page.tip or page[1])
     Controls.Page:SetText(index .. "  /  " .. #pages)
+    Controls.Previous:SetToolTipString("Previous: " .. navLabel(pages[1 + ((index - 2) % #pages)]))
+    Controls.Next:SetToolTipString("Next: " .. navLabel(pages[1 + (index % #pages)]))
     Controls.Guide:SetHide(page.clock == true or page.elo == true)
     Controls.EloTable:SetHide(not page.elo)
     Controls.Summary:SetHide(page.clock == true)
