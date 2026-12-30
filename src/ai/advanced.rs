@@ -15645,25 +15645,39 @@ impl AdvancedAi {
                 })
             };
             let returning = g.players[pid].past_governments.contains(&government);
-            let unmapped_gov = g.players[pid].host_unmapped_government;
-            let current_capacity = g.players[pid]
-                .government
-                .as_deref()
-                .map_or(0, policy_capacity)
-                .max(if unmapped_gov {
-                    g.players[pid].host_policy_slots.unwrap_or(i64::MAX)
-                } else {
-                    0
-                });
-            let choice_capacity = policy_capacity(&government);
+            // A government another mod added has no row to read, only the
+            // slots the host shows, wonders and leaders included. The choice
+            // is counted the same way. A host that shows none leaves nothing
+            // to stay for.
+            let unmapped_gov =
+                g.players[pid].host_unmapped_government && g.players[pid].government.is_none();
+            let host_slots = g.players[pid].host_policy_slots.filter(|_| unmapped_gov);
+            let total = |slots: crate::rules::PolicySlots| {
+                slots.military + slots.economic + slots.diplomatic + slots.wildcard
+            };
+            let (current_capacity, choice_capacity) = match host_slots {
+                Some(slots) => (
+                    total(slots),
+                    total(g.gov_slots_under(pid, Some(&government))),
+                ),
+                None => (
+                    g.players[pid]
+                        .government
+                        .as_deref()
+                        .map_or(0, policy_capacity),
+                    policy_capacity(&government),
+                ),
+            };
             // A newly tried government is free, but dropping from a mature
             // eight-slot government to a six-slot faith or military stopgap
             // invites an expensive return as soon as the adaptive plan moves
             // again. Never give up policy capacity; among equal-capacity
-            // governments a first adoption remains free, while a repeat (or an
-            // active modded government of equal capacity) is blocked.
+            // governments a first adoption remains free, while a repeat is
+            // still blocked by the Anarchy guard below. Another mod's
+            // government is not left for an equal one, nor for a return.
             if choice_capacity < current_capacity
                 || ((returning || unmapped_gov) && choice_capacity == current_capacity)
+                || (returning && unmapped_gov)
             {
                 think!(self.journal(), Government, Detail,
                        "Staying under {}",

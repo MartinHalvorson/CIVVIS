@@ -3396,7 +3396,12 @@ fn modded_government_clears_stale_government_and_blocks_downgrade() {
         turn: 100,
         government: Some("GOVERNMENT_CLASSICAL_REPUBLIC".into()),
         policy_slots: 4,
-        civics: vec!["CIVIC_POLITICAL_PHILOSOPHY".into()],
+        civics: vec![
+            "CIVIC_CODE_OF_LAWS".into(),
+            "CIVIC_CRAFTSMANSHIP".into(),
+            "CIVIC_FOREIGN_TRADE".into(),
+            "CIVIC_POLITICAL_PHILOSOPHY".into(),
+        ],
         cities: vec![StateCity {
             id: 1,
             name: "Capital".into(),
@@ -3417,10 +3422,36 @@ fn modded_government_clears_stale_government_and_blocks_downgrade() {
     state.turn = 101;
     state.government = Some("GOVERNMENT_MOD_TECHNO_SENATE".into());
     state.policy_slots = 8;
+    let kinds = |list: &[(&str, i64)]| {
+        Some(
+            list.iter()
+                .map(|(kind, count)| (kind.to_string(), *count))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+    };
+    state.policy_slot_types = kinds(&[
+        ("SLOT_MILITARY", 3),
+        ("SLOT_ECONOMIC", 3),
+        ("SLOT_WILDCARD", 1),
+        ("SLOT_MOD_SENATE", 1),
+    ]);
     mirror.sync(&snapshot, &state, 0);
     assert_eq!(mirror.game.players[0].government, None);
     assert!(mirror.game.players[0].host_unmapped_government);
-    assert_eq!(mirror.game.players[0].host_policy_slots, Some(8));
+    let shown = |game: &crate::game::Game| {
+        let slots = game.gov_slots(0);
+        (
+            slots.military,
+            slots.economic,
+            slots.diplomatic,
+            slots.wildcard,
+        )
+    };
+    assert_eq!(shown(&mirror.game), (3, 3, 0, 1));
+    // A fresh board says the same as one carried forward.
+    let fresh = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(shown(&fresh.game), (3, 3, 0, 1));
+    let before = mirror.game.clone();
     // Planner must not downgrade from an 8-slot modded government to a 4-slot vanilla one.
     let mut ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
     ai.take_turn(&mut mirror.game, 0);
@@ -3428,6 +3459,40 @@ fn modded_government_clears_stale_government_and_blocks_downgrade() {
         mirror.game.players[0].government, None,
         "planner must not downgrade out of a higher-slot modded government"
     );
+    assert!(
+        !mirror.game.players[0].policies.is_empty(),
+        "its slots are there to be used"
+    );
+
+    // A first known government with more slots is free, and then only its
+    // own slots count.
+    let mut game = before.clone();
+    game.players[0].host_policy_slots = Some(crate::rules::PolicySlots {
+        economic: 1,
+        ..Default::default()
+    });
+    game.players[0].past_governments.clear();
+    let mut ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    ai.take_turn(&mut game, 0);
+    let adopted = game.players[0].government.clone();
+    assert!(adopted.is_some(), "three slots more are worth a free change");
+    let (military, economic, diplomatic, wildcard) = shown(&game);
+    assert!(military + economic + diplomatic + wildcard >= 4);
+    // Going back to one it has run would cost Anarchy.
+    let mut game = before.clone();
+    game.players[0].host_policy_slots = None;
+    for name in ["autocracy", "oligarchy", "classical_republic", "chiefdom"] {
+        game.players[0].past_governments.insert(name.into());
+    }
+    let mut ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    ai.take_turn(&mut game, 0);
+    assert_eq!(game.players[0].government, None);
+    assert_eq!(game.players[0].pending_government, None);
+
+    // An empty Lua table arrives as a list, which must not cost the board.
+    let empty: StateSnapshot =
+        serde_json::from_str(r#"{"turn":1,"policy_slot_types":[]}"#).unwrap();
+    assert!(empty.policy_slot_types.is_none_or(|kinds| kinds.is_empty()));
 }
 
 #[test]

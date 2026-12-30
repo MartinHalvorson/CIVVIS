@@ -2206,6 +2206,10 @@ pub struct StateSnapshot {
     /// that does not exist is an uninformed decision, not a bad one.
     #[serde(default)]
     pub policy_slots: i64,
+    /// The same slots by kind (`SLOT_MILITARY`: 2). Read only under a
+    /// government the ruleset does not know, whose slots it cannot look up.
+    #[serde(default, deserialize_with = "map_or_empty_sequence")]
+    pub policy_slot_types: Option<BTreeMap<String, i64>>,
     #[serde(default)]
     pub gold: i64,
     /// Firaxis's own NET income, `GetGoldYield() - GetTotalMaintenance()` — the
