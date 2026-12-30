@@ -2,22 +2,28 @@
 
 Ready-to-upload `1280×720` (16:9) visual explainer cards for the
 [CIVVIS AI fix Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-so newcomers browsing the Workshop media carousel understand what CIVVIS does,
-how to start in 3 steps, and all 8 built-in strategies at a glance.
+so newcomers browsing the Workshop media carousel understand in seconds that
+Civ VI keeps normal rules (no modded units or balance changes), how CIVVIS
+replaces the Single Player AI brain offline (not an LLM), how to start in 3
+steps, and all 8 zero-cheat strategies at a glance.
 
-## 1. How CIVVIS AI fix works (vs. Stock Firaxis & weight-tweak mods)
+> Note: regenerating these cards also syncs `01-how-civvis-works.jpg`
+> byte-for-byte to `beta/assets/battle-civ6-card.jpg` (the OpenGraph social
+> preview card for `civvis.ai/battle-civvis-ai-in-civ-6/`).
+
+## 1. How CIVVIS AI fix works (normal rules, AI brain, vs. Firaxis & weight-tweak mods)
 
 ![How CIVVIS AI fix works](01-how-civvis-works.jpg)
 
-## 2. Start your first game in 3 steps
+## 2. Start your first game in 3 steps (offline, top-right Reports check)
 
 ![Start your first game in 3 steps](02-three-step-setup.jpg)
 
-## 3. Eight distinct strategies & independent AI bonuses
+## 3. Eight zero-cheat victory strategies & Choose AI lineups
 
 ![Eight distinct strategies](03-eight-strategies.jpg)
 
-## 4. Tested in our simulator, verified in real Civilization VI
+## 4. Tested in our simulator, proven beating Lv 8 Deity in real Civ VI
 
 ![Real Civ VI and live browser simulator](04-real-civ6-and-simulator.jpg)
 
