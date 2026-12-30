@@ -473,6 +473,16 @@
         if (cheatBox) cheatBox.focus();
       });
     }
+    const showFairBtn = block.querySelector("[data-fair-show-fair]");
+    if (showFairBtn) {
+      showFairBtn.addEventListener("click", () => {
+        state.fair = true;
+        const fairBox = block.querySelector('[data-fair-check="fair"]');
+        if (fairBox) fairBox.checked = true;
+        draw();
+        if (fairBox) fairBox.focus();
+      });
+    }
     for (const head of block.querySelectorAll("[data-fair-col]")) {
       head.querySelector("button").addEventListener("click", () => { state.sort = head.dataset.fairCol; draw(); });
     }
