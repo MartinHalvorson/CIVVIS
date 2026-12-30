@@ -32,10 +32,12 @@
 //! MoonshotMaxxer among three players at King won 96 of 300 games this way and 72
 //! of the same games without it.
 //!
-//! `culture-leader-gets-war` answers whoever leads that race, on any plan and at
-//! any size of table (2026-12-30). One seat that kept to Culture won 165 of 400
-//! games against three of ours that let the ordinary leader be, and 29 against
-//! three that did not.
+//! **The whole table answers an ordinary leader** (2026-12-30), at any size but a
+//! duel and on any plan ([`AdvancedAi::answers_an_ordinary_leader`]). One seat that
+//! kept to Culture won 135 of 300 four-player games against three that let it be and
+//! 17 against three that did not, and 67 and 10 of 200 with six. One seat alone that
+//! does it loses nothing by it. Free seats spare each other: most of them play for
+//! Culture, and a table that fought its own leader lost more games to a stranger.
 //!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, with one exception: **the Workshop's rivals answer a person
@@ -115,9 +117,22 @@ impl AdvancedAi {
         !founders.any(|founder| Self::we_are_the_last_holdout(g, person, founder))
     }
 
+    /// Whether `rival` is answered as soon as it leads the Culture race, however
+    /// ordinary its lead. Not by one free seat to another. A game with a person in
+    /// it announces no line-up, and every computer seat there is a free one: the
+    /// person is answered and nobody else.
+    pub(super) fn answers_an_ordinary_leader(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let is_free = |seat: usize| self.line_up.get(seat) == Some(&SeatPlan::Free);
+        self.plays_planning_rules()
+            && if self.line_up.is_empty() {
+                g.is_human_seat(rival)
+            } else {
+                !(is_free(pid) && is_free(rival))
+            }
+    }
+
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
-    /// leads it while we play for Science among three or have the gene
-    /// `culture-leader-gets-war`, or has more bonuses
+    /// leads it and is no free seat beside ours, or has more bonuses
     /// than we have and a third civilization without them is there to cut it off
     /// too. Teams are left out: a teammate may be the one that answers it. So are
     /// duels, where nobody else is there.
@@ -134,7 +149,7 @@ impl AdvancedAi {
                 && Self::has_more_bonuses(g, pid, rival)
                 && Self::another_is_no_stronger(g, pid, rival))
                 || Self::leads_the_culture_race(g, rival)
-                    && (self.culture_leader_gets_war
+                    && (self.answers_an_ordinary_leader(g, pid, rival)
                         || self.science_seat_among_three(g, pid)
                         || Self::knows_most(g, rival)))
     }

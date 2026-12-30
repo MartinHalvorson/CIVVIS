@@ -2279,9 +2279,6 @@ impl AdvancedAi {
         /// Opt-in gene `converter-gets-no-pact`; see
         /// [`Self::converter_bars_pact`].
         converter_gets_no_pact => enable_converter_gets_no_pact, disable_converter_gets_no_pact;
-        /// Opt-in gene `culture-leader-gets-war`; see
-        /// [`Self::culture_leader_race`].
-        culture_leader_gets_war => enable_culture_leader_gets_war, disable_culture_leader_gets_war;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;

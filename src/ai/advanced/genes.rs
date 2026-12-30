@@ -2274,11 +2274,6 @@ pub const GENES: &[Gene] = &[
     // kept our soldiers off its converters to the end. See
     // `advanced/faith_war_at_match_point_2.rs`, `converter_bars_pact`.
     Gene { tag: "converter-gets-no-pact", field: "converter_gets_no_pact", kind: Kind::OptIn, enable: AdvancedAi::enable_converter_gets_no_pact, disable: AdvancedAi::disable_converter_gets_no_pact },
-    // `culture-leader-gets-war`: one seat that keeps to Culture won 165 of
-    // 400 four-player games against three that befriended the ordinary
-    // leader of that race, and 29 against three that fought it. See
-    // `advanced/culture_leader_war.rs`, `answers_the_culture_race_of`.
-    Gene { tag: "culture-leader-gets-war", field: "culture_leader_gets_war", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_leader_gets_war, disable: AdvancedAi::disable_culture_leader_gets_war },
     // `counterweight-finishes-one-shrine`: live Emperor G425 queued its one
     // Hindu city's Shrine 19 times (turns 86-92) while the siege reservation
     // replaced it with a Trebuchet each turn, started Holy Sites in five

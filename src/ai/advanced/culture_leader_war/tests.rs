@@ -316,41 +316,66 @@ fn a_science_seat_answers_an_ordinary_culture_leader() {
 }
 
 #[test]
-fn with_the_gene_any_seat_answers_an_ordinary_culture_leader() {
-    let plain = seat();
-    let mut ai = seat();
-    ai.enable_culture_leader_gets_war();
+fn a_table_answers_an_ordinary_leader_and_free_seats_spare_each_other() {
+    use SeatPlan::{Free, PlaysFor, Unknown};
+    let named = PlaysFor(VictoryTarget::Science);
     for majors in [3, 4, 6] {
         let mut g = board(majors);
         g.handicap_exempt.clear();
-        // Behind on technologies and civics, as an ordinary leader is.
-        for (first, pact, war) in [(3, false, None), (4, true, None), (10, true, Some(25))] {
-            race(&mut g, first, 0, 50);
-            assert_eq!(
-                ai.culture_leader_bars_pact(&g, 0, 1),
-                pact,
-                "{majors} {first}"
-            );
-            assert_eq!(ai.culture_leader_race(&g, 0, 1), war, "{majors} {first}");
-            assert!(
-                !plain.culture_leader_bars_pact(&g, 0, 1),
-                "{majors} {first}"
-            );
-            assert_eq!(
-                plain.culture_leader_race(&g, 0, 1),
-                None,
-                "{majors} {first}"
-            );
+        let seat_beside = |ours: SeatPlan, rival: SeatPlan| {
+            let mut ai = seat();
+            ai.line_up = vec![Unknown; majors];
+            (ai.line_up[0], ai.line_up[1]) = (ours, rival);
+            ai
+        };
+        for (ours, rival, answers) in [
+            (named, named, true),
+            (named, Free, true),
+            (Free, named, true),
+            (Free, Unknown, true),
+            (Free, Free, false),
+        ] {
+            let ai = seat_beside(ours, rival);
+            // Behind on technologies and civics, as an ordinary leader is.
+            for (visiting, pact, war) in [(3, false, None), (4, true, None), (10, true, Some(25))] {
+                race(&mut g, visiting, 0, 50);
+                let why = format!("{majors}, {ours:?} beside {rival:?}, {visiting}");
+                assert_eq!(
+                    ai.culture_leader_bars_pact(&g, 0, 1),
+                    pact && answers,
+                    "{why}"
+                );
+                assert_eq!(
+                    ai.culture_leader_race(&g, 0, 1),
+                    war.filter(|_| answers),
+                    "{why}"
+                );
+            }
+            race(&mut g, 10, 11, 50);
+            assert_eq!(ai.culture_leader_race(&g, 0, 1), None, "it does not lead");
         }
-        // Nobody but the leader is answered.
-        race(&mut g, 10, 11, 50);
-        assert_eq!(ai.culture_leader_race(&g, 0, 1), None, "{majors}");
-        assert_eq!(ai.culture_leader_race(&g, 0, 2), Some(27), "{majors}");
+        // One that runs away is no fellow of anybody's.
+        race(&mut g, 10, 0, 60);
+        let free = seat_beside(Free, Free);
+        assert_eq!(free.culture_leader_race(&g, 0, 1), Some(25), "{majors}");
+        // The chairs that stand for live rivals keep their rules.
+        race(&mut g, 10, 0, 50);
+        let mut frozen = seat_beside(named, named);
+        frozen.rival_rules_frozen = true;
+        assert_eq!(frozen.culture_leader_race(&g, 0, 1), None, "{majors}");
     }
-    let mut duel = board(2);
-    duel.handicap_exempt.clear();
-    tourists(&mut duel, 20, 40);
-    assert_eq!(ai.culture_leader_race(&duel, 0, 1), None, "a duel");
+}
+
+#[test]
+fn where_nobody_said_who_sits_where_only_the_person_is_answered() {
+    let mut g = board(4);
+    g.handicap_exempt.clear();
+    race(&mut g, 10, 0, 50);
+    assert_eq!(seat().culture_leader_race(&g, 0, 1), None);
+    g.human_seats = [1].into();
+    assert_eq!(seat().culture_leader_race(&g, 0, 1), Some(25));
+    assert!(seat().culture_leader_bars_pact(&g, 0, 1));
+    assert!(!seat().culture_leader_bars_pact(&g, 0, 2));
 }
 
 #[test]
