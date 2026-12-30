@@ -2097,6 +2097,27 @@ Beside a person, five or more still leave the crusade of their own table's Relig
 seat alone. A live Civilization VI board, and so the Steam mod, keeps the genes it
 was given.
 
+### How close a Culture seat is, is public too (2026-12-30)
+
+World Rankings prints every met rival's visiting tourists and how many it needs. A
+simulated seat had the first number and worked the second out, wrongly: it knew no
+tourists of civilizations it had not met, and it counted its own tourists abroad as
+at home. Once everybody had met, a rival's need read 1.03 to 1.19 times too high at
+the median and up to 1.95. At ten players from turn 150, 395 readings had a rival
+past half of its need and the seats saw 295. The view now carries the number (#12990),
+as live seats had it from the mod.
+
+One Culture seat at each table, every other seat another goal, maps nobody had used:
+
+| Players | Maps | Culture seat's wins before | Now | An even share |
+|---:|---:|---:|---:|---:|
+| 4 | 400 | 202 | **176** | 100 |
+| 6 | 400 | 127 | **125** | 67 |
+| 10 | 150 | 8 | **7** | 15 |
+
+Together 337 to 308 of 950 (41 games lost before and not now, 12 the other way,
+p = 0.00008). Space-race seats took most of them, 26.2 to 28.6% of all games.
+
 ### And against more bonuses it answers at once (2026-12-25)
 
 That defence waits until a faith is one civilization from winning. Against a
