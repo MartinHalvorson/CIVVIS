@@ -495,7 +495,8 @@ Two boundaries worth knowing:
 
 ## Diplomacy
 
-Quick Deals compares every trade the rivals would accept at once. The
+Quick Deals compares every trade the rivals would accept at once, and lists all
+they would sell at the least they would take, however dear. The
 Diplomacy screen (`L`) is the other half: one card per leader with their
 agenda, directional relationship state, grievances in both directions,
 missions, visibility, and the allies who would fight you if you declared war.
