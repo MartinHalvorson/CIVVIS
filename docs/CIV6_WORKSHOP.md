@@ -700,8 +700,14 @@ Animal Husbandry for pastures, Mining for hills, Writing for the first
 Campus. With three forests it also goes for Construction and its Lumber
 Mills early. It chooses its pantheon by its land as soon as it has the
 Faith. At the start of an era it picks the dedication that suits its plan.
-Rivals swap spare luxuries with each other. A person is never sent such an
-offer.
+Rivals swap spare luxuries with each other, or buy them for Gold a turn. The
+price is fair to both: halfway between the least the one would sell for and the
+most the other would pay, each by its own need. A rival whose cities want for
+Amenities pays more than one that has plenty, and one with no use for a luxury
+buys none. A swap that brings one of them more is evened out with Gold. A rival
+that Civ VI plays itself is offered two Gold a turn first, and more when it
+refuses. Civ VI's own AI has the last word on every such deal. A person is never
+sent such an offer.
 
 ### War and peace
 
