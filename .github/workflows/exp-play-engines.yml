@@ -21,7 +21,7 @@ jobs:
           - six:7311003:planet default:9:planet
           - six:7311004:planet default:10:planet
           - six:7311005:planet eight:7311006:planet
-          - six:7311007:cylinder default:11:cylinder
+          - six:7311007:flat default:11:flat
     steps:
       - uses: actions/checkout@v4
         with:
