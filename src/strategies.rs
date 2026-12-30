@@ -66,6 +66,19 @@ pub fn dealt(seed: u64, index: usize, seats: usize) -> Vec<&'static str> {
         .collect()
 }
 
+/// The plan an agent plays that no other does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnPlan {
+    /// None: its target and its genes say everything.
+    Ordinary,
+    /// Industry first, and the victory named late
+    /// (`AdvancedAi::play_industry_first`).
+    IndustryFirst,
+    /// Peace, a war for cities, then a sprint to the count
+    /// (`AdvancedAi::play_for_points`).
+    Points,
+}
+
 /// The controller a strategy is built on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chassis {
@@ -185,9 +198,8 @@ pub struct PlayerStrategy {
     pub chassis: Chassis,
     /// The victory it is contracted to, when it has one.
     pub target: Option<VictoryTarget>,
-    /// Whether it grows its industry first and names its victory late
-    /// (`AdvancedAi::play_industry_first`): a plan, as a target is, not a gene.
-    pub industry_first: bool,
+    /// The plan of its own it plays: as a target is, not a gene.
+    pub plan: OwnPlan,
     /// Gene tags switched on over the chassis.
     pub genes: &'static [&'static str],
     /// Older ids and handles that still resolve here, so a remembered choice keeps working.
@@ -206,7 +218,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Our standard AI. Reads the table and takes whichever victory is open.",
         chassis: Chassis::Deployment,
         target: None,
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &["advanced_evolved"],
     },
@@ -217,7 +229,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Builds an army early and comes for your capital.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Domination),
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &[],
     },
@@ -228,7 +240,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Campuses first, then a straight line to the launch pad.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Science),
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &[],
     },
@@ -239,7 +251,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Theatres, wonders and Great Works until your people holiday in its cities.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Culture),
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &["TouristTrap"],
     },
@@ -250,7 +262,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Founds a faith and sends Apostles until yours is gone.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Religion),
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &["HolyRoller"],
     },
@@ -261,20 +273,21 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Banks Favor, courts city-states and wins the World Congress.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Diplomacy),
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &[],
     },
     // It names no genes: the deployment genome already carries the rules written
-    // for a Score seat that the gene screen kept (`score-seat-*`).
+    // for a Score seat that the gene screen kept (`score-seat-*`). What sets it
+    // apart from `jack@score` is its plan (`ai/advanced/runs_up_the_score.rs`).
     PlayerStrategy {
         id: "tally",
         handle: "RunUpTheScore",
         tilt: "Score",
-        blurb: "Settles wide, piles up points and leads the count when time runs out.",
+        blurb: "Builds in peace, takes a neighbour's cities, then spends everything on points before time runs out.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Score),
-        industry_first: false,
+        plan: OwnPlan::Points,
         genes: &[],
         aliases: &["ScoreToSettle"],
     },
@@ -288,7 +301,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Keeps founding cities for as long as one more still pays.",
         chassis: Chassis::Deployment,
         target: None,
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &["no-city-limit"],
         aliases: &[],
     },
@@ -301,7 +314,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Mines, Workshops and Factories first, then all of it goes into one victory.",
         chassis: Chassis::Deployment,
         target: None,
-        industry_first: true,
+        plan: OwnPlan::IndustryFirst,
         genes: &["production-first"],
         aliases: &["ProdMaxxer"],
     },
@@ -312,7 +325,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Our AI with none of its tested improvements. Our stand-in for Civilization VI's own AI.",
         chassis: Chassis::Stock,
         target: None,
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &["advanced"],
     },
@@ -323,7 +336,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "An early version of our AI, kept exactly as it was.",
         chassis: Chassis::Legacy,
         target: None,
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &["advanced_v1"],
     },
@@ -334,7 +347,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "A simple scripted opponent for a first game.",
         chassis: Chassis::Basic,
         target: None,
-        industry_first: false,
+        plan: OwnPlan::Ordinary,
         genes: &[],
         aliases: &["basic"],
     },
@@ -361,7 +374,9 @@ impl PlayerStrategy {
     fn seat_plan(&self) -> SeatPlan {
         match self.target {
             Some(victory) => SeatPlan::PlaysFor(victory),
-            None if self.chassis == Chassis::Deployment && !self.industry_first => SeatPlan::Free,
+            None if self.chassis == Chassis::Deployment && self.plan == OwnPlan::Ordinary => {
+                SeatPlan::Free
+            }
             None => SeatPlan::Unknown,
         }
     }
@@ -460,7 +475,7 @@ pub fn sit_at(ai: &mut AdvancedAi, table: &str) -> Result<(), String> {
         let named = Named::parse(marks.next().unwrap_or_default())?;
         let mut seat = TableSeat {
             victory: named.target.or(named.row.target),
-            names_it_late: named.row.industry_first,
+            names_it_late: named.row.plan == OwnPlan::IndustryFirst,
             no_prophet: false,
         };
         for mark in marks {
@@ -548,8 +563,10 @@ impl Named<'_> {
         if row.chassis == Chassis::Deployment {
             seat_deployment_chassis(&mut ai);
         }
-        if row.industry_first {
-            ai.play_industry_first();
+        match row.plan {
+            OwnPlan::Ordinary => {}
+            OwnPlan::IndustryFirst => ai.play_industry_first(),
+            OwnPlan::Points => ai.play_for_points(),
         }
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -675,7 +692,7 @@ fn same_player(one: &PlayerStrategy, other: &PlayerStrategy) -> bool {
     };
     one.chassis == other.chassis
         && one.target == other.target
-        && one.industry_first == other.industry_first
+        && one.plan == other.plan
         && matches!((genes(one), genes(other)), (Ok(a), Ok(b)) if a == b)
 }
 
@@ -885,8 +902,9 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
 /// The roster agent the live decider is on `lane`: the deployment agent
 /// contracted to that victory, or `jack` with no contract. Hot Seat
 /// (`tools/hotseat_options.py` `AGENT_LANES`) and the ELO tables
-/// (`beta/elo_page.py` `TWINS`) pair them the same way, but for Score: Hot Seat
-/// does not offer `tally`, and the tables rate a live Score seat as `jack`.
+/// (`beta/elo_page.py` `TWINS`) pair them the same way. A live Score seat is
+/// nobody on the roster: it has the target but not RunUpTheScore's plan, Hot
+/// Seat does not offer it, and the tables rate it as `jack`.
 fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
     let target = match lane {
         LiveLane::Adaptive => None,
@@ -896,7 +914,7 @@ fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
         row.chassis == Chassis::Deployment
             && row.target == target
             && row.genes.is_empty()
-            && !row.industry_first
+            && row.plan == OwnPlan::Ordinary
     })
 }
 
@@ -1503,13 +1521,17 @@ mod tests {
         assert!(!held.contains("forward"));
     }
 
-    /// RunUpTheScore plays for Score with the deployment genome as it is, and
-    /// no watched table deals it, rated or not.
+    /// RunUpTheScore plays for Score on a plan of its own, with the deployment
+    /// genome as it is, and no watched table deals it, rated or not.
     #[test]
     fn an_agent_by_name_only_is_found_and_never_dealt() {
         let row = find("RunUpTheScore").unwrap();
         assert_eq!((row.id, row.target), ("tally", Some(VictoryTarget::Score)));
         assert_eq!(genes_on("tally").unwrap().1, genes_on("jack").unwrap().1);
+        assert_eq!(row.plan, OwnPlan::Points);
+        assert!(ROSTER
+            .iter()
+            .all(|other| other.id == "tally" || other.plan != OwnPlan::Points));
         for id in BY_NAME_ONLY {
             let row = find(id).expect("a roster row");
             assert_eq!(row.chassis, Chassis::Deployment);
@@ -1593,7 +1615,8 @@ mod tests {
             ("religious", "CIVVIS LeapOfFaith"),
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),
-            ("score", "CIVVIS RunUpTheScore"),
+            // The target alone: the live seat does not play the points plan.
+            ("score", "CIVVIS Score"),
             ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));

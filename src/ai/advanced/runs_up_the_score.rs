@@ -1,0 +1,141 @@
+//! RunUpTheScore's own plan ([`AdvancedAi::play_for_points`]): build in peace,
+//! take a neighbour's cities in the second half, and spend the last turns on
+//! what the count pays for.
+//!
+//! It is a plan and not a gene, as HammerTime's is (`production_first.rs`): the
+//! strategy carries it and no genome draws it. Every other strategy, and a seat
+//! merely assigned Score, plays exactly as before.
+//!
+//! ## Why
+//!
+//! A Score seat used to play the ordinary game under another label. In a game
+//! that only the count can end it finished with 27,300 Gold and 14,800 Faith
+//! unspent, on the 11 or 12 cities it had founded by turn 120. By turn 205 it
+//! knew every technology and its cities repeated projects, which score nothing.
+//!
+//! 1. **The last turns buy points** ([`AdvancedAi::points_sprint_left`]). From
+//!    [`TALLY_SPRINT_STANDARD_TURNS`] standard turns before the limit the
+//!    queues, Gold and Faith go to buildings, districts, wonders and Great
+//!    People (`score_sprints_to_the_tally.rs`): 85 points a game more (standard
+//!    error 21, 160 tables).
+//! 2. **A war for cities** ([`AdvancedAi::go_to_war_for_points`]). A city that
+//!    has grown up is worth about 50 points, and by turn 150 no free land is
+//!    left. From [`POINTS_WAR_SHARE`] of the clock the seat plays the
+//!    Domination army, whether or not a conquest can win.
+//! 3. **One neighbour is never a friend** ([`AdvancedAi::is_kept_as_prey`]).
+//!    Seats befriend and ally with everybody they meet, and a friendship bars
+//!    the war: conquerors that stalled had no legal target for 100 turns, with
+//!    the largest army at the table. Refusing everybody instead brought the
+//!    whole table down on the seat (half the score).
+//!
+//! War from turn 1 did worse than peace, 13% of games against 21%: the war has
+//! to be paid for by an economy that is already built.
+
+use super::score_sprints_to_the_tally::TALLY_SPRINT_STANDARD_TURNS;
+use super::*;
+
+/// The share of the turn limit after which the war for cities opens: turn 120
+/// of 250.
+pub(crate) const POINTS_WAR_SHARE: f64 = 0.48;
+
+/// What a rival as strong as us adds to the tiles between us when the prey is
+/// chosen, and the most its strength can add, in multiples of ours.
+const PREY_POWER_TILES: f64 = 10.0;
+const PREY_POWER_CAP: f64 = 3.0;
+
+/// The distance read for a rival none of whose cities we have seen.
+const PREY_UNSEEN_TILES: i32 = 40;
+
+impl AdvancedAi {
+    /// Play RunUpTheScore's plan. See the module.
+    pub fn play_for_points(&mut self) {
+        self.plays_for_points = true;
+    }
+
+    /// Whether the plan is in force: the strategy carries it, and the seat plays
+    /// for Score or fights the war the plan opened.
+    fn points_plan_in_force(&self) -> bool {
+        self.plays_for_points
+            && (self.conquers_for_points || self.victory_target == Some(VictoryTarget::Score))
+    }
+
+    /// Whether this seat's conquest is for the cities it adds to the count, so it
+    /// goes on in a lobby where Domination is off.
+    pub(super) fn conquers_for_points(&self) -> bool {
+        self.conquers_for_points
+    }
+
+    /// See the module: turn the seat to its war once the peaceful half is over.
+    /// Runs once a turn, before the turn reads its target.
+    pub(super) fn go_to_war_for_points(&mut self, g: &Game) {
+        if self.conquers_for_points
+            || !self.points_plan_in_force()
+            || f64::from(g.turn) < POINTS_WAR_SHARE * f64::from(g.max_turns)
+            || g.max_turns == 0
+        {
+            return;
+        }
+        think!(self.journal(), Strategy, Strategy,
+               "Going to war for points";
+               "turn {} of {}: a developed city is worth about 50 points and no free land is left",
+               g.turn, g.max_turns);
+        self.conquers_for_points = true;
+        self.retarget(VictoryTarget::Domination);
+    }
+
+    /// Whether `other` is the neighbour the war is meant for, so no friendship
+    /// or alliance is signed with it. The nearest rival we have met, a weak one
+    /// before a strong one.
+    pub(super) fn is_kept_as_prey(&self, g: &Game, pid: usize, other: usize) -> bool {
+        self.points_plan_in_force() && self.points_prey(g, pid) == Some(other)
+    }
+
+    pub(super) fn points_prey(&self, g: &Game, pid: usize) -> Option<usize> {
+        g.players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && rival.is_major()
+                    && g.has_met(pid, rival.id)
+                    && !g.same_team(pid, rival.id)
+            })
+            .map(|rival| (Self::prey_cost(g, pid, rival.id), rival.id))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map(|(_, rival)| rival)
+    }
+
+    /// Lower is the better prey: the tiles to its nearest city we have seen, and
+    /// its army against ours.
+    fn prey_cost(g: &Game, pid: usize, rival: usize) -> f64 {
+        let explored = &g.players[pid].explored;
+        let homes = g.player_city_ids(pid);
+        let tiles = g
+            .player_city_ids(rival)
+            .into_iter()
+            .map(|city| g.cities[&city].pos)
+            .filter(|pos| explored.contains(pos))
+            .flat_map(|pos| {
+                homes
+                    .iter()
+                    .map(move |home| g.wdist(g.cities[home].pos, pos))
+            })
+            .min()
+            .unwrap_or(PREY_UNSEEN_TILES);
+        let strength = g.military_power(rival) / g.military_power(pid).max(1.0);
+        f64::from(tiles) + PREY_POWER_TILES * strength.min(PREY_POWER_CAP)
+    }
+
+    /// The turns left to the count, this one included, once the plan's sprint is
+    /// open. `None` before it and for every other strategy.
+    pub(super) fn points_sprint_left(&self, g: &Game) -> Option<u32> {
+        if !self.points_plan_in_force() || g.max_turns == 0 {
+            return None;
+        }
+        let left = g.max_turns.checked_sub(g.turn)?.saturating_add(1);
+        (left <= g.standard_duration(TALLY_SPRINT_STANDARD_TURNS) + 1).then_some(left)
+    }
+}
+
+#[cfg(test)]
+mod tests;
