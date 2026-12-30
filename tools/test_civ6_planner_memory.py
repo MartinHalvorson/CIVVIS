@@ -69,6 +69,71 @@ class Memory(unittest.TestCase):
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_a_table_made_to_measure_is_filled_grown_and_moved(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = """
+        local M,initial,maximum={},2,512
+        local stored=rawget
+        rawget,rawset=nil,nil
+        """ + memory.read_text(encoding="utf-8") + """
+        local page,steps,made=16384,0,{}
+        function M.step(m,n) assert(m.yield) steps=steps+n end
+        -- Standard Lua cannot return so many values at once.
+        assert(M.exact(20000)==nil)
+        local ticks=0
+        local function tick() ticks=ticks+1 end
+        M.init(131000,"abcdef")
+        local plain=M.new(tick)
+        assert(plain.room==nil and M.fit(plain,tick)==plain)
+        M.exact=function(words)
+            local m={room=words}
+            for i=0,words-1 do m[i]=0 end
+            made[#made+1]=words
+            return m
+        end
+        ticks=0
+        local a=M.new(tick)
+        assert(ticks>0 and #made==1 and a.room==74*page and a.size==2 and a.limit==2*65536)
+        assert(M.read(a,130998,10)=="\\0\\0abcdef\\0\\0" and a.yield==nil and a[0]==0)
+        a.g0,a.g1=77,1.5
+        assert(M.fit(a,tick)==a and M.grow(a,64)==2 and M.fit(a,tick)==a and #made==1)
+        M.store32(a,66*65536-4,4242)
+        assert(M.grow(a,1)==66)
+        steps=0
+        local b=M.fit(a,tick)
+        assert(b~=a and #made==2 and b.room==91*page and steps==67*page)
+        assert(b.size==67 and b.limit==67*65536 and b.g0==77 and b.g1==1.5 and b.g2==nil)
+        assert(b.yield==nil and b.fuel==1024 and M.fit(b,tick)==b)
+        assert(M.read(b,130998,10)=="\\0\\0abcdef\\0\\0" and M.load32(b,66*65536-4)==4242)
+        assert(not pcall(M.read,b,b.limit,1))
+        -- Beyond its room a word is absent until something is written there.
+        assert(M.grow(b,33)==67 and stored(b,92*page)==nil and b[92*page]==0)
+        M.store32(b,100*65536-4,99)
+        local d=M.fit(b)
+        assert(d.room==124*page and M.load32(d,100*65536-4)==99 and stored(d,92*page)==0)
+        assert(M.load32(d,66*65536-4)==4242 and stored(d,100*page)==0 and d[124*page]==nil)
+        -- What a move left is collected step by step, and not without a scheduler.
+        local held=setmetatable({},{__mode="v"})
+        local function leave() held[1]={string.rep("y",30000000)} end
+        leave()
+        local before=collectgarbage("count")
+        M.sweep()
+        assert(collectgarbage("count")>=before)
+        ticks=0
+        M.sweep(tick)
+        assert(ticks>0 and held[1]==nil and collectgarbage("count")<before-20480)
+        local collect=collectgarbage
+        collectgarbage=nil
+        M.sweep(tick)
+        collectgarbage=function(what) if what=="step" then error("not here") end return 1 end
+        M.sweep(tick)
+        collectgarbage=collect
+        -- A new seat starts with what the others came to need.
+        assert(M.new().room==112*page)
+        """
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_an_index_with_a_fraction_reads_the_word_that_starts_there(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = """
