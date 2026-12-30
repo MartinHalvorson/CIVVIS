@@ -547,6 +547,7 @@ end
 
 local function open()
     LuaEvents.PartialScreenHooks_CloseReportsList()
+    if LuaEvents.TopPanel_CloseReportsScreen then pcall(LuaEvents.TopPanel_CloseReportsScreen) end
     connection()
     collect()
     index = 1
@@ -591,6 +592,29 @@ end, true)
 Events.LoadGameViewStateDone.Add(attach)
 Events.LocalPlayerChanged.Add(close)
 Events.LocalPlayerTurnEnd.Add(close)
+if Events.InputActionTriggered then
+    local toggleReports = Input and Input.GetActionId and Input.GetActionId("ToggleReports")
+    if toggleReports ~= nil then
+        Events.InputActionTriggered.Add(function(actionId)
+            if actionId == toggleReports and not Controls.Report:IsHidden() then close() end
+        end)
+    end
+end
 LuaEvents.PartialScreenHooks_OpenReportsList.Add(attach)
 LuaEvents.PartialScreenHooks_CloseAllExcept.Add(close)
+for _, evName in ipairs({
+    "TopPanel_OpenReportsScreen",
+    "GlobalReportsList_OpenResources",
+    "ReportsList_OpenYields",
+    "ReportsList_OpenResources",
+    "ReportsList_OpenCityStatus",
+    "ReportsList_OpenGossip",
+    "ReportsList_OpenDeals",
+    "ReportsList_OpenUnits",
+    "ReportsList_OpenPolicies",
+    "ReportsList_OpenMinors",
+    "ReportsList_OpenCities2",
+}) do
+    if LuaEvents[evName] then LuaEvents[evName].Add(close) end
+end
 attach()
