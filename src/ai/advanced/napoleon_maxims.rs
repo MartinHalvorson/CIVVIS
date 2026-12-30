@@ -219,7 +219,11 @@ impl AdvancedAi {
             return verdict;
         }
         // LXIII: the plan's reports cannot overrule the forecast.
-        if (self.napoleon_checks_the_report || large_nobarb)
+        // Exempt healthy defenders holding a threatened city's walls
+        // (`defenders-hold-the-walls`) from the large No-Barbarians auto-arm
+        // so besieged cities never have defensive shots vetoed.
+        if (self.napoleon_checks_the_report
+            || (large_nobarb && !self.holds_the_walls(g, pid, unit.id)))
             && !takes
             && facts.attack_value < facts.threshold
         {
