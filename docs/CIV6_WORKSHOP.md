@@ -48,6 +48,9 @@ Steam Workshop subscription, with no external app required.
 * Rivals think faster. On the same saves they took 17% less time on a
   Standard map around turn 107 and 9% less on a late Huge map. The slowest
   turns gain the most: a rival no longer plays out a war that no luck could win.
+* A rival ends its turn as soon as Civ VI has carried out its last orders. It
+  used to wait 0.16 s first at the median, and now waits half as long.
+* The End Turn button no longer names the rival whose turn it is.
 * In a duel, or against the last rival left, that rival's turn also ends
   without the short switch to its seat, so the map does not flicker there.
 * Rivals choose their victory by the number of players. In a duel without

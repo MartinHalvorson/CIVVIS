@@ -50,7 +50,7 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [/list]
 
 [h2]What changed in version 18[/h2]
-Opponents think faster, most of all on their slowest turns. In a game with one opponent, or with one left, the map no longer flickers when it ends its turn. Opponents also choose their victory better for the number of players: in small games more of them go for Culture, and in large games for Science. Existing saves keep their opponents and settings.
+Opponents think faster, most of all on their slowest turns, and no longer pause after their last move. The End Turn button no longer flashes an opponent's name. In a game with one opponent, or with one left, the map no longer flickers when it ends its turn. Opponents also choose their victory better for the number of players: in small games more of them go for Culture, and in large games for Science. Existing saves keep their opponents and settings.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 
