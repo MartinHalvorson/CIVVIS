@@ -229,7 +229,8 @@ impl AdvancedAi {
         // `refused-friendship-waits`: a major that refused our last ask is
         // not asked again for ten turns. `false` with the gene off. See
         // `advanced/refused_friendship_waits.rs`.
-        if self.refused_friendship_waits_for(g, other) {
+        // `friendship-asks-the-embattled` keeps its own, shorter clock.
+        if self.refused_friendship_waits_for(g, other) && !self.asks_past_a_refusal(g, pid, other) {
             return Some("refused-friendship-waits: they refused our last friendship ask under ten turns ago");
         }
         if denounced(pid, other) {
@@ -511,7 +512,12 @@ impl AdvancedAi {
         }
         if offered && self.journal().wants(crate::reasoning::Level::Decision) {
             let civ = g.players[partner].civ.clone();
-            if neutral {
+            if neutral && self.fights_another_person(g, pid, partner) {
+                think!(self.journal(), Diplomacy, Decision,
+                    "Offering friendship to {civ}";
+                    "friendship-asks-the-embattled: they are at war with another player, and \
+                     RHAI then wants everybody else as a friend; a friend may not declare war on us");
+            } else if neutral {
                 think!(self.journal(), Diplomacy, Decision,
                     "Offering friendship to {civ}";
                     "friendship-asks-the-neutral: they read Neutral, and most rivals turn \

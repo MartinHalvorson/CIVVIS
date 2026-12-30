@@ -465,6 +465,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friendship-asks-the-embattled`: a cold rival at war
+        /// with another person is asked for a friendship every few turns; see
+        /// `advanced/friendship_asks_the_embattled.rs`.
+        friendship_asks_the_embattled => enable_friendship_asks_the_embattled, disable_friendship_asks_the_embattled;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
