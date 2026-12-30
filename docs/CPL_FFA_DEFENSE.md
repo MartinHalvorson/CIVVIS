@@ -17,7 +17,7 @@ The report counts what happened on the planning board. Another player
 can still move first at simultaneous commit. Read
 `SimultaneousCensus` for orders dropped there. An earlier shot can
 invalidate the attacker's capture order. An earlier move can invalidate
-our shot. Neither case grants a free retry.
+CIVVIS's shot. Neither case grants a free retry.
 
 ## Decisions
 

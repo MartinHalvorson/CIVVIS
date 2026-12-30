@@ -33,7 +33,7 @@ including two able to take the town, and at least five inputs remaining.
 An existing pact remains binding. The legal menu must permit the war.
 A single offensive front can postpone peace while support and sight
 last, until two military losses or six turns without progress.
-The opponent has no information about which seat we are measuring.
+The opponent has no information about which seat is being measured.
 It may target a different neighbor or never get the opportunity.
 
 ```sh
@@ -115,7 +115,7 @@ may need several clicks for one order.
 | A pact ending | Reassess nearby forces and victory progress. Cover an empty border city from a reserve. Renew a useful flank, or turn down a lock that would prevent a needed defense. A pause on a repeated swap does not block peace. |
 | Combat | Use critical shots and retreats first. Look for a recently lost home city that is visible and recoverable. Price reachable objectives against setbacks, time since progress and stronger outsiders. Offer a plain exit when it is available and the campaign has stalled. |
 | A change of victory plan | Check the player's economy, public standings and visible routes to victory. Compare the first production, research and spending decisions after a change with the same opening under the previous player. |
-| A closing race | Track the gap between foreign tourists and their moving target. Buy a cultural defense only within ten turns of the leading domestic pool at our present rate. Consider denying access, starting a serial launch and sending a Spy to a known Spaceport while there is time to act. Leave parallel lasers and Power to the regular planner. Preserve the regular response to a religious threat. |
+| A closing race | Track the gap between foreign tourists and their moving target. Buy a cultural defense only within ten turns of the leading domestic pool at CIVVIS's present rate. Consider denying access, starting a serial launch and sending a Spy to a known Spaceport while there is time to act. Leave parallel lasers and Power to the regular planner. Preserve the regular response to a religious threat. |
 | A crowded turn | Conserve inputs by joining steps only along an identical visible, unoccupied route. In peace, move founding, idle research, Builder jobs and empty city queues ahead of routine movement. Give priority to ready Traders and Great People completing a job. Keep transfers with their planned route. Replay the whole plan on the player's copy and use the original if the new order fails. |
 
 ### Choose a victory
@@ -179,7 +179,7 @@ Any of the four inputs left are available to the usual defense.
 
 Look for `intercept` in `reviews` to identify these shots. The other
 emergency orders use `defend`. Check each host outcome.
-Review which side acted first and whether the capital stayed in our
+Review which side acted first and whether the capital stayed in CIVVIS's
 hands. A planned interception can arrive too late. The simulator cannot
 establish who would win a simultaneous click in a human match.
 
@@ -259,7 +259,7 @@ Embassy fees are separate. The recorder cannot certify human consent.
 alliance and peace expiries at the start of a turn. An absent expiry
 means that agreement is inactive. Count a renewal once even if several
 approaches preceded it. A proposal in the final cycle may have no later
-observation. A recorded change alone cannot tell us which offer caused it.
+observation. A recorded change alone cannot show which offer caused it.
 
 In this setup the [BBG peace treaty](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame/blob/7.5.1/sql/XP1/Governors_XP1_or_XP2.sql#L420-L421)
 lasts one turn. It can expire before the next opening. Keep the army in
