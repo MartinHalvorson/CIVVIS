@@ -213,8 +213,9 @@ local LENS_LAYERS = {
 	"Hex_Coloring_Great_People", "Cultural_Identity_Lens",
 	"Power_Lens",
 };
-local yields, hidden = {}, {};
+local yields, hidden, hiddenModal = {}, {}, {};
 local ICONS = {"Yield_Icons", "City_Yields"};
+local ICON_SET = { Yield_Icons = true, City_Yields = true };
 -- Hide the HUD across the whole wait when requested. Each individual
 -- handoff still owns its input, audio, notification and privacy guard.
 local hideHUD, waitHUD = false, nil;
@@ -236,19 +237,33 @@ end
 local function hideYield(name, paint)
 	local layer, on = readYield(name);
 	if layer == nil then return; end
-	if hidden[layer] == nil then hidden[layer] = on; end
+	if hidden[layer] == nil then
+		hidden[layer] = on;
+		-- SelectedUnit.OnLocalPlayerChanged exits VIEW_MODAL_LENS into Default/SELECTION
+		-- and tears down ModalLensPanel/More Lenses state. Remember modal layers so
+		-- restoreYield does not re-enable them as orphaned layers in SELECTION mode.
+		if on and not ICON_SET[name] and UILens.IsLensActive and UI.GetInterfaceMode
+				and InterfaceModeTypes and InterfaceModeTypes.VIEW_MODAL_LENS ~= nil
+				and (not UILens.IsLensActive("Default")
+					or UI.GetInterfaceMode() == InterfaceModeTypes.VIEW_MODAL_LENS) then
+			hiddenModal[layer] = true;
+		end
+	end
 	if on and not (paint and paint[layer]) then UILens.ToggleLayerOff(layer); end
 end
 local function restoreYield(layer)
 	local paint = view and view.paint;
-	if hidden[layer] then
+	local modalTornDown = hiddenModal[layer] and UILens.IsLensActive and UI.GetInterfaceMode
+		and InterfaceModeTypes and InterfaceModeTypes.SELECTION ~= nil
+		and UILens.IsLensActive("Default") and UI.GetInterfaceMode() == InterfaceModeTypes.SELECTION;
+	if hidden[layer] and not modalTornDown then
 		if not (paint and paint[layer]) or not UILens.IsLayerOn(layer) then UILens.ToggleLayerOn(layer); end
 	elseif (layer == yields.Yield_Icons or layer == yields.City_Yields) and UILens.IsLayerOn(layer) then
 		-- Both player changes can arrive before the next publication.
 		-- Discard a late repaint of a layer the person had off.
 		UILens.ToggleLayerOff(layer);
 	end
-	hidden[layer] = nil;
+	hidden[layer], hiddenModal[layer] = nil, nil;
 end
 
 -- NotificationPanel cannot suppress sounds played by Civ VI itself
@@ -2048,8 +2063,15 @@ local function announce(list, lineup, agents)
 	end
 	pcall(function()
 		local open = {};
+		local victories = GameInfo and GameInfo.Victories;
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
-			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
+			local key = "VICTORY_" .. victory;
+			local enabled = (victories == nil or victories[key] ~= nil) and Game.IsVictoryEnabled(key);
+			if not enabled and victory == "CONQUEST"
+					and victories ~= nil and victories.VICTORY_TRADITIONAL_DOMINATION ~= nil then
+				enabled = Game.IsVictoryEnabled("VICTORY_TRADITIONAL_DOMINATION");
+			end
+			if enabled then open[#open + 1] = '"' .. victory:lower() .. '"'; end
 		end
 		races = races .. string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
 			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(withoutProphet(list), ","));

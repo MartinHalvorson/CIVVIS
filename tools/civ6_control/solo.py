@@ -46,6 +46,20 @@ MOD_NAME = "CivvisSinglePlayer"
 MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
 MANIFEST = f"{MOD_NAME}.modinfo"
 OPTIONS = "CivvisBonusOptions.sql"
+BACKFILL = "CivvisSoloBackfill.sql"
+
+# Late-LoadOrder backfill for standalone CivvisSinglePlayer so custom
+# AiOperationTypes / PerWarOperationTypes added by late-loading AI mods
+# (e.g. RHAI v5 at LoadOrder 1092-1094) are suppressed on CIVVIS engine seats.
+_BACKFILL = """INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
+SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_PLANS', OperationType, 1, -100 FROM AiOperationTypes
+WHERE EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_PLANS');
+INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
+SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_WARS', Item, 1, -100 FROM AiFavoredItems
+WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'PerWarOperationTypes')
+  AND Item IN (SELECT OperationType FROM AiOperationTypes)
+  AND EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_WARS');
+"""
 
 # A Steam download can finish after the companion quits. Civ VI then
 # sees both mods until the next launch of the app. Let the item's strategy
@@ -360,6 +374,12 @@ def modinfo(*, supplement: bool = False) -> str:
 """
         after = rivals.BONUS_ACTIONS
         extra = "".join(f"    <File>{name}</File>\n" for name in (OPTIONS, *rivals.bonuses()))
+    backfill_action = (
+        f'    <UpdateDatabase id="CivvisSoloBackfill">\n'
+        f'      <Properties><LoadOrder>300000050</LoadOrder></Properties>\n'
+        f'      <File>{BACKFILL}</File>\n    </UpdateDatabase>\n'
+    )
+    backfill_file = f"    <File>{BACKFILL}</File>\n"
     manifest = f"""<?xml version="1.0" encoding="utf-8"?>
 <Mod id="{MOD_ID}" version="1">
   <Properties>
@@ -372,9 +392,9 @@ def modinfo(*, supplement: bool = False) -> str:
     <AffectsSavedGames>0</AffectsSavedGames>
   </Properties>
 {before}  <InGameActions>
-{after}{actions()}  </InGameActions>
+{after}{actions()}{backfill_action}  </InGameActions>
   <Files>
-{extra}{listed()}  </Files>
+{extra}{listed()}{backfill_file}  </Files>
 </Mod>
 """
     # Keep the mod and configuration IDs for saved games, but use private
@@ -396,6 +416,7 @@ def modinfo(*, supplement: bool = False) -> str:
 def helper_payload(*, supplement: bool = False) -> dict[str, str]:
     """The companion's private copies, including their own mod manifest."""
     wanted = payload()
+    wanted[BACKFILL] = _BACKFILL
     if supplement:
         from civ6_control import rivals
 
