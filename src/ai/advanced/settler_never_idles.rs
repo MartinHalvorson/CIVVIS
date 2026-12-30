@@ -394,6 +394,15 @@ impl AdvancedAi {
                     the forecast cannot price that Loyalty pressure, and the exhaustion \
                     search will not guess at a city it would hand to that rival");
         }
+    }
+
+    fn set_aside_rival_sphere_cached(
+        &self,
+        g: &Game,
+        pid: usize,
+        cache: &mut SettlerDecisionCache,
+        candidates: &mut Vec<(Pos, f64)>,
+    ) {
         if !self.science_targeted(g) {
             return;
         }
@@ -496,6 +505,7 @@ impl AdvancedAi {
             ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         }
         self.set_aside_unpriceable_sites_cached(g, pid, cache, &mut ranked);
+        self.set_aside_rival_sphere_cached(g, pid, cache, &mut ranked);
         // Unseen plots wait until no seen site passes either tier. Without
         // the native policy or opt-in, the order is the historical one. See
         // `advanced/settler_fallback_takes_seen_ground.rs`.
@@ -808,6 +818,12 @@ impl AdvancedAi {
         legal.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
         if !(defer_loyalty && live_fallback_safety) {
             self.set_aside_unpriceable_sites_cached(g, pid, cache, &mut legal);
+            // With live safety, the cached Loyalty verdict already checked
+            // rival pressure. Repeating the stricter distance filter here
+            // discarded loyal midline sites only when recording Detail.
+            if !live_fallback_safety {
+                self.set_aside_rival_sphere_cached(g, pid, cache, &mut legal);
+            }
         }
         // The prior present-age forecast remains optional. Price the imminent
         // age on the nearest reachable shortlist even without that option.

@@ -1141,4 +1141,33 @@ fn planning_science_allows_loyal_midline_site_while_blocking_deep_rival_sphere()
         frozen.settle_site_loyalty_verdict(&g, 0, midline).is_some(),
         "frozen rival preserves strict legacy inside_rival_sphere on midline"
     );
+
+    // Force the fallback to decide on one site. In the live Science game
+    // 222952Z, t55, logging removed a site the quiet planner could reach.
+    let settler = g.spawn_test_unit("settler", 0, home);
+    for (site, expected) in [(midline, Some(midline)), (deep, None)] {
+        g.blocked_city_sites = std::sync::Arc::new(
+            g.map
+                .tiles
+                .keys()
+                .copied()
+                .filter(|pos| *pos != site)
+                .collect(),
+        );
+        for explain in [false, true] {
+            let choose = |mut planner: AdvancedAi| {
+                planner.enable_live_settler_capture_lessons();
+                if explain {
+                    planner.attach_journal(Journal::recording());
+                }
+                planner.exhaustion_legal_site(&g, 0, settler, 8, None, true)
+            };
+            assert_eq!(
+                choose(ai.clone()),
+                expected,
+                "site {site:?}, explain {explain}"
+            );
+            assert_eq!(choose(frozen.clone()), None, "frozen, explain {explain}");
+        }
+    }
 }
