@@ -389,12 +389,12 @@ do
 		return { GetGovernorPoints = function() return points end, GetGovernorPointsSpent = function() return 1 end,
 			GetGovernorList = function() return false, {} end }
 	end }, { __index = player })
-	-- The whole board needs a whole host, so take the lines of `exportState` that read titles.
+	-- The whole board needs a whole host, so take the lines of `exportState` that keep the count.
 	local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 	local source = file:read("*a"):gsub("\r", ""); file:close()
-	local piece = assert(source:match("(local governor_points, .-CivvisFrames%.titles = governor_points;)"))
-	local export = assert(loadstring("local player, try = ...; " .. piece .. " end"))
-	local function board() export(rival, function(read) return read() end) end
+	local piece = assert(source:match("(if eventKind == nil and cfg%.SoloSeat == true then\n\t\tCivvisFrames.-\n\tend)\n"))
+	local export = assert(loadstring("local cfg, governor_points, CivvisK = ...; local eventKind; " .. piece))
+	local function board() export(cfg, points, { surpriseWars = function() end }) end
 	local function look(current)
 		frames.reset()
 		frames.current = current

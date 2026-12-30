@@ -14962,7 +14962,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 	if governors ~= nil then
 		governor_points = try(function() return governors:GetGovernorPoints(); end);
 		governor_points_spent = try(function() return governors:GetGovernorPointsSpent(); end);
-		CivvisFrames.titles = governor_points;
 		-- `GetGovernorList` returns two values. The generic `try` helper deliberately
 		-- retains only one, so preserve the shipped API's full return tuple here.
 		local okList, hasGovernors, appointed = pcall(function()
@@ -15053,6 +15052,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		end);
 	end
 	if eventKind == nil and cfg.SoloSeat == true then
+		CivvisFrames.titles = governor_points;
 		CivvisK.surpriseWars(pid, turn, rivals);
 	end
 	if eventKind == nil then
