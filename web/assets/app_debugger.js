@@ -6633,7 +6633,7 @@ const STRANGE_STYLE = `
     #strange-hud .strange-steps [data-strange="on1"],
     #strange-hud .strange-steps [data-strange="on10"] { grid-row: 2; grid-column: span 3; }
   }
-  #strange-hud .strange-title .strange-say { margin-top: 7px; color: #9fb3ab; font-size: 11px; min-height: 2.5em; }
+  #strange-hud .strange-title .strange-say { margin-top: 7px; color: #9fb3ab; font-size: 11px; min-height: 2.5em; max-height: 3.9em; overflow-y: auto; overscroll-behavior: contain; }
   /* Operator 2026-11-26: "move "to the fork" up to be below the title on the
      left. move futures up to be right of this. then the -10, -1, 1, 10 line.
      then play time.then "B stopped on turn 185..." drop locked. should always
@@ -10412,13 +10412,20 @@ function strangePaint(time) {
     strangeScalePlace(plot.left + 6 + pen.measureText(named).width + 10, plot.top + 8, plot.left + 6, plot.right);
     // The eras the followed world has been through, each named where it began.
     pen.font = "600 10px system-ui, sans-serif";
+    let eraRight = -Infinity;
     for (const era of (split.panes[follow].marks || {}).eras || []) {
       if (!Number.isFinite(era.turn) || era.turn <= low || era.turn > high) continue;
       const x = px(era.turn);
       pen.globalAlpha = .45; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1; pen.setLineDash([2, 4]);
       pen.beginPath(); pen.moveTo(x, plot.top); pen.lineTo(x, plot.bottom); pen.stroke(); pen.setLineDash([]);
-      pen.globalAlpha = .8; pen.fillStyle = STRANGE_GOLD; pen.textAlign = "left";
-      pen.fillText(debugEraName(era).toUpperCase(), x + 4, plot.top + 22);
+      const eraText = debugEraName(era).toUpperCase();
+      const eraW = pen.measureText(eraText).width;
+      if (x + 4 >= eraRight + 6 && x + 4 + eraW <= plot.right - 2) {
+        pen.globalAlpha = .8; pen.fillStyle = STRANGE_GOLD; pen.textAlign = "left";
+        pen.fillText(eraText, x + 4, plot.top + 22);
+        written.push([x + 4, x + 4 + eraW, plot.top + 22]);
+        eraRight = x + 4 + eraW;
+      }
     }
     // The game's last turn, under its flag.
     if (limit !== null && limit <= high + .5) {
@@ -12482,12 +12489,14 @@ const FRONTS_LAPSE_TURNS = 3;
 const FRONTS_MOODS = {F: "Friendly", N: "Neutral", U: "Unfriendly", D: "Denounced"};
 const FRONTS_STYLE = `
   html.fronts #victoryhud { display: none !important; }
+  html.fronts.fronts-open #livetracker { visibility: hidden; }
+  html.fronts.fronts-open.fronts-covers-mini .minimap-frame { visibility: hidden; }
   #fronts {
     position: fixed; z-index: 30; top: var(--fr-top, 240px); right: var(--fr-right, 16px);
     bottom: var(--fr-bottom, 16px); width: min(350px, calc(100vw - 32px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
-    background: rgba(9, 18, 17, .94); border: 1px solid var(--line, #29413b); border-radius: 10px;
+    background: rgba(9, 18, 17, .96); border: 1px solid var(--line, #29413b); border-radius: 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
   }
   #fronts[hidden] { display: none; }
@@ -12500,7 +12509,7 @@ const FRONTS_STYLE = `
   #fronts button { font: inherit; color: inherit; cursor: pointer; }
   #fronts button:focus-visible { outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 2px; }
   #fronts .fr-fold { background: none; border: 1px solid var(--line, #29413b); border-radius: 6px; padding: 1px 7px; color: var(--muted, #a9bbb4); }
-  #fronts .fr-body { overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 10px; display: grid; gap: 8px; align-content: start; }
+  #fronts .fr-body { overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 10px; display: grid; grid-auto-rows: max-content; gap: 8px; align-content: start; }
   #fronts .fr-civs { display: flex; flex-wrap: wrap; gap: 4px; }
   #fronts .fr-civs-label { color: var(--faint, #82958e); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; align-self: center; margin-right: 2px; }
   #fronts .fr-civ { border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
@@ -12985,7 +12994,8 @@ function frontsPositionPanel(panel) {
   // across the viewport onto #side.
   const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
   const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
-  const bottomPx = `${onRight && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
+  const aboveMini = Boolean(onRight && mini.top > top + 240);
+  const bottomPx = `${aboveMini ? Math.round(innerHeight - mini.top + 10) : 12}px`;
   const setVar = (name, val) => { if (panel.style.getPropertyValue(name) !== val) panel.style.setProperty(name, val); };
   setVar("--fr-top", topPx);
   setVar("--fr-right", rightPx);
@@ -12993,6 +13003,8 @@ function frontsPositionPanel(panel) {
   setVar("--fr-left", leftPx);
   setVar("--fr-sheet-bottom", sheetBottomPx);
   setVar("--fr-sheet-max", sheetMaxPx);
+  document.documentElement.classList.toggle("fronts-open", !fronts.folded);
+  document.documentElement.classList.toggle("fronts-covers-mini", !fronts.folded && Boolean(onRight) && !aboveMini);
 }
 
 // The cards, the shape and the wire, as they stand.
@@ -13000,7 +13012,10 @@ function frontsDraw() {
   const panel = frontsPanel;
   if (!panel) return;
   panel.hidden = !state;
-  if (!state) return;
+  if (!state) {
+    document.documentElement.classList.remove("fronts-open", "fronts-covers-mini");
+    return;
+  }
   frontsPositionPanel(panel);
   panel.classList.toggle("is-folded", fronts.folded);
   const foldBtn = panel.querySelector(".fr-fold");
@@ -13191,7 +13206,7 @@ const WORLDSEND_STYLE = `
   #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
   #worldsend button:hover, #worldsend button:focus-visible { color: #fff; border-color: #d8c27a; }
   #worldsend button:focus-visible { outline: 2px solid #d8c27a; outline-offset: 2px; }
-  #worldsend .we-body { overflow-y: auto; overscroll-behavior: contain; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
+  #worldsend .we-body { overflow-y: auto; overscroll-behavior: contain; padding: 7px 9px 9px; display: grid; grid-auto-rows: max-content; gap: 7px; align-content: start; }
   #worldsend .we-how { margin: 0; color: var(--muted, #a9bbb4); font-size: 11px; }
   #worldsend .we-tally { display: flex; flex-wrap: wrap; gap: 4px; }
   #worldsend .we-civ { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
