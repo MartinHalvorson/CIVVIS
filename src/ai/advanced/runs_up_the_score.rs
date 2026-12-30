@@ -79,19 +79,19 @@ impl AdvancedAi {
     fn points_plan_in_force(&self, g: &Game) -> bool {
         self.plays_for_points
             && Self::only_the_count_ends(g)
-            && (self.conquers_for_points || self.victory_target == Some(VictoryTarget::Score))
+            && (self.points_war_is_on || self.victory_target == Some(VictoryTarget::Score))
     }
 
     /// Whether this seat's conquest is for the cities it adds to the count, so it
     /// goes on in a lobby where Domination is off.
     pub(super) fn conquers_for_points(&self) -> bool {
-        self.conquers_for_points
+        self.points_war_is_on
     }
 
     /// See the module: turn the seat to its war once the peaceful half is over.
     /// Runs once a turn, before the turn reads its target.
     pub(super) fn go_to_war_for_points(&mut self, g: &Game) {
-        if self.conquers_for_points
+        if self.points_war_is_on
             || !self.points_plan_in_force(g)
             || f64::from(g.turn) < POINTS_WAR_SHARE * f64::from(g.max_turns)
             || g.max_turns == 0
@@ -102,7 +102,7 @@ impl AdvancedAi {
                "Going to war for points";
                "turn {} of {}: a developed city is worth about 50 points and no free land is left",
                g.turn, g.max_turns);
-        self.conquers_for_points = true;
+        self.points_war_is_on = true;
         self.retarget(VictoryTarget::Domination);
     }
 
