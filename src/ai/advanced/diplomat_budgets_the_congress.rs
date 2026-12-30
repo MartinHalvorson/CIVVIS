@@ -220,21 +220,55 @@ impl AdvancedAi {
             if let Some((votes, _)) = bid {
                 return Some((own_a, votes));
             }
+            let other_predictions = session
+                .resolutions
+                .iter()
+                .filter(|r| {
+                    r.id != world.id
+                        && Game::competition_voted_on(&r.id).is_none()
+                        && g.emergency_proposal_for_resolution(&r.id).is_none()
+                })
+                .count() as i64;
+            let finishes_session =
+                ours + WORLD_LEADER_WORTH + other_predictions >= DIPLOMATIC_VICTORY_POINTS;
             let rival_veto_active = ours + possible >= DIPLOMATIC_VICTORY_POINTS;
-            let expected_b =
-                obs_b_total
-                    .saturating_add(unvoted_rivals)
-                    .saturating_add(if rival_veto_active {
-                        MATCH_POINT_RIVAL_VETO_BUFFER
-                    } else {
-                        0
-                    });
+            let coalition_veto_active = self.plays_planning_rules()
+                && !finishes_session
+                && ours >= 15
+                && unvoted_rivals >= 3;
+            let expected_b = obs_b_total
+                .saturating_add(if coalition_veto_active {
+                    2 * unvoted_rivals
+                } else {
+                    unvoted_rivals
+                })
+                .saturating_add(if rival_veto_active {
+                    MATCH_POINT_RIVAL_VETO_BUFFER
+                } else {
+                    0
+                });
             let needed_a = expected_b
                 .saturating_add(1)
                 .saturating_sub(obs_a_total)
                 .max(1);
-            // If winning `A:pid` finishes the game (ours + 3 >= 20) and we can
-            // overpower the expected opposition, go all-in on `A:pid`.
+            // If winning `A:pid` plus this session's normal resolution
+            // predictions finishes the game (`ours + 3 + other_predictions >= 20`),
+            // reserve enough Favor for those other predictions and bid all
+            // spare votes on `A:pid` when that beats expected opposition.
+            if self.plays_planning_rules() && has_choice(&own_a) && finishes_session {
+                let kept = if ours + WORLD_LEADER_WORTH >= DIPLOMATIC_VICTORY_POINTS {
+                    0.0
+                } else {
+                    other_predictions as f64 * favor_cost_of_votes(g, rivals.len() as u32 + 1)
+                };
+                let spare_votes =
+                    votes_for_favor_budget(g, (g.players[pid].diplomatic_favor - kept).max(0.0))
+                        .min(affordable);
+                if spare_votes >= needed_a {
+                    return Some((own_a, spare_votes));
+                }
+            }
+            // Frozen parity fallback when winning `A:pid` alone finishes the game.
             if has_choice(&own_a) && ours + 3 >= DIPLOMATIC_VICTORY_POINTS && affordable >= needed_a
             {
                 return Some((own_a, affordable));
@@ -243,6 +277,7 @@ impl AdvancedAi {
             // when we can cleanly outvote `B:pid` without draining everything.
             if has_choice(&own_a)
                 && !rival_veto_active
+                && !coalition_veto_active
                 && affordable >= needed_a
                 && needed_a <= MAX_PRE_MATCH_WORLD_LEADER_VOTES
             {
@@ -330,7 +365,14 @@ impl AdvancedAi {
         };
         let spare = (g.players[pid].diplomatic_favor - kept).max(0.0);
         let most = votes_for_favor_budget(g, if finishes { spare } else { spare / 2.0 });
-        let needed = (observed_outcome_votes(world, "B") + to_vote + 1)
+        let unvoted_b =
+            if !finishes && self.plays_planning_rules() && g.players[pid].dvp >= 15 && to_vote >= 3
+            {
+                2 * to_vote
+            } else {
+                to_vote
+            };
+        let needed = (observed_outcome_votes(world, "B") + unvoted_b + 1)
             .saturating_sub(observed_outcome_votes(world, "A"))
             .max(1);
         if most < needed {
