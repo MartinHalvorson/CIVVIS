@@ -114,6 +114,125 @@ local function fixture(code, width, height)
 	return s, sweep, env
 end
 
+-- A late board can read all 6,996 plots and send just two. Bound
+-- work by plots visited even when there is no full chunk to flush.
+do
+	local function late(mode, deltaOnly, unchanged)
+		local s, sweep, env = fixture(current, 106, 66)
+		for _, row in ipairs(s.rows) do row.revealed = true end
+		sweep(1, true)
+		if not unchanged then s.rows[1].route, s.rows[#s.rows].route = 1, 1 end
+		s.reads.plot = 0
+		local open, player, now, count = {seat=0, panning=mode=="pan"}, {}, 1000
+		env.cfg.SoloEmbedded = mode ~= "app"
+		env.ExposedMembers = {CivvisSoloOpen=open}
+		env.CivvisClock = {now=function() return now end}
+		env.CivvisSolo = {channel={whole=function() return false end}}
+		env.CivvisK = {wallSeconds=function()
+			if mode == "frozen" then return 1000 end
+			if mode ~= "missing" then return now + s.reads.plot * .00001 end
+		end}
+		local function scan() count = sweep(2, not deltaOnly, player) end
+		local tiles, largest, last = env.CivvisTiles, 0, 0
+		local done = tiles.openBoard(scan, player, 0, 2)
+		while true do
+			largest = math.max(largest, s.reads.plot - last)
+			last = s.reads.plot
+			if done then break end
+			assert(open.reading and not count and last < #s.rows)
+			now = now + .01
+			if tiles.pollBoard() then done = tiles.openBoard(nil, player, 0, 2) end
+		end
+		assert(not open.reading and not tiles.reading and last == #s.rows)
+		assert(count == (unchanged and 0 or 2))
+		if mode == "app" then assert(largest == #s.rows)
+		else assert(largest <= (mode == "pan" and 950 or 1800), mode .. " visited " .. largest .. " plots in one draw") end
+		return s.events
+	end
+	for _, deltaOnly in ipairs({true, false}) do
+		for _, unchanged in ipairs({true, false}) do
+			local expected = late("app", deltaOnly, unchanged)
+			for _, mode in ipairs({"timed", "pan", "frozen", "missing"}) do
+				assert(same(expected, late(mode, deltaOnly, unchanged)), mode)
+			end
+		end
+	end
+end
+
+-- On a Huge map an Earth Satellite delivered 28 chunks before the
+-- controller gave the game another draw. Compare the exact terrain,
+-- including when it is all new to the worker in the middle of a game.
+do
+	local function scan(turn, mode)
+		local huge = mode == "satellite" or mode == "baseline"
+		local s, sweep, env = fixture(current, huge and 106 or 100, huge and 66 or 22)
+		if huge then
+			for _, row in ipairs(s.rows) do row.revealed = true end
+		end
+		local tiles, player = env.CivvisTiles, {}
+		local now, opens, states = 0, 0, 0
+		local open = { seat=0, turn=turn }
+		env.cfg.SoloEmbedded = mode ~= "app" and mode ~= "baseline"
+		env.ExposedMembers = { CivvisSoloOpen=open }
+		env.CivvisClock = {now=function() if mode ~= "no_clock" then return now end end}
+		env.CivvisSolo = { channel={whole=function() return false end} }
+		if mode == "missing" then env.coroutine = false end
+		local function start(p, pid, n)
+			assert(p == player and pid == 0 and n == turn)
+			opens = opens + 1
+			sweep(turn, true, player)
+			states = states + 1
+		end
+		local done = tiles.openBoard(start, player, 0, turn)
+		local slices = 0
+		while not done do
+			assert(states == 0 and opens == 1 and tiles.reading and slices < 13)
+			local checkpoint = s.sent
+			assert(checkpoint > 0 and checkpoint % 250 == 0)
+			-- Repeated native publications are not an opportunity to draw.
+			assert(not tiles.openBoard(nil, player, 0, turn) and s.sent == checkpoint)
+			now = now + (mode == "slow" and 2 or huge and .12 or .03)
+			if slices == 0 then
+				assert(not tiles.pollBoard())
+				assert(not tiles.openBoard(nil, player, 0, turn) and s.sent == checkpoint)
+			end
+			if mode == "replace" then env.ExposedMembers.CivvisSoloOpen = {seat=0, turn=turn} end
+			if mode == "closed" then open.close = "timeout" end
+			assert(tiles.pollBoard())
+			slices = slices + 1
+			local pid = mode == "wrongseat" and 1 or 0
+			local currentTurn = mode == "later" and turn + 1 or turn
+			done = tiles.openBoard(nil, player, pid, currentTurn)
+			-- On a busy Mac the original 0.8 s cutoff let a single
+			-- callback take the last 3,496 plots and stall for 227 ms.
+			assert(s.sent - checkpoint <= 1000)
+			if mode == "replace" or mode == "closed" or pid ~= 0 or currentTurn ~= turn then
+				assert(not done and not tiles.reading and states == 0 and s.sent == checkpoint)
+				return
+			end
+		end
+		assert(not tiles.reading and states == 1 and opens == 1)
+		if mode == "satellite" then
+			assert(s.sent == 6996 and slices >= 7 and slices < 13)
+		else
+			assert(slices == (mode == "game" and 4 or mode == "slow" and 2 or mode == "no_clock" and 1 or 0))
+		end
+		local result = s.events
+		assert(sweep(turn + 1, true, player) == 0 and #s.events == 0)
+		return result
+	end
+	assert(same(scan(14, "baseline"), scan(14, "satellite")))
+	for _, turn in ipairs({1,14}) do
+		local original = scan(turn, "app")
+		assert(same(original, scan(turn, "game")))
+		assert(same(original, scan(turn, "missing")))
+		assert(same(original, scan(turn, "slow")))
+		assert(same(original, scan(turn, "no_clock")))
+		scan(turn, "replace"); scan(turn, "closed")
+		scan(turn, "wrongseat"); scan(turn, "later")
+	end
+end
+
 do
 	local s, sweep = fixture(current, 3, 1)
 	s.rows[1].revealed = false
@@ -499,4 +618,43 @@ if arg[1] ~= nil then
 	table.sort(oldTimes); table.sort(newTimes)
 	print(string.format("mocked 18 sweeps: %d serialized plots; %d -> %d counted host calls; median %.3f -> %.3f ms",
 		sent, oldCount, newCount, oldTimes[4], newTimes[4]))
+
+	-- Time just the uninterrupted work on the post-order scan, with no
+	-- simulated wait between polls. Real frame times need a live trial.
+	local function longest(code, pan)
+		local s, sweep, env = fixture(code, 106, 66)
+		for _, row in ipairs(s.rows) do row.revealed = true end
+		local tiles, player, peaks = env.CivvisTiles, {}, {}
+		env.cfg.SoloEmbedded = true
+		env.ExposedMembers = {CivvisSoloOpen={seat=0, panning=pan}}
+		env.CivvisClock = {now=os.clock}
+		env.CivvisK = {wallSeconds=os.clock}
+		sweep(1, true)
+		local function scan() sweep(88, false, player) end
+		for n = 1, 11 do
+			s.rows[1].route, s.rows[#s.rows].route = n % 2, n % 2
+			collectgarbage()
+			local start, peak = scan, 0
+			repeat
+				local t = os.clock()
+				local done = tiles.openBoard(start, player, 0, 88)
+				peak = math.max(peak, os.clock() - t)
+				if done then break end
+				start = nil
+				if not tiles.pollBoard() then assert(tiles.pollBoard()) end
+			until false
+			peaks[n] = peak * 1000
+		end
+		table.sort(peaks)
+		return peaks[6], s.events
+	end
+	if previous:find("function CivvisTiles.openBoard", 1, true) then
+		for _, pan in ipairs({false, true}) do
+			local a, before = longest(previous, pan)
+			local b, after = longest(current, pan)
+			assert(same(before, after))
+			print(string.format("mocked 6996 plots, %s, median longest call %.2f -> %.2f ms",
+				pan and "panning" or "still", a, b))
+		end
+	end
 end

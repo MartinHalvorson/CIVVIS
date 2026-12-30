@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import html
+import json
 import pathlib
 import re
 import sys
@@ -119,7 +120,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
         self.assertIn('href="../charts/unreviewed-gen-ai-charts/#civ-fix"', guide)
-        self.assertIn("See CIVVIS vs. Firaxis results", said(guide))
+        self.assertIn("Early mod benchmarks (v4–v8)", said(guide))
         self.assertNotIn('class="bt-copy"', top)  # reserved for the two desktop Copy buttons
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
@@ -147,7 +148,7 @@ class SetupPage(unittest.TestCase):
     def test_workshop_help_names_the_menu_choices_and_fallback(self):
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         extra = card.split('<details class="bt-ai-help">', 1)[1].split("</details>", 1)[0]
-        self.assertIn("<summary>", extra)
+        self.assertRegex(extra, r"<summary\b[^>]*>")
         for label in ("Advanced Setup", "Choose AI above Game Difficulty", "Standard Rules", "Rise and Fall",
                       "From Prince up", "CIVVIS and Firaxis opponents the same difficulty bonuses",
                       "Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
@@ -175,7 +176,21 @@ class SetupPage(unittest.TestCase):
             self.assertIn(phrase, hero)
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         visible = said(card.split('<details class="bt-ai-help">', 1)[0])
-        for note in ("What to expect between turns", "HUD and audio normally stay steady", "Fair trades & turn speed tips", "Faster CIVVIS turns"):
+        for note in (
+            "CIVVIS ready",
+            "What to expect between turns",
+            "pan or zoom",
+            "select a unit",
+            "HUD and audio normally stay steady",
+            "Fair trades & turn speed tips",
+            "push back against runaway leaders",
+            "Faster CIVVIS turns",
+            "Built-in victory threat alerts",
+            "Germany Needs One More Launch",
+            "Portrait hover & offline Your Elo",
+            "Lv 4 (Prince) CIVVIS MoonshotMaven",
+            "Your Elo · 1580",
+        ):
             self.assertIn(note, visible)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
@@ -185,26 +200,90 @@ class SetupPage(unittest.TestCase):
         roster = said(card.split('<ul class="bt-roster">', 1)[1].split("</ul>", 1)[0])
         for handle in deployed:
             self.assertIn(handle, roster)
+        strategies_box = said(card.split('id="strategies"', 1)[1].split("</details>", 1)[0])
+        for former in ("formerly HolyRoller", "TouristTrap", "ProdMaxxer"):
+            self.assertIn(former, strategies_box)
         self.assertIn('href="../charts/elo-rankings/"', card)
         self.assertIn('href="../charts/win-analytics/"', card)
+        bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
+        sql_bonuses = re.findall(
+            r"\('CivvisBonusLevels',\s*'(?:fair4|ai4|ai5|ai6|ai7|ai8|lv9|lv10)',\s*'([^']+)'",
+            bonus_sql,
+        )
+        self.assertEqual(len(sql_bonuses), 8)
+        bonus_table = said(card.split('<table class="bt-bonus-tbl">', 1)[1].split("</table>", 1)[0])
+        for label in sql_bonuses:
+            self.assertIn(label, bonus_table)
+        self.assertIn("Compare independent CIVVIS bonus levels", said(card))
+        self.assertIn("Strongest", said(card))
+        self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
+        self.assertIn("Do CIVVIS AI opponents cheat or get extra bonuses?", said(card))
+        self.assertIn("Workshop updates are tested so existing CIVVIS saves keep loading cleanly", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
+        self.assertIn("CIVVIS partial", said(card))
+        self.assertIn("Turns feel slow late game or HUD flashes between turns?", said(card))
+        self.assertIn("without map flicker or opponent unit sounds", said(card))
+        self.assertIn("Hide HUD between turns", said(card))
         self.assertIn("Built-in victory warnings", said(card))
         self.assertIn("pause the game", said(card))
         self.assertIn("not an LLM", said(card))
         self.assertIn("no API keys", said(card))
         self.assertEqual(len(re.findall(r'<li class="bt-ws-step">', card)), 3)
+        self.assertIn(".bt-statuses li { display: grid; grid-template-columns: 98px minmax(0, 1fr);", PAGE)
         self.assertEqual(len(re.findall(r'<div class="bt-screen">', card)), 3)
         self.assertIn('class="bt-mock-box" aria-hidden="true">✓</span> <span>Show CIVVIS strategies</span>', card)
         self.assertIn("What you'll see inside Civilization VI", visible)
         self.assertIn("all 8 strategy playbooks", visible)
+        self.assertIn("Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.", said(card))
+        self.assertIn("Victory/Defeat", visible)
+        self.assertIn("win/loss stakes", visible)
+        self.assertIn("Win 1720 / Loss 1390", visible)
+        self.assertIn('title="Expand playbooks and counterplay tips for all eight built-in CIVVIS AI strategies"', card)
+        self.assertIn('title="Expand answers on LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses"', card)
+        self.assertIn("Which difficulty should I pick first?", said(card))
+        self.assertIn("What difficulty should I pick for my first game?", said(card))
+        for col in ("CIVVIS bonuses option", "Sci / Cul / Faith", "Prod / Gold", "Unit XP", "Combat", "Extra starting units &amp; notes"):
+            self.assertRegex(card, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
+        compare_html = PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0]
+        for col in ("Feature", "Stock Firaxis AI", "CIVVIS AI fix"):
+            self.assertRegex(compare_html, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
+        self.assertIn('title="Open CIVVIS AI fix (Steam Workshop ID 3859997201) in a new tab"', card)
+        self.assertIn('title="Jump to the optional Windows and macOS desktop app install steps"', PAGE)
+        self.assertIn('title="Share or copy this setup link so you can open it on your computer"', PAGE)
+        self.assertIn('title="Expand platform requirements, opponent presets, companion UI mods, and building from source">Good to know</summary>', PAGE)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
         for phrase in ("How CIVVIS AI fix compares", "1. Fog of war enforced",
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
-                       "Stock Firaxis AI", "Weight-tweak AI mods",
+                       "Stock Firaxis AI", "Weight-tweak AI mods (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+)",
                        "CIVVIS's own AI engine", "Zero hidden cheats, full fog of war",
-                       "In-game tools & alerts", "Offline Your Elo"):
+                       "8 distinct strategies built and tested across millions of simulator games",
+                       "In-game tools & alerts", "Offline Your Elo",
+                       "Install free Steam Workshop mod (3 steps)",
+                       "Meet all 8 strategies", "Compare bonus tiers"):
             self.assertIn(phrase, compare)
+        for anchor in ('id="strategies"', 'id="bonus-levels"', 'id="faq"'):
+            self.assertIn(anchor, card)
+        hero = PAGE[PAGE.index('<div class="bt-hero">'):PAGE.index('<section id="steam-workshop"')]
+        for href in ('href="#steam-workshop"', 'href="#strategies"', 'href="#bonus-levels"', 'href="#ai-compare"', 'href="#desktop-app"'):
+            self.assertIn(href, hero)
+
+    def test_structured_search_metadata_is_valid_json_ld(self):
+        match = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(match, "missing JSON-LD block")
+        doc = json.loads(match.group(1))
+        self.assertEqual(doc["@context"], "https://schema.org")
+        by_type = {node["@type"]: node for node in doc["@graph"]}
+        app = by_type["SoftwareApplication"]
+        self.assertEqual(app["name"], "CIVVIS AI fix")
+        self.assertTrue(app["isAccessibleForFree"])
+        self.assertEqual(app["url"], URL)
+        self.assertEqual(app["downloadUrl"], "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201")
+        faq = by_type["FAQPage"]["mainEntity"]
+        self.assertGreaterEqual(len(faq), 8)
+        joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
+        for fact in ("deterministic", "fog of war", "first game", "Standard Rules", "Quick Deals", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns", "optional desktop app"):
+            self.assertIn(fact, joined)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
@@ -254,6 +333,8 @@ class SetupPage(unittest.TestCase):
                 self.assertIn(f'href="{STEAM_STORM}"', buy)
                 self.assertIn("Gathering Storm", buy)
                 # Column 3: Play, and the mod is added for the player.
+                self.assertIn("CIVVIS app", said(play))
+                self.assertIn("Reports → Global", said(play))
                 self.assertIn("Nothing else to press.", said(play))
                 self.assertIn("The desktop app installs its own mod.", said(play))
 
@@ -278,12 +359,12 @@ class SetupPage(unittest.TestCase):
             'Remove-Item "$d\\civvis-hotseat" -Recurse -Force -EA 0; '
             'Expand-Archive $z $d -Force; Remove-Item $z; '
             'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe" }', windows)
-        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>', windows)
+        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line" title="Copy the PowerShell install command to your clipboard">Copy</button>', windows)
         self.assertIn(
             f"curl -fSL {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "
             "rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; "
             "rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app", mac)
-        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
+        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line" title="Copy the macOS Terminal install command to your clipboard">Copy</button>', mac)
 
     def test_the_build_finds_the_download_in_the_windows_line(self):
         """The build installs with the page's line and puts its own archive in

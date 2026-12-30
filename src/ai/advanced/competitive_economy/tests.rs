@@ -128,6 +128,90 @@ fn growth_premium_requires_a_reachable_useful_slot_and_solvent_origin() {
     assert_eq!(premium(&distant), 0.0);
 }
 
+#[test]
+fn growth_counts_specialty_foundations_and_respects_the_host_limit() {
+    let (mut g, origin, _) = board();
+    let ai = growth_ai();
+    let premium = |seat: &AdvancedAi, g: &Game| {
+        seat.trade_growth_to_district_premium(
+            g,
+            0,
+            Some(origin),
+            Yields {
+                food: 3.0,
+                ..Yields::default()
+            },
+        )
+    };
+    let city = &g.cities[&origin];
+    let site = *city.owned_tiles.iter().find(|&&p| p != city.pos).unwrap();
+    Arc::make_mut(&mut g.host_district_capacity).insert(origin, 2);
+    assert_eq!(premium(&ai, &g), 0.0);
+    let foundation = |district| crate::world::DistrictFoundation {
+        district,
+        cost: 80.0,
+    };
+    g.map.tiles.get_mut(&site).unwrap().district_foundation =
+        Some(foundation(crate::name!("aqueduct")));
+    assert_eq!(premium(&ai, &g), 0.0);
+    g.map.tiles.get_mut(&site).unwrap().district_foundation =
+        Some(foundation(crate::name!("commercial_hub")));
+    assert!(premium(&ai, &g) > 0.0);
+    let mut rival = growth_ai();
+    rival.set_rival_rules_frozen();
+    assert_eq!(premium(&rival, &g), 0.0);
+    Arc::make_mut(&mut g.host_district_capacity).insert(origin, 1);
+    assert_eq!(premium(&ai, &g), 0.0);
+    assert!(premium(&rival, &g) > 0.0);
+}
+
+#[test]
+fn growing_back_to_seven_does_not_release_an_already_occupied_slot() {
+    let (mut g, origin, _) = board();
+    let cost = g.growth_cost(6);
+    let city = g.cities.get_mut(&origin).unwrap();
+    city.pop = 6;
+    city.food = cost - 18.0;
+    let mut sites = city.owned_tiles.iter().copied().filter(|p| *p != city.pos);
+    let hub = sites.next().unwrap();
+    let zone = sites.next().unwrap();
+    city.districts.insert(crate::name!("commercial_hub"), hub);
+    g.map.tiles.get_mut(&hub).unwrap().pillaged = true;
+    Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(origin, 3);
+    Arc::make_mut(&mut g.observed_city_housing_adjustments).insert(origin, 10.0);
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).remove(&origin);
+    g.board_written();
+    let food = g.city_yields(origin).food;
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        origin,
+        Yields {
+            food: 13.0 - food,
+            ..Yields::default()
+        },
+    );
+    g.board_written();
+    let ai = growth_ai();
+    let route = Yields {
+        food: 3.0,
+        ..Yields::default()
+    };
+    let premium = |g: &Game| ai.trade_growth_to_district_premium(g, 0, Some(origin), route);
+    assert_eq!(g.city_specialty_district_capacity(&g.cities[&origin]), 2);
+    assert!(premium(&g) > 0.0);
+    // A city that lost a citizen after placing its Industrial Zone still
+    // needs a fourth slot to start another specialty district.
+    g.cities
+        .get_mut(&origin)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), zone);
+    g.board_written();
+    assert_eq!(premium(&g), 0.0);
+    let mut rival = growth_ai();
+    rival.set_rival_rules_frozen();
+    assert!(rival.trade_growth_to_district_premium(&g, 0, Some(origin), route) > 0.0);
+}
+
 fn builder_board() -> (Game, u32) {
     let (mut g, cid, _) = board();
     g.players[0].civ = "Rome".to_string();
@@ -238,4 +322,60 @@ fn builder_window_cannot_take_an_unwanted_protected_policy_slot() {
     ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
     assert!(g.has_policy(0, "liberalism"));
     assert!(!g.has_policy(0, "serfdom"));
+}
+
+#[test]
+fn large_nobarb_auto_arms_builder_charge_window_with_barbarian_and_frozen_parity() {
+    let mut g = Game::new_full(6, 74, 46, 910_3448, 250, 0, false);
+    g.barb_pid = None;
+    let pos = g.units[&g.player_unit_ids(0)[0]].pos;
+    let cid = g.found_city_for(0, pos, None);
+    g.turn = 60;
+    g.current = 0;
+    g.players[0].civ = "Rome".to_string();
+    g.players[0].government = Some("chiefdom".to_string());
+    g.players[0].civics.extend([
+        crate::name!("political_philosophy"),
+        crate::name!("feudalism"),
+        crate::name!("the_enlightenment"),
+    ]);
+    g.apply(
+        0,
+        &Action::SlotPolicy {
+            policy: crate::name!("rationalism"),
+        },
+    )
+    .unwrap();
+    let item = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let cost = g.item_cost_for_city(0, cid, &item);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.queue = vec![item];
+    city.production = cost - 1.0;
+
+    let ai = AdvancedAi::new();
+    assert!(!ai.builder_charge_window);
+    assert_eq!(
+        ai.builder_charge_window_card(&g, 0),
+        Some("serfdom"),
+        "large No-Barbarians planning seat auto-arms Serfdom for completing Builders"
+    );
+    assert!(ai.builder_window_can_replace(&g, 0, &crate::name!("rationalism")));
+
+    let mut barb_g = g.clone();
+    barb_g.barb_pid = Some(99);
+    assert_eq!(
+        ai.builder_charge_window_card(&barb_g, 0),
+        None,
+        "Barbarian board keeps builder-charge-window opt-in parity"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.builder_charge_window_card(&g, 0),
+        None,
+        "frozen rival keeps builder-charge-window opt-in parity"
+    );
 }

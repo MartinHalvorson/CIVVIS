@@ -38,6 +38,7 @@ on:
       # the 94 merges that waited for this touched nothing else on the list.
       - crates/civvis-foundation/src/fast_map.rs
       - crates/civvis-foundation/src/hex.rs
+      - crates/civvis-foundation/src/name.rs
       - crates/civvis-foundation/src/reasoning.rs
       - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
@@ -46,10 +47,12 @@ on:
       - crates/civvis-rules/src/leader_roster.rs
       - crates/civvis-rules/src/rules.rs
       - crates/civvis-world/src/world.rs
+      - src/ai/advanced/fight_model/model.rs
       - src/ai/advanced/march_moves.rs
       - src/ai/advanced/settlement_value.rs
       - src/ai/advanced/settling.rs
       - src/ai/advanced/siege_train.rs
+      - src/ai/advanced/spreaders_look_past_the_shore.rs
       - src/ai/advanced/tactics.rs
       - src/ai/advanced/workshop_boards.rs
       - src/bin/civvis_orders.rs
@@ -76,6 +79,7 @@ on:
       - src/pools.rs
       - src/server.rs
       - tools/civ6_embedded_orders.py
+      - tools/test_civ6_embedded_orders.py
       - tools/civ6_tactics_ledger.py
       - tools/civ6_control/planner/**
       - tools/civ6_control/solo.py

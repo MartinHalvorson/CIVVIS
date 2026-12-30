@@ -91,6 +91,7 @@ mod tests {
             ],
             super::super::Bindings::default(),
             u32::MAX,
+            &mut [],
         );
         census.commit_orders(
             &mut g,
@@ -98,6 +99,7 @@ mod tests {
             &mut [tired],
             super::super::Bindings::default(),
             u32::MAX,
+            &mut [],
         );
         let counts = &census.step_refusals;
         assert_eq!(counts.first["no_moves"], 2);

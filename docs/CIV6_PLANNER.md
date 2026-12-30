@@ -88,14 +88,22 @@ current seat's work and the number of CIVVIS seats
 (`port.costly` in `CivvisSoloEmbedded.lua`). It is off by default, including
 on saves without the setting. The desktop app always keeps the full review.
 
-The built-in planner can pause a decision to let Civ VI draw another
-frame. On Mac the UI clock can stand still throughout one callback, so
-the planner also reads the time from SQLite every 32 checkpoints. It aims
-to give control back after 18 ms of work on fast displays and allows up to
-36 ms when drawing is slow. A single step can run longer. When available,
-this clock also keeps slow draws out of the estimate of AI work. Without that
-clock, the existing limits on time and work still apply. These pauses
-preserve the decision and its checkpoint count for **Faster CIVVIS turns**.
+The built-in planner pauses to let Civ VI draw another frame. On both
+Windows and Mac the UI clock can stand still during a callback, so the
+planner also checks SQLite's clock every 32 checkpoints. It aims to give
+control back after 18 ms of work on fast displays and normally allows up
+to 36 ms when drawing is slow.
+
+If an opponent has spent over 24 seconds planning at fewer than four
+updates per second, a large attack can run out of time waiting for draws.
+While the camera is still and both recent frames were slow, the planner
+can use up to 45 ms and checks the clock more often near that deadline.
+A single step can run longer. The two-minute limit still applies.
+
+When available, SQLite's clock also keeps slow draws out of the estimate
+of AI work. Without it, the existing limits on time and work still apply.
+These pauses preserve the decision and its checkpoint count for
+**Faster CIVVIS turns**.
 
 This controller is for **Single Player**. Multiplayer keeps the existing
 Workshop priorities and Civ VI control of individual moves. If the planner
@@ -534,8 +542,10 @@ one added later, requires sight.
 The setting withholds a foreign city record until the seat sees
 the city. Under fog the planner keeps the whole last sighting while that
 player remains on the board. It will still remember a razed town until
-it sees the site again. Each seat keeps its own memory. A reload starts
-with empty memory.
+it sees the site again. A late export discarded after the seat
+hands off its turn cannot update a city sighting. Only boards accepted
+for planning advance city memory. Each seat keeps its own memory. A
+reload starts with empty memory.
 
 This option also withholds each rival’s exact city count and total
 population. Both can change before the seat has seen even one of that

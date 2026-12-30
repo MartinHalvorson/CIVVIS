@@ -433,6 +433,12 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pat
         local frame = index-1
         h.response, h.work = "118\t"..frame.."\t0\n", work
         agent.send("state", {turn=118,frame=frame})
+        if frame == 0 and type(warm) == "table" and warm.delivery then
+            assert(h.scheduler.advance(h.X.CivvisSoloOpen, warm.delivery*scale))
+            assert(not h.ticks and #h.inputs == 0)
+            elapsed = elapsed + warm.delivery
+            h.now = elapsed*scale
+        end
         repeat
             local before = h.ticks or 0
             local shown = dt
@@ -532,6 +538,15 @@ for _, scale in ipairs({1,3}) do
     assert(elapsed < 110 and slice < 0.04)
     elapsed, slice = pace(3,0.00008,scale,false,60,"uneven",{12000,8000,4000},nil,nil,true)
     assert(elapsed < 35 and slice < 0.04)
+    -- A large attack on a display drawing only 3.5 times a second used
+    -- to run out of the two minutes before the first orders arrived.
+    elapsed, slice = pace(3.5,0.00008,scale,false,60,"late",{180000},nil,nil,true)
+    assert(elapsed < 118 and slice < 0.047)
+    -- Leave a moving map alone, and ignore isolated pairs of slow frames.
+    elapsed, slice = pace(3.5,0.00008,scale,false,60,"late",{90000},nil,nil,true,true)
+    assert(slice < 0.04)
+    elapsed, slice = pace(6,0.00008,scale,false,60,"late",{90000},nil,{0.7,1.4,1.4,0.5},true)
+    assert(slice < 0.04)
     -- On Huge, seat 4 took 1.3 s of planner time over 39 s, with
     -- 132 batches at the minimum. Replay the first uneven draws.
     local draws = {1.75,0.69,0.46,0.48,0.41,0.42,0.50,0.42,0.69,0.36,1.75,1.44}
@@ -638,6 +653,18 @@ for _, scale in ipairs({1,3}) do
         local elapsed, slice, quiet = pace(4,0.00008,scale,false,warm,report,{50000})
         assert(elapsed < 80 and slice < 0.043 and quiet == 0)
     end
+    -- A board delivered before advance gets one extra draw. Delivery
+    -- confirms the rebound, even though planning starts a draw later.
+    warm.delivery = 0.25
+    for _, report in ipairs({"late","uneven"}) do
+        local elapsed, slice, quiet = pace(4,0.00008,scale,false,warm,report,{50000})
+        assert(elapsed < 80 and slice < 0.043 and quiet == 0, "lost the draw measured before delivery")
+    end
+    -- A small uptick has not reached the slower pair. Take a fresh sample.
+    warm.delivery = 0.222
+    local _, _, checks = pace(4,0.00008,scale,false,warm,"late",{9000})
+    assert(checks == 5)
+    warm.delivery = nil
     local _, slice, quiet = pace(4,0.00008,scale,false,warm,"fine",{50000})
     assert(slice < 0.025 and quiet == 0)
     -- Here the mean was right. Raising it on a late report of an

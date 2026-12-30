@@ -195,6 +195,23 @@ do
         end
     end
 
+    -- Keep the registers for unpack outside the common short copies.
+    -- Read a block before storing any of it. A sparse word read by
+    -- Lua 5.1 unpack is nil, still an implicit zero in this memory.
+    local words = unpack
+    local function bulk(m,j,last,k)
+        local stop=last-32
+        repeat
+            local i=j+k
+            m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+                m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
+                m[j+16],m[j+17],m[j+18],m[j+19],m[j+20],m[j+21],m[j+22],m[j+23],
+                m[j+24],m[j+25],m[j+26],m[j+27],m[j+28],m[j+29],m[j+30],m[j+31]
+                = words(m,i,i+31)
+            j=j+32
+        until j>stop
+        for i=j,last-1 do m[i]=m[i+k] end
+    end
     function M.copy(m,d,s,n)
         local end_d, end_s, limit = d+n, s+n, m.limit
         if end_d>limit or end_s>limit then trap() end
@@ -204,6 +221,8 @@ do
             local k = (s-d)/4
             if d>s and d<end_s then
                 for j=end_d/4-1,d/4,-1 do m[j]=m[j+k] end
+            elseif n>=128 and words then
+                bulk(m,d/4,end_d/4,k)
             else
                 for j=d/4,end_d/4-1 do m[j]=m[j+k] end
             end
@@ -239,6 +258,41 @@ do
                 store8(m,d,load8(m,s))
             end
         end
+    end
+
+    -- These three record sizes accounted for over half the aligned short
+    -- copies on seven recorded boards. Read all words before the first
+    -- write, including when the two ranges overlap. Like M.copy, none
+    -- of these lengths reaches the 256-byte threshold for charging work.
+    function M.copy48(m,d,s)
+        if not words or d%4+s%4~=0 then return M.copy(m,d,s,48) end
+        local last=m.limit-48
+        if d>last or s>last then trap() end
+        local j,i=d/4,s/4
+        m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+            m[j+8],m[j+9],m[j+10],m[j+11]
+            = words(m,i,i+11)
+    end
+    function M.copy72(m,d,s)
+        if not words or d%4+s%4~=0 then return M.copy(m,d,s,72) end
+        local last=m.limit-72
+        if d>last or s>last then trap() end
+        local j,i=d/4,s/4
+        m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+            m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
+            m[j+16],m[j+17]
+            = words(m,i,i+17)
+    end
+    function M.copy120(m,d,s)
+        if not words or d%4+s%4~=0 then return M.copy(m,d,s,120) end
+        local last=m.limit-120
+        if d>last or s>last then trap() end
+        local j,i=d/4,s/4
+        m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+            m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
+            m[j+16],m[j+17],m[j+18],m[j+19],m[j+20],m[j+21],m[j+22],m[j+23],
+            m[j+24],m[j+25],m[j+26],m[j+27],m[j+28],m[j+29]
+            = words(m,i,i+29)
     end
 
     function M.write(m,a,s)

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import subprocess
@@ -38,7 +39,7 @@ class InstallResolutionTest(unittest.TestCase):
         `C:\` or `D:\`, on a fleet that runs entirely on macOS. The audit
         that checks we are modelling Gathering Storm rather than Vanilla
         therefore never found an install and never ran."""
-        rendered = [str(path) for path in civ6_env.INSTALL_CANDIDATES]
+        rendered = [path.as_posix() for path in civ6_env.INSTALL_CANDIDATES]
         self.assertTrue(
             any("Library/Application Support/Steam" in path for path in rendered),
             "a macOS Steam install must be findable",
@@ -97,6 +98,8 @@ class InstallResolutionTest(unittest.TestCase):
         self.assertTrue(search.search(owner.read_text(encoding="utf-8")))
 
 
+@mock.patch.object(civ6_env, "_LAST_GAME_PIDS", [])
+@mock.patch.object(civ6_env, "on_windows", new=lambda: False)
 class AStuckProcessListingMustNotLookLikeAnExitedGame(unittest.TestCase):
     """⚠⚠⚠ `game_pids` ran with no timeout, and it stopped a game being played.
 
@@ -154,6 +157,7 @@ class AStuckProcessListingMustNotLookLikeAnExitedGame(unittest.TestCase):
             self.assertEqual(civ6_env.game_pids(), [])
 
 
+@mock.patch.object(civ6_env, "on_windows", new=lambda: False)
 class AGameThatWillNotExitReportsTheSafeStopFailure(unittest.TestCase):
     """The supervisor must get a diagnostic instead of a second exception."""
 
@@ -202,6 +206,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@mock.patch.object(civ6_env, "on_windows", new=lambda: False)
 class ExitConfirmationWiringTests(unittest.TestCase):
     """The graceful quit has to answer the question it just asked."""
 
@@ -636,6 +641,117 @@ class ScannedUserModsFolder(unittest.TestCase):
                 self.assertIsNone(civ6_env.scanned_user_mods_dir())
 
 
+class WindowsProcessHandles(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_last_exit_code_cannot_keep_a_dead_child_alive(self):
+        # Keep our process handle open after the wait so OpenProcess can
+        # still find the child. Its actual exit code is STILL_ACTIVE.
+        with subprocess.Popen([sys.executable, "-I", "-S", "-c", "import os; os._exit(259)"],
+                              creationflags=subprocess.CREATE_NO_WINDOW) as child:
+            self.assertEqual(child.wait(timeout=10), 259)
+            self.assertFalse(civ6_env.pid_alive(child.pid))
+            with mock.patch.object(civ6_env, "windows_command_lines",
+                                   side_effect=AssertionError("started PowerShell")):
+                self.assertEqual(civ6_env.process_command(child.pid), "")
+
+    def test_out_of_range_pids_do_not_alias_this_process(self):
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+                mock.patch.object(ctypes, "WinDLL", create=True,
+                                  side_effect=AssertionError("truncated a PID")), \
+                mock.patch.object(civ6_env, "windows_command_lines",
+                                  side_effect=AssertionError("started PowerShell")):
+            for invalid in (os.getpid() + 2**32, os.getpid() + 2**64, os.getpid() - 2**32):
+                with self.subTest(pid=invalid):
+                    self.assertFalse(civ6_env.pid_alive(invalid))
+                    self.assertEqual(civ6_env.windows_command_line(invalid), "")
+                    self.assertEqual(civ6_env.process_command(invalid), "")
+
+    def test_only_confirmed_exit_releases_a_lock(self):
+        kernel = mock.Mock()
+        kernel.OpenProcess.side_effect = [0, 0, 0, 21, 22, 23]
+        kernel.WaitForSingleObject.side_effect = [258, 0xFFFFFFFF, 0]  # timeout, failed, signaled
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+                mock.patch.object(civ6_env, "_windows_handle_api", return_value=kernel), \
+                mock.patch.object(ctypes, "get_last_error", create=True, side_effect=[87, 5, 8]):
+            # Missing, denied, out of memory, then three opened handles.
+            self.assertEqual([civ6_env.pid_alive(55) for _ in range(6)],
+                             [False, True, True, True, True, False])
+        kernel.OpenProcess.assert_called_with(0x100000, False, 55)
+        self.assertEqual(kernel.WaitForSingleObject.call_args_list,
+                         [mock.call(handle, 0) for handle in (21, 22, 23)])
+        self.assertEqual(kernel.CloseHandle.call_args_list,
+                         [mock.call(handle) for handle in (21, 22, 23)])
+
+    def test_command_probe_reuses_bindings_and_checks_failed_reads_against_fresh_handles(self):
+        for bind in (civ6_env._windows_handle_api, civ6_env._windows_command_api):
+            bind.cache_clear()
+            self.addCleanup(bind.cache_clear)
+        kernel, nt = mock.Mock(), mock.Mock()
+        kernel.OpenProcess.side_effect = [31, 32, 33, 34]
+        kernel.WaitForSingleObject.side_effect = [0, 258]
+        # Neither query reports a length. Only the second process is
+        # still live, so the caller should take its WMI fallback.
+        with mock.patch.object(ctypes, "WinDLL", create=True,
+                               side_effect=[kernel, nt]) as load:
+            self.assertEqual(civ6_env.windows_command_line(61), "")
+            self.assertIsNone(civ6_env.windows_command_line(62))
+        self.assertEqual(load.call_count, 2)
+        self.assertEqual(nt.NtQueryInformationProcess.call_count, 2)
+        self.assertEqual(kernel.CloseHandle.call_args_list,
+                         [mock.call(handle) for handle in (32, 31, 34, 33)])
+
+
+class WindowsProcessSnapshots(unittest.TestCase):
+    def setUp(self):
+        civ6_env._windows_process_api.cache_clear()
+        self.addCleanup(civ6_env._windows_process_api.cache_clear)
+        self.kernel = mock.Mock()
+        self.kernel.CreateToolhelp32Snapshot.side_effect = [21, 22]
+        self.kernel.Process32NextW.return_value = False
+        dll = mock.patch.object(ctypes, "WinDLL", return_value=self.kernel, create=True)
+        error = mock.patch.object(ctypes, "get_last_error", return_value=18, create=True)  # EOF
+        dll.start()
+        self.addCleanup(dll.stop)
+        self.error = error.start()
+        self.addCleanup(error.stop)
+
+    def test_polls_reuse_the_entry_type_but_read_new_snapshots(self):
+        entries = []
+
+        def first(handle, ptr):
+            entry = ptr._obj
+            entries.append(entry)
+            entry.th32ProcessID = 100 + handle
+            entry.szExeFile = "CivilizationVI.exe"
+            return True
+
+        self.kernel.Process32FirstW.side_effect = first
+        self.assertEqual(civ6_env.windows_processes(), [(121, "CivilizationVI.exe")])
+        self.assertEqual(civ6_env.windows_processes(), [(122, "CivilizationVI.exe")])
+        self.assertIsNot(entries[0], entries[1])
+        self.assertIs(type(entries[0]), type(entries[1]))
+        self.assertEqual(self.kernel.CloseHandle.call_args_list, [mock.call(21), mock.call(22)])
+
+    def test_a_failed_first_or_next_read_keeps_the_last_known_game(self):
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+             mock.patch.object(civ6_env, "_LAST_GAME_PIDS", [4242]):
+            self.error.return_value = 8  # ERROR_NOT_ENOUGH_MEMORY
+            for read_one_row in (False, True):
+                with self.subTest(read_one_row=read_one_row):
+                    self.kernel.Process32FirstW.return_value = read_one_row
+                    self.assertEqual(civ6_env.game_pids(), [4242])
+        self.assertEqual(self.kernel.CloseHandle.call_args_list, [mock.call(21), mock.call(22)])
+
+    def test_a_complete_empty_snapshot_clears_the_last_known_game(self):
+        self.kernel.Process32FirstW.return_value = False
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+             mock.patch.object(civ6_env, "_LAST_GAME_PIDS", [4242]):
+            self.assertEqual(civ6_env.game_pids(), [])
+        self.kernel.Process32NextW.assert_not_called()
+        self.kernel.CloseHandle.assert_called_once_with(21)
+
+
+@mock.patch.object(civ6_env, "_LAST_GAME_PIDS", [])
 class WindowsProcesses(unittest.TestCase):
     def test_the_game_is_found_by_its_executable_names(self):
         table = [(4, "System"), (88, "civilizationvi_dx12.exe"), (90, "CivilizationVI.exe"),

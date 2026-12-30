@@ -5,6 +5,12 @@
 use super::*;
 
 impl AdvancedAi {
+    /// Whether `religion-seat-defends-its-faith` is active on `g`: explicitly
+    /// armed, or auto-armed on large No-Barbarians planning boards.
+    pub(super) fn religion_seat_defends_its_faith_on(&self, g: &Game) -> bool {
+        self.religion_seat_defends_its_faith || self.large_no_barbarians_planning_game(g)
+    }
+
     /// The lanes whose founder defences run: Domination, and Religion with
     /// `religion-seat-defends-its-faith` (the Holy City guard and the
     /// founder's spreaders kept home read it; the defensive Inquisition and
@@ -12,7 +18,7 @@ impl AdvancedAi {
     pub(super) fn religion_seat_or_domination(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
-            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith,
+            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith_on(g),
             _ => false,
         }
     }
@@ -29,12 +35,16 @@ impl AdvancedAi {
     /// with no target, keeps the old reading. With
     /// `religion-seat-defends-its-faith`, Religion seats too: a Religious
     /// Victory needs our faith to hold our own cities as well as everyone
-    /// else's.
+    /// else's. Its Apostles are also its offence, so it spares one only once a
+    /// rival faith is at home or on its way: in 10 of 17 live games none ever
+    /// was, and the launch and its Inquisitors cost 225 to 370 Faith there.
     pub(super) fn defensive_inquisition_ready(&self, g: &Game, pid: usize) -> bool {
         let lane = match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
             Some(VictoryTarget::Diplomacy) => self.inquisition_defends_the_diplomat,
-            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith,
+            Some(VictoryTarget::Religion) => {
+                self.religion_seat_defends_its_faith_on(g) && self.rival_faith_at_home(g, pid)
+            }
             _ => false,
         };
         if !lane || !g.victory_conditions.religious {

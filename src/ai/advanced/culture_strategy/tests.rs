@@ -1129,3 +1129,203 @@ fn planning_culture_sweeps_open_borders_through_player_view_and_boosts_uncovered
         "planning Culture route bonus ({planning_bonus}) should decisively outbid legacy ({legacy_bonus})"
     );
 }
+
+#[test]
+fn bbg_culture_routes_neighborhood_capitalism_social_media_and_admits_steel_early() {
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 44_992, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut g = Game::new_with(options);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|u| g.units[u].kind == "settler")
+        .unwrap();
+    g.apply(0, &crate::game::Action::FoundCity { unit: settler })
+        .unwrap();
+    let cid = g.player_city_ids(0)[0];
+    let nbr = g.nbrs(g.cities[&cid].pos)[0];
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("neighborhood"), nbr);
+    g.players[0].government = Some("democracy".to_string());
+    g.players[0].civics.insert(crate::name!("humanism"));
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.skip_opening_book();
+    ai.enable_culture_cold_war_window();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. BBG Culture seat with a standing Neighborhood prioritizes Capitalism
+    //    (+10 Tourism Shopping Mall) right after Conservation, while frozen skips it.
+    assert_eq!(ai.culture_civic_goal(&g, 0), Some("capitalism"));
+    assert_eq!(frozen.culture_civic_goal(&g, 0), Some("cultural_heritage"));
+
+    // 2. Post-Space-Race BBG Culture prioritizes Social Media (+50% route Tourism)
+    //    ahead of Tier-4 filler.
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    g.players[0].civics.insert(crate::name!("environmentalism"));
+    g.players[0].civics.insert(crate::name!("space_race"));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert_eq!(
+        ai.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        Some("social_media")
+    );
+    assert_eq!(
+        frozen.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None
+    );
+
+    // 3. Before turn 125 specialization, a Renaissance (era 3) Culture seat still
+    //    admits Flight steps past a Medieval tech backlog instead of stalling.
+    g.turn = 80;
+    g.world_era = 3;
+    g.players[0].techs.extend(
+        g.rules
+            .techs
+            .iter()
+            .filter(|(_, spec)| spec.era < 3)
+            .map(|(tech, _)| *tech),
+    );
+    g.players[0].techs.extend(
+        g.rules.tech_ancestors["flight"]
+            .iter()
+            .map(|t| crate::name::Name::new(t)),
+    );
+    g.players[0].techs.insert(crate::name!("printing"));
+    g.players[0]
+        .techs
+        .remove(&crate::name!("celestial_navigation"));
+    g.players[0].research = None;
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("flight"),
+        "Renaissance Culture seat should admit Flight ahead of Medieval backfill"
+    );
+}
+
+#[test]
+fn large_no_barbarians_culture_defense_wakes_early_in_stock_and_bbg_with_parity() {
+    let make_board = |bbg: bool, barb: bool, era: usize, domestic: usize, foreign: usize| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 44_998, 250, 0);
+        options.barbarians = barb;
+        if bbg {
+            options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        }
+        let mut g = Game::new_with(options);
+        for other in 1..6 {
+            g.record_contact(0, other);
+        }
+        g.world_era = era;
+        let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.entry(0).or_default().domestic_tourists = Some(domestic);
+        stats.entry(2).or_default().domestic_tourists = Some(100);
+        stats.entry(1).or_default().foreign_tourists = Some(foreign);
+        g
+    };
+
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. Renaissance low-pressure (28%) stays quiet in both BBG and stock so
+    //    Science/adaptive empires do not false-trigger domestic Culture shifts.
+    let renaissance = make_board(true, false, 3, 80, 28);
+    assert!(sci.culture_trade_threats(&renaissance, 0).is_empty());
+    assert_eq!(sci.culture_defense_urgency(&renaissance, 0), 0.0);
+    assert_eq!(
+        sci.culture_route_bonus(&renaissance, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+
+    // 1b. Renaissance BBG at >= 30% pressure & >= 12 foreign tourists wakes
+    //     domestic-bar defense strictly for bar-holding seats (>= 75% bar),
+    //     leaving trade denial, route redirection, non-bar seats, stock GS,
+    //     Barbarian-active boards, and frozen rivals untouched.
+    let bbg_ren_bar = make_board(true, false, 3, 80, 32);
+    assert!(sci.culture_defense_urgency(&bbg_ren_bar, 0) >= 0.30);
+    assert!(sci.culture_trade_threats(&bbg_ren_bar, 0).is_empty());
+    assert_eq!(
+        sci.culture_route_bonus(&bbg_ren_bar, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+    let bbg_ren_non_bar = make_board(true, false, 3, 68, 32);
+    assert_eq!(sci.culture_defense_urgency(&bbg_ren_non_bar, 0), 0.0);
+    let stock_ren_bar = make_board(false, false, 3, 80, 32);
+    assert_eq!(sci.culture_defense_urgency(&stock_ren_bar, 0), 0.0);
+    let bbg_ren_barbs = make_board(true, true, 3, 80, 32);
+    assert_eq!(sci.culture_defense_urgency(&bbg_ren_barbs, 0), 0.0);
+    assert_eq!(frozen.culture_defense_urgency(&bbg_ren_bar, 0), 0.0);
+
+    // 2. Industrial+ at 46% pressure with >= 75% domestic share wakes trade
+    //    denial, domestic urgency, and international trade-route redirection
+    //    ahead of the stock 50% threshold in both BBG and stock GS.
+    for bbg in [true, false] {
+        let board = make_board(bbg, false, 4, 80, 46);
+        assert_eq!(sci.culture_trade_threats(&board, 0), BTreeSet::from([1]));
+        assert!(sci.culture_defense_urgency(&board, 0) >= 0.45);
+        assert!(sci.culture_route_bonus(&board, 0, 1, GrandStrategy::Science) < -50.0);
+
+        // Below 75% of the domestic tourist bar (68/100), domestic defense
+        // stays quiet rather than pulling a non-bar seat off its lane.
+        let low_bar = make_board(bbg, false, 4, 68, 46);
+        assert_eq!(sci.culture_defense_urgency(&low_bar, 0), 0.0);
+
+        // Parity: Barbarian-active boards and frozen rivals remain silent at 46%.
+        let with_barbs = make_board(bbg, true, 4, 80, 46);
+        assert!(sci.culture_trade_threats(&with_barbs, 0).is_empty());
+        assert_eq!(sci.culture_defense_urgency(&with_barbs, 0), 0.0);
+        assert_eq!(
+            sci.culture_route_bonus(&with_barbs, 0, 1, GrandStrategy::Science),
+            0.0
+        );
+        assert!(frozen.culture_trade_threats(&board, 0).is_empty());
+        assert_eq!(frozen.culture_defense_urgency(&board, 0), 0.0);
+        assert_eq!(
+            frozen.culture_route_bonus(&board, 0, 1, GrandStrategy::Science),
+            0.0
+        );
+    }
+
+    // 3. An existing Research Alliance keeps its trade route open through 52%
+    //    and redirects once the Culture leader reaches >= 55% on a large
+    //    No-Barbarians planning board.
+    let mut allied = make_board(false, false, 4, 80, 52);
+    allied.players[0].alliances.insert(
+        1,
+        crate::game::AllianceState {
+            kind: "research".into(),
+            level: 1,
+            points: 1.0,
+            ends: allied.turn + 20,
+        },
+    );
+    assert_eq!(
+        sci.culture_route_bonus(&allied, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+    Arc::make_mut(&mut allied.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(56);
+    assert!(sci.culture_route_bonus(&allied, 0, 1, GrandStrategy::Science) < -50.0);
+    assert_eq!(
+        frozen.culture_route_bonus(&allied, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+}

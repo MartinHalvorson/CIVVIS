@@ -1,0 +1,241 @@
+# The settings of each CIVVIS v RHAI series
+
+> **Plain-English overview:** This log records the exact Civilization VI lobby
+> settings, mod versions, seeds, and outcomes of the filmed **CIVVIS vs. RHAI**
+> (RomanHoliday's AI Rework) exhibition series so every match setup is
+> reproducible. CIVVIS always plays at fair **Prince (zero AI bonuses)** while
+> RHAI scales from Prince through Emperor and Immortal (plus RHAI's own AI-only
+> bonuses). Want to play against CIVVIS AI in Civilization VI yourself? Get the
+> free Steam Workshop mod at
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> browse live results on
+> [ELO Rankings](https://civvis.ai/charts/elo-rankings/).
+
+Every series plays the real Civilization VI in Hot Seat. CIVVIS holds the human
+slots and RHAI ([RomanHoliday's AI Rework](https://steamcommunity.com/sharedfiles/filedetails/?id=3840533557))
+the computer slots. This file holds what is needed to set the same game up
+again. The values come from what each running game reported and from the setup
+screens filmed before it started.
+
+**When you start a series or change one, change this file in the same pull
+request.** After each game, add its row.
+
+| | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) |
+|---|---|---|---|---|---|
+| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 |
+| Players | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI |
+| Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself |
+| CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
+| RHAI level | 4, Prince | 4, Prince | 6, Emperor | 7, Immortal | 6, Emperor |
+| RHAI release | v5.222 Beta | v5.222 Beta | v5.222 Beta | v5.224 Beta | v5.224 Beta (Games 1 to 6) |
+| Map | Small Continents | Small Continents | Small Continents | Large Pangaea | Large Pangaea |
+| Speed, last turn | Online, 250 | Online, 250 | Quick, 330 | Online, 250 | Online, 250 |
+| City-states | 9 | 9 | 9 | 15 | 15 |
+| Barbarians | yes | yes | yes | no | no |
+| Victories off | none | none | none | Diplomatic | Diplomatic |
+| League mods | none | none | none | BBG, BBM, MPH | BBG, BBM, MPH |
+| Seats | CIVVIS first | CIVVIS first | drawn | drawn | drawn |
+| Result, CIVVIS first | 13 to 4 | 11 to 0 | 9 to 1 | 0 to 3 | see below |
+
+Prince gives neither side a difficulty bonus. Above it, RHAI's seats get the
+computer's usual ones. RHAI also gives its seats discounts of its own at every
+level.
+
+## Set a game up again
+
+1. **Game.** Civilization VI 1.0.12.54 with Gathering Storm and every official
+   pack. No mods beyond the ones named here and CIVVIS Control, which the
+   launcher installs.
+2. **CIVVIS.** Check out the game's build and use its own `deploy/` lists.
+   `tools/civ6_hotseat.py` starts the table.
+3. **Mods.** Take the exact releases below.
+4. **Lobby.** Set the values of the [first lobby](#the-lobby-of-series-1-to-3) or
+   the [league lobby](#the-lobby-of-series-4-and-5).
+5. **Seeds.** The last two fields of the setup screen are *Game Random Seed* and
+   *Map Random Seed*. The tables give the map seed. The game seed is always one
+   lower.
+6. **Seats.** Give each seat the leader and the strategy of the table.
+
+Expect the same map and starts. The turns will differ, because players answer
+what happens. The seeds were read back from the games, and nobody has yet
+started one again from them. The launcher has no seed option.
+
+| Mod | Release | Pin |
+|---|---|---|
+| RHAI v5.222 Beta | Workshop 3840533557, 2026-11-29 | `rhai-5` in `tools/civ6_control/rival_mods.py` |
+| RHAI v5.224 Beta | Workshop 3840533557, 2026-12-23, manifest 1527149517826749320 | digest `8dc96db0005b745768b85d0c59c4543f1af972f779728829e8ea123833f07da7` |
+| Better Balanced Game (BBG) | 7.5.1 | `tools/civ6_control/cpl.py` |
+| Better Balanced Map (BBM) | 1.40.1 | `tools/civ6_control/cpl.py` |
+| Multiplayer Helper (MPH) | 1.8.0 | `tools/civ6_control/cpl.py` |
+
+The Workshop only serves the newest RHAI. A computer without a copy of an older
+release plays another opponent, so name the release in the game's row.
+
+RHAI's own options stay at their defaults in every series: Diplomacy Offset
+*Standard Offset*, Fewer AI Starting Warriors *None*, Reduce Early AI Aggression
+*None*, Multiplayer Mode *Automatic*, Late Strategics Tiny Boost on, AI Siege
+Units Move and Shoot on, Experimental City Assault Improvements off. v5.224 adds
+Additional AI Late Game Uranium, on.
+
+## The lobby of Series 1 to 3
+
+The game's own defaults, apart from what the first table says.
+
+| Setting | Value |
+|---|---|
+| Ruleset, start era | Gathering Storm, Ancient |
+| Turn timer | none |
+| Disaster intensity | 2 |
+| Resources, world age, temperature, rainfall, sea level | Standard |
+| Start position | Balanced |
+| Game modes | all off |
+| No Duplicate Civilizations, No Duplicate Leaders | on |
+| No Teams, No Tribal Villages | off |
+
+## The lobby of Series 4 and 5
+
+The free-for-all preset of Multiplayer Helper, plus the values marked *ours*. The
+mod only offers its presets in network games, so in Hot Seat each value has to be
+set.
+
+| Setting | Value | Configuration key |
+|---|---|---|
+| Ruleset, start era | Gathering Storm, Ancient | `GAME_START_ERA` |
+| City-states | 15 (ours) | `CITY_STATE_COUNT` |
+| Disaster intensity | 1 (ours, the game's default is 2) | `GAME_REALISM` |
+| Resources | Abundant | `resources` = 3 |
+| Strategic resources | Abundant | `BBSStratRes` = 1 |
+| World age | New | `world_age` = 1 |
+| Ridges | Classic | `BBSRidge` = 1 |
+| Start position | Balanced (ours) | `start` = 1 |
+| Temperature, rainfall, sea level, natural wonders | Standard | |
+| Break Mountain Clumps | on | `BBMBreakClumps` |
+| Maximum floodplains, minimum BBM attempts | 8, 5 | |
+| City Center yields (BCY) | Capitals Only, Maximum | `BBCC_SETTING` = 1, `BBCC_SETTING_YIELD` = 2 |
+| Barbarians | none | `GAME_NO_BARBARIANS` = 1, `BARBS_SETTING` = -1 |
+| Game modes | all off | |
+| Victory requirements | Custom (ours) | `BBGVictorySpeedSlider` = 3 |
+| Culture | Earliest: a quarter less Tourism needed, Great Works give more | `VictoryCulturalSetting` = 2 |
+| Science, Religious, Conquest, Score | Standard | 0 each |
+| Diplomatic | Off (ours) | `VictoryDiploSetting` = 3, `VICTORY_DIPLOMATIC` = 0 |
+| Territorial | Off | `VictoryDominationSetting` = 3 |
+| Settler capture | Capture | |
+| Not to be traded | Gold, Diplomatic Favor, strategic resources, cities, spies | `NO_TRADING_…` = 1 |
+| May be traded | luxuries, Great Works, agreements | |
+| Military Alliance | off, the other four on | `ALLIANCE_MILITARY` = 0 |
+| Smart timer | CivLan / CWC 2025, the mod's default | `CPL_SMARTTIMER` = 3 |
+| No Map Pins, Teams Share Visibility | on | `CPL_NO_PINS` = 1 |
+| No Duplicate Civilizations, No Duplicate Leaders | off | `NO_DUPLICATE_…` = 0 |
+
+- **The victory values are BBG's own defaults**, except that Diplomatic is off.
+- **Trade limits bind people.** The computer's own deals may still move Gold.
+- **The preset allows a civilization twice.** Series 4 Game 1 had two Chinas and
+  Series 5 Game 4 two Ottomans. From Series 5 Game 6 on the ten civilizations are
+  all different, because the draft is drawn again until they are. A table that
+  leaves the leaders to the game has to switch *No Duplicate Civilizations* on.
+
+**The draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
+seat, and each seat plays one of its five at random. The five CIVVIS seats and who
+sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
+HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven and SiegeTheDay. SwingVote sits out, because
+the Diplomatic Victory is off.
+
+**What a CIVVIS seat knows.** What a person in that seat could see. It gets no
+extra information on RHAI, no rule of its own against RHAI, no sight of other
+ballots and no help from another CIVVIS seat. The statistics in the videos are for
+the viewer.
+
+## The games
+
+Leaders are the game's own names without `LEADER_`. A bold word marks a CIVVIS seat
+and its strategy: **Jack** is JackOfAllTrades, **Holy** HolyRoller (now LeapOfFaith), **Tourist**
+TouristTrap (now CultureShock), **Moonshot** MoonshotMaven, **Siege** SiegeTheDay, **Swing** SwingVote.
+
+### Series 1
+
+The builds are the commits the games started from. Fixes were added on top while
+the series ran. The largest came in Game 5: CIVVIS accepts RHAI's peace offers, and
+from turn 148 its three seats play as a team, at peace with each other. These games
+cannot be built again exactly.
+
+| Game | Build | Map seed | Seats (0 first) | Winner |
+|---:|---|---:|---|---|
+| 1 | `d7a210db` | 1741008769 | 0 GENGHIS_KHAN **Holy** · 1 TOMYRIS **Tourist** · 2 MENELIK **Moonshot** · 3 POUNDMAKER · 4 GANDHI · 5 HARDRADA | RHAI, seat 4, Science, turn 208 |
+| 2 | `d7a210db` | 471989889 | 0 WILHELMINA **Holy** · 1 DIDO **Tourist** · 2 ROBERT_THE_BRUCE **Moonshot** · 3 ABRAHAM_LINCOLN · 4 LAURIER · 5 JAYAVARMAN | CIVVIS MoonshotMaven, Science, turn 212 |
+| 3 | `d7a210db` | -1601669247 | 0 PETER_GREAT **Holy** · 1 AMANITORE **Tourist** · 2 BARBAROSSA **Moonshot** · 3 ROBERT_THE_BRUCE · 4 SALADIN · 5 SULEIMAN_ALT | RHAI, seat 5, Science, turn 236 |
+| 4 | `d7a210db` | -235393791 | 0 GITARJA **Holy** · 1 KRISTINA **Tourist** · 2 JADWIGA **Moonshot** · 3 SULEIMAN · 4 GANDHI · 5 JOHN_CURTIN | RHAI, seat 4, Science, turn 203 |
+| 5 | `d7a210db` | -894151039 | 0 GENGHIS_KHAN **Holy** · 1 LADY_SIX_SKY **Tourist** · 2 LADY_TRIEU **Moonshot** · 3 MONTEZUMA · 4 JAYAVARMAN · 5 ALEXANDER | CIVVIS HolyRoller, Religious, turn 207 |
+| 6 | `d7a210db` | 78269057 | 0 SHAKA **Holy** · 1 GORGO **Tourist** · 2 PACHACUTI **Moonshot** · 3 JAYAVARMAN · 4 LAURIER · 5 DIDO | CIVVIS TouristTrap, Culture, turn 190 |
+| 7 | `d7a210db` | -300684415 | 0 HAMMURABI **Holy** · 1 LAUTARO **Tourist** · 2 SHAKA **Moonshot** · 3 KUPE · 4 PACHACUTI · 5 CATHERINE_DE_MEDICI_ALT | CIVVIS HolyRoller, Religious, turn 149 |
+| 8 | `d7a210db` | 1976379649 | 0 PERICLES **Holy** · 1 LADY_SIX_SKY **Tourist** · 2 LAUTARO **Moonshot** · 3 SEJONG · 4 NADER_SHAH · 5 JOAO_III | CIVVIS HolyRoller, Religious, turn 168 |
+| 9 | `d7a210db` | -972770047 | 0 SULEIMAN **Holy** · 1 JAYAVARMAN **Tourist** · 2 PERICLES **Moonshot** · 3 PEDRO · 4 JADWIGA · 5 BASIL | CIVVIS TouristTrap, Culture, turn 168 |
+| 10 | `d7a210db` | 408018561 | 0 TOMYRIS **Holy** · 1 LAUTARO **Tourist** · 2 AMBIORIX **Moonshot** · 3 JOAO_III · 4 JAYAVARMAN · 5 PETER_GREAT | CIVVIS HolyRoller, Religious, turn 168 |
+| 11 | `d7a210db` | 1473901569 | 0 SEJONG **Holy** · 1 LADY_TRIEU **Tourist** · 2 SULEIMAN_ALT **Moonshot** · 3 THEODORA · 4 RAMSES · 5 SALADIN | CIVVIS HolyRoller, Religious, turn 169 |
+| 12 | `d7a210db` | 629849985 | 0 ROBERT_THE_BRUCE **Holy** · 1 KUPE **Tourist** · 2 KRISTINA **Moonshot** · 3 PEDRO · 4 VICTORIA · 5 KUBLAI_KHAN_MONGOLIA | CIVVIS TouristTrap, Culture, turn 151 |
+| 13 | `d7a210db` | -899430527 | 0 GORGO **Holy** · 1 GITARJA **Tourist** · 2 AMBIORIX **Moonshot** · 3 SIMON_BOLIVAR · 4 BASIL · 5 JAYAVARMAN | CIVVIS HolyRoller, Religious, turn 128 |
+| 14 | `d7a210db` | 1551092737 | 0 GANDHI **Holy** · 1 WILHELMINA **Tourist** · 2 KRISTINA **Moonshot** · 3 JOAO_III · 4 SIMON_BOLIVAR · 5 KUPE | CIVVIS HolyRoller, Religious, turn 161 |
+| 15 | `d7a210db` | 856844929 | 0 ELEANOR_ENGLAND **Holy** · 1 TAMAR **Tourist** · 2 TOMYRIS **Moonshot** · 3 NADER_SHAH · 4 PETER_GREAT · 5 PERICLES | RHAI, seat 4, Score, turn 251 |
+| 16 | `5caf5008` | 1201558017 | 0 LAURIER **Holy** · 1 LAUTARO **Tourist** · 2 VICTORIA **Moonshot** · 3 KRISTINA · 4 HARALD_ALT · 5 PACHACUTI | CIVVIS HolyRoller, Religious, turn 146 |
+| 17 | `d90cd285` | -612820607 | 0 SUNDIATA_KEITA **Holy** · 1 CLEOPATRA **Tourist** · 2 KRISTINA **Moonshot** · 3 ALEXANDER · 4 BARBAROSSA · 5 PEDRO | CIVVIS HolyRoller, Religious, turn 176 |
+
+### Series 2
+
+Ten games were planned and an eleventh was finished. From Game 6 to 11 CIVVIS used
+a forecast of RHAI's World Congress votes. No later series has it. Game 11 also ran
+one rule that was not on `main` yet.
+
+| Game | Build | Map seed | Seats (0 first) | Winner |
+|---:|---|---:|---|---|
+| 1 | `c9531c648e` | -1132355327 | 0 AMBIORIX **Holy** · 1 CYRUS **Tourist** · 2 WILHELMINA **Moonshot** · 3 CATHERINE_DE_MEDICI · 4 MONTEZUMA · 5 PEDRO | CIVVIS TouristTrap, Culture, turn 198 |
+| 2 | `c9531c648e` | -151047167 | 0 LAURIER **Holy** · 1 HAMMURABI **Tourist** · 2 PACHACUTI **Moonshot** · 3 LAUTARO · 4 LADY_TRIEU · 5 KUPE | CIVVIS MoonshotMaven, Science, turn 194 |
+| 3 | `c9531c648e` | 650326401 | 0 DIDO **Holy** · 1 MANSA_MUSA **Tourist** · 2 TRAJAN **Moonshot** · 3 SALADIN_ALT · 4 GILGAMESH · 5 CYRUS | CIVVIS HolyRoller, Religious, turn 203 |
+| 4 | `cb22605b78` | 1917517569 | 0 CYRUS **Jack** · 1 JOHN_CURTIN **Siege** · 2 DIDO **Swing** · 3 SUNDIATA_KEITA · 4 PHILIP_II · 5 CLEOPATRA | CIVVIS SiegeTheDay, Science, turn 178 |
+| 5 | `b8ad7e0ca3` | 384447105 | 0 WILHELMINA **Holy** · 1 JAYAVARMAN **Tourist** · 2 LADY_SIX_SKY **Moonshot** · 3 SUNDIATA_KEITA · 4 SIMON_BOLIVAR · 5 MONTEZUMA | CIVVIS MoonshotMaven, Science, turn 180 |
+| 6 | `f64bdcd244` | 1150591745 | 0 ALEXANDER **Jack** · 1 TOMYRIS **Siege** · 2 AMANITORE **Swing** · 3 JAYAVARMAN · 4 JOHN_CURTIN · 5 TRAJAN | CIVVIS JackOfAllTrades, Culture, turn 184 |
+| 7 | `5ae9ac4eb0` | -1478492543 | 0 MONTEZUMA **Holy** · 1 BASIL **Tourist** · 2 LADY_SIX_SKY **Moonshot** · 3 SIMON_BOLIVAR · 4 PACHACUTI · 5 GITARJA | CIVVIS MoonshotMaven, Science, turn 185 |
+| 8 | `434a47650f` | 1008371585 | 0 LADY_TRIEU **Jack** · 1 DIDO **Siege** · 2 SEJONG **Swing** · 3 ALEXANDER · 4 PEDRO · 5 NADER_SHAH | CIVVIS JackOfAllTrades, Culture, turn 144 |
+| 9 | `c595432b17` | -494960511 | 0 WU_ZETIAN **Holy** · 1 POUNDMAKER **Tourist** · 2 ELIZABETH **Moonshot** · 3 PEDRO · 4 WILHELMINA · 5 GORGO | CIVVIS TouristTrap, Culture, turn 167 |
+| 10 | `06c84d1a97` | -238423423 | 0 SEONDEOK **Jack** · 1 TAMAR **Siege** · 2 HOJO **Swing** · 3 THEODORA · 4 PEDRO · 5 T_ROOSEVELT_ROUGHRIDER | CIVVIS SiegeTheDay, Science, turn 182 |
+| 11 | `ba68ab4adc` | -2126853631 | 0 KUBLAI_KHAN_CHINA **Holy** · 1 TRAJAN **Tourist** · 2 CHANDRAGUPTA **Moonshot** · 3 GENGHIS_KHAN · 4 LADY_TRIEU · 5 ALEXANDER | CIVVIS HolyRoller, Religious, turn 160 |
+
+### Series 3
+
+Game 1 also ran the three trial rules of
+[`deploy/experiments/quick-expansion.txt`](../deploy/experiments/quick-expansion.txt).
+
+| Game | Build | Map seed | Seats (0 first) | Winner |
+|---:|---|---:|---|---|
+| 1 | `546afd8b9c` | -864760575 | 0 POUNDMAKER · 1 HAMMURABI **Tourist** · 2 MANSA_MUSA · 3 ALEXANDER **Moonshot** · 4 PEDRO **Holy** · 5 WILHELMINA | CIVVIS HolyRoller, Religious, turn 159 |
+| 2 | `08c9848803` | 2135958913 | 0 THEODORA **Swing** · 1 TRAJAN **Jack** · 2 T_ROOSEVELT **Siege** · 3 SHAKA · 4 KRISTINA · 5 GILGAMESH | CIVVIS SiegeTheDay, Science, turn 239 |
+| 3 | `d4ab3d982a` | 767005441 | 0 HAMMURABI · 1 MANSA_MUSA **Moonshot** · 2 SALADIN **Holy** · 3 THEODORA · 4 SIMON_BOLIVAR **Tourist** · 5 JAYAVARMAN | RHAI, Khmer, Science, turn 241 |
+| 4 | `0e673cf287` | -1016915327 | 0 MATTHIAS_CORVINUS · 1 SEONDEOK · 2 WILHELMINA **Swing** · 3 WU_ZETIAN **Siege** · 4 JOAO_III · 5 THEODORA **Jack** | CIVVIS SwingVote, Diplomatic, turn 277 |
+| 5 | `966263a778` | -494756863 | 0 TOMYRIS · 1 ROBERT_THE_BRUCE · 2 TRAJAN · 3 AMBIORIX **Holy** · 4 QIN **Tourist** · 5 JAYAVARMAN **Moonshot** | CIVVIS MoonshotMaven, Diplomatic, turn 230 |
+| 6 | `1a754efbba` | 1261387777 | 0 PHILIP_II **Swing** · 1 NADER_SHAH · 2 JAYAVARMAN **Siege** · 3 ELEANOR_FRANCE · 4 DIDO **Jack** · 5 MENELIK | CIVVIS SwingVote, Diplomatic, turn 206 |
+| 7 | `2335aa27c2` | -587827327 | 0 PEDRO · 1 MENELIK **Tourist** · 2 HARALD_ALT **Moonshot** · 3 SULEIMAN_ALT **Holy** · 4 ALEXANDER · 5 LADY_TRIEU | CIVVIS MoonshotMaven, Diplomatic, turn 244 |
+| 8 | `c4b8a89296` | 1708317313 | 0 HAMMURABI · 1 POUNDMAKER · 2 ALEXANDER · 3 SIMON_BOLIVAR **Swing** · 4 PEDRO **Siege** · 5 MENELIK **Jack** | CIVVIS JackOfAllTrades, Religious, turn 193 |
+| 9 | `8c3ce51b03` | -1425668863 | 0 NZINGA_MBANDE · 1 CHANDRAGUPTA **Holy** · 2 GENGHIS_KHAN · 3 MANSA_MUSA · 4 LAUTARO **Tourist** · 5 WILHELMINA **Moonshot** | CIVVIS HolyRoller, Religious, turn 187 |
+| 10 | `8c3ce51b03` | 994985217 | 0 TOKUGAWA **Siege** · 1 CYRUS · 2 KUPE · 3 MONTEZUMA · 4 WILHELMINA **Swing** · 5 SHAKA **Jack** | CIVVIS SwingVote, Diplomatic, turn 251 |
+
+### Series 4
+
+Three games.
+
+| Game | Build | Map seed | Seats (0 first) | Winner |
+|---:|---|---:|---|---|
+| 1 | `8c3ce51b03` | -699197183 | 0 SULEIMAN **Holy** · 1 MONTEZUMA **Jack** · 2 QIN_ALT · 3 LUDWIG **Moonshot** · 4 KUBLAI_KHAN_CHINA · 5 BASIL · 6 WILHELMINA · 7 AMBIORIX · 8 CLEOPATRA **Siege** · 9 SALADIN_ALT **Tourist** | RHAI, China, Culture, turn 145 |
+| 2 | `8c3ce51b03` | -1133052543 | 0 POUNDMAKER **Jack** · 1 LAURIER · 2 SUNDIATA_KEITA · 3 ELIZABETH **Tourist** · 4 MONTEZUMA · 5 LAUTARO **Siege** · 6 QIN **Moonshot** · 7 GANDHI · 8 T_ROOSEVELT · 9 HARALD_ALT **Holy** | RHAI, India, Science, turn 137 |
+| 3 | `e11b71df56` | -1031417343 | 0 JAYAVARMAN · 1 LAURIER · 2 MVEMBA **Moonshot** · 3 PERICLES **Siege** · 4 JOAO_III · 5 SALADIN_ALT **Jack** · 6 BASIL **Holy** · 7 SULEIMAN **Tourist** · 8 PEDRO · 9 CHANDRAGUPTA | RHAI, Khmer, Science, turn 150 |
+
+### Series 5
+
+It has no last game. Each game plays the newest `main`. Games 7 and later are
+played on another computer.
+
+| Game | Build | Map seed | Seats (0 first) | Winner |
+|---:|---|---:|---|---|
+| 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
+| 2 | `ef03626697` | -2124095359 | 0 LADY_TRIEU · 1 SIMON_BOLIVAR · 2 T_ROOSEVELT_ROUGHRIDER **Tourist** · 3 HOJO · 4 PEDRO **Moonshot** · 5 QIN **Siege** · 6 WILHELMINA **Holy** · 7 ALEXANDER · 8 DIDO · 9 PACHACUTI **Jack** | RHAI, Vietnam, Science, turn 159 |
+| 3 | `3f91f21b64` | -652460159 | 0 SULEIMAN_ALT · 1 KUPE **Holy** · 2 GENGHIS_KHAN · 3 LADY_TRIEU · 4 PHILIP_II **Moonshot** · 5 VICTORIA · 6 SALADIN · 7 JADWIGA **Tourist** · 8 KRISTINA **Siege** · 9 PERICLES **Jack** | CIVVIS HolyRoller, Religious, turn 132 |
+| 4 | `024cadd639` | -2096250111 | 0 TAMAR · 1 THEODORA · 2 SULEIMAN **Tourist** · 3 SALADIN_ALT **Jack** · 4 SULEIMAN_ALT · 5 MATTHIAS_CORVINUS **Moonshot** · 6 DIDO **Holy** · 7 GITARJA **Siege** · 8 TOMYRIS · 9 LAUTARO | RHAI, Mapuche, Culture, turn 126 |
+| 5 | `e093f19d2a` | 844796417 | 0 SEONDEOK · 1 MVEMBA **Holy** · 2 POUNDMAKER · 3 DIDO · 4 AMANITORE **Jack** · 5 ELIZABETH **Moonshot** · 6 PETER_GREAT · 7 MANSA_MUSA · 8 GANDHI **Siege** · 9 PEDRO **Tourist** | CIVVIS TouristTrap, Science, turn 140 |
+| 6 | `3aa85ed114` | 1975973761 | 0 CATHERINE_DE_MEDICI_ALT · 1 SHAKA **Holy** · 2 AMANITORE **Tourist** · 3 GITARJA **Jack** · 4 TAMAR **Moonshot** · 5 ELIZABETH · 6 KUBLAI_KHAN_CHINA · 7 LUDWIG · 8 MENELIK **Siege** · 9 BASIL | CIVVIS MoonshotMaven, Science, turn 149 |

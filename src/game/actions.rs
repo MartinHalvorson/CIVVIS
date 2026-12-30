@@ -3014,25 +3014,7 @@ impl Game {
         } else {
             let district = self.map.tiles[&pos].district.unwrap();
             let cid = self.map.tiles[&pos].owner_city.unwrap();
-            let building = self.cities[&cid]
-                .buildings
-                .iter()
-                .filter(|building| !self.cities[&cid].pillaged_buildings.contains(*building))
-                .filter(|building| {
-                    self.rules.buildings[building]
-                        .district
-                        .as_ref()
-                        .is_some_and(|family| self.district_is_family(district, family))
-                })
-                .filter(|building| !self.stands_elsewhere(&self.cities[&cid], **building, pos))
-                .max_by(|a, b| {
-                    self.rules.buildings[a]
-                        .cost
-                        .partial_cmp(&self.rules.buildings[b].cost)
-                        .unwrap()
-                        .then(a.cmp(b))
-                })
-                .cloned();
+            let building = self.next_building_to_fall(&self.cities[&cid], district, pos);
             if let Some(building) = building {
                 self.pillage_buildings(cid, [building]);
                 (district, false)
@@ -4249,9 +4231,11 @@ impl Game {
 
     /// UnitPanel.lua:544-548 exposes operations only with movement left.
     /// Keep the historical zero-movement exceptions outside private FFA,
-    /// including stationary Traders in the live bridge.
+    /// including stationary Traders in the live bridge: its board carries the
+    /// lobby's `duel_trades` too, and reports every waiting Trader with no
+    /// movement, so the profile alone grounded all of them.
     pub(super) fn ffa_operation_lacks_movement(&self, unit: &Unit) -> bool {
-        self.duel_trades == Some(DuelTrades::CplFfa) && unit.moves_left <= 0.0
+        self.simulated_cpl_ffa() && unit.moves_left <= 0.0
     }
 
     pub(super) fn do_fortify(&mut self, pid: usize, uid: u32) -> Result<(), String> {
@@ -5455,6 +5439,16 @@ impl Game {
         }
     }
 
+    /// "The recipient's Capital will be revealed"
+    /// (`LOC_DIPLOACTION_RESIDENT_EMBASSY_DESCRIPTION`): the city and the six
+    /// tiles around it. A Delegation shows nothing. Of 120 live Embassies to a
+    /// host whose capital we had not seen, 115 put it on the map that turn.
+    fn show_the_hosts_capital(&mut self, pid: usize, host: usize) {
+        if let Some(capital) = self.home_capital(host).map(|city| city.pos) {
+            self.reveal(pid, capital, 1);
+        }
+    }
+
     fn open_mission(&mut self, pid: usize, other: usize, kind: &str, cost: f64) {
         self.players[pid].gold -= cost;
         self.players[other].gold += cost;
@@ -5465,6 +5459,9 @@ impl Game {
                 sent: self.turn,
             },
         );
+        if kind == "embassy" {
+            self.show_the_hosts_capital(pid, other);
+        }
         let message = format!(
             "{} sent a {} to {}",
             self.civ_name(pid),
@@ -6807,6 +6804,23 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
+        if self.simulated_cpl_ffa()
+            && (!offer.resources.is_empty() || !request.resources.is_empty())
+        {
+            if self.observed_by == Some(from) {
+                return self.plan_ffa_swap(from, to, offer, request);
+            }
+            // A configured sale refusal was withheld from the advertised
+            // inventory. Enforce it here when resolving the request.
+            if self.ai_luxury_sale_pct.is_some()
+                && !self
+                    .quick_deals(from)
+                    .iter()
+                    .any(|q| q.partner == to && q.offer == *offer && q.request == *request)
+            {
+                return Err("luxury exchange declined".into());
+            }
+        }
         self.validate_trade(from, to, offer, request)?;
 
         // A mirrored Trade is a request to the host, not a settled exchange.

@@ -311,15 +311,8 @@ impl AdvancedAi {
             GrandStrategy::Expansion | GrandStrategy::Recovery => {}
         }
 
-        Self::add_cross_lane_strategic_wonder_effects(
-            g,
-            pid,
-            cid,
-            spec,
-            lane,
-            &mut equivalent,
-            &mut direct,
-        );
+        direct +=
+            self.add_cross_lane_strategic_wonder_effects(g, pid, cid, spec, lane, &mut equivalent);
 
         self.yield_value(equivalent, lane) * 45.0 + direct
     }
@@ -407,15 +400,38 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> f64 {
         // Once a current controller has crossed the shared specialization
-        // boundary into its Science plan, Commercial Hub Investment spends a
-        // mature queue on Gold and Merchant points instead of the Space Race.
-        // The development half and emergency Recovery plans retain their
-        // ordinary project choices, and the frozen v1 controller stays exact.
-        if self.victory_planning
-            && Self::victory_specialization_active(g)
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            && plan.strategy == GrandStrategy::Science
-            && project == "commercial_hub_investment"
+        // boundary into its Science plan — or while any solvent non-Diplomacy
+        // planning seat is temporarily in wartime Recovery — Commercial Hub
+        // Investment spends mature city queues on Gold and Merchant points
+        // instead of defense, Amenities, or lane development. Insolvent
+        // Recovery plans, peaceful Recovery, and frozen rivals keep legacy
+        // project choices.
+        let wartime_recovery_solvent = self.plays_planning_rules()
+            && plan.strategy == GrandStrategy::Recovery
+            && g.at_war_with_a_major(pid)
+            && self.active_victory_target(g) != Some(VictoryTarget::Diplomacy)
+            && ((g.players[pid].gold >= 100.0 && g.players[pid].gold_per_turn >= 0.0)
+                || g.players[pid].gold >= 250.0);
+        if project == "commercial_hub_investment"
+            && (wartime_recovery_solvent
+                || (self.victory_planning
+                    && Self::victory_specialization_active(g)
+                    && self.active_victory_target(g) == Some(VictoryTarget::Science)
+                    && plan.strategy == GrandStrategy::Science))
+        {
+            return -10_000.0;
+        }
+        // Under planning rules, a Domination/Conquest or Science seat with no
+        // founded Religion and no Great Prophets remaining must not burn city
+        // production on Holy Site Prayers.
+        if self.plays_planning_rules()
+            && project == "holy_site_prayers"
+            && g.players[pid].religion.is_none()
+            && g.religions_founded() >= g.max_religions()
+            && (matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Domination | VictoryTarget::Science)
+            ) || plan.strategy == GrandStrategy::Conquest)
         {
             return -10_000.0;
         }
@@ -452,7 +468,14 @@ impl AdvancedAi {
             + self.science_drive_production_bonus(g, pid, cid, &item);
 
         let gpp_awards = g.project_completion_gpp_awards(pid, project);
-        let great_person_lane = self.great_person_lane(g, pid, plan);
+        let great_person_lane = if wartime_recovery_solvent {
+            self.active_victory_target(g)
+                .map(VictoryTarget::strategy)
+                .or_else(|| self.raced_target().map(VictoryTarget::strategy))
+                .unwrap_or(GrandStrategy::Science)
+        } else {
+            self.great_person_lane(g, pid, plan)
+        };
         let repeatable_gpp_project = spec.repeatable && !spec.completion_gpp.is_empty();
         let named_race_exception = Self::early_project_race_exception(g, pid, &gpp_awards);
         let early_gpp_project_restrained = repeatable_gpp_project
@@ -1542,11 +1565,14 @@ impl AdvancedAi {
         for city in g.player_city_ids(pid) {
             let committed = g.cities[&city].queue.first().cloned();
             // A city in ruins has no health for a defender to save: standing
-            // its center up again is its defence.
-            if committed
-                .as_ref()
-                .is_some_and(|head| Self::repairs_the_city_center(g, city, head))
-            {
+            // its center up again is its defence. Likewise, a healthy,
+            // unbesieged Science-endgame city repairing a pillaged Spaceport
+            // or Campus in <= 3 turns keeps its repair ahead of routine land
+            // defenders caused by residual wall damage.
+            if committed.as_ref().is_some_and(|head| {
+                Self::repairs_the_city_center(g, city, head)
+                    || self.science_endgame_vital_repair(g, pid, city, head)
+            }) {
                 continue;
             }
             let siege_defence = self.base.besieged_city_item(g, pid, city);
@@ -3162,6 +3188,119 @@ mod siege_role_and_walls_tests {
         assert_eq!(
             frozen_cult.production_value(&g, 0, city_a, &festival, &culture_plan, &counts),
             baseline_festival
+        );
+    }
+
+    #[test]
+    fn solvent_science_recovery_vetoes_commercial_hub_investment_and_keeps_scientist_affinity() {
+        let mut g = Game::new(4, 24, 16, 420_003, 250, 0);
+        g.turn = 140;
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let cid = g.player_city_ids(0)[0];
+        crate::game::install_test_district(&mut g, cid, "commercial_hub");
+        crate::game::install_test_district(&mut g, cid, "campus");
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("market"));
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("library"));
+        g.players[0].gold = 350.0;
+        g.players[0].gold_per_turn = 15.0;
+        g.at_war.insert((0, 1));
+        g.board_written();
+
+        let recovery = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let sci = AdvancedAi::targeting(VictoryTarget::Science);
+        let mut frozen = sci.clone();
+        frozen.set_rival_rules_frozen();
+
+        // Solvent Science seat in war Recovery refuses Commercial Hub Investment.
+        assert_eq!(
+            sci.district_project_value(&g, 0, cid, "commercial_hub_investment", &recovery),
+            -10_000.0,
+            "solvent Science seat in Recovery must not spam Commercial Hub Investment"
+        );
+        // Frozen rival keeps legacy behavior.
+        assert!(
+            frozen.district_project_value(&g, 0, cid, "commercial_hub_investment", &recovery) > 0.0
+        );
+        // Insolvent Science seat in Recovery still allows Commercial Hub Investment.
+        let mut broke = g.clone();
+        broke.players[0].gold = 10.0;
+        broke.players[0].gold_per_turn = -15.0;
+        assert!(
+            sci.district_project_value(&broke, 0, cid, "commercial_hub_investment", &recovery)
+                > 0.0
+        );
+        // Solvent Science seat in Recovery values Campus Research Grants higher
+        // than frozen Recovery (Scientist affinity 2.5 vs off-lane 0.85).
+        assert!(
+            sci.district_project_value(&g, 0, cid, "campus_research_grants", &recovery)
+                > frozen.district_project_value(&g, 0, cid, "campus_research_grants", &recovery)
+        );
+
+        // Solvent Religion seat in war Recovery also vetoes Commercial Hub
+        // Investment instead of displacing Amenities/units, while Diplomacy
+        // keeps its Merchant project lane.
+        let rel = AdvancedAi::targeting(VictoryTarget::Religion);
+        assert_eq!(
+            rel.district_project_value(&g, 0, cid, "commercial_hub_investment", &recovery),
+            -10_000.0
+        );
+        let diplo = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+        assert!(
+            diplo.district_project_value(&g, 0, cid, "commercial_hub_investment", &recovery) > 0.0
+        );
+
+        // Domination seat with no Religion and no Great Prophets remaining
+        // vetoes off-lane Holy Site Prayers, while frozen keeps legacy value.
+        crate::game::install_test_district(&mut g, cid, "holy_site");
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("shrine"));
+        for rival in 1..4 {
+            g.players[rival].religion = Some(format!("Faith{rival}"));
+        }
+        g.players[0].religion = None;
+        g.board_written();
+        let dom = AdvancedAi::targeting(VictoryTarget::Domination);
+        let mut frozen_dom = dom.clone();
+        frozen_dom.set_rival_rules_frozen();
+        let conquest = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        assert!(g.religions_founded() >= g.max_religions());
+        assert_eq!(
+            dom.district_project_value(&g, 0, cid, "holy_site_prayers", &conquest),
+            -10_000.0,
+            "Domination seat with no Religion and no Prophets left must veto Holy Site Prayers"
+        );
+        assert!(
+            frozen_dom.district_project_value(&g, 0, cid, "holy_site_prayers", &conquest) > 0.0
         );
     }
 }

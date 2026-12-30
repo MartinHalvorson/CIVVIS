@@ -237,8 +237,8 @@ do
 		local unconfirmedDraw, smallBatches;
 		local previousDt, previousLimit;
 		-- On Mac, UI.GetElapsedTime can stay fixed for a whole callback.
-		-- SQLite's clock advances inside it. Read only the time at the
-		-- edges and every 32 checkpoints. Keep the usual clock and caps.
+		-- SQLite's clock advances inside it. Read the time at the edges
+		-- and every 32 checkpoints, more often near an extended deadline.
 		local query = DB and DB.Query;
 		local function seconds()
 			if not query then return; end
@@ -250,13 +250,19 @@ do
 		end
 		local budget, deadline, decisionBudget, wallDeadline;
 		local wallTarget, lastFrame, scrolling;
+		local nextProbe, longWait;
 		local function checkpoint()
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
 				co.yield();
-			elseif wallDeadline and (limit - budget) % 32 == 0 then
+			elseif wallDeadline and budget == nextProbe then
 				local t = seconds();
-				if t and t >= wallDeadline then co.yield(); end
+				if t and t >= wallDeadline then
+					co.yield();
+				else
+					-- Check the last 8 ms in smaller steps to limit overshoot.
+					nextProbe = budget - (longWait and t and wallDeadline - t < 0.008 and 8 or 32);
+				end
 			end
 		end
 		local function run(request)
@@ -456,17 +462,32 @@ do
 			-- On Mac reading the map and cities could take 130 ms in
 			-- the same draw as this update. Start planning on the next
 			-- draw. Keep the usual timeout and charge no checkpoints.
-			if request.fresh then request.fresh = nil; return true; end
+			if request.fresh then
+				request.fresh = nil;
+				-- The extra draw clears recent before the first busy pair.
+				-- Carry it through only if delivery has already rebounded
+				-- to the slower pair. The busy draws must still confirm it.
+				if recent and slower and arrival >= slower then request.rebound = recent; end
+				return true;
+			end
+			if request.rebound then recent, request.rebound = request.rebound, nil; end
 			-- Sampling is part of the same time and frame allowance.
 			if sampling > 0 then return true; end
 			local begin = clock();
 			budget, deadline = limit, begin + slice * scale;
 			-- Use unscaled seconds. On slow displays allow a quiet draw
-			-- or half a busy frame, at most 36 ms. A single late update
+			-- or half a busy frame, normally up to 36 ms. A single late update
 			-- cannot extend the next batch. Restart after a clock jump.
 			local wall = seconds();
 			local busyFrame = math.min(dt, lastFrame or 0);
 			local window = math.max(0.018, math.min(0.036, math.max(draw, busyFrame / 2)));
+			-- At fewer than four updates a second a large attack can time
+			-- out waiting for draws. After 24 s of work on a stationary map
+			-- allow one sixth of the shorter of the last two frames, up to
+			-- 45 ms. Keep the UI clock deadline and the whole turn limit.
+			longWait = wall and not moving and working > 24 and working > frames / 4 and busyFrame > 6 * 0.036;
+			if longWait then window = math.min(0.045, busyFrame / 6); end
+			nextProbe = limit - 32;
 			-- Give a moving map more frequent draws on a responsive
 			-- display. A long drag on a large board can otherwise use
 			-- up the turn before the seat finishes. Share eight seconds
@@ -600,6 +621,8 @@ do
 				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
 					fresh = true, input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
+				-- Acknowledge only a state included in a planner request.
+				return true;
 			end
 			-- Whether a round in which every seat thinks as long as this one
 			-- has on this turn is a long wait: 2.5 seconds of thinking on a

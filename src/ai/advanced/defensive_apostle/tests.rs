@@ -143,11 +143,12 @@ fn inquisition_defends_the_diplomat_opens_the_diplomatic_lane() {
 }
 
 /// `religion-seat-defends-its-faith`: a Religion seat prepares the
-/// Inquisition, guards the Holy City and keeps the founder's spreaders home
-/// with the gene; no other lane gains anything.
+/// Inquisition once a rival faith comes, guards the Holy City and keeps the
+/// founder's spreaders home with the gene; no other lane gains anything.
 #[test]
 fn religion_seat_defends_its_faith_opens_the_religion_lane() {
-    let (g, _, _) = fixture();
+    let (mut g, _, _) = fixture();
+    approaching_spreader(&mut g, "Orthodoxy", (5, 4));
     let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
     assert!(!seat.defensive_inquisition_ready(&g, 0), "off");
     assert!(!seat.religion_seat_or_domination(&g), "off");
@@ -176,11 +177,86 @@ fn religion_seat_defends_its_faith_opens_the_religion_lane() {
     );
 }
 
+/// The Apostles of a Religion seat are its offence: without a rival faith at
+/// home or near it, none is bought for, or spent on, the Inquisition.
+#[test]
+fn a_religion_seat_prepares_no_inquisition_before_a_rival_faith_comes() {
+    let (mut g, _, home) = fixture();
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
+    seat.enable_religion_seat_defends_its_faith();
+    assert!(!seat.prepare_defensive_inquisition(&mut g, 0));
+    assert!(!g.units.values().any(|u| u.owner == 0));
+
+    let at_home = g.cities[&home].pos;
+    let apostle = g.spawn_test_unit("apostle", 0, at_home);
+    g.units.get_mut(&apostle).unwrap().religion = Some("Buddhism".into());
+    // A new city that follows no faith yet is no loss to answer either.
+    let founded = g.found_city_for(0, (4, 12), None);
+    g.cities.get_mut(&founded).unwrap().pressure.clear();
+    seat.advanced_religious_step(&mut g, 0, apostle, false);
+    assert_eq!(g.players[0].counters.get("inquisition"), None);
+
+    let (mut g, _, home) = fixture();
+    approaching_spreader(&mut g, "Orthodoxy", (5, 4));
+    assert!(seat.prepare_defensive_inquisition(&mut g, 0));
+    let bought = g.units.values().find(|u| u.owner == 0).unwrap();
+    assert_eq!(bought.kind, "apostle");
+    let apostle = bought.id;
+
+    // Two spreads are too few to launch, so beside a rival city it stays there.
+    let far = g.spawn_test_unit("apostle", 0, (17, 12));
+    for (uid, charges) in [(far, 2), (apostle, 3)] {
+        let unit = g.units.get_mut(&uid).unwrap();
+        unit.religion = Some("Buddhism".into());
+        unit.charges = charges;
+        unit.moves_left = 4.0;
+    }
+    let holy_city = g.cities[&home].pos;
+    let before = g.wdist(g.units[&far].pos, holy_city);
+    seat.advanced_religious_step(&mut g, 0, far, false);
+    assert!(g
+        .units
+        .get(&far)
+        .is_none_or(|unit| g.wdist(unit.pos, holy_city) >= before));
+    assert!(seat.advanced_religious_step(&mut g, 0, apostle, false));
+    assert_eq!(g.players[0].counters.get("inquisition"), Some(&1));
+}
+
 #[test]
 fn religion_seat_defends_its_faith_is_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "religion-seat-defends-its-faith",
         |ai| ai.religion_seat_defends_its_faith,
+    );
+}
+
+#[test]
+fn large_no_barbarians_board_arms_religion_seat_defends_its_faith_with_parity() {
+    let g = Game::new_full(6, 74, 46, 82_101, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+
+    let religion = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!religion.religion_seat_defends_its_faith);
+    assert!(
+        religion.religion_seat_or_domination(&g),
+        "Religion seat auto-arms founder faith defences on large No-Barbarians board"
+    );
+
+    let culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(!culture.religion_seat_or_domination(&g));
+
+    let mut frozen = religion.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.religion_seat_or_domination(&g),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !religion.religion_seat_or_domination(&with_barbs),
+        "Barbarian-active board keeps explicit opt-in parity"
     );
 }
 

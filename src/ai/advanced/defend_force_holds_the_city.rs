@@ -1842,6 +1842,27 @@ impl AdvancedAi {
         self.defend_force_holds_the_city_2 && self.defend_hold_members.contains(&uid)
     }
 
+    /// A replan can leave a soldier already at its post out of the preview
+    /// of available defenders. Check the actual centre before lending it to
+    /// a chase. Use the hold's breach thresholds for both health and walls.
+    pub(super) fn guards_breached_centre(
+        &self,
+        g: &Game,
+        pid: usize,
+        unit: &crate::game::Unit,
+    ) -> bool {
+        self.plays_planning_rules()
+            && self.defend_hold_on()
+            && g.city_at(unit.pos).is_some_and(|cid| {
+                let city = &g.cities[&cid];
+                city.owner == pid
+                    && city.hp <= BREACH_RELIEF_UNWALLED_HP
+                    && city.wall_hp <= BREACH_RELIEF_WALL_HP
+            })
+            && Self::centre_soldier(g, pid, unit.id)
+            && self.capturer_within(g, pid, unit.pos, CENTRE_THREAT_REACH)
+    }
+
     fn hold_the_cities_v2(&mut self, g: &mut Game, pid: usize, claimed: &BTreeSet<u32>) {
         let mut taken: BTreeSet<u32> = BTreeSet::new();
         for (cid, at) in self.held_cities_v2(g, pid) {

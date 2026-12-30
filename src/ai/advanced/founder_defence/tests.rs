@@ -132,3 +132,38 @@ fn an_unreachable_inquisition_does_not_hold_the_bank() {
     // No city of our faith sells an Apostle (no Temple): nothing to save for.
     assert!(ai.founder_inquisition_unit_out_of_reach(&g, 0, "apostle"));
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_founder_defence_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 132_947, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let cid = g.found_city_for(0, (10, 10), None);
+        g.players[0].religion = Some("Taoism".into());
+        g.players[1].religion = Some("Catholicism".into());
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .pressure
+            .insert("Catholicism".into(), 200.0);
+        g.board_written();
+        g
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    let g = make_board(false);
+    assert!(ai.founder_defence_live(&g, 0));
+    assert!(!frozen.founder_defence_live(&g, 0));
+    assert!(ai.founder_wants_a_second_source(&g, 0));
+    assert!(!frozen.founder_wants_a_second_source(&g, 0));
+
+    let g_barbs = make_board(true);
+    assert!(!ai.founder_defence_live(&g_barbs, 0));
+    assert!(!ai.founder_wants_a_second_source(&g_barbs, 0));
+}

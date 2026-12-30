@@ -48,6 +48,7 @@ import contextlib
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -377,8 +378,9 @@ def handoff_options(options: Path, fresh: bool, *, animate: bool = False) -> Non
 
 def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: int = 1,
                    trace: bool = False, hide_hud: bool = False) -> dict:
-    """Every private change must return in the same UI frame, without fading or muting."""
+    """Each rival turn ends without a switch, or with one that returns in the same UI frame, unfaded and unmuted."""
     frames, returns = [], 0
+    quiet = {}
     seen, sampled = {}, set()
     pending = None
     playback = False
@@ -394,7 +396,7 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
                     covered = True
                 elif line.rstrip() == "CIVVISLAB wait restored" and covered:
                     waits += 1
-                    if any(seen.get(seat) != waits for seat in expected):
+                    if any(seen.get(seat, 0) + quiet.get(seat, 0) != waits for seat in expected):
                         raise ValueError("HUD restored before all rivals finished")
                     covered = False
                 else:
@@ -415,6 +417,12 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
                     raise ValueError("interrupted handoff frame")
                 sampled.add(int(match[1]))
                 frames.append(float(match[2]))
+                continue
+            if line.startswith("CIVVIS_SOLO close ") and line.rstrip().endswith(" quiet"):
+                seat = int(re.search(r" seat=(\d+) ", line)[1])
+                if hide_hud and not covered:
+                    raise ValueError("quiet turn outside the hidden wait")
+                quiet[seat] = quiet.get(seat, 0) + 1
                 continue
             if not line.startswith("CIVVISLAB handoff "):
                 continue
@@ -449,12 +457,14 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
     # A second, protected switch is still an extra map update. Name the
     # seat and count so a retry can be distinguished from a missing turn.
     for seat in expected:
-        count = seen.get(seat, 0)
+        count = seen.get(seat, 0) + quiet.get(seat, 0)
         if count != rounds:
             raise ValueError(f"handoff coverage mismatch for seat {seat} (expected {rounds}, observed {count})")
-    if not seen or seen.keys() != set(expected) or pending is not None or (trace and sampled != seen.keys()):
+    seats = seen.keys() | quiet.keys()
+    if not seats or seats != set(expected) or pending is not None or (trace and sampled != seats):
         raise ValueError("missing handoff coverage")
-    result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
+    result = dict(seats=sorted(seats), restored=returns, without_switch=sum(quiet.values()), same_frame=True,
+                  yields=yields)
     if hide_hud:
         if covered or waits != rounds:
             raise ValueError("missing HUD restoration on the player's turn")
@@ -511,8 +521,11 @@ Events.LocalPlayerTurnBegin.Add(function()
         ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).." "..tostring(quick == true or quick == 1).."\n")
     local read = ExposedMembers.CivvisRivalsSite
     if read then
-        Automation.Log("CIVVISLAB draw "..tostring(Game.GetCurrentGameTurn()).." "..tostring(read())
-            .." "..tostring(Game:GetProperty("CivvisRivalsSite1")).."\n")
+        -- Before PlayerTurnStartComplete the property can return no values.
+        -- Bind it first so tostring receives nil on that opening callback.
+        local current, saved = read(), Game:GetProperty("CivvisRivalsSite1")
+        Automation.Log("CIVVISLAB draw "..tostring(Game.GetCurrentGameTurn()).." "..tostring(current)
+            .." "..tostring(saved).."\n")
     end
 end)
 """
@@ -650,9 +663,10 @@ class Trial(lab.Game):
         if any(config.get(key) for key in ("Hotseat", "SoloSeats", "FiraxisSelfPlay", "CivvisDecides", "RivalMods")):
             raise RuntimeError("another controller selected")
         # The lab's menu script hosts with `GameValues` alone.
+        # The trial drives the human locally. No app creates the orders tables.
         config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup, **dict.fromkeys(self.modes, True)},
                       DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
-                      MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
+                      MaxTurns=500, OrdersDb=None)
         # Exercise both profiles explicitly, even if the menu default changes.
         config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
         if self.hide_hud and self.fresh:
@@ -773,7 +787,7 @@ class Trial(lab.Game):
         }
 
     def result(self, turn: int) -> str | None:
-        return gamelock.operator_halt_description() or super().result(turn)
+        return gamelock.operator_halt_description() or super().result(turn, stop_on_defeat=True)
 
     def board(self, records: Path, human: dict) -> dict:
         """Check the human seat's map against Civ VI's own start and wrap queries."""
@@ -863,15 +877,19 @@ class Trial(lab.Game):
 @contextlib.contextmanager
 def profile(shared_lab: bool = False):
     old = lab.LAB, lab.SEAT
+    # The mixer check opens its own profile inside the trial's. The process has the
+    # seat already, and asking for it under a second name would refuse itself.
+    nested = (gamelock._holder() or {}).get("pid") == os.getpid()
     with tempfile.TemporaryDirectory(prefix="civvis-trial-") as temp:
         logs = Path(temp).resolve()
         if not shared_lab:
-            lab.LAB, lab.SEAT = logs, logs.name
+            lab.LAB, lab.SEAT = logs, lab.SEAT if nested else logs.name
         try:
             with contextlib.ExitStack() as stack:
                 yield SharedHomes(logs, stack) if shared_lab else None
         finally:
-            lab.leave_seat()
+            if not nested:
+                lab.leave_seat()
             lab.LAB, lab.SEAT = old
 
 

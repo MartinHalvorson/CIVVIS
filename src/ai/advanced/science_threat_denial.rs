@@ -268,7 +268,12 @@ impl AdvancedAi {
             .filter_map(|rival| {
                 let stages = Self::science_denial_stages(g, rival.id);
                 let pad = Self::science_denial_pad(g, pid, rival.id);
-                let tech_lead = rival.techs.len().saturating_sub(ours);
+                let their_techs = g
+                    .observed_public_empire_stats
+                    .get(&rival.id)
+                    .and_then(|stats| stats.techs)
+                    .unwrap_or(rival.techs.len());
+                let tech_lead = their_techs.saturating_sub(ours);
                 let racing = stages > 0 || pad.is_some();
                 let pacing = pace_open && tech_lead >= SCIENCE_THREAT_TECH_LEAD;
                 (racing || pacing).then_some(ScienceThreat {

@@ -45,7 +45,7 @@ const captureTurnNotices = nothing, announceMoments = nothing, freshEvents = not
 const followStudyPlan = nothing, clearCameraInertia = nothing, mobiusCameraCut = nothing, skyReturnHome = nothing;
 const tetraNetCenterOn = no, planetMap = no, mobiusMainIsStrip = no, planetReady = no, debuggerView = () => settlerView;
 const drawUbar = () => { syncSettlerLens(); did.push("unit bar"); };
-const cameraTargetFor = pos => pos, clampCameraY = y => y, gameFinished = st => st.winner !== undefined;
+const cameraTargetFor = pos => pos, clampCameraY = y => y, flatScaleClamp = scale => scale, gameFinished = st => st.winner !== undefined;
 const hexDistUI = (a, b) => Math.abs(a[0] - b[0]), whexDist = hexDistUI;
 const orderAnswer = async () => answer;
 """,

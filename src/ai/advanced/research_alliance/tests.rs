@@ -575,3 +575,33 @@ fn a_domination_seat_does_not_ally_with_the_faith_it_must_counter() {
     assert_eq!(ask(false), vec![1], "the control asks the only partner");
     assert!(ask(true).is_empty());
 }
+
+#[test]
+fn large_no_barbarians_board_arms_research_alliance_first_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 731_004, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    g.turn = 61;
+    let ai = AdvancedAi::new();
+    assert!(!ai.research_alliance_first);
+    assert_eq!(
+        ai.research_alliance_lane(&g, 0),
+        ResearchAllianceLane::Research,
+        "large No-Barbarians planning seat auto-arms research-alliance-first"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.research_alliance_lane(&g, 0),
+        ResearchAllianceLane::Stock,
+        "frozen rival keeps explicit opt-in gating"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert_eq!(
+        ai.research_alliance_lane(&with_barbs, 0),
+        ResearchAllianceLane::Stock,
+        "Barbarian-active board keeps explicit opt-in gating"
+    );
+}

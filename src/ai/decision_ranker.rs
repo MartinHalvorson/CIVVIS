@@ -2157,6 +2157,12 @@ pub struct EarlyProdRanker {
     /// Listwise softmax probability margin threshold `P_softmax(best) - P_softmax(expert)`
     /// strictly in `(0.0, 1.0)`.
     pub min_margin: f64,
+    /// Turns of scripted play that followed each choice when its payoff was
+    /// measured. The payoffs say nothing about a second override inside that
+    /// time, so the controller makes none. `0` (artifacts written before this
+    /// field) sets no limit.
+    #[serde(default)]
+    pub horizon_turns: u32,
 }
 
 impl EarlyProdRanker {
@@ -2966,6 +2972,7 @@ mod tests {
             bias: 0.0,
             temperature: 1.0,
             min_margin,
+            horizon_turns: 0,
         }
     }
 
@@ -2993,6 +3000,10 @@ mod tests {
         let json = serde_json::to_string(&ranker).expect("serialize");
         let parsed = EarlyProdRanker::from_json(&json).expect("round-trip");
         assert_eq!(parsed, ranker);
+        // Artifacts written before the horizon was kept still load, without a limit.
+        let older = json.replace(",\"horizon_turns\":0", "");
+        assert_ne!(older, json);
+        assert_eq!(EarlyProdRanker::from_json(&older), Ok(ranker.clone()));
 
         // Expert = greedy Settler (score 0.0); Walls under threat (score 2.0);
         // Military under threat (score 0.6).

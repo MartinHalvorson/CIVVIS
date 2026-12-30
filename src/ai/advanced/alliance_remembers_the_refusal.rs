@@ -56,7 +56,7 @@
 //! (`alliance_friendship_not_friendly`), and the batch holds its deals back beside
 //! it. In 21 filmed seats, half of the asks went to such a rival.
 
-use super::{AdvancedAi, VictoryTarget};
+use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
 
 /// Turns a partner that did not ally is left unasked.
@@ -70,14 +70,19 @@ pub(super) const ALLIANCE_REFUSAL_TURNS: u32 = 30;
 pub(super) const ALLIANCE_FRIENDSHIP_STEP_TURNS: u32 = 5;
 
 impl AdvancedAi {
+    fn alliance_refusal_active(&self, g: &Game) -> bool {
+        self.alliance_remembers_the_refusal || self.large_no_barbarians_planning_game(g)
+    }
+
     /// `alliance-remembers-the-refusal`: whether `partner` was asked within
     /// [`ALLIANCE_REFUSAL_TURNS`] and is not allied with us, or is colder than the
-    /// host lets us ask. Never off.
+    /// host lets us ask. Never off (auto-armed on large No-Barbarians planning
+    /// boards so multi-alliance proposals respect refusal cooldowns).
     /// A partner that was not a declared friend when asked and is one now
     /// took the friendship step: barred only for
     /// [`ALLIANCE_FRIENDSHIP_STEP_TURNS`].
     pub(super) fn alliance_refusal_barred(&self, g: &Game, pid: usize, partner: usize) -> bool {
-        if !self.alliance_remembers_the_refusal || g.alliance_with(pid, partner).is_some() {
+        if !self.alliance_refusal_active(g) || g.alliance_with(pid, partner).is_some() {
             return false;
         }
         // Absent on a native board, where any rival answers the ask itself.
@@ -112,7 +117,31 @@ impl AdvancedAi {
     /// An alliance forbids a war on the ally, which the Domination campaign does not
     /// price. The Culture and Science lanes send theirs under their seat genes, and
     /// a seat with no victory assigned asks as it does on a native board.
+    /// On large No-Barbarians planning boards, all peaceful lanes (and non-Conquest
+    /// Domination seats in Recovery or answering Science) send their alliances so
+    /// disabling 6p-tuned `science-seat-allies` never drops every alliance on 10p FFA.
     pub fn lane_alliances_cross(&self, g: &Game) -> bool {
+        if self.large_no_barbarians_planning_game(g) {
+            let peaceful_domination = self.active_victory_target(g)
+                == Some(VictoryTarget::Domination)
+                && (self.science_drive.is_some_and(|drive| drive.answering)
+                    || self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|plan| plan.strategy == GrandStrategy::Recovery));
+            if matches!(
+                self.active_victory_target(g),
+                None | Some(
+                    VictoryTarget::Diplomacy
+                        | VictoryTarget::Science
+                        | VictoryTarget::Culture
+                        | VictoryTarget::Religion
+                )
+            ) || peaceful_domination
+            {
+                return true;
+            }
+        }
         match self.active_victory_target(g) {
             None | Some(VictoryTarget::Diplomacy) => true,
             Some(VictoryTarget::Culture) => self.culture_seat_allies,
@@ -137,7 +166,7 @@ impl AdvancedAi {
     /// `alliance-remembers-the-refusal`: an alliance was just asked of
     /// `partner`, a declared friend of ours or not. A no-op off.
     pub(super) fn alliance_note_asked(&mut self, g: &Game, pid: usize, partner: usize) {
-        if self.alliance_remembers_the_refusal {
+        if self.alliance_refusal_active(g) {
             self.alliance_ask_turns
                 .insert(partner, (g.turn, g.are_friends(pid, partner)));
         }
@@ -341,5 +370,123 @@ mod tests {
         opt_in_off_in_both_controllers("alliance-remembers-the-refusal", |ai| {
             ai.alliance_remembers_the_refusal
         });
+    }
+
+    #[test]
+    fn large_nobarb_fills_secondary_peaceful_alliances_and_opens_lane_bridge_with_parity() {
+        let mut g = Game::new_full(6, 74, 46, 915_001, 250, 0, false);
+        g.barb_pid = None;
+        g.turn = 90;
+        let civil_service = crate::name!("civil_service");
+        for pid in 0..4 {
+            g.players[pid].civics.insert(civil_service);
+            if pid > 0 {
+                g.players[0].met.insert(pid);
+                g.players[pid].met.insert(0);
+            }
+        }
+        // Research Alliance already stands with player 1; player 2 is a
+        // Declared Friend, player 3 is merely met (not a friend).
+        let research = AllianceState {
+            kind: "research".to_string(),
+            points: 0.0,
+            level: 1,
+            ends: 120,
+        };
+        g.players[0].alliances.insert(1, research.clone());
+        g.players[1].alliances.insert(0, research);
+        g.players[0].friends_until.insert(2, 120);
+        g.players[2].friends_until.insert(0, 120);
+
+        let plan = super::super::StrategicPlan {
+            strategy: super::super::GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 8,
+            assessed_turn: g.turn,
+        };
+
+        let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+        sci.disable_science_seat_allies();
+        sci.hold_lane_alliances(true);
+        assert!(
+            sci.lane_alliances_reach(&g),
+            "large No-Barbarians Science seat sends alliances even without 6p science-seat-allies"
+        );
+        // Off-cadence turn (90 % 12 != 0): still proposes Economic Alliance to
+        // Declared Friend 2 once Research Alliance is already held.
+        sci.propose_strategic_alliance(&mut g, 0, &plan, None);
+        let deal = g
+            .pending_deals
+            .iter()
+            .find(|deal| deal.from == 0 && deal.to == 2)
+            .expect("secondary Economic Alliance proposed to Declared Friend");
+        assert_eq!(deal.alliance.as_deref(), Some("economic"));
+        assert!(
+            !g.pending_deals.iter().any(|deal| deal.to == 3),
+            "secondary alliances never target un-friended rivals"
+        );
+
+        // Once Economic is also held with player 2, a third friend gets Cultural
+        // (never Military).
+        let econ = AllianceState {
+            kind: "economic".to_string(),
+            points: 0.0,
+            level: 1,
+            ends: 120,
+        };
+        g.pending_deals.clear();
+        g.players[0].alliances.insert(2, econ.clone());
+        g.players[2].alliances.insert(0, econ);
+        g.players[0].friends_until.insert(3, 120);
+        g.players[3].friends_until.insert(0, 120);
+        let recovery_plan = super::super::StrategicPlan {
+            strategy: super::super::GrandStrategy::Recovery,
+            ..plan.clone()
+        };
+        sci.propose_strategic_alliance(&mut g, 0, &recovery_plan, None);
+        let deal3 = g
+            .pending_deals
+            .iter()
+            .find(|deal| deal.from == 0 && deal.to == 3)
+            .expect("third Declared Friend receives Cultural Alliance even during Recovery");
+        assert_eq!(deal3.alliance.as_deref(), Some("cultural"));
+
+        // Exact parity on Barbarian boards, frozen rivals, and active Conquest Domination.
+        let mut barb_g = g.clone();
+        barb_g.barb_pid = Some(99);
+        barb_g.pending_deals.clear();
+        barb_g.turn = 96; // on-cadence for pid 0
+        let mut barb_sci = AdvancedAi::targeting(VictoryTarget::Science);
+        barb_sci.disable_science_seat_allies();
+        barb_sci.hold_lane_alliances(true);
+        assert!(
+            !barb_sci.lane_alliances_reach(&barb_g),
+            "Barbarian board keeps legacy science-seat-allies bridge gate"
+        );
+        barb_sci.propose_strategic_alliance(&mut barb_g, 0, &plan, None);
+        assert!(
+            barb_g.pending_deals.is_empty(),
+            "Barbarian board stops once Research Alliance is already held"
+        );
+
+        let mut frozen_g = g.clone();
+        frozen_g.pending_deals.clear();
+        frozen_g.turn = 96;
+        let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+        frozen.disable_science_seat_allies();
+        frozen.hold_lane_alliances(true);
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.lane_alliances_reach(&frozen_g));
+        frozen.propose_strategic_alliance(&mut frozen_g, 0, &plan, None);
+        assert!(frozen_g.pending_deals.is_empty());
+
+        let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+        dom.hold_lane_alliances(true);
+        assert!(
+            !dom.lane_alliances_reach(&g),
+            "active Domination seat still holds back alliances on large No-Barbarians boards"
+        );
     }
 }

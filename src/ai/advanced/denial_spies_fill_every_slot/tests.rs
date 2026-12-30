@@ -481,3 +481,41 @@ fn planning_stand_in_spies_yield_to_recovery_and_spare_core_districts_with_froze
         "frozen rival preserves legacy stand-in Spy preemption"
     );
 }
+
+#[test]
+fn large_no_barbarians_planning_auto_arms_spy_training_including_adaptive_and_protects_pads() {
+    let mut g = Game::new_full(6, 74, 46, 84_912, 250, 0, false);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.record_contact(0, 1);
+    let pad_city = g.found_city_for(0, (10, 10), None);
+    let pad_pos = g.nbrs(g.cities[&pad_city].pos)[0];
+    g.cities
+        .get_mut(&pad_city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pad_pos);
+    g.board_written();
+
+    let adaptive = AdvancedAi::new();
+    assert!(!adaptive.science_denial_trains_spies);
+    assert!(!adaptive.denial_spies_fill_every_slot_3);
+    assert!(
+        adaptive.science_denial_trains_spies_active(&g),
+        "large No-Barbarians planning board auto-arms denial Spy training"
+    );
+    assert!(
+        adaptive.denial_spies_fill_every_slot_on(&g),
+        "large No-Barbarians planning board auto-arms fill-every-slot for adaptive seats too"
+    );
+    assert!(
+        adaptive.denial_fill_keeps_the_launch(&g, pad_city),
+        "adaptive seat Spaceport city is spared from stand-in Spy displacement"
+    );
+
+    let mut frozen = adaptive;
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.science_denial_trains_spies_active(&g));
+    assert!(!frozen.denial_spies_fill_every_slot_on(&g));
+}

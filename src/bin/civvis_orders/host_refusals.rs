@@ -17,6 +17,8 @@ use super::*;
 
 #[path = "host_refusals/discarded_rebase.rs"]
 mod discarded_rebase;
+#[path = "host_refusals/empty_queue.rs"]
+mod empty_queue;
 
 /// Plots the host will not walk a unit onto, learned from moves that went
 /// nowhere.
@@ -128,6 +130,8 @@ pub(super) struct HostMoveRefusals {
     /// `attack-goes-once-a-turn`: the melee ATTACKs already sent this host
     /// turn. Empty with the gene off. See `attack_once_a_turn`.
     pub(super) attacks: attack_once_a_turn::Attacks,
+    /// Naval firing approaches the host stopped short this turn.
+    pub(super) stalled_shots: Vec<attack_once_a_turn::StalledShot>,
     /// `purchases-and-founds-go-once-a-turn`: the last frame that bought
     /// with Gold this host turn, and the FOUND_CITYs already sent. Empty with
     /// the gene off. See `purchases_and_founds_once_a_turn`.
@@ -848,6 +852,8 @@ pub(super) struct RefusalRecord {
 #[derive(Default)]
 pub(super) struct HostOrderRefusals {
     pub(super) seen: std::collections::BTreeMap<OrderIdentity, RefusalRecord>,
+    /// A failed replacement gets one chance as a start while its cooldown lasts.
+    reopened_production: std::collections::BTreeSet<OrderIdentity>,
     /// The turn of each order's latest failure, cleared when it is
     /// verified. See `formation_refusals`.
     pub(super) failed_on: std::collections::BTreeMap<OrderIdentity, u32>,
@@ -969,6 +975,7 @@ impl HostOrderRefusals {
                 Verdict::Verified => {
                     self.seen.remove(&identity);
                     self.failed_on.remove(&identity);
+                    self.reopened_production.remove(&identity);
                 }
                 // The rival never heard this ask, so it refused nothing.
                 Verdict::Failed(reason) if reason == PEACE_NOT_ASKED => {}
@@ -985,6 +992,12 @@ impl HostOrderRefusals {
                     // (`air_pillage_tests`), and a move's same-turn replays are
                     // already suppressed upstream.
                     let previous = self.failed_on.insert(identity.clone(), turn);
+                    // A failed start often reports "producing=nothing". Keep
+                    // the original replacement cooldown until it expires. A
+                    // new reason must neither restart nor extend the wait.
+                    if self.reopened_production.contains(&identity) {
+                        continue;
+                    }
                     let struck_this_turn = check.order.kind != "unit" && previous == Some(turn);
                     let after_a_quiet_spell = previous.is_none_or(|last| {
                         turn.saturating_sub(last) >= ORDER_REFUSAL_COOLDOWN_TURNS
@@ -1073,16 +1086,19 @@ impl HostOrderRefusals {
         count
     }
 
-    /// Why this order is withheld, if it is.
-    pub(super) fn withheld(&self, order: &Order, turn: u32) -> Option<&str> {
-        let identity = (
+    fn planned_identity(order: &Order) -> OrderIdentity {
+        (
             order.kind.to_string(),
             order.verb.clone(),
             order.subject,
             order.pos,
-        );
+        )
+    }
+
+    /// Why this order is withheld, if it is.
+    pub(super) fn withheld(&self, order: &Order, turn: u32) -> Option<&str> {
         self.seen
-            .get(&identity)
+            .get(&Self::planned_identity(order))
             .filter(|record| record.until.is_some_and(|until| turn < until))
             .map(|record| record.reason.as_str())
     }
@@ -1092,6 +1108,8 @@ impl HostOrderRefusals {
     pub(super) fn sweep(&mut self, turn: u32) {
         self.seen
             .retain(|_, record| record.until.is_none_or(|until| turn < until));
+        self.reopened_production
+            .retain(|identity| self.seen.contains_key(identity));
         self.failed_on
             .retain(|_, failed| turn.saturating_sub(*failed) < ORDER_REFUSAL_COOLDOWN_TURNS);
     }
@@ -1132,6 +1150,17 @@ pub(super) fn withhold_refused_orders_sparing(
     let mut spared = 0;
     for order in orders {
         match refusals.withheld(&order, turn) {
+            Some(reason)
+                if empty_queue::can_start(&order, state, reason)
+                    && !refusals
+                        .reopened_production
+                        .contains(&HostOrderRefusals::planned_identity(&order)) =>
+            {
+                refusals
+                    .reopened_production
+                    .insert(HostOrderRefusals::planned_identity(&order));
+                allowed.push(order);
+            }
             Some(reason) if spare(&order, reason) => {
                 spared += 1;
                 allowed.push(order);
@@ -1162,12 +1191,22 @@ pub(super) fn declined_peace_is_paced_elsewhere(order: &Order, reason: &str) -> 
 /// This is deliberately below translation, so native `MakePeace`, negotiated
 /// peace deals, and the report-only mirrored peace path all obey the same host
 /// contract. Other diplomacy stays untouched.
+///
+/// Offers beside each other go out longest unheard first. They wait for one
+/// leader screen, and when the turn ends before all were put, the same enemy
+/// was last again the next turn (`CivvisTrade.OPENING_HOLD_SECONDS`).
 pub(super) fn defer_host_peace_retries(
-    orders: Vec<Order>,
+    mut orders: Vec<Order>,
     state: &civvis::mirror::StateSnapshot,
     retries: &mut HostPeaceRetries,
 ) -> (Vec<Order>, Vec<i64>) {
     retries.observe(state);
+    for offers in orders.chunk_by_mut(|a, b| a.kind == "peace" && b.kind == "peace") {
+        offers.sort_by_key(|offer| {
+            let target = offer.subject.unwrap_or_default();
+            retries.last_request.get(&target).copied()
+        });
+    }
     let mut allowed = Vec::with_capacity(orders.len());
     let mut deferred = Vec::new();
     for order in orders {
@@ -1192,6 +1231,10 @@ mod city_strike_tests;
 #[cfg(test)]
 #[path = "host_refusals/prophet_tests.rs"]
 mod prophet_tests;
+
+#[cfg(test)]
+#[path = "host_refusals/empty_queue/tests.rs"]
+mod empty_queue_tests;
 
 #[cfg(test)]
 mod museum_swap_tests {

@@ -1343,12 +1343,15 @@ class Scoreboard(unittest.TestCase):
             (0, "GAMESPEED_STANDARD"), ("54", "gamespeed_online"))], [54, 54, 54, 54, 54, 75, 55, 1, 0, 54])
         for turn, speed in ((None, None), (True, None), (-1, None), ("soon", None), (54, "GAMESPEED_SOMETHING")):
             self.assertIsNone(elo_page.online_turn(turn, speed), (turn, speed))
-        # The table is the engine's own (`GameSpeed::cost_percent`).
+        # The table is the engine's own (`GameSpeed::cost_percent`), which has
+        # two longer speeds besides that Civilization VI does not play.
         setup = (ROOT / "crates/civvis-rules/src/setup.rs").read_text(encoding="utf-8")
         body = setup[setup.index("pub const fn cost_percent"):]
         body = body[:body.index("}")]
         engine = {f"GAMESPEED_{name.upper()}": int(n) for name, n in re.findall(r"Self::(\w+) => (\d+)", body)}
-        self.assertEqual(engine, elo_page.SPEED_COST_PERCENT)
+        self.assertEqual({speed: engine.get(speed) for speed in elo_page.SPEED_COST_PERCENT}, elo_page.SPEED_COST_PERCENT)
+        self.assertEqual(set(engine) - set(elo_page.SPEED_COST_PERCENT),
+                         {"GAMESPEED_ULTRAMARATHON", "GAMESPEED_SUPERULTRAMARATHON"})
         # A line's handover turn is counted at Online speed for its name; a
         # game at another speed stands in none of the four categories, which
         # are Online's (`research_page.rate_table`), so the board holds
@@ -2034,6 +2037,25 @@ class TheLevelsAreToldApart(unittest.TestCase):
         # by our agents' self-play ratings, so one player has two figures.
         self.assertEqual(PAGE.count(". The table above has its own."), 1)
         self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
+
+    def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
+        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry"):
+            self.assertIn(f"{key}: ", PAGE)
+        self.assertIn("const lineNote = (line) =>", PAGE)
+        self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)
+        self.assertIn('if (note) th.title = line.name + " \\u2014 " + note;', PAGE)
+        self.assertIn('title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>', PAGE)
+        self.assertIn('<details class="fine" id="elo-over-time-fine" title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">', PAGE)
+
+    def test_structured_search_metadata_is_valid_json_ld(self):
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(block, "ELO Rankings should expose Schema.org Dataset JSON-LD")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "Dataset")
+        self.assertEqual(data.get("url"), "https://civvis.ai/charts/elo-rankings/")
+        self.assertTrue(data.get("isAccessibleForFree"))
+        self.assertIn("RomanHoliday's AI Rework (RHAI)", data.get("description", ""))
 
 
 if __name__ == "__main__":

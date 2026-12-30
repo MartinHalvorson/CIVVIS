@@ -702,3 +702,64 @@ fn a_column_that_left_stops_arming_after_the_watch_window() {
     ai.observe_turn_start_hostiles(&game, 0);
     assert!(ai.frontier_massings.is_empty());
 }
+
+#[test]
+fn large_nobarb_board_auto_arms_frontier_walls_read_the_massing_with_parity() {
+    let make_board = |barb: bool| {
+        let mut g = Game::new_full(6, 74, 46, 742_301, 250, 0, barb);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+        }
+        g.found_city_for(0, (10, 10), None);
+        let frontier = g.found_city_for(0, (24, 10), None);
+        g.cities.get_mut(&frontier).unwrap().pop = 4;
+        g.cities.get_mut(&frontier).unwrap().queue = vec![Item::Unit {
+            unit: crate::name!("builder"),
+        }];
+        g.found_city_for(1, (38, 10), None);
+        for pid in 2..6 {
+            g.found_city_for(pid, (10 + pid as i32 * 8, 30), None);
+        }
+        g.current = 0;
+        g.record_contact(0, 1);
+        g.players[0].techs.insert(crate::name!("mining"));
+        g.players[0].techs.insert(crate::name!("masonry"));
+        Arc::make_mut(&mut g.observed_military_power).insert(0, 100.0);
+        Arc::make_mut(&mut g.observed_military_power).insert(1, 120.0);
+        for at in [(26, 10), (26, 11), (27, 10)] {
+            g.spawn_test_unit("warrior", 1, at);
+        }
+        g.host_observed = Arc::new(g.wdisk((24, 10), 8).into_iter().collect());
+        g.turn = 30;
+        g.board_written();
+        (g, frontier)
+    };
+
+    let mut nobarb_ai = armed();
+    assert!(!nobarb_ai.frontier_walls_read_the_massing);
+    let (mut nobarb, frontier) = make_board(false);
+    assert!(
+        walls_after_a_turn_of_watching(nobarb_ai.clone(), &mut nobarb, frontier),
+        "large No-Barbarians planning board auto-arms frontier-walls-read-the-massing"
+    );
+
+    let (mut barb_g, barb_frontier) = make_board(true);
+    assert!(
+        !walls_after_a_turn_of_watching(nobarb_ai.clone(), &mut barb_g, barb_frontier),
+        "Barbarian board keeps frontier-walls-read-the-massing opt-in"
+    );
+
+    nobarb_ai.set_rival_rules_frozen();
+    let (mut frozen_g, frozen_frontier) = make_board(false);
+    assert!(
+        !walls_after_a_turn_of_watching(nobarb_ai, &mut frozen_g, frozen_frontier),
+        "frozen rival keeps frontier-walls-read-the-massing opt-in"
+    );
+}

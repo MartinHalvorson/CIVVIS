@@ -421,6 +421,18 @@ fn the_zone_comes_before_the_commercial_hub() {
     }
 }
 
+#[test]
+fn large_nobarb_scales_producer_zones_wanted_up_to_five_with_stock_parity() {
+    assert_eq!(BasicAi::producer_zones_wanted_capped(5, false), 2);
+    assert_eq!(BasicAi::producer_zones_wanted_capped(6, false), 3);
+    assert_eq!(BasicAi::producer_zones_wanted_capped(10, false), 3);
+    assert_eq!(BasicAi::producer_zones_wanted_capped(5, true), 2);
+    assert_eq!(BasicAi::producer_zones_wanted_capped(6, true), 3);
+    assert_eq!(BasicAi::producer_zones_wanted_capped(8, true), 4);
+    assert_eq!(BasicAi::producer_zones_wanted_capped(10, true), 5);
+    assert_eq!(BasicAi::producer_zones_wanted_capped(14, true), 5);
+}
+
 /// `industrial_zone_build_holds`: a queued zone or Workshop under the gene,
 /// never in a threatened city, never another item, never off.
 #[test]

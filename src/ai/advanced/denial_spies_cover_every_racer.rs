@@ -100,11 +100,17 @@ impl AdvancedAi {
         ranked.into_iter().map(|(rival, ..)| rival).collect()
     }
 
+    /// Whether `denial-spies-cover-every-racer` is active on `g`: explicitly
+    /// armed, or auto-armed on large No-Barbarians planning games.
+    pub(crate) fn denial_spies_cover_every_racer_on(&self, g: &Game) -> bool {
+        self.denial_spies_cover_every_racer || self.large_no_barbarians_planning_game(g)
+    }
+
     /// The co-leaders of the space race, best first: every racer within
     /// [`RACER_COVER_STEP`] of the leader's progress. Empty with the gene off
     /// or no racer.
     pub(crate) fn racer_cover_co_leaders(&self, g: &Game, racers: &BTreeSet<usize>) -> Vec<usize> {
-        if !self.denial_spies_cover_every_racer {
+        if !self.denial_spies_cover_every_racer_on(g) {
             return Vec::new();
         }
         let ranked = Self::racer_cover_ranked(g, racers);

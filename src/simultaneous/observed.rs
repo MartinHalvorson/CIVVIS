@@ -1,6 +1,9 @@
 //! Simultaneous practice with a player's observation as the entire planning world.
 
-use super::{step_cycle_with_planner, Ai, Bindings, Game, PlannedSeat, SimultaneousCensus};
+use super::{
+    checked_cycle, provisional::Slots, Ai, Bindings, Game, OrderReceipt, PlannedSeat,
+    SimultaneousCensus,
+};
 use std::num::NonZeroUsize;
 
 mod research;
@@ -12,14 +15,19 @@ mod research;
 /// still resolves every submitted order and records the sight it earns.
 /// A major also gets a stable guess for every unrevealed Future prerequisite.
 ///
-/// This is opt-in. The normal simultaneous driver and the game's own
-/// controllers for minors retain their existing planning worlds.
+/// In a simulated CPL FFA, creations in a plan or during the preceding
+/// virtual upkeep use provisional ids that depend on the seat and turn.
+/// The host alone issues real ids. An unsupported board or an exhausted
+/// allocation range aborts the cycle before any orders are committed.
+///
+/// This is opt-in. The normal simultaneous driver is unchanged. Minor
+/// controllers still see the rolling board and submit unrestricted plans.
 pub fn step_observed_cycle<A: Ai>(
     g: &mut Game,
     ais: &mut [A],
     census: &mut SimultaneousCensus,
 ) -> bool {
-    observed_cycle(g, ais, census, None)
+    observed_cycle(g, ais, census, None, None)
 }
 
 /// As [`step_observed_cycle`], but submit at most the first `limit`
@@ -35,7 +43,24 @@ pub fn step_observed_cycle_with_limit<A: Ai>(
     census: &mut SimultaneousCensus,
     limit: NonZeroUsize,
 ) -> bool {
-    observed_cycle(g, ais, census, Some(limit))
+    observed_cycle(g, ais, census, Some(limit), None)
+}
+
+/// Run the same observed cycle and append a receipt for every submitted
+/// major order, in planning order. `None` submits the whole plan. Receipts
+/// exclude withheld orders, minor turns, EndTurn and mandatory resolutions.
+/// A skipped submission remains distinct from a refused one.
+///
+/// These records reconcile the plans of different players after play.
+/// Keep them private and out of controllers' observations.
+pub fn step_observed_cycle_with_receipts<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    census: &mut SimultaneousCensus,
+    limit: Option<NonZeroUsize>,
+    receipts: &mut Vec<OrderReceipt>,
+) -> bool {
+    observed_cycle(g, ais, census, limit, Some(receipts))
 }
 
 fn observed_cycle<A: Ai>(
@@ -43,14 +68,19 @@ fn observed_cycle<A: Ai>(
     ais: &mut [A],
     census: &mut SimultaneousCensus,
     limit: Option<NonZeroUsize>,
+    receipts: Option<&mut Vec<OrderReceipt>>,
 ) -> bool {
-    step_cycle_with_planner(g, census, |prepared| {
+    let Some(slots) = Slots::observed(g) else {
+        census.aborted = true;
+        return false;
+    };
+    checked_cycle(g, census, receipts, slots, |prepared| {
         prepared
             .into_iter()
             .map(|(seat, world)| {
                 let ai = &mut ais[seat];
                 let plan = if world.players[seat].is_major() {
-                    let mut major = record_observed(world, seat, ai);
+                    let mut major = record_observed(world, seat, ai, slots)?;
                     if let Some(cap) = limit {
                         major.actions.truncate(cap.get());
                     }
@@ -58,13 +88,18 @@ fn observed_cycle<A: Ai>(
                 } else {
                     PlannedSeat::record(world, seat, ai)
                 };
-                (seat, plan)
+                Some((seat, plan))
             })
             .collect()
     })
 }
 
-fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
+fn record_observed(
+    world: Game,
+    seat: usize,
+    ai: &mut impl Ai,
+    slots: Slots,
+) -> Option<PlannedSeat> {
     // Keep the executor's own receipts out of the planner. The view has an
     // empty log but normally carries the graphs for the end-of-game screen.
     let upkeep = Bindings::from_plan(&world, seat, world.log.len());
@@ -78,9 +113,15 @@ fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
     drop(world);
     view.chronicle = Default::default();
     view.log.track_creations();
-    let mut plan = PlannedSeat::record_with_snapshot(view, seat, ai, before);
+    let allowance = slots.orders(&mut view, seat);
+    let mark = view.log.len();
+    ai.take_turn(&mut view, seat);
+    if !allowance.contains(&view.next_id) {
+        return None;
+    }
+    let mut plan = PlannedSeat::finish(view, seat, mark, before);
     plan.bindings.include_upkeep(upkeep);
-    plan
+    Some(plan)
 }
 
 // The Settler lens is a public reading on revealed land. Recomputing it

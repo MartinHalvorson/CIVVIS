@@ -281,3 +281,116 @@ fn the_early_claim_takes_one_queue_and_keeps_the_held_heads() {
     alone.claim_worked_backlog_builder_first(&mut bare, 0, &plan);
     assert_eq!(builders_at_head(&bare), 0, "no claim without its carrier");
 }
+
+#[test]
+fn large_nobarb_early_backlog_builder_yields_to_deterrence_and_requires_five_shortfall_with_parity()
+{
+    let mut game = Game::new_full(6, 74, 46, 936_403, 250, 0, false);
+    assert!(game.barb_pid.is_none());
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .expect("starting settler");
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    for pid in 0..6 {
+        for uid in game.player_unit_ids(pid) {
+            game.remove_unit(uid);
+        }
+    }
+    let capital = game.player_city_ids(0)[0];
+    let home = game.cities[&capital].pos;
+    let second_site = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&pos| {
+            game.wdist(pos, home) >= 4
+                && game.wdist(pos, home) <= 8
+                && !game.rules.is_water(&game.map.tiles[&pos])
+                && game.rules.is_passable(&game.map.tiles[&pos])
+        })
+        .expect("second city site");
+    let s2 = game.spawn_unit("settler", 0, second_site);
+    game.apply(0, &Action::FoundCity { unit: s2 }).unwrap();
+    let second = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|cid| *cid != capital)
+        .unwrap();
+    game.spawn_unit("settler", 0, home);
+    game.players[0].techs.insert(crate::name!("mining"));
+    for cid in [capital, second] {
+        let center = game.cities[&cid].pos;
+        let owned: Vec<Pos> = game.cities[&cid].owned_tiles.to_vec();
+        for position in owned {
+            if position == center || game.map.tiles[&position].district.is_some() {
+                continue;
+            }
+            let tile = game.map.tiles.get_mut(&position).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.hills = true;
+            tile.feature = None;
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.pop = 4;
+        city.queue = vec![unit("warrior")];
+    }
+
+    let mut ai = first();
+    ai.victory_planning = true;
+    ai.enable_near_rival_deterrence();
+    let backlog = BasicAi::unimproved_worked_tiles(&game, 0);
+    assert!(backlog >= 6, "fixture: large worked backlog ({backlog})");
+
+    // Shortfall of 3 (< 5) does not preempt on large No-Barbarians board,
+    // while frozen and Barbarian-active seats still preempt at 3.
+    let mut small_gap = game.clone();
+    with_charges(&mut small_gap, capital, backlog as i32 - 3);
+    let plan = ai.assess(&small_gap, 0);
+    ai.claim_worked_backlog_builder_first(&mut small_gap, 0, &plan);
+    assert_eq!(
+        builders_at_head(&small_gap),
+        0,
+        "shortfall of 3 waits for normal post-deterrent backlog claim on large No-Barbarians board"
+    );
+
+    let mut frozen_gap = game.clone();
+    with_charges(&mut frozen_gap, capital, backlog as i32 - 3);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let plan = frozen.assess(&frozen_gap, 0);
+    frozen.claim_worked_backlog_builder_first(&mut frozen_gap, 0, &plan);
+    assert_eq!(
+        builders_at_head(&frozen_gap),
+        1,
+        "frozen rival preserves legacy 2-tile shortfall threshold"
+    );
+
+    let mut barbs_gap = game.clone();
+    barbs_gap.barb_pid = Some(6);
+    with_charges(&mut barbs_gap, capital, backlog as i32 - 3);
+    let plan = ai.assess(&barbs_gap, 0);
+    ai.claim_worked_backlog_builder_first(&mut barbs_gap, 0, &plan);
+    assert_eq!(
+        builders_at_head(&barbs_gap),
+        1,
+        "Barbarian-active board preserves legacy 2-tile shortfall threshold"
+    );
+
+    // At >= 5 shortfall with no deterrence threat, early Builder still fires.
+    let mut safe_big = game.clone();
+    let plan = ai.assess(&safe_big, 0);
+    ai.claim_worked_backlog_builder_first(&mut safe_big, 0, &plan);
+    assert_eq!(builders_at_head(&safe_big), 1);
+
+    // Under an active war, early Builder yields on large No-Barbarians board.
+    let mut war_big = game.clone();
+    war_big.at_war.insert((0, 1));
+    let plan = ai.assess(&war_big, 0);
+    ai.claim_worked_backlog_builder_first(&mut war_big, 0, &plan);
+    assert_eq!(builders_at_head(&war_big), 0);
+}

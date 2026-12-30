@@ -889,10 +889,6 @@ impl AdvancedAi {
         /// seat takes Exodus of the Evangelists; see
         /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
         religious_seat_dedicates_to_the_evangelists => enable_religious_seat_dedicates_to_the_evangelists, disable_religious_seat_dedicates_to_the_evangelists;
-        /// Opt-in gene `raiders-holding-a-settler-are-hunted`: the board
-        /// hunts the hostiles that hold a Settler of ours in the field; see
-        /// `advanced/raiders_holding_a_settler.rs`.
-        raiders_holding_a_settler_are_hunted => enable_raiders_holding_a_settler_are_hunted, disable_raiders_holding_a_settler_are_hunted;
         /// Opt-in gene `recovery-holds-the-muster`: no Siege row is mustered
         /// while the plan reads Recovery; see
         /// `advanced/recovery_holds_the_muster.rs`.
@@ -1175,6 +1171,8 @@ impl AdvancedAi {
         /// Take Feudalism earlier on Science seats and time Serfdom for queued Builders.
         /// Opt-in `science-feudalism-for-builders`. See `advanced/science_feudalism.rs`.
         science_feudalism_for_builders => enable_science_feudalism_for_builders, disable_science_feudalism_for_builders;
+        /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
+        spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `temple-claim-outranks-builders`: the Mahabodhi Temple's
         /// claim takes a queue held only by a backlog Builder or a bound city's
@@ -1919,8 +1917,6 @@ impl AdvancedAi {
         strategic_deposit_prey => enable_strategic_deposit_prey, disable_strategic_deposit_prey;
         /// Opt-in gene `denial-nearest-finish`; see [`Self::denial_nearest_finish`].
         denial_nearest_finish => enable_denial_nearest_finish, disable_denial_nearest_finish;
-        /// Opt-in gene `siege-rally-holds`; see [`Self::siege_rally_holds`].
-        siege_rally_holds => enable_siege_rally_holds, disable_siege_rally_holds;
         /// Opt-in gene `raze-a-doomed-capture`; see [`Self::raze_doomed_capture`].
         raze_doomed_capture => enable_raze_doomed_capture, disable_raze_doomed_capture;
         /// Opt-in gene `siege-holds-a-breach`; see [`Self::siege_holds_a_breach`].
@@ -4435,17 +4431,6 @@ impl AdvancedAi {
     /// The twin of `enable_guns_stay_out_of_reach_3`.
     pub fn disable_guns_stay_out_of_reach_3(&mut self) {
         self.guns_stay_out_of_reach_3 = false;
-    }
-
-    /// Opt-in gene `camps-close-the-age-3`; see
-    /// [`Self::camps_close_the_age_3`]. One version of the family plays.
-    pub fn enable_camps_close_the_age_3(&mut self) {
-        self.camps_close_the_age_3 = true;
-    }
-
-    /// The twin of `enable_camps_close_the_age_3`.
-    pub fn disable_camps_close_the_age_3(&mut self) {
-        self.camps_close_the_age_3 = false;
     }
 
     /// Opt-in gene `anvil-spares-the-one-blow`; see

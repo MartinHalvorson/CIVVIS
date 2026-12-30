@@ -506,6 +506,83 @@ fn the_train_bound_for_the_objective_gets_the_one_upgrade_under_the_gene() {
 }
 
 #[test]
+fn large_no_barbarians_board_arms_siege_train_upgrades_first_with_parity() {
+    let make_board = || {
+        let mut g = Game::new_full(6, 74, 46, 84_501, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+        }
+        g.found_city_for(0, (6, 6), None);
+        let enemy = g.found_city_for(1, (16, 6), None);
+        g.current = 0;
+        g.turn = 125;
+        g.record_contact(0, 1);
+        g.players[0].techs.insert(crate::name!("machinery"));
+        g.players[0].gold = 1000.0;
+        g.players[0].gold_per_turn = 30.0;
+        let rear = g.spawn_test_unit("archer", 0, (6, 7));
+        let front = g.spawn_test_unit("archer", 0, (7, 6));
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: Some(enemy),
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        ai.force_groups.push(ForceGroup {
+            id: front,
+            domain: ForceDomain::Land,
+            units: vec![front],
+            anchor: (7, 6),
+            objective: g.cities[&enemy].pos,
+            focus_target: None,
+            posture: ForcePosture::Advance,
+            readiness: 1.0,
+            local_strength_ratio: 2.0,
+        });
+        let price = g.unit_gold_upgrade_offer(0, front).unwrap().1;
+        g.players[0].gold = price + 31.0;
+        (g, ai, plan, rear, front)
+    };
+
+    let (mut g, ai, plan, rear, front) = make_board();
+    assert!(!ai.siege_train_upgrades_first);
+    ai.fund_domination_upgrades(&mut g, 0, &plan);
+    assert_eq!(
+        g.units[&front].kind, "crossbowman",
+        "train Archer upgrades first"
+    );
+    assert_eq!(g.units[&rear].kind, "archer", "rear Archer waits");
+
+    let (mut g, mut frozen, plan, rear, front) = make_board();
+    frozen.rival_rules_frozen = true;
+    frozen.fund_domination_upgrades(&mut g, 0, &plan);
+    assert_eq!(
+        g.units[&rear].kind, "crossbowman",
+        "frozen rival keeps spawn-order parity"
+    );
+    assert_eq!(g.units[&front].kind, "archer");
+
+    let (mut g, ai, plan, rear, front) = make_board();
+    g.barb_pid = Some(6);
+    ai.fund_domination_upgrades(&mut g, 0, &plan);
+    assert_eq!(
+        g.units[&rear].kind, "crossbowman",
+        "Barbarian-active board keeps opt-in parity"
+    );
+    assert_eq!(g.units[&front].kind, "archer");
+}
+
+#[test]
 fn non_domination_slots_professional_army_only_in_military_slot_not_wildcard() {
     let (mut g, _, _, units) = fixture();
     prepare_civics(&mut g);
@@ -614,8 +691,7 @@ fn force_modernization_recognizes_halved_resource_bill_on_culture_lane() {
     );
 }
 
-#[test]
-fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
+fn two_archers_with_a_stronger_neighbor() -> Game {
     let (mut g, _, _, _) = fixture();
     g.players[0].techs.clear();
     g.players[0].techs.extend(
@@ -650,8 +726,6 @@ fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
         city.buildings.push(crate::name!("library"));
         city.buildings.push(crate::name!("university"));
     }
-    // Add a third Archer so the standing force reaches the Machinery Eureka bar.
-    g.spawn_test_unit("archer", 0, (4, 6));
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
     g.at_war.clear();
@@ -659,6 +733,52 @@ fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
     for dy in 0..4 {
         g.spawn_test_unit("knight", 1, (14, 4 + dy));
     }
+    g
+}
+
+#[test]
+fn two_archers_wait_until_machinery_itself_is_available() {
+    let mut g = two_archers_with_a_stronger_neighbor();
+    let ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    let goal = |g: &Game| ai.standing_archers_machinery_goal(g, 0);
+    assert_eq!(goal(&g), Some("machinery"));
+    for missing in [crate::name!("iron_working"), crate::name!("engineering")] {
+        g.players[0].techs.remove(&missing);
+        assert_eq!(goal(&g), None);
+        g.players[0].techs.insert(missing);
+    }
+    // A negative host answer overrides even a complete local tree.
+    let machinery = crate::name!("machinery");
+    std::sync::Arc::make_mut(&mut g.host_research_eligibility)
+        .entry(0)
+        .or_default()
+        .insert(machinery, false);
+    assert_eq!(goal(&g), None);
+    std::sync::Arc::make_mut(&mut g.host_research_eligibility)
+        .get_mut(&0)
+        .unwrap()
+        .insert(machinery, true);
+    assert_eq!(goal(&g), Some("machinery"));
+}
+
+#[test]
+fn three_archers_keep_apprenticeship_first_unless_machinery_is_ready() {
+    let mut g = two_archers_with_a_stronger_neighbor();
+    g.spawn_test_unit("archer", 0, (4, 6));
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    g.players[0].techs.remove(&crate::name!("apprenticeship"));
+    assert_eq!(ai.standing_archers_machinery_goal(&g, 0), Some("machinery"));
+    g.players[0].techs.remove(&crate::name!("iron_working"));
+    assert_eq!(ai.standing_archers_machinery_goal(&g, 0), None);
+    // Once the mine production is in, a multi-step upgrade is still valid.
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    assert_eq!(ai.standing_archers_machinery_goal(&g, 0), Some("machinery"));
+}
+
+#[test]
+fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
+    let mut g = two_archers_with_a_stronger_neighbor();
+    g.spawn_test_unit("archer", 0, (4, 6));
 
     let sci = AdvancedAi::targeting(VictoryTarget::Science);
     assert_eq!(

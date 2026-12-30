@@ -663,13 +663,16 @@ do
 		local name, value = debug.getupvalue(applyOrders, i)
 		if name == "cfg" then cfg = value; break end
 	end
-	local keys, saved = {"SoloSeat", "SoloNamed", "SoloEmbedded", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}, {}
+	local keys, saved = {"SoloSeat", "SoloNamed", "SoloEmbedded", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat", "Play"}, {}
 	for _, key in ipairs(keys) do saved[key] = rawget(cfg, key) end
 	local oldSolo, oldEnd = rawget(_G, "CivvisSolo"), UI.HasSentTurnComplete
 	local oldApp, oldTurn = rawget(_G, "ExposedMembers"), Game.GetCurrentGameTurn
 	local oldCommand, params, distance = UnitManager.CanStartCommand, UnitCommandTypes, Map.GetPlotDistance
 	local actor, partner, other = 4521986, 3145740, 1966083
 	local mode, asks
+	local oldLocal, oldActive = Game.GetLocalPlayer, player.IsTurnActive
+	Game.GetLocalPlayer = function() return mode == "other seat" and 1 or PID end
+	player.IsTurnActive = function() return mode ~= "inactive" end
 	UnitCommandTypes = { PARAM_UNIT_PLAYER = "player", PARAM_UNIT_ID = "unit" }
 	CivvisSolo = { seat = PID, channel = { emit = function(_, _, line) LOG[#LOG + 1] = line end },
 		person = function() return mode == "human" and PID or 2 end,
@@ -689,6 +692,9 @@ do
 			and Map.GetPlotDistance(unit:GetX(), unit:GetY(), target.x, target.y) == 1
 	end
 	local positions = {
+		-- Live T142, civvis-t12-20261229T030926Z-cont1. The partner
+		-- reached (28,25) after the host had refused the Corps.
+		{ "UNIT_HEAVY_CHARIOT", 29,24, 29,26, 28,25 },
 		{ "UNIT_SKIRMISHER", 51,13, 53,12, 52,12 },
 		{ "UNIT_IRONCLAD", 21,23, 22,25, 22,24 },
 		{ "UNIT_FIELD_CANNON", 23,6, 24,7, 23,7 },
@@ -696,15 +702,17 @@ do
 		{ "UNIT_CUIRASSIER", 22,5, 21,4, 21,5 },
 		{ "UNIT_CUIRASSIER", 17,13, 19,14, 18,13 },
 	}
-	local function start(case, p, verb)
+	local function start(case, p, verb, live)
 		reset()
 		mode, asks, LOG = case, 0, {}
 		local kind, x, y, px, py, tx, ty = (table.unpack or unpack)(p or positions[1])
-		rawset(cfg, "SoloSeat", case ~= "ordinary")
-		rawset(cfg, "SoloEmbedded", case ~= "app" and case ~= "legacy")
+		live = live or case == "live"
+		rawset(cfg, "SoloSeat", not live and case ~= "ordinary")
+		rawset(cfg, "SoloEmbedded", not live and case ~= "app" and case ~= "legacy")
 		rawset(cfg, "SoloNamed", case == "app")
 		rawset(cfg, "CivvisDecides", true)
-		rawset(cfg, "Hotseat", true)
+		rawset(cfg, "Play", true)
+		rawset(cfg, "Hotseat", not live)
 		rawset(cfg, "OrderQueueGraceTicks", 4)
 		host.units[actor] = { id = actor, kind = kind, x = x, y = y, moves = 4 }
 		host.units[partner] = { id = partner, kind = kind, x = px, y = py, moves = 3 }
@@ -722,7 +730,7 @@ do
 	end
 	local function tick() queue.drain(player, PID, 7) end
 	for i, p in ipairs(positions) do
-		for _, controller in ipairs({"embedded", "app"}) do
+		for _, controller in ipairs({"embedded", "app", "live"}) do
 			start(controller, p)
 			local label = p[1] .. " " .. i .. " " .. controller
 			check(label .. " holds the merge", asks, 0)
@@ -740,6 +748,26 @@ do
 	start("embedded", nil, "FORM_ARMY")
 	host.arrive(partner); tick()
 	check("army after landing", host.commands[1] and host.commands[1].command, "UNITCOMMAND_FORM_ARMY")
+	start("live", nil, "FORM_ARMY")
+	check("live Army waits", asks, 0)
+	host.arrive(partner); tick(); tick()
+	check("live Army once", #host.commands, 1)
+	check("live Army after landing", host.commands[1] and host.commands[1].command, "UNITCOMMAND_FORM_ARMY")
+	for _, case in ipairs({"inactive", "later", "other seat", "ended", "off", "human", "hotseat",
+			"drift", "lost", "timeout", "denied"}) do
+		start("live")
+		mode = case
+		if case ~= "timeout" then host.arrive(partner) end
+		if case == "drift" then host.units[actor].y = 22 end
+		if case == "lost" then host.units[partner].gone = true end
+		if case == "off" then rawset(cfg, "Play", false) end
+		if case == "human" then rawset(cfg, "CivvisDecides", false) end
+		if case == "hotseat" then rawset(cfg, "Hotseat", true) end
+		for _ = 1, 8 do tick() end
+		check("live " .. case .. " checks", asks, case == "denied" and 1 or 0)
+		check("live " .. case .. " no merge", #host.commands, 0)
+		check("live " .. case .. " drains", queue.pendingCount(), 0)
+	end
 	start("present")
 	check("adjacent twins combine immediately", #host.commands, 1)
 	start("denied")
@@ -766,6 +794,11 @@ do
 		check("no merge wait for " .. case, lastEvent("queue_merge_wait"), nil)
 		check("no merge queue for " .. case, queue.pending[actor], nil)
 	end
+	for _, case in ipairs({"foreign", "wrong kind", "far", "refused", "no walk"}) do
+		start(case, nil, nil, true)
+		check("no live merge wait for " .. case, lastEvent("queue_merge_wait"), nil)
+	end
+	Game.GetLocalPlayer, player.IsTurnActive = oldLocal, oldActive
 	for _, key in ipairs(keys) do rawset(cfg, key, saved[key]) end
 	UnitManager.CanStartCommand, UnitCommandTypes, Map.GetPlotDistance = oldCommand, params, distance
 	CivvisSolo, UI.HasSentTurnComplete, ExposedMembers, Game.GetCurrentGameTurn = oldSolo, oldEnd, oldApp, oldTurn
@@ -1035,6 +1068,40 @@ do
 	for _ = 1, 65 do queue.drain(player, PID, 7) end
 	check("a stuck Inquisitor cannot hold the Guru", queue.pending[42], nil)
 	check("a timeout grants no heal", ops(42), "")
+
+	-- T117: an adjacent Inquisitor was still at full HP when we
+	-- requested its attack. The next board showed 22 damage.
+	local function skirmish(case)
+		party()
+		host.units[41].x, host.units[41].y, host.units[41].damage = 12, 14, 0
+		local fight, heal = row(41, "ATTACK", 11, 14), row(42, "RELIGIOUS_HEAL")
+		if case == "distant" then host.units[41].x = 10
+		elseif case == "other faith" then host.units[41].faith = 5
+		elseif case == "soldier" then host.units[41].kind = "UNIT_WARRIOR"
+		elseif case == "refused" then host.refuse[41] = { UNITOPERATION_MOVE_TO = true }
+		elseif case == "later" then fight, heal = heal, fight end
+		applyOrders(player, PID, 7, { fight, heal })
+	end
+	skirmish()
+	check("the Inquisitor has attacked", ops(41), "UNITOPERATION_MOVE_TO")
+	check("the Guru waits for combat", queue.pending[42] ~= nil, true)
+	queue.drain(player, PID, 7)
+	host.units[41].damage, host.refuse[42] = 22, nil
+	queue.drain(player, PID, 7)
+	queue.drain(player, PID, 7)
+	check("one legal heal after the fight", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	for _, case in ipairs({"distant", "other faith", "soldier", "refused", "later"}) do
+		skirmish(case)
+		check("no combat wait for " .. case, queue.pending[42], nil)
+	end
+	skirmish()
+	host.units[41].gone = true
+	queue.drain(player, PID, 7)
+	check("the lost attacker frees the Guru", queue.pending[42], nil)
+	skirmish()
+	for _ = 1, 12 do queue.drain(player, PID, 7) end
+	check("no damage frees the Guru by poll twelve", queue.pending[42], nil)
+	check("a predicted wound earns no heal", ops(42), "")
 end
 
 -- single-20261225T060604Z-p2 t84. The Guru's orders came before
@@ -2765,6 +2832,29 @@ do
 	check("religious column: no wait for a stationary Apostle", waited(), false)
 	check("religious column: the path still blocks the Guru", ops(BEHIND), "")
 
+	-- T89: an Apostle at 64 HP was still waiting for a departure
+	-- when the Guru tried to heal it. The Apostle arrived that frame.
+	do
+		column("UNIT_APOSTLE")
+		host.units[AHEAD].kind = "UNIT_APOSTLE"
+		host.units[BEHIND].faith, host.units[BEHIND].damage = 3, 36
+		host.units[42] = {id = 42, kind = "UNIT_GURU", x = 6, y = 6, moves = 4, heals = 2, faith = 3}
+		host.refuse[42] = {UNITOPERATION_RELIGIOUS_HEAL = true}
+		applyOrders(player, PID, 7, {lead(), follow(), row(42, "RELIGIOUS_HEAL")})
+		check("the Apostle has to wait", waited(), true)
+		check("the Guru sees the queued patient", queue.pending[42] ~= nil, true)
+		queue.drain(player, PID, 7)
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check("the patient is walking", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+		check("the Guru still waits for arrival", queue.pending[42] ~= nil, true)
+		host.arrive(BEHIND)
+		host.refuse[42] = nil
+		queue.drain(player, PID, 7)
+		queue.drain(player, PID, 7)
+		check("heal the arriving Apostle once", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	end
+
 	-- A plot opening up does not clear a safety refusal. Feed the flags
 	-- set by the board checks to the same column as the positive case.
 	for _, reason in ipairs({"builder_barbarian_guard_hold", "builder_barbarian_capture_hold",
@@ -3355,6 +3445,57 @@ do
 			for _ = 6, 18 do tickAt(0) end
 			check(mode .. " burst: absolute cap", queue.pending[BEHIND], nil)
 			check(mode .. " burst: no move after timeout", ops(BEHIND), "")
+
+			-- A busy batch on turn 194 made all 18 polls while other
+			-- units were crossing the map. Simulate a third unit landing.
+			local function landed(id)
+				host.units[id] = {id = id, kind = "UNIT_WARRIOR", x = 9, y = 7, moves = 1}
+				queue.watch(id, {x = 9, y = 7}, {x = 8, y = 7}, "MOVE_TO")
+			end
+			local function busy(last)
+				start()
+				for i = 6, 17 do
+					queue.ticks = i
+					if i == last then landed(AHEAD + 1) end
+					tickAt(0)
+				end
+				queue.ticks = 18
+			end
+			busy(17)
+			tickAt(0)
+			check(mode .. " busy: keep the walk while a watched column moves", queue.pending[BEHIND] ~= nil, true)
+			check(mode .. " busy: do not move through the occupied plot", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			queue.ticks = 19
+			tickAt(0.04)
+			check(mode .. " busy: original walk on clearance", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			host.arrive(BEHIND)
+			tickAt(0.05)
+			check(mode .. " busy: sent once and drained", queue.pendingCount(), 0)
+			check(mode .. " busy: no repeat", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+
+			busy(11)
+			tickAt(0)
+			check(mode .. " busy: earlier traffic has gone quiet", queue.pending[BEHIND], nil)
+			busy(17)
+			queue.dropWatch(AHEAD, queue.pending[AHEAD])
+			tickAt(0.1)
+			check(mode .. " busy: no extension without the leading walk", queue.pending[BEHIND], nil)
+			busy(17)
+			tickAt(-1)
+			check(mode .. " busy: no extension on a backwards clock", queue.pending[BEHIND], nil)
+			busy(17)
+			tickAt(1.76)
+			check(mode .. " busy: still respect elapsed time", queue.pending[BEHIND], nil)
+			busy(17)
+			for i = 18, 24 do
+				queue.ticks = i
+				if i == 21 then landed(AHEAD + 2) end
+				tickAt(0.04)
+				if i == 23 then check(mode .. " busy: traffic is still landing", queue.pending[BEHIND] ~= nil, true) end
+			end
+			check(mode .. " busy: capped even if the leader never clears", queue.pending[BEHIND], nil)
+			check(mode .. " busy: no move after timeout", ops(BEHIND), "")
 
 			for _, case in ipairs({"ended", "turn", "wrong id", "lost watch", "same plot", "backwards", "elapsed"}) do
 				start()

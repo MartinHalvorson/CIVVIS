@@ -106,7 +106,7 @@ effect. Lifting that ceiling is what
 ## Example
 
 `mods/swift-legions/` in this repository is a complete mod — `mod.json` plus
-its `units.json` and `speeds.json` overlays — and the tests in `src/mods.rs`
+its `units.json` and `speeds.json` overlays — and the tests in `crates/civvis-rules/src/mods.rs`
 are the specification for everything above.
 
 `mods/better-balanced-game/` is the largest one: the numbers of the rules mod

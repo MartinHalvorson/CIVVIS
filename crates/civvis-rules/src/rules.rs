@@ -4374,7 +4374,7 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
     fn resolve_one(
         name: &str,
         source: &SpecMap<ModifierSpec>,
-        resolved: &mut SpecMap<ModifierSpec>,
+        resolved: &mut BTreeMap<String, ModifierSpec>,
         stack: &mut Vec<String>,
     ) -> Result<ModifierSpec, String> {
         if let Some(spec) = resolved.get(name) {
@@ -4421,11 +4421,11 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
         Ok(flat)
     }
 
-    let mut resolved = SpecMap::new();
+    let mut resolved = BTreeMap::new();
     for name in source.keys() {
         resolve_one(name, source, &mut resolved, &mut Vec::new())?;
     }
-    Ok(resolved)
+    Ok(resolved.into())
 }
 
 /// Expand `modifiers: [..]` on any rules object into its local effect map.

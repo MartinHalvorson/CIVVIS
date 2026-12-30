@@ -66,7 +66,15 @@ use identity::Bindings;
 mod moves;
 pub use moves::StepRefusals;
 mod observed;
-pub use observed::{step_observed_cycle, step_observed_cycle_with_limit};
+pub use observed::{
+    step_observed_cycle, step_observed_cycle_with_limit, step_observed_cycle_with_receipts,
+};
+mod policies;
+mod provisional;
+mod receipts;
+pub use receipts::{OrderOutcome, OrderReceipt};
+mod settlements;
+pub use settlements::{remember_refused_settlements, remember_refused_settlements_on_schedule};
 
 /// What became of every action the seats planned, over a whole game.
 ///
@@ -116,10 +124,18 @@ impl SimultaneousCensus {
         mut plan: PlannedSeat,
         cycle_start: u32,
         upkeep_start: u32,
+        receipts: &mut [OrderReceipt],
     ) {
         self.unit_conflicts += plan.unit_delta.conflicts_with(&g.units).len() as u64;
         plan.bindings.bind(g, seat, 0, upkeep_start);
-        self.commit_orders(g, seat, &mut plan.actions, plan.bindings, cycle_start);
+        self.commit_orders(
+            g,
+            seat,
+            &mut plan.actions,
+            plan.bindings,
+            cycle_start,
+            receipts,
+        );
     }
 
     fn commit_orders(
@@ -129,11 +145,37 @@ impl SimultaneousCensus {
         actions: &mut [Action],
         mut bindings: Bindings,
         cycle_start: u32,
+        receipts: &mut [OrderReceipt],
     ) {
         let mut failed = BTreeSet::new();
-        for (index, action) in actions.iter_mut().enumerate() {
+        let one_hand = policies::one_confirmation(g, seat);
+        let mut confirmed = false;
+        let mut next = 0;
+        for index in 0..actions.len() {
+            if index < next {
+                continue;
+            }
             if g.winner.is_some() {
                 break;
+            }
+            if one_hand && policies::edit(&actions[index]) {
+                // Card edits have no piece ids or creations. Keep their
+                // individual indices, including in a rejected request.
+                next = index
+                    + actions[index..]
+                        .iter()
+                        .take_while(|a| policies::edit(a))
+                        .count();
+                let rows = receipts.get_mut(index..next).unwrap_or_default();
+                confirmed = self.confirm_policies(g, seat, &actions[index..next], rows, confirmed);
+                continue;
+            }
+            let action = &mut actions[index];
+            // The order has been attempted. Any early refusal leaves it
+            // dropped. Only a complete binding can supply a bound action.
+            let mut receipt = receipts.get_mut(index);
+            if let Some(row) = &mut receipt {
+                row.outcome = OrderOutcome::Dropped;
             }
             // Keep the refusal counter keyed by the planner's unit number.
             // A replacement id can itself be another unit's planning id.
@@ -150,6 +192,9 @@ impl SimultaneousCensus {
                 self.note_drop(action);
                 continue;
             }
+            if let Some(row) = &mut receipt {
+                row.bound = Some(action.clone());
+            }
             // A priority order names a tile. Between planning and resolution
             // another player can replace the Medic there with an embarked SAM.
             // Check the actual support unit without exposing it to the planner.
@@ -165,6 +210,9 @@ impl SimultaneousCensus {
             match g.apply(seat, action) {
                 Ok(()) => {
                     self.applied += 1;
+                    if let Some(row) = receipt {
+                        row.outcome = OrderOutcome::Committed;
+                    }
                     if before != g.next_id {
                         bindings.bind(g, seat, index + 1, before);
                     }
@@ -298,19 +346,14 @@ struct PlannedSeat {
 }
 
 impl PlannedSeat {
-    fn record(world: Game, seat: usize, ai: &mut impl Ai) -> Self {
+    fn record(mut world: Game, seat: usize, ai: &mut impl Ai) -> Self {
         let unit_snapshot = world.units.snapshot();
-        Self::record_with_snapshot(world, seat, ai, unit_snapshot)
-    }
-
-    fn record_with_snapshot(
-        mut world: Game,
-        seat: usize,
-        ai: &mut impl Ai,
-        unit_snapshot: UnitSnapshot,
-    ) -> Self {
         let mark = world.log.len();
         ai.take_turn(&mut world, seat);
+        Self::finish(world, seat, mark, unit_snapshot)
+    }
+
+    fn finish(world: Game, seat: usize, mark: usize, unit_snapshot: UnitSnapshot) -> Self {
         let actions = world
             .log
             .since(mark)
@@ -618,7 +661,9 @@ fn run_simultaneous_with<A: Ai + Send>(
     if workers == 1 {
         while g.winner.is_none() && g.turn <= g.max_turns {
             look(g);
-            if !step_cycle_with_planner(g, &mut census, |prepared| plan_serially(ais, prepared)) {
+            if !step_cycle_with_planner(g, &mut census, None, |prepared| {
+                plan_serially(ais, prepared)
+            }) {
                 break;
             }
         }
@@ -670,7 +715,7 @@ pub fn step_cycle<A: Ai + Send>(
 ) -> bool {
     let workers = jobs.max(1).min(ais.len().max(1));
     if workers == 1 {
-        step_cycle_with_planner(g, census, |prepared| plan_serially(ais, prepared))
+        step_cycle_with_planner(g, census, None, |prepared| plan_serially(ais, prepared))
     } else {
         // `step_cycle` is the one-cycle API used by the spectator, which
         // intentionally passes one worker. Keep its explicit multi-worker
@@ -678,7 +723,7 @@ pub fn step_cycle<A: Ai + Send>(
         // path that reuses this fleet across every cycle.
         thread::scope(|scope| {
             let planners = SeatPlannerPool::new(scope, ais, workers);
-            step_cycle_with_planner(g, census, |prepared| planners.plan(prepared))
+            step_cycle_with_planner(g, census, None, |prepared| planners.plan(prepared))
         })
     }
 }
@@ -880,7 +925,7 @@ fn step_cycle_pipelined(
         match plan {
             Some(planned) => {
                 consumed.insert(seat);
-                census.commit_plan(g, seat, planned, cycle_start, upkeep_start);
+                census.commit_plan(g, seat, planned, cycle_start, upkeep_start, &mut []);
             }
             None => census.unplanned_seats += 1,
         }
@@ -921,9 +966,33 @@ fn step_cycle_pipelined(
 /// turns prepared private worlds into ordered seat plans. Preparation and
 /// commit deliberately stay here on the simulation thread; only this seam is
 /// concurrent, so worker scheduling cannot affect an action or RNG draw.
-fn step_cycle_with_planner<F>(g: &mut Game, census: &mut SimultaneousCensus, plan: F) -> bool
+fn step_cycle_with_planner<F>(
+    g: &mut Game,
+    census: &mut SimultaneousCensus,
+    receipts: Option<&mut Vec<OrderReceipt>>,
+    plan: F,
+) -> bool
 where
     F: FnOnce(Vec<(usize, Game)>) -> Vec<(usize, PlannedSeat)>,
+{
+    checked_cycle(
+        g,
+        census,
+        receipts,
+        provisional::Slots::default(),
+        |prepared| Some(plan(prepared)),
+    )
+}
+
+fn checked_cycle<F>(
+    g: &mut Game,
+    census: &mut SimultaneousCensus,
+    mut receipts: Option<&mut Vec<OrderReceipt>>,
+    slots: provisional::Slots,
+    plan: F,
+) -> bool
+where
+    F: FnOnce(Vec<(usize, Game)>) -> Option<Vec<(usize, PlannedSeat)>>,
 {
     let opened = (g.turn, g.current);
     let cycle_start = g.next_id;
@@ -967,7 +1036,13 @@ where
             world.set_planning_role(PlanningRole::Seat);
             world.rng = planning_stream(g.seed, cycle_turn, seat);
             prepared.push((seat, world));
-            if !close_seat_turn(&mut rolling, seat, &mut forwarded) {
+            let allowance = slots.upkeep(&mut rolling, seat);
+            let closed = close_seat_turn(&mut rolling, seat, &mut forwarded);
+            if !allowance.contains(&rolling.next_id) {
+                census.aborted = true;
+                return false;
+            }
+            if !closed {
                 break;
             }
         }
@@ -976,11 +1051,20 @@ where
     // The planner may use the caller thread or the scoped persistent fleet,
     // but both return the prepared order. The authoritative world only sees
     // these results below, in turn-cursor order.
-    let planned = plan(prepared);
-    let mut plans: BTreeMap<usize, PlannedSeat> = BTreeMap::new();
+    let Some(planned) = plan(prepared) else {
+        census.aborted = true;
+        return false;
+    };
+    let mut plans = BTreeMap::new();
     for (seat, plan) in planned {
         census.planned += plan.actions.len() as u64;
-        plans.insert(seat, plan);
+        let range = match receipts.as_deref_mut() {
+            Some(log) if g.players[seat].is_major() => {
+                receipts::submit(log, cycle_turn, seat, &plan.actions)
+            }
+            _ => 0..0,
+        };
+        plans.insert(seat, (plan, range));
     }
 
     // ---- Commit: the plans land on the one authoritative world in
@@ -993,8 +1077,12 @@ where
         steps += 1;
         let seat = g.current;
         match plans.remove(&seat) {
-            Some(planned) => {
-                census.commit_plan(g, seat, planned, cycle_start, upkeep_start);
+            Some((planned, range)) => {
+                let rows = match receipts.as_deref_mut() {
+                    Some(log) => &mut log[range],
+                    None => &mut [],
+                };
+                census.commit_plan(g, seat, planned, cycle_start, upkeep_start, rows);
             }
             // The cursor reached a seat the planning pass never saw —
             // one that came alive during this cycle. It takes an empty
@@ -1063,14 +1151,19 @@ mod tests {
         assert!(g.is_embarked(&g.units[&replacement]));
         let mut census = SimultaneousCensus::default();
         let log = g.log.len();
+        let mut rows = Vec::new();
+        receipts::submit(&mut rows, g.turn, 0, std::slice::from_ref(&order));
         census.commit_orders(
             &mut g,
             0,
             &mut [order.clone()],
             Bindings::default(),
             u32::MAX,
+            &mut rows,
         );
         assert_eq!((census.applied, census.dropped), (0, 1));
+        assert_eq!(rows[0].outcome, OrderOutcome::Dropped);
+        assert_eq!(rows[0].bound.as_ref(), Some(&order));
         assert_eq!(g.log.len(), log);
         assert_eq!(g.units[&replacement].hp, 100);
         g.apply(0, &order).unwrap();

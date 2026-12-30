@@ -604,6 +604,8 @@ def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> l
          f"and off only if it costs over {abs(rules.get('retained_selection_off_below') or 0)}."),
         (first(lambda row, report: report["profile"].get("victory_mask") == VICTORY_SETS), "Three sets of victories",
          "Games take turns: every victory, Diplomatic off, Diplomatic and Religious off."),
+        (first(lambda row, report: report["profile"].get("table_mix")), "Two kinds of game",
+         "Most games are now the ten-player free-for-all of Competitive Civilization (CPL), on its maps and rules. The rest are the six-player game as before."),
         (THE_CUT if cut_note else None, "The big cut", cut_note),
         (EVIDENCE_RULE, "The evidence rule",
          f"The last {rules.get('batch_rule_window')} batches now only propose a change. It is made when the newest {EVIDENCE_GAMES:,} games "

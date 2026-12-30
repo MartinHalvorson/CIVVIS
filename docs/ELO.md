@@ -55,15 +55,16 @@ fresh tables (`--log` to a new file).
 
 Every page uses the same **Level-Player-Version** format. The name shows
 which bonuses a player gets, who made the AI and which version played.
-The Religion specialist keeps the same `holy` rating record under its new
-name, `LeapOfFaith`.
+Renamed strategies keep their full rating records (`LeapOfFaith` was formerly
+`HolyRoller`, `CultureShock` was `TouristTrap`, and `HammerTime` was
+`ProdMaxxer`).
 
 - **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
   none, so for every person and every CIVVIS agent given none. The two steps
   past Deity are `Lv 9 (Deity+1)` and `Lv 10 (Deity+2)`. A mod's bonuses of its
   own are not in it; they are stars on the Scale of Cheating.
-- **Player**: who made it and which AI it is: `Firaxis`, `RHAI`, `CIVVIS
-  LeapOfFaith`, and `Human` or `Centaur` with their name.
+- **Player**: who made it and which AI it is: `Firaxis`, `RHAI` (RomanHoliday's
+  AI Rework), `CIVVIS LeapOfFaith`, and `Human` or `Centaur` with their name.
 - **Version**: a mod's own; for CIVVIS a date in eight digits, `20261224` or
   `20270105` (operator 2026-12-24: "lets use 20261224 instead of 26-12-24"). A
   live game shows the day of the build playing it. A rating shows the day of
@@ -1317,13 +1318,22 @@ What the page shows of it:
 - The standings carry **LEVEL-PLAYER-VERSION** (the player's whole name, below) and **ELO** (the published
   rating) after Watch as and before the start odds. ELO exists only at a table
   with a rated seat.
-- A table whose every major is rated sits down at those ratings, with each
-  one's bootstrap deviation, so the **START** odds differ by seat. A table with
+- At a table whose every major is rated the **START** odds differ by seat. They go by
+  how each agent plays now ("How the agents play now", below), so they need not follow
+  the **ELO** beside them, and the column's help says so. A table with
   one unrated seat (a person, the house fleet) keeps the flat prior for
   everybody: the published ratings share one scale and nothing else is on it.
 - **CIVVIS Arena Stats → Strategies** keeps a win–loss record per handle in
   the viewer's own browser. It is a tally of the games that browser watched, not a
   rating: it moves no number in `data/strategy_elo.json`.
+
+With **CIVVIS default** selected, your rivals use the site's adaptive AI.
+Player stats shows that label for each rival you meet. Hover over the
+name for the seat's individual nickname. If you use **Watch as**
+after auto-play, the agent you chose keeps your seat and its name appears
+there. A star marks a customized strategy. Hover for the full settings.
+Neither the default nor a takeover receives a rating or an Arena record.
+Hiding Level-Player-Version in Display Settings hides the labels too.
 
 A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
 validation game) shows the players the host reports. LEVEL-PLAYER-VERSION
@@ -1352,65 +1362,293 @@ has no ELO column.
   changes no rating: ratings are measured over pool tables and published in
   `data/strategy_elo.json`.
 
-## Game ELO est in Player stats
+## Game Elo
 
-**Game ELO est** beside **NOW** estimates how well each empire is playing
-this game. Prince pace with the same bonuses is 1000. The estimate uses
-only that seat's visible performance and handicap. It never reads a
-player's rating, identity, win chance or eventual result. It changes no
-rating. Two players building the same empire can get different estimates
-if one had extra starting units, yield bonuses or other assistance.
+**Game ELO est** in Player stats says how strongly each player is playing this
+game, on the scale of the ratings above: Prince is 1000. It opens at the
+player's own rating, moves with how the game goes for it, and ends above that
+rating for whoever wins and no higher than it for everybody else. It changes no
+rating.
 
-An Ancient start gets a first reading on turn 10 at Online speed, 14 on
-Quick, 20 on Standard, 30 on Epic and 60 on Marathon. A dash means too
-early, missing figures, an eliminated seat or an unsupported start. Hover
-for details. Each new turn updates a short and a long moving average.
-Gaining ground faster than the benchmark lifts the estimate. A one-turn
-spike has less effect as the game goes on. The browser keeps these averages
-only for the current view. Opening a game partway through, rewinding or
-changing viewpoint starts a fresh estimate from that position.
+### How far one game moves it
 
-### How the estimate was checked
+    Game Elo = own rating + 220 x (chance of winning now - chance at the start)
+                          + 160 x (share of rivals finished ahead of now - at the start)
 
-The [standings code](../web/assets/app_standings.js) compares a weighted
-geometric mean of score (80%), production (10%), military and faith (3%
-each), science and culture (2% each). It adds 20, 15, 80, 6, 4 and 4
-respectively before taking logs to keep small opening numbers stable.
-At each Online turn it interpolates the five benchmark curves, extending
-the last 30 turns' trend beyond turn 180. It compares log output with the
-curve for the seat's handicap, as priced separately by
-[`handicap_elo`](../src/odds.rs). Between packages it interpolates in
-log output. Outside the measured range it credits or deducts the
-difference in handicap points from the nearest benchmark.
+This is the update a rating gets for one game, with a large step, applied to
+the forecast in place of the result. Both terms count what was expected, so an
+upset moves a player further than a favourite's win. When the game ends the
+forecast is the result: the winner has beaten everybody, and the others stand
+in the order of how close to winning each of them was. The rule is the same for
+all of them, with one exception that keeps the promise above: a loser is never
+credited for having expected little.
 
-The Prince-to-Deity gap sets a scale of 944 points, as in the
-[Civ VI report](CIV6_WORKSHOP.md). Departures from 1000 get half weight
-at Online turn 25. The estimate approaches a range of 400 to 2600 and
-rounds to tens. Use it as a reading of development, especially when a
-smaller empire is close to winning a particular victory race.
+No game moves anybody more than 380 points, and most move them far less. 220
+and 160 were chosen, not fitted: they put a 1500 player who wins one of these
+six-player games near 1700, and spread the other five over the 160 below
+their own ratings.
 
-We used the report's 824 six-player Online Continents games from ledger
-`2204c6eb6013987b46f81110217e31954ec43ec3`. Take all Prince through
-Immortal games and the last 100 Deity games in ledger order. Within each
-difficulty, leave every third game out of the curves. For the other 228
-games take the first state per turn, turns 10–180. Each visible Firaxis
-rival contributes its mean log output within two turns of each checkpoint.
-The curves store the exponentiated median, rounded to two decimals. The
-111 left out and the preceding 160 Deity games informed the choice of
-weights. On the 111, the five groups' median rival estimates on turns
-150–180 ranged from 1015 to 1030 after adjusting for bonuses.
+### The forecast
 
-The first 325 Deity games were held out of those choices. At ten-turn
-checkpoints from 30 to 180, pair each eventual CIVVIS win with each loss
-still playing at the same turn. The winning run had the higher estimate
-in 81.4% of comparisons, giving ties half credit. Score alone got 81.3%
-and the report's score, science and culture blend got 74.4%. At turns
-10, 15 and 20 the estimate got only 57.9%. These comparisons reuse games,
-and 48 of the 50 wins were Religious or Diplomatic. This checks how the
-estimate orders runs. Across visible
-seats, 114,170 of 114,757 consecutive updates on turns 101–180 moved by
-at most 10 points. Other speeds, maps, rules and human play remain
-uncalibrated.
+[`src/game_elo.rs`](../src/game_elo.rs) reads the numbers in
+[`data/game_elo.json`](../data/game_elo.json), which
+[`tools/game_elo/fit.py`](../tools/game_elo/fit.py) fits to finished self-play
+games. Of each player it takes the Score, military strength, cities, techs,
+civics, the yields, Diplomatic Victory points, how soon it can win by its
+nearest victory, its rating, and the bonuses of its difficulty. All are read
+against the players still in the game. How much each counts goes from an
+opening's value to an ending's as the nearest victory comes closer. No weight
+is negative, so having more of something never lowers a reading.
+
+The numbers are fitted for each kind of table, because a rating is not worth
+the same at all of them:
+
+| Table | What a point of rating is worth |
+| --- | --- |
+| Two players | 0.9 |
+| Four players | 1.0 |
+| Six players | 1.1 |
+| Eight players | 0.9 |
+| Two players, the other the site's own rival | 1.0 |
+| Four players, the others the site's own rivals | 2.4 |
+| Six players, the others the site's own rivals | 3.3 |
+| Six players, a difficulty's bonuses in play | 2.4 |
+| Six players, no Religious victory | 0.9 |
+
+(1 is the textbook Elo curve.) In the first four rows and the last a point is one of
+how the agents play now, below. In the others it is one of the published rating. A
+table where one player sits down with the site's own rivals, as a person does unless
+they choose others, is a kind of its own, with bonuses or without: read with the other
+tables where somebody has a bonus, the forecast there was a tenth worse. A kind of
+table starts from what all the games say and moves as far as its own games
+push it. Where the turn limit is close and nobody will win before it, the
+Score counts for more and more.
+
+The published clocks are not all as good as each other. Before turn 125 three
+in five religious wins said to be 10 to 20 turns off come about then, and
+after turn 150 one in nine. So a religious win is read as a fifth nearer than
+its clock says, and after turn 75 as a quarter of a turn further off for each
+turn that passes, by at most as many turns as the clock names. A Domination
+win is read as 1.6 times as far off.
+
+The same forecast is the **NOW** column and the odds in a civilization's
+dossier. The Mercy Rule keeps the odds it was measured with
+(`src/odds.rs`).
+
+### How the agents play now
+
+The agents change every day, and a published rating is the mean of the last four
+daily runs, so it follows them days late. With six players at Prince and every
+victory on, LeapOfFaith won 19%, 36%, 58% and 78% of its tables in the runs of
+2026-12-25 to 28, and SwingVote 45%, 41%, 20% and 8%. Their ratings were 1585 and
+1564. Nor does one number say how an agent does with two players and with six, or
+with a victory turned off.
+
+So between agents, where nobody has a bonus, the chances go by
+[`data/strategy_elo_form.json`](../data/strategy_elo_form.json). It has each agent's
+strength at each of the 13 measured kinds of table after the newest run.
+[`tools/game_elo/form.py`](../tools/game_elo/form.py) reads it off the published game
+logs, a day at a time, and `tools/elo_run.py publish` runs that after every refresh. A
+table is read as the kind nearest to it, by its players and then by its victories. No
+page shows these numbers. The **ELO** column is still the published rating, and Game
+Elo still starts from it.
+
+Log loss on tables between agents, by the published rating and by this:
+
+| Online turns | Six players, every victory | | Two players | | Four players | |
+| --- | --- | --- | --- | --- | --- | --- |
+| | rating | now | rating | now | rating | now |
+| 5 to 25 | 1.16 | 1.00 | 0.48 | 0.45 | 0.96 | 0.91 |
+| 25 to 50 | 1.01 | 0.90 | 0.49 | 0.46 | 0.94 | 0.90 |
+| 50 to 75 | 0.84 | 0.80 | 0.45 | 0.45 | 0.88 | 0.86 |
+| 75 to 100 | 0.73 | 0.72 | 0.45 | 0.45 | 0.83 | 0.83 |
+| 100 to 125 | 0.66 | 0.66 | 0.41 | 0.41 | 0.88 | 0.88 |
+| 125 to 150 | 0.73 | 0.73 | 0.32 | 0.33 | 0.81 | 0.81 |
+| 150 and later | 0.74 | 0.73 | 0.25 | 0.26 | 0.68 | 0.68 |
+
+The next rating run (2026-12-29) was played after all of that was fitted. Log loss of
+**START** on its tables, by the ratings and by the strengths of the day before:
+
+| Table | Tables | An even chance | By rating | By this | Change |
+| --- | --- | --- | --- | --- | --- |
+| Four players, every victory | 480 | 1.386 | 1.004 | 0.931 | −0.073 ± 0.016 |
+| Four players, no Diplomatic | 480 | 1.386 | 1.023 | 0.972 | −0.051 ± 0.011 |
+| Six players, every victory | 180 | 1.792 | 1.195 | 0.950 | −0.244 ± 0.044 |
+| Six players, no Diplomatic | 180 | 1.792 | 1.414 | 1.219 | −0.195 ± 0.040 |
+| Six players, no Diplomatic or Religious | 180 | 1.792 | 1.518 | 1.472 | −0.046 ± 0.019 |
+| Six players, Science alone | 180 | 1.792 | 1.522 | 1.435 | −0.087 ± 0.025 |
+| Six players, Culture alone | 180 | 1.792 | 1.523 | 1.433 | −0.090 ± 0.025 |
+| Six players, Religious alone | 180 | 1.792 | 1.636 | 1.454 | −0.182 ± 0.054 |
+| Six players, Diplomatic alone | 180 | 1.792 | 1.484 | 1.418 | −0.066 ± 0.028 |
+| Six players, Domination alone | 180 | 1.792 | 1.518 | 1.499 | −0.018 ± 0.019 |
+| Six players, Score alone | 180 | 1.792 | 1.546 | 1.474 | −0.072 ± 0.016 |
+| Two players, every victory | 540 | 0.693 | 0.474 | 0.434 | −0.040 ± 0.010 |
+| Two players, no Religious | 540 | 0.693 | 0.508 | 0.377 | −0.131 ± 0.008 |
+
+Over all 3,660 tables the change is −0.091 ± 0.006. For Domination alone it could be chance.
+
+The strengths are told from the middle agent, at 1500. The site's own rival plays in no
+rating run and keeps the number the fit gave it on this scale, so it is taken to keep pace
+with the middle agent. Told from `stock`, as they first were, the others rose by 100 to 165
+points at that run and the site's own rival was said to win 21% of the four-player tables
+where it had won 36%. Now it is said to win 37%.
+
+A table has one winner, and one daily run is only some 180 six-player tables of a kind.
+So a rating run also writes down each seat's `finish` ("In self-play", below), and who
+finished ahead of whom behind the winner counts for a quarter of a win, with 0.4 of a
+strength taken to show in it. Runs before 2026-12-29's have no `finish` and count by
+their winners alone. Log loss on who wins other tables, by strengths learned from so many:
+
+| Tables | Six players: wins | and placings | Four players: wins | and placings |
+| --- | --- | --- | --- | --- |
+| 90 | 1.081 | 1.052 | 0.964 | 0.950 |
+| 180 | 1.050 | 1.036 | 0.940 | 0.934 |
+| 360 | 1.033 | 1.026 | 0.926 | 0.926 |
+
+That is the mean of 60 draws from 2,666 and 1,650 tables played at one version, whose
+last boards were read by the model fitted to them among others. Counted as much as a win,
+with a strength showing whole, the placings did worse than the wins alone in every row.
+The published ratings go by wins only.
+
+A table where somebody has a bonus goes by the published rating. These strengths would
+mislead there: with six players, and one rival holding the bonuses of Emperor to Deity,
+SwingVote won 36% of its tables in those four runs and LeapOfFaith 16%.
+
+### A player nobody has rated
+
+A person has no rating. The reading takes them at first to be as strong as
+their rivals, without the rivals' bonuses, and then more and more for the
+agents who hold such an empire against such rivals by that turn (`play` in the
+file), as games with one rated agent among the site's own rivals show it. The
+dossier says which rating that is. Because it is rough, the chances
+are averaged over the ratings it could as well be. The first reading comes on
+turn 10 at Online speed, 14 on Quick, 20 on Standard, 30 on Epic, 60 on
+Marathon, and 250 and 500 at the two speeds above it.
+
+How far a person may be from their rivals before any turn is played is not
+something recorded games can say. It is set to 350 points either way.
+
+"CIVVIS default", the agent in every rival seat unless another is chosen, has
+no published rating. The fit gives it one from the tables it sat at, and a strength
+among agents at four players and at six.
+
+### How it was checked
+
+Every figure here is for games the fit was not shown: a fifth of the games is
+held out at a time. There are 15,255 of them, at two to eight players, with
+and without a difficulty's bonuses, and with every victory but Score turned off
+in some. Only the four numbers for the clocks were chosen on all of them.
+2,499 are tables like a person's: one rated agent among the site's own
+rivals, at every difficulty from Warlord to Deity.
+
+How well the chances foretell the winner, as log loss (lower is better, and 0
+is certainty about the right one). "Before" is the forecast the **NOW** column
+used until 2026-12-29. With the site's own rivals at the table that one took everybody
+for equals:
+
+| Online turns | All, before | All, now | Six players like a person's, before | now |
+| --- | --- | --- | --- | --- |
+| 5 to 25 | 1.27 | 1.07 | 1.73 | 1.35 |
+| 25 to 50 | 1.24 | 0.96 | 1.67 | 0.76 |
+| 50 to 75 | 1.21 | 0.88 | 1.49 | 0.68 |
+| 75 to 100 | 1.14 | 0.83 | 1.28 | 0.68 |
+| 100 to 125 | 1.09 | 0.81 | 1.18 | 0.85 |
+| 125 to 150 | 1.06 | 0.79 | 1.17 | 1.03 |
+| 150 and later | 0.89 | 0.60 | 1.31 | 0.96 |
+
+What the reading says when a game ends, against the formula it replaced (that
+one on 481 of the six-player games):
+
+| At the end of the game | Before | Now |
+| --- | --- | --- |
+| Losers who finish above their own rating | 62% | none |
+| Players rated 1400 to 1600 who finish above 2000 | 16% | none |
+| Winners who finish above their own rating | not measured | all |
+| A winner's average gain | not measured | 178 |
+| A loser's average change | not measured | -47 |
+
+A reading during the game is a fair guess at the final one: for each point it
+stands away from the player's rating, the final one stands 0.86 to 1.07 points
+away on average.
+
+A person's rating is a rougher guess. Agents who sat in a person's place with
+their ratings hidden were placed within 286 points at turns 5 to 25,
+217 at turns 75 to 100 and 189 from turn 150 on (root mean square, six
+players).
+
+With that agent's rating hidden the page still has to say who will win. The log
+loss over all six players was then 1.39 at turns 5 to 25, 0.74 at turns 25 to 50 and
+0.66 at turns 75 to 100. The hidden player's own chance reads high early on: 9% on
+average at turns 5 to 25, where 2% of them won. That is the 350 points either way at
+work. A person may be stronger than any agent that sat there, and these games
+cannot say how many are.
+
+The weakest spots are duels before turn 75, where the board says little more
+than the ratings do, tables of four with the site's own rivals between turns
+75 and 125, and tables without a Diplomatic victory.
+
+### In self-play
+
+Every row of a strategy test (`gene_screen`) carries `finish`: the share of the other
+majors the seat finished ahead of. It is 1 for a win, and otherwise goes by how close
+the last board had each player to winning, which is the place Game Elo counts.
+`tools/deity_gene_screen.py` shows its difference beside the win's, and the Game Elo
+the two add up to (220 for the win, 160 for the finish). A rating run (`strategy_elo`)
+writes the same share for each seat of its tables.
+
+A win says little about five of the six players at a table. How much more the finish
+says, as the number of games it saves: over 5,806 six-player games between agents,
+counting those rated 1400 to 1600, one game told their ratings apart as well by its
+finish as 2.0 games did by who won (95% interval 1.9 to 2.2). Game Elo came to 1.5
+and the place by final Score to 0.4. The finish was read by a model fitted to other games.
+
+This was not shown for a seat that rarely wins. In 1,900 games of one agent among
+stronger house rivals nearly all the wins were one agent's, SwingVote's, and among
+the agents rated above 1300 the finish followed the rating only weakly (correlation
+0.06, against 0.20 for the win). So it counts toward no verdict of the tool.
+
+### Where it does not apply
+
+A later start than the Ancient era, a Tactics arena and a board seen only in
+part get no reading.
+
+### A live game of Civilization VI
+
+A live game of Civilization VI on the page follows the outcome by the same rule, with a
+model of its own ([`civ6.rs`](../src/game_elo/civ6.rs)). It is the one behind
+**Your Elo** in the CIVVIS mod, so the page and the game say the same of the same
+board. [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#how-the-player-estimate-is-calculated)
+has the 1,512 recorded games it was fitted to and how it does on games it never saw.
+
+- The game's own AI is rated by its level, bonuses and all: 1000 at Prince, 1386 at King,
+  1662 at Emperor, 1866 at Immortal and 1944 at Deity. A level outside those has the
+  nearest one's rating.
+- The seat that plays against it, a person's or our agent's, is read from the empire it
+  built. Winning makes it worth at least the strongest rival it beat.
+- A rival has a reading once our seat has met it. Nobody has one before turn 10 at
+  Online speed, after a later start than the Ancient era, or in a team game.
+- **NOW** is the same forecast's chance of winning. On 58 recorded games it was not
+  shown, at turns 30 to 150, our seat won 48%. The forecast averaged 50% with a log loss
+  of 0.50, and the odds it replaced 13% with 1.30.
+- **START** is how often our agent won the recorded games with as many players at that
+  level: 92% at Prince, 58% at Emperor and 22% at Deity with six. For games left out of
+  it the log loss is 0.43. The difficulty's bonuses, which it went by before, said 12%,
+  1% and 0.1%, a log loss of 1.31 over the same games.
+- **NOW** stays at **START** until our seat has met a rival and turn 10 has come. An
+  empire with nothing beside it says little: the forecast's log loss was 1.2 to 1.9 on
+  such boards with six players before turn 100, and START's 0.5 to 0.6.
+
+### Fitting it again
+
+    python3 tools/game_elo/fit.py games.jsonl.gz ... --write
+    python3 tools/game_elo/fit.py games.jsonl.gz ... --check
+
+The second compares the engine's readings with the fit's own, seat by seat.
+[VERSION_CONTROL.md](VERSION_CONTROL.md) says how to play the games on GitHub's
+runners.
+
+`python3 tools/game_elo/civ6.py` does the same for Civilization VI, for the mod and the
+page at once. It reads recorded games and starts none.
 
 ## Where a person sees it
 
