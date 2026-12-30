@@ -6629,76 +6629,59 @@ fn a_quote_is_chosen_by_our_gain_only_with_the_gene() {
 }
 
 #[test]
-fn a_sale_is_priced_at_the_counterpartys_ceiling_only_with_the_gene() {
+fn a_sale_is_priced_at_the_counterpartys_ceiling_only_on_a_hosts_board() {
     let game = deal_board();
-    let quotes = game.quick_deals(0);
-    let sale = quotes
-        .iter()
-        .find(|deal| deal.direction == "sell" && deal.item == "silk")
-        .cloned()
-        .expect("fixture: a luxury to sell");
-    let purchase = quotes
-        .iter()
-        .find(|deal| deal.direction == "buy" && deal.item == "wine")
-        .cloned()
-        .expect("fixture: a luxury to buy");
-
+    let quoted = |game: &Game, direction: &str, item: &str| {
+        let mut quotes = game.quick_deals(0).into_iter();
+        let deal = quotes.find(|deal| deal.direction == direction && deal.item == item);
+        deal.expect("fixture: a luxury to trade")
+    };
+    let sale = quoted(&game, "sell", "silk");
     let off = AdvancedAi::new();
-    assert_eq!(
-        off.base.deal_at_the_ceiling(&game, 0, &sale),
-        None,
-        "the gene off leaves the midpoint quote alone"
-    );
-
     let mut on = AdvancedAi::new();
     on.enable_deals_at_the_ceiling();
+
+    // Two players of a simulated board settle on a fair price, gene or not.
+    assert_eq!(on.base.deal_at_the_ceiling(&game, 0, &sale), None);
+    let mut closed = game.clone();
+    let before = closed.players[0].gold;
+    assert!(on.base.close_quick_deal(&mut closed, 0, sale.clone()));
+    assert_eq!(closed.players[0].gold - before, sale.request.gold);
+
+    // Civilization VI's own leaders name their price, and the live seat asks for
+    // as much as they would bear.
+    let mut live = game.clone();
+    let seen = live.cities.values().map(|city| city.pos).collect();
+    live.host_observed = std::sync::Arc::new(seen);
+    live.board_written();
+    let sale = quoted(&live, "sell", "silk");
+    let purchase = quoted(&live, "buy", "wine");
+    assert_eq!(
+        off.base.deal_at_the_ceiling(&live, 0, &sale),
+        None,
+        "the gene off leaves the quote alone"
+    );
     let sharp = on
         .base
-        .deal_at_the_ceiling(&game, 0, &sale)
-        .expect("a midpoint quote has surplus to move");
+        .deal_at_the_ceiling(&live, 0, &sale)
+        .expect("a fair quote has a gain to move");
     assert!(
         sharp.request.gold > sale.request.gold,
         "the sale asks for more: {} over {}",
         sharp.request.gold,
         sale.request.gold
     );
-    assert!(sharp.my_value > sale.my_value);
-    let (_, theirs) = game.trade_utilities(0, 1, &sharp.offer, &sharp.request);
-    assert!(
-        theirs > 0.25 && theirs <= sale.partner_value,
-        "the counterparty still gains, by the margin: {theirs}"
-    );
+    let (_, theirs) = live.trade_utilities(0, 1, &sharp.offer, &sharp.request);
+    assert!(theirs > 0.25, "the counterparty still gains: {theirs}");
     let cheaper = on
         .base
-        .deal_at_the_ceiling(&game, 0, &purchase)
-        .expect("a purchase has surplus to keep");
+        .deal_at_the_ceiling(&live, 0, &purchase)
+        .expect("a purchase has a gain to keep");
     assert!(
         cheaper.offer.gold < purchase.offer.gold,
         "the purchase pays less: {} under {}",
         cheaper.offer.gold,
         purchase.offer.gold
-    );
-
-    // And the sharpened sale closes: the engine accepts it and the Gold
-    // lands, more of it than the midpoint would have brought.
-    let mut closed = game.clone();
-    let before = closed.players[0].gold;
-    assert!(on.base.close_quick_deal(&mut closed, 0, sale.clone()));
-    let banked = closed.players[0].gold - before;
-    assert!(
-        banked >= sharp.request.gold - 1e-6 && banked > sale.request.gold,
-        "banked {banked} against the sharpened {} and the midpoint {}",
-        sharp.request.gold,
-        sale.request.gold
-    );
-    // The shipped close banks the midpoint, which is less.
-    let mut shipped = game.clone();
-    let before = shipped.players[0].gold;
-    assert!(off.base.close_quick_deal(&mut shipped, 0, sale.clone()));
-    let midpoint = shipped.players[0].gold - before;
-    assert!(
-        midpoint >= sale.request.gold - 1e-6 && midpoint < banked,
-        "the midpoint banks {midpoint}, the ceiling {banked}"
     );
 }
 

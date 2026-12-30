@@ -886,27 +886,27 @@ fn strategic_trade_is_an_immediate_permanent_stockpile_transfer() {
     }
     game.players[0]
         .strategic_resources
-        .insert(crate::name!("iron"), 30.0);
-    let mut iron = DealItems::default();
-    iron.resources.insert("iron".to_string(), 10);
+        .insert(crate::name!("oil"), 30.0);
+    let mut oil = DealItems::default();
+    oil.resources.insert("oil".to_string(), 10);
     let payment = DealItems {
-        gold: 240.0,
+        gold: 110.0,
         ..DealItems::default()
     };
 
-    assert!(game.do_trade(0, 1, &iron, &payment).is_err());
-    assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 30.0);
-    assert_eq!(game.strategic_stockpile(1, crate::name!("iron")), 0.0);
+    assert!(game.do_trade(0, 1, &oil, &payment).is_err());
+    assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 30.0);
+    assert_eq!(game.strategic_stockpile(1, crate::name!("oil")), 0.0);
     game.record_contact(0, 1);
-    game.do_trade(0, 1, &iron, &payment).unwrap();
-    assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 20.0);
-    assert_eq!(game.strategic_stockpile(1, crate::name!("iron")), 10.0);
+    game.do_trade(0, 1, &oil, &payment).unwrap();
+    assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 20.0);
+    assert_eq!(game.strategic_stockpile(1, crate::name!("oil")), 10.0);
     assert!(game.active_trade_deals.is_empty());
 
     game.turn += STANDARD_DEAL_TURNS + 1;
     game.process_trade_deals();
-    assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 20.0);
-    assert_eq!(game.strategic_stockpile(1, crate::name!("iron")), 10.0);
+    assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 20.0);
+    assert_eq!(game.strategic_stockpile(1, crate::name!("oil")), 10.0);
 }
 
 /// A city-state's Mine on Coal brings it Coal from the turn its Suzerain can

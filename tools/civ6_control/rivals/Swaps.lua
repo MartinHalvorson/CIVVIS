@@ -66,6 +66,12 @@ end
 function swapLuxuries(id)
     local player = Players[id]
     if not eligible(player) or not (DealManager and DealManager.GetPossibleDealItems and DealManager.SendWorkingDeal) then return end
+    local function cfgFlag(key)
+        local v = GameConfiguration and GameConfiguration.GetValue and GameConfiguration.GetValue(key)
+        return v == true or v == 1
+    end
+    if cfgFlag("DIPLOMATIC_DEAL") or cfgFlag("NO_TRADING_LUXURIES") then return end
+    local noGold = cfgFlag("NO_TRADING_GOLD")
     local turn, stock, diplo = Game.GetCurrentGameTurn(), player:GetResources(), player:GetDiplomacy()
     local gone, coming, treasury = {}, {}, read(player, "GetTreasury")
     local income = read(treasury, "GetGoldYield", 0) - read(treasury, "GetTotalMaintenance", 0)
@@ -92,7 +98,7 @@ function swapLuxuries(id)
                         local even = 0
                         if kin then even = fairTerms(id, other, wish, mine) end
                         local extra = even and (cash and even * 30 or even)
-                        if even and (even == 0 or income >= 20 + even and (not cash or budget >= extra)) then
+                        if even and (even == 0 or (not noGold and income >= 20 + even and (not cash or budget >= extra))) then
                             offered[key] = turn
                             local terms = {{id, DealItemTypes.RESOURCES, mine, 1}, {other, DealItemTypes.RESOURCES, wish, 1}}
                             if even > 0 then terms[3] = {id, DealItemTypes.GOLD, nil, extra, cash and 0 or 30} end
@@ -107,6 +113,7 @@ function swapLuxuries(id)
             end
             -- Nothing to swap: Gold a turn, and a refusal raises the next offer by two.
             for _, wish in ipairs(take) do
+                if noGold then break end
                 local key = table.concat({id, other, wish}, ":")
                 local last = offered[key]
                 local price, most = 2, 8

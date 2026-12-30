@@ -587,6 +587,8 @@
   .bt-workshop.is-optional .bt-ai-help { border-top-color: var(--border-strong); }
   .bt-workshop.is-optional .bt-ai-help summary { color: var(--accent); }
   .bt-workshop h3, .bt-desktop { margin: 0; color: #fff; font-size: 20px; line-height: 1.3; }
+  .bt-desktop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .bt-desktop-opt { font-size: 13.5px; font-weight: 600; color: var(--gold); }
   .bt-workshop .intro, .bt-workshop .bt-setup-hint { color: #ccddeb; }
   .bt-workshop .bt-kicker { margin-bottom: 5px; color: #91d8ff; }
   .bt-workshop .bt-btn { grid-column: 2; grid-row: 1; align-self: start; justify-content: center; align-items: center; min-height: 46px; }
@@ -632,6 +634,7 @@
     display: inline-block; justify-self: start; padding: 2px 8px; border-radius: 999px;
     font-size: 11px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap;
   }
+  .bt-stat-pill.is-ready { background: #173c44; color: #8ee6df; box-shadow: inset 0 0 0 1px rgba(142, 230, 223, 0.35); }
   .bt-stat-pill.is-active { background: #15412f; color: #7fe0a8; box-shadow: inset 0 0 0 1px rgba(127, 224, 168, 0.35); }
   .bt-stat-pill.is-conn { background: #20374c; color: #a8d8f5; box-shadow: inset 0 0 0 1px rgba(168, 216, 245, 0.3); }
   .bt-stat-pill.is-app { background: #443515; color: #f2ce7c; box-shadow: inset 0 0 0 1px rgba(242, 206, 124, 0.32); }
@@ -1288,8 +1291,9 @@
               <b>Confirm in Reports</b>
               <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
             </div>
-            <div>After a computer turn, open <b>Reports → Global</b> (top-right toolbar in Civ VI) and click the CIVVIS button (shows <b>CIVVIS ready</b> on turn 1, then <b>CIVVIS active</b> once running):</div>
+            <div>After a computer turn, open <b>Reports → Global</b> (top-right toolbar in Civ VI) and click the CIVVIS button:</div>
             <ul class="bt-statuses">
+              <li><span class="bt-stat-pill is-ready">CIVVIS ready</span> <span>turn 1; switches to CIVVIS active after the first AI turn</span></li>
               <li><span class="bt-stat-pill is-active">CIVVIS active</span> <span>built-in CIVVIS engine is issuing orders</span></li>
               <li><span class="bt-stat-pill is-conn">Connected</span> <span>mod sets strategy priorities, Civ VI moves units</span></li>
               <li><span class="bt-stat-pill is-app">CIVVIS app</span> <span>optional desktop app is running the AI</span></li>
@@ -1327,7 +1331,7 @@
                   <span class="bt-mock-tab">Resources</span>
                   <span class="bt-mock-tab is-active">CIVVIS active</span>
                 </div>
-                <div class="bt-mock-sub">Opens <b>Your Elo</b> (offline estimate), <b>Victory pace</b>, and all 8 strategy playbooks.</div>
+                <div class="bt-mock-sub">Opens <b>Your Elo</b> (offline), <b>Victory pace</b>, and all 8 strategy playbooks (shows <b>CIVVIS ready</b> on turn 1).</div>
               </div>
               <div class="bt-screen-cap">Green status confirms the built-in CIVVIS engine is playing.</div>
             </div>
@@ -1591,7 +1595,7 @@
       </div>
       <a class="bt-btn is-battle" href="#desktop-app" title="Jump to the optional Windows and macOS desktop app install steps">Get the CIVVIS app</a>
       <div class="bt-workshop-body">
-        <p class="bt-setup-hint">Runs the planner natively on your computer for faster late-game turns in Gathering Storm, and unlocks Hot Seat play against CIVVIS agents.</p>
+        <p class="bt-setup-hint">Optional — not needed for Single Player. Runs the same CIVVIS planner natively on your computer for faster late-game turns in Gathering Storm, and unlocks Hot Seat play against CIVVIS agents.</p>
         <ul class="bt-quick">
           <li><b>Start in Single Player:</b> open the app, pick <b>Single Player</b> → <b>Play</b>, then start or load any Gathering Storm game. With the Steam mod it uses <b>Choose AI</b> and <b>CIVVIS bonuses</b>; without it, the engine plays every computer opponent.</li>
           <li><b>Same planners as civvis.ai:</b> with version 12 or later of the mod and the latest app, the <b>civvis.ai lineup</b> and named strategies run the same planners that play on civvis.ai (pick <b>Mixed AI Strategies</b> for specialists in Culture, Religion, Science, Diplomacy and Domination).</li>
@@ -1612,8 +1616,8 @@
       </details>
     </section>
 
-    <h3 class="bt-desktop" id="desktop-app">The CIVVIS app</h3>
-    <p class="bt-setup-hint">Choose your computer for Gathering Storm Single Player or Hot Seat.</p>
+    <h3 class="bt-desktop" id="desktop-app">The CIVVIS app <small class="bt-desktop-opt">(optional — not needed for Single Player)</small></h3>
+    <p class="bt-setup-hint">For most Single Player games, use the free <a href="#steam-workshop">Steam Workshop mod above</a> (100% offline, no app). Install the desktop app below only for faster Gathering Storm turns or Hot Seat play.</p>
 
     <!-- Windows, Mac: the visitor's own system is picked when the page
          opens (the script at the end), and a link can name one with
@@ -1779,11 +1783,11 @@
   <footer class="shell site-foot">
     <nav class="foot-cta" aria-label="Next steps">
       <span class="foot-cta-label">Next steps</span>
-      <a class="foot-link is-workshop" href="#steam-workshop">Back to Steam Workshop setup ↑</a>
-      <a class="foot-link" href="../">Watch live simulator</a>
-      <a class="foot-link" href="../debugger">Open AI Debugger</a>
-      <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
-      <a class="foot-link" href="../home/?kind=issue#report">Report a Civ VI mod issue</a>
+      <a class="foot-link is-workshop" href="#steam-workshop" title="Return to the 3-step free Steam Workshop Single Player setup">Back to Steam Workshop setup ↑</a>
+      <a class="foot-link" href="../" title="Watch CIVVIS AI civilizations play full games live in your browser">Watch live simulator</a>
+      <a class="foot-link" href="../debugger" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">Open AI Debugger</a>
+      <a class="foot-link" href="../charts/elo-rankings/" title="Compare no-cheat CIVVIS strategies against Prince–Deity Firaxis AI and AI mods">ELO Rankings</a>
+      <a class="foot-link" href="../home/?kind=issue#report" title="Report a Steam Workshop or Civ VI issue directly — no GitHub account required">Report a Civ VI mod issue</a>
     </nav>
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements">Thanks to the people whose reports improved CIVVIS.</a></p>
   </footer>

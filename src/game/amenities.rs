@@ -713,6 +713,11 @@ impl Game {
         }
     }
 
+    /// How many cities one more kind of luxury gives an Amenity to.
+    pub(super) fn cities_a_luxury_serves(&self, luxury: Name) -> usize {
+        self.cities_served(AmenityNames::get(), luxury)
+    }
+
     /// What `kind` brings to the queue. Every copy counts while the World
     /// Congress says so (`copies`); the two cities Montezuma's own luxuries
     /// serve beyond the rest are added once.
