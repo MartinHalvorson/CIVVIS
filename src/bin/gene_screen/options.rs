@@ -125,8 +125,11 @@ pub(super) fn set_process_switches(args: &[String]) {
     }
     // See `LOOK_AHEAD`.
     if let Some(at) = args.iter().position(|arg| arg == "--look-ahead") {
-        let looks = args.get(at + 1).and_then(|n| n.parse().ok());
-        let _ = LOOK_AHEAD.set(looks.expect("--look-ahead needs a number of looks"));
+        let spec = args.get(at + 1).map_or("", String::as_str);
+        let (looks, switches) = spec.split_once(':').unwrap_or((spec, ""));
+        let _ = civvis::ai::player::look_ahead::SWITCHES
+            .set(switches.split(',').map(str::to_string).collect());
+        let _ = LOOK_AHEAD.set(looks.parse().expect("--look-ahead needs a number of looks"));
     }
     // See `ASSIGNED_LANES_STAY`.
     if present(args, "--assigned-lanes-stay") {

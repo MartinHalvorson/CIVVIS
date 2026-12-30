@@ -32,6 +32,24 @@ const NEAR: i32 = 4;
 
 type Seen = BTreeMap<u32, (Pos, i32)>;
 
+/// Switches of the study, given once: `--look-ahead 102:fresh,near=2`.
+/// `fresh` plans on the board of the turn itself: the control without age.
+/// `forget` gives the seat its memory from before the early plan back.
+/// `units`, `empire`, `none` carry out only those of its orders.
+pub static SWITCHES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+fn told(word: &str) -> bool {
+    SWITCHES
+        .get()
+        .is_some_and(|given| given.iter().any(|one| one == word))
+}
+
+fn near() -> i32 {
+    (0..NEAR)
+        .find(|n| told(&format!("near={n}")))
+        .unwrap_or(NEAR)
+}
+
 fn units(view: &Game, pid: usize, own: bool) -> Seen {
     view.units
         .values()
@@ -48,13 +66,22 @@ fn cities(view: &Game) -> BTreeMap<u32, (usize, i32)> {
 }
 
 pub(super) fn plan(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
+    if !told("fresh") {
+        plan_now(ai, game, pid, turn);
+    }
+}
+
+fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     if ai.look_ahead.looks == 0 || game.winner.is_some() || !game.players[pid].alive {
         return;
     }
     let mut view = game.player_decision_view(pid);
-    view.current = pid;
-    view.turn = turn + 1;
-    view.rest_for_a_look_ahead(pid);
+    if !told("fresh") {
+        view.current = pid;
+        view.turn = turn + 1;
+        view.rest_for_a_look_ahead(pid);
+    }
+    let memory = told("forget").then(|| ai.clone());
     view.set_planning_role(crate::game::PlanningRole::Seat);
     block_refused_city_sites(&mut view, &ai.refused_city_sites);
     if view.observed_settlement_loyalty.is_none() && game.player_has_settler(pid) {
@@ -81,7 +108,11 @@ pub(super) fn plan(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) 
     let orders = view.log.since(begin).cloned().collect();
     let notes = view.players[pid].counters.clone();
     drop(view);
-    game.players[pid].counters.adopt_notes(&notes);
+    if let Some(memory) = memory {
+        *ai = memory;
+    } else {
+        game.players[pid].counters.adopt_notes(&notes);
+    }
     ai.look_ahead.plan = Some(Plan {
         turn: turn + 1,
         orders,
@@ -99,6 +130,11 @@ pub(super) fn play(
     pid: usize,
     refused: &mut Vec<(u32, Item)>,
 ) -> usize {
+    if told("fresh") && ai.look_ahead.looks > 0 {
+        game.flush_deferred_visibility_if_pending();
+        ai.policy_window.open(game, pid);
+        plan_now(ai, game, pid, game.turn - 1);
+    }
     let Some(plan) = ai.look_ahead.plan.take() else {
         return 0;
     };
@@ -130,7 +166,7 @@ pub(super) fn play(
             stirred.extend(game.cities.get(id).map(|city| city.pos));
         }
     }
-    let calm = |pos: Pos| stirred.iter().all(|spot| crate::hex::distance(*spot, pos) > NEAR);
+    let calm = |pos: Pos| stirred.iter().all(|spot| crate::hex::distance(*spot, pos) > near());
     let mut dropped = BTreeSet::new();
     let mut kept: Vec<(usize, Action)> = Vec::new();
     let (mut asked, mut followed, mut fresh_state) = (0i64, 0i64, 0i64);
@@ -145,6 +181,10 @@ pub(super) fn play(
             .any(|word| name.contains(word))
         {
             fresh_state += 1;
+            continue;
+        }
+        let for_unit = told["unit"].is_u64();
+        if self::told("none") || (self::told("units") && !for_unit) || (self::told("empire") && for_unit) {
             continue;
         }
         if let Some(unit) = told["unit"].as_u64().map(|id| id as u32) {
