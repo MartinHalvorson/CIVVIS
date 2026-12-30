@@ -481,6 +481,77 @@ enum SettlementRiskRead<'a> {
     RetreatFromWarOnly,
 }
 
+/// The two rings in the order of hex::disk, with the site itself omitted.
+/// The offsets and their distances are the same for every complete disk.
+struct SiteRings {
+    offsets: [Pos; 18],
+    distance: [i32; 18],
+}
+
+const SITE_RINGS: SiteRings = {
+    let mut rings = SiteRings {
+        offsets: [(0, 0); 18],
+        distance: [0; 18],
+    };
+    let mut next = 0;
+    let mut dq = -2i32;
+    while dq <= 2 {
+        let mut dr = -2i32;
+        while dr <= 2 {
+            let distance = (dq.abs() + dr.abs() + (dq + dr).abs()) / 2;
+            if distance == 1 || distance == 2 {
+                rings.offsets[next] = (dq, dr);
+                rings.distance[next] = distance;
+                next += 1;
+            }
+            dr += 1;
+        }
+        dq += 1;
+    }
+    assert!(next == rings.offsets.len());
+    rings
+};
+
+/// Return the centre's index if the whole disk fits the rectangular grid.
+/// At the seam of a cylinder use the map's canonical position for each slot.
+fn index_site_rings(g: &Game, pos: Pos, out: &mut [(Pos, usize); 19]) -> Option<usize> {
+    let map = &g.map;
+    let width = map.width;
+    let slots = map.tiles.slot_slice();
+    if map.sphere().is_some()
+        || !map.tiles.is_complete_dense()
+        || width <= 4
+        || map.height <= 4
+        || slots.len() != (width * map.height) as usize
+    {
+        return None;
+    }
+    let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
+    if row < 2 || row >= map.height - 2 || col < 0 || col >= width {
+        return None;
+    }
+    let seam = col < 2 || col >= width - 2;
+    if seam && map.topology != crate::world::Topology::Cylinder {
+        return None;
+    }
+    let tiles = map.tiles.values().as_slice();
+    for (entry, &(dq, dr)) in out.iter_mut().zip(&SITE_RINGS.offsets) {
+        let q = pos.0 + dq;
+        let r = pos.1 + dr;
+        let mut x = q + (r >> 1);
+        if seam {
+            if x < 0 {
+                x += width;
+            } else if x >= width {
+                x -= width;
+            }
+        }
+        let index = slots[(r * width + x) as usize] as usize;
+        *entry = (if seam { tiles[index].pos } else { (q, r) }, index);
+    }
+    Some(slots[(row * width + col) as usize] as usize)
+}
+
 impl AdvancedAi {
     /// Native only: the standalone Maya economy does not model the Mutal
     /// modifiers. The current Palace, not a capital lost to conquest, is
@@ -1372,80 +1443,18 @@ impl AdvancedAi {
         forecast_scratch: &mut ForecastScratch,
     ) -> SiteValue {
         let mut indexed_stack = [(Pos::default(), 0usize); 19];
-        let mut rings_stack = [0i32; 19];
         let mut indexed_len = 0usize;
-        let mut has_rings = false;
         let mut indexed_overflow: Vec<(Pos, usize)> = Vec::new();
-        let center_idx: Option<usize>;
         let map_tiles = g.map.tiles.values().as_slice();
-        let flat_dense = g.map.sphere().is_none()
-            && g.map.tiles.is_complete_dense()
-            && g.map.width > 4
-            && g.map.height > 4
-            && g.map.tiles.slot_slice().len() == (g.map.width * g.map.height) as usize;
-        let (ccol, crow) = if flat_dense {
-            crate::hex::axial_to_offset(pos.0, pos.1)
-        } else {
-            (-1, -1)
-        };
-        if flat_dense
-            && crow >= 2
-            && crow < g.map.height - 2
-            && (ccol >= 2 && ccol < g.map.width - 2)
-        {
-            let width = g.map.width;
-            let slots = g.map.tiles.slot_slice();
-            center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
-            has_rings = true;
-            for dq in -2..=2 {
-                let lo = (-2i32).max(-dq - 2);
-                let hi = 2i32.min(-dq + 2);
-                let q = pos.0 + dq;
-                for dr in lo..=hi {
-                    if dq != 0 || dr != 0 {
-                        let r = pos.1 + dr;
-                        let p = (q, r);
-                        let col = q + (r >> 1);
-                        let idx = slots[(r * width + col) as usize] as usize;
-                        indexed_stack[indexed_len] = (p, idx);
-                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
-                        indexed_len += 1;
-                    }
-                }
-            }
-        } else if flat_dense
-            && g.map.topology == crate::world::Topology::Cylinder
-            && crow >= 2
-            && crow < g.map.height - 2
-            && ccol >= 0
-            && ccol < g.map.width
-        {
-            let width = g.map.width;
-            let slots = g.map.tiles.slot_slice();
-            center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
-            has_rings = true;
-            for dq in -2..=2 {
-                let lo = (-2i32).max(-dq - 2);
-                let hi = 2i32.min(-dq + 2);
-                let q = pos.0 + dq;
-                for dr in lo..=hi {
-                    if dq != 0 || dr != 0 {
-                        let r = pos.1 + dr;
-                        let mut col = q + (r >> 1);
-                        if col < 0 {
-                            col += width;
-                        } else if col >= width {
-                            col -= width;
-                        }
-                        let idx = slots[(r * width + col) as usize] as usize;
-                        indexed_stack[indexed_len] = (map_tiles[idx].pos, idx);
-                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
-                        indexed_len += 1;
-                    }
-                }
-            }
+        let center_idx;
+        let precomputed_rings;
+        if let Some(index) = index_site_rings(g, pos, &mut indexed_stack) {
+            center_idx = Some(index);
+            indexed_len = SITE_RINGS.offsets.len();
+            precomputed_rings = Some(SITE_RINGS.distance.as_slice());
         } else {
             center_idx = g.map.tiles.index_of(pos);
+            precomputed_rings = None;
             let fallback_disk = g.wdisk(pos, 2);
             for &p in &fallback_disk {
                 if p == pos {
@@ -1471,8 +1480,6 @@ impl AdvancedAi {
         } else {
             indexed_overflow.as_slice()
         };
-        let precomputed_rings =
-            (has_rings && indexed_overflow.is_empty()).then_some(&rings_stack[..indexed_len]);
         let (fresh, coastal) = match center_idx {
             Some(idx) => g.city_site_water_indexed(pos, idx, mohenjo_daro),
             None => g.city_site_water(pid, pos),
@@ -3764,6 +3771,8 @@ mod maya_ring_tests;
 mod native_scout_retreat_tests;
 #[cfg(test)]
 mod preview_tests;
+#[cfg(test)]
+mod rings_tests;
 #[cfg(test)]
 mod rival_city_fog_tests;
 
