@@ -312,6 +312,10 @@ fn with_three_to_six_players_it_is_left_for_the_congress() {
     }
     let (eight, ai) = level_among(8, 75);
     assert_eq!(lane(&eight, &ai), VictoryTarget::Culture, "eight players");
+    let (mut ten, ai) = level_among(10, 75);
+    assert_eq!(lane(&ten, &ai), VictoryTarget::Science, "ten players");
+    ten.victory_conditions.science = false;
+    assert_eq!(lane(&ten, &ai), VictoryTarget::Culture, "Science is closed");
     let (mut g, ai) = level_among(3, 75);
     assert_eq!(lane(&g, &ai), VictoryTarget::Diplomacy);
     g.turn = 74;

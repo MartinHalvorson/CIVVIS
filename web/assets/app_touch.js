@@ -12,7 +12,7 @@
   function wordsAt(target) {
     for (let node = target; node && node.getAttribute && node !== document.body; node = node.parentNode) {
       const drawn = [...node.children].find(child => child.nodeName.toLowerCase() === "title");
-      const words = node.getAttribute("title") || (drawn && drawn.textContent) ||
+      const words = node.getAttribute("title") || node.getAttribute("data-tip") || (drawn && drawn.textContent) ||
         (node.matches("button,[role=button],[role=img]") && !node.textContent.trim() && node.getAttribute("aria-label"));
       if (words && words.trim()) return {node, words: words.trim()};
       if (node.matches(ACTS)) return null;
@@ -26,6 +26,9 @@
   }
   function show({node, words, x, y}) {
     hide();
+    // A figure of Player stats has a box of its own (`showHudStat`).
+    const figure = typeof window.showHudStat === "function" && node.closest("#playerhud .diplomacy-card [data-hud-col]");
+    if (figure) return void window.showHudStat(figure);
     box = document.createElement("div");
     box.className = "touch-words";
     box.setAttribute("role", "status");
@@ -69,7 +72,13 @@
     if (touch && !held && !touch.acts) show(touch);
     letGo();
   }, true);
-  // Reading what a button does must not do it.
+  // Reading what a button does must not do it, and Player stats, the tracker
+  // and the dossiers act on the press, which comes when the finger lets go.
+  addEventListener("mousedown", event => {
+    if (!held) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   addEventListener("click", event => {
     if (!held) return;
     held = false;

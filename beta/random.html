@@ -1391,7 +1391,7 @@
          (this file opened as it is committed, or a build that could not
          read the figures) stays folded away; with none, the one sentence. -->
     <p class="rnd-empty" id="rnd-empty">This copy of the page has no figures. They are written in when the site is published.</p>
-    <details class="rnd-toc" id="rnd-toc" hidden><summary></summary><nav aria-label="Jump to a chart"></nav></details>
+    <details class="rnd-toc" id="rnd-toc" hidden><summary title="Open the jump list of all unreviewed AI-generated charts grouped by question"></summary><nav aria-label="Jump to a chart"></nav></details>
     <div class="rnd-record" id="random-moved">
       <section class="rnd-group rnd-insights" id="rnd-insights" data-slot="insights-data" aria-labelledby="rnd-insights-from" hidden>
         <h2 class="rnd-from" id="rnd-insights-from">From AI Insights</h2>
@@ -3610,11 +3610,39 @@
     // `floor` starts the scale above zero, for turns that never come early.
     // `ranged`: the figures are shares of the games (`shares`), whose 95%
     // range is worked out here. It runs from its first point to its last.
+    const TH_TIPS = {
+      "Week of": "Monday start date (UTC) of the week’s games",
+      "Games": "Number of recorded games counted in this row",
+      "Won": "CIVVIS win rate across games in this row",
+      "Leader": "Civilization VI leader encountered in these games",
+      "Turn": "Game turn number (Online speed)",
+      "Still open": "Share of games still underway at this turn (no opponent has won yet)",
+      "Attacked us": "Share of games where this opponent attacked CIVVIS on CIVVIS territory within 20 turns",
+      "Became a friend": "Share of games where this leader became a Declared Friend or Ally",
+      "95% range": "95% confidence interval for the adjacent percentage",
+      "Cities at 50": "Median CIVVIS city count at turn 50",
+      "Rival at 50": "Median city count of the leading opponent at turn 50",
+      "Invaded before 50": "Share of games where CIVVIS was attacked before turn 50",
+      "Spaceport": "Share of games where CIVVIS completed a Spaceport",
+      "Science at t100": "Median CIVVIS Science per turn at turn 100",
+      "Cities": "Median CIVVIS city count at turn 100",
+      "With a Campus": "Share of CIVVIS cities with a completed Campus by turn 100",
+      "Citizens per city": "Median population per CIVVIS city at turn 100",
+      "Science": "Games won by Science Victory",
+      "Culture": "Games won by Culture Victory",
+      "Religious": "Games won by Religious Victory",
+      "Diplomatic": "Games won by Diplomatic Victory",
+      "Domination": "Games won by Domination Victory",
+      "Score": "Games won by Score Victory at the turn limit",
+    };
+    const thTip = (label) => TH_TIPS[label] || "";
     const table = (heads, lines) => {
       const t = el("table", "civ-gap-table"), thead = el("thead"), tbody = el("tbody"), head = el("tr");
       for (const h of heads) {
         const th = el("th", "", h);
         th.scope = "col";
+        const tip = thTip(h);
+        if (tip) th.title = tip;
         head.append(th);
       }
       thead.append(head);
@@ -3949,7 +3977,7 @@
       document.getElementById("civ-leaders-says").textContent = says.length ? says.join(". ") + "." : "No leader is clear of the average yet.";
       document.getElementById("civ-leaders-fewest").textContent = known.fewest;
       const table = el("table", "civ-gap-table"), head = el("tr"), thead = el("thead"), body = el("tbody");
-      for (const name of ["Leader", "Games", "Attacked us", "95% range", "Became a friend", "95% range"]) { const th = el("th", "", name); th.scope = "col"; head.append(th); }
+      for (const name of ["Leader", "Games", "Attacked us", "95% range", "Became a friend", "95% range"]) { const th = el("th", "", name); th.scope = "col"; const tip = thTip(name); if (tip) th.title = tip; head.append(th); }
       thead.append(head);
       for (const [, full, games, a, b] of known.rows) {
         const tr = el("tr");
@@ -4009,7 +4037,7 @@
           return item;
         }).filter(Boolean));
         const table = el("table", "civ-gap-table"), head = el("tr"), thead = el("thead"), body = el("tbody"), used = HOW.map((_, i) => i).filter((i) => beat.kinds[i]);
-        for (const name of ["Leader", "Games", "Won", "95% range", ...used.map((i) => HOW[i][0])]) { const th = el("th", "", name); th.scope = "col"; head.append(th); }
+        for (const name of ["Leader", "Games", "Won", "95% range", ...used.map((i) => HOW[i][0])]) { const th = el("th", "", name); th.scope = "col"; const tip = thTip(name); if (tip) th.title = tip; head.append(th); }
         thead.append(head);
         for (const [, full, games, [rate, low, high], how, clear] of rows) {
           const tr = el("tr");
@@ -4187,7 +4215,7 @@
         return row;
       }));
       const table = el("table", "civ-gap-table"), head = el("tr"), thead = el("thead"), body = el("tbody");
-      for (const name of ["Turn", "Still open", "95% range", ...used.map((i) => HOW[i][0])]) { const th = el("th", "", name); th.scope = "col"; head.append(th); }
+      for (const name of ["Turn", "Still open", "95% range", ...used.map((i) => HOW[i][0])]) { const th = el("th", "", name); th.scope = "col"; const tip = thTip(name); if (tip) th.title = tip; head.append(th); }
       thead.append(head);
       for (let i = 0; i <= last; i += 10) {
         if (open[i] > 99.4 && i + 10 <= last && open[i + 10] > 99.4) continue;

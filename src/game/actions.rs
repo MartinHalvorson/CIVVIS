@@ -6471,12 +6471,12 @@ impl Game {
 
     /// Whether `city` is a seat no deal moves: a civilization's first Capital (`41ecd8`), or
     /// the city with the Palace (`41f05c`). One held by occupation may go back.
-    fn city_is_kept_out_of_deals(&self, city: &City) -> bool {
+    pub(super) fn city_is_kept_out_of_deals(&self, city: &City) -> bool {
         let first_capital = city.is_capital && self.players[city.original_owner].is_major();
         city.occupied_from.is_none() && (first_capital || self.city_has_palace(city))
     }
 
-    fn city_bears_damage(&self, city: &City) -> bool {
+    pub(super) fn city_bears_damage(&self, city: &City) -> bool {
         let walls = self.city_max_wall_hp(city);
         city.hp < 200
             || city.wall_hp < walls
@@ -6519,7 +6519,10 @@ impl Game {
         // exchange must still pay both sides; the AI never gives without
         // receiving (`gifts_given` is the counter that says so).
         let gift = request.is_empty();
-        if utilities.1 <= 0.25 || (!gift && utilities.0 <= 0.25) {
+        // What the goods are worth to a person is for them to say, as it is
+        // when a rival asks them (`trade_still_stands`).
+        let content = gift || utilities.0 > 0.25 || self.is_human_seat(from);
+        if utilities.1 <= 0.25 || !content {
             return Err("both civilizations must benefit from the trade".into());
         }
         Ok(utilities)
