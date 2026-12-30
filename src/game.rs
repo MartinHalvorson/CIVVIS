@@ -7724,6 +7724,10 @@ fn is_zero_f64(value: &f64) -> bool {
     *value == 0.0
 }
 
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
+}
+
 fn is_unset_turn(value: &u32) -> bool {
     *value == 0
 }
@@ -9588,6 +9592,10 @@ pub struct Player {
     pub holy_city: Option<u32>,
     #[serde(default)]
     pub religion_beliefs: Vec<Name>,
+    /// Non-pantheon religion beliefs reported by a modded host that fall outside
+    /// the vanilla belief tables (e.g. Religion Expanded, Harmony in Diversity).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub host_unmapped_religion_beliefs: usize,
     /// Beliefs of other founders' religions that Mvemba a Nzinga has a founder's
     /// share in (`game/borrowed_beliefs.rs`).
     #[serde(default)]
@@ -9898,6 +9906,7 @@ impl Player {
             religion: None,
             holy_city: None,
             religion_beliefs: Vec::new(),
+            host_unmapped_religion_beliefs: 0,
             borrowed_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,

@@ -282,3 +282,61 @@ fn an_embarked_spreader_can_sail_around_a_raider_on_the_direct_approach() {
     assert_eq!(game.units[&unit].pos, DETOUR_SIDE);
     assert_eq!(game.units[&unit].charges, 3);
 }
+
+/// A spreader that has been on every safe tile beside it this turn goes nowhere, whatever the
+/// city. It stays, and its hold is recorded exactly when some city of the list had it held.
+#[test]
+fn a_march_with_every_safe_step_refused_stays_and_records_its_hold() {
+    let (game, mine, _, _) = chased().expect("a land tile at the edge of the Apostle's reach");
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_spreader_steps_out_of_the_apostle();
+    ai.enable_stalled_spreader_braves_the_march();
+    ai.base.whole_turn_backtrack_guard = true;
+    let land = |game: &Game, pos: &Pos| {
+        let tile = &game.map.tiles[pos];
+        game.rules.is_passable(tile) && !game.rules.is_water(tile)
+    };
+    let (mut held, mut passed) = (0, 0);
+    let stands: Vec<Pos> = game.wdisk(game.units[&mine].pos, 4).into_iter().collect();
+    for here in stands {
+        if !land(&game, &here) || !game.unit_ids_at(here).is_empty() {
+            continue;
+        }
+        let mut game = game.clone();
+        game.players[0].religion = Some("buddhism".into());
+        game.relocate(mine, here);
+        game.units.get_mut(&mine).unwrap().moves_left = 2.0;
+        let ctx = ai.apostle_march_context(&game, 0, mine);
+        if !ctx.active || ctx.safe_legal_nbrs.tiles.is_empty() {
+            continue;
+        }
+        let trail = (game.turn, game.nbrs(here).to_vec());
+        ai.base.last_path_step_from.borrow_mut().insert(mine, trail);
+        let mut sites: Vec<Pos> = game.wdisk(here, 6).into_iter().collect();
+        sites.retain(|to| game.wdist(here, *to) >= 3 && land(&game, to));
+        for sites in sites.chunks(3) {
+            let mut game = game.clone();
+            for to in sites {
+                game.found_city_for(1, *to, None);
+            }
+            let ctx = ai.apostle_march_context(&game, 0, mine);
+            // In reach where it stands it flees, and marches on no city.
+            let flees = ai.religious_unit_evades_apostles(&mut game.clone(), 0, mine);
+            if ctx.safe_legal_nbrs.tiles.is_empty() || flees.is_some() {
+                continue;
+            }
+            let holds = sites.iter().any(|to| {
+                let pick = ai.pick_apostle_aware_step(&game, 0, mine, *to, 1, &ctx);
+                matches!(pick, Some(Some(ApostleMarchDecision::Hold { .. })))
+            });
+            ai.spreader_hold_streaks.borrow_mut().clear();
+            assert!(!ai.advanced_missionary_step(&mut game, 0, mine, true));
+            assert_eq!(game.units[&mine].pos, here);
+            let recorded = ai.spreader_hold_streaks.borrow().contains_key(&mine);
+            assert_eq!(recorded, holds, "{here:?} to {sites:?}");
+            held += usize::from(holds);
+            passed += usize::from(!holds);
+        }
+    }
+    assert!(held > 5 && passed > 5, "{held} {passed}");
+}

@@ -38,7 +38,7 @@ impl AdvancedAi {
     /// Record that the march held `uid` this turn. Several holds in one turn
     /// (one per target tried) count once. Nothing with the gene off.
     pub(super) fn record_spreader_hold(&self, g: &Game, uid: u32) {
-        if !(self.stalled_spreader_braves_the_march || self.large_no_barbarians_planning_game(g)) {
+        if !self.records_spreader_holds(g) {
             return;
         }
         let mut streaks = self.spreader_hold_streaks.borrow_mut();
@@ -50,11 +50,15 @@ impl AdvancedAi {
         }
     }
 
+    pub(super) fn records_spreader_holds(&self, g: &Game) -> bool {
+        self.stalled_spreader_braves_the_march || self.large_no_barbarians_planning_game(g)
+    }
+
     /// Whether `uid`, on a Religion seat, has been held [`STALL_TURNS`] turns
     /// running and is still within [`BRAVE_TURNS`] of its last hold. `false`
     /// with the gene off.
     pub(super) fn spreader_braves_the_march(&self, g: &Game, uid: u32) -> bool {
-        if !(self.stalled_spreader_braves_the_march || self.large_no_barbarians_planning_game(g))
+        if !self.records_spreader_holds(g)
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
         {
             return false;

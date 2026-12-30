@@ -363,6 +363,8 @@ impl AdvancedAi {
             return acted;
         }
         let mut march_ctx = None;
+        // Whether another hold this turn would be no news: see `record_spreader_hold`.
+        let mut hold_noted = !self.records_spreader_holds(g);
         // Whether it can step anywhere at all, once a march got it nowhere.
         let mut cornered = None;
         let mut idx = 0;
@@ -371,7 +373,7 @@ impl AdvancedAi {
             if g.wdist(current, target) <= 1 {
                 return g.apply(pid, &Action::Spread { unit: uid }).is_ok();
             }
-            let ctx = march_ctx.get_or_insert_with(|| self.religious_march_context(g, pid, uid));
+            let ctx = march_ctx.get_or_insert_with(|| self.march_on_cities(g, pid, uid));
             if ctx.apostle.active || ctx.field_active {
                 // Keep one QueryMemo warm across consecutive read-only target
                 // probes until a step or adjacent spread is found.
@@ -379,6 +381,10 @@ impl AdvancedAi {
                 let mut picked_apostle = None;
                 let mut picked_field = None;
                 let mut held_targets = Vec::new();
+                // A march that would refuse every safe step goes nowhere, whatever the city, so
+                // only one it stands beside still matters. A ship's detour asks for the last.
+                let goes_nowhere = ctx.safe_steps().all_refused()
+                    && (ctx.apostle.active || !g.is_embarked(&g.units[&uid]));
                 {
                     let _memo = g.query_memo();
                     while idx < targets.len() {
@@ -387,6 +393,10 @@ impl AdvancedAi {
                         if g.wdist(current, cand) <= 1 {
                             picked_spread = true;
                             break;
+                        }
+                        if goes_nowhere && (hold_noted || !ctx.apostle.active) {
+                            g.forget_road(uid);
+                            continue;
                         }
                         if ctx.apostle.active {
                             if let Some(decision) =
@@ -397,6 +407,7 @@ impl AdvancedAi {
                                         target,
                                     }) => {
                                         held_targets.push(target);
+                                        hold_noted = true;
                                     }
                                     Some(move_decision) => {
                                         picked_apostle = Some(move_decision);

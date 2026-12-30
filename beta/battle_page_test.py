@@ -198,9 +198,10 @@ class SetupPage(unittest.TestCase):
             self.assertIn(note, visible)
         self.assertIn(".bt-workshop .bt-sep { display: none; }", PAGE)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
+        by_name = re.search(r"BY_NAME_ONLY: &\[&str\] = &\[([^\]]*)\]", source)[1]
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
                     for row in re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
-                    if "chassis: Chassis::Deployment" in row]
+                    if "chassis: Chassis::Deployment" in row and re.search(r'id: ("\w+")', row).group(1) not in by_name]
         self.assertEqual(len(deployed), 8)
         roster = said(card.split('<ul class="bt-roster">', 1)[1].split("</ul>", 1)[0])
         for handle in deployed:
