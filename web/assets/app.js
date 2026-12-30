@@ -9614,7 +9614,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         ? oneMoreTurnMarkup(st) : ``;
       // A watched result's answers are one row under its table: watchedResultMenu(), app_standings.js.
       const winnerActions = SPEC
-        ? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)
+        ? watchedResultMenu(st, `${gameStatsButton(st)}${oneMoreTurn}`)
         : `<span class="winner-actions"><button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
@@ -9626,7 +9626,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}</span>`;
-      // A watched result is two lines (turn and time; how, which civ, played by whom), then the count,
+      // A watched result is three lines (turn and time; which civ and how; won by whom), then the count,
       // then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
       const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultCount()
         : `<span class="winner-kicker">${kicker}</span>
