@@ -13218,15 +13218,17 @@ const worldsend = {
 };
 let worldsendPanel = null;
 const WORLDSEND_STYLE = `
+  html.worldsend.worldsend-covers-mini .minimap-frame { visibility: hidden; }
   #worldsend {
     position: fixed; z-index: 30; left: var(--we-left, 16px); top: var(--we-top, 64px);
-    width: min(310px, calc(100vw - 32px)); max-height: min(300px, var(--we-room, 300px), calc(100vh - var(--we-top, 64px) - 70px));
+    width: min(310px, calc(100vw - 32px)); max-height: min(300px, var(--we-room, 300px), calc(100vh - var(--we-top, 64px) - 62px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
-    background: rgba(7, 19, 28, .94); border: 1px solid #2a5560; border-radius: 10px;
+    background: #07131c; border: 1px solid #2a5560; border-radius: 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
   }
   #worldsend[hidden] { display: none; }
+  #worldsend.is-folded { max-height: none; }
   #worldsend.is-folded > :not(.we-head) { display: none; }
   #worldsend .we-head { display: flex; align-items: center; gap: 6px; padding: 7px 9px 6px; border-bottom: 1px solid #1b3a44; }
   #worldsend.is-folded .we-head { border-bottom: 0; }
@@ -13246,6 +13248,10 @@ const WORLDSEND_STYLE = `
   #worldsend .we-t { color: var(--faint, #82958e); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
   #worldsend .we-none { color: var(--faint, #82958e); }
+  @media (max-height: 500px) {
+    #worldsend.is-folded { top: auto; bottom: 66px; max-height: none; }
+    #worldsend:not(.is-folded) { top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100vh - var(--dbg-top, 0px) - 74px); }
+  }
   @media (max-height: 480px) {
     html.worldsend:has(#worldsend:not(.is-folded)) #modeline { visibility: hidden; }
   }
@@ -13335,13 +13341,21 @@ function worldsendPlace() {
   if (panel.style.getPropertyValue("--we-left") !== nextLeft) panel.style.setProperty("--we-left", nextLeft);
   if (panel.style.getPropertyValue("--we-top") !== nextTop) panel.style.setProperty("--we-top", nextTop);
   if (panel.style.getPropertyValue("--we-room") !== nextRoom) panel.style.setProperty("--we-room", nextRoom);
+  const shortWin = innerHeight <= 500;
+  const effTop = shortWin ? (worldsend.folded ? innerHeight - 122 : (area ? area.top : 0) + 8) : top + 10;
+  const effBot = shortWin ? innerHeight - 66 : (worldsend.folded ? effTop + 56 : Math.min(innerHeight - 62, effTop + 260));
+  const coversMini = Boolean(chart && chart.height && chart.left < right && chart.right > left && chart.top < effBot && chart.bottom > effTop);
+  document.documentElement.classList.toggle("worldsend-covers-mini", coversMini);
 }
 
 function worldsendDraw() {
   const panel = worldsendPanel;
   if (!panel) return;
   panel.hidden = !state || !MOBIUS_H;
-  if (panel.hidden) return;
+  if (panel.hidden) {
+    document.documentElement.classList.remove("worldsend-covers-mini");
+    return;
+  }
   worldsendPlace();
   const majors = frontsMajors();
   const lines = worldsend.lines.slice(-WORLDSEND_LINES).reverse();
