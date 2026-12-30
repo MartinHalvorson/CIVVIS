@@ -19099,6 +19099,14 @@ end;
 -- item: at most 30 Favor, a luxury, 10 of a strategic resource, a great work
 -- or that capital. The 28 six-player wars among them ran on for 751 more turns.
 -- At most 100 Favor and three resources or great works.
+-- ★★ HOTSEAT: AN AI'S PEACE MAY LIST ONE SIDE ONLY. rhai5-ffa-20261230T124207Z:
+-- the Cree offered seat 0 peace for nothing at turn 76 with their own peace
+-- item alone, this priced as no peace, and the offer stood unanswered for as
+-- long as that war was read (turn 93). In Series 5 Games 7 to 9 seven such
+-- offers stood 1 to 30 turns. One side's item makes the peace: at turn 77 the
+-- engine enacted seat 3's own proposal to Georgia with seat 3's item alone
+-- (`DiplomacyDeals.log`, deal 1067) and the next frame read no war. Off with
+-- `HotseatOneSidedPeace = false`.
 CivvisTrade.PEACE_FAVOR, CivvisTrade.PEACE_GOODS = 100, 3;
 CivvisTrade.peacePrice = function(deal, pid, other, goods)
 	local count, seen = deal:GetItemCount(), 0;
@@ -19132,7 +19140,9 @@ CivvisTrade.peacePrice = function(deal, pid, other, goods)
 			return nil;
 		end
 	end
-	if seen ~= count or not peace[pid] or not peace[other] then return nil; end
+	if seen ~= count or not (peace[pid] and peace[other]
+			or (peace[pid] or peace[other]) and cfg.HotseatOneSidedPeace ~= false
+				and cfg.Hotseat == true and CivvisTrade.seatKind(other) == "ai") then return nil; end
 	if goods and (price.favor > CivvisTrade.PEACE_FAVOR
 			or price.goods > CivvisTrade.PEACE_GOODS) then return nil; end
 	return price;
@@ -20296,11 +20306,16 @@ end;
 -- than it offered makes the peace, at worst with a gift less.
 -- Returns what differs, one line an item (`side|item|theirs>ours`), and
 -- whether our copy is fair to them: our side the same, their agreements all
--- there, their gifts the same or fewer. A peace's own duration is no term.
+-- there, their gifts the same or fewer. A peace binds both whichever side
+-- lists it (`peacePrice`), so our copy needs one of its two items, and its
+-- duration is no term.
 CivvisTrade.mirrorLacks = function(theirs, ours, pid)
 	local wantGive, wantGet = CivvisTrade.seatSides(theirs, pid);
 	local haveGive, haveGet = CivvisTrade.seatSides(ours, pid);
-	local lacks, fair = {}, true;
+	local lacks, fair, peace = {}, true, false;
+	for _, have in ipairs({ haveGive, haveGet }) do
+		for _, entry in ipairs(have) do peace = peace or entry.name == "MAKE_PEACE"; end
+	end
 	local function name(entry)
 		return table.concat({ entry.type, tostring(entry.name or ""),
 			tostring(entry.instance or entry.city or entry.unit or entry.target or entry.raw or ""),
@@ -20315,7 +20330,8 @@ CivvisTrade.mirrorLacks = function(theirs, ours, pid)
 			local wanted, got = tonumber(entry.amount) or 0, found ~= nil and (tonumber(found.amount) or 0) or nil;
 			if got ~= wanted then
 				lacks[#lacks + 1] = side .. "|" .. name(entry) .. "|" .. wanted .. ">" .. tostring(got or "none");
-				if side == "give" or entry.type == "AGREEMENT" or (got or 0) > wanted then fair = false; end
+				if (side == "give" or entry.type == "AGREEMENT" or (got or 0) > wanted)
+						and not (peace and entry.name == "MAKE_PEACE") then fair = false; end
 			elseif found.duration ~= entry.duration then
 				lacks[#lacks + 1] = side .. "|" .. name(entry) .. "|duration " .. tostring(entry.duration)
 					.. ">" .. tostring(found.duration);
@@ -20323,7 +20339,7 @@ CivvisTrade.mirrorLacks = function(theirs, ours, pid)
 		end
 		for _, entry in ipairs(have) do
 			lacks[#lacks + 1] = side .. "|" .. name(entry) .. "|none>" .. tostring(entry.amount or 0);
-			fair = false;
+			fair = fair and entry.name == "MAKE_PEACE";
 		end
 	end
 	weigh("give", wantGive, haveGive);
@@ -20875,7 +20891,12 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 		return CivvisTrade.aiPeaceSendQueued(pid, subject, turn);
 	end
 	local last = tried[subject];
-	if last ~= nil and turn - last < (tonumber(cfg.PeaceRetryTurns) or 5) then return false; end
+	-- Inside our own retry window only a peace for nothing is answered, and
+	-- only by accepting it (`HotseatOneSidedPeace`, `peacePrice`).
+	local early = last ~= nil and turn - last < (tonumber(cfg.PeaceRetryTurns) or 5);
+	if early and (cfg.HotseatOneSidedPeace == false or not CivvisTrade.aiPeaceAccepts(subject)) then
+		return false;
+	end
 	local theirs, deal = CivvisTrade.seatTheirs(pid, subject);
 	if theirs ~= true or deal == nil then return false; end
 	local price = try(function() return CivvisHotseatAiPeacePrice(deal, pid, subject); end, nil);
@@ -20887,6 +20908,7 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	for _, key in ipairs({ "gold", "gold_per_turn", "towns", "favor", "strategic" }) do
 		asked = asked + (tonumber(price[key]) or 0);
 	end
+	if early and asked > 0 then return false; end
 	if asked > 0 then
 		local hold = try(function() return CivvisHotseatPeaceHold(pid, subject); end, nil);
 		if hold ~= nil and hold.ground == true then
@@ -20926,6 +20948,12 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 			return true;
 		end
 		row.accept_why = why;
+	end
+	if early then
+		tried[subject] = last;
+		row.phase = "accept_not_sent";
+		emit("peace_ai_offer", row);
+		return false;
 	end
 	if ours then
 		row.withdrawn = CivvisK.attempt(function()
