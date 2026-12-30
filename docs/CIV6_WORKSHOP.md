@@ -1043,13 +1043,13 @@ and 27 to 33 with version 17. Three rules keep work out of a rival's turn:
 
 - **The map is read once a round for all rivals.** A plot in the fog reads the
   same for every rival, so the first to come by it reads it for the others
-  (`CivvisTiles.sharedGround`). What a rival sees or owns it still reads
+  (`CivvisSolo.sharedGround`). What a rival sees or owns it still reads
   itself. A change in the fog can reach the later rivals a round late.
 - **Trade offers are searched again only when a Trader stands idle**, or after
-  two turns (`CivvisK.keptSurvey`).
+  two turns (`CivvisSolo.offers`).
 - **A rival plans again within its turn after an attack or for new units and
   cities.** Up to turn 74 newly uncovered ground also counts, but never ground
-  that only came back into sight (`CivvisFrames.newcomers`, `GROUND_LOOKS_TO`).
+  that only came back into sight (`CivvisSolo.newcomers`, `GROUND_LOOKS_TO`).
   In 800 simulated tables half the seats kept to this from turn 75 on. They
   won and scored as much as the other half, within chance.
 
