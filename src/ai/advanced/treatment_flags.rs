@@ -2262,6 +2262,9 @@ impl AdvancedAi {
         /// faith still lacks opens its defensive war while a spreader stands
         /// at its cities, however far its own majority is from turning.
         last_holdout_fights_at_once => enable_last_holdout_fights_at_once, disable_last_holdout_fights_at_once;
+        /// Opt-in gene `converter-gets-no-alliance`; see
+        /// [`Self::converter_bars_alliance`].
+        converter_gets_no_alliance => enable_converter_gets_no_alliance, disable_converter_gets_no_alliance;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;

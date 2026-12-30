@@ -7011,6 +7011,9 @@ pub struct AdvancedAi {
     /// lacks goes to war for the spreaders at its cities without waiting until
     /// its majority is about to turn. Off by default.
     last_holdout_fights_at_once: bool,
+    /// `converter-gets-no-alliance`: the coalition's and the shield's alliance
+    /// offers ask the faith war's pact bar too. Off by default.
+    converter_gets_no_alliance: bool,
     /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
     /// as the Amenity shortage wants.

@@ -332,6 +332,14 @@ impl AdvancedAi {
             || self.local_conversion_wave(g, pid, rival, faith).is_some()
     }
 
+    /// `converter-gets-no-alliance`: the same bar for the two offers that never
+    /// asked it, the coalition's and the shield's. Of 34 simulated four-player
+    /// games a Religion seat won, the last holdout was its ally at the end of
+    /// 13, and in 11 of those it signed after the faith held two of the three.
+    pub(super) fn converter_bars_alliance(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.converter_gets_no_alliance && self.faith_war_v2_bars_pact(g, pid, rival)
+    }
+
     /// `converter-gets-no-pact`: whether `faith`, which `rival` founded, holds
     /// a third civilization or leans on a city of ours. A pact signed after
     /// that outlasts the conversions still missing: of 25 simulated six-player
