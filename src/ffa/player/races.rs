@@ -10,6 +10,8 @@ pub(super) struct Trends(BTreeMap<usize, VecDeque<(u32, i64)>>);
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Finish {
     pub tourism: bool,
+    pub visitor_turns: Option<u32>,
+    pub flight_turns: Option<u32>,
     pub domestic_bar: i64,
     pub space: bool,
     pub converts: bool,
@@ -77,6 +79,10 @@ fn forecast(v: &Game, r: &VictoryRaces, estimate: Option<u32>) -> Finish {
         || enabled.diplomatic && r.diplomatic >= 95.;
     Finish {
         tourism,
+        visitor_turns: estimate.filter(|_| enabled.culture && r.foreign_tourists >= 3),
+        flight_turns: (enabled.science && r.exoplanet_speed > 0.).then(|| {
+            ((r.exoplanet_distance_target - r.exoplanet_distance) / r.exoplanet_speed).ceil() as u32
+        }),
         domestic_bar: r.culture_target.saturating_sub(1),
         space,
         converts,
