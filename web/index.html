@@ -1373,7 +1373,7 @@
   /* Open toward the menu so suggestions stay inside its scroller. */
   #map-search-suggestions {
     position: absolute; left: 0; right: 0; bottom: calc(100% + 5px); z-index: 30;
-    max-height: clamp(70px, 27dvh, 264px); overflow-y: auto; padding: 4px; border: 1px solid #41484c;
+    max-height: clamp(70px, 27dvh, 264px); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid #41484c;
     border-radius: 11px; background: #090b0d; box-shadow: 0 12px 26px #0008;
   }
   #map-search-suggestions[hidden] { display: none; }
@@ -2018,7 +2018,7 @@
   .dossier-window .overlay-close { top: 4px; right: 4px; }
   .civ-dossier {
     flex: 1 1 auto; min-height: 0; margin: 0; padding: 7px 8px 8px;
-    overflow: auto; background: linear-gradient(180deg, #0b1a16f7, #08120fef);
+    overflow: auto; overscroll-behavior: contain; background: linear-gradient(180deg, #0b1a16f7, #08120fef);
     box-shadow: inset 0 -1px #ffffff08;
   }
   .dossier-title { flex: 0 1 auto; overflow: hidden; color: #f1f4ed; font-size: var(--type-body); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
@@ -2750,7 +2750,7 @@
   .save-row input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
   .save-row input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .save-row button { margin: 0; }
-  #saves-list { max-height: 420px; overflow-y: auto; }
+  #saves-list { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
   .save-entry { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
   .save-entry:last-child { border-bottom: 0; }
   .save-entry b { color: var(--text); font-size: var(--type-control); font-weight: 650; }
@@ -3770,7 +3770,7 @@
   .metric { padding: 7px 6px; text-align: center; border-radius: 8px; background: #091310; border: 1px solid #1e332e; }
   .metric b { display: block; color: var(--text); font-size: var(--type-body); }
   .metric span { color: var(--faint); font-size: var(--type-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-  .event-list { flex: 1 1 auto; min-height: 168px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
+  .event-list { flex: 1 1 auto; min-height: 168px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable; }
   .event-list > * { flex: 0 0 auto; }
   .event-item { min-height: 42px; display: grid; grid-template-columns: 25px 1fr; gap: 8px; padding: 8px; border-left: 2px solid #49645a; background: #0b1613; border-radius: 4px 9px 9px 4px; }
   .event-item.important { border-left-color: var(--gold); background: linear-gradient(90deg, #302713, #0b1613 72%); box-shadow: inset 0 0 0 1px #d7b66a18; }
@@ -3804,7 +3804,7 @@
   .log-filter select { width: 100%; min-width: 0; padding: 4px 24px 4px 8px; font-size: var(--type-secondary); }
 
   /* AI decision factors — the selected civilization's live decision history. */
-  .reason-list { flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
+  .reason-list { flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable; }
   .reason-list > * { flex: 0 0 auto; }
   /* Two of the 240 entries show. The rest are not drawn while the list rests at
      its top; scrolled, all have their real height, so that new entries above
@@ -3839,7 +3839,7 @@
   .reason-gap { padding: 5px 8px; border-radius: 5px; background: #1a1410; border: 1px dashed #6b563a; color: #cbb188; font-size: var(--type-label); text-align: center; }
 
   /* War log — compact conflict infoboxes, one per declaration */
-  .war-list { container: war-log / inline-size; flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
+  .war-list { container: war-log / inline-size; flex: 1 1 auto; min-height: 132px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable; }
   .war-list > * { flex: 0 0 auto; }
   .war-card { overflow: hidden; border: 1px solid #6c514b; border-radius: 5px; background: #0b1613; box-shadow: inset 0 0 0 1px #0007; }
   .war-card.ended { border-color: #435e54; }
@@ -4004,7 +4004,7 @@
     --politics-ground: #12211e; --politics-lit: #213a34; --politics-cell: 22px; --politics-disc: #0b1513;
     --politics-head: 100px;
     position: relative; isolation: isolate; overflow: auto; max-width: 100%; max-height: calc(220px + var(--politics-head));
-    overscroll-behavior-x: contain; scrollbar-color: #385148 transparent; scrollbar-width: thin;
+    overscroll-behavior: contain; scrollbar-color: #385148 transparent; scrollbar-width: thin;
   }
   /* Never less than the names along the top and six rows, so a six-player
      world is read whole on any window, plus a scrollbar's width. A larger
@@ -5782,6 +5782,7 @@
   /* A standing rail scrolls down, not across. Its paths trade places as the
      race moves, and the wheel must not be pulled along after one of them. */
   #victoryhud .hud-rail { overflow-x: hidden; overflow-y: auto; overflow-anchor: none; }
+  #victoryhud .hud-rail { overscroll-behavior: contain; }
   #victoryhud .hud-rail::-webkit-scrollbar { width: 3px; height: 3px; }
   /* The game's own clock, up the tracker's left edge: a gold bar that stands
      at the bottom on turn 1 and reaches the top on the last turn (operator,
@@ -7816,6 +7817,10 @@
     text-shadow: 0 1px 4px #000, 0 0 12px #000; pointer-events: none; transition: opacity .4s ease, visibility .4s;
   }
   html.phone-touched #phone-name { opacity: 0; visibility: hidden; }
+  html.phone-stage #dossier-windows:not(:empty) ~ #phone-name,
+  html.phone-stage #phone-name:has(~ #map-controls-dock .phone-button[aria-expanded="true"]) {
+    opacity: 0; visibility: hidden; transition: none;
+  }
   #phone-name > span { display: block; white-space: nowrap; }
   #phone-name b { display: block; margin-bottom: 6px; font: 650 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
   #phone-name b small { font-size: .58em; letter-spacing: .025em; }
@@ -7948,12 +7953,19 @@
 
   /* On its side a phone is wide and short: neither bar needs all of it. */
   @media (orientation: landscape) {
-    html.phone-stage body:not(.playing-solo) #phonebar { right: auto; width: min(380px, 52%); }
+    html.phone-stage body:not(.playing-solo) #phonebar { right: auto; width: min(420px, 60%); }
     html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock { right: auto; width: min(420px, 60%); }
     /* The ground beside the bar is the chart's, and six rows fit above it. */
     html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-right: 0; bottom: var(--phone-bottom); }
     html.phone-stage body:not(.playing-solo) #maparea #playerhud { --hud-row-height: 34px; }
     html.phone-stage #winner.visible:not(:has(.game-stats)) { padding-block: 8px; }
+  }
+  /* A short landscape screen cannot spare 40% of its height above an open civ
+     dossier; let it use the full sheet room between the top strip and dock. */
+  @media (max-height: 480px) {
+    html.phone-stage body:not(.playing-solo) #maparea .dossier-window {
+      max-height: calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px) !important;
+    }
   }
   /* A landscape phone leaves ~258px between the top strip and bottom dock;
      without compacting the masthead and scrolling the deck as one column, the
