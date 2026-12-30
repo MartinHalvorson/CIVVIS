@@ -75,25 +75,24 @@ impl AdvancedAi {
         // Rome t21 (115254Z) had two direct exits. A barbarian Warrior
         // stood on (53,29), and the Trader took the other exit (54,28).
         // The Warrior stepped there and took it before our next turn.
-        // Check visible raiders' actual movement from this frame. A camp
-        // alone or a remembered enemy cannot close a departure.
+        // London t54 (204824Z) had a rival Warrior on (7,21).
+        // The Trader took (6,21) beside it and was gone next turn.
+        // Check the movement of every visible hostile land unit here.
         let mut army = Vec::new();
-        let mut raids = Vec::new();
+        let mut threats = Vec::new();
         for tile in g.wdisk(from, 2) {
             for &uid in g.unit_ids_at(tile) {
                 let enemy = &g.units[&uid];
                 if visible_land_threat(g, pid, enemy) {
                     army.push(tile);
-                    if g.barb_pid == Some(enemy.owner) {
-                        raids.push(g.threat_reach_arc(uid));
-                    }
+                    threats.push(g.threat_reach_arc(uid));
                 }
             }
         }
         if army.is_empty() {
             return TraderDeparture::To(chosen);
         }
-        let covered = |step| raids.iter().any(|reach| reach.contains(&step));
+        let covered = |step| threats.iter().any(|reach| reach.contains(&step));
         let adjacent = g.nbrs(from);
         let advancing = |goal: Pos, step: Pos| {
             g.wdist(step, goal) < g.wdist(from, goal)
@@ -381,6 +380,59 @@ mod tests {
             .gold = 10.0;
         let enemy = g.spawn_test_unit("spearman", 1, (13, 10));
         (g, ai, origin, front, rear, enemy)
+    }
+
+    #[test]
+    fn a_visible_rival_two_tiles_out_can_intercept_an_empty_exit() {
+        let (mut g, mut ai, origin, front, other, _) = board();
+        g.victory_conditions.science = true;
+        ai.enable_trader_fills_the_idle_route();
+        let rear = g.found_city_for(0, (8, 10), None);
+        let offers = Arc::make_mut(&mut g.observed_route_options);
+        let quote = offers.remove(&(origin, other)).unwrap();
+        offers.insert((origin, rear), quote);
+        let soldier = g.spawn_test_unit("musketman", 1, (14, 10));
+        assert!(g.threat_reach(soldier).contains(&(13, 10)));
+        let choose =
+            |g: &Game| ai.trader_departure_destination(g, 0, origin, GrandStrategy::Expansion);
+        Arc::make_mut(&mut g.observed_route_options)
+            .get_mut(&(origin, front))
+            .unwrap()
+            .food += 1.0;
+        assert_eq!(choose(&g), TraderDeparture::To(rear));
+        // A refused pair cannot supply a detour. A possible interception
+        // alone must leave the original route available.
+        let blocked = (g.cities[&origin].pos, g.cities[&rear].pos);
+        Arc::make_mut(&mut g.blocked_trade_routes).insert(blocked);
+        assert_eq!(choose(&g), TraderDeparture::To(front));
+        Arc::make_mut(&mut g.blocked_trade_routes).clear();
+        let second = g.spawn_test_unit("musketman", 1, (10, 10));
+        assert!(g.threat_reach(second).contains(&(11, 10)));
+        assert_eq!(choose(&g), TraderDeparture::To(front));
+        g.remove_unit(second);
+        Arc::make_mut(&mut g.host_observed).remove(&(14, 10));
+        assert_eq!(choose(&g), TraderDeparture::To(front));
+    }
+
+    #[test]
+    fn a_rival_on_one_exit_can_reach_the_other_until_it_moves_away() {
+        let (mut g, ai, origin, _, _, enemy) = blocked_departure();
+        let target = g.found_city_for(0, (15, 11), None);
+        let menu = Arc::make_mut(&mut g.observed_route_options);
+        menu.clear();
+        menu.insert(
+            (origin, target),
+            Yields {
+                production: 2.0,
+                ..Default::default()
+            },
+        );
+        let choose =
+            |g: &Game| ai.trader_departure_destination(g, 0, origin, GrandStrategy::Expansion);
+        assert!(g.threat_reach(enemy).contains(&(12, 11)));
+        assert_eq!(choose(&g), TraderDeparture::HoldInCity);
+        g.remove_unit(enemy);
+        assert_eq!(choose(&g), TraderDeparture::To(target));
     }
 
     #[test]
