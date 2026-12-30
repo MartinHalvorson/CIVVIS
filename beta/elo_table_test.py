@@ -694,8 +694,12 @@ class Drawn(unittest.TestCase):
         self.assertIn("unsure rgb(255, 255, 255)", read["inks"])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
         self.assertIn("Playbook: ", read["titles"][0][1])
+        self.assertIn("formerly HolyRoller", read["titles"][0][1])
         self.assertIn("Playbook: Prioritizes Campuses, industry, and Spaceports", read["titles"][1][1])
         self.assertNotIn("Playbook:", read["titles"][4][1])
+        guide_text = self.dev.evaluate("document.querySelector('.fair-elo-guide').textContent")
+        for former in ("HolyRoller", "TouristTrap", "ProdMaxxer"):
+            self.assertIn(former, guide_text)
         self.assertIn("Scale of Cheating 0 (none)", read["titles"][3][2])
         self.assertIn("Real Strategy v2.3.1 makes no AI-only rules changes", read["titles"][3][2])
         # No star is no bonus: the cell says "(none)", a little faint
