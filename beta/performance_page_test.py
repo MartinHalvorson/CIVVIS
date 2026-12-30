@@ -1342,7 +1342,25 @@ class TheSiteList(unittest.TestCase):
         self.assertLessEqual(len(desc), 155)
         self.assertIn("build and test", desc)
         self.assertNotIn("train", desc)
-        for col in ("Other seats", "Orders", "Deciding", "One in ten faster than", "A walk as one step", "Instructions for the path alone"):
+        for col in (
+            "Other seats",
+            "Orders",
+            "Deciding",
+            "One in ten faster than",
+            "A walk as one step",
+            "Instructions for the path alone",
+            "Faster than by hand",
+            "Games an hour",
+            "Simulator and throughput",
+            "Games a minute",
+            "The run reaches",
+            "Rented",
+            "Speedup it adds",
+            "Machines",
+            "An hour, list price",
+            "An hour, spot price",
+            "A year, list price",
+        ):
             self.assertRegex(PAGE, rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>')
 
 

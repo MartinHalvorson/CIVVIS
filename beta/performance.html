@@ -1756,9 +1756,9 @@
             <table class="rank-table perf-sum-table" id="perf-games-table">
               <thead>
                 <tr>
-                  <th scope="col">Way of playing</th><th scope="col">Faster than by hand</th>
-                  <th scope="col">One game takes</th><th scope="col">Games an hour</th>
-                  <th scope="col" class="perf-sum">The calculation</th><th scope="col">Goal</th><th scope="col">Measured</th>
+                  <th scope="col" title="Play mode or simulation tier compared against playing Civilization VI by hand">Way of playing</th><th scope="col" title="Speed multiplier relative to a 5-hour Civilization VI game played by a human">Faster than by hand</th>
+                  <th scope="col" title="Measured or estimated wall-clock duration of one complete game">One game takes</th><th scope="col" title="How many full games finish per hour at this speed">Games an hour</th>
+                  <th scope="col" class="perf-sum">The calculation</th><th scope="col" title="Milestone target speed for this tier">Goal</th><th scope="col" title="UTC date this benchmark figure was measured">Measured</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1772,9 +1772,9 @@
             <table class="rank-table perf-sum-table" id="perf-throughput-table">
               <thead>
                 <tr>
-                  <th scope="col">Simulator and throughput</th>
-                  <th scope="col">Faster than by hand</th><th scope="col">Games a minute</th><th scope="col">Games an hour</th>
-                  <th scope="col" class="perf-sum">The calculation</th><th scope="col">The run reaches</th>
+                  <th scope="col" title="Hardware and simulator build measured or projected across all CPU cores">Simulator and throughput</th>
+                  <th scope="col" title="Combined all-core speedup over one human playing Civilization VI by hand">Faster than by hand</th><th scope="col" title="Full self-play games completed per minute across all CPU cores">Games a minute</th><th scope="col" title="Full self-play games completed per hour across all CPU cores">Games an hour</th>
+                  <th scope="col" class="perf-sum">The calculation</th><th scope="col" title="Milestone scale this throughput run reaches">The run reaches</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1830,9 +1830,9 @@
             <table class="rank-table perf-sum-table" id="perf-cloud-table">
               <thead>
                 <tr>
-                  <th scope="col">Rented</th><th scope="col">Speedup it adds</th><th scope="col">Machines</th>
-                  <th scope="col" class="perf-sum">The calculation</th>
-                  <th scope="col">An hour, list price</th><th scope="col">An hour, spot price</th><th scope="col">A year, list price</th>
+                  <th scope="col" title="Target milestone and cloud server class used for the rental estimate">Rented</th><th scope="col" title="Additional speedup factor contributed by renting these cloud machines">Speedup it adds</th><th scope="col" title="Estimated number of rented servers required to reach the target speedup">Machines</th>
+                  <th scope="col" class="perf-sum" title="Formula showing how machine count and hourly/annual rental costs were derived">The calculation</th>
+                  <th scope="col" title="Estimated on-demand cloud rental cost per hour at list rates">An hour, list price</th><th scope="col" title="Estimated interruptible spot-market cloud rental cost per hour">An hour, spot price</th><th scope="col" title="Estimated continuous 1-year cloud rental cost at list rates">A year, list price</th>
                 </tr>
               </thead>
               <tbody></tbody>
