@@ -173,18 +173,32 @@ class RivalsBuild(unittest.TestCase):
         # Test the path a subscriber follows. The full strategy roster belongs
         # in the in-game picker, checked against the deployed strategies below.
         intro, start, options = page.split("[h2]", 2)
-        for phrase in ("Single Player", "fog of war", "deterministic game AI", "not an LLM", "offline", "No external app"):
+        for phrase in (
+            "Single Player",
+            "fog of war",
+            "deterministic game AI",
+            "not an LLM",
+            "offline",
+            "No external app",
+            "[list]",
+            "Real victory plans, zero hidden cheats",
+            "100% offline inside Civ VI (not an LLM)",
+            "Choose your exact challenge",
+            "Lv 4 (Prince) - No bonuses",
+        ):
             self.assertIn(phrase, intro)
         self.assertNotIn("Trained", intro)
         self.assertEqual(start.count("[olist]"), 1)
         steps = start.partition("[olist]")[2].partition("[/olist]")[0].split("[*]")[1:]
         self.assertEqual(len(steps), 3)
         self.assertIn("Subscribe", steps[0])
-        for label in ("Single Player → Create Game", "Choose AI", "CIVVIS - civvis.ai lineup", "Computer"):
+        for label in ("Single Player → Create Game", "Choose AI", "CIVVIS - civvis.ai lineup", "Computer", "Lv 4 (Prince) - No bonuses"):
             self.assertIn(label, steps[1])
         self.assertIn("Reports → Global", steps[2])
         self.assertIn("CIVVIS active", steps[2])
         self.assertIn("CIVVIS ready", steps[2])
+        self.assertIn("live win/loss stakes", steps[2])
+        self.assertIn("Victory/Defeat", steps[2])
         self.assertNotIn("Reports → Global → CIVVIS AI fix", steps[2])
         self.assertIn("Additional Content → Mods", start)
         for tag in ("h2", "olist", "list", "b", "url"):
@@ -218,8 +232,38 @@ class RivalsBuild(unittest.TestCase):
             "CIVVIS partial",
             "Connected",
             "CIVVIS stopped",
+            "JackOfAllTrades",
+            "ForwardSettle",
+            "HammerTime",
+            "MoonshotMaven",
+            "CultureShock",
+            "LeapOfFaith",
+            "SwingVote",
+            "SiegeTheDay",
+            "RomanHoliday’s AI Rework / RHAI",
+            "Workshop updates are tested so existing saves keep loading cleanly",
+            "optional desktop app",
+            "HolyRoller",
+            "TouristTrap",
+            "ProdMaxxer",
+            "without map flicker or opponent unit sounds",
+            "First-game tip:",
+            "step up toward King–Deity+2",
         ):
             self.assertIn(essential, options)
+        modinfo = (rivals.SOURCE / rivals.MANIFEST).read_text(encoding="utf-8")
+        self.assertIn("RomanHoliday's AI Rework / RHAI", modinfo)
+        self.assertIn("For your first game", modinfo)
+        bonus_sql = (rivals.SOURCE / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
+        self.assertIn("First game? Try Lv 4 (Prince) - No bonuses", bonus_sql)
+        self.assertIn("Recommended first game.", bonus_sql)
+        self.assertTrue(bonus_sql.isascii(), "Keep CivvisBonusOptions.sql ASCII-safe for every Civ VI font")
+        self.assertIn("RomanHoliday's AI Rework / RHAI", rivals.DESCRIPTION)
+        self.assertIn("without map flicker or opponent unit sounds", rivals.DESCRIPTION)
+        self.assertIn("great for your first game", rivals.DESCRIPTION)
+        report = (rivals.SOURCE / "CivvisReport.lua").read_text(encoding="utf-8")
+        self.assertIn("Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.", report)
+        self.assertNotIn("Claim contested land early with aggressive Settlers", report)
 
     SETUP_TABLES = """
                 CREATE TABLE Parameters(

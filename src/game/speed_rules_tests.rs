@@ -3,12 +3,14 @@
 use super::*;
 use crate::setup::GameSpeed;
 
-const SPEEDS: [GameSpeed; 5] = [
+const SPEEDS: [GameSpeed; 7] = [
     GameSpeed::Online,
     GameSpeed::Quick,
     GameSpeed::Standard,
     GameSpeed::Epic,
     GameSpeed::Marathon,
+    GameSpeed::Ultramarathon,
+    GameSpeed::SuperUltramarathon,
 ];
 
 fn capital(speed: GameSpeed) -> (Game, u32) {
@@ -65,7 +67,9 @@ fn a_drought_runs_by_the_speed() {
         let (game, _) = capital(speed);
         (game.drought_turns(5), game.drought_turns(10))
     });
-    assert_eq!(turns, [(2, 5), (3, 6), (5, 10), (7, 15), (15, 30)]);
+    let shipped = [(2, 5), (3, 6), (5, 10), (7, 15), (15, 30)];
+    assert_eq!(turns[..5], shipped);
+    assert_eq!(turns[5..], [(62, 125), (125, 250)]);
 }
 
 /// The World Congress opens as the world turns Medieval, its vote lasts one

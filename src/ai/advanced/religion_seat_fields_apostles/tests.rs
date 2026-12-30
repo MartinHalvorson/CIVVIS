@@ -1170,3 +1170,36 @@ fn every_gene_is_opt_in() {
         ai.religion_seat_takes_the_faith_beliefs
     });
 }
+
+#[test]
+fn large_no_barbarians_board_arms_apostle_corps_and_campaign_with_parity() {
+    let mut g = Game::new_full(8, 74, 46, 811_102, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    g.players[0].religion = Some("Buddhism".into());
+    for pid in 1..8 {
+        g.found_city_for(pid, (8 + ((pid - 1) as i32) * 8, 20), None);
+    }
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!ai.religion_seat_fields_apostles);
+    assert!(!ai.religion_seat_presses_the_campaign);
+    assert!(!ai.religion_seat_builds_holy_sites);
+    assert!(
+        ai.religion_seat_apostle_cap(&g, 0, true, 2) > 2,
+        "large No-Barbarians Religion seat scales Apostle cap beyond 2"
+    );
+    assert!(
+        ai.religion_seat_presses_on(&g, 0),
+        "large No-Barbarians Religion seat auto-arms campaign pressing"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.religion_seat_apostle_cap(&g, 0, true, 2), 2);
+    assert!(!frozen.religion_seat_presses_on(&g, 0));
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(8);
+    assert_eq!(ai.religion_seat_apostle_cap(&with_barbs, 0, true, 2), 2);
+    assert!(!ai.religion_seat_presses_on(&with_barbs, 0));
+}

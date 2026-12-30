@@ -222,6 +222,8 @@ fn an_online_game_asks_the_live_era_score() {
         (GameSpeed::Standard, (14, 28)),
         (GameSpeed::Epic, (15, 30)),
         (GameSpeed::Marathon, (16, 33)),
+        (GameSpeed::Ultramarathon, (18, 37)),
+        (GameSpeed::SuperUltramarathon, (20, 40)),
     ] {
         assert_eq!(Game::age_thresholds(14, speed, 1, 1, 0, 0), bases);
         let shifted = (bases.0 + 7, bases.1 + 7);

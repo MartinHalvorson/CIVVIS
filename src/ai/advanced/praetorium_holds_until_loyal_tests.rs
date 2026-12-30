@@ -236,3 +236,52 @@ fn the_gene_is_an_opt_in() {
     ai.disable_praetorium_holds_until_loyal();
     assert!(!ai.praetorium_holds_until_loyal);
 }
+
+#[test]
+fn large_nobarb_board_auto_arms_praetorium_holds_until_loyal() {
+    let make_board = |barb: bool| {
+        let mut g = Game::new_full(6, 74, 46, 515_120, 250, 0, barb);
+        for pid in 0..6 {
+            let pos = g.units[&g.player_unit_ids(pid)[0]].pos;
+            g.found_city_for(pid, pos, None);
+        }
+        g.turn = 80;
+        let cid = g.player_city_ids(0)[0];
+        g.players[0].governor_roster.insert(
+            "magnus".to_string(),
+            crate::game::GovernorState {
+                city: Some(cid),
+                promotions: Default::default(),
+                assigned_turn: 40,
+                disabled_until: 0,
+            },
+        );
+        g.cities.get_mut(&cid).unwrap().loyalty = 50.0;
+        g.players[0].policies.insert(crate::name!("praetorium"));
+        (g, cid)
+    };
+
+    let ai = AdvancedAi::new();
+    assert!(!ai.praetorium_holds_until_loyal);
+    let (nobarb, cid) = make_board(false);
+    assert_eq!(
+        ai.praetorium_hold_city(&nobarb, 0),
+        Some(cid),
+        "large No-Barbarians planning board auto-arms praetorium-holds-until-loyal"
+    );
+
+    let (barb_g, _) = make_board(true);
+    assert_eq!(
+        ai.praetorium_hold_city(&barb_g, 0),
+        None,
+        "Barbarian board keeps praetorium-holds-until-loyal opt-in"
+    );
+
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.praetorium_hold_city(&nobarb, 0),
+        None,
+        "frozen rival keeps praetorium-holds-until-loyal opt-in"
+    );
+}

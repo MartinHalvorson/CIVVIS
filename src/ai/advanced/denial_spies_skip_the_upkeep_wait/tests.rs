@@ -247,3 +247,70 @@ fn the_claim_keeps_its_spy_and_names_the_racer() {
     );
     assert!(lines[0].contains("landed 2 space projects"), "{}", lines[0]);
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_denial_spy_upkeep_waiver_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 132_941, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for pid in 0..2 {
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind == "settler")
+                .expect("each fixture major begins with a Settler");
+            let position = g.units[&settler].pos;
+            g.found_city_for(pid, position, None);
+        }
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let cid = g.player_city_ids(0)[0];
+        let rival_cid = g.player_city_ids(1)[0];
+        g.cities.get_mut(&cid).unwrap().queue.clear();
+        g.record_contact(0, 1);
+        g.players[0]
+            .civics
+            .insert(crate::name!("diplomatic_service"));
+        g.players[0].gold = 200.0;
+        for project in ["launch_earth_satellite", "launch_moon_landing"] {
+            g.players[1].science_projects.insert(project.to_string());
+        }
+        let centre = g.cities[&rival_cid].pos;
+        let pad = g
+            .wdisk(centre, 1)
+            .into_iter()
+            .find(|pos| {
+                *pos != centre
+                    && g.map
+                        .get(*pos)
+                        .is_some_and(|tile| tile.district.is_none() && !g.rules.is_water(tile))
+            })
+            .expect("the rival city has a free land neighbour");
+        let tile = g.map.tiles.get_mut(&pad).unwrap();
+        tile.owner_city = Some(rival_cid);
+        tile.district = Some(crate::name!("spaceport"));
+        tile.improvement = None;
+        g.cities
+            .get_mut(&rival_cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("spaceport"), pad);
+        g.players[0].explored.insert(pad);
+        g.cities.get_mut(&cid).unwrap().queue.push(spy());
+        g.board_written();
+        (g, cid)
+    };
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_denial_trains_spies();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    let (g, cid) = make_board(false);
+    assert_eq!(ai.denial_spy_upkeep_racer(&g, 0, cid, &spy()), Some(1));
+    assert_eq!(frozen.denial_spy_upkeep_racer(&g, 0, cid, &spy()), None);
+
+    let (g_barbs, cid_b) = make_board(true);
+    assert_eq!(ai.denial_spy_upkeep_racer(&g_barbs, 0, cid_b, &spy()), None);
+}

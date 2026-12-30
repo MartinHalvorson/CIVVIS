@@ -1494,7 +1494,7 @@ impl AdvancedAi {
                 return OwnerAct::Held("the site is over the settler step-risk limit this turn");
             }
         }
-        let science_targeted = self.active_victory_target(g) == Some(super::VictoryTarget::Science);
+        let science_targeted = self.science_judges_loyalty(g);
         let verdict = if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, site)
         } else {

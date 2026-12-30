@@ -127,7 +127,7 @@ FIXTURE = TOOLS / "fixtures" / "hotseat_selfcheck_events.jsonl"
 GUIDE = REPO / "docs" / "CIV6_HOTSEAT_RELEASE.md"
 #: The live lists the harness reads (`civ6_hotseat.DEPLOY_DIR`), shipped as `deploy/<name>`.
 DEPLOY = (REPO / "deploy" / "live-force-on.txt", REPO / "deploy" / "live-mod-arms.txt",
-          REPO / "deploy" / "hotseat-force-on.txt")
+          REPO / "deploy" / "hotseat-force-on.txt", REPO / "deploy" / "large-table-force-off.txt")
 #: The lane gene lists (`civ6_hotseat.LANE_FORCE_DIR`), every one, shipped as
 #: `deploy/lane-force-on/<name>`.
 LANES = REPO / "deploy" / "lane-force-on"

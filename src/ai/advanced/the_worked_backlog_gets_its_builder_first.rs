@@ -53,6 +53,12 @@ use super::*;
 /// one tile of slack so that a single newly worked tile calls no Builder.
 pub(crate) const BACKLOG_FIRST_UNCOVERED_TILES: i64 = 2;
 
+/// Higher uncovered-tile shortfall required on large multiplayer No-Barbarians
+/// planning boards before a backlog Builder jumps ahead of Monument, Granary,
+/// deterrent, and Trader claims (the normal post-deterrent backlog claim still
+/// covers smaller shortfalls).
+pub(crate) const LARGE_NOBARB_BACKLOG_FIRST_UNCOVERED_TILES: i64 = 5;
+
 impl BasicAi {
     /// `the-worked-backlog-gets-its-builder-first`: whether `backlog`
     /// unimproved worked tiles run [`BACKLOG_FIRST_UNCOVERED_TILES`] or more
@@ -104,11 +110,27 @@ impl AdvancedAi {
         {
             return;
         }
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        if large_nobarb
+            && (g.at_war_with_a_major(pid)
+                || self.deterrence_threat(g, pid).is_some_and(|(_, theirs)| {
+                    theirs > 0.0
+                        && g.military_power(pid)
+                            < super::near_rival_deterrence::DETERRENCE_RATIO * theirs
+                }))
+        {
+            return;
+        }
         let (backlog, cover, candidate) = {
             let _memo = g.query_memo();
             let backlog = BasicAi::unimproved_worked_tiles(g, pid);
             let cover = BasicAi::builder_charge_cover(g, pid);
             if !self.base.worked_backlog_runs_ahead(backlog, cover) {
+                return;
+            }
+            if large_nobarb
+                && (backlog as i64) - i64::from(cover) < LARGE_NOBARB_BACKLOG_FIRST_UNCOVERED_TILES
+            {
                 return;
             }
             let reserved = Self::conquest_capital(g, pid).filter(|cid| {

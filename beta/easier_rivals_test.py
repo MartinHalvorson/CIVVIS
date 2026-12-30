@@ -40,9 +40,11 @@ console.log(JSON.stringify([{", ".join(asks)}]));"""
         return json.loads(ran.stdout)
 
     def test_an_easy_level_does_not_promise_easy_rivals(self):
-        settler, deity = self.say('fdDifficultyNote("settler")', 'fdDifficultyNote("deity")')
+        settler, prince, deity = self.say('fdDifficultyNote("settler")', 'fdDifficultyNote("prince")', 'fdDifficultyNote("deity")')
         self.assertEqual(settler, "Your units fight at +3 strength. The rivals get no help, and play as well as at any other level.")
+        self.assertIn("+10% unit XP", prince)
         self.assertIn("Rivals get +100% production & gold", deity)
+        self.assertIn("+50% unit XP", deity)
 
     def test_the_agent_for_a_first_game_is_named_and_can_be_picked(self):
         easy, hard, picked, gone = self.say(

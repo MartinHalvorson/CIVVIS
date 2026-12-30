@@ -110,7 +110,8 @@ impl AdvancedAi {
     fn culture_faith_source_budget(&self, g: &Game, pid: usize) -> Option<usize> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.culture_seat_theater_first_2
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        if !(self.culture_seat_theater_first_2 || large_nobarb)
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || self.lane_lost
         {
@@ -124,9 +125,9 @@ impl AdvancedAi {
                 g.city_has_district_family(&g.cities[*cid], crate::name!("theater_square"))
             })
             .count();
-        let opened_by_theaters = self.culture_faith_opens_at_the_theaters
+        let opened_by_theaters = (self.culture_faith_opens_at_the_theaters || large_nobarb)
             && theater_cities >= CULTURE_FAITH_OPENING_THEATERS;
-        let per_theater = self.culture_faith_per_theater_on();
+        let per_theater = self.culture_faith_per_theater_on(g);
         if cities < if per_theater { 2 } else { 3 }
             || !(opened_by_theaters
                 || city_ids.iter().any(|cid| {
@@ -187,8 +188,8 @@ impl AdvancedAi {
     /// sources had opened, and its first Holy Site followed at t86-t130.
     /// False with the gene off, for another target, and once it is known.
     pub(super) fn culture_faith_astrology_due(&self, g: &Game, pid: usize) -> bool {
-        self.culture_faith_per_theater_on()
-            && self.culture_seat_theater_first_2
+        self.culture_faith_per_theater_on(g)
+            && (self.culture_seat_theater_first_2 || self.large_no_barbarians_planning_game(g))
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && !g.players[pid].techs.contains(&crate::name!("astrology"))
@@ -209,15 +210,21 @@ impl AdvancedAi {
         self.culture_faith_site_per_theater_3 && self.culture_faith_astrology_due(g, pid)
     }
 
-    /// `culture-faith-site-per-theater`, carried by its versions two and three.
-    fn culture_faith_per_theater_on(&self) -> bool {
-        self.culture_faith_site_per_theater_2 || self.culture_faith_site_per_theater_3
+    /// `culture-faith-site-per-theater`, carried by its versions two and three
+    /// or auto-armed on large No-Barbarians planning boards.
+    fn culture_faith_per_theater_on(&self, g: &Game) -> bool {
+        self.culture_faith_site_per_theater_2
+            || self.culture_faith_site_per_theater_3
+            || self.large_no_barbarians_planning_game(g)
     }
 
-    /// `culture-faith-site-per-theater-2`, carried by its version three: the
-    /// parallel claim, its head pass, its thirty-turn cap and its journal.
-    fn culture_faith_parallel_on(&self) -> bool {
-        self.culture_faith_site_per_theater_2 || self.culture_faith_site_per_theater_3
+    /// `culture-faith-site-per-theater-2`, carried by its version three or
+    /// auto-armed on large No-Barbarians planning boards: the parallel claim,
+    /// its head pass, its thirty-turn cap and its journal.
+    fn culture_faith_parallel_on(&self, g: &Game) -> bool {
+        self.culture_faith_site_per_theater_2
+            || self.culture_faith_site_per_theater_3
+            || self.large_no_barbarians_planning_game(g)
     }
 
     /// The Holy Site the claim would place in `cid`. Versions one and two take
@@ -246,7 +253,7 @@ impl AdvancedAi {
     /// t90, past the twenty-standard-turn cap, so the version-two cap is
     /// thirty.
     fn culture_faith_turn_cap(&self, g: &Game) -> f64 {
-        g.standard_duration(if self.culture_faith_parallel_on() {
+        g.standard_duration(if self.culture_faith_parallel_on(g) {
             30
         } else {
             20
@@ -676,7 +683,7 @@ impl AdvancedAi {
             if let Some(head) = city.queue.first() {
                 // `culture-faith-site-per-theater-2`: a city already building
                 // a source keeps it; the next claim goes to another city.
-                if self.culture_faith_parallel_on() && Self::culture_faith_item(g, head) {
+                if self.culture_faith_parallel_on(g) && Self::culture_faith_item(g, head) {
                     skip(cid, "is building its source".into());
                     continue;
                 }
@@ -691,7 +698,7 @@ impl AdvancedAi {
                     skip(cid, "keeps its short Campus".into());
                     continue;
                 }
-                let passes = self.culture_faith_parallel_on()
+                let passes = self.culture_faith_parallel_on(g)
                     && !self.early_settler_floor_holds(g, pid, cid, plan)
                     && Self::culture_faith_passes_the_head(g, pid, cid, head);
                 if !passes
@@ -724,7 +731,7 @@ impl AdvancedAi {
                 continue;
             };
             let quote = g.host_production_turns(cid, &item);
-            if held.is_some() && quote.is_none() && !self.culture_faith_parallel_on() {
+            if held.is_some() && quote.is_none() && !self.culture_faith_parallel_on(g) {
                 continue;
             }
             let turns = Self::culture_faith_source_turns(g, pid, cid, &item);
@@ -880,7 +887,7 @@ impl AdvancedAi {
             g,
             pid,
             plan,
-            self.culture_faith_parallel_on().then_some(&mut skips),
+            self.culture_faith_parallel_on(g).then_some(&mut skips),
         );
         let version = if self.culture_faith_site_per_theater_3 {
             "culture-faith-site-per-theater-3"
@@ -928,7 +935,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        let pace = if self.culture_faith_parallel_on() {
+        let pace = if self.culture_faith_parallel_on(g) {
             "one source per Theater city at a time"
         } else {
             "one safe source at a time"
@@ -958,7 +965,7 @@ impl AdvancedAi {
         // With Pasargadae at 20 health, Hagmatana still bought a Shrine
         // for 140 of 270 Gold. Keep the fund for the next free turn.
         if self.base.civil_purchases_held
-            || !self.culture_gold_buys_the_shrines
+            || !(self.culture_gold_buys_the_shrines || self.large_no_barbarians_planning_game(g))
             || g.players[pid].gold_per_turn < 0.0
         {
             return None;
@@ -1030,7 +1037,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> f64 {
         let income = g.players[pid].gold_per_turn;
-        if !self.culture_gold_buys_the_shrines
+        if !(self.culture_gold_buys_the_shrines || self.large_no_barbarians_planning_game(g))
             || income < 0.0
             || self.culture_faith_source_budget(g, pid).is_none()
         {

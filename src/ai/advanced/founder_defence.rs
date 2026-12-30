@@ -65,7 +65,7 @@ impl AdvancedAi {
     /// The gene's condition: we founded a religion, Religious Victory is on,
     /// and a rival faith holds at least one city of ours.
     pub(super) fn founder_defence_live(&self, g: &Game, pid: usize) -> bool {
-        self.founder_defends_its_cities
+        (self.founder_defends_its_cities || self.large_no_barbarians_planning_game(g))
             && g.victory_conditions.religious
             && g.players[pid].religion.is_some()
             && Self::rival_held_cities(g, pid) > 0

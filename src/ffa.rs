@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 
 mod fronts;
+mod hand;
 mod inputs;
 mod player;
 mod record;
@@ -304,7 +305,10 @@ impl Practice {
         let (tx, rx) = std::sync::mpsc::channel();
         for (pid, row) in lineup.iter().enumerate() {
             let mut ai = match row.script {
-                Some(script) => script.build(),
+                Some(script) => Box::new(hand::Script {
+                    inner: script.build(),
+                    inputs: self.inputs,
+                }) as Box<dyn Ai + Send>,
                 None => player::build(
                     row.id,
                     (pid == self.seat).then(|| notes.clone()),

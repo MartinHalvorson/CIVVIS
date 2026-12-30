@@ -1104,3 +1104,56 @@ fn plaza_claim_stands_down_in_recovery_and_holds_against_advanced_production() {
         "claimed Ancestral Hall survives same-frame advanced_production rescoring"
     );
 }
+
+#[test]
+fn large_no_barbarians_science_waits_for_three_cities_before_plaza_and_domination_claims_agency() {
+    let make_board = |barb: bool, cities: usize| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 132_921, 250, 0);
+        options.barbarians = barb;
+        options.victory_conditions.diplomatic = false;
+        let mut g = Game::new_with(options);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for i in 0..cities {
+            let cid = g.found_city_for(0, (10 + (i as i32) * 8, 10), None);
+            if i == 0 {
+                crate::game::install_test_district(&mut g, cid, "campus");
+            }
+        }
+        g.players[0].civics.insert(crate::name!("state_workforce"));
+        g.board_written();
+        g
+    };
+
+    let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+    sci.enable_plaza_serves_the_scientist_3();
+    let mut frozen_sci = sci.clone();
+    frozen_sci.set_rival_rules_frozen();
+
+    // 1. At 2 cities on a large No-Barbarians board, Science defers the new
+    //    Plaza district (matching adaptive `civvis`), while Barbarian-on and
+    //    frozen boards keep claiming it at 2 cities.
+    let g2 = make_board(false, 2);
+    assert!(sci.plaza_lane_plan(&g2, 0, true).is_none());
+    assert!(sci.plaza_lane_plan(&g2, 0, false).is_some());
+    let g2_barbs = make_board(true, 2);
+    assert!(sci.plaza_lane_plan(&g2_barbs, 0, true).is_some());
+    assert!(frozen_sci.plaza_lane_plan(&g2, 0, true).is_some());
+
+    // 2. At 3 cities at peace, Science resumes the Plaza claim AND Domination
+    //    claims Ancestral Hall -> Intelligence Agency when Diplo is off.
+    let g3 = make_board(false, 3);
+    assert!(sci.plaza_lane_plan(&g3, 0, true).is_some());
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_plaza_serves_the_scientist_3();
+    let dom_plan = dom
+        .plaza_lane_plan(&g3, 0, true)
+        .expect("large No-Barbarians Domination with Diplo off claims Plaza + Intelligence Agency");
+    assert_eq!(dom_plan.tiers, SCIENCE_PLAZA_TIERS);
+    let g3_barbs = make_board(true, 3);
+    assert!(dom.plaza_lane_plan(&g3_barbs, 0, true).is_none());
+    let mut frozen_dom = dom.clone();
+    frozen_dom.set_rival_rules_frozen();
+    assert!(frozen_dom.plaza_lane_plan(&g3, 0, true).is_none());
+}

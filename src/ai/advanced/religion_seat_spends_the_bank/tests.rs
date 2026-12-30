@@ -198,3 +198,106 @@ fn large_map_scales_caps_lowers_deep_bank_and_buys_two_spreaders() {
         "Large-map deep bank buys two Apostles across two distinct Holy Site cities in one turn"
     );
 }
+
+#[test]
+fn large_nobarb_lowers_deep_bank_to_single_apostle_and_spends_surplus_without_starving_apostles() {
+    let mut game = Game::new_full(8, 84, 54, 7_115, 250, 0, false);
+    game.barb_pid = None;
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    let temple1 = game.found_city_for(0, (8, 22), None);
+    let temple2 = game.found_city_for(0, (14, 22), None);
+    let temple3 = game.found_city_for(0, (20, 22), None);
+    let shrine_only = game.found_city_for(0, (26, 22), None);
+    for pid in 1..8 {
+        let cid = game.found_city_for(pid, (4 + (pid as i32) * 7, 30), None);
+        game.cities
+            .get_mut(&cid)
+            .unwrap()
+            .pressure
+            .insert("Rival Faith".to_string(), 1_000.0);
+    }
+    game.current = 0;
+    game.players[0].techs.insert(crate::name!("astrology"));
+    game.players[0].civics.insert(crate::name!("theology"));
+    game.players[0].religion = Some("Our Faith".to_string());
+    game.players[1].religion = Some("Rival Faith".to_string());
+    for (cid, has_temple) in [
+        (temple1, true),
+        (temple2, true),
+        (temple3, true),
+        (shrine_only, false),
+    ] {
+        install_ai_test_district(&mut game, cid, "holy_site");
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.buildings = if has_temple {
+            vec![crate::name!("shrine"), crate::name!("temple")]
+        } else {
+            vec![crate::name!("shrine")]
+        };
+        city.pressure.insert("Our Faith".to_string(), 1_000.0);
+    }
+
+    let mut ai = seat(VictoryTarget::Religion, false);
+    ai.enable_religion_seat_fields_apostles();
+    ai.enable_engine_faith_price();
+    let price = ai
+        .religion_seat_apostle_price(&game, 0, "Our Faith")
+        .expect("apostle price");
+
+    // 1.1x Apostle price activates deep bank on large No-Barbarians planning
+    // boards even when the standalone opt-in is off, while Barbarian-on keeps
+    // the opt-in off.
+    game.players[0].faith = price * 1.10;
+    assert!(ai.religion_seat_bank_is_deep(&game, 0, true, "Our Faith"));
+    let mut barb_game = game.clone();
+    barb_game.barb_pid = Some(8);
+    assert!(!ai.religion_seat_bank_is_deep(&barb_game, 0, true, "Our Faith"));
+
+    // With 3 Temple cities and 4x Apostle price, buys 3 Apostles in one turn.
+    let mut three_temples = game.clone();
+    three_temples.players[0].faith = price * 4.5 + 200.0;
+    let apos_before = count(&three_temples, "apostle");
+    ai.religious_spending(&mut three_temples, 0, true);
+    assert_eq!(
+        count(&three_temples, "apostle"),
+        apos_before + 3,
+        "large No-Barbarians deep bank deploys up to 3 Apostles across open Temple cities in one turn"
+    );
+
+    // With only 1 Temple city and 1 Shrine city, a huge bank buys an Apostle
+    // in the Temple city AND a surplus Missionary in the Shrine city while
+    // still keeping >= 1 full Apostle price banked for next turn.
+    let mut one_temple = game.clone();
+    for cid in [temple2, temple3] {
+        one_temple
+            .cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .retain(|b| b != "temple" && b != "shrine");
+    }
+    let miss_price = one_temple
+        .unit_purchase_cost(0, shrine_only, "missionary", "faith")
+        .expect("missionary price");
+    one_temple.players[0].faith = price * 2.5 + miss_price + 200.0;
+    let apos_before = count(&one_temple, "apostle");
+    let miss_before = count(&one_temple, "missionary");
+    ai.religious_spending(&mut one_temple, 0, true);
+    assert_eq!(count(&one_temple, "apostle"), apos_before + 1);
+    assert_eq!(
+        count(&one_temple, "missionary"),
+        miss_before + 1,
+        "surplus Faith beyond an entire banked Apostle deploys a Missionary from an open Shrine city"
+    );
+    assert!(
+        one_temple.players[0].faith >= price,
+        "surplus Missionary buy must preserve at least a full Apostle price in bank"
+    );
+}
