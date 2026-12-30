@@ -1,8 +1,8 @@
 diff --git a/src/ai/advanced/units/native_wartime_trade.rs b/src/ai/advanced/units/native_wartime_trade.rs
-index 7aed571d96..11eed36528 100644
+index 7aed571d96..91cfc7d03f 100644
 --- a/src/ai/advanced/units/native_wartime_trade.rs
 +++ b/src/ai/advanced/units/native_wartime_trade.rs
-@@ -75,25 +75,24 @@ impl AdvancedAi {
+@@ -75,25 +75,31 @@ impl AdvancedAi {
          // Rome t21 (115254Z) had two direct exits. A barbarian Warrior
          // stood on (53,29), and the Trader took the other exit (54,28).
          // The Warrior stepped there and took it before our next turn.
@@ -10,19 +10,18 @@ index 7aed571d96..11eed36528 100644
 -        // alone or a remembered enemy cannot close a departure.
 +        // London t54 (204824Z) had a rival Warrior on (7,21).
 +        // The Trader took (6,21) beside it and was gone next turn.
-+        // Check the movement of every visible hostile land unit here.
++        // Count only land fighters visible on this board.
          let mut army = Vec::new();
 -        let mut raids = Vec::new();
-+        let mut threats = Vec::new();
          for tile in g.wdisk(from, 2) {
              for &uid in g.unit_ids_at(tile) {
                  let enemy = &g.units[&uid];
                  if visible_land_threat(g, pid, enemy) {
-                     army.push(tile);
+-                    army.push(tile);
 -                    if g.barb_pid == Some(enemy.owner) {
 -                        raids.push(g.threat_reach_arc(uid));
 -                    }
-+                    threats.push(g.threat_reach_arc(uid));
++                    army.push(enemy);
                  }
              }
          }
@@ -30,16 +29,43 @@ index 7aed571d96..11eed36528 100644
              return TraderDeparture::To(chosen);
          }
 -        let covered = |step| raids.iter().any(|reach| reach.contains(&step));
++        // A lone rival still blocks its own tile. Require a second
++        // nearby threat before giving up a route for a possible move:
++        // Bogotá t95 (023017Z) kept its 9 Gold past a lone Knight.
++        // Barbarian raiders already trigger the check on their own.
++        let threats: Vec<_> = army
++            .iter()
++            .filter(|unit| army.len() > 1 || g.barb_pid == Some(unit.owner))
++            .map(|unit| g.threat_reach_arc(unit.id))
++            .collect();
 +        let covered = |step| threats.iter().any(|reach| reach.contains(&step));
          let adjacent = g.nbrs(from);
          let advancing = |goal: Pos, step: Pos| {
              g.wdist(step, goal) < g.wdist(from, goal)
-@@ -383,6 +382,59 @@ mod tests {
+@@ -112,7 +118,7 @@ impl AdvancedAi {
+             .filter(|&step| advancing(goal, step))
+         {
+             has_exit = true;
+-            if army.contains(&step) {
++            if army.iter().any(|unit| unit.pos == step) {
+                 occupied = true;
+             } else if !g.host_observed.contains(&step) || !covered(step) {
+                 return TraderDeparture::To(chosen);
+@@ -140,7 +146,7 @@ impl AdvancedAi {
+                 let open = |step| {
+                     g.host_observed.contains(&step)
+                         && !covered(step)
+-                        && !army.iter().any(|&at| g.wdist(at, step) <= 1)
++                        && !army.iter().any(|unit| g.wdist(unit.pos, step) <= 1)
+                 };
+                 exits.next().is_some_and(open) && exits.all(open)
+             })
+@@ -383,6 +389,65 @@ mod tests {
          (g, ai, origin, front, rear, enemy)
      }
  
 +    #[test]
-+    fn a_visible_rival_two_tiles_out_can_intercept_an_empty_exit() {
++    fn a_visible_war_party_two_tiles_out_can_intercept_an_empty_exit() {
 +        let (mut g, mut ai, origin, front, other, _) = board();
 +        g.victory_conditions.science = true;
 +        ai.enable_trader_fills_the_idle_route();
@@ -55,6 +81,8 @@ index 7aed571d96..11eed36528 100644
 +            .get_mut(&(origin, front))
 +            .unwrap()
 +            .food += 1.0;
++        assert_eq!(choose(&g), TraderDeparture::To(front));
++        g.spawn_test_unit("warrior", 1, (13, 11));
 +        assert_eq!(choose(&g), TraderDeparture::To(rear));
 +        // A refused pair cannot supply a detour. A possible interception
 +        // alone must leave the original route available.
@@ -73,6 +101,7 @@ index 7aed571d96..11eed36528 100644
 +    #[test]
 +    fn a_rival_on_one_exit_can_reach_the_other_until_it_moves_away() {
 +        let (mut g, ai, origin, _, _, enemy) = blocked_departure();
++        g.spawn_test_unit("warrior", 1, (14, 10));
 +        let target = g.found_city_for(0, (15, 11), None);
 +        let menu = Arc::make_mut(&mut g.observed_route_options);
 +        menu.clear();
@@ -87,6 +116,9 @@ index 7aed571d96..11eed36528 100644
 +            |g: &Game| ai.trader_departure_destination(g, 0, origin, GrandStrategy::Expansion);
 +        assert!(g.threat_reach(enemy).contains(&(12, 11)));
 +        assert_eq!(choose(&g), TraderDeparture::HoldInCity);
++        Arc::make_mut(&mut g.host_observed).remove(&(14, 10));
++        assert_eq!(choose(&g), TraderDeparture::To(target));
++        Arc::make_mut(&mut g.host_observed).insert((14, 10));
 +        g.remove_unit(enemy);
 +        assert_eq!(choose(&g), TraderDeparture::To(target));
 +    }

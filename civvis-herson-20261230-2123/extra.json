@@ -1,0 +1,802 @@
+[
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261210T235843Z.gz",
+  "tag": "civvis-t11-20261210T235843Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "858bc24ece562b4e8aefadb064a7f7d8a3a10ba865837b91eb02a38f30727747"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T000413Z.gz",
+  "tag": "civvis-t11-20261211T000413Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f248c70aa884b169133cd8e4ae5dba11321b19031037a43af5113a675ad3435b"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T001411Z.gz",
+  "tag": "civvis-t11-20261211T001411Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "66d79dc0550c44a8a47b26e280965141fcb9d84d196563426fe7d6d87aa19557"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T003041Z.gz",
+  "tag": "civvis-t11-20261211T003041Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "b443105acc923a9c7bac867938d364004bd6644d2abab1c9211e6659a027d8ff"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T005001Z.gz",
+  "tag": "civvis-t11-20261211T005001Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "1eda72d36fe5d45815b4d7464e38194170a7fc1f2abfafe9be04987b60064965"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T011330Z.gz",
+  "tag": "civvis-t11-20261211T011330Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "ee886b025c845f0226e1f34b94337bba2ffef59836a80ec7046b319e849a7ed3"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T013629Z.gz",
+  "tag": "civvis-t11-20261211T013629Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "55cc3f3cf27e9a04e9aefb40e8b67209c7aa1ad50717b7b698fca1edad2b4176"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T020112Z.gz",
+  "tag": "civvis-t11-20261211T020112Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "801030848e54c9df63d8b7bcad74435e5b9cd77ff3f07661e5f68aff90c0d664"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T023755Z.gz",
+  "tag": "civvis-t11-20261211T023755Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "a136c9b738ae0046f180aec2b0311137cf38ef65239d2d53e63d471cdece15d8"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T030051Z.gz",
+  "tag": "civvis-t11-20261211T030051Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "ee285c5b1c7d277c89b2ebb4d281fee36eabefd52422d6ae4ab5a482977b45a1"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T031848Z.gz",
+  "tag": "civvis-t11-20261211T031848Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "64298a91a6761f46be03633536f52c888e7637ef5b8589000bdbccd673a4bc4c"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T035030Z.gz",
+  "tag": "civvis-t11-20261211T035030Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "18ab63150bbd70a8fb4ea6cdff9c2a0f82d65b3726c1aee52aecc056b9ff99ec"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T041050Z.gz",
+  "tag": "civvis-t11-20261211T041050Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "e3eefec5f1f63786d929cc24dfd7243400086ab0cf09f8719a1a41f6f6e9b827"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T042807Z.gz",
+  "tag": "civvis-t11-20261211T042807Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f603762c560f72d24766f0756bd23a57069f6fdfb4ea8490b02aa7a59342ef3a"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T045012Z.gz",
+  "tag": "civvis-t11-20261211T045012Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "4329047e31b467e1185dc70c3f1fa5c2cc4badc0510871bd1914fe2e65b14cab"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T044717Z.gz",
+  "tag": "civvis-t11-20261211T044717Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "55289a08980452900e6f7a9d502ad96369e62a1ca6b1fac094356dbd0e360786"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T050036Z.gz",
+  "tag": "civvis-t11-20261211T050036Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "117554eed08e6122981202ee715900077c971dec2162455d8c03d93071acaa95"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T050021Z.gz",
+  "tag": "civvis-t11-20261211T050021Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "3021f6979d35f8f1cd14f5ebc8354ba5e11c7c70f7eb2dee918daaae46fc8b01"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T050856Z.gz",
+  "tag": "civvis-t11-20261211T050856Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "3d2b231e8d8cd10372b1ce9a181ea96d3196489639cec5928d27a5aafb0355cb"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T052603Z.gz",
+  "tag": "civvis-t11-20261211T052603Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "6b8d971c20ae73489f6b985a9cbea95306b730f8e0df2944a3796d2d77669fe4"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T053931Z.gz",
+  "tag": "civvis-t11-20261211T053931Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "08e66ed0263ce0c4b25916885f1b238fcd33aff01225be41ec2e2130491ee228"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T054654Z.gz",
+  "tag": "civvis-t11-20261211T054654Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "d136204b7941a34d8a00b54f159f90ab5229edda3f264dfbb15889e997e8e231"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T060649Z.gz",
+  "tag": "civvis-t11-20261211T060649Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "2b62ea2261e3688e1cb828491842a101320de7e84777c6b0ead7116b02dfea72"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T060828Z.gz",
+  "tag": "civvis-t11-20261211T060828Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "fe370cff3544f2be052b0741028b1564b78eaadc6c8f9bfde3c5a3bc0a5c559a"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T062319Z.gz",
+  "tag": "civvis-t11-20261211T062319Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "fa063552c7254a96cbbf57c81e90fdc5c9d418a6761cc3c9fc9265e3068ee9b1"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T062742Z.gz",
+  "tag": "civvis-t11-20261211T062742Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "0c8dc665ced96618fe2e595c2e22e65dad74451305afa10b0351e627288bb483"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T063528Z.gz",
+  "tag": "civvis-t11-20261211T063528Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "484c311ff36af9c8ff64f96795a825ee18ac0a778de4332479fab5e61dc7aaa6"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T181156Z.gz",
+  "tag": "civvis-t11-20261211T181156Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "5821a3ba143d1b041e25a77f7b3c283ab763957bab2d8699ca44aefe12485f98"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T184638Z.gz",
+  "tag": "civvis-t11-20261211T184638Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f35b9e2268a520302370782bc84b1ba9ea41835f8a2bd15201b27311e0a6d078"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T192702Z.gz",
+  "tag": "civvis-t11-20261211T192702Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "974238ad2da8bdd5f92a614967b90b45381fc137ff15d234c64650aa79ef9729"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T194525Z.gz",
+  "tag": "civvis-t11-20261211T194525Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "05f352d84c2866bf5374a19abe48f3dabf0f77b70594b283dccfd0646b524f85"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T210830Z.gz",
+  "tag": "civvis-t11-20261211T210830Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "bf5a064c95cd009c6e62f21e71ccf85e9e7e7ecf73c599f93e387ca4dfaffa99"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T222952Z.gz",
+  "tag": "civvis-t11-20261211T222952Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "d83a5df508b83d1df00829ccadb439a3639919982fb69e5b39ab62b4c1444afa"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261211T232732Z.gz",
+  "tag": "civvis-t11-20261211T232732Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "a62dac44a1da8dca328d97fabfb70809b2ae3ad150bb75c7edc764e61bba0b44"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261212T002226Z.gz",
+  "tag": "civvis-t11-20261212T002226Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "a54a1dbf9f72068523beb18b4b596d50626c0c6a510653579aae16ce74976126"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261212T012206Z.gz",
+  "tag": "civvis-t11-20261212T012206Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "814e46d1bd111d7c611dc2a64b079542b1dfe6775cb9d85d9193a72626262f6f"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261212T023847Z.gz",
+  "tag": "civvis-t12-20261212T023847Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "5e9bb2c24f3eae0a1f2ad7a7ce1b9ed6559ac8a32366aa0845ddeb023f441001"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261212T034732Z.gz",
+  "tag": "civvis-t12-20261212T034732Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "9d44456977782028843face48d3500ac52622f134c324bd89a80b7ec5ed9794d"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261212T044137Z.gz",
+  "tag": "civvis-t12-20261212T044137Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "979dd7f28b44ebf0da66b48ce4bd1f27f6e78537ec4dba6d6942f59076d1be8b"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261212T055216Z.gz",
+  "tag": "civvis-t11-20261212T055216Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "22b2b7be279cb07358be084783ee50311df23f37188220db86083cc6b70707a8"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t11-20261212T060100Z.gz",
+  "tag": "civvis-t11-20261212T060100Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "b0e53a441d4618b169243f7e59b44e5f427a3cbe7b57f2ea94b7879187a9e082"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261212T172554Z.gz",
+  "tag": "civvis-t12-20261212T172554Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "a6cf87209dd6f19f9c2269b3c42d7cc36a74c19c351b2cdfb5173191551fa9d5"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261212T173807Z.gz",
+  "tag": "civvis-t12-20261212T173807Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "c1e2371cb40e0e0df4d8ad9b7eea910a4822b4958ecd2b4d4efb018fc2392aab"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261212T184506Z.gz",
+  "tag": "civvis-t12-20261212T184506Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "6bd345708956af0eb40e0e9664e50e0b5fa0b51a3ca8ebbdbfea32722ab8d5ef"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261212T224106Z.gz",
+  "tag": "civvis-t12-20261212T224106Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "63f1c9933b033ae08425d93150140e2d6e83c45447f43abe4661f386785d379e"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T020104Z.gz",
+  "tag": "civvis-t12-20261213T020104Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "3e084d9e91d1109e75b81cd8659d3ea4967927c9bfb2285ceafca6cfd7cb584d"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T035308Z.gz",
+  "tag": "civvis-t12-20261213T035308Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "e7467abac42bc5d1d1da9977d0072caf0aa7596edbe311b8f8dee8f3a259f356"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T042944Z.gz",
+  "tag": "civvis-t12-20261213T042944Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "ee24e359a6efb3095bd7898e7ff6338e6c15cdbf5ddf39120092fac7efe27581"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T055233Z.gz",
+  "tag": "civvis-t12-20261213T055233Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "67cc31c7a3a36c2db129c35d7730f29c85d729986d238a7752e3433ea2d8b266"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T074718Z.gz",
+  "tag": "civvis-t12-20261213T074718Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "3bc228aed3c1664b3fa0ba5b364c9e6728aabaf4e64307f544c7cf29d4efe95b"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T084615Z.gz",
+  "tag": "civvis-t12-20261213T084615Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f58fa454b5083c2c79300bd55899b24e5abf4bc36050b1b9af3202fb831d8fd7"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T094432Z.gz",
+  "tag": "civvis-t12-20261213T094432Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "df290f98dc4317d7269399b575f9e117271f05025243eeb760577080482df831"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T100451Z.gz",
+  "tag": "civvis-t12-20261213T100451Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "a6683f7013ad4d65d2e9c0757cb4760f31344dddd462b42f40bdc9d15ec71fd4"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T114106Z.gz",
+  "tag": "civvis-t12-20261213T114106Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f57765e823bda53c1ee917cf91662e47fda2dbaf945749b60d6f9b4fc05198bf"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T135938Z.gz",
+  "tag": "civvis-t12-20261213T135938Z",
+  "lane": "diplomatic",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "54bda80f6371236762860e76776030c99eaf43e980d9a59df142137d56d1a504"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T151020Z.gz",
+  "tag": "civvis-t12-20261213T151020Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "97a791d88dc3492f7198f07eb0792e2aba58f45d9c559f1711d45de9b18d7a14"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T152506Z.gz",
+  "tag": "civvis-t12-20261213T152506Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "4f6f751eefc425a75a9a198ef9125a4ecebe43b75415eb78a3b77a19720ddf9b"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T153540Z.gz",
+  "tag": "civvis-t12-20261213T153540Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "51ecc488ae564930049089a4555389fd5c1e439c83f128de4c0b95bc3779a86c"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T155755Z.gz",
+  "tag": "civvis-t12-20261213T155755Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "33f3ab58df27745c6255e6b578be19732764507395d5896654e3ba10bd97e5c9"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T160650Z.gz",
+  "tag": "civvis-t12-20261213T160650Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f43ff2262886f6d3211b86f4bebff52e053a5eb5f0305b49e074e0935f9f9960"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T162503Z.gz",
+  "tag": "civvis-t12-20261213T162503Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "bf2b039c33bc5b498d98fadd68ac5ed29973ac27f5b43e4bd764029c9ae00306"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T165414Z.gz",
+  "tag": "civvis-t12-20261213T165414Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "2fd763d5a814cd4b8869fca5558337450bfb04e3654d4ee17b0965df9e9cb255"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T174217Z.gz",
+  "tag": "civvis-t12-20261213T174217Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "deb8bbece62a19d3a22f0c07c56823b2d03e534f67656f8af956d456ffd56c96"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T182324Z.gz",
+  "tag": "civvis-t12-20261213T182324Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "c63eef2e30e082a526bcac8e3fd87a53828f8ccfd1c8c9d0031fca42142277f9"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T193432Z.gz",
+  "tag": "civvis-t12-20261213T193432Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "60c5d9cde1564786bd3a2f9f68de7367dc836f433726ee3d05a71d34f893f08f"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T201212Z.gz",
+  "tag": "civvis-t12-20261213T201212Z",
+  "lane": "diplomatic",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "b4e22aabc29cd5ccd3a9dcd55824f800388c713562351ad1213178c0e77dc0cd"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T212146Z.gz",
+  "tag": "civvis-t12-20261213T212146Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "4ac8d56ccacf837fc655315b5be5eb7adcc337855b15470158c9a786dcf5a41d"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T210426Z.gz",
+  "tag": "civvis-t12-20261213T210426Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "2adce38a5a0863fbd02669984264d7f280fb3a1887922e2418483e1f00d70bd7"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T212727Z.gz",
+  "tag": "civvis-t12-20261213T212727Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "fb18657dad224c800acd2d9d72bcdff319537a22c6e2242026e6fbe45cdc7066"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T215258Z.gz",
+  "tag": "civvis-t12-20261213T215258Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "1f8ca9e796f51ebf7448fb1a93321c9ea279c1606aef2650eee2f2295c68ee68"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T224320Z.gz",
+  "tag": "civvis-t12-20261213T224320Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "0b8e67f6b55c263d29dadfd90265998add9f3250b107bb834fe4f2c72b2a949f"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T231830Z.gz",
+  "tag": "civvis-t12-20261213T231830Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "de702011da4af8e5973807de860a582f6d424d7e763cf95cf0458664796e4998"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261213T232625Z.gz",
+  "tag": "civvis-t12-20261213T232625Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "5780ba9b78598303541aa99bc47e305c486de7e82f00f979bea35a7abf344832"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T003757Z.gz",
+  "tag": "civvis-t12-20261214T003757Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "82c971a81fb30eda3706a7fb56d71c3fecc56a95a1b3e8ea334719d50692f38d"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T023017Z.gz",
+  "tag": "civvis-t12-20261214T023017Z",
+  "lane": "diplomatic",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "045030381d594fdc3f4875d567645c9f822702027a6e0ee0fda7530b53b18a79"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T025926Z.gz",
+  "tag": "civvis-t12-20261214T025926Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "9a77bc731cd0f7702b45b7fe14d62a40c0a32c99be46d15dba58d0eb34c44c60"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T031902Z.gz",
+  "tag": "civvis-t12-20261214T031902Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "7cfe861d332bfcb3a37cc928bfecc6b36496b32d8dacd05a4a5da93aff322df3"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T035618Z.gz",
+  "tag": "civvis-t12-20261214T035618Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "8e85635d6dfb5391aead62b25f2b85ed445c6f507a576ac3f603b27c47e75849"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T050745Z.gz",
+  "tag": "civvis-t12-20261214T050745Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "5f5806b9a9954f2ecbd0f2d5dbfee425a43a46375234d63c888d4545612b7bdf"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T070657Z.gz",
+  "tag": "civvis-t12-20261214T070657Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f51272b269decd29a5fe2af4d20895f5bd237238f0919ce863f84e3a6519c1f2"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T082949Z.gz",
+  "tag": "civvis-t12-20261214T082949Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "8c75c2743b84f11b97fe03e5b7d81ede9690874059ee298fcb12a2b518966b3c"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T093707Z.gz",
+  "tag": "civvis-t12-20261214T093707Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "c178c672e2d048d71b61353fe8443638a413cfbda6bc113cba2003f5d9fa4e2e"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T103058Z.gz",
+  "tag": "civvis-t12-20261214T103058Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "530d738913b91346fa6c22bee9dba610cb5c9de84945ea649dd2a1db5d4d0c9d"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T105858Z.gz",
+  "tag": "civvis-t12-20261214T105858Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "33a37df8bfb01b5ff6a38076390c7f5db464d933861c7f18898008632a2281e7"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T115306Z.gz",
+  "tag": "civvis-t12-20261214T115306Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "c63431059e74e863992416424cb2a2fb20d06ad37bf3c9de3cecae1a7a7b91e0"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T120154Z.gz",
+  "tag": "civvis-t12-20261214T120154Z",
+  "lane": "diplomatic",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f2b4e2a4f24228a1398f6cda8b749192398ae7f690fb32b2086fd324b7e341ef"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T122724Z.gz",
+  "tag": "civvis-t12-20261214T122724Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "b53d26b0df5edecd45718ab9924b798df5542a3fd592478cc4acbf2d0c05283c"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T131005Z.gz",
+  "tag": "civvis-t12-20261214T131005Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "a7e3e87652fa4ee1b5664341d7b18738991f575679fa95a9b86b812f96fbfd9a"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T142941Z.gz",
+  "tag": "civvis-t12-20261214T142941Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "5990840284a2739204650c58ed63754f7d8d6f003759634f49431dfae6eff442"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T171629Z.gz",
+  "tag": "civvis-t12-20261214T171629Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "8d5da92b5784eddd63642a6a1929de435a2609bb90d8af2bde9ecf545e706465"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T180732Z.gz",
+  "tag": "civvis-t12-20261214T180732Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "f89a376a90dbf5d6431504c351c13fe4eb0242e928cf6735daaf3e51f485e0df"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T184654Z.gz",
+  "tag": "civvis-t12-20261214T184654Z",
+  "lane": "diplomatic",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "04915c02a051a5a1006b22ecf7d8951a72432672bfbc34227f1651dcdacb67b6"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T191336Z.gz",
+  "tag": "civvis-t12-20261214T191336Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "4da6cca07a3c1a2a08dcfef6849a833aeb67f1e242a327189a057a58af18bd45"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T193844Z.gz",
+  "tag": "civvis-t12-20261214T193844Z",
+  "lane": "domination",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "5ca970a2e2fe14e6a741dfbb8b668b91149eb6daa5c59b6d1384b9d41a71d70c"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T195258Z.gz",
+  "tag": "civvis-t12-20261214T195258Z",
+  "lane": "civvis",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "b626b8597220de9b2d5b083ecd87b2761c82b5f50570edc191fda9a5ddd15ed6"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261214T233129Z.gz",
+  "tag": "civvis-t12-20261214T233129Z",
+  "lane": "culture",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "543fe8dbce0b5c799c2ccb4035546bce4de421742590b1c182e3afb11bc2d162"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261230T173910Z.gz",
+  "tag": "civvis-t12-20261230T173910Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_IMMORTAL",
+  "sha256": "6ded5ab9795bc79812e468ffdb13820a514e6036b8615699f6a9216e87ddf5cc"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261230T175638Z.gz",
+  "tag": "civvis-t12-20261230T175638Z",
+  "lane": "diplomatic",
+  "label": "check",
+  "level": "DIFFICULTY_IMMORTAL",
+  "sha256": "41a9d1ce000b96e44140e6ba7292e495ef1d495f1a9f75e1366e07e36d70290f"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261230T212238Z.gz",
+  "tag": "civvis-t12-20261230T212238Z",
+  "lane": "science",
+  "label": "check",
+  "level": "DIFFICULTY_DEITY",
+  "sha256": "1e24f9a9a7c3d647905e2cf7ff728ee45a1dacb44f790b521d6b4575b90f806e"
+ },
+ {
+  "file": "/Users/civvis/civvis-herson-20261230-2123/additional/civvis-t12-20261230T213849Z.gz",
+  "tag": "civvis-t12-20261230T213849Z",
+  "lane": "religious",
+  "label": "check",
+  "level": "DIFFICULTY_IMMORTAL",
+  "sha256": "8c05b6eac677e9732b3dc5a487655dc3bf918b4b15108c276e5dc0dd30e72988"
+ }
+]

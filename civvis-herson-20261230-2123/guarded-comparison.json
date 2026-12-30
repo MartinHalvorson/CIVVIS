@@ -1,0 +1,95 @@
+{
+ "summary": {
+  "games": 151,
+  "frames": 33743,
+  "original_orders": 1044,
+  "alternative_orders": 1044,
+  "diff": 1,
+  "changed": 1,
+  "first_route": 1,
+  "route_frame": 1
+ },
+ "records": [
+  {
+   "tag": "civvis-t12-20261230T171755Z",
+   "lane": "religious",
+   "idx": 202,
+   "t": 92,
+   "f": 0,
+   "baseline": {
+    "uid": 4390913,
+    "x": 47,
+    "y": 25,
+    "at": [
+     50,
+     22
+    ],
+    "city": "Wak Kab\u2019nal",
+    "home": true,
+    "to": "Copan",
+    "pop": 9,
+    "housing": 11,
+    "war": true,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "actual": true,
+    "verified": true,
+    "gone": 0
+   },
+   "candidate": {
+    "uid": 4390913,
+    "x": 47,
+    "y": 20,
+    "at": [
+     50,
+     22
+    ],
+    "city": "Wak Kab\u2019nal",
+    "home": true,
+    "to": "Palenque",
+    "pop": 9,
+    "housing": 11,
+    "war": true,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "actual": false,
+    "verified": null,
+    "gone": null
+   }
+  }
+ ],
+ "changed": [
+  [
+   "civvis-t12-20261230T171755Z",
+   202,
+   92,
+   0,
+   [
+    [
+     4390913,
+     47,
+     25
+    ]
+   ],
+   [
+    [
+     4390913,
+     47,
+     20
+    ]
+   ]
+  ]
+ ]
+}

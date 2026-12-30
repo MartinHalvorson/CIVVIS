@@ -1,0 +1,239 @@
+{
+ "summary": {
+  "games": 151,
+  "frames": 33743,
+  "original_orders": 1044,
+  "alternative_orders": 1041,
+  "diff": 4,
+  "changed": 3,
+  "first_route": 3,
+  "route_frame": 4
+ },
+ "records": [
+  {
+   "tag": "civvis-t12-20261224T204824Z",
+   "lane": "science",
+   "idx": 108,
+   "t": 54,
+   "f": 0,
+   "baseline": {
+    "uid": 786440,
+    "x": 8,
+    "y": 18,
+    "at": [
+     7,
+     22
+    ],
+    "city": "London",
+    "home": true,
+    "to": "Leeds",
+    "pop": 5,
+    "housing": 4,
+    "war": true,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 2,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "actual": true,
+    "verified": true,
+    "gone": 1
+   },
+   "candidate": null
+  },
+  {
+   "tag": "civvis-t12-20261224T204824Z",
+   "lane": "science",
+   "idx": 154,
+   "t": 71,
+   "f": 0,
+   "baseline": {
+    "uid": 1376261,
+    "x": 9,
+    "y": 9,
+    "at": [
+     7,
+     22
+    ],
+    "city": "London",
+    "home": false,
+    "to": null,
+    "pop": 6,
+    "housing": 7,
+    "war": true,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 0,
+     "gold": 6,
+     "production": 0,
+     "science": 0
+    },
+    "actual": true,
+    "verified": true,
+    "gone": 1
+   },
+   "candidate": null
+  },
+  {
+   "tag": "civvis-t12-20261230T171755Z",
+   "lane": "religious",
+   "idx": 202,
+   "t": 92,
+   "f": 0,
+   "baseline": {
+    "uid": 4390913,
+    "x": 47,
+    "y": 25,
+    "at": [
+     50,
+     22
+    ],
+    "city": "Wak Kab\u2019nal",
+    "home": true,
+    "to": "Copan",
+    "pop": 9,
+    "housing": 11,
+    "war": true,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "actual": true,
+    "verified": true,
+    "gone": 0
+   },
+   "candidate": {
+    "uid": 4390913,
+    "x": 47,
+    "y": 20,
+    "at": [
+     50,
+     22
+    ],
+    "city": "Wak Kab\u2019nal",
+    "home": true,
+    "to": "Palenque",
+    "pop": 9,
+    "housing": 11,
+    "war": true,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "actual": false,
+    "verified": null,
+    "gone": null
+   }
+  },
+  {
+   "tag": "civvis-t12-20261220T105534Z",
+   "lane": "science",
+   "idx": 161,
+   "t": 71,
+   "f": 0,
+   "baseline": {
+    "uid": 589830,
+    "x": 53,
+    "y": 17,
+    "at": [
+     56,
+     24
+    ],
+    "city": "Kinchassa",
+    "home": false,
+    "to": null,
+    "pop": 7,
+    "housing": 8,
+    "war": true,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 0,
+     "gold": 6,
+     "production": 0,
+     "science": 0
+    },
+    "actual": true,
+    "verified": false,
+    "gone": 1
+   },
+   "candidate": null
+  }
+ ],
+ "changed": [
+  [
+   "civvis-t12-20261224T204824Z",
+   108,
+   54,
+   0,
+   [
+    [
+     786440,
+     8,
+     18
+    ]
+   ],
+   []
+  ],
+  [
+   "civvis-t12-20261224T204824Z",
+   154,
+   71,
+   0,
+   [
+    [
+     1376261,
+     9,
+     9
+    ]
+   ],
+   []
+  ],
+  [
+   "civvis-t12-20261230T171755Z",
+   202,
+   92,
+   0,
+   [
+    [
+     4390913,
+     47,
+     25
+    ]
+   ],
+   [
+    [
+     4390913,
+     47,
+     20
+    ]
+   ]
+  ],
+  [
+   "civvis-t12-20261220T105534Z",
+   161,
+   71,
+   0,
+   [
+    [
+     589830,
+     53,
+     17
+    ]
+   ],
+   []
+  ]
+ ]
+}
