@@ -3431,7 +3431,7 @@ do
 	for id = 1, 5 do if id > 1 then h.open(id) end; h.close(id) end
 	h.turn = 8
 	h.open(0); h.frame(0.1)
-	assert(h.localPlayer == 0 and h.notice:find("CIVVIS stopped", 1, true) and h.notice:find("Load your save", 1, true))
+	assert(h.localPlayer == 0 and h.notice:find("CIVVIS stopped", 1, true) and h.notice:find("plays your opponents", 1, true) and h.notice:find("Load your save", 1, true) and not h.notice:lower():find("rival", 1, true))
 	frames(h, 140); assert(h.notice)
 	frames(h, 20); assert(h.notice == nil)
 	h.close(0); h.open(0); frames(h, 20)
@@ -3528,6 +3528,7 @@ for _, met in ipairs({true, false}) do
 	assert(g.notice == nil); while #g.sent < 200 do g.frame(0.1) end
 	assert(g.notice:find("Load the last autosave", 1, true))
 	assert((g.notice:find("Civ 1", 1, true) ~= nil) == met, "warn only names a known rival")
+	if not met then assert(g.notice:find("an opponent", 1, true) and not g.notice:lower():find("rival", 1, true)) end
 	g.refuse = 0; frames(g, 6); assert(g.over == true); g.close(1); g.open(2); g.frame(0.1)
 	assert(g.notice == nil, "and no longer than it is so")
 end
