@@ -10964,6 +10964,9 @@ mod launch_pad_holds_its_queue;
 /// `palace-makes-room-for-the-music`: see
 /// `advanced/palace_makes_room_for_the_music.rs`.
 mod palace_makes_room_for_the_music;
+/// The league's pantheon is the one the ground pays most. See
+/// `advanced/pantheon_by_the_land.rs`.
+mod pantheon_by_the_land;
 /// `parity-upgrades-before-it-buys`: see `advanced/parity_upgrades_before_it_buys.rs`.
 mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or

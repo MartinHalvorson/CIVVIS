@@ -317,6 +317,7 @@ impl AdvancedAi {
         // `advanced/astrology_before_the_second_city.rs`.
         self.base.pantheon_for_the_prophet_race =
             self.prophet_race_takes_divine_spark && self.race_points_wanted(g, pid);
+        self.base.pantheon_by_the_land = self.chooses_the_pantheon_by_the_land(g);
         if prophet_race_open || (prophet_race_enabled && g.players[pid].religion.is_some()) {
             self.base.pursue_religion = true;
         }

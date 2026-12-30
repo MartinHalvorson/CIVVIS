@@ -2902,21 +2902,19 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // `[hidden]`, so it has to restate what hidden means or the links
     // appear on desktop builds that honour neither destination.
     assert!(EMBEDDED_INDEX.contains(
-        ".head-links {\n    display: grid; grid-template-columns: repeat(10, minmax(0, 1fr));"
+        ".head-links {\n    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));"
     ));
     assert!(EMBEDDED_INDEX.contains(".head-links[hidden] { display: none; }"));
     assert!(EMBEDDED_INDEX
         .contains("#side[data-type-size=\"compact\"] .head-links {\n    grid-column: 1 / -1;"));
     // Two by two, Battle CIVVIS AI has the first row, CIVVIS and AI DEBUGGER
-    // the second and HOME and OTHER the third (operator, 2026-12-25). A link
-    // is half its row, except on the second: there AI DEBUGGER and its bug
-    // take six tenths and CIVVIS four. In this type half a row holds 84px at
-    // its narrowest (a 195px band) and six tenths 103.8px; CIVVIS is 36px in
-    // the 64.2px left to it.
+    // the second and HOME and OTHER the third (operator, 2026-12-25). Every
+    // link is half its row and the four are one size (operator, 2026-12-30:
+    // "the sizing onthe buttons looks off"): one rule sizes them, their rows
+    // share one height and Battle CIVVIS AI's has one and a half of it.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }\n",
-        "  .head-links > #watchlink { grid-column: span 4; }\n",
-        "  .head-links > #playlink { grid-column: span 6; }\n",
+        "  .head-links > .home-link, #otherlink {\n",
+        "    min-height: 26px; padding: 2px 3px; justify-content: center; text-align: center;\n",
     )));
     for gone in [
         "tourlink",
@@ -2934,7 +2932,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // The list Other drops hangs under the whole of the links, whose last row
     // the folder is in: from half a row it would run past the panel's edge.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "    display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); flex: 0 0 100%; gap: 3px; margin-top: 8px;\n",
+        "    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));\n",
+        "    grid-template-rows: 1.5fr; grid-auto-rows: 1fr; flex: 0 0 100%; gap: 4px; margin-top: 8px;\n",
         "    position: relative;\n",
     )));
     assert!(EMBEDDED_INDEX.contains("  .home-folder { display: grid; min-width: 0; }\n"));
@@ -2949,12 +2948,12 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // column's height leaves. The list is still the last thing in the
     // lockup's markup, so each is given its track by name. It applies only
     // while the list is showing, so a desktop build's lockup keeps the whole
-    // band. The column is 100px, which with its type holds every name on
-    // one line or two (below).
+    // band. The column is 110px, which with its type holds every name on
+    // one line (below).
     assert!(EMBEDDED_INDEX.contains(concat!(
         "  @container (min-width: 233px) {\n",
         "    #side .brand:has(> .head-links:not([hidden])) {\n",
-        "      --site-rail: 100px; --site-mark: clamp(56px, 29cqw, 96px);\n",
+        "      --site-rail: 110px; --site-mark: clamp(56px, 29cqw, 96px);\n",
         "      display: grid; grid-template-columns: var(--site-rail) minmax(0, 1fr);\n",
         "      grid-template-rows: 1fr auto auto 1fr auto;\n",
         "      align-items: center; gap: 6px 7px;\n",
@@ -2977,22 +2976,15 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     );
     // The column is not on the right any more.
     assert!(!EMBEDDED_INDEX.contains("auto minmax(0, 1fr) var(--site-rail)"));
-    // Every name in the column stands on one line or two (operator,
-    // 2026-11-26: "make the vertical rows of buttons (home... civ 6) a bit
-    // wider. wide enough that all button text fits on 2 lines"). At 92px,
-    // the size it took for STRAT DEBUGGER, DOCTOR STRANGE'S CIVVIS took
-    // three lines; from 94px it takes two, and the column is 100px so a
-    // slightly wider face keeps it there: 8.5px type at .02em and 7px
-    // gutters. Neither width at which the lockup changes shape has moved.
-    // The type is 9.5px since 2026-12-04 (operator: "the other buttons
-    // can be slightly larger than they are now"); the one-line names
-    // still take one line, AI DEBUGGER and its bug the widest at 88px.
+    // Every name in the column stands on one line, Battle CIVVIS AI on its
+    // two (operator, 2026-11-26: "make the vertical rows of buttons (home...
+    // civ 6) a bit wider. wide enough that all button text fits on 2
+    // lines"). Battle CIVVIS AI's upper line sets the width: 96px of the
+    // page's own type at 12px in a column of 110px, 100px until 2026-12-30.
     // Each link is one track in the column wherever it stands two by two.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
-        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n",
-        "    }\n",
-        "    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }\n",
+        "    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link, #otherlink) { grid-column: auto; letter-spacing: .03em; }\n",
+        "    #side .brand:has(> .head-links:not([hidden])) #civ6betalink { font-size: 12px; letter-spacing: 0; }\n",
         "  }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 88px"));
@@ -3019,11 +3011,10 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // the wordmark, and the column then runs the whole height of the
     // lockup.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  @container (min-width: 246px) {\n",
+        "  @container (min-width: 256px) {\n",
         "    #side .brand:has(> .head-links:not([hidden])) { grid-template-rows: 1fr auto auto auto 1fr; }\n",
         "    #side .brand:has(> .head-links:not([hidden])) .tagline { grid-column: 2; grid-row: 4; }\n",
         "    #side .brand:has(> .head-links:not([hidden])) .head-links { grid-row: 1 / -1; }\n",
-        "  }",
     )));
     // The wordmark is sized from the lane the column leaves it, and the
     // tagline's two lines are fitted as one so they stay one size in it.

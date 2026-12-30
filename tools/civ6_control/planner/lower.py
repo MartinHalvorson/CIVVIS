@@ -26,6 +26,10 @@ W, S = 2**32, 2**31
 EXACT = 2**53
 LIMIT = 2**30        # the largest memory a seat gets
 NONE = frozenset()
+FAR = 2**50         # an address that leaves the %W to its reads stays within this
+CLIMB = 8           # the most a counter goes up at a time
+CLIMBED = W - 2**20
+ANY = 0, W - 1, 0, NONE, NONE     # what is known of a local that nothing is known of
 NAME = re.compile(r"\b[vwst]\d+\b")
 WORD_READ = re.compile(r"m\[[^\[\]]*\]")      # a word of memory, taken as it is
 
@@ -44,10 +48,10 @@ def real(value: float) -> str:
 class Value:
     """One operand. `lo` is its text, `hi` the high word's for an i64."""
     __slots__ = ("ty", "lo", "hi", "deps", "mem", "top", "zeros", "cond", "wide", "htop", "sp", "split",
-                 "low", "base", "when")
+                 "low", "base", "when", "sites", "back")
 
     def __init__(self, ty, lo, hi=None, *, deps=None, mem=False, top=W - 1, zeros=0, cond=None, wide=None,
-                 htop=W - 1, sp=False, split=False, low=0, base=None, when=None):
+                 htop=W - 1, sp=False, split=False, low=0, base=None, when=None, sites=NONE, back=False):
         self.ty, self.lo, self.hi = ty, lo, hi
         if deps is None:
             deps = frozenset(NAME.findall(lo + (" " + hi if hi else "")))
@@ -63,6 +67,8 @@ class Value:
         self.low = low        # least value of an i32
         self.base = base      # (local, distance), for that local plus a constant
         self.when = when      # what a condition says of locals: if it holds, if not
+        self.sites = sites    # the assignments that left the %W to it
+        self.back = back      # likely below zero, or no address at all
 
     @property
     def const(self):
@@ -116,9 +122,9 @@ def refine(known: dict, facts=()) -> dict:
     """A copy of what is known of the locals, with some more facts."""
     known = dict(known)
     for i, low, top in facts:
-        a, b, zeros = known.get(i, (0, W - 1, 0))
-        if max(a, low) <= min(b, top):      # else this way is never taken
-            known[i] = max(a, low), min(b, top), zeros
+        a, b, zeros, climb, sites = known.get(i, ANY)
+        if not sites and max(a, low) <= min(b, top):      # else this way is never taken
+            known[i] = max(a, low), min(b, top), zeros, climb, NONE
     return known
 
 
@@ -254,6 +260,8 @@ class Block:
     loop: bool = False
     depth: int = 0       # how many loops it stands in
     index: int = -1
+    reads: int = 0       # the locals it reads before it writes them, as bits
+    writes: int = 0
 
 
 @dataclass(slots=True)
@@ -269,6 +277,7 @@ class Label:
     known: dict | None = None        # what holds on every way to its end
     skipped: dict | None = None      # the same for the other branch of an if
     start: int = 0                   # where a loop begins in the code
+    back: dict | None = None         # what holds on every way back to a loop
 
 
 @dataclass(slots=True)
@@ -280,20 +289,98 @@ class Fact:
     sp: bool = True
     set: bool = False
 
+    def join(self, new: Fact) -> Fact:
+        """What holds for both. A bound that has to grow is given up at once."""
+        return Fact(self.top if new.top <= self.top else W - 1, min(self.zeros, new.zeros),
+                    self.htop if new.htop <= self.htop else W - 1, self.sp and new.sp, self.set or new.set)
+
+
+def both_ways(one: dict, other: dict) -> dict:
+    """What holds of the locals whichever of two ways was taken. One that may
+    still wait for its %W does so afterwards."""
+    out = {}
+    for i, k in one.items():
+        o = other.get(i)
+        if o is k:
+            out[i] = k
+        elif o or k[4]:
+            a, b, c, s, x = k
+            d, e, f, t, y = o or ANY
+            out[i] = min(a, d), max(b, e), min(c, f), s & t if s and t else NONE, x | y if x or y else NONE
+    for i in other.keys() - one.keys():
+        if other[i][4]:
+            out[i] = min(other[i][0], 0), max(other[i][1], W - 1), 0, NONE, other[i][4]
+    return out
+
+
+def widened(old: dict, new: dict) -> dict:
+    """`new` on top of `old`, with bounds that move only a few times."""
+    out = {}
+    for i, k in both_ways(old, new).items():
+        if k is not old[i]:
+            low, top, zeros, climb, _ = k
+            a, b, *_ = old[i]
+            if low < a:
+                low = next((n for n in (S, 256, 16, 4, 1) if n <= low), 0)
+            k = low, top if top <= b or top == CLIMBED else W - 1, zeros, climb, NONE
+        out[i] = k
+    return out
+
+
+def needed(fn: Function) -> dict[int, int]:
+    """The locals that are still read from where each loop begins, as bits."""
+    live = [b.reads for b in fn.blocks]
+    changed = True
+    while changed:
+        changed = False
+        for b in reversed(fn.blocks):
+            later = 0
+            for t in b.targets:
+                if t.index >= 0:
+                    later |= live[t.index]
+            now = b.reads | later & ~b.writes
+            if now != live[b.index]:
+                live[b.index] = now
+                changed = True
+    return {start: live[b.index] for start, b in fn.begins.items()}
+
+
+PASSES = 24         # over one function, until what they take for granted holds
+
 
 def lower(module: Module, index: int) -> Function:
-    """Lower a function, then again with what its own assignments showed."""
+    """Lower a function, then again with what its own assignments and loops showed.
+
+    A pass takes some things for granted: what every value of a local keeps to
+    (`Fact`), and what holds where a loop begins. The first is unknown at first,
+    the second is what holds on the way into the loop. If all assignments and
+    all ways back in the pass keep to that it is proved, one step of the program
+    after the other. If not, the next pass takes less for granted.
+
+    What a proved pass showed may be stricter still, so one more pass starts
+    from there and has to prove it again. That one also leaves the %W of an
+    address to the reads that use it, once it is clear that nothing else does."""
     fn = Function(module, index)
-    # Another pass only consumes facts about non-parameter locals and
-    # the sets of locals written inside loops.
-    if len(fn.types) == fn.params and not fn.written:
+    if len(fn.types) == fn.params and not fn.heads:
         return fn
-    for _ in range(2):
-        facts = fn.seen
-        fn = Function(module, index, facts, fn.written)
-        if fn.seen == facts:
-            break
-    return fn
+    live, strict, proved = needed(fn), None, None
+    for _ in range(PASSES):
+        if fn.bad:
+            strict |= fn.bad
+            facts, heads = fn.facts, fn.assumed
+        else:
+            facts, heads = fn.weaker()
+            if (facts, heads) == (fn.facts, fn.assumed):
+                if proved or (fn.seen, fn.starts()) == (facts, heads):
+                    return fn
+                proved, strict = fn, set()
+                facts, heads = fn.seen, fn.starts()
+        fn = Function(module, index, facts, heads, live, strict)
+    if proved:
+        return proved
+    # Take nothing for granted where a loop begins.
+    nothing = {start: {} for start in fn.heads}
+    return Function(module, index, Function(module, index, None, nothing).seen, nothing)
 
 
 @lru_cache(maxsize=512)
@@ -311,14 +398,25 @@ def slot_names(i: int) -> tuple[str, str, frozenset[str], frozenset[str]]:
 
 
 class Function:
-    def __init__(self, module: Module, index: int, facts: list[Fact] | None = None, loops: dict | None = None):
+    def __init__(self, module: Module, index: int, facts: list[Fact] | None = None, heads: dict | None = None,
+                 live: dict | None = None, strict: set[int] | None = None):
         self.facts = facts
-        self.loops = loops or {}         # the locals each loop writes, by its place
-        self.written: dict[int, set[int]] = {}
-        self.open_loops: list[set[int]] = []
+        # The locals each loop needs from before, once that is known. With a set
+        # of exceptions an assignment may leave the %W to the reads of the memory
+        # that use it. `bad` finds those with some other use, for the next pass.
+        self.live, self.strict = live, strict
+        self.bad: set[int] = set()
+        # What is taken for granted where each loop begins, by its place, and
+        # what holds on the way into it and on the ways back.
+        self.assumed: dict[int, dict] = dict(heads or {})
+        self.heads: dict[int, tuple[dict, dict | None]] = {}
+        self.begins: dict[int, Block] = {}
+        self.open_loops = 0
         # What memory accesses, comparisons and assignments up to here say of
         # an i32 local's present value: least, most, low bits that are zero.
-        self.known: dict[int, tuple[int, int, int]] = {}
+        # Last the counters it follows: (loop, local) for what that local was where
+        # the loop began, plus a few small steps.
+        self.known: dict[int, tuple[int, int, int, frozenset, frozenset]] = {}
         self.module = module
         self.index = index
         params, results = module.types[module.signatures[index]]
@@ -336,6 +434,25 @@ class Function:
         self.r = Reader(module.code[index])
         self.read()
 
+    def starts(self) -> dict[int, dict]:
+        """What was seen to hold where each loop begins.
+
+        A counter that starts in the lower half and only goes up, by a little
+        at a time, would take over 2**28 rounds to reach the end of 32 bits.
+        No turn has time for a hundredth of them."""
+        out = {}
+        for start, (into, back) in self.heads.items():
+            out[start] = known = into if back is None else both_ways(into, back)
+            for i, (low, top, zeros, climb, _) in known.items():
+                if top > CLIMBED and into[i][1] <= S and (start, i) in back[i][3]:
+                    known[i] = low, CLIMBED, zeros, climb, NONE
+        return out
+
+    def weaker(self) -> tuple[list[Fact], dict[int, dict]]:
+        """What this pass took for granted, as far as it holds."""
+        facts = self.facts and [f.join(s) for f, s in zip(self.facts, self.seen)]
+        return facts, {start: widened(self.assumed[start], known) for start, known in self.starts().items()}
+
     # Registers and slots
 
     def local(self, i: int) -> Value:
@@ -343,6 +460,7 @@ class Function:
         # it does not care about, and it has to be declared.
         lo, hi, single, pair = local_names(i)
         self.names.add(lo)
+        self.here.reads |= 1 << i & ~self.here.writes
         # An incoming argument has no whole-function bound. A dominating
         # assignment or comparison can still narrow it on this path.
         fact = None
@@ -367,7 +485,10 @@ class Function:
                 v.top, v.zeros, v.sp = fact.top, fact.zeros, fact.sp and fact.set
             bounds = self.known.get(i)
             if bounds is not None:
-                low, top, zeros = bounds
+                low, top, zeros, _, sites = bounds
+                if sites:
+                    v.wide, v.zeros, v.sites, v.top, v.sp = (low, top), zeros, sites, W - 1, False
+                    return v
                 if top < v.top:
                     v.top = top
                 if zeros > v.zeros:
@@ -381,20 +502,29 @@ class Function:
         if a.base is None:
             return
         i, n = a.base
-        low, top, zeros = self.known.get(i, (0, W - 1, 0))
+        low, top, zeros, climb, sites = self.known.get(i, ANY)
+        if sites:
+            return
         if -S <= n <= 0:
             low, top = max(low, -n), max(0, min(top, LIMIT - offset - size - n))
         if hint >= 2 and (n + offset) % 4 == 0:
             zeros = max(zeros, 2)
-        self.known[i] = min(low, top), top, zeros
+        self.known[i] = min(low, top), top, zeros, climb, NONE
 
     def meet(self, label: Label, known: dict) -> None:
         """One more way to the end of a label: only what holds on all stays."""
-        if label.known is None:
-            label.known = known
-            return
-        label.known = {i: (min(a, d), max(b, e), min(c, f)) for i, (a, b, c) in label.known.items()
-                       if i in known for d, e, f in (known[i],)}
+        label.known = known if label.known is None else both_ways(label.known, known)
+
+    def settled(self, known: dict, start: int) -> dict:
+        """What is known, on the way to where a loop begins, of the locals it
+        needs. An address that is one of them has to do its %W before."""
+        if self.live is None:
+            return known
+        live = self.live[start]
+        for i, k in known.items():
+            if k[4] and live >> i & 1:
+                self.bad |= k[4]
+        return {i: k for i, k in known.items() if live >> i & 1 and not k[4]}
 
     def slot(self, i: int, ty: int) -> Value:
         lo, hi, single, pair = slot_names(i)
@@ -409,7 +539,7 @@ class Function:
 
     def start(self, block: Block, types) -> None:
         self.here = block
-        block.depth = len(self.open_loops)
+        block.depth = self.open_loops
         block.index = len(self.blocks)
         self.blocks.append(block)
         self.stack = [self.slot(i, ty) for i, ty in enumerate(types)]
@@ -427,7 +557,11 @@ class Function:
         """The value itself, for one still waiting for its %W."""
         if v.wide:
             v.lo = f"({v.lo}%{W})"
+            v.back = v.wide[1] <= 0      # it was below zero, so it is near the end now
             v.wide = None
+            if v.sites:
+                self.bad |= v.sites
+                v.sites, v.base = NONE, None
             v.low, v.top = 0, W - 1
         return v
 
@@ -500,6 +634,8 @@ class Function:
     def edge(self, depth: int, facts=()) -> Block:
         target = self.labels[-1-depth]
         if target.op == 3:
+            known = refine(self.settled(self.known, target.start), facts)
+            target.back = known if target.back is None else both_ways(target.back, known)
             return target.head
         target.reachable = True
         self.meet(target, refine(self.known, facts))
@@ -578,7 +714,7 @@ class Function:
         self.labels.append(label)
         if op == 3:
             # Balance the end of an unreachable loop too.
-            self.open_loops.append(set())
+            self.open_loops += 1
         if self.here is None:
             return
         if op != 2:
@@ -592,9 +728,13 @@ class Function:
             self.start(label.head, label.types)
             # The loop may come back with another value in what it writes.
             label.start = self.r.pos
-            self.written[label.start] = self.open_loops[-1]
-            written = self.loops.get(label.start)
-            self.known = {} if written is None else {i: k for i, k in self.known.items() if i not in written}
+            self.begins[label.start] = label.head
+            self.known = self.settled(self.known, label.start)
+            self.heads[label.start] = self.known, None
+            # What comes in now may be less than what was taken for granted.
+            known = self.assumed.get(label.start)
+            self.assumed[label.start] = known = self.known if known is None else widened(known, self.known)
+            self.known = {i: (a, b, c, s | {(label.start, i)}, NONE) for i, (a, b, c, s, _) in known.items()}
         elif op == 4:
             self.here.condition = condition
             then, label.other = Block(), Block()
@@ -620,10 +760,12 @@ class Function:
             return
         self.labels.pop()
         if label.op == 3:
-            self.open_loops.pop()
+            self.open_loops -= 1
+            if label.head:
+                self.heads[label.start] = self.heads[label.start][0], label.back
         if label.other is not None:
             label.other.targets = [label.end]
-            label.other.depth = len(self.open_loops)
+            label.other.depth = self.open_loops
             label.other.index = len(self.blocks)
             self.blocks.append(label.other)
             label.reachable = True
@@ -668,14 +810,23 @@ class Function:
 
     # Memory
 
-    def pointer(self, k: int) -> Value:
+    def leaves(self, v: Value) -> bool:
+        """Whether a value may be an address that leaves its %W to the reads."""
+        return bool(self.strict is not None and v.wide and not v.back and -FAR < v.wide[0] and v.wide[1] < FAR)
+
+    def pointer(self, k: int, load=False) -> Value:
         """The k-th operand as an address. A small distance from a value needs
         no %W: past either end of the memory there is nothing to reach, and the
         lowest pages are the far end of the stack."""
         v = self.stack[len(self.stack) - k]
-        if v.wide and v.wide[1] - v.wide[0] < W and abs(v.wide[0]) <= 65536:
+        if v.wide and not v.sites and v.wide[1] - v.wide[0] < W and abs(v.wide[0]) <= 65536:
             v.wide = None
             v.low, v.top = 0, W - 1
+        if load and (v.sites or self.leaves(v)):
+            v.wide = None
+            v.low, v.top = 0, W - 1
+            if not v.sites:
+                v.base = None
         return self.norm(v)
 
     def address(self, v: Value, offset: int) -> str:
@@ -706,7 +857,7 @@ class Function:
     def load(self, name: str, hint: int, offset: int) -> None:
         ty = {"i32": I32, "i64": I64, "f32": F32, "f64": F64}[name[:3]]
         what = name[4:]
-        self.proved(self.pointer(1), offset, size_of(name), hint)
+        self.proved(self.pointer(1, True), offset, size_of(name), hint)
         word = hint >= 2
         if not word:
             field = self.guess(self.stack[-1], offset, 32, 0 if hint else 16)
@@ -939,9 +1090,10 @@ class Function:
 
         def wide(text, least, most, zeros=0):
             if least >= 0 and most < W:
-                done(f"({text})", low=least, top=most, zeros=zeros, base=base)
+                done(f"({text})", low=least, top=most, zeros=zeros, base=None if a.sites else base)
             elif least > -EXACT and most < EXACT:
-                done(f"({text})", wide=(least, most), zeros=zeros, base=base)
+                done(f"({text})", wide=(least, most), zeros=zeros, base=base, sites=a.sites | b.sites,
+                     back=a.back or b.back or far)
             else:
                 raise AssertionError("range")
 
@@ -949,6 +1101,14 @@ class Function:
             return v.wide or (v.low, v.top)
 
         base = None
+        far = False
+        if op in ("add", "sub"):
+            # A field near a pointer, or a base and an index: one of them is
+            # scaled or comes from a record. Other sums are often the sum of a
+            # base moved to the end of an array and an index that starts below
+            # zero, and the table of the memory is slow with those.
+            far = (65536 < k < W - 65536 if k is not None else op == "sub" or
+                   not ("*" in a.lo or "*" in b.lo or WORD_READ.fullmatch(a.lo) or WORD_READ.fullmatch(b.lo)))
         if op in ("add", "sub") and k is not None and a.base:
             n = (k if k < S else k - W) * (1 if op == "add" else -1)
             base = a.base[0], a.base[1] + n
@@ -991,6 +1151,12 @@ class Function:
                     return
             if op == "sub":
                 lb, hb = -hb, -lb
+                if b.cond and b.when and not a.wide:
+                    # One less, but only where the condition holds.
+                    (p, q), (g, h) = within_facts(a, b.when[0]), within_facts(a, b.when[1])
+                    if min(p - 1, g) >= 0:
+                        done(f"({a.lo}-{b.lo})", low=min(p - 1, g), top=max(q - 1, h))
+                        return
             if la + lb <= -EXACT or ha + hb >= EXACT:
                 self.norm(a)
                 self.norm(b)
@@ -1155,7 +1321,7 @@ class Function:
                 self.stack.pop()
                 return
             if k == W - 1:
-                done(f"({W-1}-{a.lo})")
+                done(f"({W-1}-{a.lo})", back=True)
                 return
             if k == S:
                 done(f"(({a.lo}+{S})%{W})")
@@ -1608,6 +1774,11 @@ class Function:
             if not pair.isdisjoint(self.stack[q].deps):
                 self.spill(q)
         v = self.stack.pop()
+        far = None
+        if self.leaves(v) and self.r.pos not in self.strict:
+            far = v.wide
+            v.wide = v.base = None
+            v.low, v.top, v.sites = 0, W - 1, NONE
         self.norm(v)
         if i >= self.params:
             fact = self.seen[i]
@@ -1616,10 +1787,13 @@ class Function:
             fact.set = True
             fact.top, fact.htop = max(fact.top, v.top), max(fact.htop, v.htop)
             fact.zeros, fact.sp = min(fact.zeros, v.zeros), fact.sp and v.sp
+        self.here.writes |= 1 << i
         if self.types[i] == I32:
-            self.known[i] = v.low, v.top, v.zeros
-        for writes in self.open_loops:
-            writes.add(i)
+            climb = NONE
+            if v.base and 0 <= v.base[1] <= CLIMB and v.base[0] in self.known:
+                climb = self.known[v.base[0]][3]
+            self.known[i] = ((*far, v.zeros, NONE, frozenset((self.r.pos,))) if far else
+                             (v.low, v.top, v.zeros, climb, NONE))
         lines = self.here.lines
         wide = self.types[i] == I64
         old = f"{v.lo},{v.hi}=" if wide else f"{v.lo}="
