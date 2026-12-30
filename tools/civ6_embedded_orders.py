@@ -182,17 +182,17 @@ def build(output: Path, jobs: int, *, symbols: bool = False) -> None:
     # stripped symbols. Keep local checkout and account names off Steam.
     cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
     flags = ["-C", "target-feature=-multivalue,-reference-types", "-C", f"link-arg=-zstack-size={STACK}",
-             f"--remap-path-prefix={ROOT}=/civvis", f"--remap-path-prefix={cargo}=/cargo"]
-    env = dict(os.environ, CARGO_PROFILE_RELEASE_OPT_LEVEL="s", CARGO_PROFILE_RELEASE_LTO="off",
-               CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16", CARGO_PROFILE_RELEASE_PANIC="abort",
+             f"--remap-path-prefix={ROOT}=/civvis", f"--remap-path-prefix={cargo}=/cargo", *os.environ.get("LAB_FLAGS","").split()]
+    env = dict(os.environ, CARGO_PROFILE_RELEASE_OPT_LEVEL=os.environ.get("LAB_OPT","s"), CARGO_PROFILE_RELEASE_LTO=os.environ.get("LAB_LTO","off"),
+               CARGO_PROFILE_RELEASE_CODEGEN_UNITS=os.environ.get("LAB_CGU","16"), CARGO_PROFILE_RELEASE_PANIC="abort",
                CARGO_PROFILE_RELEASE_STRIP="symbols",
                CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags))
     subprocess.run(["cargo", "rustc", "--locked", "--release", "--bin", BINARY,
                     "--features", "embedded-orders", "--target", TARGET, "--jobs", str(jobs),
-                    "--target-dir", str(CARGO_DIR),
+                    "--target-dir", os.environ.get("LAB_DIR",str(CARGO_DIR)),
                     "--", "-Cstrip=none" if symbols else "-Cstrip=symbols"],
                    cwd=ROOT, env=env, check=True)
-    built = CARGO_DIR / TARGET / "release" / (BINARY + ".wasm")
+    built = Path(os.environ.get("LAB_DIR",str(CARGO_DIR))) / TARGET / "release" / (BINARY + ".wasm")
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.resolve() == built.resolve():
