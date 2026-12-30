@@ -556,6 +556,67 @@ for _, scale in ipairs({1,3}) do
     assert(elapsed < 100 and slice < 0.04)
 end
 
+-- With vertical sync a frame lasts until the next refresh, so a batch that
+-- ends early leaves the rest of it unused. The share of the time spent on
+-- planning over 40 decisions, the frames a second and the share of long ones.
+local function synced(hz, draw, perTick, moving)
+    local wall, seed = 1000, 977
+    local h = game(nil, nil, nil, function(mock)
+        return {{seconds=wall + ((mock.ticks or 0) - (mock.counted or 0))*perTick}}
+    end)
+    local agent = h.agent(1)
+    assert(h.scheduler.start({1}))
+    local dt, frames, long = 1/hz, 0, 0
+    local function frame()
+        local began = wall
+        h.now = wall
+        h.frame(dt, moving)
+        wall = wall + ((h.ticks or 0) - (h.counted or 0))*perTick
+        h.counted = h.ticks or 0
+        -- Drawing varies by 15% either way.
+        seed = (seed*1103515245 + 12345) % 2147483648
+        wall = wall + draw*(0.85 + 0.3*seed/2147483648)
+        wall = 1000 + math.ceil((wall - 1000)*hz - 1e-6)/hz
+        dt = wall - began
+    end
+    for i=1,20 do frame() end
+    local thinking = 0
+    for turn=1,20 do
+        h.open(1,turn)
+        for look=0,1 do
+            h.response, h.work = turn.."\t"..look.."\t0\n", 25000
+            for i=1,3 do frame() end
+            agent.send("state", {turn=turn,frame=look})
+            local began = wall
+            while agent.CivvisOrdersReady(turn,look) ~= 0 do
+                frame()
+                frames = frames + 1
+                if dt > 0.0445 then long = long + 1 end
+                assert(h.live() and not h.X.CivvisSoloOpen.close)
+            end
+            thinking = thinking + wall - began
+        end
+        h.X.CivvisSoloOpen = nil
+        for i=1,6 do frame() end
+    end
+    return 40*25000*perTick/thinking, frames/thinking, long/frames
+end
+for _, step in ipairs({0.000015, 0.000034, 0.00009}) do
+    -- It was 54% at 60 Hz whatever a draw took. The frame rate stays at 30.
+    for _, case in ipairs({{60,0.004,0.75}, {60,0.007,0.66}, {60,0.011,0.55}, {120,0.004,0.72}}) do
+        local share, rate, long = synced(case[1], case[2], step)
+        assert(share > case[3], case[1].." Hz: planning "..share)
+        assert(rate > 28.5 and long < 0.05, case[1].." Hz: "..rate.." frames, long "..long)
+    end
+    -- Without sync a longer batch is a longer frame, and stays out.
+    local share, rate = synced(5000, 0.005, step)
+    assert(rate > 39 and share > 0.75, "no sync: "..rate.." frames")
+    -- A screen of 30 Hz has no room to try, and a moving map keeps its draws.
+    synced(30, 0.008, step)
+    local _, moving = synced(60, 0.004, step, true)
+    assert(moving > 28.5, "moving map: "..moving)
+end
+
 -- Keep scrolling across a large board, including the replans. A
 -- sustained drag must not spend the whole turn on short batches.
 for _, scale in ipairs({1,3}) do
