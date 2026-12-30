@@ -338,6 +338,48 @@ fn ordinary_save_load_keeps_its_existing_behavior() {
     assert!(!session.params.spectate);
 }
 
+#[test]
+fn direct_and_wrapped_uploads_keep_the_same_rivals_and_plans() {
+    let mut session = Session::new(params());
+    let mut memory = crate::ai::SavedAiMemory {
+        advanced_state: true,
+        peace_until: 18,
+        ..Default::default()
+    };
+    memory.settler_targets.insert(701, (11, 9));
+    let save = crate::protocol::save_value_with_memories(
+        &session.game,
+        Some("siege"),
+        &[(1, memory)].into(),
+    )
+    .unwrap();
+    for body in [
+        json!({"protocol_version": crate::protocol::PROTOCOL_VERSION, "game": save}),
+        save,
+    ] {
+        load_uploaded(&mut session, body).unwrap();
+        assert_eq!(session.rival_strategy_name(), Some("siege"));
+        let plans = session.saved_ai_memories();
+        assert_eq!(plans[&1].peace_until, 18);
+        assert_eq!(plans[&1].settler_targets[&701], (11, 9));
+    }
+}
+
+#[test]
+fn a_direct_upload_checks_its_envelope_before_replacing_the_session() {
+    let mut session = Session::new(params());
+    let before = session.state();
+    let mut save = crate::protocol::save_value(&session.game).unwrap();
+    save["save_format_version"] = json!(crate::protocol::SAVE_FORMAT_VERSION + 1);
+    let error = load_uploaded(&mut session, &save).unwrap_err();
+    assert!(error.contains("unsupported save_format_version"));
+    save["save_format_version"] = json!(crate::protocol::SAVE_FORMAT_VERSION);
+    save["ai_memories"] = json!("corrupt");
+    let error = load_uploaded(&mut session, save).unwrap_err();
+    assert!(error.contains("invalid ai_memories"));
+    assert_eq!(session.state(), before);
+}
+
 /// What `/policy-effects` prints adds up: each measure's card tenths sum to
 /// the net's. Rounded one by one, 0.25 and 0.25 printed 0.3 and 0.3 under a
 /// deck of 0.5, and 11.94, 0.02 and 0.03 printed 11.9 under 12.0.

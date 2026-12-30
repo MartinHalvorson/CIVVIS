@@ -686,10 +686,13 @@ pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Res
         None
     };
 
-    let loaded: Result<crate::protocol::Saved, String> = if !parsed["game"].is_null() {
-        crate::protocol::saved_from(parsed["game"].take())
-    } else if parsed.get("save_format_version").is_some() {
+    // A direct save also has a "game" field. Keep its envelope intact so
+    // saved_from checks the format and restores the rivals and AI memory.
+    // A request wrapper can have its own protocol_version and no save version.
+    let loaded = if parsed.get("save_format_version").is_some() || parsed.get("format").is_some() {
         crate::protocol::saved_from(parsed)
+    } else if !parsed["game"].is_null() {
+        crate::protocol::saved_from(parsed["game"].take())
     } else {
         Err("load needs a game".to_string())
     };
