@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -47,7 +48,7 @@ class Memory(unittest.TestCase):
         local edge=a.limit
         local word=edge/4-1
         assert(a[word]==0 and stored(a,word)==nil and b[word]==nil)
-        assert(a[-1]==nil and a[word+1]==nil and a[1.5]==nil and a.yield==nil)
+        assert(a[-1]==nil and a[word+1]==nil and a.yield==nil)
         assert(M.load32(a,page-4)==1234 and M.load32(a,page)==0)
         assert(M.read(a,edge-9,9)==string.rep(string.char(0),9))
         assert(stored(a,word)==nil)
@@ -66,6 +67,77 @@ class Memory(unittest.TestCase):
         assert(b[word]==42 and a[word]~=42)
         """
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_an_index_with_a_fraction_reads_the_word_that_starts_there(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = """
+        local M,initial,maximum={},1,512
+        local stored=rawget
+        rawget,rawset=nil,nil
+        function M.step() end
+        """ + memory.read_text(encoding="utf-8") + """
+        local m=M.new()
+        local bytes=""
+        for i=0,39 do bytes=bytes..string.char((i*71+200)%256) end
+        local function check()
+            M.write(m,m.limit-#bytes,bytes)
+            for a=m.limit-#bytes,m.limit-4 do assert(m[a/4]==M.load32(m,a)) end
+            -- The last bytes of the memory, with zeroes behind them.
+            for n=1,3 do
+                local a,want=m.limit-n,0
+                for i=n-1,0,-1 do want=want*256+M.load8(m,a+i) end
+                assert(m[a/4]==want)
+                assert(m[(m.limit+n)/4]==nil and m[-n/4]==nil)
+            end
+        end
+        check()
+        assert(M.grow(m,1)==1)
+        check()
+        assert(M.grow(m,400)==2)
+        assert(m[70*65536/4+0.25]==m[1000.5])
+        check()
+        -- Between words that were never written, and next to one that was.
+        local a=300*65536
+        assert(m[a/4+0.75]==0 and stored(m,a/4)==nil)
+        M.store32(m,a+4,4278255360)
+        for i=1,7 do assert(m[(a+i)/4]==M.load32(m,a+i)) end
+        assert(stored(m,a/4)==nil and stored(m,a/4+0.75)==nil)
+        """
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @bench.TOOLS
+    def test_fields_of_a_record_at_every_alignment(self):
+        """Fields far from a pointer are read as if it were aligned."""
+        rng = random.Random(0xF1E1D)
+        module = bench.Builder(rng.randbytes(4096))
+        requests = []
+        for name in (n for n in MEMORY if n.startswith("i") and "load" in n):
+            size = natural(name)
+            for hint in range(size + 1):
+                for offset in (0, 4, 16, 17, 18, 19, 22, 23, 64):
+                    offset = offset >> hint << hint
+                    load = access(0x28 + MEMORY.index(name), hint, offset)
+                    grow = b"\xad" if name.startswith("i32") else b""
+                    # From a register, a register plus a constant and a pointer in memory.
+                    for kind, pointer in enumerate((get(0), get(0) + i32(24) + b"\x6a",
+                                                    i32(bench.ANSWER + 12) + access(0x28, 2))):
+                        keep = i32(bench.ANSWER + 12) + get(0) + access(0x36, 2) if kind == 2 else b""
+                        root = module.add(ROOT, I64, [], keep + pointer + load + grow)
+                        for byte in range(0, 4, 1 << hint):
+                            at = bench.DATA + 4 * rng.randrange(900) + byte
+                            requests.append((0, struct.pack("<IIQ", root + 1, at, 0) + bytes(16)))
+                            # The last field of the memory.
+                            last = EDGE - (1 << size) - offset - (24 if kind == 1 else 0)
+                            requests.append((1, struct.pack("<IIQ", root + 1, last, 0) + bytes(16)))
+        for n in range(0, 40, 8):       # give the last bytes of the memory a value
+            root = module.add(ROOT, I64, [], get(0) + get(1) + access(0x37, 3) + get(1))
+            requests.insert(0, (1, struct.pack("<IIQ", root + 1, EDGE - 8 - n, rng.getrandbits(64)) + bytes(16)))
+        answers, pages = bench.compare_pages(bench.finish(module), requests)
+        self.assertNotIn("trap", answers)
+        body = "".join(code for name, code in pages.items() if name != "CivvisPlanner.lua")
+        for form in (r"m\[\w+/4\+\w+\]%256", r"m\[\(m\[\d+\]\+\w+\)/4\]%256"):
+            self.assertTrue(re.search(form, body), form)
 
     @bench.TOOLS
     def test_aligned_half_words_include_zero_and_sign_bits_in_either_half(self):

@@ -3,7 +3,22 @@ do
     local byte, char, concat, floor = string.byte, string.char, table.concat, math.floor
     -- As text the initial data takes 1/30 of the space of a number table.
     local start = {}
+    local shift = {256,65536,16777216}
     local function trap() error("planner memory out of bounds") end
+
+    -- What a seat's table lacks. A whole index is a word nothing has been
+    -- written to since the memory grew. An index with a fraction is a word that
+    -- starts between two: generated code reads a record's fields as if the
+    -- record were aligned, and the few that are not come here. Bytes past the
+    -- end of the memory read as zero, for a field may end where the memory does.
+    local absent = {__index=function(m,i)
+        if type(i)~="number" or i<0 or i*4>=m.limit then return end
+        local t = i%1
+        if t==0 then return 0 end
+        i,t = i-t,shift[4*t]
+        local u = m[i]
+        return (u-u%t)/t+(m[i+1] or 0)%t*(4294967296/t)
+    end}
 
     function M.init(a,s)
         start[#start+1] = a
@@ -42,28 +57,22 @@ do
         end
         zero(m,filled,initial*16384)
         m.yield,m.fuel = nil,1024
-        return m
+        return setmetatable(m,absent)
     end
-
-    -- Leave room for writes before Lua doubles the array at 256 pages.
-    local unused = {__index=function(m,i)
-        if type(i)=="number" and i>=0 and i%1==0 and i*4<m.limit then return 0 end
-    end}
 
     function M.grow(m,n)
         local old = m.size
         if n > maximum-old then return 4294967295 end
         if n==0 then return old end
+        -- Later pages stay absent, so writes have room before Lua doubles
+        -- the array at 256 pages.
         if old+n<=192 then
             for i=old*16384,(old+n)*16384-1 do m[i]=0 end
-        else
-            setmetatable(m,unused)
         end
         m.size, m.limit = old+n, (old+n)*65536
         return old
     end
 
-    local shift = {256,65536,16777216}
     local function load8(m,a)
         local t = a%4
         local u = m[(a-t)/4]

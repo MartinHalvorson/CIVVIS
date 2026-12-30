@@ -241,7 +241,7 @@ class Program:
         rng = self.rng
         hint = rng.randint(0, size) if rng.random() < 0.3 else size
         offset = rng.randrange(0, 200) >> hint << hint
-        kind = rng.randrange(5)
+        kind = rng.randrange(6)
         if kind == 0 and self.frame is not None:
             return get(self.frame), hint, rng.randrange(0, 48 - (1 << size) + 1) >> hint << hint
         base = get(rng.choice(self.pointers))
@@ -252,6 +252,10 @@ class Program:
             return base + self.value(I32, 9) + i32(0xF8 >> hint << hint) + b"\x71\x6a", hint, offset
         if kind == 3:
             return i32(DATA + rng.randrange(0, 2048) // 8 * 8), hint, offset
+        if kind == 4:
+            # A pointer in a register with no more alignment than it claims.
+            p = self.spare[I32]
+            return base + i32(rng.randrange(-8, 8) >> hint << hint) + b"\x6a" + put(p) + get(p), hint, offset
         return base, hint, offset
 
     def value(self, ty: int, depth: int) -> bytes:
