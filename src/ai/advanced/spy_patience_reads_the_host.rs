@@ -22,7 +22,15 @@
 //! The rule: an order's window is spent once a later turn finds the Spy idle
 //! by the host's own report. Frames of the turn the order was given keep it,
 //! so no order is sent twice while the host is still applying it. With no host
-//! facts (a native board, an older mod) nothing changes.
+//! facts (an older mod) nothing changes.
+//!
+//! **On a board of our own the Spy's own record says the same.** A bench seat
+//! that plays the live settings has no host to report, so until 2026-12-29 its
+//! Spies waited out the window: three turns after each arrival and mission. In
+//! 40 simulated games, while the strongest seat stood between its first and its
+//! last space project, a Spy beside its standing Spaceport had nothing to do on
+//! 11% of all Spy-turns, and one in another city of that seat on 17%. Freed at
+//! once they ran 2.2 Disrupt Rocketry at a time, not 1.4. No live order changes.
 
 use super::*;
 
@@ -35,9 +43,18 @@ impl AdvancedAi {
             .is_some_and(|facts| facts.spy_operation.is_none() && facts.spy_missions.is_some())
     }
 
+    /// Whether `spy` stands free on a board of our own: there its own record is
+    /// what the host's report stands in for on a mirror.
+    fn native_spy_is_free(g: &Game, pid: usize, spy: u32) -> bool {
+        !super::battle_planner::mirrored_board(g, pid)
+            && g.spies.get(&spy).is_some_and(|agent| {
+                agent.owner == pid && agent.mission.is_none() && agent.ready_turn <= g.turn
+            })
+    }
+
     /// Drop the patience of every Spy whose order came on an earlier turn and
-    /// whom the host now reports idle.
-    pub(super) fn release_spent_spy_patience(&mut self, g: &Game) {
+    /// who now stands idle, by the host's report or on a board of our own.
+    pub(super) fn release_spent_spy_patience(&mut self, g: &Game, pid: usize) {
         let spent: Vec<u32> = self
             .spy_orders_until
             .keys()
@@ -46,7 +63,8 @@ impl AdvancedAi {
                 self.spy_order_turns
                     .get(spy)
                     .is_some_and(|ordered| *ordered < g.turn)
-                    && Self::host_reports_spy_idle(g, *spy)
+                    && (Self::host_reports_spy_idle(g, *spy)
+                        || Self::native_spy_is_free(g, pid, *spy))
             })
             .collect();
         for spy in spent {
