@@ -30,7 +30,7 @@ permissions:
 
 concurrency:
   group: wasm-paired-cost-${{ github.ref }}-${{ inputs.baseline_run || 'self-test' }}-${{ inputs.candidate_run || 'self-test' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   wasm-paired-cost:

@@ -3,8 +3,7 @@
 use crate::shared_sort::SharedSort;
 use civvis_rules::premier::{catalog, Bans, Draft, Step};
 
-#[path = "../../sha256.rs"]
-mod sha256;
+use crate::sha256;
 
 /// Match tools/civ6_control/cpl_draft.py. Rank each ID just once and use
 /// the ID as the tie breaker, independently of the collection order.
