@@ -1370,7 +1370,7 @@ impl AdvancedAi {
         let mut frame = self.air_surge_status_frame.borrow_mut();
         let outermost = frame.is_none();
         if outermost {
-            *frame = Some(None);
+            *frame = Some(air_surge::AirSurgeBatch::default());
         }
         drop(frame);
         AirSurgeStatusFrame {
@@ -3993,14 +3993,14 @@ pub struct AdvancedAi {
     air_surge_held_head: Option<(Pos, Item)>,
     /// The production counts and Aluminum budget for one scoring batch. Filled on first use and
     /// cleared when the batch's `AirSurgeStatusFrame` drops. `None` outside
-    /// a batch, where every call derives fresh exactly as before; `Some(None)`
+    /// a batch, where every call derives fresh exactly as before; empty
     /// inside a batch that has not asked yet. The status is a function of
     /// the board and the appointed plan alone, and a batch (`production_values`,
     /// `gold_purchase_scores`) scores every candidate against one unchanging
     /// `&Game` under `&self`, so the first answer is every answer. Before
     /// this, every candidate item re-counted the empire's queues, units and
     /// Aluminum — 5% of a ladder game's CPU in the 2026-09-26 profile.
-    air_surge_status_frame: RefCell<Option<Option<air_surge::AirSurgeProduction>>>,
+    air_surge_status_frame: RefCell<Option<air_surge::AirSurgeBatch>>,
     /// What the surge did this game.
     air_surge_census: AirSurgeCensus,
     /// No surge is appointed before this turn. Set whenever one stands down;

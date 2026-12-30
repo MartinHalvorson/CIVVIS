@@ -309,6 +309,13 @@ impl AdvancedAi {
             if workshop_city == Some(cid) {
                 continue;
             }
+            // Most queues hold something that may not wait: ask that first, it
+            // is the cheapest of these questions.
+            if (g.cities[&cid].queue.first()).is_some_and(|item| {
+                !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war)
+            }) {
+                continue;
+            }
             let Some((trader, turns)) = self.idle_route_trader_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -337,7 +344,6 @@ impl AdvancedAi {
                                 || self.plaza_claim_holds(g, pid, cid, plan, item)
                                 || self.capital_door_defender_holds(g, pid, cid, item)
                                 || self.post_peace_defender_holds(g, pid, item)))
-                        || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;
                     }

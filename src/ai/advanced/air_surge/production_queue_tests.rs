@@ -805,12 +805,13 @@ fn unrelated_production_does_not_count_the_air_wing() {
             None
         );
     }
-    assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(None)));
+    let has_counted = || ai.air_surge_status_frame.borrow().unwrap().status.is_some();
+    assert!(!has_counted());
     assert_eq!(
         ai.air_surge_city_production_value(&g, 0, first, &bomber, 2.0),
         expected
     );
-    assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(Some(_))));
+    assert!(has_counted());
 }
 
 #[test]
