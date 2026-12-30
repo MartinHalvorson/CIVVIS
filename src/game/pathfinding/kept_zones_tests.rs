@@ -211,3 +211,36 @@ fn a_probe_hands_its_region_labels_back_to_the_game_it_forked_from() {
         fresh.build_routing_zones(LAND)
     );
 }
+
+#[test]
+fn forgotten_boards_are_labelled_again_with_the_same_answer() {
+    let (mut game, center) = plains_game(64_140);
+    let island = hex::canon((center.0 + 2, center.1), game.map.width);
+    for shore in game.map.neighbors(island) {
+        game.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+    }
+    let unit = game.spawn_unit("warrior", 0, center);
+    let near = hex::canon((center.0 - 2, center.1), game.map.width);
+    let steps = |game: &Game| {
+        [
+            game.route_step(unit, near, 0),
+            game.route_step(unit, island, 0),
+        ]
+    };
+    let kept = || {
+        (
+            ZONE_CACHE.with_borrow(|sets| {
+                let boards = sets.iter().flat_map(|set| set.ways.iter().flatten());
+                boards.count()
+            }),
+            BOARD_ZONES_CACHE.with_borrow(Vec::len),
+        )
+    };
+
+    let first = steps(&game);
+    assert!(first[0].is_some() && first[1].is_none(), "{first:?}");
+    assert_ne!(kept(), (0, 0));
+    forget_boards();
+    assert_eq!(kept(), (0, 0));
+    assert_eq!(steps(&game), first);
+}
