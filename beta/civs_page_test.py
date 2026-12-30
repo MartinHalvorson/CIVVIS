@@ -2562,6 +2562,23 @@ class TheTablesNotOpenedOn(unittest.TestCase):
             self.assertEqual(json.loads((page.parent / civs_page.REST).read_text(encoding="utf-8")), made_record()["policy_tech"])
             self.assertIn('"rest":"tables.json"', page.read_text(encoding="utf-8"))
 
+    def test_structured_search_metadata_and_column_tooltips(self):
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(block, "Civ Analytics should expose Schema.org Dataset JSON-LD")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "Dataset")
+        self.assertEqual(data.get("url"), "https://civvis.ai/charts/civ-analytics/")
+        self.assertTrue(data.get("isAccessibleForFree"))
+        for phrase in (
+            "Expected baseline win rate given the mix of games in this bucket",
+            "95% statistical confidence interval (Wilson score) around the win rate",
+            'corner.title = "Policy card slotted by CIVVIS during the game";',
+            "Typical position in CIVVIS’s research order",
+            "How many tech-tree slots earlier (+) or later (−)",
+        ):
+            self.assertIn(phrase, PAGE)
+
 
 if __name__ == "__main__":
     unittest.main()
