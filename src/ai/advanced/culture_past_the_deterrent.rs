@@ -58,15 +58,31 @@
 
 use super::*;
 
+/// `culture-pass-keeps-half-the-army`: minimum ratio of our military power to
+/// the near neighbour `deterrence_threat` names before Culture claims may
+/// bypass the deterrent on large No-Barbarians planning boards.
+pub(super) const CULTURE_PASS_ARMY_FLOOR: f64 = 0.5;
+
 impl AdvancedAi {
     /// Whether the culture claims pass the deterrent this turn: the gene is
-    /// on, the seat aims at Culture, no major is at war with us, and (under
-    /// `culture-pass-keeps-half-the-army`) we field at least half the near
-    /// neighbour's power.
+    /// on, the seat aims at Culture, no major is at war with us, and on large
+    /// No-Barbarians planning boards we field at least half the near
+    /// neighbour's power (`CULTURE_PASS_ARMY_FLOOR`).
     pub(super) fn culture_builds_past_the_deterrent(&self, g: &Game, pid: usize) -> bool {
-        self.culture_seat_builds_past_the_deterrent
+        if !(self.culture_seat_builds_past_the_deterrent
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            && !g.at_war_with_a_major(pid)
+            && !g.at_war_with_a_major(pid))
+        {
+            return false;
+        }
+        if self.large_no_barbarians_planning_game(g) {
+            if let Some((_, theirs)) = self.deterrence_threat(g, pid) {
+                if theirs > 0.0 && g.military_power(pid) < CULTURE_PASS_ARMY_FLOOR * theirs {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Whether the deterrent unit `item` at a queue head still holds it
@@ -211,5 +227,71 @@ mod tests {
         assert!(ai.culture_builds_past_the_deterrent(&g, 0));
         g.at_war.insert((0, 1));
         assert!(!ai.culture_builds_past_the_deterrent(&g, 0));
+    }
+
+    #[test]
+    fn large_nobarb_culture_deterrent_pass_requires_half_army_floor_with_parity() {
+        use super::super::near_rival_deterrence::DETERRENCE_START_STANDARD;
+
+        let mut g = Game::new_full(6, 74, 46, 79_301, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("starting settler");
+        g.apply(0, &Action::FoundCity { unit: settler })
+            .expect("found capital");
+        for pid in 0..6 {
+            for uid in g.player_unit_ids(pid) {
+                g.remove_unit(uid);
+            }
+        }
+        let ours = g.player_city_ids(0)[0];
+        let home = g.cities[&ours].pos;
+        let site = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                (5..=8).contains(&g.wdist(**pos, home)) && !g.rules.is_water(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .min()
+            .expect("near neighbour site");
+        g.place_city(1, site, None);
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        g.turn = g.standard_duration(DETERRENCE_START_STANDARD) + 5;
+        let observed = std::sync::Arc::make_mut(&mut g.observed_military_power);
+        observed.insert(0, 80.0);
+        observed.insert(1, 200.0);
+
+        let on = culture_seat(true);
+        assert!(
+            !on.culture_builds_past_the_deterrent(&g, 0),
+            "large No-Barbarians Culture seat below 0.5x near-neighbour power keeps deterrent"
+        );
+
+        let mut half = g.clone();
+        std::sync::Arc::make_mut(&mut half.observed_military_power).insert(0, 110.0);
+        assert!(
+            on.culture_builds_past_the_deterrent(&half, 0),
+            "at >= 0.5x near-neighbour power Culture still builds past deterrent"
+        );
+
+        let mut frozen = on.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(
+            frozen.culture_builds_past_the_deterrent(&g, 0),
+            "frozen rival preserves legacy unbounded pass"
+        );
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(6);
+        assert!(
+            on.culture_builds_past_the_deterrent(&with_barbs, 0),
+            "Barbarian-active board preserves legacy unbounded pass"
+        );
     }
 }

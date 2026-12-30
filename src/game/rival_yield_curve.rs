@@ -356,6 +356,36 @@ const RHAI_TOURISM: [(f64, f64); 8] = [
     (175.0, 3.41),
 ];
 
+/// The yields a citizen of a live RHAI v5.224 rival at a filmed table of ten ("Series 4" and "Series 5": Large Pangaea, Emperor,
+/// Online speed, no Barbarians, five CIVVIS seats): six games of 2026-12-28 and
+/// 12-29, 30 rivals to turn 100, 22 at turn 130 and 10 at turn 150, where it
+/// stays flat.
+const RHAI_AMONG_TEN: Marks = [
+    (30.0, [4.17, 1.21, 0.87]),
+    (40.0, [4.40, 1.25, 0.85]),
+    (50.0, [4.46, 1.42, 0.81]),
+    (60.0, [4.65, 1.45, 0.92]),
+    (80.0, [5.48, 1.62, 1.09]),
+    (100.0, [7.39, 1.63, 1.49]),
+    (125.0, [9.45, 2.28, 2.30]),
+    (150.0, [10.65, 3.24, 3.01]),
+    (175.0, [10.65, 3.24, 3.01]),
+    (225.0, [10.65, 3.24, 3.01]),
+];
+
+/// Their Tourism, the same six games, at what [`RHAI_TOURISM`] reads.
+const RHAI_TOURISM_AMONG_TEN: [(f64, f64); 9] = [
+    (40.0, 0.30),
+    (50.0, 0.32),
+    (60.0, 0.40),
+    (80.0, 0.50),
+    (100.0, 0.93),
+    (110.0, 1.28),
+    (120.0, 1.81),
+    (130.0, 2.82),
+    (140.0, 4.90),
+];
+
 /// What the yields a citizen of RHAI v5 in a two-player game are of the curve
 /// for its level, King to Deity: the median over 57 duels of 2026-12-16 to
 /// 12-22, 49 of them still played at turn 100, 34 at turn 150 and 24 at turn
@@ -433,9 +463,12 @@ fn live_yields(order: usize, turn: f64, rhai: bool) -> Option<[f64; 3]> {
 
 /// The live yields a citizen of a game's rivals, [`live_yields`], and in a
 /// `duel` against RHAI from King up what they are there.
-fn live_yields_of(order: usize, turn: f64, rhai: bool, duel: bool) -> Option<[f64; 3]> {
+fn live_yields_of(order: usize, turn: f64, rhai: bool, majors: usize) -> Option<[f64; 3]> {
+    if rhai && a_table_of_ten(order, majors) {
+        return at(&RHAI_AMONG_TEN, turn);
+    }
     let six = live_yields(order, turn, rhai)?;
-    if !(rhai && duel && order >= 4) {
+    if !(rhai && majors == 2 && order >= 4) {
         return Some(six);
     }
     let share = at(&RHAI_IN_A_DUEL, turn)?;
@@ -446,13 +479,26 @@ fn live_yields_of(order: usize, turn: f64, rhai: bool, duel: bool) -> Option<[f6
 /// Deity alone, straight between two marks and flat past the last. `None`
 /// below Deity and before the first mark.
 fn rhai_tourism(order: usize, turn: f64) -> Option<f64> {
-    if order < 7 || turn < RHAI_TOURISM[0].0 {
+    (order >= 7)
+        .then(|| on_marks(&RHAI_TOURISM, turn))
+        .flatten()
+}
+
+/// Whether a table is the filmed one of ten: Emperor, eight majors or more.
+fn a_table_of_ten(order: usize, majors: usize) -> bool {
+    order == 5 && majors >= 8
+}
+
+/// `marks` on `turn`, straight between two and flat past the last; `None`
+/// before the first.
+fn on_marks(marks: &[(f64, f64)], turn: f64) -> Option<f64> {
+    if turn < marks[0].0 {
         return None;
     }
-    let Some(next) = RHAI_TOURISM.iter().position(|mark| mark.0 > turn) else {
-        return Some(RHAI_TOURISM[RHAI_TOURISM.len() - 1].1);
+    let Some(next) = marks.iter().position(|mark| mark.0 > turn) else {
+        return Some(marks[marks.len() - 1].1);
     };
-    let ((from, low), (to, high)) = (RHAI_TOURISM[next - 1], RHAI_TOURISM[next]);
+    let ((from, low), (to, high)) = (marks[next - 1], marks[next]);
     Some(low + (high - low) * (turn - from) / (to - from))
 }
 
@@ -518,14 +564,15 @@ impl Game {
         };
         let online_turn = f64::from(self.turn) * 100.0 / f64::from(self.standard_duration(150));
         let majors = self.players.iter().filter(|p| p.is_major()).count();
-        let duel = majors == 2;
         let order = self.difficulty_spec().order;
-        let Some(mut live) = live_yields_of(order, online_turn, curve.rhai, duel) else {
+        let Some(mut live) = live_yields_of(order, online_turn, curve.rhai, majors) else {
             return;
         };
+        let ten = curve.rhai && a_table_of_ten(order, majors);
         let mut tourism_level = 1.0;
-        // Read at Deity among six.
-        if curve.rhai && order >= 7 && majors >= 4 {
+        // Read at Deity among six; at Emperor among ten the five filmed rivals
+        // lie as far apart.
+        if curve.rhai && majors >= 4 && (order >= 7 || ten) {
             let along = (online_turn - PARTING.0) / (PARTING.1 - PARTING.0);
             curve.parted = along.clamp(0.0, 1.0);
             let [science, culture, tourism] = curve.field_levels();
@@ -574,9 +621,11 @@ impl Game {
                 *factor = (*factor * crate::math::powf(gap, STEP)).clamp(BOUNDS.0, BOUNDS.1);
             }
         }
-        // RHAI's own Tourism is read at Deity: below it, its field keeps what
-        // the chairs make.
-        let live = if curve.rhai {
+        // RHAI's own Tourism is read at Deity and at Emperor among ten: at any
+        // other table its field keeps what the chairs make.
+        let live = if ten {
+            on_marks(&RHAI_TOURISM_AMONG_TEN, online_turn)
+        } else if curve.rhai {
             rhai_tourism(order, online_turn)
         } else {
             live_tourism(order, online_turn)

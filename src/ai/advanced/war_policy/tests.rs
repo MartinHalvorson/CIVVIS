@@ -665,5 +665,86 @@ fn large_nobarb_peaceful_and_adaptive_seats_exit_distant_feasible_phony_war_with
     let mut with_barbs = g.clone();
     with_barbs.barb_pid = Some(5);
     assert!(adaptive.war_policy_peace(&with_barbs, 0, 1).is_none());
-    let _ = home;
+
+    // A Domination seat in Recovery (not targeting rival 1) also exits a
+    // distant phony war on large No-Barbarians boards while frozen and
+    // Barbarian-on seats keep legacy parity.
+    let mut dom_rec = dom.clone();
+    dom_rec.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: Some(home),
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    });
+    assert!(
+        dom_rec.war_policy_peace(&g, 0, 1).is_some(),
+        "Domination seat in Recovery exits distant un-sieged phony war on large No-Barbarians board"
+    );
+    let mut dom_rec_frozen = dom_rec.clone();
+    dom_rec_frozen.set_rival_rules_frozen();
+    assert!(dom_rec_frozen.war_policy_peace(&g, 0, 1).is_none());
+    assert!(dom_rec.war_policy_peace(&with_barbs, 0, 1).is_none());
+}
+
+#[test]
+fn large_nobarb_peaceful_lane_exits_unfeasible_war_with_local_contact_and_routs_for_tribute_with_parity(
+) {
+    let mut g = Game::new_full(6, 74, 46, 7_823, 250, 0, false);
+    g.barb_pid = None;
+    g.units.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let _home = g.found_city_for(0, (10, 10), None);
+    let enemy_city = g.found_city_for(1, (30, 10), None);
+    g.cities
+        .get_mut(&enemy_city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("renaissance_walls"));
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    war(&mut g, 0, 1);
+    // Seat 0 holds one Warrior while rival 1 holds two Swordsmen within 10 tiles
+    // of home (so `home_war_contact_within` is true and no siege is feasible,
+    // with rival power ~2x ours — below the legacy 2.5x tribute bar).
+    spawn(&mut g, "warrior", 0, (10, 10));
+    spawn(&mut g, "swordsman", 1, (15, 10));
+    spawn(&mut g, "swordsman", 1, (16, 10));
+    let observed = std::sync::Arc::make_mut(&mut g.observed_military_power);
+    observed.insert(0, 100.0);
+    observed.insert(1, 200.0);
+
+    let mut sci = on();
+    sci.retarget(VictoryTarget::Science);
+    assert!(
+        !sci.war_policy_siege_against(&g, 0, 1).0,
+        "fixture: siege against walled enemy city is unfeasible"
+    );
+    assert!(
+        sci.war_policy_peace(&g, 0, 1).is_some(),
+        "large No-Barbarians Science seat exits unfeasible war even with enemy soldiers within 10 tiles"
+    );
+    assert!(
+        sci.is_routed_for_outmatched_peace(&g, 0, 1, 100.0),
+        "large No-Barbarians peaceful seat offers tribute peace when outgunned at 0.5x"
+    );
+
+    // Domination seat, frozen rival, and Barbarian-active board preserve legacy
+    // 2.5x tribute gate.
+    let mut dom = on();
+    dom.retarget(VictoryTarget::Domination);
+    assert!(!dom.is_routed_for_outmatched_peace(&g, 0, 1, 100.0));
+
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.is_routed_for_outmatched_peace(&g, 0, 1, 100.0));
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(5);
+    assert!(!sci.is_routed_for_outmatched_peace(&with_barbs, 0, 1, 100.0));
 }

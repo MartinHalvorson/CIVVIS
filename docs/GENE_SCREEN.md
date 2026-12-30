@@ -212,7 +212,7 @@ Continents, a game counted once by its best run) with what the simulator
 predicts for the same table. Read 2026-11-27 at 05:20Z, main d07b91fb:
 
 - **Elo**: our lane's twin against five copies of `civ6:<level>`, on the
-  fit's own model, with `beta/elo_page`'s twins and fit. Two stand-ins are
+  fit's own model, with `beta/elo_page.py`'s twins and fit. Two stand-ins are
   priced: the published `stock` one, and `oldguard` from a 40-table-a-rung
   calibration run (`docs/ELO.md`, "A candidate that agrees").
 - **Native**: one measured seat (`--deployment-genome --target-mix
@@ -3660,7 +3660,7 @@ the header says `rivals: "firaxis-faithful"`, so `tools/genes.py` records it
 and `--analyze` refuses to merge it with a `firaxis-mix` source.
 
 **The live shape.** Since 2026-10-31 the live lane is six players on Continents
-`MAPSIZE_SMALL` — 74x46 and 9 city-states (`CIV6_MAP_SIZES` in `src/setup.rs`,
+`MAPSIZE_SMALL` — 74x46 and 9 city-states (`CIV6_MAP_SIZES` in `crates/civvis-rules/src/setup.rs`,
 `(6, 9)` in `tools/civ6_play.py`) — which is **the screen's own default board**,
 so no shape flag is needed:
 
@@ -4445,7 +4445,7 @@ At `--difficulty deity` the chairs add the Deity opening rush (2026-12-15).
 The logit gains `OPENING` (+2.1, about eight times the odds) through raw
 turn 45. The live 6-player Deity ladder had a rival at war with our seat by
 turn 45 in 21% of games, against 3% in the proxy without the term. Later
-turns were already in step. See `src/bin/gene_screen/rival_war_pace.rs`.
+turns were already in step. See `src/rival_war_pace.rs`.
 
 #### ⭐ The field races for the Great Prophet (2026-12-16)
 

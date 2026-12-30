@@ -326,7 +326,7 @@ class TheOrderOfThePage(unittest.TestCase):
         # rate when early; the cards by the part of their edge that is
         # outside its margin, or best win rate first by the column picked.
         for sort in ("order", "before", "ahead", "early"):
-            self.assertIn(f'<button type="button" data-value="{sort}"', part)
+            self.assertRegex(part, rf'<button type="button" data-value="{sort}" aria-pressed="(?:true|false)" title="[^"]+">')
         self.assertIn('const sorts = { cards: "edge", techs: "order" };', PAGE)
         self.assertIn('key === "edge" ? r.sure', PAGE)
         self.assertIn("rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a)", PAGE)
@@ -2121,6 +2121,10 @@ class Drawn(unittest.TestCase):
                              "Nine cities by turn 100 — CIVVIS’s win rate was 24 percentage points higher in games that reached this milestone. CIVVIS reached it in 33% of recent games, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
                              "Lv 8 Deity games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. See how we test this in self-play.")
+            levers_note = self.dev.evaluate("document.querySelector('#civ-levers details.fine').innerHTML")
+            self.assertIn("zero-bonus CIVVIS", levers_note)
+            self.assertIn("../../battle-civvis-ai-in-civ-6/#bonus-levels", levers_note)
+            self.assertIn("../elo-rankings/", levers_note)
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(
                 "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"
@@ -2187,7 +2191,7 @@ class Drawn(unittest.TestCase):
             self.assertTrue(text("#civ-left").startswith("1 of the 41 finished games at this level are left out"))
             # Those met, and not every mod that is rated.
             self.assertIn("ELO Rankings rates: One and Two.", text("#civ-modded"))
-            self.assertIn("standard RHAI builds add +1\u2605 extra AI-only bonuses", text("#civ-modded"))
+            self.assertIn("standard RomanHoliday\u2019s AI Rework / RHAI builds add +1\u2605 extra AI-only bonuses", text("#civ-modded"))
             self.assertIn('href="../tournaments/#bench-mods"', PAGE)
             self.assertTrue(self.dev.evaluate("document.documentElement.scrollWidth <= innerWidth"), width)
             # Nothing to pick in self-play, and the pick holds on the way back.
@@ -2518,6 +2522,10 @@ class Drawn(unittest.TestCase):
         rows = "document.querySelectorAll('#civ-cards tbody tr:not(.is-base)').length"
         self.assertEqual(self.dev.evaluate(rows), 25)
         self.assertEqual(self.dev.evaluate("document.querySelector('#civ-cards .rank-more').textContent"), "Show all 32")
+        self.assertIn("Expand the table", self.dev.evaluate("document.querySelector('#civ-cards .rank-more').title"))
+        self.assertIn("Lv 8 Deity — Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers", self.dev.evaluate("document.querySelector('#civ-f-games button[data-value=\"8\"]').title"))
+        self.assertIn("Military (red)", self.dev.evaluate("document.querySelector('#civ-cards button[data-slot=\"military\"]').title"))
+        self.assertIn("RomanHoliday&#8217;s AI Rework", PAGE)
         self.dev.evaluate("document.querySelector('#civ-cards .rank-more').click()")
         self.assertEqual(self.dev.evaluate(rows), 32)
         self.assertEqual(self.dev.evaluate("document.querySelector('#civ-cards .rank-more').textContent"), "Show the top 25")
@@ -2553,6 +2561,23 @@ class TheTablesNotOpenedOn(unittest.TestCase):
                 self.assertEqual(civs_page.main(["civs_page.py", scratch, str(page)]), 0)
             self.assertEqual(json.loads((page.parent / civs_page.REST).read_text(encoding="utf-8")), made_record()["policy_tech"])
             self.assertIn('"rest":"tables.json"', page.read_text(encoding="utf-8"))
+
+    def test_structured_search_metadata_and_column_tooltips(self):
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(block, "Civ Analytics should expose Schema.org Dataset JSON-LD")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "Dataset")
+        self.assertEqual(data.get("url"), "https://civvis.ai/charts/civ-analytics/")
+        self.assertTrue(data.get("isAccessibleForFree"))
+        for phrase in (
+            "Expected baseline win rate given the mix of games in this bucket",
+            "95% statistical confidence interval (Wilson score) around the win rate",
+            'corner.title = "Policy card slotted by CIVVIS during the game";',
+            "Typical position in CIVVIS’s research order",
+            "How many tech-tree slots earlier (+) or later (−)",
+        ):
+            self.assertIn(phrase, PAGE)
 
 
 if __name__ == "__main__":

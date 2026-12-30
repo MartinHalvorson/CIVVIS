@@ -1657,10 +1657,6 @@ impl Game {
             })
     }
 
-    pub fn max_religions(&self) -> usize {
-        self.map_size().max_religions
-    }
-
     /// Whether the lobby switched on one of the New Frontier game modes.
     /// Nothing outside a mode's own rules may consult this: a mode is a
     /// pre-game setting, not a mid-game state.

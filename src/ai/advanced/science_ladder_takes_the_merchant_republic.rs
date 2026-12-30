@@ -58,7 +58,11 @@ impl AdvancedAi {
         pid: usize,
         objective: GrandStrategy,
     ) -> Option<&'static str> {
-        if !self.science_ladder_takes_the_merchant_republic || objective != GrandStrategy::Science {
+        let auto_nobarb = self.large_no_barbarians_planning_game(g)
+            && !g.players[pid].civics.contains(&crate::name!("ideology"));
+        if !(self.science_ladder_takes_the_merchant_republic || auto_nobarb)
+            || objective != GrandStrategy::Science
+        {
             return None;
         }
         let player = &g.players[pid];
@@ -232,6 +236,93 @@ mod tests {
         assert_eq!(
             ladder(true).government_ladder_rung(&late, 0, GrandStrategy::Science),
             None
+        );
+    }
+
+    #[test]
+    fn large_no_barbarians_ladder_v3_takes_merchant_republic_before_ideology_with_parity() {
+        let make_board = |barb: bool| {
+            let mut options = crate::game::GameOptions::new(8, 76, 48, 79_199, 250, 0);
+            options.barbarians = barb;
+            let mut g = Game::new_with(options);
+            for uid in g.units.keys().copied().collect::<Vec<_>>() {
+                g.remove_unit(uid);
+            }
+            let cap = g.found_city_for(0, (10, 10), None);
+            std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+                cap,
+                crate::rules::Yields {
+                    culture: 60.0,
+                    ..Default::default()
+                },
+            );
+            g.current = 0;
+            g.turn = 80;
+            let known = [
+                "code_of_laws",
+                "foreign_trade",
+                "early_empire",
+                "craftsmanship",
+                "state_workforce",
+                "political_philosophy",
+                "games_recreation",
+                "defensive_tactics",
+                "drama_poetry",
+                "mysticism",
+                "theology",
+                "recorded_history",
+                "civil_service",
+                "divine_right",
+                "feudalism",
+                "medieval_faires",
+            ];
+            g.players[0].civics = known.iter().map(|civic| Name::new(civic)).collect();
+            g.players[0].government = Some("monarchy".into());
+            g.players[0].civic = None;
+            for rival in g.players.iter_mut().skip(1) {
+                rival.government = Some("monarchy".into());
+            }
+            g
+        };
+
+        let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+        sci.enable_government_ladder_3();
+        assert!(!sci.science_ladder_takes_the_merchant_republic);
+
+        let g = make_board(false);
+        assert_eq!(
+            sci.government_ladder_goal(&g, 0, GrandStrategy::Science),
+            Some("exploration"),
+            "large No-Barbarians Science on Monarchy climbs sideways to Exploration before Ideology"
+        );
+
+        let mut adaptive = AdvancedAi::new();
+        adaptive.enable_government_ladder_3();
+        assert_eq!(
+            adaptive.government_ladder_goal(&g, 0, GrandStrategy::Expansion),
+            Some("exploration"),
+            "large No-Barbarians adaptive seat on Monarchy upgrades to Merchant Republic during Expansion"
+        );
+
+        // Once Ideology is known, go straight to Communism instead of detouring to Exploration.
+        let mut late = g.clone();
+        late.players[0].civics.insert(crate::name!("ideology"));
+        assert_ne!(
+            sci.government_ladder_goal(&late, 0, GrandStrategy::Science),
+            Some("exploration")
+        );
+
+        // Parity: Barbarian-active boards and frozen rivals do not detour laterally.
+        let with_barbs = make_board(true);
+        assert_ne!(
+            sci.government_ladder_goal(&with_barbs, 0, GrandStrategy::Science),
+            Some("exploration")
+        );
+        let mut frozen = sci.clone();
+        frozen.set_rival_rules_frozen();
+        assert_ne!(
+            frozen.government_ladder_goal(&g, 0, GrandStrategy::Science),
+            Some("exploration")
         );
     }
 }

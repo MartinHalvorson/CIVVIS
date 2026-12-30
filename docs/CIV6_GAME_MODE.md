@@ -52,7 +52,7 @@ once it starts.
 When browser verification selects the mode, it re-points the setup panel at the
 other game's vocabulary, because that is the game being configured. Three of
 the four settings that survive the switch are ones Civilization VI and CIVVIS
-already agree on, which is not a coincidence: `src/setup.rs` was built from
+already agree on, which is not a coincidence: `crates/civvis-rules/src/setup.rs` was built from
 Civilization VI's own tables.
 
 | Lobby setting | Civilization VI | Carried by |
@@ -74,7 +74,7 @@ game's own default and the first row of its list.
 The map roster is not read from the installation. It is the `Maps` rows of
 `Base/Assets/Configuration/Data/StandardMaps.xml` plus
 `DLC/Expansion1|2/Config/*_StandardMaps.xml`, transcribed with their
-`SortIndex` order into `src/civ6.rs`, and Highlands from the Byzantium & Gaul
+`SortIndex` order into `crates/civvis-rules/src/civ6.rs`, and Highlands from the Byzantium & Gaul
 Pack. Reading them live would make the lobby's
 contents depend on a game being installed on whatever machine serves the page,
 which is exactly backwards: the verification-only mode is retained everywhere,

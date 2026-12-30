@@ -57,6 +57,17 @@ impl BasicAi {
         }
     }
 
+    /// Large No-Barbarians empires (8-12+ cities) scale their Industrial Zone
+    /// core up to half the empire (capped at 5) so 10-player boards build
+    /// Workshops, Factories, and Power Plants across their top producers.
+    pub(crate) fn producer_zones_wanted_capped(n_cities: usize, large_nobarb: bool) -> usize {
+        if large_nobarb {
+            (n_cities / 2).clamp(2, 5)
+        } else {
+            Self::producer_zones_wanted(n_cities)
+        }
+    }
+
     /// The plan's threatened city or a city attacked within four turns: the
     /// test the housing and Commercial Hub steps use.
     fn producer_city_threatened(g: &Game, cid: u32, threatened: Option<u32>) -> bool {
@@ -130,6 +141,22 @@ impl BasicAi {
         n_cities: usize,
         threatened: Option<u32>,
     ) -> Option<Item> {
+        Self::producer_workshop_item_capped(
+            g,
+            pid,
+            cid,
+            Self::producer_zones_wanted(n_cities),
+            threatened,
+        )
+    }
+
+    pub(crate) fn producer_workshop_item_capped(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        wanted: usize,
+        threatened: Option<u32>,
+    ) -> Option<Item> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let zone = crate::name!("industrial_zone");
@@ -147,11 +174,7 @@ impl BasicAi {
             .map(|city| (g.city_yields(city).production, city))
             .collect();
         ranked.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        if !ranked
-            .iter()
-            .take(Self::producer_zones_wanted(n_cities))
-            .any(|(_, city)| *city == cid)
-        {
+        if !ranked.iter().take(wanted).any(|(_, city)| *city == cid) {
             return None;
         }
         (Self::producer_build_turns(g, pid, cid, &workshop) <= PRODUCER_ZONE_MAX_TURNS)
@@ -174,6 +197,22 @@ impl BasicAi {
         n_cities: usize,
         threatened: Option<u32>,
     ) -> Option<Item> {
+        Self::producer_zone_item_capped(
+            g,
+            pid,
+            cid,
+            Self::producer_zones_wanted(n_cities),
+            threatened,
+        )
+    }
+
+    pub(crate) fn producer_zone_item_capped(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        wanted: usize,
+        threatened: Option<u32>,
+    ) -> Option<Item> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let zone = Self::civ_district(g, pid, "industrial_zone");
@@ -194,7 +233,7 @@ impl BasicAi {
             .iter()
             .filter(|city| Self::industrial_zone_held_or_queued(g, **city))
             .count();
-        let open = Self::producer_zones_wanted(n_cities).saturating_sub(held);
+        let open = wanted.saturating_sub(held);
         if open == 0 {
             return None;
         }
