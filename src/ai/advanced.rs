@@ -9929,6 +9929,7 @@ mod clean_the_city_center;
 /// At the ten-player table a Religion seat's spreaders set out sooner and
 /// from nearer. See `advanced/large_table_missions.rs`.
 mod large_table_missions;
+mod league_autocracy;
 mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
@@ -15707,6 +15708,9 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: at Deity the Republic becomes Oligarchy.
         // See `advanced/outgunned_seat_opens_armed.rs`.
         let choice = self.armed_government_choice(g, pid, choice);
+        // The league's Autocracy pays every Monument. See
+        // `advanced/league_autocracy.rs`.
+        let choice = self.league_autocracy_choice(g, pid, objective, choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {
