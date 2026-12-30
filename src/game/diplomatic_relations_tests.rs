@@ -303,6 +303,38 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
     );
 }
 
+/// "The recipient's Capital will be revealed", which a Delegation's text does
+/// not promise. The sender alone learns it, and the ground beyond the first
+/// ring stays dark.
+#[test]
+fn an_embassy_shows_the_hosts_capital_and_a_delegation_does_not() {
+    let mut game = game_with_contacts(3, 91_101);
+    let capital = game.home_capital(1).expect("a founded capital");
+    let (city, heart) = (capital.id, capital.pos);
+    let ring = game.map.neighbors(heart);
+    for seat in [0, 2] {
+        game.players[seat].explored = Default::default();
+        game.players[seat].remembered_tiles = Default::default();
+        game.players[seat].remembered_cities.clear();
+        game.forget_last_snapshot_of(seat);
+    }
+    game.players[0].gold = 500.0;
+    game.current = 0;
+    game.apply(0, &Action::SendDelegation { player: 1 })
+        .unwrap();
+    assert!(!game.players[0].remembered_cities.contains_key(&city));
+
+    game.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    game.apply(0, &Action::SendEmbassy { player: 1 }).unwrap();
+    let sender = &game.players[0];
+    assert!(sender.remembered_cities.contains_key(&city));
+    assert!(sender.explored.contains(&heart));
+    assert!(ring.iter().all(|tile| sender.explored.contains(tile)));
+    assert!(!game.players[2].remembered_cities.contains_key(&city));
+}
+
 /// `InitiatorObsoleteCivic` of the Delegation is the Embassy's
 /// `InitiatorPrereqCivic`: 336 logged Delegations of ours ended on the reading
 /// that first showed Diplomatic Service, and none was sent after it.

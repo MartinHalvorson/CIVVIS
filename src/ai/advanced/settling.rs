@@ -3633,7 +3633,7 @@ impl AdvancedAi {
         )?;
         // This preference must not discard a speculative voyage in favor of
         // a confirmed plot that would immediately fail the normal forecast.
-        let loyalty = if self.active_victory_target(g) == Some(VictoryTarget::Science) {
+        let loyalty = if self.science_judges_loyalty(g) {
             self.settle_site_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
         } else {
             self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
@@ -4481,7 +4481,7 @@ impl AdvancedAi {
             cache.inside_rival_sphere(g, pid, site)
         };
         let verdict = self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, site, cache)
-            || ((self.active_victory_target(g) == Some(VictoryTarget::Science)) && blocked_sphere)
+            || (self.science_judges_loyalty(g) && blocked_sphere)
             || cache.unheld_site_revolt_is_some(&self.base, g, pid, site);
         cache.loyalty_verdict_is_some.insert(site, verdict);
         verdict
@@ -4566,7 +4566,7 @@ impl AdvancedAi {
         } else {
             Self::inside_rival_sphere(g, pid, site)
         };
-        if (self.active_victory_target(g) == Some(VictoryTarget::Science)) && blocked_sphere {
+        if self.science_judges_loyalty(g) && blocked_sphere {
             return Some(
                 "it stands nearer a visible rival major's city than any of ours, inside that \
                  city's nine-tile Loyalty reach, and the forecast under-reads the rival cities \
@@ -4724,7 +4724,7 @@ impl AdvancedAi {
         // protections as target selection and arrival: the optional rate
         // forecast, plus the always-shipped frontier guard. An explicit
         // Science lane opts into the full verdict as well.
-        let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
+        let science_targeted = self.science_judges_loyalty(g);
         let loyalty_verdict = if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, here)
         } else {

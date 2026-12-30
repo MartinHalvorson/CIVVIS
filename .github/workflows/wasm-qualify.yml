@@ -38,6 +38,7 @@ on:
       # the 94 merges that waited for this touched nothing else on the list.
       - crates/civvis-foundation/src/fast_map.rs
       - crates/civvis-foundation/src/hex.rs
+      - crates/civvis-foundation/src/name.rs
       - crates/civvis-foundation/src/reasoning.rs
       - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
@@ -51,6 +52,7 @@ on:
       - src/ai/advanced/settlement_value.rs
       - src/ai/advanced/settling.rs
       - src/ai/advanced/siege_train.rs
+      - src/ai/advanced/spreaders_look_past_the_shore.rs
       - src/ai/advanced/tactics.rs
       - src/ai/advanced/workshop_boards.rs
       - src/bin/civvis_orders.rs

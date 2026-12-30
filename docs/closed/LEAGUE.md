@@ -107,7 +107,7 @@ game a person played. The one thing a person is not is an entrant: they carry
 `human: true`, and `League::active` — everything that schedules, breeds,
 retires or seats — leaves them out, because nothing may play a game in a
 player's name that they never sat down for. `--standings` lists them with the
-status `person`. See [docs/SINGLE_PLAYER.md](SINGLE_PLAYER.md) for what the
+status `person`. See [docs/SINGLE_PLAYER.md](../SINGLE_PLAYER.md) for what the
 person sees on their side of it.
 
 ## Rating: Glicko-2, rounds as rating periods

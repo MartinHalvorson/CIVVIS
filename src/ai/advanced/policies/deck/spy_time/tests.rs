@@ -194,3 +194,63 @@ fn a_spy_must_be_ready_for_a_new_mission_at_the_racer() {
         "host withholds disruption"
     );
 }
+
+#[test]
+fn large_nobarb_auto_arms_machiavellianism_for_denial_spies_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(8, 76, 48, 79_219, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for pid in 0..2 {
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind == "settler")
+                .unwrap();
+            g.found_city_for(pid, g.units[&settler].pos, None);
+        }
+        g.current = 0;
+        g.turn = 120;
+        g.record_contact(0, 1);
+        g.players[1].science_projects.extend([
+            "launch_earth_satellite".to_owned(),
+            "launch_moon_landing".to_owned(),
+        ]);
+        g.players[0].government = Some("classical_republic".into());
+        g.players[0].civics.extend([
+            crate::name!("code_of_laws"),
+            crate::name!("political_philosophy"),
+            crate::name!("diplomatic_service"),
+        ]);
+        let ours = g.player_city_ids(0)[0];
+        g.cities.get_mut(&ours).unwrap().queue = vec![Item::Unit {
+            unit: crate::name!("spy"),
+        }];
+        g
+    };
+    let g = make_board(false);
+    let with_barbs = make_board(true);
+    let ai = AdvancedAi::new();
+    assert!(!ai.spies_take_machiavellianism);
+    let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
+    assert_eq!(
+        ai.spy_time_card(&g, &now),
+        Some("machiavellianism"),
+        "large No-Barbarians planning seat auto-arms Machiavellianism for denial Spies"
+    );
+
+    let barb_now = ai.policy_outlook(&with_barbs, 0, GrandStrategy::Science);
+    assert_eq!(
+        ai.spy_time_card(&with_barbs, &barb_now),
+        None,
+        "Barbarian board preserves Machiavellianism parity"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.spy_time_card(&g, &now),
+        None,
+        "frozen rival preserves Machiavellianism parity"
+    );
+}

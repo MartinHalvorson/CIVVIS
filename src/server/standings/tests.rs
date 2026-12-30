@@ -100,3 +100,50 @@ fn old_recordings_prefer_exact_totals_then_same_turn_production_or_a_gap() {
     assert_eq!(rival["yields"]["production"], 161.7);
     assert_eq!(rival["avg_food_surplus"], 9.2);
 }
+
+/// The figures come off the state the way the fit took them off the recordings, and a
+/// rival has a reading once it is met.
+#[test]
+fn game_elo_reads_the_hosts_figures_by_model_seat() {
+    let ours = json!({"city_count":7,"production":88});
+    let theirs = json!({"city_count":8});
+    let (table, state) = read(
+        &[
+            json!({"kind":"seat","civ":"CIVILIZATION_ROME","players":3,"local_player":2}),
+            json!({"kind":"state","turn":100,"score":289,"military":450,"science":53,"culture":37,
+                "gold_per_turn":35,"dvp":6,"techs":["TECH_POTTERY","TECH_MINING"],"public_stats":ours,
+                "foreign_tourists":5,"culture_tourists_required":50,
+                "science_projects":["PROJECT_LAUNCH_EARTH_SATELLITE"],
+                "rivals":[{"player":1,"score":610,"military":570,"techs":39,"gold_per_turn":97,
+                    "science":136,"culture":153,"dvp":3,"public_stats":theirs}]}),
+        ],
+        "figures",
+    );
+    assert_eq!(table.figures.keys().copied().collect::<Vec<_>>(), [0, 2]);
+    let us = table.figures[&0];
+    assert_eq!((us.score, us.cities, us.techs), (289.0, 7.0, 2.0));
+    assert_eq!(
+        (us.production, us.tourists, us.space),
+        (Some(88.0), 0.1, 0.25)
+    );
+    assert_eq!(table.figures[&2].techs, 39.0);
+
+    let mut game = Game::new_with(crate::game::GameOptions::new(3, 32, 22, 7, 250, 0));
+    game.turn = state.turn;
+    game.difficulty = "deity".to_string();
+    game.human_seats.insert(0);
+    let forecast = table.forecast(&game).unwrap();
+    let ours = forecast[&0].reading.unwrap();
+    assert!(!ours.rated && ours.if_lost < ours.elo && ours.elo < ours.if_won);
+    assert_eq!(forecast[&2].reading.unwrap().own, 1944.0);
+    assert!(forecast[&1].reading.is_none(), "nobody has met it");
+    // The odds at the start wait for no contact and no turn.
+    let start = table.start(&game).unwrap();
+    assert!(start[&0] < start[&1] && start[&1] == start[&2], "{start:?}");
+    // Another turn's board, or another era's, is not this one.
+    game.turn += 1;
+    assert!(table.forecast(&game).is_none());
+    assert_eq!(table.start(&game).unwrap(), start);
+    game.start_era = 1;
+    assert!(table.start(&game).is_none(), "nothing was measured there");
+}

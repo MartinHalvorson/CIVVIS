@@ -17,6 +17,7 @@ local env = setmetatable({
     CivvisK = {
         guard = function(fn) fn() end,
         attempt = function(fn) return (pcall(fn)) end,
+        readAhead = function() end,
     },
     try = function(fn, fallback)
         local ok, result = pcall(fn); if ok then return result end; return fallback
@@ -47,7 +48,7 @@ local env = setmetatable({
     CivvisTiles = { sweep = function(_, _, _, frame)
         sweeps[#sweeps + 1] = frame
         local found = newly_revealed; newly_revealed = 0; return found
-    end },
+    end, openBoard = function(start, ...) start(...); return true end },
     eachUnit = function(_, visit) for _, unit in pairs(units) do visit(unit) end end,
     eachCity = function(_, visit)
         visit({ GetBuildQueue = function()

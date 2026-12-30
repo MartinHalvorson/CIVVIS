@@ -18,12 +18,43 @@
 <!-- What a shared link shows, and a search engine: neither runs a script. -->
 <meta property="og:site_name" content="CIVVIS.ai">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://civvis.ai/home/">
 <meta property="og:title" content="CIVVIS.ai">
 <meta property="og:description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
 <meta property="og:image" content="https://civvis.ai/home/assets/civvis-sim.webp">
 <meta property="og:image:width" content="900">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "name": "CIVVIS.ai",
+      "url": "https://civvis.ai/home/",
+      "description": "An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free)."
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "CIVVIS",
+      "alternateName": "CIVVIS AI fix",
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Windows, macOS, Linux, Web",
+      "url": "https://civvis.ai/home/",
+      "downloadUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201",
+      "softwareRequirements": "Browser for live simulation, or Sid Meier's Civilization VI for the free Steam Workshop AI mod",
+      "license": "https://opensource.org/licenses/MIT",
+      "description": "Open-source Civilization VI simulator and free offline Steam Workshop AI mod featuring deterministic, no-cheat AI opponents with 8 distinct strategies and live Elo benchmarks.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    }
+  ]
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -54,6 +85,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
   body {
@@ -116,6 +148,9 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  .site-foot p a { color: var(--muted); }
+  .site-foot p a:hover, .site-foot p a:focus-visible { color: #fff; }
+  .site-foot p a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
   .site-header {
     position: relative;
@@ -403,6 +438,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -432,6 +468,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   /* The report dialog: a visitor's bug or feature request, headed for the
@@ -440,6 +483,9 @@
      wants their account name on it. */
   .report-dialog {
     width: min(560px, calc(100vw - 32px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0;
     border: 1px solid var(--border-strong);
     border-radius: 12px;
@@ -453,7 +499,7 @@
   /* The title yields width instead of forcing Close to wrap under it, including on narrow phones. */
   .report-heading > div:first-child { flex: 1 1 0; min-width: 0; }
   .report-heading h2 { margin: 0; color: #fff; font-size: 20px; }
-  .eyebrow { margin: 0 0 4px; color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .report-close,
   .report-choice {
     min-height: 34px;
@@ -475,7 +521,7 @@
   /* `display: grid` above outranks the hidden attribute's own display rule,
      so the pen-name field needs this to stay shut until it is chosen. */
   .report-field[hidden] { display: none; }
-  .report-field span { color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .report-field span { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .report-field input,
   .report-field textarea {
     width: 100%;
@@ -490,7 +536,12 @@
   .report-field textarea { min-height: 132px; resize: vertical; }
   .report-field input:focus-visible,
   .report-field textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(102, 192, 244, 0.16); outline: none; }
-  .report-hint { margin: 0; color: var(--faint); font-size: 12px; line-height: 1.5; }
+  .report-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  @media (max-height: 520px) {
+    .report-form { gap: 10px; padding: 14px 16px; }
+    .report-heading h2 { font-size: 18px; }
+    .report-field textarea { min-height: 84px; }
+  }
   /* The consent line: a checkbox, not a form field — device details ride
      along only when the reporter ticks it, and only a bug report asks. */
   .report-consent { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 12.5px; line-height: 1.45; cursor: pointer; }
@@ -783,7 +834,9 @@
   .watch-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (pointer: coarse) {
     .home-bench-more a, .games-visual-cta, .watch-tile figcaption a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; }
+    .foot-link, .report-close, .report-choice { min-height: 36px; }
     .report-consent { padding: 4px 0; }
+    .report-consent input { width: 20px; height: 20px; }
   }
 </style>
 </head>
@@ -835,12 +888,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -849,6 +910,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -879,7 +945,7 @@
           <li><a class="utility-list" href="https://www.youtube.com/playlist?list=PLecirlzIUSSo" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm10 0v6l5-3z"/></svg>Lv 1 - 7 Archive</a></li>
         </ul>
       </div>
-      <button class="utility-link" type="button" id="report-open">
+      <button class="utility-link" type="button" id="report-open" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </button>
@@ -893,17 +959,17 @@
     <span id="intro-read" hidden></span>
 
     <nav class="start-here" aria-label="Try CIVVIS">
-      <a href="../">
+      <a href="../" title="Open the live CIVVIS browser simulator and watch AI civilizations play in real time">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8v8l6-4z" fill="currentColor" stroke-linejoin="round"/></svg>
         <b>Watch a live simulation</b>
         <span>AI plays every civ in your browser — nothing to install.</span>
       </a>
-      <a href="../debugger">
+      <a href="../debugger" title="Play a turn, rewind to any era, swap AI strategies, and branch parallel timelines in your browser">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5c0 6-12 2-12 9"/></svg>
         <b>Try the AI Debugger</b>
         <span>Rewind turns, inspect AI decisions, and branch timelines.</span>
       </a>
-      <a href="../battle-civvis-ai-in-civ-6/">
+      <a href="../battle-civvis-ai-in-civ-6/" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M9 10l2 2 4-4"/></svg>
         <b>Play against CIVVIS in Civ VI</b>
         <span>Free 1-click Steam Workshop mod — no app needed for Single Player.</span>
@@ -953,7 +1019,7 @@
         <div class="res-side-name">
           <h2 class="res-side-title">Games played</h2>
         </div>
-        <p class="home-bench-more"><a href="../charts/general/">Games over time</a></p>
+        <p class="home-bench-more"><a href="../charts/general/" title="View daily, 7-day rolling, and cumulative game counts for every testing stream">Games over time</a></p>
       </header>
       <div class="games-head" aria-hidden="true">
         <span>Game mode</span>
@@ -1125,42 +1191,42 @@
       <div class="watch-grid">
         <figure class="watch-tile" id="watch-pov" data-video="9c8m87e3rCg" data-start="6">
           <figcaption><b>Single player POV</b> <span data-watch-title>A full Civ 6 match in 14 seconds</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=9c8m87e3rCg&amp;t=6s" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=9c8m87e3rCg&amp;t=6s" aria-label="Play the video: Single player POV: A full Civ 6 match in 14 seconds" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/9c8m87e3rCg/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-selfplay" data-video="ukt5GRNiIFs">
           <figcaption><b>11 games in 90 seconds</b> <span data-watch-title>CIVVIS self-play, shown in real time</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=ukt5GRNiIFs" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=ukt5GRNiIFs" aria-label="Play the video: 11 games in 90 seconds: CIVVIS self-play, shown in real time" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/ukt5GRNiIFs/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-science" data-video="rVDor7Xb4Mg">
           <figcaption><b>Lv 8 Deity Win - France, Science</b> <a href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer">Lv 8 Deity Wins</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=rVDor7Xb4Mg" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=rVDor7Xb4Mg" aria-label="Play the video: Lv 8 Deity Win - France, Science" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/rVDor7Xb4Mg/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-culture" data-video="6PCd4R08UPM">
           <figcaption><b>Lv 8 Deity Win - Maya, Culture</b> <a href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer">Lv 8 Deity Wins</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=6PCd4R08UPM" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=6PCd4R08UPM" aria-label="Play the video: Lv 8 Deity Win - Maya, Culture" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/6PCd4R08UPM/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-civvis" data-video="U0iwoVTK5q8" data-tool="../">
           <figcaption><b>CIVVIS.ai</b> <a href="https://www.youtube.com/watch?v=U0iwoVTK5q8" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>YouTube</a></figcaption>
-          <a class="watch-poster" href="../">
+          <a class="watch-poster" href="../" aria-label="Open CIVVIS.ai">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/U0iwoVTK5q8/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-debugger" data-video="6W5t0hcR_N4" data-tool="../debugger">
           <figcaption><b>AI Debugger</b> <span data-watch-title>Multiverse, Time Travel</span> <a href="https://www.youtube.com/watch?v=6W5t0hcR_N4" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>YouTube</a></figcaption>
-          <a class="watch-poster" href="../debugger">
+          <a class="watch-poster" href="../debugger" aria-label="Open AI Debugger">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/6W5t0hcR_N4/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
@@ -1178,7 +1244,7 @@
       <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
       <a class="foot-link" href="../download/">Download offline CLI</a>
     </nav>
-    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements">Thanks to the people whose reports improved CIVVIS.</a></p>
   </footer>
 
   <!-- The six game-count rows (four primary rows and two indented subrows):
@@ -1598,11 +1664,11 @@
           <p class="eyebrow">Feedback</p>
           <h2 id="report-dialog-title">Suggest a feature or report an issue</h2>
         </div>
-        <button class="report-close" type="button" id="report-close" aria-label="Close">✕ Close</button>
+        <button class="report-close" type="button" id="report-close" aria-label="Close" title="Close this feedback form">✕ Close</button>
       </div>
       <div class="report-choices" role="group" aria-label="What kind of report">
-        <button class="report-choice" type="button" data-kind="feature" aria-pressed="true">Suggest a feature</button>
-        <button class="report-choice" type="button" data-kind="issue" aria-pressed="false">Report an issue</button>
+        <button class="report-choice" type="button" title="Propose a new feature or improvement for CIVVIS AI or the website" data-kind="feature" aria-pressed="true">Suggest a feature</button>
+        <button class="report-choice" type="button" title="Report a bug in the Steam Workshop mod, desktop app, simulator, or website" data-kind="issue" aria-pressed="false">Report an issue</button>
       </div>
       <label class="report-field">
         <span>Title</span>
@@ -1622,9 +1688,9 @@
         <span>Include my browser details (its user-agent line) on the issue — often the difference between a reproducible bug and a mystery</span>
       </label>
       <div class="report-choices" role="group" aria-label="Sign it as">
-        <button class="report-choice" type="button" data-identity="anonymous" aria-pressed="true">Anonymous</button>
-        <button class="report-choice" type="button" data-identity="random" aria-pressed="false">Pick a name</button>
-        <button class="report-choice" type="button" data-identity="github" aria-pressed="false">My GitHub account</button>
+        <button class="report-choice" type="button" title="Submit directly from this page signed “anonymous” — no account needed" data-identity="anonymous" aria-pressed="true">Anonymous</button>
+        <button class="report-choice" type="button" title="Submit directly from this page with your chosen name or handle — no account needed" data-identity="random" aria-pressed="false">Pick a name</button>
+        <button class="report-choice" type="button" title="Open GitHub’s prefilled new-issue form in a new tab under your own GitHub account" data-identity="github" aria-pressed="false">My GitHub account</button>
       </div>
       <!-- Choosing a name opens this with one already rolled, so a visitor
            who only wanted "not anonymous" is done, and one who wanted to be
@@ -1636,7 +1702,7 @@
       <p class="report-hint" id="report-hint">The site files this as a GitHub issue, signed &#8220;anonymous&#8221; — no account needed.</p>
       <label class="report-nectar" aria-hidden="true">Website<input id="report-website" tabindex="-1" autocomplete="off"></label>
       <div class="report-footer">
-        <button class="report-submit" type="submit" id="report-submit">Submit report</button>
+        <button class="report-submit" type="submit" id="report-submit" title="File your feature request or bug report (no account required unless using GitHub)">Submit report</button>
         <p class="report-status" id="report-status" role="status"></p>
       </div>
     </form>

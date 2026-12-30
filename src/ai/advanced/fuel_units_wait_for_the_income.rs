@@ -42,6 +42,7 @@
 
 use super::gun_resource::land_gun;
 use super::*;
+use crate::shared_sort::SharedSort;
 
 /// Turns of the projected fuel deficit the stockpile must cover for a
 /// burner to start anyway: a unit trained into a ten-turn shortfall is one
@@ -276,19 +277,87 @@ impl AdvancedAi {
         if fuel_units.is_empty() {
             return None;
         }
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let launched_non_domination = large_nobarb
+            && self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            && plan.strategy != GrandStrategy::Recovery
+            && (g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+                || Self::science_project_is_queued(g, pid, "exoplanet_expedition"));
+        let mut idle_cities: Vec<u32> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| g.cities[cid].queue.is_empty())
+            .collect();
+        if large_nobarb {
+            // Allocate scarce per-turn fuel slots to the fastest producers first
+            // so N simultaneous idle cities cannot each start a 3-Uranium/15-Gold
+            // Giant Death Robot against a single-unit fuel runway (live S5 Game 2).
+            idle_cities.sort_by_shared(|a, b| {
+                g.city_yields(*b)
+                    .production
+                    .total_cmp(&g.city_yields(*a).production)
+                    .then_with(|| a.cmp(b))
+            });
+        }
+        let mut reserved_fuel: BTreeMap<Name, (f64, f64)> = BTreeMap::new();
         let mut additions: Vec<(u32, Vec<String>)> = Vec::new();
-        for cid in g.player_city_ids(pid) {
-            if !g.cities[&cid].queue.is_empty() {
-                continue;
-            }
+        for cid in idle_cities {
             let mut keys = Vec::new();
+            let mut city_reserved: BTreeMap<Name, (f64, f64)> = BTreeMap::new();
+            let safe_city = !Self::upkeep_city_threatened(g, cid, plan)
+                && !self.city_under_active_attack(g, pid, cid);
             for &unit in &fuel_units {
                 let item = Item::Unit { unit };
-                if g.can_produce(pid, cid, &item)
-                    && !self.fuel_income_item(g, pid, cid, &item, plan)
+                if !g.can_produce(pid, cid, &item) {
+                    continue;
+                }
+                if launched_non_domination
+                    && unit == "giant_death_robot"
+                    && (safe_city || Self::city_has_spaceport(g, cid))
                 {
                     keys.push(Game::production_block_key(&item));
+                    continue;
                 }
+                if !self.fuel_income_item(g, pid, cid, &item, plan) {
+                    keys.push(Game::production_block_key(&item));
+                    continue;
+                }
+                if large_nobarb && safe_city {
+                    let spec = &g.rules.units[&unit];
+                    if let Some(fuel) = spec.requires_resource {
+                        if spec.promotion_class != "air_bomber"
+                            && !self.fuel_gate_spares_the_gun(g, spec)
+                        {
+                            let (extra_cost, extra_upkeep) =
+                                reserved_fuel.get(&fuel).copied().unwrap_or((0.0, 0.0));
+                            let cost = spec.resource_cost.max(0.0);
+                            let upkeep = spec.resource_maintenance.max(0.0);
+                            if Self::fuel_income_margin(
+                                g,
+                                pid,
+                                fuel,
+                                extra_cost + cost,
+                                extra_upkeep + upkeep,
+                                Some(cid),
+                            )
+                            .0 < -1e-9
+                            {
+                                keys.push(Game::production_block_key(&item));
+                            } else {
+                                let entry = city_reserved.entry(fuel).or_insert((0.0, 0.0));
+                                entry.0 = entry.0.max(cost);
+                                entry.1 = entry.1.max(upkeep);
+                            }
+                        }
+                    }
+                }
+            }
+            for (fuel, (cost, upkeep)) in city_reserved {
+                let entry = reserved_fuel.entry(fuel).or_insert((0.0, 0.0));
+                entry.0 += cost;
+                entry.1 += upkeep;
             }
             if !keys.is_empty() {
                 additions.push((cid, keys));

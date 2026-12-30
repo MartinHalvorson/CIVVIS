@@ -28,8 +28,24 @@ into a warning from `WARN_AT` of the runner's memory.
 
 Neither can fail a job: `report` exits 0 whatever it finds or fails to find.
 What to do about the warning is not this tool's to say; what moves the number
-is how much one compiler process is given (fewer tests in the one harness,
-more than one crate) or how much the runner has.
+is how much one compiler process is given (more than one crate) or how much
+the runner has. No setting of the build does, and the tests are the smaller
+part. One runner each, 2026-12-29 (#12587), the compiler's peak and the build:
+
+                                 every second test    every test, as on `main`
+    as the gate builds           9.7 GB  232, 210 s   11.4 GB  595 s
+    64 codegen units             9.3     219          10.9     569
+    256 codegen units            9.4     250          11.1     605
+    jemalloc gives memory back   8.9     232          11.2     624
+    two compiler threads         9.2     239
+    every third test             9.1     190
+
+SO A GATE RUNNER GETS MORE SWAP. `main`'s build grew by half a gigabyte a day
+that week. On GitHub `watch` first adds SWAP_BYTES of swap to the 3 GB the
+runner has, so the day the build no longer fits it gets slower, with the
+warning above, and is not killed. Tried on one runner the same day: held to
+8 GB, half of the unit tests was killed after 81 s; with the swap it built in
+282 s, and in 313 s held to 6 GB, against 292 s with all it asks for.
 """
 
 from __future__ import annotations
@@ -37,9 +53,11 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import time
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 #: Seconds between two readings. The compiler holds its peak for tens of
 #: seconds, and one reading costs a few milliseconds.
@@ -55,6 +73,28 @@ WARN_AT = 0.90
 WARN_SWAP = 512 * 1024 * 1024
 
 GB = 1024 ** 3
+
+#: The swap `watch` adds on a gate runner, and the disk it leaves for the build.
+SWAP_FILE = Path("/mnt/build-swap")
+SWAP_BYTES = 8 * GB
+LEAVE_ON_DISK = 8 * GB
+
+
+def add_swap(place: Path = SWAP_FILE, run: Callable[..., Any] = subprocess.run) -> bool:
+    """Give a gate runner SWAP_BYTES more swap. False, and no harm, where it cannot."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return False  # somebody's own machine
+    try:
+        if shutil.disk_usage(place.parent).free < SWAP_BYTES + LEAVE_ON_DISK:
+            return False
+        for command in (["fallocate", "-l", str(SWAP_BYTES)], ["chmod", "600"], ["mkswap"], ["swapon"]):
+            done = run(["sudo", "-n", *command, str(place)], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            if done.returncode != 0:
+                return False
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
 
 
 def memory_now(meminfo: str) -> Dict[str, int]:
@@ -185,6 +225,7 @@ def main(argv: Sequence[str]) -> int:
         print("usage: ci_peak_memory.py {watch|report} FILE", file=sys.stderr)
         return 2
     if argv[0] == "watch":
+        add_swap()
         return watch(Path(argv[1]))
     return report(Path(argv[1]))
 

@@ -87,7 +87,7 @@ impl AdvancedAi {
         legal: &[Action],
     ) -> Option<Action> {
         if !self.racer_keeps_the_spies
-            || !self.seen_pad_starts_the_denial
+            || !(self.seen_pad_starts_the_denial || self.large_no_barbarians_planning_game(g))
             || !g.victory_conditions.science
         {
             return None;
@@ -182,7 +182,7 @@ impl AdvancedAi {
 
     /// The rivals whose every pad is a target. Empty with the gene off.
     pub(crate) fn every_pad_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        if !self.science_denial_every_pad {
+        if !(self.science_denial_every_pad || self.large_no_barbarians_planning_game(g)) {
             return BTreeSet::new();
         }
         self.denial_spy_racers(g, pid)
