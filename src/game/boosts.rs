@@ -959,11 +959,126 @@ impl Game {
         }
     }
 
+    /// EXPERIMENT, never merged: which of four groups of boosts this seat is given,
+    /// one bit each: half the seats at a table of ten or more, by a hash of seed and
+    /// seat, in the real game only.
+    fn exp_given_boosts(&self, pid: usize) -> u64 {
+        if self.planning_role != PlanningRole::Off
+            || self.players.iter().filter(|p| p.is_major()).count() < 10
+        {
+            return 0;
+        }
+        let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (x ^ (x >> 31)) & 15
+    }
+
+    /// EXPERIMENT, never merged: 0 the trigger mostly comes a few turns late, 1 it
+    /// asks for units, 2 for something built or a Great Person, 3 anything else.
+    fn exp_boost_group(node: &str) -> u64 {
+        match node {
+            "engineering"
+            | "cold_war"
+            | "civil_service"
+            | "games_recreation"
+            | "recorded_history"
+            | "state_workforce"
+            | "the_enlightenment"
+            | "mercenaries"
+            | "mercantilism"
+            | "writing"
+            | "urbanization"
+            | "mass_media"
+            | "social_media"
+            | "nationalism"
+            | "robotics"
+            | "computers"
+            | "celestial_navigation"
+            | "masonry" => 0,
+            "shipbuilding" | "exploration" | "metal_casting" | "replaceable_parts"
+            | "siege_tactics" | "scorched_earth" | "mobilization" | "advanced_flight"
+            | "machinery" | "electricity" | "composites" | "lasers" | "combined_arms" => 1,
+            "construction"
+            | "irrigation"
+            | "feudalism"
+            | "cartography"
+            | "gunpowder"
+            | "steam_power"
+            | "divine_right"
+            | "buttress"
+            | "drama_poetry"
+            | "natural_history"
+            | "satellites"
+            | "sanitation"
+            | "synthetic_materials"
+            | "advanced_ballistics"
+            | "globalization"
+            | "rapid_deployment"
+            | "radio"
+            | "education"
+            | "humanism"
+            | "military_engineering"
+            | "economics"
+            | "ballistics"
+            | "flight" => 2,
+            _ => 3,
+        }
+    }
+
+    /// EXPERIMENT, never merged: the open technologies and civics whose boost is given.
+    fn exp_boosts_due(
+        &self,
+        pid: usize,
+        groups: u64,
+        rules: &crate::rules::Rules,
+    ) -> (Vec<Name>, Vec<Name>) {
+        let p = &self.players[pid];
+        let parsed = cached_boost_rules(rules);
+        let given = |node: &Name| groups >> Self::exp_boost_group(node.as_str()) & 1 == 1;
+        let techs = parsed.techs.iter().map(|entry| entry.node);
+        let civics = parsed.civics.iter().map(|entry| entry.node);
+        (
+            techs
+                .filter(|node| {
+                    given(node)
+                        && !p.techs.contains(node)
+                        && !p.boosted_techs.contains(node)
+                        && rules.techs[node]
+                            .requires
+                            .iter()
+                            .all(|r| p.techs.contains(&Name::new(r)))
+                })
+                .collect(),
+            civics
+                .filter(|node| {
+                    given(node)
+                        && !p.civics.contains(node)
+                        && !p.boosted_civics.contains(node)
+                        && rules.civics[node]
+                            .requires
+                            .iter()
+                            .all(|r| p.civics.contains(&Name::new(r)))
+                })
+                .collect(),
+        )
+    }
+
     pub(super) fn check_boosts(&mut self, pid: usize) {
         if self.players[pid].is_minor {
             return;
         }
         let rules = Arc::clone(&self.rules);
+        let groups = self.exp_given_boosts(pid);
+        if groups != 0 {
+            let (techs, civics) = self.exp_boosts_due(pid, groups, &rules);
+            for node in techs {
+                self.grant_eureka(pid, node);
+            }
+            for node in civics {
+                self.grant_civic_inspiration(pid, node);
+            }
+        }
         let parsed = cached_boost_rules(&rules);
         BOOST_TURN_SCRATCH.with(|cell| {
             let mut turn_cache = cell.borrow_mut();
