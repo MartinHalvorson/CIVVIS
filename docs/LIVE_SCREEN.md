@@ -5,7 +5,12 @@
 > stronger against Firaxis AI and mods. This document explains how CIVVIS runs
 > controlled A/B tests directly inside Civ VI (see live results on
 > [Tournaments](https://civvis.ai/charts/tournaments/) and
-> [ELO Rankings](https://civvis.ai/charts/elo-rankings/)).
+> [ELO Rankings](https://civvis.ai/charts/elo-rankings/)). Just want to play
+> against CIVVIS AI yourself in Single Player? Subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)) — normal Civ VI
+> rules (no modded units or balance changes), 100% offline inside Civ VI (not an
+> LLM), proven beating Lv 8 Deity with zero AI bonuses.
 
 The fleet plays ten to twenty real Civilization VI games a day and, until
 2026-09-01, not one of them was an arm of anything: every ledger row's

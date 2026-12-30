@@ -6716,13 +6716,20 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             '  }',
             page,
         )
+        self.assertIn(
+            'html[data-guide="tomorrow"] #side.deck-stops '
+            '.side-scroll:has(> .sim-guide.tomorrow[open]) > .sidebar-section:not([open]) {\n'
+            '    position: static; box-shadow: none;\n'
+            '  }',
+            page,
+        )
         self.assertIn(".sim-guide summary { padding: 10px 4px; }", page)
         self.assertRegex(page, r'<button class="primary" id="specpause" title="[^"]+">')
         summaries = re.findall(r'<summary class="section-label"([^>]*)>', page)
         self.assertEqual(len(summaries), 9)
         for attrs in summaries:
             self.assertIn('title="', attrs)
-        for guide_cls in ("watch", "play"):
+        for guide_cls in ("watch", "play", "tomorrow"):
             block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
             self.assertRegex(block, r'<summary title="[^"]+">')
 
@@ -6930,7 +6937,7 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         self.assertRegex(page, r'<th scope="col" title="[^"]+">Civ — leader</th>')
         self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="forecast"')
         self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="performance"')
-        for guide_cls in ("watch", "play"):
+        for guide_cls in ("watch", "play", "tomorrow"):
             block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
             for link in re.findall(r"<a\b[^>]*>", block):
                 self.assertIn('title="', link)

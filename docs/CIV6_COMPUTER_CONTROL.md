@@ -10,7 +10,7 @@
 > lets CIVVIS play the human seat in Civ VI for testing and Elo measurement.
 
 In the [autoplay trials](GROUNDING.md), Firaxis played every seat. Those
-games let us compare rules and outcomes across engines. To test a CIVVIS
+games let CIVVIS compare rules and outcomes across engines. To test a CIVVIS
 strategy, the controller plays the human seat in a Single Player game.
 
 ## Choosing a difficulty

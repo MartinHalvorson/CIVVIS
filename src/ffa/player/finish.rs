@@ -127,31 +127,96 @@ fn invest(
     if us.production < 1.5 * f64::from(v.turn) {
         return None;
     }
-    let trailing = table.keys().copied().filter(|&i| i != pid).any(|i| {
-        v.observed_public_empire_stats
-            .get(&i)
-            .and_then(|s| s.techs)
-            .is_some_and(|t| t >= r.techs)
-            && AdvancedAi::empire_science(v, i) > 1.15 * us.science
-    });
+    let field = Field::read(v, pid, table, r, us);
     if enabled.religious
-        && trailing
+        && field.researchers > 0
         && us.faith >= us.science
         && us.faith >= f64::from(v.turn) * 0.4
         && can_spread(v, pid, us.faith)
     {
         return Some(Religion);
     }
-    // A large cultural advantage can justify the investment even if
-    // research is competitive. A close second needs a reason to leave.
-    let advantage = us.culture >= 1.25 * us.science && r.domestic_tourists > r.rival_domestic;
-    (enabled.culture
-        && (trailing || advantage)
-        && v.turn >= 55
-        && us.culture >= us.science
-        && us.culture >= 0.5 * f64::from(v.turn)
-        && r.domestic_tourists * 5 >= r.rival_domestic * 4)
-        .then_some(Culture)
+    (enabled.culture && field.favors_culture(v.turn, r, us)).then_some(Culture)
+}
+
+#[derive(Default)]
+struct Field {
+    known: usize,
+    researchers: usize,
+    cultural_rivals: usize,
+    top_culture: f64,
+}
+
+impl Field {
+    fn read(
+        v: &Game,
+        pid: usize,
+        table: &BTreeMap<usize, Finish>,
+        r: &VictoryRaces,
+        us: &EmpireReading,
+    ) -> Self {
+        let mut field = Self::default();
+        for i in table.keys().copied().filter(|&i| i != pid) {
+            // The ribbon includes cities outside our sight. Match the public
+            // rates on this view, and never count a missing report as zero.
+            let Some(report) = v.observed_yield_adjustments.get(&i) else {
+                continue;
+            };
+            let mut rate = v.player_yield_extras(i);
+            for city in v.player_city_ids(i) {
+                rate.add(v.city_yields(city));
+            }
+            rate.add(*report);
+            field.known += 1;
+            field.top_culture = field.top_culture.max(rate.culture);
+            if rate.culture >= rate.science && rate.culture >= 0.5 * f64::from(v.turn) {
+                field.cultural_rivals += 1;
+            }
+            if rate.science > 1.15 * us.science
+                && v.observed_public_empire_stats
+                    .get(&i)
+                    .and_then(|s| s.techs)
+                    .is_some_and(|t| t >= r.techs)
+            {
+                field.researchers += 1;
+            }
+        }
+        field
+    }
+
+    fn favors_culture(&self, turn: u32, r: &VictoryRaces, us: &EmpireReading) -> bool {
+        // Hold both reviews to the same domestic standard. A growing
+        // visitor target can invalidate the last review even if none
+        // of the cultural rivals we know is especially strong.
+        if r.domestic_tourists * 5 < r.rival_domestic * 4 {
+            return false;
+        }
+        // Give the first Campuses time to change the research standings.
+        // Take the first reading at 50, so the earliest commitment is 55.
+        // Later even a researcher can generate considerable Culture.
+        let age = f64::from(turn);
+        let opportunity = match turn {
+            50..=65 => self.cultural_rivals <= 1 && self.researchers >= 1,
+            70..=85 => self.researchers >= 2,
+            _ => false,
+        };
+        if opportunity
+            && self.known >= 5
+            && us.production >= 1.8 * age
+            && us.culture >= 0.35 * age
+            && us.culture >= 0.8 * us.science.max(self.top_culture)
+        {
+            return true;
+        }
+        // A large cultural advantage can justify the investment even if
+        // research is competitive. A close second needs a reason to leave.
+        let advantage = us.culture >= 1.25 * us.science && r.domestic_tourists > r.rival_domestic;
+        (self.researchers > 0 || advantage)
+            && (self.cultural_rivals < 3 || us.culture >= 0.8 * self.top_culture)
+            && turn >= 55
+            && us.culture >= us.science
+            && us.culture >= 0.5 * age
+    }
 }
 
 fn can_spread(v: &Game, pid: usize, faith: f64) -> bool {
