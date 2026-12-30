@@ -180,6 +180,18 @@ def zero_pair(lo: str, hi: str) -> str:
     """A high load or call must still wait for the low test.
     Four unsigned words sum to less than 2^34, exact in a Lua number.
     """
+    # A 16-byte comparison against a constant. Only registers may be
+    # tested twice. Check all four for a missing word before the first
+    # comparison, just as both calls to N.diff would. Zero is true in Lua.
+    if lo.startswith("N.bor(N.bxor(") and hi.startswith("N.bor(N.bxor("):
+        low, high = _PAIR.fullmatch(lo), _PAIR.fullmatch(hi)
+        if low and high:
+            values = low.groups() + high.groups()
+            words, constants = values[::2], values[1::2]
+            if all(map(str.isidentifier, words)) and all(map(str.isdigit, constants)):
+                last = f"({' and '.join(words)} or M.trap())"
+                same = " and ".join(f"{x}=={y}" for x, y in zip(words[:3], constants[:3]))
+                return f"({last}=={constants[3]} and {same})"
     a = zero_word(lo)
     if hi == "0":
         return f"{a}==0"
