@@ -3595,7 +3595,7 @@ fn a_known_government_has_the_slots_the_host_shows() {
     // America's Diplomatic slots are Wildcard ones by a modifier that the base
     // game does not have (Expansion1_Civilizations.xml,
     // TRAIT_ALL_DIPLO_POLICY_ARE_WILDCARDS).
-    state.civ = "CIVILIZATION_AMERICA".into();
+    state.seat.civ = "CIVILIZATION_AMERICA".into();
     let expansion = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
     assert_eq!(shown(&expansion.game), [0, 2, 0, 2]);
     state.policy_slot_types = kinds([0, 2, 1, 1]);
