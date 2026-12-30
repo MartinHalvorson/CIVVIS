@@ -3273,7 +3273,11 @@ fn first_governor_matches_the_empire_strategy() {
     .into_iter()
     .enumerate()
     {
-        let mut game = Game::new_full(1, 18, 10, 7_120 + index as u64, 120, 0, false);
+        // Diplomacy appoints Amani first only when at least one city-state is
+        // alive to host her Envoys; `zero_city_states_deprioritizes_amani_for_diplomacy`
+        // covers the zero-city-state fallback.
+        let city_states = usize::from(strategy == GrandStrategy::Diplomacy);
+        let mut game = Game::new_full(1, 18, 10, 7_120 + index as u64, 120, city_states, false);
         let settler = game
             .player_unit_ids(0)
             .into_iter()

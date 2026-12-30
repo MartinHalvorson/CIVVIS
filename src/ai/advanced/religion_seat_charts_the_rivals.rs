@@ -369,8 +369,20 @@ impl AdvancedAi {
     /// can cross Ocean: the gene acts for this seat and Buttress, the last
     /// technology before Cartography, is known. See the module.
     pub(super) fn religion_seat_hull_before_cartography(&self, g: &Game, pid: usize) -> bool {
-        self.seat_charts_the_water(g, pid)
-            && g.players[pid].techs.contains(&crate::name!("buttress"))
+        if !self.seat_charts_the_water(g, pid) {
+            return false;
+        }
+        if g.rules.techs.contains_key("buttress") {
+            g.players[pid].techs.contains(&crate::name!("buttress"))
+        } else {
+            g.rules.techs.get("cartography").is_some_and(|spec| {
+                !spec.requires.is_empty()
+                    && spec
+                        .requires
+                        .iter()
+                        .all(|req| g.players[pid].techs.contains(&Name::new(req)))
+            })
+        }
     }
 
     /// When the founder has spreaders ready for a sea crossing, make

@@ -63,9 +63,15 @@ impl AdvancedAi {
                             .any(|b| g.building_is_family(*b, crate::name!("research_lab"))))
             });
         let mut wanted = BTreeSet::new();
+        let oil_reveal = g
+            .rules
+            .resources
+            .get("oil")
+            .and_then(|r| r.tech.as_deref())
+            .unwrap_or("refining");
         for (fuel, reveal_tech, plant) in [
             ("coal", "industrialization", "coal_power_plant"),
-            ("oil", "refining", "oil_power_plant"),
+            ("oil", oil_reveal, "oil_power_plant"),
             ("uranium", "combined_arms", "nuclear_power_plant"),
         ] {
             if self.diplomatic_lane_refuses_fossil_power(plant)

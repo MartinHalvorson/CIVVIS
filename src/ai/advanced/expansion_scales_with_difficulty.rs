@@ -251,7 +251,7 @@ pub(super) fn deadline_turn(g: &Game, band: u32, level: usize) -> u32 {
 /// the ramp between them always has a positive width to divide by.
 pub(super) fn second_horizon_turn(g: &Game, deadline: u32) -> u32 {
     g.turn_limit()
-        .map(|limit| ((limit as f64) * WIDE_SECOND_SHARE) as u32)
+        .map(|limit| ((limit.min(g.game_speed.turn_limit()) as f64) * WIDE_SECOND_SHARE) as u32)
         .unwrap_or_else(|| g.standard_duration(WIDE_SECOND_STANDARD))
         .max(deadline.saturating_add(1))
 }

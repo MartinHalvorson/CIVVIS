@@ -13735,7 +13735,7 @@ impl AdvancedAi {
         .filter(|focus| Self::victory_strategy_enabled(g, focus.strategy))
         .max_by_key(|focus| focus.progress)
         .unwrap_or(VictoryFocus {
-            strategy: GrandStrategy::Recovery,
+            strategy: GrandStrategy::Expansion,
             progress: 0,
         })
     }
@@ -21911,7 +21911,14 @@ impl AdvancedAi {
                 "aluminum" if conquest_or_war => 85.0,
                 "aluminum" => 25.0,
                 "oil" | "uranium" if conquest_or_war => 75.0,
-                "oil" if g.players[pid].techs.contains(&crate::name!("refining")) && rate < 2.0 => {
+                "oil"
+                    if g.rules
+                        .resources
+                        .get("oil")
+                        .and_then(|r| r.tech.as_deref())
+                        .is_none_or(|tech| g.players[pid].techs.contains(&Name::new(tech)))
+                        && rate < 2.0 =>
+                {
                     40.0
                 }
                 "uranium"
