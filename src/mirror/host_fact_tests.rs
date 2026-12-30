@@ -3422,19 +3422,12 @@ fn modded_government_clears_stale_government_and_blocks_downgrade() {
     state.turn = 101;
     state.government = Some("GOVERNMENT_MOD_TECHNO_SENATE".into());
     state.policy_slots = 8;
-    let kinds = |list: &[(&str, i64)]| {
-        Some(
-            list.iter()
-                .map(|(kind, count)| (kind.to_string(), *count))
-                .collect::<std::collections::BTreeMap<_, _>>(),
-        )
-    };
-    state.policy_slot_types = kinds(&[
-        ("SLOT_MILITARY", 3),
-        ("SLOT_ECONOMIC", 3),
-        ("SLOT_WILDCARD", 1),
-        ("SLOT_MOD_SENATE", 1),
-    ]);
+    state.policy_slot_types = Some(std::collections::BTreeMap::from([
+        ("SLOT_MILITARY".into(), 3),
+        ("SLOT_ECONOMIC".into(), 3),
+        ("SLOT_WILDCARD".into(), 1),
+        ("SLOT_MOD_SENATE".into(), 1),
+    ]));
     mirror.sync(&snapshot, &state, 0);
     assert_eq!(mirror.game.players[0].government, None);
     assert!(mirror.game.players[0].host_unmapped_government);
@@ -3463,6 +3456,10 @@ fn modded_government_clears_stale_government_and_blocks_downgrade() {
         !mirror.game.players[0].policies.is_empty(),
         "its slots are there to be used"
     );
+    let mut game = before.clone();
+    game.players[0].host_policy_slots = None;
+    game.players[0].host_unmapped_government = false;
+    assert_eq!(shown(&game), (0, 0, 0, 0), "no government, no slot");
 
     // A first known government with more slots is free, and then only its
     // own slots count.
