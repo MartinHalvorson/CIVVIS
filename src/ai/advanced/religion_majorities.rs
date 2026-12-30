@@ -380,7 +380,7 @@ impl AdvancedAi {
     ) -> bool {
         match g.observed_majority_religion.get(&owner) {
             Some(faith) => faith == religion,
-            None if g.observed_public_empire_stats.contains_key(&owner) => false,
+            None if g.knows_only_the_public_record_of(owner) => false,
             None => g.civ_follows_religion(owner, religion),
         }
     }

@@ -330,9 +330,9 @@ impl AdvancedAi {
     }
 
     /// `converter-gets-no-pact`: with the gene, or guarding our faith at a
-    /// table.
+    /// table. A chair that stands for RHAI keeps the pacts it was measured with.
     fn refuses_converters(&self) -> bool {
-        self.converter_gets_no_pact || self.guards_its_faith
+        self.converter_gets_no_pact || (self.guards_its_faith && !self.rival_rules_frozen)
     }
 
     /// `converter-gets-no-pact`: the pact bar for the two alliance offers that

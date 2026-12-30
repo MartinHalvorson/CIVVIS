@@ -393,3 +393,29 @@ fn large_no_barbarians_board_skips_handicap_only_early_converter_pact_bar() {
         "Barbarian-active board preserves legacy handicap early-converter bar"
     );
 }
+
+/// The rules of `--rival-mod rhai-5-live` are frozen, so the defence our own
+/// seats got at larger tables does not reach the chairs that stand for RHAI.
+#[test]
+fn a_chair_that_stands_for_rhai_keeps_the_rules_it_was_measured_with() {
+    let frozen = |g: &Game| {
+        let mut rhai = seat(g, true);
+        rhai.set_rival_rules_frozen();
+        rhai.reads_the_table(g, 0);
+        rhai
+    };
+    for majors in [6, 10] {
+        let mut g = level_board(majors);
+        turn_others(&mut g, majors / 2);
+        let ours = seat(&g, true);
+        assert!(ours.answers_the_faith_of(&g, 0, 1), "{majors} players");
+        assert!(ours.faith_war_v2_bars_pact(&g, 0, 1), "{majors} players");
+        let rhai = frozen(&g);
+        assert!(!rhai.guards_its_faith, "{majors} players");
+        assert!(!rhai.answers_the_faith_of(&g, 0, 1), "{majors} players");
+        assert!(!rhai.faith_war_v2_bars_pact(&g, 0, 1), "{majors} players");
+    }
+    // With four civilizations or fewer they had it already.
+    let g = level_board(4);
+    assert!(frozen(&g).answers_the_faith_of(&g, 0, 1));
+}

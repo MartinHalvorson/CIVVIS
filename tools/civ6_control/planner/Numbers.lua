@@ -474,7 +474,7 @@ do
     local function converter(wide, sign, sat)
         local limit = wide and (sign and 2 ^ 63 or 2 ^ 64) or (sign and 2147483648 or 4294967296)
         local least = sign and -limit or 0
-        return function(x)
+        local function any(x)
             local n
             if x ~= x then
                 if not sat then error("invalid conversion to integer") end
@@ -495,6 +495,19 @@ do
             local l = a % 4294967296
             if n < 0 then return neg64(l, (a - l) / 4294967296) end
             return l, (a - l) / 4294967296
+        end
+        -- Nearly all are small and above zero. A negative zero is not: as an
+        -- integer it has to lose its sign.
+        if wide then
+            return function(x)
+                if x > 0 and x < 4294967296 then return floor(x), 0 end
+                return any(x)
+            end
+        end
+        return function(x)
+            if x > 0 and x < limit then return floor(x) end
+            if x == 0 then return 0 end
+            return any(x)
         end
     end
     for _, size in ipairs({"i32_", "i64_"}) do
