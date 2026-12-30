@@ -1321,6 +1321,19 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(graph["SoftwareApplication"]["offers"]["price"], "0")
         self.assertIn("3859997201", graph["SoftwareApplication"]["downloadUrl"])
 
+    def test_section_header_ctas_render_as_mobile_pills_consistently(self):
+        for filename, cls, sep in (
+            ("landing.html", ".home-bench-more", ".home-bench-sep"),
+            ("elo.html", ".elo-leaderboard-cta", ".elo-cta-sep"),
+            ("tournaments.html", ".tour-elo-more", ".tour-elo-sep"),
+            ("research.html", ".res-head-cta", ".res-cta-sep"),
+        ):
+            page = (BETA / filename).read_text(encoding="utf-8")
+            with self.subTest(page=filename):
+                self.assertIn(f"{cls} a {{ padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;", page)
+                self.assertIn(f"{sep} {{ display: none; }}", page)
+                self.assertRegex(page, rf"@media \(pointer: coarse\)[^{{]*\{{(?:[^{{}}]*\{{[^{{}}]*\}})*[^{{}}]*{re.escape(cls)} a")
+
 
 if __name__ == "__main__":
     unittest.main()
