@@ -465,6 +465,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friendship-asks-the-embattled`: a cold rival at war
+        /// with another person is asked for a friendship every few turns; see
+        /// `advanced/friendship_asks_the_embattled.rs`.
+        friendship_asks_the_embattled => enable_friendship_asks_the_embattled, disable_friendship_asks_the_embattled;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -1183,6 +1187,11 @@ impl AdvancedAi {
         /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
         spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `timing-push-upgrade-wave`: pre-tech hull pre-builds,
+        /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign
+        /// power projection, and wave modernization; see
+        /// `advanced/timing_push_wave.rs`.
+        timing_push_upgrade_wave => enable_timing_push_upgrade_wave, disable_timing_push_upgrade_wave;
         /// Opt-in gene `temple-claim-outranks-builders`: the Mahabodhi Temple's
         /// claim takes a queue held only by a backlog Builder or a bound city's
         /// Granary; see `advanced/temple_claim_outranks_builders.rs`.

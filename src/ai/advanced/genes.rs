@@ -4191,6 +4191,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Series 5 Game 7 (2026-12-29): Neutral RHAI rivals took our friendship in
+    // 10 of 17 asks while at war with another person's seat and in 0 of 22
+    // otherwise, and were asked about once in 20 turns. Live only. Opt-in; see
+    // `advanced/friendship_asks_the_embattled.rs`.
+    Gene { tag: "friendship-asks-the-embattled", field: "friendship_asks_the_embattled", kind: Kind::OptIn, enable: AdvancedAi::enable_friendship_asks_the_embattled, disable: AdvancedAi::disable_friendship_asks_the_embattled },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
@@ -5487,6 +5492,12 @@ pub const GENES: &[Gene] = &[
     // against a known racer. See `advanced/policies/deck/spy_time.rs`.
     Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
     // ---- append: t-z ------------------------------------------------
+    // `timing-push-upgrade-wave`: pre-build cheap prior-tier hulls in the 1-10
+    // turns before a +9 CS spike tech completes, reserve their Upgrade Gold and
+    // steer toward Mercenaries (Professional Army), project ready upgrade power
+    // in campaign appraisal, and modernize the wave ahead of discretionary buys.
+    // See `advanced/timing_push_wave.rs`.
+    Gene { tag: "timing-push-upgrade-wave", field: "timing_push_upgrade_wave", kind: Kind::OptIn, enable: AdvancedAi::enable_timing_push_upgrade_wave, disable: AdvancedAi::disable_timing_push_upgrade_wave },
     // Seven live Deity games of 2026-12-27 that could build the Mahabodhi Temple:
     // four started it 4 to 14 turns late, behind Builders and Granaries, and one of
     // them lost the race for it and then the game, two points short. Opt-in; see

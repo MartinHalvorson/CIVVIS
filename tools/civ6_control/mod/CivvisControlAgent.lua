@@ -3835,6 +3835,7 @@ local function operate(unit, hash, params)
 	if (hash == OP["UNITOPERATION_MOVE_TO"] or hash == OP["UNITOPERATION_SWAP_UNITS"])
 			and CivvisQueue ~= nil and CivvisClock ~= nil then
 		CivvisQueue.unitOrderAt = CivvisClock.now();
+		CivvisQueue.noteOrder();
 	end
 	if params == nil or next(params) == nil then
 		-- UnitPanel.lua:2535 calls parameterless operations with exactly two
@@ -24353,6 +24354,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 	-- `FriendshipAsksNeutral` (`friendship-asks-the-neutral`): a Neutral rival
 	-- is asked too. That ask has its own clock and its own reason, so a
 	-- refusal does not hold back the ask of a rival Friendly the next turn.
+	-- `FriendshipAsksEmbattled` (`friendship-asks-the-embattled`): the planner
+	-- also asks an Unfriendly rival that is at war with another person.
 	if kind == "friendship" then
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
@@ -24372,7 +24375,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return row ~= nil and row.StateType or nil;
 		end);
 		local neutralAsk = state == "DIPLO_STATE_NEUTRAL" and cfg.FriendshipAsksNeutral == true;
-		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk then
+		local coldAsk = state == "DIPLO_STATE_UNFRIENDLY" and cfg.FriendshipAsksEmbattled == true;
+		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk
+				and not coldAsk then
 			return false, "friendship_not_friendly";
 		end
 		-- Our gift's session with this rival is still open: a second one beside
@@ -24380,14 +24385,16 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if CivvisTrade.sessionThisTurn(subject, turn, "borders") then
 			return false, "friendship_deal_open";
 		end
-		local key = (neutralAsk and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND") .. subject;
+		local key = ((neutralAsk or coldAsk) and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND")
+			.. subject;
 		local asked = peaceAsked[key];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
 			return false, "friendship_cooldown";
 		end
 		local ok = CivvisTrade.visit(pid, subject, "DECLARE_FRIEND", turn);
 		if ok then peaceAsked[key] = turn; end
-		return ok, ok and (neutralAsk and "friendship_asked_neutral" or "friendship_asked") or "throw";
+		return ok, ok and (neutralAsk and "friendship_asked_neutral"
+			or coldAsk and "friendship_asked_unfriendly" or "friendship_asked") or "throw";
 	end
 
 	-- See `CivvisAllianceStep`: the planner's alliance, on a Diplomatic seat.
@@ -38357,7 +38364,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	awaiting.frame = CivvisFrames.current;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
-	awaiting.done = false;
+	awaiting.done, awaiting.carriedOut = false, nil;
 	awaiting.polls = 0;
 	awaiting.peekWake = false;
 	awaiting.ticks = 0;
@@ -38691,6 +38698,8 @@ local function applyOrders(player, pid, turn, rows)
 	if cfg.SoloSeat == true and awaiting.source == "civvis" and not awaiting.peekWake and #rows > 0 then
 		emit("orders_dispatch", { turn = turn, frame = awaiting.frame or 0, seen = #rows });
 	end
+	-- Orders for cities and research need the same draw as the units' do.
+	CivvisQueue.noteOrder();
 	-- `--watch`: the watch context reads the board before the frame lands.
 	CivvisPace.batch(pid, turn, "before", rows);
 	-- Consume only the recognized batch directive. Attach the policy to the
@@ -40063,7 +40072,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.ticks = 0;
 	awaiting.polls = 0;
 	awaiting.peekWake = false;
-	awaiting.done = false;
+	awaiting.done, awaiting.carriedOut = false, nil;
 	awaiting.source = "pending";
 	awaiting.openingPathWait = 0;
 	awaiting.frame = 0;
@@ -41664,6 +41673,14 @@ CivvisQueue.unitsSettling = function(turn, now)
 	if type(now) ~= "number" or type(at) ~= "number" or now ~= now or now < at then return false; end
 	local since = now - at;
 	if since >= (tonumber(cfg.HotseatOrderSettleSeconds) or 0.15) then return false; end
+	-- A Single Player rival does not send End Turn itself: CivvisSoloMark.lua ends
+	-- its turn behind a script of ours that the core runs after every order. So the
+	-- first draw that finds the core idle is late enough. Half of all rival turns
+	-- waited out the whole 0.15 s, 0.16 s at the median (700 turns, 2026-12-29).
+	if cfg.SoloSeat == true then
+		if CivvisQueue.ordersDone() then return false; end
+		awaiting.carriedOut = nil;
+	end
 	local held = CivvisQueue.settleHeld;
 	if held == nil or held.turn ~= turn then
 		held = { turn = turn, n = 0 };
@@ -43794,6 +43811,35 @@ end
 -- wins. The Heartbeat's peek pulse reads the same rule.
 CivvisQueue.peekSeconds = function()
 	return tonumber(cfg.OrdersPeekSeconds) or (cfg.HotseatFastTurns == true and 0.02) or 0.05;
+end;
+-- Single Player (CivvisSoloSeat.lua): whether Civ VI has done what this seat last
+-- asked for. It takes a request up only when the script is done, so an idle core
+-- means nothing before the next draw (`beats`). ActionPanel.lua asks the same of
+-- `UI.IsProcessingMessages` before it ends a turn.
+CivvisQueue.noteOrder = function()
+	local beats = cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.beats;
+	if type(beats) ~= "number" then return; end
+	local open = ExposedMembers.CivvisSoloOpen;
+	local inPeek = type(open) == "table" and open.polling == true;
+	-- A peek has counted itself. After any other event one more can follow
+	-- within the same draw.
+	CivvisQueue.orderBeat = beats + (inPeek and 0 or 1);
+end;
+CivvisQueue.ordersDone = function()
+	return CivvisSolo.beats > (CivvisQueue.orderBeat or 0)
+		and try(function() return UI.IsGameCoreBusy() or UI.IsProcessingMessages(); end, true) == false;
+end;
+-- True once for each answer, on the first peek that finds its orders carried out.
+-- The seat looks at the board again, or ends its turn, on that peek and not on the
+-- next fifth one, 0.12 s apart at 120 Hz and 0.17 s at 60. What counts ticks
+-- (`OrderQueueMaxTicks`) keeps its pace: not while an order is queued or watched.
+CivvisQueue.carriedOut = function()
+	if not awaiting.done or awaiting.carriedOut or CivvisQueue.pendingCount() > 0
+			or not CivvisQueue.ordersDone() then
+		return false;
+	end
+	awaiting.carriedOut = true;
+	return true;
 end;
 CivvisQueue.ordersLanded = function()
 	if cfg.Play == false or not cfg.CivvisDecides or awaiting.done

@@ -2099,6 +2099,10 @@ struct VisionFrameCache {
     /// every other viewer's stamp warm across steps and refreshes.
     unit_stamps: std::cell::RefCell<Option<(u64, Vec<u64>)>>,
     unit_stamp_epochs: std::cell::RefCell<Vec<u64>>,
+    /// The epoch at which a seat with sight modifiers was last seen to have no
+    /// unit whose sight they change without it moving: its stamp and its union
+    /// then hold while the epoch does. `None`: not known, look again.
+    settled_sight_epochs: std::cell::RefCell<Vec<Option<u64>>>,
     /// Every minor's current suzerain, folded once per diplomacy epoch
     /// instead of once per single-seat vision ask.  `suzerain_of` is cheap
     /// once the relationship is known, but `suzerain_input_map` used to
@@ -2213,6 +2217,9 @@ impl Clone for VisionFrameCache {
             map_geometry: std::cell::RefCell::new(self.map_geometry.borrow().clone()),
             unit_stamps: std::cell::RefCell::new(self.unit_stamps.borrow().clone()),
             unit_stamp_epochs: std::cell::RefCell::new(self.unit_stamp_epochs.borrow().clone()),
+            settled_sight_epochs: std::cell::RefCell::new(
+                self.settled_sight_epochs.borrow().clone(),
+            ),
             suzerain_map: std::cell::RefCell::new(self.suzerain_map.borrow().clone()),
             viewers: std::cell::RefCell::new(self.viewers.borrow().clone()),
             // Keyed by the content it was drawn from, so a branch may read

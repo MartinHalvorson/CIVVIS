@@ -42,6 +42,11 @@ the first block and one in the second, while its Science rose in both (z +1.0 an
 and has its own evidence (`src/ai/advanced/claimed_holy_site_keeps_its_queue.rs`):
 it changed 37 of 120 games and moved nothing but Faith, by +1.4%.
 
+`friendship-asks-the-embattled` is the sixteenth. It asks a rival that is at war with
+another of our seats for a friendship every few turns: in Series 5 Game 7 such a
+rival took 10 of 17 asks while it read Neutral, and no other Neutral rival took one
+of 22 (`src/ai/advanced/friendship_asks_the_embattled.rs`).
+
 ## What this does not show
 
 - No single rule on either list is shown to help. Take one off only with a test of

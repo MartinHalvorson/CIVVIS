@@ -5899,6 +5899,10 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// `friendship-asks-the-embattled`: a cold rival at war with another
+    /// person is asked for a friendship every few turns. See
+    /// `advanced/friendship_asks_the_embattled.rs`. Off by default.
+    friendship_asks_the_embattled: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -9026,6 +9030,11 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `timing-push-upgrade-wave`: pre-tech prior-tier hull pre-builds,
+    /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign power
+    /// projection, and immediate wave modernization. See
+    /// `advanced/timing_push_wave.rs`. Off by default.
+    timing_push_upgrade_wave: bool,
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
     /// `advanced/temple_claim_outranks_builders.rs`. Off by default.
@@ -10251,6 +10260,9 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// `friendship-asks-the-embattled`: see
+/// `advanced/friendship_asks_the_embattled.rs`.
+mod friendship_asks_the_embattled;
 /// `friendship-asks-the-neutral`: see
 /// `advanced/friendship_asks_the_neutral.rs`.
 mod friendship_asks_the_neutral;
@@ -11092,6 +11104,8 @@ mod threatened_capital_trains_its_shooters;
 /// its land defender while its menu sells one. See
 /// `advanced/threatened_city_purchase.rs`.
 mod threatened_city_purchase;
+/// `timing-push-upgrade-wave`: see `advanced/timing_push_wave.rs`.
+mod timing_push_wave;
 /// `unfriendly-soldiers-make-a-neighbour`: see
 /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
 mod unfriendly_soldiers_make_a_neighbour;
@@ -11933,6 +11947,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            friendship_asks_the_embattled: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -22371,6 +22386,17 @@ impl AdvancedAi {
                     // outside its window, or for anything but a land shooter.
                     let early_archer =
                         self.early_archers_value(g, pid, cid, spec, counts, city_count);
+                    let timing_push_prebuild = self.timing_push_prebuild_value(
+                        g,
+                        pid,
+                        timing_push_wave::PrebuildOffer {
+                            cid,
+                            unit: *unit,
+                            spec,
+                            build_turns: turns,
+                            plan,
+                        },
+                    );
                     let missing_siege =
                         self.missing_domination_siege(g, pid, cid, plan, counts, spec);
                     let under_fire = threatened
@@ -22381,6 +22407,7 @@ impl AdvancedAi {
                         && domain_count >= domain_ceiling
                         && !under_fire
                         && early_archer <= 0.0
+                        && timing_push_prebuild <= 0.0
                         && !missing_siege
                     {
                         return -2_000.0;
@@ -22565,6 +22592,7 @@ impl AdvancedAi {
                         + efficiency
                         + unique_window
                         + early_archer
+                        + timing_push_prebuild
                         // `outmatched-war-prices-the-army`: a missing land
                         // unit outweighs the economy while a much stronger
                         // major threatens a home city. Zero with the gene

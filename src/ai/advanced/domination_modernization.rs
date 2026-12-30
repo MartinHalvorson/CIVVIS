@@ -85,7 +85,12 @@ impl AdvancedAi {
         let to = &g.rules.units[target];
         let gain = to.strength.max(to.ranged_attack_strength())
             - from.strength.max(from.ranged_attack_strength());
-        if gain < 15.0 {
+        let min_gain = if self.timing_push_upgrade_wave {
+            10.0
+        } else {
+            15.0
+        };
+        if gain < min_gain {
             return None;
         }
         let gold = host.and_then(|offer| offer.cost).or_else(|| {
@@ -458,10 +463,15 @@ impl AdvancedAi {
             // Slotting an upgrade card locks the Military slot until the next
             // civic completes, so require an immediate affordable wave whose
             // discount clearly pays for the slot.
+            let savings_bar = if self.timing_push_upgrade_wave {
+                g.game_speed.scale(100.0)
+            } else {
+                100.0
+            };
             let affordable_now = gold >= cheapest + floor;
             let strong_wave = offers.len() >= 2
                 && affordable_now
-                && (total_gold_saving >= 100.0 || total_res_saving >= 10.0);
+                && (total_gold_saving >= savings_bar || total_res_saving >= 10.0);
             strong_wave.then_some(card)
         }
     }
