@@ -25481,6 +25481,59 @@ impl Ai for AdvancedAi {
     fn attach_journal(&mut self, journal: Journal) {
         self.base.attach_journal(journal);
     }
+
+    fn save_memory(&self) -> Option<crate::ai::SavedAiMemory> {
+        let mut saved = self.base.save_basic_memory();
+        saved.advanced_state = true;
+        saved.victory_target = self.victory_target;
+        saved.forced_target_player = self.forced_target_player;
+        saved.refused_city_sites = self.refused_city_sites.clone();
+        saved.settler_targets = self.settler_targets.clone();
+        saved.settler_last_seen = self.settler_last_seen.clone();
+        saved.settler_vanished = self.settler_vanished.clone();
+        saved.early_settler_homes = self.early_settler_homes.clone();
+        saved.early_settler_released = self.early_settler_released.clone();
+        saved.builder_targets = self.builder_targets.clone();
+        saved.battle_planner_recovering = self.battle_planner_recovering.clone();
+        saved.major_war_since = self.major_war_since;
+        saved.last_campaign_progress = self.last_campaign_progress;
+        saved.last_city_count = self.last_city_count;
+        saved.peace_until = self.peace_until;
+        saved.post_peace_stronger_wars = self.post_peace_stronger_wars.clone();
+        saved.post_peace_hold_until = self.post_peace_hold_until;
+        saved.capture_stood_down = self.capture_stood_down.clone();
+        saved.racer_spy_found_pads = self.racer_spy_found_pads.clone();
+        saved.racer_spy_searched = self.racer_spy_searched.clone();
+        saved.belief = (*self.belief).clone();
+        (!saved.is_empty()).then_some(saved)
+    }
+
+    fn restore_memory(&mut self, memory: crate::ai::SavedAiMemory) {
+        self.base.restore_basic_memory(&memory);
+        self.refused_city_sites = memory.refused_city_sites;
+        if memory.advanced_state {
+            self.victory_target = memory.victory_target;
+            self.forced_target_player = memory.forced_target_player;
+            self.settler_targets = memory.settler_targets;
+            self.settler_last_seen = memory.settler_last_seen;
+            self.settler_vanished = memory.settler_vanished;
+            self.early_settler_homes = memory.early_settler_homes;
+            self.early_settler_released = memory.early_settler_released;
+            self.builder_targets = memory.builder_targets;
+            self.battle_planner_recovering = memory.battle_planner_recovering;
+            self.major_war_since = memory.major_war_since;
+            self.last_campaign_progress = memory.last_campaign_progress;
+            self.last_city_count = memory.last_city_count;
+            self.peace_until = memory.peace_until;
+            self.post_peace_stronger_wars = memory.post_peace_stronger_wars;
+            self.post_peace_hold_until = memory.post_peace_hold_until;
+            self.capture_stood_down = memory.capture_stood_down;
+            self.racer_spy_found_pads = memory.racer_spy_found_pads;
+            self.racer_spy_searched = memory.racer_spy_searched;
+            *self.belief = memory.belief;
+            self.force_groups_dirty = true;
+        }
+    }
 }
 
 impl AdvancedAi {

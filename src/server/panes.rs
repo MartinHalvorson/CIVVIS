@@ -380,10 +380,15 @@ pub(super) fn answer(
         ("GET", "/reasoning") => bare(crate::routes::reasoning(session, target)),
         ("GET", "/policy-effects") => whole(crate::routes::policy_effects(session)),
         ("GET", "/map-search-buildings") => whole(crate::routes::map_search_buildings(session)),
-        ("GET", "/save") => bare(
-            crate::protocol::save_value_against(&session.game, session.rival_strategy_name())
-                .unwrap_or(Value::Null),
-        ),
+        ("GET", "/save") => bare({
+            let memories = session.saved_ai_memories();
+            crate::protocol::save_value_with_memories(
+                &session.game,
+                session.rival_strategy_name(),
+                &memories,
+            )
+            .unwrap_or(Value::Null)
+        }),
         // Only an uploaded game: a save named in storage is the front end's
         // to read, and it arrives here as the game it held.
         ("POST", "/load") => {
