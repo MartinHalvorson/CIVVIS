@@ -4149,6 +4149,9 @@ class Monitor:
         if not getattr(self.args, "league", None):
             return
         off = [name for name in cpl.LEAGUE_SIGNS if event.get(name) is not True]
+        disasters = int(cpl.SERIES_OWN["Game"]["GAME_REALISM"])
+        if event.get("disasters") != disasters:
+            off.append(f"disaster intensity {disasters}")
         if off:
             if self.setup_fault is None:
                 self.setup_fault = "not the league's table, the game does not have: " + ", ".join(off)

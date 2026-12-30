@@ -181,14 +181,18 @@ class HotSeatTable(unittest.TestCase):
                              {"VICTORY_DIPLOMATIC": 0, "VICTORY_CULTURE": 1})
 
     def test_the_lobby_is_the_presets_but_the_table_keeps_its_own_size(self):
-        values = {"Game": {"GAME_NO_BARBARIANS": "1", "GAME_START_ERA": "ERA_ANCIENT", "BAN": ["a"]},
+        values = {"Game": {"GAME_NO_BARBARIANS": "1", "NO_DUPLICATE_CIVILIZATIONS": "0", "GAME_START_ERA": "ERA_ANCIENT", "BAN": ["a"]},
                   "Map": {"MAP_SIZE": "MAPSIZE_LARGE", "resources": "3"}}
         with patch.object(cpl, "preset", return_value=values):
             rows = cpl.lobby_rows("ffa", "RULESET_X")
         self.assertIn('TargetId="GAME_NO_BARBARIANS" TargetValue="1" Static="1"', rows)
         self.assertIn('TargetId="GAME_START_ERA" TargetValue="ERA_ANCIENT" Hash="1"', rows)
         self.assertIn('TargetGroup="Map" TargetId="resources" TargetValue="3"', rows)
-        self.assertEqual(rows.count('SourceValue="RULESET_X"'), 3)
+        # The series' own values stand over the preset's.
+        self.assertIn('TargetId="NO_DUPLICATE_CIVILIZATIONS" TargetValue="1"', rows)
+        self.assertIn('TargetId="GAME_REALISM" TargetValue="1"', rows)
+        self.assertIn('TargetGroup="Map" TargetId="start" TargetValue="1"', rows)
+        self.assertEqual(rows.count('SourceValue="RULESET_X"'), 6)
         self.assertNotIn("MAP_SIZE", rows)
         self.assertNotIn("BAN", rows)
 

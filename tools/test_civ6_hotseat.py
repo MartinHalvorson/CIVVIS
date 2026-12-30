@@ -1699,10 +1699,11 @@ class RivalDifficultyTest(unittest.TestCase):
                 monitor.read_back_league(0, event)
                 monitor.close()
                 return monitor.setup_fault
-        on = dict.fromkeys(hotseat.cpl.LEAGUE_SIGNS, True)
+        on = {**dict.fromkeys(hotseat.cpl.LEAGUE_SIGNS, True), "disasters": 1}
         self.assertIsNone(fault("ffa", on))
         self.assertIn("no_barbarians", fault("ffa", {**on, "no_barbarians": None}))
         self.assertIn("bbg", fault("ffa", {}))
+        self.assertIn("disaster intensity 1", fault("ffa", {**on, "disasters": None}))
         self.assertIsNone(fault(None, {}))
 
     def test_a_league_table_is_unattended_and_stays_one_on_a_resume(self) -> None:

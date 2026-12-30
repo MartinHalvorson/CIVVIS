@@ -80,16 +80,21 @@ RELEASES = (
 )
 PRESETS = {"ffa": 2, "premier": 4}
 #: The league table of the Hot Seat series (`civ6_hotseat.py --league ffa`): the
-#: lobby is MPH's own free-for-all preset and the rules are BBG's, on Civ VI's own
-#: maps. BBG Expanded stays out: its art crashed repeated Mac games
+#: lobby is MPH's own free-for-all preset, the rules are BBG's and the map is
+#: BBM's. BBG Expanded stays out: its art crashed repeated Mac games
 #: (`docs/CIV6_LAB.md`), and its leaders are new to our deciders and to RHAI.
-HOTSEAT_MODS = ("BetterBalancedGame", "MultiplayerHelper")
+HOTSEAT_MODS = ("BetterBalancedGame", "BetterBalancedStarts", "MultiplayerHelper")
 #: The folder name prefix of an installed copy, beside CIVVIS Control. Only
 #: folders with this prefix are ever written or removed.
 INSTALLED_PREFIX = "CivvisLeague_"
 #: What CIVVIS Control's `seat` event says of a game that plays by `ffa`.
-LEAGUE_SIGNS = ("bbg", "no_barbarians", "no_trading_gold", "no_trading_strategics",
+LEAGUE_SIGNS = ("bbg", "bbm", "no_barbarians", "no_trading_gold", "no_trading_strategics",
                 "no_trading_favor", "no_military_alliance")
+#: The values the series marks as its own beside the preset (docs/SERIES.md, "The
+#: lobby of Series 4 and 5"). The game draws the leaders here, so it has to keep
+#: the ten civilizations different.
+SERIES_OWN = {"Game": {"GAME_REALISM": "1", "NO_DUPLICATE_CIVILIZATIONS": "1"},
+              "Map": {"start": "1"}}
 #: What a table sets for itself, so the preset does not (`_frontend_defaults_xml`).
 TABLE_OWN = {"MAP_SIZE", "GAME_TURN_LIMIT"}
 #: Preset values that name a type: the game stores their hash.
@@ -197,11 +202,11 @@ def lobby_rows(name: str, ruleset: str) -> str:
 
     MPH offers its preset list in network lobbies only (`SupportsHotSeat="0"` on
     `MPH_PRESET`, configuration/Config.xml), so a Hot Seat table cannot pick it.
-    These rows write the same values the preset would.
+    These rows write the same values the preset would, and the series' own.
     """
     rows = []
     for group, values in preset(cache() / "MultiplayerHelper", name).items():
-        for key, value in sorted(values.items()):
+        for key, value in sorted({**values, **SERIES_OWN[group]}.items()):
             if key in TABLE_OWN or isinstance(value, list):
                 continue
             hashed = ' Hash="1"' if _TYPE_NAME.fullmatch(value) else ""

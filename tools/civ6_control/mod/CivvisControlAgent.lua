@@ -2206,8 +2206,15 @@ local function survey()
 			end
 			return nil;
 		end, nil),
+		bbm = try(function()
+			return Modding.IsModActive("c88cba8b-8311-4d35-90c3-51a4a5d66542") == true or nil;
+		end, nil),
 		-- Public lobby settings (`SetupParameters.xml`, MPH league presets): nil
 		-- when standard so non-league logs stay unchanged.
+		disasters = try(function()
+			local level = GameConfiguration.GetValue("GAME_REALISM");
+			return level ~= 2 and level or nil;
+		end, nil),
 		no_barbarians = try(function()
 			local set = GameConfiguration.GetValue("GAME_NO_BARBARIANS");
 			return (set == true or set == 1) or nil;
