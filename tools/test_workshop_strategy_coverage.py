@@ -119,6 +119,9 @@ class StrategyCoverage(unittest.TestCase):
     def test_every_deployment_row_reaches_the_packaged_seat_with_its_own_opening(self):
         source = (Path(__file__).resolve().parents[1] / "src/strategies.rs").read_text(encoding="utf-8")
         expected = lanes(source)
+        # The mod does not offer the agents that play by name only.
+        for name in re.findall(r'"(\w+)"', re.search(r"BY_NAME_ONLY: &\[&str\] = &\[([^\]]*)\]", source)[1]):
+            del expected[name]
         self.assertEqual(solo.planner_lanes(), expected)
         payload = solo.payload(embedded=True)
         marker = payload[install.SOLO_MARK + ".lua"]

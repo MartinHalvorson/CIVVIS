@@ -235,6 +235,26 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
         json!("Lv 7 (Immortal) CIVVIS AI fix")
     );
 
+    // At a Hot Seat table other seats are ours too. A lane nobody knows and a
+    // seat that is no number leave the rival's name standing.
+    load_uploaded(
+        &mut session,
+        json!({"game": game, "mirror_player": 0, "mirror_rivals": "RHAI v5.227 Beta",
+            "mirror_seats": {"1": "religious", "2": "nonsense", "x": "science"}}),
+    )
+    .unwrap();
+    let seats = majors(&session.state());
+    assert_eq!(
+        seats[1]["ai_player"],
+        json!("Lv 7 (Immortal) CIVVIS LeapOfFaith")
+    );
+    for rival in &seats[2..4] {
+        assert_eq!(
+            rival["ai_player"],
+            json!("Lv 7 (Immortal) RHAI v5.227 Beta")
+        );
+    }
+
     // The same board as a world of our own is still dealt our agents: the
     // names above belong to the mirror, not to the save.
     let mut watched = params();
@@ -336,6 +356,48 @@ fn ordinary_save_load_keeps_its_existing_behavior() {
     let game = serde_json::to_value(&session.game).unwrap();
     load_uploaded(&mut session, &json!({"game": game})).unwrap();
     assert!(!session.params.spectate);
+}
+
+#[test]
+fn direct_and_wrapped_uploads_keep_the_same_rivals_and_plans() {
+    let mut session = Session::new(params());
+    let mut memory = crate::ai::SavedAiMemory {
+        advanced_state: true,
+        peace_until: 18,
+        ..Default::default()
+    };
+    memory.settler_targets.insert(701, (11, 9));
+    let save = crate::protocol::save_value_with_memories(
+        &session.game,
+        Some("siege"),
+        &[(1, memory)].into(),
+    )
+    .unwrap();
+    for body in [
+        json!({"protocol_version": crate::protocol::PROTOCOL_VERSION, "game": save}),
+        save,
+    ] {
+        load_uploaded(&mut session, body).unwrap();
+        assert_eq!(session.rival_strategy_name(), Some("siege"));
+        let plans = session.saved_ai_memories();
+        assert_eq!(plans[&1].peace_until, 18);
+        assert_eq!(plans[&1].settler_targets[&701], (11, 9));
+    }
+}
+
+#[test]
+fn a_direct_upload_checks_its_envelope_before_replacing_the_session() {
+    let mut session = Session::new(params());
+    let before = session.state();
+    let mut save = crate::protocol::save_value(&session.game).unwrap();
+    save["save_format_version"] = json!(crate::protocol::SAVE_FORMAT_VERSION + 1);
+    let error = load_uploaded(&mut session, &save).unwrap_err();
+    assert!(error.contains("unsupported save_format_version"));
+    save["save_format_version"] = json!(crate::protocol::SAVE_FORMAT_VERSION);
+    save["ai_memories"] = json!("corrupt");
+    let error = load_uploaded(&mut session, save).unwrap_err();
+    assert!(error.contains("invalid ai_memories"));
+    assert_eq!(session.state(), before);
 }
 
 /// What `/policy-effects` prints adds up: each measure's card tenths sum to

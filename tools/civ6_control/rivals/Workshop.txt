@@ -17,13 +17,13 @@
 [list]
 [*][b]CIVVIS - civvis.ai lineup[/b] (default) — Mixes top-rated [url=https://civvis.ai/charts/elo-rankings/]ranked strategies[/url]; each opponent keeps its plan when you reload.
 [*][b]CIVVIS - Mixed AI Strategies[/b] — Give opponents different victory goals. Try five in Gathering Storm with all victories enabled.
-[*][b]Strongest[/b] — Opponents focus on Science and Culture (in Single Player with 3, 5 or 7 opponents and all victories enabled, one can also pursue Religion).
+[*][b]Strongest[/b] — Opponents focus on Science and Culture (in Single Player with 3, 5, 7 or 9 opponents and all victories enabled, one can also pursue Religion).
 [*][b]CIVVIS + Firaxis[/b] — Alternate CIVVIS and stock Firaxis AI on one map (with at least two computer opponents).
 [*][b]Firaxis (original AI)[/b] — Turn CIVVIS off for this game without unsubscribing.
 [/list]
 Or pick any of the [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies]8 named playbooks[/url] directly: [b]JackOfAllTrades[/b] (Balanced), [b]ForwardSettle[/b] (Expansion), [b]HammerTime[/b] (Industry), [b]MoonshotMaven[/b] (Science), [b]CultureShock[/b] (Culture), [b]LeapOfFaith[/b] (Religion), [b]SwingVote[/b] (Diplomacy), or [b]SiegeTheDay[/b] (Domination). (Watching older videos? [b]LeapOfFaith[/b] was HolyRoller, [b]CultureShock[/b] was TouristTrap, and [b]HammerTime[/b] was ProdMaxxer.)
 
-In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’ve met to see their strategy and bonuses. [b]Show CIVVIS strategies[/b] is on by default. Uncheck it to keep strategies secret.
+In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’ve met to see their strategy and bonus tier (including “Prince, no bonuses” for zero-cheat games). [b]Show CIVVIS strategies[/b] is on by default; uncheck to keep plans secret.
 
 [b]Built-in victory warnings[/b] also alert you when an opponent nears a Religious, Science, or Diplomatic victory (stock Civ VI only warns about Culture). Click an alert to jump to the decisive city or seen capital.
 
@@ -40,7 +40,7 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [h2]Compatibility and help[/h2]
 [list]
 [*][b]Rulesets & platforms[/b] — Standard Rules, Rise and Fall, and Gathering Storm on Windows, macOS, and Linux / Steam Deck. Scenarios and the tutorial keep their original AI.
-[*][b]Other mods[/b] — Disable other AI overhauls (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Quick Deals, Detailed Map Tacks and Extended Policy Cards are compatible (CIVVIS prices deals fairly and never sends exploitative free gifts).
+[*][b]Other mods[/b] — Disable other AI overhauls (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Works with Quick Deals (fair trades, no free gifts), Detailed Map Tacks, Extended Policy Cards, CQUI, BBG (Gathering Storm) & Tech/Civic Shuffle.
 [*][b]Saves[/b] — Keep CIVVIS enabled when reloading a CIVVIS save; Workshop updates are tested so existing saves keep loading cleanly. Changing lineups or bonuses requires a new game. Base game files stay untouched.
 [*][b]Hot Seat[/b] — CIVVIS sets strategy priorities while Civ VI handles unit moves (for full native CIVVIS turns in Hot Seat, use the optional desktop app).
 [*][b]LAN and online[/b] — The host enables experimental network play under Choose AI. Everyone needs the same version. CIVVIS sets priorities and Civ VI issues orders.
@@ -49,8 +49,8 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 
-[h2]What changed in version 17[/h2]
-Smoother waits between your turns. The map no longer flickers when an opponent ends its turn, and pauses are far fewer — even late in large games. You no longer hear opponents’ units move, and the End Turn button no longer names leaders. The AI plays as it did in version 16, and existing saves keep their opponents and settings.
+[h2]What changed in version 18[/h2]
+Opponents think faster (especially on slowest late turns) and finish right after their last move. End Turn never flashes an opponent’s name, and 1v1 / last-opponent turns no longer flicker. Opponents pick victory paths smarter by map size (more Culture in small games, more Science in large ones), portrait hovers confirm “Prince, no bonuses”, and modded UI/governments run smoothly. Existing saves carry over.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 

@@ -62,7 +62,10 @@ class Series(unittest.TestCase):
             if "--without" in value:
                 payload["without_genes"] = seat.gene_tags(value["--without"])
             if "--rival-mods" in value:
+                from civ6_control import rival_mods
+
                 payload["rival_mods"] = value["--rival-mods"].split(",")
+                payload["seat"] = {"rival_mods": [rival_mods.REGISTRY[name].mod_id for name in payload["rival_mods"]]}
             if marks is not None:
                 payload["economy_marks"] = marks
             (folder / "seat.json").write_text(json.dumps(payload))
@@ -147,6 +150,22 @@ class Series(unittest.TestCase):
             report.write_text(json.dumps({**json.loads(kept), key: value}))
             self.assertIn(key, series.report(series.load_plan("s"))["left_out"]["s-001 base"])
             report.write_text(kept)
+
+    def test_early_results_are_graded_even_before_the_first_economy_mark(self):
+        self.ends = {("s-001", "base"): [dict(DEAD, turn=25)],
+                     ("s-001", "change"): [dict(WIN, turn=30)]}
+        self.new("--games", "1")
+        found = series.report(series.load_plan("s"))
+        self.assertEqual(found["pairs"]["change"]["grade_delta"], 1.0)
+        self.assertNotIn("median_t100_production", found["arms"]["base"])
+
+    def test_reordered_or_already_forced_genes_do_not_make_a_new_arm(self):
+        build = self.root / "old"
+        with mock.patch.object(seat.lane_force, "live_genome", return_value=["one"]):
+            for left, right in [(":+two,+three", ":+three,+two"), ("", ":+one")]:
+                self.assertIn("build of its own", self.refused("--games", "1", "--arm", f"a={build}{left}",
+                                                             "--arm", f"b={build}{right}"))
+        self.assertFalse(series.folder("s").exists())
 
     def test_refusals(self):
         same = ["--arm", f"a={self.root / 'old'}", "--arm", f"b={self.root / 'old'}"]
@@ -236,7 +255,8 @@ class Series(unittest.TestCase):
         # A seat report missing this arm's with_genes or rival_mods is rejected.
         report_file = self.root / "out/seats/s-001/treated/seat.json"
         kept = json.loads(report_file.read_text())
-        for key, wrong in [("with_genes", []), ("rival_mods", [])]:
+        self.assertIn("rival", self.refused("--rival-mods", "rhai-5-fair"))
+        for key, wrong in [("with_genes", []), ("rival_mods", []), ("seat", None), ("seat", {"rival_mods": []})]:
             report_file.write_text(json.dumps({**kept, key: wrong}))
             self.assertIn(key, series.report(series.load_plan("s"))["left_out"]["s-001 treated"])
         report_file.write_text(json.dumps(kept))

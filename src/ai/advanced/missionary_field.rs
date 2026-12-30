@@ -370,11 +370,25 @@ impl AdvancedAi {
         step: Pos,
         safe: &mut SafeSteps,
     ) {
+        safe.refuse(step, self.path_refuses(g, pid, uid));
+    }
+
+    /// The steps that `path_move` refuses `uid`, none if it spreads before it goes anywhere.
+    fn path_refuses<'a>(&'a self, g: &'a Game, pid: usize, uid: u32) -> impl Fn(Pos) -> bool + 'a {
         let here = g.units[&uid].pos;
         let spreads = self.spread_worth_taking_here(g, pid, uid).is_some();
-        safe.refuse(step, |tile| {
-            !spreads && !(self.base).path_step_allowed(g, uid, here, tile, false)
-        });
+        move |tile| !spreads && !(self.base).path_step_allowed(g, uid, here, tile, false)
+    }
+
+    /// [`Self::religious_march_context`] for a march on one city after another, with the steps
+    /// it would refuse told from the start.
+    pub(super) fn march_on_cities(&self, g: &Game, pid: usize, uid: u32) -> ReligiousMarchContext {
+        let mut ctx = self.religious_march_context(g, pid, uid);
+        if !ctx.safe_steps().tiles.is_empty() {
+            ctx.safe_steps()
+                .refuse_those(self.path_refuses(g, pid, uid));
+        }
+        ctx
     }
 
     /// `missionary_evades_raiders`, the march: `BasicAi::step_toward_range`

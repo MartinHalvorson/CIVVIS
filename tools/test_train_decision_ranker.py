@@ -727,6 +727,16 @@ class TrainDecisionRankerTests(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertFalse(out_file.exists())
 
+    def test_mid_late_production_keeps_the_expert_on_a_tie_or_small_margin(self):
+        model = tdr.RankerModel(
+            domain="mid-late-prod-queue", schema=tdr.MID_LATE_PROD_SCHEMA_V2,
+            feature_names=("value",), feature_means=(0.0,), feature_stds=(1.0,),
+            weights=(1.0,), bias=0.0, temperature=1.0, min_margin=0.2,
+        )
+        for score in (-1.0, 0.0, 0.1):
+            self.assertIsNone(model.rank_candidates([[0.0], [score]]).override_index)
+        self.assertEqual(model.rank_candidates([[0.0], [1.0]]).override_index, 1)
+
     def test_mid_late_prod_queue_trains_and_persists_horizon(self):
         rng = random.Random(987)
         true_w = [0.0] * tdr.MID_LATE_PROD_FEATURE_COUNT
@@ -801,6 +811,8 @@ class TrainDecisionRankerTests(unittest.TestCase):
             self.assertEqual(
                 artifact["feature_names"], list(tdr.MID_LATE_PROD_FEATURE_NAMES)
             )
+            self.assertEqual(artifact["min_margin"], tdr.DEFAULT_MIN_MARGIN)
+            self.assertNotIn("min_probability", artifact)
             self.assertEqual(artifact["horizon_turns"], 25)
             self.assertGreater(artifact["weights"][15], 0.3)
 

@@ -345,7 +345,7 @@ end
 function CivvisHotseatCover.field(value)
 	if type(value) == "boolean" then return tostring(value); end
 	if type(value) == "number" and value == value then return string.format("%.14g", value); end
-	if type(value) == "string" then return '"' .. value:gsub('[%c"\\]', "_") .. '"'; end
+	if type(value) == "string" then return '"' .. value:gsub('[%z\1-\31"\\]', "_") .. '"'; end
 	return "null";
 end
 -- `Automation.Log` is the one channel out (docs/CIV6_COMPUTER_CONTROL.md).
@@ -359,7 +359,9 @@ function CivvisHotseatCover.report(kind, fields)
 	for _, pair in ipairs(fields or {}) do
 		parts[#parts + 1] = string.format('"%s":%s', pair[1], CivvisHotseatCover.field(pair[2]));
 	end
-	pcall(function() Automation.Log(PREFIX .. "{" .. table.concat(parts, ",") .. "}"); end);
+	local line = PREFIX .. "{" .. table.concat(parts, ",") .. "}";
+	if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
+	pcall(function() Automation.Log(line); end);
 	pcall(function()
 		Automation.Log(PREFIX .. string.format('{"kind":"cover_flush","ctx":"cover","run":"%s"}', RUN));
 	end);
@@ -2226,6 +2228,12 @@ end
 function CivvisHotseatCover.onTurnBegin()
 	local pid = CivvisHotseatCover.localPlayer();
 	CivvisHotseatCover.theirTurn = CivvisHotseatCover.person(pid);
+	-- Multi-human hotseat: tear down a previous person's see-through glass
+	-- before syncing the fog hold so another human never inherits their map.
+	if CivvisHotseatCover.person(pid) and CivvisHotseatCover.glass ~= nil
+			and CivvisHotseatCover.glass.seat ~= pid then
+		CivvisHotseatCover.glassDown("other_person");
+	end
 	-- (See-through: the fog is the person's for this seat's turn too, and
 	-- held for them from the start of their own. If any fogged opponent unit
 	-- remained pending, capped, or slipped during the wait, sweep once while
@@ -2275,7 +2283,8 @@ function CivvisHotseatCover.onHandoverClosed(pid)
 	end
 	if CivvisHotseatCover.viewKept() and CivvisHotseatCover.harnessed(pid) then
 		-- (See-through: the view is where their hands left it during the wait.)
-		CivvisHotseatCover.views[pid] = CivvisHotseatCover.glassView() or CivvisHotseatCover.views[pid];
+		local g = CivvisHotseatCover.glass;
+		CivvisHotseatCover.views[pid] = (g ~= nil and g.seat == pid and CivvisHotseatCover.glassView()) or CivvisHotseatCover.views[pid];
 		CivvisHotseatCover.restoreView(pid);
 	end
 	CivvisHotseatCover.lift("person_start");

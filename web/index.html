@@ -3302,11 +3302,18 @@
   /* The result stands on the map and on nothing else (operator 2026-12-29:
      "have the end game screen cover just part of the map area, but not the
      victory tracker or player stats area"). syncResultRoom (app.js) writes
-     the four measurements: the middle of the ground those two leave open, and
-     its size. Every width and height of the card below is a part of that. */
+     the measurements: the corner and the size of the ground those two leave
+     open, and the middle of the window. Every width and height of the card
+     below is a part of that ground. The card is centred on the window
+     (operator 2026-12-30: "more centered on the overall screen"), and held
+     inside the ground where that would take it over an edge: a percentage in
+     `translate` is of the card's own size. */
   #winner {
-    --result-x: 50%; --result-y: 50%; --result-width: 100%; --result-height: 100%;
-    position: absolute; z-index: 18; top: var(--result-y); left: var(--result-x); transform: translate(-50%,-50%);
+    --result-x: 50vw; --result-y: 50vh; --result-left: 0px; --result-top: 0px; --result-width: 100vw; --result-height: 100vh;
+    position: absolute; z-index: 18; top: 0; left: 0;
+    transform: translate(
+      clamp(var(--result-left) + var(--panel-edge), var(--result-x) - 50%, var(--result-left) + var(--result-width) - var(--panel-edge) - 100%),
+      clamp(var(--result-top) + var(--panel-edge), var(--result-y) - 50%, var(--result-top) + var(--result-height) - var(--panel-edge) - 100%));
     display: none; width: min(520px, calc(var(--result-width) - 2 * var(--panel-edge)));
     max-height: calc(var(--result-height) - 2 * var(--panel-edge)); overflow-y: auto; overscroll-behavior: contain;
     min-width: 0; padding: clamp(22px, 4vmin, 34px) clamp(22px, 5vmin, 44px); text-align: center;
@@ -8081,13 +8088,13 @@
   <section class="fd-menu" id="fd-menu">
     <header>
       <h2 class="fd-wordmark">CIVVIS<span>.ai</span></h2>
-      <p class="fd-tagline">Watch or play smarter, no-cheat <cite>Civilization VI</cite> AI — free in your browser or inside Civ VI.</p>
+      <p class="fd-tagline">Replace <cite>Civilization VI</cite>&#8217;s AI brain without changing game rules — watch it live in your browser or play against it inside Civ VI.</p>
     </header>
     <nav class="fd-nav" aria-label="Main menu">
       <button type="button" class="fd-entry" id="fd-continue" title="Resume your active game or most recent saved game" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
       <button type="button" class="fd-entry fd-primary" id="fd-play" title="Play one civilization or use AI Debugger mode to rewind turns and branch timelines"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
       <button type="button" class="fd-entry" id="fd-watch" title="Return to the live AI-vs-AI simulation running right now in your browser"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
-      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
+      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free offline Steam Workshop mod — normal Civ VI rules, beats Lv 8 Deity with zero bonuses</small></a>
       <a class="fd-entry" href="/home" target="_top" title="Open Home for live ELO Rankings, Firaxis &amp; RomanHoliday&#8217;s AI Rework (RHAI) benchmarks, and showcase videos"><b>About CIVVIS</b><small>Elo leaderboard, benchmarks, and how the AI works</small></a>
     </nav>
   </section>
@@ -8579,14 +8586,14 @@
   <div class="side-scroll">
     <details class="sim-guide watch">
       <summary title="Expand or collapse a quick guide to watching and inspecting this live AI simulator">What is this? · How to watch</summary>
-      <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to build and test CIVVIS&#8217;s deterministic, no-cheat AI opponents (not an LLM) &#8212; no install needed.</p>
+      <p>This live browser simulator runs fast <cite>Civilization VI</cite> games to build and test CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) — proven beating Lv 8 Deity with zero AI bonuses and built 100% offline into our free Steam Workshop mod (no rule or unit changes).</p>
       <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan and reasoning. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/battle-civvis-ai-in-civ-6" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">AI Debugger</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
     </details>
     <details class="sim-guide play">
       <summary title="Expand or collapse a quick guide to playing, delegating turns, and branching timelines">AI Debugger · First steps</summary>
-      <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
+      <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war — the exact same AI brain inside our free Steam Workshop mod. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
       <p>Jump back to any earlier turn and choose <b>Branch</b> to compare two AI strategies side by side from the exact same board.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/battle-civvis-ai-in-civ-6" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="./" target="_top" title="Watch CIVVIS AI strategies play full games live in your browser">Watch AI vs. AI</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>

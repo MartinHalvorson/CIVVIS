@@ -565,12 +565,13 @@ def installed_names(parent: Path) -> list[str]:
                   if folder.name in by_folder)
 
 
-def label_for_ids(ids) -> str | None:
+def label_for_ids(ids, asked=()) -> str | None:
     """What a page calls the AI of a game that reported these mod ids: the
-    mods' labels, or None for Firaxis' own AI. A trial build is our mod too."""
+    mods' labels, or None for Firaxis' own AI. A trial build is our mod too.
+    `asked` settles a release, as in `names_for_ids`."""
     labels = {name: mod.label for name, mod in REGISTRY.items()}
     labels[OWN_NAME] = labels[TRIAL_NAME] = "CIVVIS AI fix"
-    return " + ".join(sorted({labels[name] for name in names_for_ids(ids)})) or None
+    return " + ".join(sorted({labels[name] for name in names_for_ids(ids, asked)})) or None
 
 
 def names_for_ids(ids, asked=()) -> list[str]:

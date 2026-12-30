@@ -31,7 +31,7 @@ import civ6_play as play
 import civ6_switches
 import lane_force
 from _common import sha256_file
-from civ6_control import watch
+from civ6_control import rival_mods, watch
 
 
 #: Why a sound game was given up: somebody else came first. civ6_lab_series.py plays it again.
@@ -53,15 +53,29 @@ def gene_tags(text: str) -> list[str]:
 
 
 def rival_mod_names(text: str) -> list[str]:
-    from civ6_control import rival_mods
-
     try:
         names = rival_mods.parse_opponents(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError(str(error)) from error
     if not names:
         raise argparse.ArgumentTypeError("name at least one rival AI mod")
+    ids = [rival_mods.REGISTRY[name].mod_id.upper() for name in names if name in rival_mods.REGISTRY]
+    if len(ids) != len(set(ids)):
+        raise argparse.ArgumentTypeError("choose only one release of each rival AI mod")
     return names
+
+
+def opponents_match(event: dict | None, requested: list[str]) -> bool:
+    """A paired game needs the host's full active list, including any unexpected Workshop opponent."""
+    ids = event.get("rival_mods") if isinstance(event, dict) else None
+    return (isinstance(ids, list) and len(ids) == len(requested)
+            and rival_mods.names_for_ids(ids, requested) == sorted(requested))
+
+
+def forced_genes(base: list[str], added: list[str], withheld: list[str]) -> list[str]:
+    """The exact list sent to the worker, shared with the series' duplicate-arm check."""
+    excluded = set(withheld)
+    return list(dict.fromkeys([*(tag for tag in base if tag not in excluded), *added]))
 
 
 def victories_off(text: str) -> list[str]:
@@ -157,13 +171,9 @@ class Seat(lab.Game):
             base_with = player_tags(binary, args.victory)
         else:
             base_with = lane_force.live_genome([], args.victory)
-        withheld_set = set(without_genes)
         self.args.civvis_without = without_genes
         self.args.rival_mods = rivals_list
-        self.args.civvis_with = list(dict.fromkeys([
-            *(tag for tag in base_with if tag not in withheld_set),
-            *with_genes,
-        ]))
+        self.args.civvis_with = forced_genes(base_with, with_genes, without_genes)
         # The menu skips the size picker. Its handler sets this explicitly
         # (Base/Assets/UI/FrontEnd/GameSetupLogic.lua:791-815).
         self.majors, self.minors = play.MAP_SIZE_DEFAULTS[self.args.map_size]
@@ -190,9 +200,13 @@ class Seat(lab.Game):
         if lab.BROKEN_OFF.is_set():
             return
         if self.args.rival_mods:
-            from civ6_control import rival_mods
-
-            rival_mods.sync(self.root / lab.DOCUMENTS / "Mods", self.args.rival_mods)
+            mods = self.root / lab.DOCUMENTS / "Mods"
+            rivals = self.args.rival_mods
+            # parse_opponents permits either CIVVIS build only on its own.
+            if rivals[0] in (rival_mods.OWN_NAME, rival_mods.TRIAL_NAME):
+                rival_mods.sync(mods, [], own=rivals[0] == rival_mods.OWN_NAME, trial=rivals[0] == rival_mods.TRIAL_NAME)
+            else:
+                rival_mods.sync(mods, rivals)
             (self.root / lab.OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
         if not self.report.get("player_profile"):
             return
@@ -224,19 +238,15 @@ class Seat(lab.Game):
                 self.fault = f"wrong policy in game: {', '.join(drift)}"
         elif kind == "seat":
             self.report["seat"] = event
-            # The normal ladder can record an unexpected Workshop opponent.
-            # A paired stock game needs affirmative confirmation of no rivals.
             wanted = dict(local_player=0, is_human=True, players=self.majors, city_states=self.minors,
                           leader=self.args.leader, max_turns=self.args.max_turns, order_queue=True,
                           victories={v.removeprefix("VICTORY_").lower(): v not in self.args.victories_off
                                      for v in play.VICTORY_TYPES},
                           map_seed=self.setup["MapSeed"], game_seed=self.setup["GameSeed"])
-            if not self.args.rival_mods:
-                wanted["rival_mods"] = []
             drift = [f"{key}={event.get(key)} (asked for {value})" for key, value in wanted.items()
                      if event.get(key) != value]
-            if self.args.rival_mods:
-                drift.extend(play.rival_mods_drift(event, self.args))
+            if not opponents_match(event, self.args.rival_mods):
+                drift.append(f"rival_mods={event.get('rival_mods')} (asked for {self.args.rival_mods})")
             if drift or play.seat_matches_requested(event, self.args) != (True, True, True):
                 self.fault = "wrong seat, check seat.json" + (f": {', '.join(drift)}" if drift else "")
         elif kind == "turn":

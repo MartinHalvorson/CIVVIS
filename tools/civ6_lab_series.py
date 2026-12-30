@@ -81,7 +81,9 @@ def make_plan(args: argparse.Namespace) -> dict:
         for label, binary in [(item[0], item[1])]
     ]
     arms = {label: sha256_file(binary) for label, binary, _, _ in parsed_arms}
-    signatures = {(arms[label], tuple(w), tuple(wo)) for label, _, w, wo in parsed_arms}
+    base = seat.lane_force.live_genome([], args.victory)
+    signatures = {(arms[label], frozenset(seat.forced_genes(base, w, wo)), frozenset(wo))
+                  for label, _, w, wo in parsed_arms}
     if len(arms) != len(parsed_arms) or len(signatures) != len(parsed_arms):
         raise ValueError("every arm needs a label and a build of its own (or distinct +/-gene treatments)")
     root = folder(args.name)
@@ -144,14 +146,16 @@ def result(plan: dict, game: dict) -> dict | None:
     end = report["outcome"]
     if not report["valid"] or not end:
         return dict(why=report.get("error") or "no result")
+    if plan.get("rival_mods") and not seat.opponents_match(report.get("seat"), plan["rival_mods"]):
+        return dict(why="seat did not confirm the planned rival_mods")
     won = end["kind"] == "victory" and end["won"] is True
     how = end["victory_type"].removeprefix("VICTORY_").capitalize() if end["kind"] == "victory" else "eliminated"
     row = dict(won=won, how=how, turn=end["turn"])
     marks = report.get("economy_marks") if isinstance(report.get("economy_marks"), dict) else None
+    graded = live_screen.grade(won, end["turn"], marks)
+    if graded is not None:
+        row["grade"] = graded
     if marks is not None:
-        graded = live_screen.grade(won, end["turn"], marks)
-        if graded is not None:
-            row["grade"] = graded
         t100 = (marks.get("100") or {}).get("production") if isinstance(marks.get("100"), dict) else None
         if isinstance(t100, (int, float)) and not isinstance(t100, bool):
             row["t100_production"] = float(t100)
@@ -295,7 +299,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="what", required=True)
     go = sub.add_parser("play", help="start a series, or go on with one")
     go.add_argument("name", type=seat.name, help="also names the starts, and so sets their seeds")
-    go.add_argument("--arm", type=arm, action="append", default=[], metavar="LABEL=FILE", help="a civvis_orders; the first is the base")
+    go.add_argument("--arm", type=arm, action="append", default=[], metavar="LABEL=FILE[:+GENE,-GENE]",
+                    help="a civvis_orders build with optional gene changes. The first arm is the base")
     go.add_argument("--games", type=int, help="starts to play, each once by every arm")
     go.add_argument("--leaders", type=lambda text: text.split(","), default=[play.ROMAN_LEADER], help="dealt to the starts in turn")
     go.add_argument("--victory", choices=play.VICTORY_LANES, default="civvis")
@@ -323,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
         plan = load_plan(args.name)
         if args.arm or args.games:
             ap.error(f"{args.name} has a plan already: go on with it without --arm and --games, or choose another name")
+        if args.rival_mods and args.rival_mods != plan.get("rival_mods", []):
+            ap.error(f"{args.name} already has different rival mods. Choose another series name to change them")
         if plan["checkout"] != brain.local_revision(lab.HERE.parent):
             ap.error(f"this series belongs to checkout {plan['checkout']}, whose policy and genes its games play")
     else:

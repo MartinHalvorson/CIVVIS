@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pure-stdlib reproducible trainer for CIVVIS fog-honest decision rankers.
 
-Supports three fog-honest decision domains emitted by ``decision_corpus collect``:
+Supports four fog-honest decision domains emitted by ``decision_corpus collect``:
 
 1. ``city-site`` (26 features, ``src/ai/decision_ranker.rs``):
    - Default ``--objective listwise`` fits an L2-regularized Plackett-Luce
@@ -21,6 +21,9 @@ Supports three fog-honest decision domains emitted by ``decision_corpus collect`
      turns 1–60 city production candidates across strategic buckets (Settler,
      Military, Walls, District, Building, Civilian)
      (schema ``civvis-early-prod-ranker-v2``).
+4. ``mid-late-prod-queue`` uses 28 features to rank production choices
+   from turn 61 with the same listwise margin rule
+   (schema ``civvis-mid-late-prod-ranker-v2``).
 
 Guarantees:
 - Zero external ML dependencies (Python standard library only).
@@ -308,11 +311,7 @@ class RankerModel:
 
     @property
     def is_listwise(self) -> bool:
-        return self.schema in (
-            CITY_SITE_SCHEMA_V2,
-            EARLY_PROD_SCHEMA_V2,
-            WAR_DECISION_SCHEMA_V2,
-        )
+        return self.schema == DOMAIN_SPECS[self.domain]["schema_v2"]
 
     def score(self, features: Sequence[float]) -> float:
         expected = len(self.feature_names)
