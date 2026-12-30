@@ -55,18 +55,32 @@ end
 -- the CIVVIS program can be closed at any time after. Civ VI then plays them, and needs
 -- its plans to settle and to fight. CivvisAiFixRest lists the computers
 -- available for Civ VI while either controller is running.
-GameEvents.CivvisSoloPlays.Add(function(pid)
+local missed = {}; -- by seat: its last turn that opened as a computer's, and how many in a row
+local function plays(pid)
 	if not ours(pid) then return false; end
 	if type(X.CivvisSoloSeats) ~= "table" then return true; end
 	-- The built-in engine can stop mid-turn. Keep the marked seat out
 	-- of Civ VI's second pass until the handoff finishes (CivvisSolo.sql).
 	local open = X.CivvisSoloOpen;
 	if X.CivvisSoloPlanner and open and open.seat == pid then return true; end
-	-- A reserved rival can still open as a computer, for example while a
-	-- deal waits for the person. Give it its operations on that turn too.
 	local rest = X.CivvisAiFixRest;
-	return type(rest) == "string" and string.find(rest, "," .. pid .. ",", 1, true) == nil;
-end);
+	if type(rest) ~= "string" then return false; end
+	if string.find(rest, "," .. pid .. ",", 1, true) == nil then return true; end
+	-- A reserved rival can still open as a computer, for example while a
+	-- deal waits for the person. One such turn needs no operations, and an
+	-- answer of no holds for twenty: Playtest 12 missed one turn each of
+	-- three rivals (t39, t94, t153), and Civ VI made plans of its own beside
+	-- the engine's until t59 and t114 (AI_Victories.csv, AI_Operation.csv).
+	-- From the second turn in a row the rival is Civ VI's and has its plans,
+	-- and at once if the engine failed it twice and leaves it for a while.
+	local planner, last = X.CivvisSoloPlanner, missed[pid];
+	if planner and planner.rests and planner.rests(pid) then return false; end
+	return last ~= nil and last.turns == 1;
+end
+GameEvents.CivvisSoloPlays.Add(plays);
+-- The same question the other way round, for what Civ VI's own AI is to do only
+-- for the players it plays (CivvisSolo.sql).
+GameEvents.CivvisSoloSpares.Add(function(pid) return not plays(pid); end);
 local person = nil;
 local function humanSeat()
 	if person ~= nil then return person; end
@@ -183,6 +197,11 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	if mine then yields(pid, "started"); end
 	X.CivvisSoloRelease();
 	local marked = mine and Players[pid]:IsHuman();
+	if mine then
+		local last, turn = missed[pid], Game.GetCurrentGameTurn();
+		missed[pid] = not marked and { turn = turn,
+			turns = last and last.turn == turn - 1 and last.turns + 1 or 1 } or nil;
+	end
 	local planner = X.CivvisSoloPlanner;
 	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then
 		planner.turn(mine and not marked and pid or nil, Game.GetCurrentGameTurn());

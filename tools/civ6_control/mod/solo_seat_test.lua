@@ -41,7 +41,7 @@ local function game(refuse, set, X0)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {}, spares = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
@@ -322,7 +322,7 @@ local function game(refuse, set, X0)
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
 			CivvisSoloHeard = event(hooks.CivvisSoloHeard), CivvisSoloSettle = event(hooks.CivvisSoloSettle),
-			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
+			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays), CivvisSoloSpares = event(hooks.spares),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated),
 			LocalPlayerChanged = set and set.changes and event(hooks.changed),
@@ -3295,8 +3295,9 @@ do
 	assert(h.over and h.slot[2] == 1 and h.X.CivvisAiFixRest == "," and not h.X.CivvisRivalsEngine)
 end
 
--- A live app must leave an unmarked opponent its normal plans. An
--- early mark of the following seat cannot take those plans away.
+-- A live app keeps an opponent's plans away through one unmarked turn: Civ VI
+-- would hold on to them for twenty. A second in a row is an ordinary
+-- computer player's, with its plans.
 for _, mode in ipairs({"mixed", "split"}) do
 	local h = game(0, {app=true, age=1, lineup=mode})
 	fire(h.hooks.loaded)
@@ -3310,9 +3311,16 @@ for _, mode in ipairs({"mixed", "split"}) do
 	h.close(1)
 	if mode == "split" then h.open(2); h.close(2); assert(not plays(2)) end
 	h.open(id)
-	assert(not X.CivvisSoloOpen and X.CivvisAiFixRest == rest..id.."," and not plays(id))
+	local spares = h.hooks.spares[1]
+	assert(not X.CivvisSoloOpen and X.CivvisAiFixRest == rest..id.."," and plays(id) and not spares(id))
 	assert(plays(1) and not plays(0) and h.localPlayer == 0 and h.pending == id..">0")
 	assert(h.slot[id+1] == (mode == "split" and 1 or 3))
+	-- The next turn is missed as well, then one turn later it is missed again.
+	h.turn = 8; h.open(id)
+	assert(X.CivvisAiFixRest == rest..id.."," and not plays(id) and spares(id) and not spares(1))
+	h.turn = 10; h.open(id)
+	assert(plays(id) and not spares(id), "one missed turn, with a good one before it")
+	assert(spares(0) and (mode ~= "split" or spares(2)), "nobody of ours")
 	h.pending = nil
 	h.close(id); h.open(id+1)
 	assert(X.CivvisAiFixRest == rest and plays(id))
@@ -3390,7 +3398,7 @@ for _, mode in ipairs({"split", "mixed"}) do
 	if split then h.open(2); h.close(2); assert(not plays(2)) end
 	h.open(id)
 	assert(X.CivvisRivalsEngine == "missed turn" and not X.CivvisSoloOpen)
-	assert(X.CivvisAiFixRest == rest..id.."," and X.CivvisSoloSeats[id] and not plays(id))
+	assert(X.CivvisAiFixRest == rest..id.."," and X.CivvisSoloSeats[id] and plays(id) and not h.hooks.spares[1](id))
 	assert(plays(1) and not plays(0) and h.localPlayer == 0 and h.pending == id..">0")
 	assert(h.slot[id+1] == (split and 1 or 3))
 	h.pending = nil
