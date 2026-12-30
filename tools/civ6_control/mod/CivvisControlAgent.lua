@@ -1628,7 +1628,7 @@ end;
 -- Quantities in one column of the deal screen for this pair of players.
 -- Read their existing deal only: never clear, add to, price or submit it.
 -- DiplomacyDealView.lua:1715,1722-1725 reads and displays this same MaxAmount.
-CivvisK.offerAmounts = function(player, pid, otherId, ours)
+CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries)
 	local diplomacy = player:GetDiplomacy();
 	if diplomacy == nil or not diplomacy:HasMet(otherId)
 			or diplomacy:IsAtWarWith(otherId) or not Players[otherId]:IsMajor() then
@@ -1639,18 +1639,35 @@ CivvisK.offerAmounts = function(player, pid, otherId, ours)
 	local possible = DealManager.GetPossibleDealItems(
 		ours and pid or otherId, ours and otherId or pid, DealItemTypes.RESOURCES, deal);
 	if type(possible) ~= "table" then return nil; end
+	-- Absence is evidence only on an empty working deal with no hidden
+	-- offers. Keep every usable quantity even when that check fails.
+	local complete = checkLuxuries and CivvisTrade ~= nil
+		and (CivvisTrade.pending == nil or next(CivvisTrade.pending) == nil);
 	local out = {};
 	for _, entry in ipairs(possible) do
 		local amount = entry.MaxAmount;
 		if entry.IsValid ~= false and type(amount) == "number" and amount > 0
 				and amount < math.huge and amount == math.floor(amount) then
 			local row = try(function() return GameInfo.Resources[entry.ForType]; end, nil);
-			if row ~= nil and not (ours and CivvisK.resourcePromised(entry.ForType))
-					and (row.ResourceClassType == "RESOURCECLASS_STRATEGIC"
-						or (ours and row.ResourceClassType == "RESOURCECLASS_LUXURY")) then
+			if row == nil or (ours and CivvisK.resourcePromised(entry.ForType)) then
+				complete = false;
+			elseif row.ResourceClassType == "RESOURCECLASS_STRATEGIC"
+					or (ours and row.ResourceClassType == "RESOURCECLASS_LUXURY") then
 				out[row.ResourceType] = amount;
 			end
+		elseif entry.IsValid ~= false then
+			complete = false;
 		end
+	end
+	if complete and try(function() return deal:GetItemCount(); end, nil) == 0 then
+		-- A partial list cannot rule anything out. The host and seatAdd
+		-- both expect an ordinary sequence of item rows.
+		local count = 0;
+		for key in pairs(possible) do
+			count = count + 1;
+			if type(key) ~= "number" or key < 1 or key > #possible or key % 1 ~= 0 then return out; end
+		end
+		if count == #possible then return out, true; end
 	end
 	return out;
 end;
@@ -13287,6 +13304,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local theirLuxuries = try(function()
 				return CivvisTradeableLuxuries(player, pid, otherId);
 			end, nil);
+			local completeLuxuryMenu;
 			rivals[#rivals + 1] = {
 				player = otherId,
 				-- Who they actually are. The reconstruction seats rivals from
@@ -13610,7 +13628,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 					-- six-turn deal week, clear of the Favor sale on turn 3.
 					if cfg.Hotseat == true and (frame or 0) == 0
 							and (turn % 6 == 0 or CivvisTrade.seatKind(otherId) ~= "ai") then
-						return CivvisK.offerAmounts(player, pid, otherId, true);
+						local offers;
+						offers, completeLuxuryMenu = CivvisK.offerAmounts(player, pid, otherId, true, true);
+						return offers;
 					end
 					if (turn % 6 == 5 or turn % 6 == 2) and (frame or 0) == 0 and cfg.Hotseat ~= true then
 						return CivvisK.offerAmounts(player, pid, otherId, true);
@@ -13736,6 +13756,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				cities = theirCities,
 				units = theirUnits,
 			};
+			if completeLuxuryMenu then rivals[#rivals].our_luxury_menu_complete = true; end
 		end
 	end
 
