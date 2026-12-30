@@ -90,6 +90,7 @@ domination-specializes-earlier
 enter-the-prophet-race-2
 faith-bank-raises-the-chapel
 founding-voyage-3
+friendship-spares-the-converter
 garrison-under-fire
 industry-before-the-army
 pass-picket-2
