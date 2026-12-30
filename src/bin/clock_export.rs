@@ -310,7 +310,11 @@ fn tell_the_siege(game: &Game, seed: u64, pid: usize, founder: usize) {
                 "{}x{}{}",
                 own.kind,
                 own.charges,
-                if own.religion == game.players[pid].religion { "" } else { "!" }
+                if own.religion == game.players[pid].religion {
+                    ""
+                } else {
+                    "!"
+                }
             )
         })
         .collect();
@@ -322,7 +326,11 @@ fn tell_the_siege(game: &Game, seed: u64, pid: usize, founder: usize) {
             let ours = game.players[pid].religion.as_deref().map_or(0.0, held);
             format!(
                 "{}{ours}/{}",
-                if game.city_religion(city) == Some(faith.as_str()) { "*" } else { "" },
+                if game.city_religion(city) == Some(faith.as_str()) {
+                    "*"
+                } else {
+                    ""
+                },
                 held(&faith)
             )
         })
@@ -847,7 +855,10 @@ fn main() {
                 cursor = delta.cursor;
                 for thought in delta.thoughts.iter().filter(|_| told.contains(&pid)) {
                     use civvis::reasoning::Topic;
-                    if matches!(thought.topic, Topic::Faith | Topic::Diplomacy | Topic::Military) {
+                    if matches!(
+                        thought.topic,
+                        Topic::Faith | Topic::Diplomacy | Topic::Military
+                    ) {
                         eprintln!(
                             "THINK seed {seed} t{turn} p{pid} {:?} {} | {}",
                             thought.topic, thought.headline, thought.detail

@@ -158,9 +158,7 @@ impl AdvancedAi {
         if !at_match_point {
             return None;
         }
-        if !(self.last_holdout_fights_at_once && last_holdout)
-            && self.faith_war_v2_own_faith_safe(g, pid, faith)
-        {
+        if self.faith_war_v2_own_faith_safe(g, pid, faith) {
             return None;
         }
         // If our majority already flipped while another major is the last
@@ -324,42 +322,34 @@ impl AdvancedAi {
             return true;
         }
         self.meets_the_converter_early(g, pid, rival)
-            || (self.converter_gets_no_pact && Self::faith_is_on_the_march(g, pid, rival, faith))
-            || (self.converter_gets_no_pact_2 && Self::faith_holds_fifths(g, rival, faith, 2))
-            || (self.converter_gets_no_pact_3 && Self::faith_holds_a_third(g, rival, faith))
+            || (self.refuses_converters() && Self::faith_holds_a_third(g, rival, faith))
             || Self::we_are_the_last_holdout(g, pid, rival)
             || self.faith_at_match_point(g, rival)
             || self.local_conversion_wave(g, pid, rival, faith).is_some()
     }
 
-    /// `converter-gets-no-alliance`: the same bar for the two offers that never
-    /// asked it, the coalition's and the shield's. Of 34 simulated four-player
-    /// games a Religion seat won, the last holdout was its ally at the end of
-    /// 13, and in 11 of those it signed after the faith held two of the three.
-    pub(super) fn converter_bars_alliance(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.converter_gets_no_alliance && self.faith_war_v2_bars_pact(g, pid, rival)
+    /// `converter-gets-no-pact`: with the gene, or guarding our faith at a
+    /// table.
+    fn refuses_converters(&self) -> bool {
+        self.converter_gets_no_pact || self.guards_its_faith
     }
 
-    /// `converter-gets-no-pact`: whether `faith`, which `rival` founded, holds
-    /// a third civilization or leans on a city of ours. A pact signed after
-    /// that outlasts the conversions still missing: of 25 simulated six-player
-    /// games a Religion seat won against five of ours that all answered it at
-    /// match point, the last holdout was its declared friend in 23, with
-    /// soldiers standing beside converters they had no right to condemn.
-    fn faith_is_on_the_march(g: &Game, pid: usize, rival: usize, faith: &str) -> bool {
-        Self::our_cities_on_the_faith(g, pid, faith) > 0
-            || g.players.iter().any(|other| {
-                other.alive
-                    && other.is_major()
-                    && other.id != pid
-                    && other.id != rival
-                    && g.civ_follows_religion(other.id, faith)
-            })
+    /// `converter-gets-no-pact`: the pact bar for the two alliance offers that
+    /// never asked it, the coalition's and the shield's. A pact outlasts the
+    /// conversions still missing. Of 25 simulated six-player games a Religion
+    /// seat won against five of ours that all answered it at match point, the
+    /// last holdout was its declared friend in 23, its soldiers standing beside
+    /// converters they had no right to condemn; of 34 four-player games it was
+    /// the ally in 13, and in 11 of those it signed after the faith held two of
+    /// the three others.
+    pub(super) fn converter_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.refuses_converters() && self.faith_war_v2_bars_pact(g, pid, rival)
     }
 
     /// Whether `faith` holds at least a third of the living majors other than
     /// its founder, ourselves among them: one of three, two of five, three of
-    /// nine.
+    /// nine. At the first convert the bar gave up friendships over faiths that
+    /// were never going to win; at three fifths it came too late.
     fn faith_holds_a_third(g: &Game, founder: usize, faith: &str) -> bool {
         let (mut others, mut holds) = (0, 0);
         for other in &g.players {
@@ -369,20 +359,6 @@ impl AdvancedAi {
             }
         }
         holds > 0 && holds * 3 >= others
-    }
-
-    /// Whether `faith` holds at least `fifths` fifths of the living majors
-    /// other than its founder, ourselves among them. In 238 simulated tables
-    /// of six without a Religion seat a faith came to three of the five in 19.
-    fn faith_holds_fifths(g: &Game, founder: usize, faith: &str, fifths: usize) -> bool {
-        let (mut others, mut holds) = (0, 0);
-        for other in &g.players {
-            if other.alive && other.is_major() && other.id != founder {
-                others += 1;
-                holds += usize::from(g.civ_follows_religion(other.id, faith));
-            }
-        }
-        holds > 0 && holds * 5 >= others * fifths
     }
 
     /// Whether a match-point founder's visible spreaders and leaning cities
@@ -398,12 +374,6 @@ impl AdvancedAi {
         home_spreaders: &[u32],
     ) -> bool {
         if !home_spreaders.is_empty() && self.meets_the_converter_early(g, pid, rival) {
-            return true;
-        }
-        if self.last_holdout_fights_at_once
-            && !home_spreaders.is_empty()
-            && Self::we_are_the_last_holdout(g, pid, rival)
-        {
             return true;
         }
         let needed_to_flip = reading.cities / 2 + 1;

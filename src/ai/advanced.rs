@@ -7008,27 +7008,11 @@ pub struct AdvancedAi {
     /// Religion at 98. See `advanced/match_point_last_holdout.rs`. Off by
     /// default.
     match_point_interception_ignores_power: bool,
-    /// `every-goal-intercepts-the-faith`: the religious interception opens
-    /// for every goal but Religion, not for Domination alone, and holds its
-    /// war while the faith stands at match point. See
-    /// `advanced/religious_interception.rs`. Off by default.
-    every_goal_intercepts_the_faith: bool,
     /// `converter-gets-no-pact`: no friendship or alliance with a founder
-    /// whose faith already holds a third civilization or leans on a city of
-    /// ours. See `advanced/faith_war_at_match_point_2.rs`. Off by default.
+    /// whose faith holds a third of the other majors. A seat that guards its
+    /// faith at a table plays it without the gene. See
+    /// `advanced/faith_war_at_match_point_2.rs`. Off by default.
     converter_gets_no_pact: bool,
-    /// `converter-gets-no-pact-2`: the same once the faith holds two fifths
-    /// of the other majors. Off by default.
-    converter_gets_no_pact_2: bool,
-    /// `converter-gets-no-pact-3`: the same at three fifths. Off by default.
-    converter_gets_no_pact_3: bool,
-    /// `last-holdout-fights-at-once`: the last civilization a faith still
-    /// lacks goes to war for the spreaders at its cities without waiting until
-    /// its majority is about to turn. Off by default.
-    last_holdout_fights_at_once: bool,
-    /// `converter-gets-no-alliance`: the coalition's and the shield's alliance
-    /// offers ask the faith war's pact bar too. Off by default.
-    converter_gets_no_alliance: bool,
     /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
     /// as the Amenity shortage wants.

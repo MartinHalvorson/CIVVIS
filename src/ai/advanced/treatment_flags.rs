@@ -2271,25 +2271,9 @@ impl AdvancedAi {
         /// Opt-in gene `match-point-interception-ignores-power`; see
         /// [`Self::last_holdout_interception`].
         match_point_interception_ignores_power => enable_match_point_interception_ignores_power, disable_match_point_interception_ignores_power;
-        /// Opt-in gene `every-goal-intercepts-the-faith`; see
-        /// [`Self::religious_interception_opening`].
-        every_goal_intercepts_the_faith => enable_every_goal_intercepts_the_faith, disable_every_goal_intercepts_the_faith;
         /// Opt-in gene `converter-gets-no-pact`; see
-        /// [`Self::faith_is_on_the_march`].
+        /// [`Self::converter_bars_pact`].
         converter_gets_no_pact => enable_converter_gets_no_pact, disable_converter_gets_no_pact;
-        /// Opt-in gene `converter-gets-no-pact-2`; see
-        /// [`Self::faith_holds_fifths`].
-        converter_gets_no_pact_2 => enable_converter_gets_no_pact_2, disable_converter_gets_no_pact_2;
-        /// Opt-in gene `converter-gets-no-pact-3`; see
-        /// [`Self::faith_holds_fifths`].
-        converter_gets_no_pact_3 => enable_converter_gets_no_pact_3, disable_converter_gets_no_pact_3;
-        /// Opt-in gene `last-holdout-fights-at-once`: the last civilization a
-        /// faith still lacks opens its defensive war while a spreader stands
-        /// at its cities, however far its own majority is from turning.
-        last_holdout_fights_at_once => enable_last_holdout_fights_at_once, disable_last_holdout_fights_at_once;
-        /// Opt-in gene `converter-gets-no-alliance`; see
-        /// [`Self::converter_bars_alliance`].
-        converter_gets_no_alliance => enable_converter_gets_no_alliance, disable_converter_gets_no_alliance;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;
