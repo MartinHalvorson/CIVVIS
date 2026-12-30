@@ -684,3 +684,80 @@ fn already_converted_under_charted_rival_does_not_divert_charting_or_scouts() {
     let mut board = game.clone();
     assert!(!on.religion_seat_scout_charts(&mut board, 0, missionary, "Buddhism", true));
 }
+
+#[test]
+fn finding_the_first_routes_probes_the_same_tiles_in_the_same_order_as_a_full_sort() {
+    use crate::world::Topology;
+    let (mut g, _) = founder(2);
+    let at = |x| crate::hex::offset_to_axial(x, 12);
+    let origin = at(10);
+    let open = |p: Pos| p != origin && (p.0 + 2 * p.1).rem_euclid(5) != 0;
+    for shape in [Topology::Cylinder, Topology::Rectangle] {
+        g.map.topology = shape;
+        // Overlapping disks, tied cities, the same city listed twice and a seam.
+        for cities in [
+            vec![],
+            vec![at(39)],
+            vec![at(13), at(7), at(13)],
+            vec![at(7), at(13), at(1), at(30)],
+            vec![at(30), at(1), at(13), at(7)],
+        ] {
+            let mut ranked = Vec::new();
+            for &city in &cities {
+                for p in g.wdisk(city, CHARTING_RADIUS) {
+                    if open(p)
+                        && g.map.get(p).is_some_and(|tile| {
+                            g.rules.is_passable(tile) && !g.rules.is_water(tile)
+                        })
+                    {
+                        ranked.push((g.wdist(origin, city), g.wdist(city, p), p));
+                    }
+                }
+            }
+            ranked.sort();
+            for stride in [0, 1, 4, 29, 101] {
+                let pass = |n: usize| stride != 0 && n.is_multiple_of(stride);
+                let mut expected = Vec::new();
+                let mut seen = BTreeSet::new();
+                let mut probes = Vec::new();
+                for &(_, _, p) in &ranked {
+                    if seen.insert(p) {
+                        probes.push(p);
+                        if pass(probes.len()) {
+                            expected.push(p);
+                            if expected.len() == CHARTING_ROUTE_TRIES {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let mut asked = Vec::new();
+                let found = charting_choices(&g, origin, &cities, open, |p| {
+                    asked.push(p);
+                    pass(asked.len())
+                });
+                assert_eq!(asked, probes);
+                assert_eq!(found, expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn eight_nearby_routes_leave_the_farther_city_unsearched() {
+    let (g, _) = founder(2);
+    let origin = crate::hex::offset_to_axial(1, 12);
+    let far = crate::hex::offset_to_axial(21, 12);
+    assert!(g.wdist(origin, far) > 2 * CHARTING_RADIUS);
+    let choices = charting_choices(
+        &g,
+        origin,
+        &[far, origin],
+        |p| {
+            assert!(g.wdist(origin, p) <= CHARTING_RADIUS);
+            p != origin
+        },
+        |_| true,
+    );
+    assert_eq!(choices.len(), CHARTING_ROUTE_TRIES);
+}
