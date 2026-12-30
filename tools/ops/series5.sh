@@ -33,7 +33,8 @@ newest_main() {
         say "$overlay no longer merges with main"
         return 1
     fi
-    (cd "$runtime" && nice cargo build --release --locked --bin civvis_orders) \
+    # `games` builds in a third of `release`'s time and plays the same moves.
+    (cd "$runtime" && cargo build --profile games --locked --bin civvis_orders) \
         > "$root/build.log" 2>&1
 }
 
@@ -67,7 +68,7 @@ PY
 
 play() {  # the harness on this game, with whatever the caller adds
     (cd "$runtime" && caffeinate -dims python3 -u tools/civ6_hotseat.py \
-        --orders-bin "$CARGO_TARGET_DIR/release/civvis_orders" --genome live \
+        --orders-bin "$CARGO_TARGET_DIR/games/civvis_orders" --genome live \
         --fast-turns --no-notify "$@") >> "$root/game-$game.log" 2>&1
 }
 
