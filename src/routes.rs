@@ -35,8 +35,9 @@
 use crate::fast_map::FastMap;
 use crate::shared_sort::SharedSort;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
-use crate::game::CIV6_LEADER_POOL;
+use crate::game::{StatLine, StatSources, CIV6_LEADER_POOL};
 use crate::server::{self, Params, Session};
 use crate::setup::{
     battlefield_map_scripts, battlefield_sizes, scenario_map_scripts, world_map_scripts,
@@ -358,6 +359,111 @@ pub fn policy_effects_answer(turn: u32, pid: usize, ledger: &crate::game::Policy
             .zip(cards)
             .map(|(card, worth)| json!({"policy": card.policy, "worth": Value::Object(worth)}))
             .collect::<Vec<_>>(),
+    })
+}
+
+/// The most lines a box of the standings holds. What pays least is told in one
+/// line together.
+const STAT_LINES: usize = 14;
+
+/// `GET /stat-sources?player=ID`, or `&city=ID` for one of its cities: where
+/// each figure of that row of the standings comes from ([`Game::stat_sources`]).
+///
+/// CIVVIS: "if you hover over a given box (like poland sci) you get a quick
+/// breakdown of how poland is getting all their science" (operator 2026-12-30).
+/// The page asks when somebody points at a row, so a turn nobody asks about
+/// costs nothing.
+///
+/// A seat reads its own civilization, and the spectator everybody's. Of a rival
+/// a seat knows the figures its row shows and not what is behind them (`known`),
+/// but for the score, whose lines Civilization VI shows of everybody.
+pub fn stat_sources(session: &Session, target: &str) -> Value {
+    let game = &session.game;
+    let asked = |name: &str| {
+        server::query_value(target, name).and_then(|value| value.parse::<usize>().ok())
+    };
+    let Some(pid) = asked("player").filter(|&pid| pid < game.players.len()) else {
+        return json!({"error": "stat sources need a player"});
+    };
+    let seat = session.viewing_seat();
+    let stood_in_for = game.observed_public_empire_stats.contains_key(&pid);
+    let known = seat.is_none_or(|seat| seat == pid) && !stood_in_for;
+    let mut answer = json!({"player": pid, "turn": game.turn, "known": known});
+    let told = match asked("city") {
+        Some(id) => {
+            let Some(city) = (game.cities.get(&(id as u32))).filter(|city| city.owner == pid)
+            else {
+                return json!({"error": "no such city"});
+            };
+            answer["city"] = json!(id);
+            let inside = known || seat.is_some_and(|seat| game.sees_inside_city(seat, city));
+            answer["known"] = json!(inside);
+            if inside {
+                game.city_stat_sources(city)
+            } else {
+                BTreeMap::new()
+            }
+        }
+        None if known => game.stat_sources(pid),
+        None => {
+            let met = seat.is_none_or(|seat| game.has_met(seat, pid));
+            (met && !stood_in_for)
+                .then(|| ("score", game.score_sources(pid)))
+                .into_iter()
+                .collect()
+        }
+    };
+    let told = told.into_iter().map(|(key, sources)| {
+        let small = match key {
+            "units" | "military" => "other kinds",
+            _ => "smaller sources",
+        };
+        (key.to_string(), stat_box(sources, small))
+    });
+    answer["stats"] = Value::Object(told.collect());
+    answer
+}
+
+/// One figure taken apart, in tenths that add up as they are printed. `small` is
+/// what the lines too many for the box are called together.
+fn stat_box(sources: StatSources, small: &str) -> Value {
+    let total = (sources.total * 10.0).round() as i64;
+    let mut lines = sources.lines;
+    if lines.len() > STAT_LINES {
+        let mut sizes: Vec<f64> = lines.iter().map(|line| line.amount.abs()).collect();
+        sizes.sort_by_shared(|a, b| b.total_cmp(a));
+        let least = sizes[STAT_LINES - 1];
+        let (kept, rest): (Vec<_>, Vec<_>) = lines
+            .into_iter()
+            .partition(|line| line.amount.abs() > least);
+        lines = kept;
+        // Below what pays and above what costs.
+        let costs = lines.iter().position(|line| line.amount < 0.0);
+        let rest = StatLine {
+            label: format!("{} {small}", rest.len()),
+            count: 1,
+            amount: rest.iter().map(|line| line.amount).sum(),
+        };
+        lines.insert(costs.unwrap_or(lines.len()), rest);
+    }
+    let amounts: Vec<f64> = lines.iter().map(|line| line.amount).collect();
+    let lines: Vec<Value> = lines
+        .iter()
+        .zip(tenths_summing_to(&amounts, total))
+        .filter(|(_, tenths)| *tenths != 0)
+        .map(|(line, tenths)| {
+            let mut told = json!({"label": line.label, "amount": tenths as f64 / 10.0});
+            if line.count > 1 {
+                told["count"] = json!(line.count);
+            }
+            told
+        })
+        .collect();
+    json!({
+        "total": total as f64 / 10.0,
+        "lines": lines,
+        "facts": sources.facts,
+        "list": sources.list,
     })
 }
 

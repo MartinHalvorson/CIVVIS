@@ -3,10 +3,12 @@
 > **Looking to play against CIVVIS AI in Civilization VI?** You do not need to
 > build or code anything here — subscribe to the free **CIVVIS AI fix** Steam
 > Workshop mod ([Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/),
-> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)), which runs CIVVIS's compiled offline
-> planner directly inside Civ VI ([CIV6_PLANNER.md](CIV6_PLANNER.md)). For live
-> Civ VI results, see [ELO Rankings](https://civvis.ai/charts/elo-rankings/)
-> and [Win Analytics](https://civvis.ai/charts/win-analytics/).
+> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)): normal Civ VI rules (no modded units
+> or balance changes), fast deterministic AI (not an LLM) running 100% offline
+> inside Single Player ([CIV6_PLANNER.md](CIV6_PLANNER.md)), and proven beating
+> Lv 8 Deity with zero AI bonuses. For live Civ VI results, see
+> [ELO Rankings](https://civvis.ai/charts/elo-rankings/) and
+> [Win Analytics](https://civvis.ai/charts/win-analytics/).
 
 ⚠ Much of this guide describes the system as it stood before the gene screen and before the compiled Civ VI planner shipped on Steam Workshop, and parts of it name tools and modules that are gone. For how the AI works today start with [ARCHITECTURE.md](ARCHITECTURE.md), [GENE_SCREEN.md](GENE_SCREEN.md), [CIV6_PLANNER.md](CIV6_PLANNER.md) and `python3 tools/codemap.py <words>`, which searches the code as it is now.
 

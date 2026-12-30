@@ -113,6 +113,7 @@ def lua_value(value) -> str:
 # agent also loses trailing comments, the spaces around operators and most
 # of its line ends (`agent_body`): 42 KB. Heroes and later start eras took
 # 16 KB of that the same day, so its local variables have short names too: 35 KB.
+# On 2026-12-30 about 1 KB was left, and semicolons went that Lua does not need: 8 KB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
 # Consume complete short strings, then trailing comments, before considering
@@ -121,6 +122,13 @@ _LONG_BRACKET = re.compile(r"\[=*\[")
 _LUA_SPACING = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|[ \t]*--[^\r\n]*'''
                           r'''|[ \t]*([=~<>]=|[=,;<>{}()+*/])[ \t]*''')
 _LUA_TIGHT = frozenset("=,;<>{}()+*/")
+# Words that only a statement can begin with, or that close a block. Before one
+# of them a ';' ends a statement, never an item of a table, and Lua needs none.
+_LUA_STATEMENT = r"(?:end|local|if|for|while|return|else|elseif|until|break|repeat|do)\b"
+# It saves a byte where no space has to take its place: after ')' or ']', and at
+# the end of a line. The planner's scripts, which Civ VI runs, hold both forms.
+_LUA_SEMICOLON = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|(?<=[)\]]);(?=\n?''' + _LUA_STATEMENT + ")")
+_LUA_LAST_SEMICOLON = re.compile(r";(?=\n" + _LUA_STATEMENT + ")")
 # A line end costs two bytes on Windows. Short lines share one up to this
 # length, so a line in an error message still names a place.
 _LUA_LINE = 120
@@ -151,8 +159,8 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
     start of a line inside a string. Leave such files whole. Read CR and LF
     as written, since splitlines() also splits at characters that can be
     ordinary text inside Lua strings. Only the shared agent body asks for
-    `compact`: no trailing comments, no spaces around operators, short lines
-    joined. Lua compiles the same instructions from it.
+    `compact`: no trailing comments, no spaces around operators, no needless
+    semicolons, short lines joined. Lua compiles the same instructions from it.
     """
     if _LONG_BRACKET.search(source) or "\\z" in source or "\\\n" in source or "\\\r" in source:
         return source
@@ -161,7 +169,10 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
     if not compact:
         return code
     code = _LUA_SPACING.sub(lambda m: m[1] or m[2] or "", code)
-    return code if "\r" in code else _join_lua_lines(code)
+    if "\r" in code:
+        return code
+    code = _LUA_SEMICOLON.sub(lambda m: m[1] or "", code)
+    return _LUA_LAST_SEMICOLON.sub("", _join_lua_lines(code))
 
 
 # Three letters instead of six saved 71,545 bytes on the agent at b99dd89655.

@@ -4,9 +4,11 @@
 > stat cheats, the simulator runs thousands of self-play games across every CPU
 > core. This document defines how the
 > [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/) page
-> measures full-machine game throughput. Want to play against the resulting AI
-> in Civilization VI? Subscribe to
-> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+> measures full-machine game throughput. Want to play against the resulting
+> zero-cheat AI inside normal Civilization VI (no modded units or balance
+> changes, 100% offline, not an LLM)? Subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
 
 How many complete self-play games one machine finishes in a minute with every
 core playing. One number for the whole simulator, on a named machine:

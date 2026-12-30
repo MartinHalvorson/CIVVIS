@@ -148,3 +148,13 @@ fn known_cities<'a>(viewer: &Viewer<'a>) -> BTreeMap<u32, KnownCity<'a>> {
     }
     known
 }
+
+/// Whose each city the seat knows of is, as far as it knows.
+pub(super) fn known_city_owners(viewer: &Viewer) -> BTreeMap<u32, usize> {
+    let owner = |city: KnownCity| match city {
+        KnownCity::Remembered(city) => city.owner,
+        KnownCity::Live(city) => city.owner,
+    };
+    let known = known_cities(viewer).into_iter();
+    known.map(|(id, city)| (id, owner(city))).collect()
+}

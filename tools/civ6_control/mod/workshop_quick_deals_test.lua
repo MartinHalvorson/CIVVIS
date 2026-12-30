@@ -421,7 +421,8 @@ local function harness()
                 return items
             end
             function qd.GetPlayerGoldInDeal(deal, pid)
-                local gold = {OneTimeGold = 0, MultiTurnGold = 0, HasNonGoldItem = false}
+                local gold = {OneTimeGold = 0, MultiTurnGold = 0, HasNonGoldItem = false,
+                    MaxOneTimeGold = math.max(0, h.gold[pid] or 0), MaxMultiTurnGold = math.max(0, h.income[pid] or 0)}
                 for item in deal:Items() do
                     if item:GetFromPlayerID() == pid then
                         if item:GetType() ~= kinds.GOLD then gold.HasNonGoldItem = true
@@ -609,18 +610,25 @@ local function harness()
                 qd.EndAIOfferAccept()
             end
 
+            -- Closing the window ends every talk (qd_offerautomator.lua:969).
+            local function closed()
+                for pair, session in pairs(h.sessions) do
+                    if pair:match("^" .. common.Game.GetLocalPlayer() .. ":") then talks.CloseSession(session) end
+                end
+                luaEvents.QDDealPopup_Closed()
+            end
             function qd.OnDiplomacyStatement(from, to, word)
                 if to ~= me or not running or not waiting or waiting[1] ~= from or waiting[2] ~= word.RespondingToDealAction then return end
                 waiting = nil
                 if qd.closing then
                     running, qd.closing = nil, nil
-                    luaEvents.QDDealPopup_Closed()
+                    closed()
                 elseif running == "FETCH" then qd.ContinueAIOfferFetch(word.RespondingToDealAction, word.DealAction, word.SessionID)
                 elseif running == "EXCHANGE" then qd.ContinueAIGoldExchange(word.RespondingToDealAction, word.DealAction, word.SessionID)
                 elseif running == "MTG" then qd.ContinueMultiTurnGoldUpdate(from, word.RespondingToDealAction, word.DealAction, word.SessionID) end
             end
             function qd.OnPopupCloseRequested()
-                if waiting then qd.closing = true else luaEvents.QDDealPopup_Closed() end
+                if waiting then qd.closing = true else closed() end
             end
             function qd.OnSurpriseSession()
                 running, waiting = nil, nil

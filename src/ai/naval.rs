@@ -816,7 +816,8 @@ impl BasicAi {
                 ("lasers", "nuclear_fission"),
                 ("telecommunications", "computers"),
             ] {
-                if player.techs.contains(&Name::new(prerequisite))
+                if g.rules.techs.contains_key(goal)
+                    && player.techs.contains(&Name::new(prerequisite))
                     && !player.techs.contains(&Name::new(goal))
                 {
                     return Some(goal);

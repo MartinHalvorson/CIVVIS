@@ -632,7 +632,13 @@ impl AdvancedAi {
                         })
                     })
                     .count();
-                let modern_strategic_revealed = player.techs.contains(&crate::name!("refining"))
+                let oil_reveal = g
+                    .rules
+                    .resources
+                    .get("oil")
+                    .and_then(|r| r.tech.as_deref())
+                    .unwrap_or("refining");
+                let modern_strategic_revealed = player.techs.contains(&Name::new(oil_reveal))
                     || player.techs.contains(&crate::name!("radio"));
                 if improved_strategics >= 2
                     || (modern_strategic_revealed

@@ -346,8 +346,7 @@ fn the_gene_is_opt_in() {
     });
 }
 
-#[test]
-fn a_contested_home_walk_checks_shelter_before_spending_its_only_forward_step() {
+fn walk_from_capital() -> (Game, u32, u32) {
     let mut game = Game::new_full(2, 30, 20, 8_151, 120, 0, false);
     for uid in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(uid);
@@ -369,10 +368,25 @@ fn a_contested_home_walk_checks_shelter_before_spending_its_only_forward_step() 
     game.record_contact(0, 1);
     game.at_war.insert((0, 1));
     let start = (9, 8);
-    let held = (12, 8);
     let uid = game.spawn_test_unit("settler", 0, start);
     game.spawn_test_unit("scout", 0, (14, 7));
     let enemy = game.spawn_test_unit("warrior", 1, (14, 8));
+    (game, uid, enemy)
+}
+
+fn hills_after_first_step(g: &mut Game) {
+    for pos in g.nbrs((10, 8)) {
+        if g.wdist((9, 8), pos) == 2 {
+            g.map.tiles.get_mut(&pos).unwrap().hills = true;
+        }
+    }
+}
+
+#[test]
+fn a_contested_home_walk_checks_shelter_before_spending_its_only_forward_step() {
+    let (game, uid, enemy) = walk_from_capital();
+    let start = game.units[&uid].pos;
+    let held = (12, 8);
     for case in ["unobserved", "off", "safe", "two steps", "at war"] {
         let mut g = game.clone();
         if case != "unobserved" {
@@ -382,11 +396,7 @@ fn a_contested_home_walk_checks_shelter_before_spending_its_only_forward_step() 
             g.remove_unit(enemy);
         }
         if case != "two steps" {
-            for pos in g.nbrs((10, 8)) {
-                if g.wdist(start, pos) == 2 {
-                    g.map.tiles.get_mut(&pos).unwrap().hills = true;
-                }
-            }
+            hills_after_first_step(&mut g);
         }
         let mut ai = waiting(&g, uid, patience(&g));
         if case != "off" {
@@ -417,6 +427,66 @@ fn a_contested_home_walk_checks_shelter_before_spending_its_only_forward_step() 
         } else {
             assert_eq!(action, Some(true), "{case}");
             assert!(g.wdist(g.units[&uid].pos, held) < g.wdist(start, held));
+        }
+    }
+}
+
+#[test]
+fn a_peaceful_home_walk_keeps_its_progress_when_the_other_search_retired_the_site() {
+    let (mut game, uid, enemy) = walk_from_capital();
+    game.remove_unit(enemy);
+    game.at_war.clear();
+    let site = (12, 8);
+    for case in [
+        "peace",
+        "unobserved",
+        "war",
+        "barbarians",
+        "ordinary",
+        "flat",
+    ] {
+        let mut g = game.clone();
+        if case != "unobserved" {
+            g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+        }
+        if case == "war" {
+            g.at_war.insert((0, 1));
+        }
+        if case == "barbarians" {
+            the_rival_seat_is_the_barbarians(&mut g);
+        }
+        if case != "flat" {
+            hills_after_first_step(&mut g);
+        }
+        let mut ai = waiting(&g, uid, patience(&g));
+        ai.settler_home_sites.insert(uid, site);
+        if case != "ordinary" {
+            ai.retire_settler_site(&g, uid, site);
+        }
+        assert_eq!(
+            ai.settler_founds_close_to_home_step(&mut g, 0, uid),
+            Some(true),
+            "{case}"
+        );
+        if case == "flat" {
+            assert_eq!(g.units[&uid].pos, (11, 8));
+            continue;
+        }
+        let start = (9, 8);
+        assert_eq!(g.units[&uid].pos, (10, 8));
+        assert!(g.can_move(uid, start));
+        assert_eq!(
+            ai.base.revisits_this_turn(g.turn, uid, start, false),
+            case == "peace",
+            "{case}"
+        );
+        if case == "peace" {
+            assert!(!ai.base.path_move(&mut g, 0, uid, start));
+            assert_eq!(g.units[&uid].pos, (10, 8));
+            next_turn(&mut g, uid);
+            assert!(!ai.base.revisits_this_turn(g.turn, uid, start, false));
+            assert!(ai.advanced_settler_step(&mut g, 0, uid));
+            assert_eq!(g.units[&uid].pos, (11, 8));
         }
     }
 }
