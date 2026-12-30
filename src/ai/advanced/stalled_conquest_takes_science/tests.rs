@@ -748,6 +748,33 @@ fn at_a_table_of_three_a_rival_of_the_mod_leaves_an_idle_conquest_early() {
     }
 }
 
+/// The same seat on a bonus of its own: Emperor's (2) and up lands Science
+/// first, so an idle conquest does not wait for the live clock.
+#[test]
+fn alone_among_strangers_a_big_bonus_leaves_an_idle_conquest_early() {
+    let lane_at = |rung: &str, players: usize, turn: u32, bonus: Option<usize>| {
+        let (mut g, mut ai) = level_among(players, turn);
+        g.difficulty = rung.to_string();
+        g.seat_cheat_levels = bonus.map(|level| (0, level)).into_iter().collect();
+        g.victory_conditions.diplomatic = false;
+        ai.set_keeps_its_assignment();
+        lane(&g, &ai)
+    };
+    let stays = VictoryTarget::Domination;
+    for bonus in [2, 4] {
+        assert_eq!(lane_at("deity", 6, 75, Some(bonus)), VictoryTarget::Science);
+        assert_eq!(lane_at("deity", 6, 74, Some(bonus)), stays, "too early");
+    }
+    assert_eq!(
+        lane_at("deity", 6, 75, Some(1)),
+        stays,
+        "King's is too little"
+    );
+    assert_eq!(lane_at("deity", 6, 75, None), stays, "no bonus");
+    assert_eq!(lane_at("prince", 6, 75, Some(4)), stays, "level terms");
+    assert_eq!(lane_at("deity", 3, 75, Some(4)), stays, "not measured");
+}
+
 #[test]
 fn large_handicapped_nobarb_zero_capture_conquest_pivots_to_science_at_turn_75() {
     let mut g = Game::new_full(8, 84, 54, 936_991, 250, 0, false);

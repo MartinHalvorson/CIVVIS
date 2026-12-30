@@ -468,7 +468,7 @@ for _, popup in ipairs({ "CreateCorporationPopup", "HeroesPopup", "SecretSociety
 	check("CivvisControl.modinfo registers " .. popup,
 		modinfo:find("<LuaContext>" .. popup .. "</LuaContext>", 1, true) ~= nil, true)
 end
-local confirmed = 0
+local confirmed, closed = 0, 0
 local closerEnv = setmetatable({
 	CivvisControlConfig = { AnnouncementSeconds = 0, Hotseat = true, HotseatSeats = { 1 }, HotseatHumanSeats = { 0 }, HotseatCover = true },
 	ContextPtr = {
@@ -483,7 +483,7 @@ local closerEnv = setmetatable({
 	LuaEvents = setmetatable({}, { __index = function() return { Add = function() end } end }),
 	include = function() end,
 	OnConfirm = function() confirmed = confirmed + 1 end,
-	OnClose = function() end,
+	OnClose = function() closed = closed + 1 end,
 	Close = function() end,
 }, { __index = _G })
 local closerChunk = assert(loadfile(here .. "/CivvisControlAutoClose.lua"))
@@ -496,9 +496,10 @@ check("AutoClose CivvisCoverQueue.LEFT includes HeroesPopup",
 check("AutoClose CivvisCoverQueue.LEFT includes SecretSocietyPopup",
 	closerEnv.CivvisCoverQueue.LEFT.SecretSocietyPopup, true)
 closerEnv.CivvisCoverQueue.owner = 1
-check("AutoClose leftBehind closes CreateCorporationPopup via OnConfirm",
+check("AutoClose leftBehind closes CreateCorporationPopup via OnClose",
 	closerEnv.CivvisCoverQueue.leftBehind(), true)
-check("AutoClose leftBehind invoked OnConfirm", confirmed, 1)
+check("AutoClose leftBehind never invokes OnConfirm as human", confirmed, 0)
+check("AutoClose leftBehind invoked OnClose", closed, 1)
 
 print(string.format("%d checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)
