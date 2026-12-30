@@ -3694,7 +3694,7 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:"#side .section-title > span:last-child", min:10, max:13, exact:true},
   {selector:"#side .event-scope", min:9, max:12},
   {selector:"#side .sec h2", min:10, max:12},
-  {selector:"#specpause", min:11, max:15},
+  {selector:"#specpause", min:11, max:15, exact:true, slack:10},
   {selector:"#restart-sim .lbl", min:10, max:14},
   {selector:"#restart-sim .sub", min:9, max:11},
   {selector:"#playerhud .hud-head-identity, #playerhud .hud-head-identity span", min:8.5, max:11},

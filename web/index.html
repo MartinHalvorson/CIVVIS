@@ -560,7 +560,7 @@
       linear-gradient(118deg, #192b27f5 0%, #101e1be8 70%, #0c1715f2 100%);
     box-shadow: inset 0 -1px #07100db8;
   }
-  #side .side-head:has(> .brand > .head-links:not([hidden])) { padding-block: 4px; }
+  #side .side-head:has(> .brand > .head-links:not([hidden])) { padding-block: 10px; }
   .side-head::after {
     content: ""; position: absolute; right: 11px; bottom: -1px; width: 76px; height: 1px;
     background: linear-gradient(90deg, transparent, #d7b66a8c);
@@ -647,24 +647,32 @@
      outranks the user agent's `[hidden]`, which is why the block has to say
      what hidden means for itself. */
   .head-links {
-    display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); flex: 0 0 100%; gap: 3px; margin-top: 8px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1.5fr; grid-auto-rows: 1fr; flex: 0 0 100%; gap: 4px; margin-top: 8px;
     position: relative;
   }
   .head-links[hidden] { display: none; }
-  /* Two by two: Battle CIVVIS AI has the first row, CIVVIS and AI DEBUGGER
-     the second, HOME and OTHER the third. A link is half its row, except on
-     the second: there AI DEBUGGER and its bug take six tenths and CIVVIS
-     four. Half a row holds 84px at its narrowest (a 195px band) and six
-     tenths of it 104px. Every name stands on one line (operator,
-     2026-11-21: "make sure it fits on one line"). The list is a tree that
-     keeps its branches folded (operator, 2026-11-21: "a somewhat
-     collapsable model for the info"): its one branch, Other, stays folded
-     until it is pointed at (the folder's rules, below), so AI Debugger and
-     CIVVIS stay clean tools (operator, 2026-11-22: "This keeps AI Debugger
-     as a clean tool. CIVVIS as a clean tool"). */
-  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }
-  .head-links > #watchlink { grid-column: span 4; }
-  .head-links > #playlink { grid-column: span 6; }
+  /* Two by two on one grid: Battle CIVVIS AI has the first row, CIVVIS and
+     AI DEBUGGER the second, HOME and OTHER the third, every link half its
+     row. The four one-line links are one size in every layout, whatever each
+     of them holds (operator, 2026-12-30: "clean up the look of the upper
+     left corner of civvis. the sizing onthe buttons looks off"): their rows
+     share one height, Battle CIVVIS AI's two lines take one and a half of
+     it, and every name stands in the middle of its button. AI DEBUGGER
+     was 30% taller than the rest from 2026-11-26 and had six tenths of its
+     row. Half a row is 95px at its narrowest (a 195px band)
+     and AI DEBUGGER with its bug, the widest name, 88px of 10px type set
+     without tracking. Every name stands on one line (operator, 2026-11-21:
+     "make sure it fits on one line"). The list is a tree that keeps its
+     branches folded (operator, 2026-11-21: "a somewhat collapsable model
+     for the info"): its one branch, Other, stays folded until it is pointed
+     at (the folder's rules, below), so AI Debugger and CIVVIS stay clean
+     tools (operator, 2026-11-22: "This keeps AI Debugger as a clean tool.
+     CIVVIS as a clean tool"). */
+  .head-links > .home-link, #otherlink {
+    min-height: 26px; padding: 2px 3px; justify-content: center; text-align: center;
+    font-size: var(--type-label); line-height: 1.2; letter-spacing: 0; box-shadow: inset 0 1px #ffffff1a;
+  }
   /* Battle CIVVIS AI is two lines, its name over where it is fought, a
      sword each side (operator, 2026-12-04: "fix the spacing and make this
      2 lines please. battle civvis AI on top please. (swords) in Civ 6
@@ -679,21 +687,21 @@
      before the second (7px against 4px at 11px type) and pushed the line
      off centre. Its type is a size above the other names' (operator,
      2026-12-04: "this text size can be slightly larger than the other
-     buttons"): 13px against their 10.5px here, 12px against 9.5px in the
-     column. */
+     buttons"): 13px against their 10px here, 12px in the column. */
   .head-links > #civ6betalink {
     display: block; align-content: center;
     grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;
-    font-size: 13px; font-weight: 750; line-height: 1.3;
+    padding-block: 1px; font-size: 13px; font-weight: 750; line-height: 1.3;
   }
   #civ6betalink .sword { display: inline-block; width: 1em; }
   /* A name stands on one line wherever it fits, and every one of them
      does in the typefaces measured. In a wider one a name of two words
      takes two lines, a word to each, and the link beside it in a row is as
      tall with its name centred. A single word too wide for its box is cut
-     at the edge, as it always was. The names are a pixel above the
-     caption size, 10.5px (operator, 2026-12-04: "the other buttons can be
-     slightly larger than they are now"; 9.5px until then). */
+     at the edge, as it always was. The names in the list Other drops down
+     are a pixel above the caption size, 10.5px (operator, 2026-12-04: "the
+     other buttons can be slightly larger than they are now"; 9.5px until
+     then). */
   .home-link {
     display: grid; align-content: center; min-width: 0; padding: 2.7px 5px 3.7px; overflow: hidden;
     color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650; line-height: 1.56;
@@ -732,15 +740,9 @@
      link, so the link's name is still "AI Debugger" to a screen reader and
      to whatever reads the list. The link is a grid, so the bug is a second
      column beside the name. */
-  /* Still 30% taller than the other one-line links after the menu's 20%
-     height increase. The baseline includes 1.56em of type and 8.4px of
-     padding and border. */
-  #playlink {
-    grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .3em;
-    min-height: calc((1.56em + 8.4px) * 1.3);
-  }
+  #playlink { grid-auto-flow: column; align-items: center; column-gap: .3em; }
   #playlink::after {
-    content: ""; width: 1.6em; height: 1.6em;
+    content: ""; width: 1.4em; height: 1.4em;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.6 3 5.2 1.2M9.4 3l1.4-1.8M4.4 7.6 1.9 6.4M11.6 7.6l2.5-1.2M4 10.4H1.4M12 10.4h2.6M4.5 13l-2.2 1.8M11.5 13l2.2 1.8' stroke='%2345d16a' stroke-width='1.4' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='8' cy='4.6' r='2.2' fill='%2345d16a'/%3E%3Cellipse cx='8' cy='10.3' rx='4.1' ry='4.9' fill='%2345d16a'/%3E%3Cpath d='M8 6.6v8.4' stroke='%23050607' stroke-width='1'/%3E%3C/svg%3E") center / contain no-repeat;
   }
   /* Doctor Strange's Civ 6 stands out in Doctor Strange's own colours
@@ -819,7 +821,7 @@
      masthead otherwise (`#side > .side-scroll`), so the masthead is lifted
      over the deck for as long as the list is down. */
   .home-folder { display: grid; min-width: 0; }
-  #otherlink { grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .4em; }
+  #otherlink { grid-auto-flow: column; align-items: center; column-gap: .4em; }
   #otherlink::after { content: "\25BE"; }
   .home-menu {
     position: absolute; top: calc(100% + 3px); left: 0; z-index: 30;
@@ -855,12 +857,12 @@
      lane, the band less the column and its 7px gutter. The CIVVIS.ai run is
      4.65em wide (4.85 leaves fallback-font slack), so dividing the lane by
      that fills it without tripping the ellipsis. Under 233px that leaves the
-     wordmark too small to be the page's name. Under 246px the tagline's two
+     wordmark too small to be the page's name. Under 256px the tagline's two
      lines do not fit beside the column, and it stands across the band under
      all of it. */
   @container (min-width: 233px) {
     #side .brand:has(> .head-links:not([hidden])) {
-      --site-rail: 100px; --site-mark: clamp(56px, 29cqw, 96px);
+      --site-rail: 110px; --site-mark: clamp(56px, 29cqw, 96px);
       display: grid; grid-template-columns: var(--site-rail) minmax(0, 1fr);
       grid-template-rows: 1fr auto auto 1fr auto;
       align-items: center; gap: 6px 7px;
@@ -881,40 +883,23 @@
       grid-column: 1; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr);
       align-content: stretch; align-self: stretch; justify-self: stretch; margin-top: 0;
     }
-    /* Five to the column, and one line per name except for Battle CIVVIS AI.
-       The longer names are in the list Other drops down, which is as wide as
-       the longest of them. The column keeps the
-       100px it was given for those names (operator, 2026-11-26: "make the vertical rows of buttons (home...
-       civ 6) a bit wider. wide enough that all button text fits on 2
-       lines"): at 92px DOCTOR STRANGE'S CIVVIS took three lines and from
-       94px two. The
-       widths at which the lockup changes shape have not moved: the wordmark
-       and tagline beside the column are 8px narrower and fitted to it. Each
-       link is one track here, wherever it stands two by two. */
-    /* Here the taller one-line links have 6px of padding and border. The
-       names are 9.5px in the column, a pixel up on the 8.5px they were
-       until 2026-12-04 (operator: "the other buttons can be slightly
-       larger than they are now"), and Battle CIVVIS AI's 12px, up from
-       11px, stays a size above them ("this text size can be slightly
-       larger than the other buttons"). AI DEBUGGER and its bug, the
-       widest of the one-line names, still fit the 100px column on one
-       line, and Battle CIVVIS AI keeps 6px of its 94px spare. */
-    #side .brand:has(> .head-links:not([hidden])) #playlink { min-height: calc((1.56em + 6px) * 1.3); }
-    #side .brand:has(> .head-links:not([hidden])) #civ6betalink {
-      font-family: Arial, sans-serif; font-size: 12px; letter-spacing: -.015em;
-    }
-    #side .brand:has(> .head-links:not([hidden])) .home-link {
-      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;
-    }
-    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }
+    /* Five to the column, and one line per name except for Battle CIVVIS AI,
+       whose upper line, 96px of the page's own type at 12px, sets the
+       column's 110px (100px from 2026-11-26 to 2026-12-30, when that line
+       had to be set in Arial to fit). Each link is one track here, wherever
+       it stands two by two, and Battle CIVVIS AI stays a size above the
+       others (operator, 2026-12-04). */
+    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link, #otherlink) { grid-column: auto; letter-spacing: .03em; }
+    #side .brand:has(> .head-links:not([hidden])) #civ6betalink { font-size: 12px; letter-spacing: 0; }
   }
-  /* From 246px the tagline's two lines fit beside the column too, under the
+  /* From 256px the tagline's two lines fit beside the column too, under the
      wordmark, so the column runs the whole height of the lockup and the box
-     is no taller than the links. */
-  @container (min-width: 246px) {
+     is no taller than the links. The names have room there for 10.5px. */
+  @container (min-width: 256px) {
     #side .brand:has(> .head-links:not([hidden])) { grid-template-rows: 1fr auto auto auto 1fr; }
     #side .brand:has(> .head-links:not([hidden])) .tagline { grid-column: 2; grid-row: 4; }
     #side .brand:has(> .head-links:not([hidden])) .head-links { grid-row: 1 / -1; }
+    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link:not(#civ6betalink), #otherlink) { font-size: 10.5px; }
   }
   /* A split-screen deck cannot afford the landing-page-sized mark and title.
      The compact band preserves both, but reflows the lockup: the copy column
@@ -4257,6 +4242,20 @@
      running out over the button's own edge. */
   #side[data-type-size="compact"] .spec-controls #restart-sim { padding-inline: 4px; font-size: var(--type-secondary); letter-spacing: 0; }
   #side[data-type-size="compact"] .spec-controls #restart-sim::before { margin-right: 3px; }
+  /* Pause and Restart sim each keep their name on one line, and so stand at
+     one height with room round it (operator, 2026-12-30: "the sizing onthe
+     buttons looks off"). The arrow is part of the name, and the name a
+     block, so the type fitter has a width to measure: as a run of text it
+     had none, was always set at the fitter's largest size and folded after
+     RESTART. On a narrow deck the longer name has the wider column. */
+  .spec-controls #specpause { padding-inline: 4px; white-space: nowrap; }
+  .spec-controls #restart-sim:not(.human-start) { padding-inline: 8px; }
+  .spec-controls #restart-sim:not(.human-start)::before { content: none; }
+  .spec-controls #restart-sim:not(.human-start) .lbl { display: block; white-space: nowrap; }
+  .spec-controls #restart-sim:not(.human-start) .lbl::before { content: "\21BB"; margin-right: .3em; }
+  #side[data-type-size="compact"] .spec-controls #specpause { padding-inline: 2px; letter-spacing: 0; }
+  #side[data-type-size="compact"] .spec-controls:not(:has(#restart-sim.human-start)) { grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); }
+  #side[data-type-size="compact"] .spec-controls #restart-sim:not(.human-start) { padding-inline: 6px; }
   /* Choosing single player turns this one control into the way into that game,
      so it says which game it starts instead of leaving "Restart sim" over a
      single-player subtitle. A start is not a restart: the glyph changes too.
