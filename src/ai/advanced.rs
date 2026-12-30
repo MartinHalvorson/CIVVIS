@@ -1381,6 +1381,7 @@ impl AdvancedAi {
 }
 
 /// Movement bookkeeping before a disposable observed frame is planned.
+#[derive(Clone, Debug)]
 pub(crate) struct ObservedMovementMemory {
     paths: crate::fast_map::FastMap<u32, (u32, Vec<Pos>)>,
     watches: crate::fast_map::FastMap<u32, (u32, Pos, Pos)>,

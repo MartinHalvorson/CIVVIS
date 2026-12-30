@@ -391,6 +391,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         } else {
             view_log.since(ordinary_begin).collect()
         };
+        look_ahead::later(ai, game, pid, &ordinary);
         // A refused order is skipped and the orders behind it still run, as
         // the live bridge sends every logged order. The refusal re-opens the
         // turn when a frame is left to plan it again. See
@@ -407,6 +408,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             &mut refused,
             &mut ai.refused_city_sites,
         );
+        let explored = game.players[pid].explored.len();
         let (changed, stepped) = execute_past_refusals(
             game,
             pid,
@@ -426,7 +428,9 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // The hold drew its posts on the view; a post whose orders the
         // executor did not carry to the board is not held.
         ai.drop_unheld_posts_from_snapshot(&planned_posts, game);
-        if !changed {
+        let explored = game.players[pid].explored.len() != explored;
+        let moved = !executed_movement.is_empty();
+        if !look_ahead::again(ai, game, pid, changed, moved, explored) {
             break;
         }
         record_replan(game, pid);
@@ -697,6 +701,7 @@ fn execute_past_refusals<'a>(
             None => break,
         }
     }
+    look_ahead::STRUCK.set(changed);
     let changed = changed
         || (game.players[pid].explored.len() != explored
             && game

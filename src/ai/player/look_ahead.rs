@@ -6,17 +6,22 @@
 //! It asks what the Steam mod would lose if its rivals did their first look
 //! while the person is still playing.
 use super::*;
+use crate::ai::advanced::ObservedMovementMemory;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct LookAhead {
     /// How many ordinary looks follow the early one; none is off. Ten more
     /// (`11`, `12`): and none at all in a turn that brought nothing new.
     pub looks: usize,
+    /// Whether this seat's later looks open as the switch says (`again`).
+    pub chosen: bool,
     plan: Option<Plan>,
+    /// `what`: what a first look at the opened board would build.
+    expected: Option<BTreeMap<u32, String>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct Plan {
     turn: u32,
     orders: Vec<(usize, Action)>,
@@ -24,6 +29,157 @@ struct Plan {
     own: BTreeMap<u32, (Pos, i32)>,
     cities: BTreeMap<u32, (usize, i32)>,
     directives: Option<(f64, BTreeMap<u32, crate::game::CityDirective>)>,
+    /// Where the units had walked before this plan, and the posts it drew: an
+    /// order that is dropped was never given.
+    walked: ObservedMovementMemory,
+    posts: Vec<(u32, Pos)>,
+    /// `adopt`: the plan stands as a whole or not at all.
+    before: Option<Box<AdvancedAi>>,
+    notes: Option<crate::game::Counters>,
+    ground: Ground,
+}
+
+/// What a plan rests on: `adopt` compares it with the board of the turn.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Ground {
+    wars: Vec<usize>,
+    own: Vec<(String, Pos)>,
+    hurt: BTreeMap<u32, i32>,
+    cities: BTreeMap<u32, i32>,
+    known: (usize, usize),
+    /// What waits for a choice: idle cities, no research, no civic, envoys.
+    open: (Vec<u32>, bool, bool, i64),
+    /// Units of enemies and barbarians, with where they stand and their health.
+    hostile: BTreeMap<u32, (Pos, i32)>,
+    /// Offers that wait for this seat's answer, and whom it has met.
+    offers: BTreeSet<u32>,
+    met: usize,
+}
+
+impl Ground {
+    fn of(view: &Game, pid: usize) -> Self {
+        let mut own: Vec<(String, Pos)> = view
+            .units
+            .values()
+            .filter(|unit| unit.owner == pid)
+            .map(|unit| (unit.kind.to_string(), unit.pos))
+            .collect();
+        own.sort();
+        Self {
+            offers: view
+                .pending_deals
+                .iter()
+                .filter(|deal| deal.to == pid)
+                .map(|deal| deal.id)
+                .collect(),
+            met: view.players[pid].met.len(),
+            wars: (0..view.players.len())
+                .filter(|other| *other != pid && view.is_at_war(pid, *other))
+                .collect(),
+            own,
+            hurt: view
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid)
+                .map(|unit| (unit.id, unit.hp))
+                .collect(),
+            cities: view
+                .cities
+                .values()
+                .filter(|city| city.owner == pid)
+                .map(|city| (city.id, city.hp))
+                .collect(),
+            known: (
+                view.players[pid].techs.len(),
+                view.players[pid].civics.len(),
+            ),
+            open: (
+                view.cities
+                    .values()
+                    .filter(|city| city.owner == pid && city.queue.is_empty())
+                    .map(|city| city.id)
+                    .collect(),
+                view.players[pid].research.is_none(),
+                view.players[pid].civic.is_none(),
+                view.players[pid].envoys_free as i64,
+            ),
+            hostile: view
+                .units
+                .values()
+                .filter(|unit| unit.owner != pid && view.is_at_war(pid, unit.owner))
+                .map(|unit| (unit.id, (unit.pos, unit.hp)))
+                .collect(),
+        }
+    }
+
+    /// Why a plan made on `self` does not stand on `now`.
+    fn broken_by(&self, now: &Self, view: &Game, pid: usize) -> Option<&'static str> {
+        if self.wars != now.wars {
+            return Some("wars");
+        }
+        // `lenient`: what was finished or is new asks for a later look, not for
+        // another plan. Only a unit that is gone or stands elsewhere breaks it.
+        let lenient = told("lenient");
+        let gone = || {
+            let mut left = now.own.clone();
+            self.own.iter().any(|one| {
+                if one.0 == "trader" || one.0 == "spy" {
+                    return false;
+                }
+                match left.iter().position(|is| is == one) {
+                    Some(at) => {
+                        left.swap_remove(at);
+                        false
+                    }
+                    None => true,
+                }
+            })
+        };
+        if (!lenient && self.own != now.own) || (lenient && gone()) {
+            return Some("units");
+        }
+        if self
+            .hurt
+            .iter()
+            .any(|(id, hp)| now.hurt.get(id).is_some_and(|is| is + 10 < *hp))
+        {
+            return Some("hurt");
+        }
+        if self.cities.len() != now.cities.len()
+            || self
+                .cities
+                .iter()
+                .any(|(id, hp)| now.cities.get(id).is_none_or(|is| is + 10 < *hp))
+        {
+            return Some("cities");
+        }
+        if !lenient && self.known != now.known {
+            return Some("known");
+        }
+        if !lenient && self.open != now.open {
+            return Some("open");
+        }
+        let near = near();
+        let close = |spot: Pos| {
+            view.units
+                .values()
+                .filter(|unit| unit.owner == pid)
+                .map(|unit| unit.pos)
+                .chain(
+                    view.cities
+                        .values()
+                        .filter(|city| city.owner == pid)
+                        .map(|city| city.pos),
+                )
+                .any(|own| crate::hex::distance(own, spot) <= near)
+        };
+        let differs = |a: &BTreeMap<u32, (Pos, i32)>, b: &BTreeMap<u32, (Pos, i32)>| {
+            a.iter()
+                .any(|(id, was)| b.get(id) != Some(was) && close(was.0))
+        };
+        (differs(&self.hostile, &now.hostile) || differs(&now.hostile, &self.hostile))
+            .then_some("hostile")
+    }
 }
 
 /// An order for a unit stands while nothing foreign within this many tiles of
@@ -44,8 +200,121 @@ fn told(word: &str) -> bool {
         .is_some_and(|given| given.iter().any(|one| one == word))
 }
 
+/// Whether a chosen seat looks again after a frame, where the seat's own rule
+/// says `changed`. `loose`: as the mod did to version 17, whenever a unit went
+/// somewhere and one can still move, for plots that come into sight or leave it
+/// count as news there. `strikes`: never for ground alone. `single`: never.
+pub(super) fn again(
+    ai: &AdvancedAi,
+    game: &Game,
+    pid: usize,
+    changed: bool,
+    moved: bool,
+    _explored: bool,
+) -> bool {
+    if !ai.look_ahead.chosen {
+        count_ground(
+            if changed {
+                "others: a later look"
+            } else {
+                "others: no look"
+            },
+            game.turn,
+        );
+        changed
+    } else if told("loose") {
+        changed
+            || (moved
+                && game
+                    .units
+                    .values()
+                    .any(|unit| unit.owner == pid && unit.moves_left > 0.0))
+    } else if told("strikes") {
+        changed && STRUCK.get()
+    } else if let Some(from) = since() {
+        // `late=N`: from turn N on new ground alone opens no look.
+        changed && (game.turn < from || STRUCK.get() && useful(game, pid))
+    } else {
+        changed && !told("single")
+    }
+}
+
+thread_local! {
+    /// Whether the last frame changed more than the known ground.
+    pub(super) static STRUCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `act=N`: whether another look can still do something. A soldier can move or
+/// strike with an enemy within N tiles, or something waits for a choice.
+fn useful(game: &Game, pid: usize) -> bool {
+    let Some(reach) = (1..=12).find(|n| told(&format!("act={n}"))) else {
+        return true;
+    };
+    let me = &game.players[pid];
+    let idle = game
+        .cities
+        .values()
+        .any(|city| city.owner == pid && city.queue.is_empty());
+    let why = if idle || me.research.is_none() || me.civic.is_none() {
+        "act: a choice"
+    } else {
+        let hostile: Vec<Pos> = {
+            let view = game.player_decision_view(pid);
+            view.units
+                .values()
+                .filter(|unit| unit.owner != pid && view.is_at_war(pid, unit.owner))
+                .map(|unit| unit.pos)
+                .chain(
+                    view.cities
+                        .values()
+                        .filter(|city| city.owner != pid && view.is_at_war(pid, city.owner))
+                        .map(|city| city.pos),
+                )
+                .collect()
+        };
+        let close = |spot: Pos| {
+            hostile
+                .iter()
+                .any(|at| crate::hex::distance(*at, spot) <= reach)
+        };
+        if game.units.values().any(|unit| {
+            unit.owner == pid
+                && unit.moves_left > 0.0
+                && game.rules.units[unit.kind].class == "military"
+                && close(unit.pos)
+        }) {
+            "act: a soldier"
+        } else {
+            "act: nothing"
+        }
+    };
+    count_ground(why, game.turn);
+    why != "act: nothing"
+}
+
+/// `quiet`; with `lateq` only from the turn on that `late` names.
+fn quiet(turn: u32) -> bool {
+    told("quiet") && (!told("lateq") || since().is_some_and(|from| turn >= from))
+}
+
+fn since() -> Option<u32> {
+    SWITCHES
+        .get()?
+        .iter()
+        .find_map(|one| one.strip_prefix("late=")?.parse().ok())
+}
+
+fn left_out(name: &str) -> bool {
+    SWITCHES.get().is_some_and(|given| {
+        given
+            .iter()
+            .filter_map(|one| one.strip_prefix("drop="))
+            .any(|word| name == word)
+    })
+}
+
 fn near() -> i32 {
-    (0..NEAR)
+    (0..=12)
         .find(|n| told(&format!("near={n}")))
         .unwrap_or(NEAR)
 }
@@ -66,22 +335,113 @@ fn cities(view: &Game) -> BTreeMap<u32, (usize, i32)> {
 }
 
 pub(super) fn plan(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
-    if !told("fresh") {
+    if !told("fresh") && !told("person") {
         plan_now(ai, game, pid, turn);
     }
+}
+
+thread_local! {
+    /// `person`: the board as player 0's turn opened. A game stays on its thread.
+    static OPENED: std::cell::RefCell<Option<Game>> = const { std::cell::RefCell::new(None) };
 }
 
 fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     if ai.look_ahead.looks == 0 || game.winner.is_some() || !game.players[pid].alive {
         return;
     }
-    let mut view = game.player_decision_view(pid);
+    // `settled=N`: nobody plans ahead with fewer than N cities before turn 60.
+    let settled = SWITCHES.get().and_then(|given| {
+        (given.iter()).find_map(|one| one.strip_prefix("settled=")?.parse::<usize>().ok())
+    });
+    let held = || {
+        game.cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .count()
+    };
+    if settled.is_some_and(|enough| game.turn < 60 && held() < enough) {
+        return;
+    }
+    let mut view = if told("person") {
+        OPENED.with_borrow(|board| {
+            board
+                .as_ref()
+                .filter(|board| board.turn == game.turn)
+                .map(|board| board.player_decision_view(pid))
+        })
+    } else {
+        Some(game.player_decision_view(pid))
+    };
+    let Some(mut view) = view.take() else {
+        return;
+    };
     if !told("fresh") {
         view.current = pid;
         view.turn = turn + 1;
-        view.rest_for_a_look_ahead(pid);
+        // `roll`: the seat's own turn opens on the view as the rules open it.
+        if told("roll") {
+            // `untree`: builds that finish are foreseen, techs and civics are not.
+            let was = view.players[pid].clone();
+            view.open_a_look_ahead(pid);
+            // `uncivic`: only the civic, with its Envoys, is left to a later look.
+            if told("uncivic") {
+                let to = &mut view.players[pid];
+                to.civics = was.civics.clone();
+                to.civic = was.civic.clone();
+                to.civic_progress = was.civic_progress;
+                to.envoys_free = was.envoys_free;
+                view.board_written();
+            }
+            if told("untree") {
+                let to = &mut view.players[pid];
+                to.techs = was.techs.clone();
+                to.civics = was.civics.clone();
+                to.research = was.research.clone();
+                to.civic = was.civic.clone();
+                to.envoys_free = was.envoys_free;
+                view.board_written();
+            }
+        } else {
+            // `income`, `tree`: only that part of the opening is foreseen.
+            let opened = (told("income") || told("tree") || told("full")).then(|| {
+                let mut opened = view.clone();
+                opened.open_a_look_ahead(pid);
+                opened
+            });
+            view.rest_for_a_look_ahead(pid);
+            if let Some(opened) = opened {
+                let (to, from) = (&mut view.players[pid], &opened.players[pid]);
+                if told("income") {
+                    to.gold = from.gold;
+                    to.faith = from.faith;
+                    to.gold_per_turn = from.gold_per_turn;
+                }
+                if told("tree") {
+                    to.techs = from.techs.clone();
+                    to.civics = from.civics.clone();
+                    to.research = from.research.clone();
+                    to.civic = from.civic.clone();
+                    to.envoys_free = from.envoys_free;
+                }
+                view.board_written();
+            }
+        }
     }
     let memory = told("forget").then(|| ai.clone());
+    let before = told("adopt").then(|| Box::new(ai.clone()));
+    let walked = ai.observed_movement_memory();
+    // A civic finished on the way into the turn opens the policy cards.
+    ai.policy_window.open(&mut view, pid);
+    if let Some(memory) = before.as_ref().filter(|_| view.is_finished()) {
+        *ai = (**memory).clone();
+        count_ground("over", game.turn);
+        return;
+    }
+    let ground = if told("adopt") {
+        Ground::of(&view, pid)
+    } else {
+        Ground::default()
+    };
     view.set_planning_role(crate::game::PlanningRole::Seat);
     block_refused_city_sites(&mut view, &ai.refused_city_sites);
     if view.observed_settlement_loyalty.is_none() && game.player_has_settler(pid) {
@@ -93,7 +453,19 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
     let (foreign, own) = (units(&view, pid, false), units(&view, pid, true));
     let cities = cities(&view);
-    let _finishing = begin_player_turn(ai, &mut view, pid, &mapped);
+    let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
+    // A volley is fired before the rest is planned: that turn is played live.
+    if let Some(memory) = before.as_ref().filter(|_| {
+        // The view has already seen the volley land: ask for its orders alone.
+        finishing
+            .execution
+            .iter()
+            .any(|(_, orders)| !orders.is_empty())
+    }) {
+        *ai = (**memory).clone();
+        count_ground("volley", game.turn);
+        return;
+    }
     let begin = plan_ordinary(ai, &mut view, pid);
     ai.view_yields.count(&view);
     let directives = (game.players[pid].citizen_food_bias.to_bits()
@@ -107,9 +479,13 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         });
     let orders = view.log.since(begin).cloned().collect();
     let notes = view.players[pid].counters.clone();
+    let posts = ai.snapshot_planned_post_positions(&view);
     drop(view);
+    let mut kept_notes = None;
     if let Some(memory) = memory {
         *ai = memory;
+    } else if told("adopt") {
+        kept_notes = Some(notes);
     } else {
         game.players[pid].counters.adopt_notes(&notes);
     }
@@ -120,6 +496,11 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         own,
         cities,
         directives,
+        walked,
+        posts,
+        before,
+        notes: kept_notes,
+        ground,
     });
 }
 
@@ -130,9 +511,13 @@ pub(super) fn play(
     pid: usize,
     refused: &mut Vec<(u32, Item)>,
 ) -> usize {
-    if told("fresh") && ai.look_ahead.looks > 0 {
+    if told("person") && pid == 0 {
         game.flush_deferred_visibility_if_pending();
-        ai.policy_window.open(game, pid);
+        OPENED.set(Some(game.clone()));
+        return 0;
+    }
+    if (told("fresh") || told("person")) && ai.look_ahead.looks > 0 {
+        game.flush_deferred_visibility_if_pending();
         plan_now(ai, game, pid, game.turn - 1);
     }
     let Some(plan) = ai.look_ahead.plan.take() else {
@@ -141,11 +526,51 @@ pub(super) fn play(
     if plan.turn != game.turn || game.current != pid {
         return 0;
     }
+    let mut waiting = false;
+    if let Some(memory) = plan.before {
+        game.flush_deferred_visibility_if_pending();
+        let now = game.player_decision_view(pid);
+        let why = if told("never") {
+            Some("never")
+        } else {
+            let is = Ground::of(&now, pid);
+            let answers = is.met > plan.ground.met || !is.offers.is_subset(&plan.ground.offers);
+            if answers {
+                count_ground("answers", game.turn);
+            }
+            waiting = answers
+                || told("lenient")
+                    && !quiet(game.turn)
+                    && (is.known != plan.ground.known
+                        || is.own.len() > plan.ground.own.len()
+                        || !is.open.0.is_empty()
+                        || is.open.1
+                        || is.open.2
+                        || is.open.3 > 0);
+            plan.ground.broken_by(&is, &now, pid)
+        };
+        drop(now);
+        count_ground(why.unwrap_or("adopted"), game.turn);
+        if why.is_some() {
+            *ai = *memory;
+            return 0;
+        }
+        if told("compare") {
+            ai.look_ahead.expected = Some(compare(*memory, game, pid, &plan.orders));
+        }
+        if let Some(notes) = &plan.notes {
+            game.players[pid].counters.adopt_notes(notes);
+        }
+    }
     game.flush_deferred_visibility_if_pending();
     ai.policy_window.open(game, pid);
     let deck = game.players[pid].policies.clone();
     let now = game.player_decision_view(pid);
-    let (foreign, own, cities_now) = (units(&now, pid, false), units(&now, pid, true), cities(&now));
+    let (foreign, own, cities_now) = (
+        units(&now, pid, false),
+        units(&now, pid, true),
+        cities(&now),
+    );
     drop(now);
     // Where something foreign came, left, moved or was hurt.
     let mut stirred: Vec<Pos> = Vec::new();
@@ -166,7 +591,12 @@ pub(super) fn play(
             stirred.extend(game.cities.get(id).map(|city| city.pos));
         }
     }
-    let calm = |pos: Pos| stirred.iter().all(|spot| crate::hex::distance(*spot, pos) > near());
+    let calm = |pos: Pos| {
+        stirred
+            .iter()
+            .all(|spot| crate::hex::distance(*spot, pos) > near())
+    };
+    let mut strangers = false;
     let mut dropped = BTreeSet::new();
     let mut kept: Vec<(usize, Action)> = Vec::new();
     let (mut asked, mut followed, mut fresh_state) = (0i64, 0i64, 0i64);
@@ -176,15 +606,53 @@ pub(super) fn play(
         }
         let told = serde_json::to_value(action).unwrap_or_default();
         let name = told["type"].as_str().unwrap_or_default();
-        if ["war", "peace", "denounce", "alliance", "friend", "deal", "vote"]
-            .iter()
-            .any(|word| name.contains(word))
+        if self::told("adopt") {
+            // A unit of this very turn has another number on the board.
+            let told_id = told["unit"].as_u64().map(|id| id as u32);
+            if self::left_out(name) {
+                continue;
+            }
+            let ghost = told_id.filter(|id| !own.contains_key(id));
+            let Some(ghost) = ghost else {
+                kept.push((*seat, action.clone()));
+                continue;
+            };
+            let place = plan.own.get(&ghost).map(|was| was.0);
+            let real = place.and_then(|place| {
+                own.iter()
+                    .find(|(id, is)| is.0 == place && !plan.own.contains_key(id))
+                    .map(|(id, _)| *id)
+            });
+            // `noghost`: the mod cannot give a unit orders before it exists.
+            let Some(real) = real.filter(|_| !self::told("noghost")) else {
+                strangers = true;
+                continue;
+            };
+            let mut told = told.clone();
+            told["unit"] = real.into();
+            if let Ok(action) = serde_json::from_value(told) {
+                kept.push((*seat, action));
+            }
+            continue;
+        }
+        if [
+            "war", "peace", "denounce", "alliance", "friend", "deal", "vote",
+        ]
+        .iter()
+        .any(|word| name.contains(word))
         {
             fresh_state += 1;
             continue;
         }
         let for_unit = told["unit"].is_u64();
-        if self::told("none") || (self::told("units") && !for_unit) || (self::told("empire") && for_unit) {
+        // `drop=WORD`: orders of that name are left to the turn.
+        if self::left_out(name) {
+            continue;
+        }
+        if self::told("none")
+            || (self::told("units") && !for_unit)
+            || (self::told("empire") && for_unit)
+        {
             continue;
         }
         if let Some(unit) = told["unit"].as_u64().map(|id| id as u32) {
@@ -194,10 +662,7 @@ pub(super) fn play(
                 .find_map(|key| serde_json::from_value::<Pos>(told[*key].clone()).ok());
             let stands = match (plan.own.get(&unit), own.get(&unit)) {
                 (Some(was), Some(is)) => {
-                    was.0 == is.0
-                        && is.1 + 10 >= was.1
-                        && calm(is.0)
-                        && target.is_none_or(&calm)
+                    was.0 == is.0 && is.1 + 10 >= was.1 && calm(is.0) && target.is_none_or(&calm)
                 }
                 _ => false,
             };
@@ -223,7 +688,82 @@ pub(super) fn play(
         game.players[pid].city_directives = directives;
         game.owner_yields_written(pid);
     }
-    let memory = ai.observed_movement_memory();
+    if told("adopt") {
+        // As the frame of `take_turn_deferred` from here on, step by step.
+        let mut executed_movement = Vec::new();
+        let ordinary: Vec<&(usize, Action)> = if ai.districts_price_the_improvement_on() {
+            final_production_only(kept.iter())
+        } else {
+            kept.iter().collect()
+        };
+        let (refused_before, cities) = (refused.len(), game.player_city_ids(pid));
+        let (changed, stepped) = execute_past_refusals(
+            game,
+            pid,
+            ordinary,
+            false,
+            &mut executed_movement,
+            refused,
+            &mut ai.refused_city_sites,
+        );
+        ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
+        ai.production_stands = !told("weigh")
+            && refused.len() == refused_before
+            && game.player_city_ids(pid) == cities;
+        ai.policy_window.note(game, pid, &deck);
+        ai.reconcile_observed_movement(game, plan.walked, &executed_movement);
+        ai.drop_unheld_posts_from_snapshot(&plan.posts, game);
+        let changed = if since().is_some_and(|from| game.turn >= from) {
+            changed && STRUCK.get() && useful(game, pid)
+        } else {
+            changed
+        };
+        let refusal = refused.len() > refused_before || !stepped.is_empty();
+        if refusal {
+            count_ground("refusal", game.turn);
+        }
+        // `quiet`: only what the plan's own orders have left open asks for a look.
+        let left = quiet(game.turn).then(|| {
+            let me = &game.players[pid];
+            if me.research.is_none() || me.civic.is_none() {
+                Some("open: research, civic")
+            } else if (game.cities.values()).any(|city| city.owner == pid && city.queue.is_empty())
+            {
+                Some("open: idle city")
+            } else if me.envoys_free as i64 > plan.ground.open.3 && !told("waitenvoys") {
+                Some("open: envoys")
+            } else if own.len() > plan.own.len() && !told("waitunits") {
+                Some("open: new unit")
+            } else {
+                None
+            }
+        });
+        let left = left.flatten();
+        for (why, is) in [
+            ("why: struck", changed),
+            ("why: ghost", strangers),
+            ("why: answers", waiting),
+            (left.unwrap_or("open: nothing"), true),
+        ] {
+            if is {
+                count_ground(why, game.turn);
+            }
+        }
+        // `wait`: a unit of this very turn, like an Envoy, has its orders next turn.
+        let strangers = strangers && !(told("waitunits") && quiet(game.turn));
+        let on = changed
+            || left.is_some()
+            || strangers
+            || waiting
+            || told("second")
+            || told("refused") && refusal;
+        count_ground(if on { "a later look" } else { "no look" }, game.turn);
+        if on {
+            record_replan(game, pid);
+            return 1;
+        }
+        return REPLAN_FRAMES + 1;
+    }
     let mut moved = Vec::new();
     let (before, cities) = (refused.len(), game.player_city_ids(pid));
     let whole = dropped.is_empty() && own.keys().all(|id| plan.own.contains_key(id));
@@ -236,9 +776,17 @@ pub(super) fn play(
         refused,
         &mut ai.refused_city_sites,
     );
-    ai.production_stands = refused.len() == before && game.player_city_ids(pid) == cities;
+    let changed = if since().is_some_and(|from| game.turn >= from) {
+        STRUCK.get()
+    } else {
+        changed
+    };
+    // `weigh`: the next look weighs every queue, as a turn's first one does.
+    ai.production_stands =
+        !told("weigh") && refused.len() == before && game.player_city_ids(pid) == cities;
     ai.policy_window.note(game, pid, &deck);
-    ai.reconcile_observed_movement(game, memory, &moved);
+    ai.reconcile_observed_movement(game, plan.walked, &moved);
+    ai.drop_unheld_posts_from_snapshot(&plan.posts, game);
     if game.turn.is_multiple_of(25) && std::env::var_os("CIVVIS_AHEAD_LOG").is_some() {
         let notes = &game.players[pid].counters;
         let read = |name: &str| notes.get(name).copied().unwrap_or_default();
@@ -273,4 +821,157 @@ pub(super) fn play(
         return REPLAN_FRAMES + 1;
     }
     REPLAN_FRAMES + 1 - (ai.look_ahead.looks % 10).min(REPLAN_FRAMES + 1)
+}
+
+/// `compare`: the orders of an adopted plan against those the same memory
+/// gives on the board as it is, by name. Changes nothing.
+fn compare(
+    mut ai: AdvancedAi,
+    game: &mut Game,
+    pid: usize,
+    early: &[(usize, Action)],
+) -> BTreeMap<u32, String> {
+    ai.policy_window.open(game, pid);
+    let mut view = game.player_decision_view(pid);
+    view.set_planning_role(crate::game::PlanningRole::Seat);
+    block_refused_city_sites(&mut view, &ai.refused_city_sites);
+    if view.observed_settlement_loyalty.is_none() && game.player_has_settler(pid) {
+        view.observed_settlement_loyalty = Some(game.board_settler_lens_cached(pid));
+    }
+    ai.view_yields.begin(&mut view);
+    view.plan_on_the_shown_research_tree(pid, &mut ai.research_belief);
+    let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
+    let finishing = begin_player_turn(&mut ai, &mut view, pid, &mapped);
+    let volley = finishing.fires_on(game);
+    let begin = plan_ordinary(&mut ai, &mut view, pid);
+    let mut left: BTreeMap<String, i64> = BTreeMap::new();
+    let mut all: BTreeMap<String, [i64; 4]> = BTreeMap::new();
+    let name = |action: &Action| {
+        let told = serde_json::to_value(action).unwrap_or_default();
+        told["type"].as_str().unwrap_or_default().to_string()
+    };
+    let live: Vec<_> = view.log.since(begin).cloned().collect();
+    for (seat, action) in &live {
+        if *seat == pid {
+            *left.entry(format!("{action:?}")).or_default() += 1;
+            all.entry(name(action)).or_default()[0] += 1;
+        }
+    }
+    for (seat, action) in early {
+        if *seat == pid {
+            let row = all.entry(name(action)).or_default();
+            row[1] += 1;
+            let one = left.entry(format!("{action:?}")).or_default();
+            if *one > 0 {
+                *one -= 1;
+                row[2] += 1;
+            }
+        }
+    }
+    let is = builds(pid, live.iter());
+    if told("what") {
+        let was = builds(pid, early.iter());
+        for city in game.player_city_ids(pid) {
+            if was.get(&city) != is.get(&city) {
+                let now = &game.cities[&city];
+                eprintln!(
+                    "WHAT {} {pid} {city} queue {} left {:?} live {} early {}",
+                    game.turn,
+                    serde_json::to_string(&now.queue).unwrap_or_default(),
+                    now.production_progress,
+                    is.get(&city).map_or("-", String::as_str),
+                    was.get(&city).map_or("-", String::as_str),
+                );
+            }
+        }
+        for (name, orders) in [("early", early), ("live", &live[..])] {
+            for (seat, action) in orders {
+                if *seat == pid && matches!(action, Action::Buy { .. } | Action::BuyBuilding { .. })
+                {
+                    eprintln!(
+                        "BUY {} {pid} {name} {}",
+                        game.turn,
+                        serde_json::to_string(action).unwrap_or_default()
+                    );
+                }
+            }
+        }
+    }
+    if volley {
+        all.entry("VOLLEY".into()).or_default()[0] += 1;
+    }
+    all.entry("LOOKS".into()).or_default()[0] += 1;
+    static SEEN: std::sync::Mutex<BTreeMap<(u32, String), [i64; 4]>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    let Ok(mut seen) = SEEN.lock() else { return is };
+    for (name, row) in all {
+        let sum = seen.entry((game.turn / 50, name)).or_default();
+        for (sum, one) in sum.iter_mut().zip(row) {
+            *sum += one;
+        }
+    }
+    let looks: i64 = seen
+        .iter()
+        .filter(|((_, name), _)| name == "LOOKS")
+        .map(|(_, row)| row[0])
+        .sum();
+    if looks % 5_000 == 0 {
+        for ((part, name), row) in seen.iter() {
+            eprintln!(
+                "COMPARE {looks} {part} {name} {} {} {}",
+                row[0], row[1], row[2]
+            );
+        }
+    }
+    is
+}
+
+/// The last word of a plan on what each city builds.
+fn builds<'a>(
+    pid: usize,
+    orders: impl Iterator<Item = &'a (usize, Action)>,
+) -> BTreeMap<u32, String> {
+    let mut last = BTreeMap::new();
+    for (seat, action) in orders {
+        if let (true, Action::Produce { city, item }) = (*seat == pid, action) {
+            last.insert(*city, serde_json::to_string(item).unwrap_or_default());
+        }
+    }
+    last
+}
+
+/// `what`: a later look's builds against those of a first look at the same turn.
+pub(super) fn later(ai: &mut AdvancedAi, game: &Game, pid: usize, orders: &[&(usize, Action)]) {
+    let Some(expected) = ai.look_ahead.expected.take().filter(|_| told("what")) else {
+        return;
+    };
+    let is = builds(pid, orders.iter().copied());
+    for city in game.player_city_ids(pid) {
+        let now = &game.cities[&city];
+        if is.contains_key(&city) || expected.contains_key(&city) {
+            eprintln!(
+                "LATER {} {pid} {city} queue {} live {} later {}",
+                game.turn,
+                serde_json::to_string(&now.queue).unwrap_or_default(),
+                expected.get(&city).map_or("-", String::as_str),
+                is.get(&city).map_or("-", String::as_str),
+            );
+        }
+    }
+}
+
+/// `CIVVIS_AHEAD_LOG`: what became of the early plans, by fifty turns.
+fn count_ground(what: &'static str, turn: u32) {
+    static SEEN: std::sync::Mutex<BTreeMap<(u32, &'static str), u32>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    static LOGS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*LOGS.get_or_init(|| std::env::var_os("CIVVIS_AHEAD_LOG").is_some()) {
+        return;
+    }
+    let Ok(mut seen) = SEEN.lock() else { return };
+    *seen.entry((turn / 50, what)).or_default() += 1;
+    let total: u32 = seen.values().sum();
+    if total.is_multiple_of(20_000) {
+        eprintln!("AHEAD {seen:?}");
+    }
 }

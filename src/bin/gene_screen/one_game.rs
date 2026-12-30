@@ -373,6 +373,7 @@ impl<'a> Table<'a> {
             // compares the two within one game.
             if looks < 100 || (self.seed as usize + index).is_multiple_of(2) {
                 ai.look_ahead.looks = looks % 100;
+                ai.look_ahead.chosen = true;
             }
         }
         if ASSIGNED_LANES_STAY.get().is_some() {
