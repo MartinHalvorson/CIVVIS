@@ -3302,11 +3302,18 @@
   /* The result stands on the map and on nothing else (operator 2026-12-29:
      "have the end game screen cover just part of the map area, but not the
      victory tracker or player stats area"). syncResultRoom (app.js) writes
-     the four measurements: the middle of the ground those two leave open, and
-     its size. Every width and height of the card below is a part of that. */
+     the measurements: the corner and the size of the ground those two leave
+     open, and the middle of the window. Every width and height of the card
+     below is a part of that ground. The card is centred on the window
+     (operator 2026-12-30: "more centered on the overall screen"), and held
+     inside the ground where that would take it over an edge: a percentage in
+     `translate` is of the card's own size. */
   #winner {
-    --result-x: 50%; --result-y: 50%; --result-width: 100%; --result-height: 100%;
-    position: absolute; z-index: 18; top: var(--result-y); left: var(--result-x); transform: translate(-50%,-50%);
+    --result-x: 50vw; --result-y: 50vh; --result-left: 0px; --result-top: 0px; --result-width: 100vw; --result-height: 100vh;
+    position: absolute; z-index: 18; top: 0; left: 0;
+    transform: translate(
+      clamp(var(--result-left) + var(--panel-edge), var(--result-x) - 50%, var(--result-left) + var(--result-width) - var(--panel-edge) - 100%),
+      clamp(var(--result-top) + var(--panel-edge), var(--result-y) - 50%, var(--result-top) + var(--result-height) - var(--panel-edge) - 100%));
     display: none; width: min(520px, calc(var(--result-width) - 2 * var(--panel-edge)));
     max-height: calc(var(--result-height) - 2 * var(--panel-edge)); overflow-y: auto; overscroll-behavior: contain;
     min-width: 0; padding: clamp(22px, 4vmin, 34px) clamp(22px, 5vmin, 44px); text-align: center;
