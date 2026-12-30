@@ -391,8 +391,8 @@ const PLAYER_HUD_HEAD_EXPLAIN = {
   food:"Average food left per city after feeding its citizens. More means faster growth.",
   p10_happiness:"Happiness near the bottom of its cities (10th percentile), so one unhappy city does not set it. Click a cell to go to the city there.",
   happiness:"Average amenities beyond what each city needs. 3 or more is happy; below 0 hurts.",
-  production:"Production per turn, all cities, whatever they are building.",
-  production_effective:"Production that goes into what the cities are building now. A city with 6 and +100% toward ships puts 12 into a ship.", science:"Science per turn.",
+  production:"Production per turn, all cities, with what is there to stay: envoys, wonders, buildings and the civilization’s own bonuses.",
+  production_effective:"Base production plus what can be changed around for the builds at hand: policy cards, government, governors. A city with 6 and a +100% card toward ships puts 12 into a ship.", science:"Science per turn.",
   culture:"Culture per turn.", tourism:"Tourism per turn: its culture’s pull on other civs.",
   faith:"Faith per turn. * means it founded a religion.", gold:"Gold per turn after costs.",
   units:"Units it fields, of every kind.", military:"Strength of its fighting units.",
@@ -441,8 +441,9 @@ function showHudExplain(head) {
 // engine has no lines for, the odds or the age, tells what its tooltip did.
 //
 // PROD is two figures since then ("lets also split prod into base prod and
-// effective prod"): what the cities make whatever they build, and what goes
-// into the builds at hand. Of a rival under fog only the public figure is known.
+// effective prod"): what the cities make with all that stays, Envoys among it,
+// and what goes into the builds at hand with the cards and Governors that can
+// be changed around ("envoys are typically there to stay"). Of a rival under fog only the public figure is known.
 function productionRow(key, player) {
   const base = player.production_base ?? player.yields?.production, effective = player.production_effective ?? null;
   return key === "production" ? [key, "B PROD", base, `Base production: ${exactStat(base)} per turn`]
