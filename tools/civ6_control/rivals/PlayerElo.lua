@@ -196,7 +196,7 @@ function reading(seats, turn, result)
     me.elo = own
     if result ~= nil then
         sum[3], sum[4] = result and 1 or 0, result and 1 or 0
-        if not result and me.told then
+        if not result and me.told and faced > 0 then
             -- The losers finish in the order of how close to winning each was.
             local final = worth(seats, model.win, turn, true)
             -- A place is a place, however close it was.
