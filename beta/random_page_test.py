@@ -3451,6 +3451,10 @@ class TheDiplomaticRace(InChrome):
         self.assertIn("100% \u2192 100%", seen["lines"]["The Statue of Liberty by the game\u2019s end"])
         self.assertEqual(seen["weeks"], [["20", "2.0"], ["20", "15.0"]])
 
+    def test_table_headers_explain_percentiles_and_columns(self):
+        for col in ("Victory", "Busiest span", "Strategy", "Game time", "Share so far", "p1", "p10", "p50", "p90", "p99"):
+            self.assertRegex(PAGE, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
+
 
 if __name__ == "__main__":
     unittest.main()

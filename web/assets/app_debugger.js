@@ -647,7 +647,7 @@ const DEBUG_BAR_STYLE = `
 
   #debugbar .dbg-pop {
     position: absolute; z-index: 3; left: 8px; top: calc(100% + 6px);
-    width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 90px); overflow-y: auto;
+    width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 90px); overflow-y: auto; overscroll-behavior: contain;
     display: grid; gap: 8px; padding: 12px; white-space: normal;
     border-radius: 14px; border: 1px solid #4d685f; background: #0a1512fa; box-shadow: var(--shadow);
   }
@@ -672,7 +672,7 @@ const DEBUG_BAR_STYLE = `
      from. It is the box's own and not the deck's. */
   #debugbar .dbg-ask {
     position: absolute; z-index: 5; left: 8px; top: calc(100% + 6px);
-    width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 110px); overflow-y: auto;
+    width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain;
     display: grid; gap: 8px; padding: 12px; white-space: normal;
     border-radius: 14px; border: 1px solid #ffd23f; background: #0a1512fa; box-shadow: var(--shadow);
   }
@@ -697,7 +697,7 @@ const DEBUG_BAR_STYLE = `
   #debugbar .dbg-genes { display: grid; gap: 6px; }
   #debugbar .dbg-gene-show { display: flex; gap: 4px; }
   #debugbar .dbg-gene-show button { flex: 1; font-variant-numeric: tabular-nums; }
-  #debugbar .dbg-gene-list { display: grid; grid-auto-rows: max-content; gap: 3px; max-height: min(46vh, 380px); overflow-y: auto; }
+  #debugbar .dbg-gene-list { display: grid; grid-auto-rows: max-content; gap: 3px; max-height: min(46vh, 380px); overflow-y: auto; overscroll-behavior: contain; }
   #debugbar .dbg-gene-list button {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-rows: max-content; align-items: center; gap: 2px 7px;
     height: auto; min-height: 26px; padding: 4px 8px; text-align: left; white-space: normal;
@@ -787,7 +787,7 @@ const DEBUG_BAR_STYLE = `
      so a split whose halves are unlocked shows it too. */
   #debugbar .dbg-search {
     position: absolute; z-index: 4; left: 8px; top: calc(100% + 6px);
-    width: min(460px, calc(100vw - 16px)); max-height: calc(100vh - 96px); overflow-y: auto; scrollbar-width: thin;
+    width: min(460px, calc(100vw - 16px)); max-height: calc(100vh - 96px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
     display: grid; gap: 9px; padding: 12px; white-space: normal;
     border-radius: 14px; border: 1px solid var(--gold-bright, #e7c873); background: #0a1512fa; box-shadow: var(--shadow);
   }
@@ -12500,7 +12500,7 @@ const FRONTS_STYLE = `
   #fronts button { font: inherit; color: inherit; cursor: pointer; }
   #fronts button:focus-visible { outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 2px; }
   #fronts .fr-fold { background: none; border: 1px solid var(--line, #29413b); border-radius: 6px; padding: 1px 7px; color: var(--muted, #a9bbb4); }
-  #fronts .fr-body { overflow-y: auto; padding: 8px 10px 10px; display: grid; gap: 8px; align-content: start; }
+  #fronts .fr-body { overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 10px; display: grid; gap: 8px; align-content: start; }
   #fronts .fr-civs { display: flex; flex-wrap: wrap; gap: 4px; }
   #fronts .fr-civs-label { color: var(--faint, #82958e); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; align-self: center; margin-right: 2px; }
   #fronts .fr-civ { border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
@@ -12538,6 +12538,10 @@ const FRONTS_STYLE = `
       top: auto; left: var(--fr-left, 8px); right: 8px; bottom: var(--fr-sheet-bottom, 8px);
       width: auto; max-height: min(46vh, var(--fr-sheet-max, 46vh));
     }
+    #fronts.is-folded { left: auto; width: auto; max-width: calc(100vw - 16px); bottom: var(--fr-sheet-bottom, 8px); }
+  }
+  @media (max-width: 640px) {
+    html.fronts:has(#fronts:not(.is-folded)) .minimap-frame { visibility: hidden; }
   }
   @media (min-width: 641px) and (max-width: 900px) and (max-height: 480px) {
     #fronts {
@@ -13187,7 +13191,7 @@ const WORLDSEND_STYLE = `
   #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
   #worldsend button:hover, #worldsend button:focus-visible { color: #fff; border-color: #d8c27a; }
   #worldsend button:focus-visible { outline: 2px solid #d8c27a; outline-offset: 2px; }
-  #worldsend .we-body { overflow-y: auto; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
+  #worldsend .we-body { overflow-y: auto; overscroll-behavior: contain; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
   #worldsend .we-how { margin: 0; color: var(--muted, #a9bbb4); font-size: 11px; }
   #worldsend .we-tally { display: flex; flex-wrap: wrap; gap: 4px; }
   #worldsend .we-civ { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
@@ -13198,6 +13202,9 @@ const WORLDSEND_STYLE = `
   #worldsend .we-t { color: var(--faint, #82958e); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
   #worldsend .we-none { color: var(--faint, #82958e); }
+  @media (max-height: 480px) {
+    html.worldsend:has(#worldsend:not(.is-folded)) #modeline { visibility: hidden; }
+  }
   @media (pointer: coarse) {
     #worldsend button { min-height: 36px; min-width: 36px; padding: 4px 10px; box-sizing: border-box; }
   }
@@ -13270,12 +13277,17 @@ function worldsendPlace() {
   for (const card of cards) if (card.top < top + 40) top = Math.max(top, card.bottom);
   // On a short window its head, with the button that opens it, stays in view.
   top = Math.max(0, Math.min(top, innerHeight - 90));
-  // It ends above the minimap or unit bar, and its log scrolls: 90 px is its head and two lines.
-  const floors = [chart, ubar].filter(box => box && box.height && box.left < right && box.right > left && box.top > top);
-  const floorTop = floors.length ? Math.min(...floors.map(box => box.top)) : null;
+  // It ends above the minimap or unit bar, and its log scrolls: 90 px keeps
+  // the head and two lines above a minimap, while short landscape screens cap
+  // cleanly above #ubar so the panel never overlaps the unit heading.
+  const floorList = [
+    [chart, 90, 20],
+    [ubar, 46, 16],
+  ].filter(([box]) => box && box.height && box.left < right && box.right > left && box.top > top);
+  const floor = floorList.sort((a, b) => a[0].top - b[0].top)[0] || null;
   const nextLeft = `${Math.round(left)}px`;
   const nextTop = `${Math.round(top + 10)}px`;
-  const nextRoom = floorTop !== null ? `${Math.round(Math.max(90, floorTop - top - 20))}px` : "300px";
+  const nextRoom = floor !== null ? `${Math.round(Math.max(floor[1], floor[0].top - top - floor[2]))}px` : "300px";
   if (panel.style.getPropertyValue("--we-left") !== nextLeft) panel.style.setProperty("--we-left", nextLeft);
   if (panel.style.getPropertyValue("--we-top") !== nextTop) panel.style.setProperty("--we-top", nextTop);
   if (panel.style.getPropertyValue("--we-room") !== nextRoom) panel.style.setProperty("--we-room", nextRoom);

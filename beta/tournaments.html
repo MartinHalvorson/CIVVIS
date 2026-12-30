@@ -1303,7 +1303,7 @@
         <div class="sp-tip" data-tip hidden></div>
       </div>
       <ol class="sp-marks" data-marks aria-label="How the tournaments changed, the newest four numbered on the chart"></ol>
-      <details class="sp-early" data-early hidden><summary>Earlier changes</summary><ol class="sp-marks" data-early-marks></ol></details>
+      <details class="sp-early" data-early hidden><summary title="Show older milestones and rule-default changes from earlier self-play tournaments">Earlier changes</summary><ol class="sp-marks" data-early-marks></ol></details>
       <div class="sp-controls">
         <p class="sp-show" role="group" aria-label="Which tournaments to list">
           <button type="button" data-show="screen" aria-pressed="true" title="Tournaments that test every rule at once">All rules tested</button>
@@ -1317,8 +1317,8 @@
       <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
         <table class="sp-table sp-list" data-tournaments>
           <thead><tr>
-            <th scope="col" title="UTC. A tournament of August that did not record it: the day it was reported">Began</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Rules</th>
-            <th scope="col" class="is-num">On by default</th><th scope="col">Rules changed</th><th scope="col" title="Of the games that allow every victory: a third of a batch since Dec 12, 2026, all of it before">Won by</th><th scope="col">Setup</th><th scope="col" class="is-num">Wall time</th>
+            <th scope="col" title="UTC. A tournament of August that did not record it: the day it was reported">Began</th><th scope="col" title="Self-play tournament batch identifier (click to inspect its rule changes)">Tournament</th><th scope="col" class="is-num" title="Total simulated games completed in this tournament batch">Games</th><th scope="col" class="is-num" title="Number of individual deterministic AI rules (“genes”) tested in this batch">Rules</th>
+            <th scope="col" class="is-num" title="Rules enabled by default (assigned to more than half of seats in this batch)">On by default</th><th scope="col" title="Rules turned on, turned off, or upgraded compared with the previous full-rule tournament">Rules changed</th><th scope="col" title="Of the games that allow every victory: a third of a batch since Dec 12, 2026, all of it before">Won by</th><th scope="col" title="Player count, map script, speed, and victory rules used for this batch">Setup</th><th scope="col" class="is-num" title="Total wall-clock time taken to simulate every game in the batch">Wall time</th>
           </tr></thead>
           <tbody></tbody>
         </table>
@@ -1375,8 +1375,8 @@
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
               <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" rowspan="2" title="Firaxis opponent difficulty level (only Firaxis opponents receive these AI bonuses; CIVVIS gets none)">AI level</th><th scope="colgroup" colspan="4" class="is-group" title="Zero-bonus CIVVIS win rate and completed benchmark game count in each time window">Win rate (total games)</th></tr>
+                <tr><th scope="col" data-days="2" title="CIVVIS win rate across games finished in the last 48 hours"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7" title="CIVVIS win rate across games finished in the last 7 days"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30" title="CIVVIS win rate across games finished in the last 30 days"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all" title="CIVVIS win rate across all recorded benchmark games for this setup">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -1387,8 +1387,8 @@
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
               <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" rowspan="2" title="Firaxis opponent difficulty level (only Firaxis opponents receive these AI bonuses; CIVVIS gets none)">AI level</th><th scope="colgroup" colspan="4" class="is-group" title="Zero-bonus CIVVIS win rate and completed benchmark game count in each time window">Win rate (total games)</th></tr>
+                <tr><th scope="col" data-days="2" title="CIVVIS win rate across games finished in the last 48 hours"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7" title="CIVVIS win rate across games finished in the last 7 days"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30" title="CIVVIS win rate across games finished in the last 30 days"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all" title="CIVVIS win rate across all recorded benchmark games for this setup">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -1399,8 +1399,8 @@
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
               <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" rowspan="2" title="Firaxis opponent difficulty level (only Firaxis opponents receive these AI bonuses; CIVVIS gets none)">AI level</th><th scope="colgroup" colspan="4" class="is-group" title="Zero-bonus CIVVIS win rate and completed benchmark game count in each time window">Win rate (total games)</th></tr>
+                <tr><th scope="col" data-days="2" title="CIVVIS win rate across games finished in the last 48 hours"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7" title="CIVVIS win rate across games finished in the last 7 days"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30" title="CIVVIS win rate across games finished in the last 30 days"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all" title="CIVVIS win rate across all recorded benchmark games for this setup">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -1411,8 +1411,8 @@
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
               <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" rowspan="2" title="Firaxis opponent difficulty level (only Firaxis opponents receive these AI bonuses; CIVVIS gets none)">AI level</th><th scope="colgroup" colspan="4" class="is-group" title="Zero-bonus CIVVIS win rate and completed benchmark game count in each time window">Win rate (total games)</th></tr>
+                <tr><th scope="col" data-days="2" title="CIVVIS win rate across games finished in the last 48 hours"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7" title="CIVVIS win rate across games finished in the last 7 days"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30" title="CIVVIS win rate across games finished in the last 30 days"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all" title="CIVVIS win rate across all recorded benchmark games for this setup">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>

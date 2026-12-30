@@ -2041,6 +2041,10 @@ class Drawn(unittest.TestCase):
         if lane_tips:
             for label, tip in lane_tips:
                 self.assertTrue(tip, f"missing tooltip on lane {label!r}")
+        for col in ("Tournament", "Games", "Rules", "On by default", "Rules changed", "Setup", "Wall time"):
+            self.assertRegex(page, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
+        self.assertRegex(page, r'<summary title="[^"]+">Earlier changes</summary>')
+        self.assertEqual(len(re.findall(r'<th scope="col" rowspan="2" title="[^"]+">AI level</th>', page)), 4)
 
 
 if __name__ == "__main__":

@@ -2047,6 +2047,16 @@ class TheLevelsAreToldApart(unittest.TestCase):
         self.assertIn('title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>', PAGE)
         self.assertIn('<details class="fine" id="elo-over-time-fine" title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">', PAGE)
 
+    def test_structured_search_metadata_is_valid_json_ld(self):
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(block, "ELO Rankings should expose Schema.org Dataset JSON-LD")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "Dataset")
+        self.assertEqual(data.get("url"), "https://civvis.ai/charts/elo-rankings/")
+        self.assertTrue(data.get("isAccessibleForFree"))
+        self.assertIn("RomanHoliday's AI Rework (RHAI)", data.get("description", ""))
+
 
 if __name__ == "__main__":
     unittest.main()
