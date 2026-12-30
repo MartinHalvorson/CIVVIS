@@ -1008,6 +1008,15 @@ the same rivals and identify the same input package. For comparisons on
 the same machine and save, `mixer.handoffs.frame_ms` gives the 95th and
 99th percentiles, the longest frame and the count above 100 ms.
 
+To check **Hide HUD between turns**, repeat the same trial with
+`--hide-hud` and keep its output in a separate file. The trial selects
+the option in the new game and reads it back from the save on reload.
+The four main interface groups must stay offscreen and both yield layers
+must stay off between rivals. The interface and the player's yield setting
+must return on the player's active turn. Each report gives the number of
+complete waits in `handoffs.hidden_waits`. With the command above, expect
+five in the fresh game, two on reload and five in the animated replay.
+
 To stress movement and diplomacy, repeat with `--start-era ERA_INFORMATION`
 and `--turns 12`. Keep that report separately as `late-handoffs.json`.
 The last rival can finish a move just as the local player changes. Civ VI can report

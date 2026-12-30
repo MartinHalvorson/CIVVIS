@@ -6694,3 +6694,25 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         )
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def test_victory_tracker_and_endgame_charts_surface_plain_english_tooltips(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        for phrase in (
+            "Science Victory: complete Earth Satellite",
+            "Culture Victory: attract more visiting foreign tourists",
+            "Religious Victory: convert over half of the cities",
+            "Diplomatic Victory: reach 20 Diplomatic Victory points",
+            "Domination Victory: control the original capital",
+            "Score Victory: highest empire score",
+        ):
+            self.assertIn(phrase, app)
+        self.assertIn('<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}>', app)
+        self.assertIn("typeof seatStrategyBlurb === \"function\" ? seatStrategyBlurb(player) : \"\"", moments)
+        self.assertIn("el.title = row?.byTitle || el.textContent;", moments)
+        self.assertIn('title="${escapeAttr(`${series.label} per turn over the course of the game`)}"', moments)
+        self.assertIn('title="Total cities owned over the course of the game"', moments)
+        self.assertIn(
+            '<label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read">',
+            moments,
+        )

@@ -603,6 +603,8 @@
   .bt-ws-head b { color: #fff; font-size: 14px; font-weight: 800; line-height: 1.25; }
   .bt-ws-ico { width: 18px; height: 18px; margin-left: auto; flex: none; color: #73cfff; opacity: 0.9; }
   .bt-ws-step b { color: #fff; }
+  .bt-ws-step a { color: var(--accent); text-decoration: none; }
+  .bt-ws-step a:hover, .bt-ws-step a:focus-visible { text-decoration: underline; }
   .bt-ws-foot {
     margin-top: auto; padding-top: 8px;
     border-top: 1px solid rgba(102, 192, 244, 0.14);
@@ -1219,7 +1221,7 @@
       <p class="bt-version-note">Already subscribed? Check <b>Additional Content → Mods</b>: in <b>version 13 or later</b>, all eight CIVVIS strategies and their unit tactics run inside the game. On <b>version 12</b>, Civ VI moves the units without the <a href="#desktop-app">desktop app</a> in Gathering Storm.</p>
       <div class="bt-phone" id="bt-phone" hidden>
         <p><b>On your phone?</b> You can subscribe on Steam from here. Steam puts the mod on your computer the next time you open it there. The app has to be downloaded on the computer.</p>
-        <button type="button">Send this page to my computer</button>
+        <button type="button" title="Share or copy this setup link so you can open it on your computer">Send this page to my computer</button>
       </div>
     </div>
 
@@ -1249,6 +1251,7 @@
               <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="17" cy="17" r="2.5"/></svg>
             </div>
             <div>Leave <b>Choose AI</b> on its default (below <b>Game Modes</b> in Gathering Storm) with <b>Computer</b> opponents — usual bonuses from Prince up, or set <b>CIVVIS bonuses</b> independently in Advanced Setup.</div>
+            <div><b>First match?</b> Try zero-bonus Prince first (<a href="#bonus-levels" title="Open the full table of independent CIVVIS AI bonus levels from zero-bonus Prince to Deity+2">see bonus tiers</a>).</div>
             <div class="bt-ws-foot">Windows, macOS &amp; Linux · Standard Rules, Rise &amp; Fall &amp; Gathering Storm (disable other AI overhauls like RomanHoliday&#8217;s AI Rework / RHAI; UI mods like Quick Deals work).</div>
           </li>
           <li class="bt-ws-step">
@@ -1726,7 +1729,7 @@
     </section>
 
     <details class="bt-more">
-      <summary>Good to know</summary>
+      <summary title="Expand platform requirements, opponent presets, companion UI mods, and building from source">Good to know</summary>
       <ul class="bt-list">
         <li>Needs (desktop app): Steam (not Epic) on an Apple silicon Mac or 64-bit Windows with Gathering Storm. No Intel Mac version — for Single Player on any platform or base Civ VI, use the <a href="#steam-workshop">Steam Workshop mod</a> above.</li>
         <li>Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now. For Single Player on Linux or Steam Deck, subscribe to the <a href="#steam-workshop">Steam Workshop mod</a> above.</li>
@@ -1737,7 +1740,7 @@
         <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <a href="../download/#build">get the code</a>, then in its folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
         <li>What has and hasn&#8217;t been tested: <a href="https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
         <li><a href="https://civvis.ai/github/blob/main/docs/CIV6_WORKSHOP.md" target="_blank" rel="noopener">Workshop mod guide</a> for setup, strategy choices and troubleshooting.</li>
-        <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer.</li>
+        <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer without their consent.</li>
       </ul>
     </details>
   </main>

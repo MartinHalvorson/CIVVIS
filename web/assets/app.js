@@ -839,12 +839,18 @@ const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 const ERA_NAMES = ["ancient", "classical", "medieval", "renaissance",
                    "industrial", "modern", "atomic", "information", "future"];
 const VICTORY_TRACKS = [
-  { id:"science", label:"Science", icon:"🔬", color:"#76cde4" },
-  { id:"culture", label:"Culture", icon:"🎭", color:"#c49be8" },
-  { id:"religious", label:"Religion", icon:"✦", color:"#eee7cf" },
-  { id:"diplomatic", label:"Diplomacy", icon:"⚜", color:"#8dd6b1" },
-  { id:"domination", label:"Domination", icon:"⚔", color:"#f2a09b" },
-  { id:"score", label:"Score", icon:"♛", color:"#f0d28c" },
+  { id:"science", label:"Science", icon:"🔬", color:"#76cde4",
+    tip:"Science Victory: complete Earth Satellite, Moon Landing, Mars Colony, and the Exoplanet Expedition space race projects" },
+  { id:"culture", label:"Culture", icon:"🎭", color:"#c49be8",
+    tip:"Culture Victory: attract more visiting foreign tourists than every other civilization’s domestic tourists" },
+  { id:"religious", label:"Religion", icon:"✦", color:"#eee7cf",
+    tip:"Religious Victory: convert over half of the cities in every living civilization to your founded religion" },
+  { id:"diplomatic", label:"Diplomacy", icon:"⚜", color:"#8dd6b1",
+    tip:"Diplomatic Victory: reach 20 Diplomatic Victory points through World Congress votes, competitions, and diplomatic wonders" },
+  { id:"domination", label:"Domination", icon:"⚔", color:"#f2a09b",
+    tip:"Domination Victory: control the original capital of every civilization in the game" },
+  { id:"score", label:"Score", icon:"♛", color:"#f0d28c",
+    tip:"Score Victory: highest empire score if nobody achieves another victory before the turn limit" },
 ];
 // ---------------------------------------------------------------- state
 let state = null, sel = null, selCity = null, RULES = null;
@@ -27538,7 +27544,7 @@ function playerHudOverview() {
           || b.score - a.score || a.id - b.id;
       });
     return `<section class="victory-track" data-key="${track.id}" style="--track:${track.color}" aria-label="${track.label} victory leaders">` +
-      `<div class="victory-heading"><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
+      `<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
       `<div class="victory-subheading${track.id === "score" ? " score" : ""}">${victoryTrackerSubheading(track.id)}</div></div>` +
       `<div class="victory-body">` +
       `<div class="victory-list">` + ranked.map((player, index) => {

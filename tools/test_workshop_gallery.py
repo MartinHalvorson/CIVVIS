@@ -60,7 +60,9 @@ class WorkshopGalleryTest(unittest.TestCase):
             "No external app or API key",
             "Fog of war",
             "Zero hidden cheats",
-            "RHAI",
+            "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
+            "8 distinct victory strategies",
+            "millions of simulator games",
             "extra AI-only bonuses",
             "CIVVIS AI fix",
             "Windows · macOS · Linux / Steam Deck",
@@ -108,7 +110,14 @@ class WorkshopGalleryTest(unittest.TestCase):
 
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]
-        for phrase in ("Tested in Our Simulator", "Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
+        for phrase in (
+            "Tested in Our Simulator",
+            "Verified in Real Civ VI",
+            "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
+            "Try Live in Browser",
+            "AI Debugger",
+            "civvis.ai",
+        ):
             self.assertIn(phrase, proof)
 
         # Card 5: in-game tools, victory threat alerts, offline Your Elo, and between-turns QoL.

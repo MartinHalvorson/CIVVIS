@@ -731,16 +731,22 @@ function gameStatsMarkup(st) {
       score: Number(player.score) || 0, wonders: player.wonder_count ?? 0,
       population: player.population ?? 0, held: player.cities ?? 0,
       // A watched table is a contest between Civ AI Agents, so each chart
-      // names the one that played it, and its rating.
+      // names the one that played it, its rating, and its playbook on hover.
       by: SPEC && player.ai_username
         ? seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`) : "",
+      byTitle: (() => {
+        if (!SPEC || !player.ai_username) return "";
+        const label = seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`);
+        const blurb = typeof seatStrategyBlurb === "function" ? seatStrategyBlurb(player) : "";
+        return blurb ? `${label} — ${blurb}` : label;
+      })(),
       out: player.alive === false && played >= 0 && played < last ? stats.turns[played] : null};
   }).sort((a, b) => b.won - a.won || b.score - a.score || a.id - b.id);
   gameStatsView = {turns: stats.turns, rows};
   const layout = gameStatsLayout(rows.length);
   const key = GAME_STATS_SERIES.map(series =>
-    `<span><i style="--c:${series.color}"></i>${series.label}</span>`).join("") +
-    `<span><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</span>`;
+    `<span title="${escapeAttr(`${series.label} per turn over the course of the game`)}"><i style="--c:${series.color}"></i>${series.label}</span>`).join("") +
+    `<span title="Total cities owned over the course of the game"><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</span>`;
   const charts = gameStatsCharts(gameStatsView, gameStatsLogScale(), GAME_STATS_UNMEASURED.w, GAME_STATS_UNMEASURED.h);
   gameStatsDrawn = "";
   // The card's markup is in the page by the time this runs, and can be measured.
@@ -752,7 +758,7 @@ function gameStatsMarkup(st) {
     <div class="game-stats-head">
       <span class="game-stats-title">Game stats <small>per turn</small></span>
       <span class="game-stats-key" aria-label="Key">${key}</span>
-      <label class="game-stats-log"><input type="checkbox" id="game-stats-log"
+      <label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read"><input type="checkbox" id="game-stats-log"
         ${gameStatsLogScale() ? "checked" : ""} onchange="setGameStatsLogScale(this.checked)">Log scale</label>
     </div>
     <div class="game-stats-grid" style="--gs-cols:${layout.cols};--gs-rows:${layout.rows}">${rows.map((row, i) =>
@@ -773,7 +779,11 @@ function gameStatsMarkup(st) {
 function gameStatsMount() {
   const grid = document.querySelector("#winner .game-stats-grid");
   if (!grid || !gameStatsView) return;
-  for (const el of grid.querySelectorAll(".gs-by")) el.title = el.textContent;
+  const byId = new Map(gameStatsView.rows.map(row => [String(row.id), row]));
+  for (const el of grid.querySelectorAll(".gs-by")) {
+    const row = byId.get(el.closest("[data-player]")?.dataset.player);
+    el.title = row?.byTitle || el.textContent;
+  }
   if (typeof ResizeObserver !== "function") { gameStatsFit(); return; }
   if (!gameStatsObserver) gameStatsObserver = new ResizeObserver(gameStatsFit);
   gameStatsObserver.disconnect();
