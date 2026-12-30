@@ -108,6 +108,28 @@ local function reportOnce(pid, status, fields)
 	report(pid, status, fields);
 end
 
+-- Exact games recorded the era's unit before removing the AI-only rows.
+-- A raise (Lv 9 or 10) still has the original rows. Ancient saves made
+-- before these parameters were introduced always used Warriors.
+local function openingUnit()
+	local era = GameInfo.Eras[GameConfiguration.GetStartEra()];
+	if era == nil then return nil; end
+	if era.EraType == "ERA_ANCIENT" then return "UNIT_WARRIOR"; end
+	if cfg.HandicapExact then
+		local row = GameInfo.GlobalParameters["CIVVIS_OPENING_" .. era.EraType];
+		return row and row.Value;
+	end
+	if cfg.HandicapSeats and GameInfo.MajorStartingUnits then
+		for row in GameInfo.MajorStartingUnits() do
+			if row.Era == era.EraType and row.AiOnly and row.NotStartTile
+				and row.MinDifficulty == "DIFFICULTY_KING" and row.DifficultyDelta == 1 then
+				return row.Unit;
+			end
+		end
+	end
+	return nil;
+end
+
 -- `base` is the level the game already gives the seat, nil for a Hot Seat human,
 -- which it gives nothing: the whole of `level` is attached. Over a Firaxis row's
 -- own level only the steps from there are (0 is Prince, whose AI has one step
@@ -163,37 +185,18 @@ local function apply(pid, player, level, base, stock, partial, newGame)
 		player:SetProperty(difficultyKey, level + 4);
 	end
 	-- One extra Warrior a step: the whole level's, or the steps of a raise.
-	player:SetProperty(pendingKey, level - (base or 0));
+	-- Custom start eras keep their own MajorStartingUnits rows in SQL, so
+	-- omit scripted opening/city units when no CIVVIS opening unit exists.
+	local hasOpening = openingUnit() ~= nil;
+	player:SetProperty(pendingKey, hasOpening and (level - (base or 0)) or 0);
 	player:SetProperty(baseKey, base or 0);
-	player:SetProperty(citiesKey, 0);
+	if hasOpening then player:SetProperty(citiesKey, 0); end
 	said[pid] = true;
 	local fields = { { "level", number(player, levelKey) or level },
 		{ "attachments", #modifiers } };
 	if not whole then fields[#fields + 1] = { "base", base }; end
 	report(pid, "applied", fields);
 	return true;
-end
-
--- Exact games recorded the era's unit before removing the AI-only rows.
--- A raise (Lv 9 or 10) still has the original rows. Ancient saves made
--- before these parameters were introduced always used Warriors.
-local function openingUnit()
-	local era = GameInfo.Eras[GameConfiguration.GetStartEra()];
-	if era == nil then return nil; end
-	if era.EraType == "ERA_ANCIENT" then return "UNIT_WARRIOR"; end
-	if cfg.HandicapExact then
-		local row = GameInfo.GlobalParameters["CIVVIS_OPENING_" .. era.EraType];
-		return row and row.Value;
-	end
-	if cfg.HandicapSeats and GameInfo.MajorStartingUnits then
-		for row in GameInfo.MajorStartingUnits() do
-			if row.Era == era.EraType and row.AiOnly and row.NotStartTile
-				and row.MinDifficulty == "DIFFICULTY_KING" and row.DifficultyDelta == 1 then
-				return row.Unit;
-			end
-		end
-	end
-	return nil;
 end
 
 -- Resolve the civilization's or leader's replacement for this unit.
@@ -364,13 +367,13 @@ local function rowLevel(pid)
 	if type(direct) == "table" and type(direct.DifficultyType) == "string" then
 		local lvl = ROW_LEVELS[direct.DifficultyType];
 		if lvl ~= nil then return lvl, direct.DifficultyType; end
-		return nil, "its row's difficulty " .. direct.DifficultyType .. " is not a standard difficulty";
+		return nil, "its row's difficulty " .. direct.DifficultyType .. " is not a standard difficulty", direct;
 	end
 	for row in GameInfo.Difficulties() do
-		if row.Hash == id or DB.MakeHash(row.DifficultyType) == id then
+		if row.Hash == id or (DB and DB.MakeHash and DB.MakeHash(row.DifficultyType) == id) then
 			local lvl = ROW_LEVELS[row.DifficultyType];
 			if lvl ~= nil then return lvl, row.DifficultyType; end
-			return nil, "its row's difficulty " .. tostring(row.DifficultyType) .. " is not a standard difficulty";
+			return nil, "its row's difficulty " .. tostring(row.DifficultyType) .. " is not a standard difficulty", row;
 		end
 	end
 	return nil, "its row's difficulty " .. tostring(id) .. " is not a known difficulty";
@@ -383,10 +386,18 @@ end
 -- Below Prince the game pays its AI nothing, not even Prince's initial yields and XP: `false`,
 -- and the seat gets a level's whole package.
 local UNPAID = { DIFFICULTY_SETTLER = true, DIFFICULTY_CHIEFTAIN = true, DIFFICULTY_WARLORD = true };
-local function stockLevel(pid)
-	local level, difficulty = nil, nil;
-	pcall(function() level, difficulty = rowLevel(pid); end);
+local function stockLevel(pid, allowCustom)
+	local level, difficulty, custom = nil, nil, nil;
+	pcall(function() level, difficulty, custom = rowLevel(pid); end);
 	if level ~= nil then return UNPAID[difficulty] == nil and level; end
+	-- When exact opening already detached TRAIT_LEADER_MAJOR_CIV, reattach raw
+	-- stock modifiers for custom modded difficulties (e.g. Deity++) rather than
+	-- stripping Firaxis opponents to zero bonuses.
+	if allowCustom and type(custom) == "table" then
+		local idx = tonumber(custom.Index);
+		if idx ~= nil and idx < 3 then return false; end
+		return idx ~= nil and math.min(TOP_LEVEL, math.max(0, math.floor(idx - 3))) or 4;
+	end
 	local told = tonumber(cfg.HotseatFiraxisBaseLevel);
 	if told ~= nil and told >= 0 and told <= 4 and told % 1 == 0 then return told; end
 	return nil, "the game did not say the row's Difficulty";
@@ -414,7 +425,7 @@ local function turnStarted(pid, newGame)
 		end
 		if stock then
 			local why;
-			level, why = stockLevel(pid);
+			level, why = stockLevel(pid, true);
 			if level == false then return; end
 			if not level then reportOnce(pid, "refused", { { "why", why } }); return; end
 		end
@@ -481,17 +492,17 @@ local function turnStarted(pid, newGame)
 				{ "why", "this save has no AI bonuses; they are only given on a new game's first turn" } });
 			return;
 		end
-		if not openingUnit() then
-			reportOnce(pid, "refused", { { "level", level },
-				{ "why", "the game has no supported AI opening for this start era" } });
-			return;
-		end
 		-- The Workshop's unassisted Prince has a difficulty receipt but
 		-- no paid level. A stock Prince in the very same game still gets
 		-- its regular yields, XP and any enabled starting boosts.
 		if level < 0 or (exact and not stock and level == 0 and cfg.HandicapFairPrince) then
 			player:SetProperty(difficultyKey, level + 4);
 			reportOnce(pid, "applied", { { "level", level }, { "attachments", 0 } });
+			return;
+		end
+		if not exact and not openingUnit() then
+			reportOnce(pid, "refused", { { "level", level },
+				{ "why", "the game has no supported AI opening for this start era" } });
 			return;
 		end
 		if firaxis and not exact then

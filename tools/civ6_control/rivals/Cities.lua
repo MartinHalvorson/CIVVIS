@@ -833,8 +833,15 @@ end
 -- city builds first the Harbor, then the Statue: the city that is done with it first.
 function claimStatue(player, taken, atWar, finish)
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
-    local civic = statue and GameInfo.Civics[statue.PrereqCivic]
-    if not civic or not player:GetCulture():HasCivic(civic.Index) then return end
+    if not statue then return end
+    if statue.PrereqCivic then
+        local civic = GameInfo.Civics and GameInfo.Civics[statue.PrereqCivic]
+        if not civic or not player:GetCulture():HasCivic(civic.Index) then return end
+    end
+    if statue.PrereqTech then
+        local tech = GameInfo.Technologies and GameInfo.Technologies[statue.PrereqTech]
+        if not tech or not player:GetTechs():HasTech(tech.Index) then return end
+    end
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         for _, city in other:GetCities():Members() do
             if city:GetBuildings():HasBuilding(statue.Index) then return end
