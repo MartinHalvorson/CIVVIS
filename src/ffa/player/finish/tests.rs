@@ -104,6 +104,107 @@ fn early_specialization_needs_an_advantage_long_before_the_first_tourist() {
 }
 
 #[test]
+fn invest_before_tourists_only_when_the_field_leaves_room() {
+    let mut v = observed();
+    v.turn = 50;
+    let mut r = v.victory_races(0, 0);
+    r.domestic_tourists = 6;
+    r.rival_domestic = 8;
+    let mut us = EmpireReading {
+        production: 110.,
+        science: 25.,
+        culture: 22.,
+        ..Default::default()
+    };
+    let mut field = Field {
+        known: 5,
+        researchers: 1,
+        cultural_rivals: 1,
+        top_culture: 26.,
+    };
+    assert!(field.favors_culture(v.turn, &r, &us));
+    field.known = 4;
+    assert!(!field.favors_culture(v.turn, &r, &us));
+    field.known = 5;
+    field.researchers = 0;
+    assert!(!field.favors_culture(v.turn, &r, &us));
+    field.researchers = 1;
+    field.cultural_rivals = 2;
+    assert!(!field.favors_culture(v.turn, &r, &us));
+    field.cultural_rivals = 1;
+    field.top_culture = 40.;
+    assert!(!field.favors_culture(v.turn, &r, &us));
+    field.top_culture = 26.;
+    r.rival_domestic = 11;
+    assert!(!field.favors_culture(v.turn, &r, &us));
+    r.rival_domestic = 8;
+    us.production = 80.;
+    assert!(!field.favors_culture(v.turn, &r, &us));
+}
+
+#[test]
+fn a_crowded_cultural_race_needs_a_real_edge() {
+    let mut r = observed().victory_races(0, 0);
+    r.domestic_tourists = 16;
+    r.rival_domestic = 17;
+    let mut us = EmpireReading {
+        production: 170.,
+        science: 50.,
+        culture: 54.,
+        ..Default::default()
+    };
+    let mut field = Field {
+        known: 7,
+        researchers: 2,
+        cultural_rivals: 3,
+        top_culture: 75.,
+    };
+    assert!(!field.favors_culture(75, &r, &us));
+    us.culture = 78.;
+    assert!(field.favors_culture(75, &r, &us));
+    // We can also build on a close second if several rivals are
+    // outpacing our research and we have the production to invest.
+    us.science = 70.;
+    us.culture = 61.;
+    assert!(field.favors_culture(75, &r, &us));
+    field.researchers = 1;
+    assert!(!field.favors_culture(75, &r, &us));
+}
+
+#[test]
+fn compare_the_ribbon_only_for_contacts_with_reports() {
+    let mut v = observed();
+    v.turn = 50;
+    let mut r = v.victory_races(0, 0);
+    r.techs = 12;
+    let us = EmpireReading {
+        science: 25.,
+        ..Default::default()
+    };
+    let read = |v: &Game| Field::read(v, 0, &Trends::default().read(v, 0), &r, &us);
+    // Add a visible research leader and a cultural rival whose city we cannot see.
+    Arc::make_mut(&mut v.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .techs = Some(12);
+    let reports = Arc::make_mut(&mut v.observed_yield_adjustments);
+    reports.entry(1).or_default().science = 55.;
+    reports.entry(2).or_default().culture = 73.;
+    let field = read(&v);
+    assert_eq!(field.known, 2);
+    assert_eq!(field.researchers, 1);
+    assert_eq!(field.cultural_rivals, 1);
+    assert!(field.top_culture >= 73.);
+    v.players[0].met.remove(&2);
+    let field = read(&v);
+    assert_eq!(field.known, 1);
+    assert_eq!(field.cultural_rivals, 0);
+    assert!(field.top_culture < 73.);
+    Arc::make_mut(&mut v.observed_yield_adjustments).remove(&1);
+    assert_eq!(read(&v).known, 0);
+}
+
+#[test]
 fn a_large_army_without_a_captured_capital_is_not_a_finish() {
     let mut g = situation();
     for pos in [(3, 10), (4, 11), (8, 12)] {
