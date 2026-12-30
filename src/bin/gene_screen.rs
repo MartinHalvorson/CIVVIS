@@ -1291,11 +1291,18 @@ fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
 }
 
 /// The AI mods `--rival-mod` can seat in the rival chairs.
-const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE, RHAI_MOODS];
+const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE, RHAI_MOODS, RHAI_SIEGES];
 /// RHAI v5's rules, and its army, assaults and strength as live games show them.
 const RHAI_LIVE: &str = "rhai-5-live";
 /// [`RHAI_LIVE`] with wars and friendships that follow the relationship.
 const RHAI_MOODS: &str = "rhai-5-moods";
+/// [`RHAI_LIVE`] that takes our cities as often as at the ten-player table.
+const RHAI_SIEGES: &str = "rhai-5-sieges";
+
+/// Whether the chairs of rival mod `name` fight, arm and choose as live RHAI does.
+fn fights_as_live_rhai(name: &str) -> bool {
+    matches!(name, RHAI_LIVE | RHAI_MOODS | RHAI_SIEGES)
+}
 /// Combat Strength a `rhai-5-live` chair's soldiers carry over the rung's own:
 /// RHAI's extra level of Diplomatic Visibility (audit: `docs/CHEAT_SCALE.md`).
 const RHAI_LIVE_EDGE: f64 = 3.0;
@@ -1324,9 +1331,12 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 /// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
 /// follow what each chair thinks of our seat (`rival_moods`). Its
 /// `--rival-war-pace` counts from RHAI's own fit: 100 is the live rate.
+///
+/// ⭐ `rhai-5-sieges` (2026-12-30): `rhai-5-live` whose chairs attack cities at
+/// the rates of the ten-player table (`RHAI_SIEGE_RATES`), for Series 4 and 5.
 fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     match name {
-        "rhai-5" | RHAI_LIVE | RHAI_MOODS => Some(&[
+        "rhai-5" | RHAI_LIVE | RHAI_MOODS | RHAI_SIEGES => Some(&[
             "rhai5",
             "rhai5_maintenance_2",
             "rhai5_maintenance_4",
@@ -10481,7 +10491,7 @@ mod tests {
         assert_eq!(tiers("emperor"), &tiers("deity")[..2]);
         assert!(rival_mod_handicap_bundles("no-such-mod", "deity").is_empty());
         let rules = civvis::rules::Rules::shared();
-        for mod_name in ["rhai-5", RHAI_LIVE, RHAI_MOODS] {
+        for mod_name in RIVAL_MODS {
             let always = rival_mod_bundles(mod_name).expect("a rival mod of the registry");
             assert!(always.contains(&"rhai5_strategics"), "{mod_name}");
             for bundle in always

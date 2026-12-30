@@ -658,7 +658,7 @@ impl Profile {
             if !self.rivals {
                 refuse("--rival-mod sets the rival chairs' rules, so it needs --rivals");
             }
-            if (name == RHAI_LIVE || name == RHAI_MOODS)
+            if fights_as_live_rhai(name)
                 && !(self.rival_host_tactics
                     && self.rival_war_pace.is_some()
                     && self.handicap_rivals)

@@ -862,6 +862,32 @@ What it does not get right:
   left: the satellite and the Moon still come 7 turns late, and a lower price moves
   the satellite by two turns at most, so something else holds it.
 
+### `--rival-mod rhai-5-sieges`: rivals that take cities as at the ten-player table
+
+**Use this field for a rule about an army, walls or losing cities at the table of
+Series 4 and 5** (2026-12-30: ten players, a Large Pangaea, Online, BBG, five of
+our seats against five of RHAI's). `rhai-5-live` was fitted on six-player games. In
+200 seats of ours from the logged ten-player Hot Seat games we lost cities at two
+to three times its rate. `rhai-5-sieges` is `rhai-5-live` with four factors raised
+until the losses agreed (`RHAI_SIEGE_RATES` in `src/host_tactics.rs`): an assault
+starts five times as often, a unit in one strikes 1.6 times as often, soldiers close
+in 1.7 times as often, and a chair at war keeps twice the share of siege guns.
+
+| For each 100 turns a seat was at war | Turns 1-99 | 100-129 | 130 on |
+| --- | ---: | ---: | ---: |
+| Cities lost: logged | 3.4 | 3.3 | 3.9 |
+| `rhai-5-live` | 1.2 | 2.1 | 2.4 |
+| **`rhai-5-sieges`** | **3.3** | **3.4** | **5.5** |
+| Sieges begun: logged | 6.4 | 7.2 | 9.2 |
+| `rhai-5-live` | 3.8 | 4.5 | 5.0 |
+| **`rhai-5-sieges`** | **6.3** | **6.4** | **7.9** |
+
+What still differs: a simulated seat is at war about twice as much before turn 100
+(0.56 of its turns, logged 0.29), so it loses more cities in a whole game, and from
+turn 130 a war costs it more than live. Our seats win half as often as on
+`rhai-5-live` (5% of seats against 10%), so never compare a rate of wins between the
+two. It takes the flags of `rhai-5-live`.
+
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 
 **Use this field for a rule about friendship, delegations or deterrence, not for
