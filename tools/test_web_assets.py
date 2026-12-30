@@ -6643,7 +6643,7 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             self.assertIn(phrase, watch)
         play = page.split('<details class="sim-guide play">', 1)[1].split("</details>", 1)[0]
         for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war",
-                       "exact same AI brain inside our free Steam Workshop mod", "<b>Civ AI</b>", "<b>Branch</b>"):
+                       "exact same AI brain inside CIVVIS&#8217;s free Steam Workshop mod", "<b>Civ AI</b>", "<b>Branch</b>"):
             self.assertIn(phrase, play)
         fd_menu = page.split('<section class="fd-menu" id="fd-menu">', 1)[1].split("</section>", 1)[0]
         self.assertIn("without changing game rules", fd_menu)

@@ -121,7 +121,7 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]
         for phrase in (
-            "Tested in Our Simulator",
+            "Tested in the CIVVIS Simulator",
             "Verified in Real Civ VI",
             "Beats Lv 8 Deity (0% Bonuses)",
             "Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI",

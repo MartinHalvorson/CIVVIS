@@ -218,7 +218,7 @@ function workKindWords(kind, amount = 1) {
 // market's (`quick_deals`), so the market's own rows of things to buy make room.
 const DEAL_PARTS = [
   {id: "fair", title: ""},
-  {id: "dear", title: "Also for sale", note: "The least they would take, though we reckon it is worth less to you"},
+  {id: "dear", title: "Also for sale", note: "The least they would take, though CIVVIS reckons it is worth less to you"},
   {id: "later", title: "Out of reach for now", note: "The least they would take, and what is in the way"},
   {id: "never", title: "Not for sale at any price", note: "No sum buys these: the rules keep them out of every trade"},
 ];
@@ -257,7 +257,7 @@ function askingPriceCard({deal, index}, busy) {
   return `<article class="quick-deal${open ? "" : " deal-waits"}">
       <div class="deal-icon">${deal.category === "city" ? "🏙" : tradeItemIcon(deal.item)}</div>
       <div class="deal-main"><div class="deal-name">Buy ${askedGoods(deal)}</div>
-        <div class="deal-partner">${partner} · ${titleCase(deal.category)} · <span class="mutual-gain" title="The least they would take for it, and what we reckon it is worth to you">asks ${gold(deal.price)}, worth about ${gold(deal.worth)} to you</span></div>
+        <div class="deal-partner">${partner} · ${titleCase(deal.category)} · <span class="mutual-gain" title="The least they would take for it, and what CIVVIS reckons it is worth to you">asks ${gold(deal.price)}, worth about ${gold(deal.worth)} to you</span></div>
         <div class="deal-terms">${terms.join(" ")} <span class="term-arrow">→</span> ${dealTerms(deal.request, "get").join(" ")}</div></div>
       <div class="deal-action">${open
         ? `<button class="primary" onclick="acceptQuickDeal(${index}, 'asking_prices')" ${busy ? "disabled" : ""}>Accept deal</button>`

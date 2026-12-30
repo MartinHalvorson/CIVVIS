@@ -29,6 +29,21 @@ nor a general request to update documentation authorizes a README edit.
 For an authorized change, summarize the specific request on a single
 `- Owner's README request:` line in the PR's ownership block.
 
+## The project is CIVVIS, not "we"
+
+Write CIVVIS, "it" or "its" where the project would say "we", "our" or "us"
+(operator, 2026-12-30: "Lets use CIVVIS instead of "we" in our language on the
+website, code, README, whatever."). This covers the site, the Steam mod and
+the app, docs, what a tool prints, comments, commit messages and PRs.
+
+- Reword a sentence the name does not fit: "Available", not "Ours to build".
+- Keep a quotation word for word, and names in code (`ours`, `our_strength`).
+- Where several CIVVIS seats play one game, say which: "the seat", "its city".
+- Change a comment that says "we" when you edit it. Do not sweep the tree: the
+  sweep would collide with every open PR.
+
+`beta/page_words_test.py` refuses a page of the site that says "we".
+
 ## Current objective
 
 - Keep actions allowed by the applicable [CPL rules](docs/COMPETITIVE.md)

@@ -38,7 +38,7 @@ Steam Workshop subscription, with no external app required.
 | How CIVVIS works vs. Firaxis & weight-tweak mods | Start in 3 steps inside Civ VI |
 | --- | --- |
 | ![How CIVVIS AI fix works](workshop_gallery/01-how-civvis-works.jpg) | ![Start your first game in 3 steps](workshop_gallery/02-three-step-setup.jpg) |
-| **Eight distinct AI strategies** | **Tested in our simulator, verified in real Civ VI** |
+| **Eight distinct AI strategies** | **Tested in the CIVVIS simulator, verified in real Civ VI** |
 | ![Eight distinct strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
 | **Built-in tools, victory threat alerts & offline Your Elo** | **Independent AI bonuses (zero-bonus Prince to Deity+2)** |
 | ![Built-in tools, victory threat alerts, and offline Your Elo](workshop_gallery/05-in-game-tools-and-alerts.jpg) | ![Independent AI bonuses from zero-bonus Prince to Deity+2](workshop_gallery/06-independent-ai-bonuses.jpg) |
@@ -290,7 +290,7 @@ These were Hot Seat games with desktop CIVVIS in fixed seats and RHAI
 5.222 Beta. The series did not test Single Player Workshop turn times.
 
 If a game with other mods goes wrong, switch the others off under **Additional
-Content → Mods**, add them back a few at a time, and tell us on the Workshop page
+Content → Mods**, add them back a few at a time, and report it on the Workshop page
 which one clashes.
 
 ### Multiplayer

@@ -596,7 +596,7 @@ class TournamentsPage(unittest.TestCase):
             'line.append(el("span", "tour-no", t.description || "Benchmark"));',
             # Whether it is being played is read off the ledger, like a
             # tournament's (`resting`).
-            '"Our official benchmark against the Firaxis AI"',
+            '"CIVVIS’s official benchmark against the Firaxis AI"',
             '(benchmark.resting ? ", paused" : ", played whenever no tournament is")',
             ': "Nothing is scheduled.";',
         ):
