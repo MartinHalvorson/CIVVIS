@@ -3322,7 +3322,7 @@ pub(crate) const BUILDER_ROUTE_ATTEMPTS: usize = 2;
 /// all. A seat's draws follow from the game's seed and the seat alone.
 const X_FACTORS: &[&[&str]] = &[
     &["liang", "moksha"],
-    &["colosseum"],
+    &["colosseum", "colosseum_plan"],
     &["goddess_of_festivals", "fertility_rites"],
     &["audience_chamber"],
     &["monfirst"],

@@ -228,8 +228,10 @@ impl AdvancedAi {
 
     /// See the module: the Entertainment Complex, the Arena, the Colosseum.
     pub(super) fn claim_the_colosseum(&self, g: &mut Game, pid: usize) {
-        if !self.duel_grows_first(g, pid)
-            || g.turn < at_this_speed(g, COLOSSEUM_FROM)
+        // EXPERIMENT: the same three builds at the ten-player table, from turn 45.
+        let crowd = self.base.x_set("colosseum_plan") && g.player_city_ids(pid).len() >= 4;
+        if !(crowd || self.duel_grows_first(g, pid))
+            || g.turn < at_this_speed(g, if crowd { 45 } else { COLOSSEUM_FROM })
             || g.map
                 .tiles
                 .values()
@@ -252,6 +254,9 @@ impl AdvancedAi {
         }
         let displaced = head.map_or_else(|| "nothing".to_string(), Self::plain_item);
         let name = Self::plain_item(&item);
+        if std::env::var_os("X_LOG").is_some() {
+            eprintln!("XCOL {pid} {city} {name} {}", g.turn);
+        }
         if g.apply(pid, &Action::Produce { city, item }).is_ok() {
             think!(self.journal(), Economy, Decision,
                    "{} starts {name} on the way to the Colosseum", g.cities[&city].name;
