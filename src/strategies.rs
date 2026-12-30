@@ -1802,9 +1802,8 @@ mod tests {
         }
     }
 
-    /// Two entrants, one winning three head-to-head games in four: the fit
-    /// must put them the Elo distance apart that predicts three in four once
-    /// the two imaginary games each are counted (4 wins to 2).
+    /// The strategies rated with bonuses are the ones that play for a victory,
+    /// without those that play only where they are asked for by name.
     #[test]
     fn the_strategies_rated_with_bonuses_are_the_lanes_and_sit_evenly() {
         let lanes: BTreeSet<&str> = ROSTER
@@ -1894,6 +1893,9 @@ mod tests {
         assert!((500.0..1000.0).contains(&unbeaten), "{unbeaten}");
     }
 
+    /// Two entrants, one winning three head-to-head games in four: the fit
+    /// must put them the Elo distance apart that predicts three in four once
+    /// the two imaginary games each are counted (4 wins to 2).
     #[test]
     fn a_head_to_head_record_fits_its_elo_expectation() {
         let mut tables = Vec::new();
