@@ -6508,10 +6508,6 @@ pub struct AdvancedAi {
     /// there, before the positions plan holds that soldier back. See
     /// `advanced/emptied_camp_is_taken.rs`. Off by default.
     emptied_camp_is_taken: bool,
-    /// `siege-assault-turn-solver`: joint same-turn city capture, river-aware
-    /// ZoC siege ring seal, and 2-ply counter-fire survival inside
-    /// `plan_battle`. See `advanced/siege_assault_solver.rs`. Off by default.
-    siege_assault_turn_solver: bool,
     /// `first-ship-closes-the-dark-age`: a seat one or two Era Score short of
     /// a Normal Age before the era closes trains or buys its first ship, a
     /// 2-point Historic Moment. See `advanced/first_ship_closes_the_age.rs`.
@@ -8165,6 +8161,10 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `siege-assault-turn-solver`: joint same-turn city capture, river-aware
+    /// ZoC siege ring seal, and 2-ply counter-fire survival inside
+    /// `plan_battle`. See `advanced/siege_assault_solver.rs`. Off by default.
+    siege_assault_turn_solver: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
