@@ -2028,7 +2028,7 @@ class Drawn(unittest.TestCase):
 
     def test_player_standings_and_self_play_lanes_have_playbook_and_bonus_tooltips(self):
         page = (ROOT / "beta" / "tournaments.html").read_text(encoding="utf-8")
-        for key in ("LeapOfFaith", "CultureShock", "MoonshotMaven", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime", "ScoreToSettle"):
+        for key in ("LeapOfFaith", "CultureShock", "MoonshotMaven", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime", "RunUpTheScore"):
             self.assertIn(f"{key}: ", page)
         self.assertIn("const playerTip = (p) =>", page)
         self.assertIn("if (tip) playerCell.title = tip;", page)
