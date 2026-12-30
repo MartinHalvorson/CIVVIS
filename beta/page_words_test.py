@@ -18,6 +18,7 @@ to it the day it is added.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import unittest
@@ -128,6 +129,29 @@ def says_we(name: str, text: str) -> list[str]:
     return said
 
 
+#: Site data files rendered directly into pages (tournaments and chronology).
+SITE_DATA = (HERE.parent / "data" / "chronology.json", HERE.parent / "data" / "tournaments.json")
+DATA_METADATA_KEYS = frozenset(("_doc", "about", "provenance"))
+
+
+def data_says_we(name: str, obj: object, path: str = "") -> list[str]:
+    """Rendered string fields of a site JSON data file that say "we", "our" or
+    "us" to a visitor. Metadata blocks (`_doc`, `about`, `provenance`) quote
+    the operator and are not rendered on the page."""
+    said = []
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key in DATA_METADATA_KEYS:
+                continue
+            said.extend(data_says_we(name, value, f"{path}.{key}" if path else key))
+    elif isinstance(obj, list):
+        for index, value in enumerate(obj):
+            said.extend(data_says_we(name, value, f"{path}[{index}]"))
+    elif isinstance(obj, str) and WE.search(obj):
+        said.append(f"{name}:{path}: {obj}")
+    return said
+
+
 class TheSiteSaysCivvis(unittest.TestCase):
     """Operator, 2026-12-30: "Lets use CIVVIS instead of "we" in our language
     on the website, code, README, whatever." """
@@ -135,6 +159,11 @@ class TheSiteSaysCivvis(unittest.TestCase):
     def test_no_page_says_we(self):
         self.assertGreater(len(SPOKEN), 20, "the pages moved: nothing was read")
         said = [line for path in SPOKEN for line in says_we(path.name, path.read_text(encoding="utf-8"))]
+        self.assertEqual(said, [], "say CIVVIS (or it, its) instead")
+
+    def test_no_site_data_says_we(self):
+        said = [line for path in SITE_DATA
+                for line in data_says_we(path.name, json.loads(path.read_text(encoding="utf-8")))]
         self.assertEqual(said, [], "say CIVVIS (or it, its) instead")
 
     def test_a_page_that_says_we_is_caught(self):
