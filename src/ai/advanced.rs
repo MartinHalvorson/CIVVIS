@@ -9929,13 +9929,15 @@ mod clean_the_city_center;
 /// At the ten-player table a Religion seat's spreaders set out sooner and
 /// from nearer. See `advanced/large_table_missions.rs`.
 mod large_table_missions;
-mod league_autocracy;
 mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
 mod last_orders;
 /// `launched-racer-yields-the-capital`: see `advanced/launched_racer.rs`.
 mod launched_racer;
+/// Under the league's rules the first real government is Autocracy. See
+/// `advanced/league_autocracy.rs`.
+mod league_autocracy;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
