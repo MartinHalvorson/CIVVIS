@@ -62,10 +62,11 @@ def inputs() -> list[str]:
 
 
 PAGE = 65536
-# The deepest turn of a recorded game, up to turn 150, used half of this. The
-# stack lies below everything else, so a deeper one stops with an error. Every
-# rival has a stack of its own, and Lua takes four times its size for it.
-STACK = 1 << 19
+# The deepest turn of the recorded games used 282 KB of this, late on a Huge
+# map. The stack lies below everything else, so a deeper one stops with an
+# error. Every rival has a stack of its own, and Lua takes four times its size
+# for it.
+STACK = 5 << 17
 
 PRIME = r"""
 const fs = require("fs");
@@ -183,8 +184,14 @@ def build(output: Path, jobs: int, *, symbols: bool = False) -> None:
     cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
     flags = ["-C", "target-feature=-multivalue,-reference-types", "-C", f"link-arg=-zstack-size={STACK}",
              f"--remap-path-prefix={ROOT}=/civvis", f"--remap-path-prefix={cargo}=/cargo"]
-    env = dict(os.environ, CARGO_PROFILE_RELEASE_OPT_LEVEL="s", CARGO_PROFILE_RELEASE_LTO="off",
-               CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16", CARGO_PROFILE_RELEASE_PANIC="abort",
+    # What runs in Civ VI is this module as Lua, where a call costs far more
+    # than in the module itself. One unit with full LTO leaves fewer of them:
+    # on 53 recorded turns the pages took 15% fewer instructions and 19% fewer
+    # cycles than with 16 units and no LTO, at the same size. Thin LTO saved
+    # 10%. Levels 2 and 3 with full LTO saved 9-10% and made the pages 40%
+    # larger.
+    env = dict(os.environ, CARGO_PROFILE_RELEASE_OPT_LEVEL="s", CARGO_PROFILE_RELEASE_LTO="fat",
+               CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1", CARGO_PROFILE_RELEASE_PANIC="abort",
                CARGO_PROFILE_RELEASE_STRIP="symbols",
                CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags))
     subprocess.run(["cargo", "rustc", "--locked", "--release", "--bin", BINARY,
