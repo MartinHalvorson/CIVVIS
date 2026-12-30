@@ -775,12 +775,20 @@ class Function:
                 self.emit(f"x={q}")
                 q = "x"
             self.emit(f"z={q}%4")
-            self.emit(f"y=m[({q}-z)/4]")
-            if bits == 16:
+            read = f"y=m[({q}-z)/4]"
+            if self.here.depth:
+                # The first byte or low half needs only a remainder. In
+                # loops it pays to skip the word adjustment and shift.
+                rest = (f"{out.lo}=(y-y%65536)/65536" if bits == 16 else
+                        f"z=W[z] {out.lo}=(y-y%z)/z%256")
+                self.emit(f"if z==0 then {out.lo}=m[{q}/4]%{size} else {read} {rest} end")
+            elif bits == 16:
                 # A naturally aligned half word starts at byte zero or two.
                 # Lua treats zero as true, so even a zero low half wins here.
+                self.emit(read)
                 self.emit(f"{out.lo}=z==0 and y%65536 or (y-y%65536)/65536")
             else:
+                self.emit(read)
                 self.emit("z=W[z]")
                 self.emit(f"{out.lo}=(y-y%z)/z%{size}")
         out.top = size - 1
@@ -915,6 +923,13 @@ class Function:
                  base=base)
             return
         if op == "sub" and a.cond and b.cond:
+            # The ordering of strings uses (x > 0) - (x < 0) on the same
+            # signed word. Select -1, 0 or 1 without forming two flags.
+            if (negative := re.fullmatch(rf"([vstw]\d+)>={S}", b.cond)):
+                x = negative[1]
+                if a.cond == f"({x}>=1 and {x}<{S})":
+                    done(f"({x}>={S} and {W-1} or {x}~=0 and 1 or 0)")
+                    return
             m = THREE.fullmatch(a.cond + "|" + b.cond)
             if m:
                 self.temps = True
@@ -1239,6 +1254,34 @@ class Function:
         self.stack = keep
         return r
 
+    def bit_test(self) -> bool:
+        """A variable right shift followed by a test of its least significant bit."""
+        r = self.r
+        if self.here.count + 3 > 512:
+            return False
+        if r.data.startswith(b"\xa7\x41\x01\x71", r.pos):    # wrap, i32.const 1, and
+            test = ">="
+        elif r.data.startswith(b"\x42\x01\x83\x50", r.pos):  # i64.const 1, and, eqz
+            test = "<"
+        else:
+            return False
+        r.pos += 4
+        self.here.count += 3
+        self.atom(2)
+        self.atom(1)
+        v, shift = self.stack[-2:]
+        del self.stack[-2:]
+        out = self.result_slot(I32)
+        # A word read past the end of memory is nil. Both halves must
+        # be valid even when we only want a bit in the other half.
+        self.emit(f"if not ({v.lo} and {v.hi} and {shift.lo} and {shift.hi}) then M.trap() end")
+        # Division by a power of two is exact. The selected bit is the
+        # units bit of the quotient, regardless of the fractional part.
+        n = shift.lo
+        self.emit(f"{out.lo}=({n}%64<32 and {v.lo} or {v.hi})/P[{n}%32]%2")
+        self.push(flag(f"{out.lo}{test}1", out.deps))
+        return True
+
     def binary64(self, op: str) -> None:
         # Keep the XORs visible to zero_pair until the following i64.eqz.
         # Their arguments were already put in registers by the XOR itself.
@@ -1314,6 +1357,8 @@ class Function:
             self.push(flag(cond, deps))
             return
         a, b = self.stack[-2], self.stack[-1]
+        if op == "shr_u" and not b.lo.isdigit() and self.bit_test():
+            return
         if name in ("shl", "shr", "rotl", "rotr") and b.lo.isdigit():
             n = int(b.lo) % 64
             self.stack.pop()
@@ -1359,6 +1404,19 @@ class Function:
                     hi = self.both("shr_s", h, word(n)).lo
             self.stack.pop()
             self.push(Value(I64, lo, hi))
+            return
+        if op == "shl" and a.lo == "1" and a.hi == "0":
+            # A one-bit mask needs a power of two in just one word.
+            # Capture the count before overwriting either result slot.
+            b = self.atom(1)
+            del self.stack[-2:]
+            out = self.result_slot(I64)
+            if b.hi != "0":
+                self.emit(f"if not ({b.lo} and {b.hi}) then M.trap() end")
+            self.emit(f"{out.lo}={b.lo}%64")
+            self.emit(f"if {out.lo}<32 then {out.lo}=P[{out.lo}] {out.hi}=0 "
+                      f"else {out.hi}=P[{out.lo}-32] {out.lo}=0 end")
+            self.stack.append(out)
             return
         # For a known small factor the carry fits exactly, as in N.mul64.
         # The high sum is at most (W-1)*(bl+bh) + bl <= 2**53. Read both
