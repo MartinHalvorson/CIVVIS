@@ -1253,7 +1253,7 @@ mod nihithaw;
 mod plunder;
 mod range;
 pub use range::RouteWay;
-pub(super) use range::TradeReaches;
+pub(super) use range::{TradeReaches, TradeWays};
 #[cfg(test)]
 mod range_tests;
 #[cfg(test)]
