@@ -197,7 +197,7 @@ pub(crate) struct QueryTables {
     pub(in crate::game) powered: Table<u32, bool>,
     pub(in crate::game) national_parks: Table<usize, Vec<(u32, [Pos; 4])>>,
     /// Where each empire's regional buildings stand and how far they reach.
-    pub(in crate::game) regional_slots: Table<usize, Arc<Vec<RegionalSlot>>>,
+    pub(in crate::game) regional_slots: Table<usize, Arc<amenities::RegionalSlots>>,
     /// Each empire's Wonders, added up for every effect at the first ask.
     pub(in crate::game) wonder_effects: Table<usize, FastMap<Name, f64>>,
     /// `city_tourism`: a Trader's price for every pair of cities asks it.
