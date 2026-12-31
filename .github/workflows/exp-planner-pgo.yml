@@ -15,23 +15,24 @@ jobs:
     steps: &setup
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: .github/lab
-      - run: cp .github/lab/planner_pgo.py "$RUNNER_TEMP/planner_pgo.py"
-      - uses: actions/checkout@v4
-        with:
           ref: d1d80b176ee178368a1c2db5b58383546586ffef
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
             !/docs/eval/
             !/docs/gene_screens/
+      - uses: actions/checkout@v4
+        with:
+          path: lab-files
+          sparse-checkout: .github/lab
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
           components: llvm-tools
       - run: |
-          bash .github/scripts/install-apt-packages.sh lua5.1
-          cp "$RUNNER_TEMP/planner_pgo.py" planner_pgo.py
+          sudo apt-get install -y -q lua5.1 > /dev/null || { sudo apt-get update -q && sudo apt-get install -y -q lua5.1; }
+          mv lab-files/.github/lab/planner_pgo.py . && rm -rf lab-files
+          ls tests/fixtures/differential/live_mirror*events.jsonl
       - if: github.job == 'count'
         run: PYTHONPATH=tools python3 planner_pgo.py count profile
       - if: github.job == 'count'

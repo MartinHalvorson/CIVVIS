@@ -1,5 +1,5 @@
 """planner_pgo.py count OUT | build VARIANT PROFILE OUT: is the mod's planner cheaper built from a record of games?
-Lab only. `count` compiles the planner with a counter on every branch and plays the repository's recordings;
+Lab only: never merged. `count` compiles the planner with a counter on every branch and plays the repository's recordings;
 `build` compiles it one way, translates it to Lua and counts the Lua instructions of every recorded decision."""
 import hashlib, json, os, struct, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
