@@ -9959,6 +9959,8 @@ mod league_autocracy;
 /// At a league table of ten a Science seat goes for the Colosseum early. See
 /// `advanced/league_colosseum.rs`.
 mod league_colosseum;
+/// And sends its Traders to Pingala's city. See `advanced/league_hub.rs`.
+mod league_hub;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
