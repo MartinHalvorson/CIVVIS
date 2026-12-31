@@ -6492,9 +6492,15 @@ flat maps and on the globe, line for line.
 
 | Change | Instructions |
 | --- | ---: |
+| a Trader's routes are looked for when the seat asks about them (#13356) | -2.34% |
+| what holds for a whole empire, tour or review is read once (#13388) | -1.81% |
+| a seat asks only for what it uses (#13384) | -1.75% |
 | a rival's kept numbers outlive a deal, an ally's cards and a missionary (#13311) | -1.43% |
 | dear questions are asked only where the answer is read (#13247) | -1.60% |
 | a card that pays Amenities reads again only the cities whose mood it moves (#13240) | -1.1% |
+| six small savings that look something up once (#13323) | -1.09% |
+| a raider's reach on a globe, an army's strength, Faith's list, units in sight (#13375) | -1.06% |
+| a Trader is bought in the cheapest safe city, a route shows its own way (#13363) | -1.01% |
 | which cities a regional building reaches is measured once (#13289) | -0.61% |
 | a Settler near home and a soldier after a civilian ask the cheap question first (#13238) | -0.56% |
 | whether a land road exists is asked of the kept land areas first (#13245) | -0.54% |
@@ -6514,6 +6520,18 @@ only in WebAssembly: 1.27% to 0.70% of a late turn in the browser.
 - A dear question asked before the cheap one that settles it.
 - The stamp of a kept answer that holds more than the answer reads.
 - Work that does not change inside a loop, done again for each item.
+- An answer prepared for every item though few are asked about: a Trader's routes
+  from every city, a price for every policy card. Keep the board the question was
+  about (a copy costs about 30,000 instructions, and one copy of every city if the
+  real board's cities change while it is held) and answer from it when asked.
+- A whole family of actions listed to use one kind of them.
+- A row of numbers copied where a pointer to it was meant: `let mut row = match ...
+  { Some(kept) => Cow::Borrowed(kept), ... }` moves the whole `Cow`, as large as
+  the row, out of the variable again.
+
+⚠ A `Game` is about 7,700 bytes. Past 8,192 the C library copies with `rep movsb`,
+which callgrind counts byte by byte: a field that takes the struct over that line
+looks like a loss of its own. Keep new tables behind a pointer.
 
 ### Counted and left out
 

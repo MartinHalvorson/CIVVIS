@@ -153,14 +153,21 @@ impl Game {
     /// What `pid`'s government pays, with the cards of those it has left. Few players
     /// hold such a card, so for most this is the ruleset's own row and no copy of it.
     pub fn gov_effects(&self, pid: usize) -> Cow<'_, crate::rules::GovEffects> {
-        let mut effects = match self.player_gov_spec(pid) {
-            Some(government) => Cow::Borrowed(&government.effects),
-            None => Cow::Owned(Default::default()),
+        let government = self.player_gov_spec(pid);
+        let mut legacies = self.government_legacies(pid);
+        let Some(first) = legacies.next() else {
+            // Returned where it is made: a row moved out of a variable is copied whole,
+            // though only a pointer to it is meant.
+            return match government {
+                Some(government) => Cow::Borrowed(&government.effects),
+                None => Cow::Owned(Default::default()),
+            };
         };
-        for left in self.government_legacies(pid) {
-            effects.to_mut().add_legacy(left);
+        let mut effects = government.map(|own| own.effects).unwrap_or_default();
+        for left in std::iter::once(first).chain(legacies) {
+            effects.add_legacy(left);
         }
-        effects
+        Cow::Owned(effects)
     }
 
     pub fn has_policy(&self, pid: usize, name: &str) -> bool {

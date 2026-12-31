@@ -74,8 +74,8 @@ mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
-pub(in crate::game) use tile_yields::CityTileBonuses;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
+pub(in crate::game) use tile_yields::{CityTileBonuses, EmpireTileBonuses};
 
 #[cfg(test)]
 mod farmed_floodplain_tests;

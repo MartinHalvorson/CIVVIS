@@ -263,7 +263,7 @@ fn a_bare_encampment_beside_our_city_does_not_outrank_the_walls_under_the_gene()
             ai.air_strike_value(&g, 0, bomber, camp, &plan()) > 0.0,
             "fixture: the Encampment strike is worth something"
         );
-        let choice = ai.siege_wall_sortie(&g, 0, bomber, &legal, &plan());
+        let choice = ai.siege_wall_sortie(&g, 0, &ai.air_sorties(&g, 0, bomber, &legal, &plan()));
         let expected = if gene { enemy_at } else { camp };
         assert_eq!(
             choice,
@@ -289,7 +289,7 @@ fn a_soldier_in_the_encampment_beside_our_city_still_takes_the_guard_slot() {
     ai.enable_bombers_open_the_siege_walls();
     ai.enable_wall_sortie_skips_the_encampment();
     let legal = g.legal_doctrine_actions(0, bomber);
-    let choice = ai.siege_wall_sortie(&g, 0, bomber, &legal, &plan());
+    let choice = ai.siege_wall_sortie(&g, 0, &ai.air_sorties(&g, 0, bomber, &legal, &plan()));
     assert!(
         matches!(choice, Some(Action::AirStrike { target, .. } | Action::PriorityTarget { target, .. }) if target == camp),
         "the soldier in the Encampment is struck first: {choice:?}"

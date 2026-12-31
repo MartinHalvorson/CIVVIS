@@ -232,6 +232,21 @@ fn what_a_city_adds_to_its_tiles_is_asked_anew_once_the_board_may_have_changed()
     assert!(g.memo.tile_bonuses.get(&first).is_none());
 }
 
+/// What the empire adds is worked out for one of its cities and serves them all.
+#[test]
+fn what_an_empire_adds_to_tiles_is_asked_once_for_all_its_cities() {
+    let (mut g, first) = city_on("coast");
+    let second = g.place_city(0, (24, 12), None);
+    let rival = g.place_city(1, (4, 4), None);
+    let _memo = g.query_memo();
+    let of = |city: u32| {
+        g.modeled_tile_yields(g.cities[&city].pos);
+        Arc::clone(&g.memo.tile_bonuses.get(&city).unwrap().empire)
+    };
+    assert!(Arc::ptr_eq(&of(first), &of(second)));
+    assert!(!Arc::ptr_eq(&of(first), &of(rival)));
+}
+
 /// A policy trace notes each card a reading asks about, kept answers or not.
 /// The one that pays a city's tiles is the league's Resource Management.
 #[test]
