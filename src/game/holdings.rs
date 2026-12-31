@@ -2,6 +2,7 @@
 //! what its city-states, its Great Merchants and its deals add or take away.
 
 use super::*;
+use crate::world::{TileBits, TileGrid};
 use std::cell::RefCell;
 use std::sync::Weak;
 
@@ -25,6 +26,47 @@ impl Copies {
 
     fn kinds(&self) -> impl Iterator<Item = Name> + '_ {
         self.0.iter().map(|&(kind, _)| kind)
+    }
+}
+
+/// Whose land was counted: the seat's cities, each with the tiles it owns.
+#[derive(PartialEq, Eq)]
+struct ConnectedKey {
+    rules: usize,
+    cities: u64,
+    seat: usize,
+}
+
+/// [`Game::connected_resources`] as counted once.
+struct Connected {
+    key: ConnectedKey,
+    /// Keeps the address in `key` from being given to other rules.
+    _rules: Weak<crate::rules::Rules>,
+    /// The state of the grid on which `copies` is known to hold.
+    tiles: u64,
+    /// The tiles that were read.
+    land: TileBits,
+    copies: Arc<Copies>,
+}
+
+impl Connected {
+    /// Whether none of the tiles read has been opened for writing on the way to
+    /// `grid` as it is now, and if so, remember that it holds here.
+    #[inline]
+    fn land_still_is(&mut self, grid: &TileGrid) -> bool {
+        let now = grid.state_id();
+        if self.tiles == now {
+            return true;
+        }
+        let Some(written) = grid.single_writes_since_state(self.tiles) else {
+            return false;
+        };
+        let mut written = written.iter().filter_map(|&(_, _, at)| grid.index_of(at?));
+        if written.any(|index| self.land.contains(index)) {
+            return false;
+        }
+        self.tiles = now;
+        true
     }
 }
 
@@ -197,61 +239,62 @@ impl Game {
         })
     }
 
-    /// What the seat's cities have connected, seen or not. Kept while the tiles
-    /// and its cities are as they were.
+    /// What the seat's cities have connected, seen or not. Kept while its cities
+    /// and the tiles of their land are as they were.
     pub(super) fn connected_resources(&self, seat: usize) -> Arc<Copies> {
-        #[derive(PartialEq, Eq)]
-        struct Key {
-            rules: usize,
-            tiles: u64,
-            cities: u64,
-            seat: usize,
-        }
-        struct Kept {
-            key: Key,
-            /// Keeps the address in `key` from being given to other rules.
-            _rules: Weak<crate::rules::Rules>,
-            copies: Arc<Copies>,
-        }
-        const PLACES: usize = 256;
+        /// Room for the board and the views taken of it, which share the table.
+        const WAYS: usize = 4;
+        const SETS_LOG2: u32 = 6;
         thread_local! {
-            static KEPT: RefCell<Vec<Option<Kept>>> =
-                RefCell::new(std::iter::repeat_with(|| None).take(PLACES).collect());
+            static KEPT: RefCell<Vec<[Option<Connected>; WAYS]>> = RefCell::new(
+                std::iter::repeat_with(Default::default)
+                    .take(1 << SETS_LOG2)
+                    .collect(),
+            );
         }
-        let key = Key {
+        let grid = &self.map.tiles;
+        if grid.state_id() == 0 {
+            return Arc::new(self.connected_resources_uncached(seat).0);
+        }
+        let key = ConnectedKey {
             rules: Arc::as_ptr(&self.rules) as usize,
-            tiles: self.map.tiles.state_id(),
             cities: self.cities.with_vision_stamps(|stamps| stamps.owned(seat)),
             seat,
         };
-        if key.tiles == 0 {
-            return Arc::new(self.connected_resources_uncached(seat));
-        }
-        // The stamp of its cities is a hash already, and tells seats apart.
-        let place = (key.cities ^ key.tiles.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 56;
         KEPT.with(|kept| {
-            let place = &mut kept.borrow_mut()[place as usize];
-            match place {
-                Some(kept) if kept.key == key => Arc::clone(&kept.copies),
-                _ => {
-                    let copies = Arc::new(self.connected_resources_uncached(seat));
-                    *place = Some(Kept {
-                        key,
-                        _rules: Arc::downgrade(&self.rules),
-                        copies: Arc::clone(&copies),
-                    });
-                    copies
+            // The stamp of its cities is a hash already, and tells seats apart.
+            let set = &mut kept.borrow_mut()[(key.cities >> (64 - SETS_LOG2)) as usize];
+            for kept in set.iter_mut().flatten() {
+                if kept.key == key && kept.land_still_is(grid) {
+                    debug_assert_eq!(*kept.copies, self.connected_resources_uncached(seat).0);
+                    return Arc::clone(&kept.copies);
                 }
             }
+            let (copies, land) = self.connected_resources_uncached(seat);
+            let copies = Arc::new(copies);
+            set.rotate_right(1);
+            set[0] = Some(Connected {
+                key,
+                _rules: Arc::downgrade(&self.rules),
+                tiles: grid.state_id(),
+                land,
+                copies: Arc::clone(&copies),
+            });
+            copies
         })
     }
 
-    fn connected_resources_uncached(&self, seat: usize) -> Copies {
+    /// [`Self::connected_resources`] counted, and the tiles read for it.
+    fn connected_resources_uncached(&self, seat: usize) -> (Copies, TileBits) {
+        let grid = &self.map.tiles;
         let mut copies = Copies::default();
+        let mut land = TileBits::with_capacity(grid.len());
         self.cities.with_ids_for_owner(seat, |cids| {
             for city in cids.iter().map(|cid| &self.cities[cid]) {
                 for &at in &city.owned_tiles {
-                    let tile = &self.map.tiles[&at];
+                    let index = grid.index_of(at).expect("a city's land is on the map");
+                    land.insert(index);
+                    let tile = &grid.values().as_slice()[index];
                     let connected = tile.resource.filter(|&resource| {
                         self.tile_connects_resource(tile, resource, at == city.pos)
                     });
@@ -261,7 +304,7 @@ impl Game {
                 }
             }
         });
-        copies
+        (copies, land)
     }
 
     /// Copies of a luxury the host counts for the seat beyond this board's own.

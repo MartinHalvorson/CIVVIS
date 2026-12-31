@@ -9290,6 +9290,28 @@ impl Counters {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
     }
 
+    /// Those five counters, in the order named above. Only one that may exist is
+    /// looked up.
+    pub(crate) fn gp_building_yield_rules(&self) -> [i64; 5] {
+        [
+            (RULE_HOT_GP_LIBRARY, "great_person:library_science"),
+            (RULE_HOT_GP_UNIVERSITY, "great_person:university_science"),
+            (
+                RULE_HOT_GP_RESEARCH_LAB,
+                "great_person:research_lab_science",
+            ),
+            (RULE_HOT_GP_WORKSHOP, "great_person:workshop_culture"),
+            (RULE_HOT_GP_FACTORY, "great_person:factory_production"),
+        ]
+        .map(|(bit, key)| {
+            if self.rule_hot_mask & bit == 0 {
+                0
+            } else {
+                self.rules.get(key).copied().unwrap_or(0)
+            }
+        })
+    }
+
     /// True if a Great Person may have changed this seat's ships.
     #[inline]
     pub(crate) fn has_seafarer_rules(&self) -> bool {
