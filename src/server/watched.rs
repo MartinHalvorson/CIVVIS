@@ -265,7 +265,7 @@ impl Session {
     ///
     /// Whatever changes the world or its agents from outside lets go of the
     /// copy, as it does of the marks ahead ([`Session::trail_parts`]).
-    pub(crate) fn take_turn_ahead(&mut self) -> bool {
+    pub fn take_turn_ahead(&mut self) -> bool {
         let now = (self.game.turn, self.game.current);
         let Some(preview) = &mut self.trail.preview else {
             return false;
