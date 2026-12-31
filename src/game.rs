@@ -2954,6 +2954,8 @@ pub struct QueryCache {
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
+    /// Which of its regional buildings reach each city of a player.
+    regional_reaches: amenities::KeptRegionalReaches,
     /// The cities each city's Trade Routes reach (`Game::trade_route_reaches`).
     trade_reaches: std::cell::RefCell<trade_routes::TradeReaches>,
     /// The attack-envelope key's fold over the units (every unit but one
@@ -3415,6 +3417,7 @@ impl Clone for QueryCache {
             ),
             adj_yield_neighbors: std::cell::RefCell::new(self.adj_yield_neighbors.borrow().clone()),
             minor_suzerain_fold: std::cell::Cell::new(self.minor_suzerain_fold.get()),
+            regional_reaches: std::cell::RefCell::new(self.regional_reaches.borrow().clone()),
             ..QueryCache::default()
         }
     }
