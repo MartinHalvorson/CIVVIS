@@ -457,6 +457,84 @@ end
 local HOTSEAT = { CivvisDecides = true, Hotseat = true, HotseatSeats = { 0, 1 },
                   HotseatHumanSeats = {}, RunTag = "table" }
 do
+    -- Series 5 Game 10, turn 143. The special session submitted an empty
+    -- ballot, then its completion arrived while PlayerChange still held the
+    -- game paused. The player stayed active with Next Turn enabled.
+    local function session()
+        local cfg = { CivvisDecides = true, Hotseat = true, HotseatFreeForAll = true,
+            HotseatWatch = true, HotseatSeats = {0, 2}, HotseatHumanSeats = {},
+            SeatLongTurnSeconds = 600, RunTag = "congress" }
+        local h = seatHost(cfg)
+        h.turn, h.segment, h.sent = 143, 740505537, true
+        h.env.DB = { MakeHash = function(name)
+            assert(name == "TURNSEG_WORLDCONGRESS_2")
+            return 740505537
+        end }
+        h.env.Game.GetCurrentTurnSegment = function() return h.segment end
+        h.run = function(seconds)
+            for _ = 1, seconds do h.second(true) end
+        end
+        return h, cfg
+    end
+    local h = session()
+    h.game_paused = true
+    h.run(20)
+    h.game_paused = false
+    h.run(12)
+    assert(#h.requests == 0, "the pause buys no time towards a retry")
+    h.run(1)
+    assert(#h.requests == 1, "ask again when an already sent Congress turn is still playable")
+    assert(h.requests[1].action == "ACTION_ENDTURN" and h.requests[1].reason == nil,
+        "only the ordinary Next Turn request")
+    assert(#h.kinds("congress_end_retry") == 1 and not h.walks, "one report without a unit or notification scan")
+    h.active = false
+    h.run(2)
+    h.active = true
+    h.run(25)
+    assert(#h.requests == 1, "an inactive pulse does not allow another retry on this turn")
+    h.turn = 148
+    h.run(13)
+    assert(#h.requests == 2, "a later special session has its own wait")
+
+    for _, stop in ipairs({
+        function(a) a.sent = false end,
+        function(a) a.segment = -1255512453 end,
+        function(a) a.segment = nil end,
+        function(a) a.env.DB = nil end,
+        function(a) a.env.UI.CanEndTurn = function() return false end end,
+        function(a) a.core_busy = true end,
+        function(a) a.processing = true end,
+        function(a) a.env.ExposedMembers.CivvisEventLocks = { count = 1 } end,
+        function(a) a.paused = true; a.handover_hidden = false; a.dialog_hidden = false end,
+        function(a) a.game_paused = true end,
+        function(a) a.env.GameConfiguration.IsPaused = nil end,
+        function(a) a.handover_hidden, a.dialog_hidden = false, false end,
+        function(a) a.end_game_hidden = false end,
+        function(a) a.env.ExposedMembers.CivvisOperatorHold = true end,
+        function(a) a.local_player = 1 end,
+        function(a, cfg) cfg.HotseatHumanSeats = { 0 } end,
+        function(a, cfg) cfg.HotseatStubSeats = { 0 } end,
+        function(a, cfg) cfg.HotseatWatch = false end,
+        function(a, cfg) cfg.HotseatFreeForAll = false end,
+    }) do
+        local a, cfg = session()
+        a.run(10)
+        stop(a, cfg)
+        a.run(18)
+        assert(#a.requests == 0 and #a.kinds("congress_end_retry") == 0)
+    end
+    local idle = session()
+    for _ = 1, 20 do idle.second(false) end
+    assert(#idle.requests == 0, "no request without the seat controller")
+    local busy = session()
+    busy.run(11)
+    busy.processing = true
+    busy.run(1)
+    busy.processing = false
+    busy.run(11)
+    assert(#busy.requests == 0, "the full wait starts again when the engine settles")
+end
+do
     -- Armed on the shipped clock's timer, which keeps repainting the time.
     local h = seatHost(HOTSEAT)
     assert(#h.kinds("seat_watch_armed") == 1, "the watch says it is armed")

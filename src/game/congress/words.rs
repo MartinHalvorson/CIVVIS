@@ -5,13 +5,13 @@
 //! Policy pays the city a route arrives at (docs/FIDELITY.md), and the A side
 //! of Sovereignty pays nothing yet.
 
-use crate::rules::{ResolutionSide, Rules};
+use crate::rules::{Parameters, ResolutionSide, Rules};
 use std::collections::BTreeMap;
 
 /// The words for the resolutions these rules have. A side that does something else
 /// than in the stock game says so in its own numbers.
 pub fn congress_words(rules: &Rules) -> BTreeMap<&'static str, [String; 2]> {
-    let stock = &Rules::shipped().parameters.world_congress;
+    let stock = &Parameters::shipped().world_congress;
     let said = |now: &ResolutionSide, was: &ResolutionSide, words: &str| {
         if now == was {
             words.to_string()

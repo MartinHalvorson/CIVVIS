@@ -41,10 +41,27 @@ python3 tools/recording/film_table.py --check
 python3 tools/recording/film_table.py TAG -- python3 tools/civ6_hotseat.py ... --watch 0.5 --tag TAG
 ```
 
+macOS sends no pictures of a window on a desktop that nobody looks at, such as while
+another app is full screen. The recorder then takes one itself about four times a second,
+and hours of Series 5 Games 9 and 10 were filmed like that. So once a turn has been
+played and the game's desktop has been out of sight for three seconds, the window moves to
+a screen that exists only in memory (`film_display.m`) and is filmed there at full speed.
+When the person is back on that desktop it returns to its place. A window that is only
+covered films at full speed and stays. `--stay` never moves it. Each move is a line in
+`films/TAG/screen.log`.
+
+A second cause is the game itself. Behind another app Civ VI waits 32 ms between pictures
+instead of 16, and macOS stretches such waits (App Nap). Game 11 was filmed at 5 to 8 pictures
+a second like that and at 29 once it was in front. Both are off while a table is filmed: the
+`NSAppSleepDisabled` preference of Civ VI and `InactiveTickIntervalInMS` in its
+`AppOptions.txt`. The owner's values are put back when the table ends.
+
+The game's own logs are copied to the run's `game-logs` when the table ends.
+
 It refuses to start a game it could not film: macOS has to let the terminal record
 the screen, the disk needs 80 GB free, and the table needs `--watch`, because
 without it a cover hides the CIVVIS seats' turns. It builds `match_recorder.swift`
-the first time. The window may be covered, moved, resized or full screen. Keep the
+the first time. The window may be moved, resized or full screen. Keep the
 run's folder beside the film: the CIVVIS view and the standings are drawn from it.
 
 You can use CIVVIS full screen on its own macOS Space. If the game window
@@ -98,8 +115,8 @@ far, the ranking and who moved, who is closest to each victory and what has happ
 since the last card. One more, before the closing record, covers the whole game.
 
 A wonder has its name when it is certain. The game's own logs name every one, so
-`film_table.py` or a person has to keep them: the next start of Civ VI overwrites them.
-Put `City_BuildQueue.csv` and `AI_CityBuild.csv` in the run's `game-logs` folder.
+`film_table.py` keeps them: the next start of Civ VI overwrites them.
+For a game filmed another way, put `City_BuildQueue.csv` and `AI_CityBuild.csv` in the run's `game-logs`.
 Without them a name is inferred when a wonder leaves the build lists of the CIVVIS
 cities, one player's count rises on that turn and that player has the wonder's tile.
 On Game 10 this gave 14 of 29 names, all of them right. The others read "its 3rd wonder".

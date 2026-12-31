@@ -495,6 +495,49 @@ they were: the finer pictures take some six times the room.
 
 Not measured: a whole game on the site.
 
+## The smallest flags share a picture (2026-12-31)
+
+With a seventh of an M5 Pro's speed the front page's thread is full, and the units are
+nearly half of what a picture of the globe costs there. Two things in it repeated:
+
+* **The page made 110 to 250 pictures of flags a second for some 250 units.** A globe
+  that turns takes every unit from the middle to the limb, through each rung of the
+  ladder, and each kind of unit had a picture on each rung. A quarter were for flags up
+  to 1.6 pixels in radius, where the icon is a pixel or two. Those now show a warrior's
+  icon (`UNIT_FLAG_SPECK`), and up to 1.26 the plain plate too (`UNIT_FLAG_DOT`).
+* **Each unit's tile was looked up in every picture**, in two maps, by a string made for
+  it. It is found once for a turn's list of units (`planetUnitGrounds`).
+
+How far apart two such flags are, root mean square over the flag's pixels, out of 255,
+for 137 types and 8 plates in six colours, the worse of a dark ground and a light one:
+
+| radius, screen pixels | another type: median, 95% | another plate: median, most | the same flag 12% larger |
+|---|---:|---:|---:|
+| 1.00 | 0, 0 | 17, 25 | 26 |
+| 1.25 | 0.2, 7 | 24, 34 | 29 |
+| 1.56 | 13, 28 | 26, 51 | 31 |
+| 1.95 | 34, 57 | 33, 57 | 35 |
+
+A flag is stamped from a picture up to 12% larger than itself (25% on a lean page), so
+the last column is a difference the page had already. At turn 120 of game 7, with the
+camera held, 63 of 501,924 pixels of the map moved by more than 8 of 255 on a lean page
+and 36 on a full one; two runs of the old page differed in none.
+
+Old scripts and new on `/test`, game 7, both at once:
+
+| | before | after |
+|---|---:|---:|
+| flag pictures made, turns 60 to 140, lean page (5 runs) | 1,083 to 1,231 | 824 to 834 |
+| the same, full page (5 runs) | 1,676 to 1,724 | 1,334 to 1,356 |
+| one draw of the map at turn 140, 700 in a row, lean page | 0.19 ms | 0.17 ms |
+| a seventh of the speed, lean page: script a picture (6 pairs) | 16.5 ms | 15.6 ms |
+| the same: pictures a second (more in 6 of 6) | 38.7 | 40.0 |
+
+Turns a second were the same. Two leads that came to nothing: the width that
+`turnPlateMaxWidth` reads each turn costs a layout that the next reader pays when it does
+not; and a slow page may not draw its panels for some turns only, since every turn gets
+its complete picture (`finishTurnPicture`).
+
 ## Writes that said nothing new woke the browser (2026-12-24)
 
 A trace names the tasks a browser runs for itself, and one of them was the
@@ -3949,6 +3992,42 @@ page's alone; the engine ran at full speed.
 reads the whole selector before each `:has(`, in the page and in the styles its
 scripts carry.
 
+## The rules are read without building the stock rules again (2026-12-31)
+
+A page asks for `/rules` when it opens on a world that was not baked, and again
+at each new world the front page goes on to. In the engine's part of a returning
+visit's opening that one answer was 32 of 134 ms, and two thirds of it was work
+with nothing to show:
+
+* The World Congress's words compare this game's resolutions with the stock
+  game's, and to have the stock ones each answer built the whole stock ruleset:
+  every data file parsed, every modifier followed. `Parameters::shipped` reads
+  the one file, once.
+* What a building does in words is looked for under 33 places times six yields.
+  Each name was written into memory of its own and held against the table of
+  160 sentences before anyone looked whether the building had such an effect.
+  Now the effect is looked for first, by a name written over the last one.
+
+Two engines built alike (release, no record of games), by turns, in Node on an
+M5 Pro. "First-pass" is `--liftoff-only`: code that runs once at the start of a
+visit is never compiled better than that, and is what a visit runs it on.
+
+| request | first-pass, before | after | optimised, before | after |
+|---|---:|---:|---:|---:|
+| `/rules` | 30.1 ms | 10.3 ms | 18.1 ms | 6.1 ms |
+| `/pedia` | 26.4 ms | 12.7 ms | 16.3 ms | 8.3 ms |
+
+Every answer is the same, byte for byte: 220 opening answers, `/rules` and
+`/pedia` in each ruleset, and 60 turns of a game with its saved file.
+
+`Parameters::shipped` goes by way of a `serde_json::Value`, as the ruleset
+does. Read straight from the text it made the engine 43 KB larger: a second
+reader of every type in the file.
+
+What is left of the opening is spread thin: making the world is 73 ms of
+first-pass code, of which the globe's lattice is 16, the ruleset 13, the
+natural wonders 11 and the painted terrain 9.
+
 ## A new border repaints its own tile (2026-12-23)
 
 In a spectated game a turn changes about twelve borders and two roads on the painted
@@ -4948,6 +5027,94 @@ counted from when the card began to go.
 The world is therefore seen whole about a tenth of a second later than it was. The first version waited
 two frames and kept the old fade, which cost half a second; it was measured on Doctor Strange and At
 World's End too, and nothing moved in sight there either. `beta/shim_test.py` holds the card to this.
+
+## The first world was drawn and then kept out of sight (2026-12-31)
+
+The front page and Three Fronts draw their first world unseen, so that it does not arrive
+as a jump, and showed it two frames later. The second turn was ready by then and was drawn
+in those two frames, so nobody ever saw the first, and a slow computer held a finished
+picture back for a quarter of a second.
+
+The next turn waits for the stage now (`stageHeld`, `specFrame`), and the stage is shown in
+the first frame after the world is drawn. The second frame had one thing left to hide. The
+site learns the hour of its build from a file that may come after the first world, the build
+tag stood down until it had it, and on the second turn the tracker made room for the tag: 28
+pixels. The tag stands from the first turn now, and says the hour of the build when it is
+known.
+
+Old scripts and new on `/test`, game 7, warm visits by turns, medians of 8 (6 in the last two rows):
+
+| | drawn to in sight, before | after | world in sight sooner in |
+|---|---:|---:|---:|
+| a seventh of an M5 Pro's speed, lean, 1366x768 | 275 ms | 170 ms | 6 of 8 |
+| a quarter, 1366x768 | 144 ms | 72 ms | 8 of 8 |
+| half, 1920x1080 | 81 ms | 55 ms | 5 of 8 |
+| a quarter, a phone's size | 66 ms | 22 ms | 5 of 6 |
+| a quarter, Three Fronts, 1366x768 | 336 ms | 71 ms | 6 of 6 |
+
+The gap was shorter in every pair but the time before it differs by more from visit to visit,
+hence the last column. Turn 8 came when it did before or sooner in all rows but the first, where
+the runs do not say (3 of 8 sooner, 0.08 s later in the middle). Every panel's box was read in
+the five frames after the stage is shown: on the front page the same ones move as before, by 1 to
+3 pixels. On Three Fronts the standings lose 13 pixels with the next turn, which was unseen.
+
+Tried and left: one pixel of a canvas that is read back (`willReadFrequently`) used early, as
+is done for a plain one ("The first plain canvas waited for the globe's surface"). Its first
+use waits 6 ms for the graphics process, 40 at a seventh of the speed, but the first world
+came no sooner here, where that process is quick. Also the rule that keeps the stage unseen,
+written without its `*`: 614 elements are styled again when it is let go and not 946, 15 ms at a
+seventh of the speed, and the world came no sooner for it.
+
+## An opening fitted its text five times (2026-12-31)
+
+The text fitter went over all its text twice before there was a world, once with it, and twice
+more in the half second after. Two of the five were owed.
+
+- **Before the page's scripts were all there.** The rule that leaves out the text of shut
+  sections stands in `app_setup.js`, and the fitter ran at the end of `app.js`: it had 472
+  elements styled and 186 laid out inside sections nobody had opened, and then ran again.
+  It waits for that rule now (`responsiveTypeReady`).
+- **For a width it had just been fitted at.** The watcher of the standings' width tells of
+  it first when the table is new, after the fit, and all 128 texts were fitted again. A fit
+  from nothing notes the width it is for (`standingsWidthFitted`).
+- **For one pixel of height.** A panel that is as wide as it was, and taller or shorter, has
+  its boxes gone over, which is cheap where nothing moved, and only the text whose room is
+  another now is measured (`recheckResponsiveType`). A new width still means all of it.
+
+One size was wrong before this and hidden by the extra fits. A column of names has the size its
+longest needs. On Three Fronts three of four empires leave the standings with the second turn,
+and "Rome" went on at 11 px where it has room for 13, until something else had the table fitted
+again. A column that has another number of cells is measured again.
+
+The page thread's own processor time, not the clock's, at an M5 Pro's full speed; game 7, lean,
+warm visits by turns:
+
+| | until the first world, before | after | less in | until turn 8, before | after | less in |
+|---|---:|---:|---:|---:|---:|---:|
+| front page, 1366x768 | 168.7 ms | 163.9 ms | 14 of 14 | 307.4 ms | 295.9 ms | 13 of 14 |
+| front page, a phone's size | 196.7 ms | 185.0 ms | 12 of 12 | 334.4 ms | 327.2 ms | 12 of 12 |
+| Three Fronts, 1366x768 | 188.3 ms | 178.7 ms | 11 of 12 | 340.0 ms | 329.7 ms | 10 of 12 |
+
+By the clock, with the page thread held back and the machine busy with other work, single visits
+differ by 100 ms and more. At a quarter of the speed the world was in sight 54 ms sooner in the
+middle of 24 pairs (16 of them sooner) and turn 8 came 47 ms sooner (19 of 24). At a seventh one run
+of 14 pairs said 20 ms sooner and 37 later, a second of 16 said 40 and 59 sooner; of the 30 pairs
+19 had the world sooner and 20 had turn 8 sooner.
+
+Every size was checked against a fit from nothing: at six moments of an opening and after the
+window was made shorter, taller, narrower and wider, on five sizes of window and on Three Fronts,
+9,629 texts and none at another size. The same check finds 26 where a new width is passed over on
+purpose.
+
+Looked at and left:
+
+- **The 65 ms style pass when `app.js` starts** is not there. A trace that names the script
+  behind each pass has the browser work out the lines of a megabyte of script, once, inside the
+  first pass it names. Half the stylesheet taken out changed nothing; without the names it is gone.
+- **The fonts a Mac searches for the page's symbols.** In a fresh process a warm opening makes
+  69 searches, 155 ms at a seventh of the speed. A list that names the fonts makes none and has
+  110 ms less layout, but the world came no sooner in six pairs, and 21 to 26 of the site's 126
+  symbols change their shape or width. Windows has had its own font named since 2026-12-24.
 
 ## The AIs' notes come when their panel is open (2026-12-24)
 

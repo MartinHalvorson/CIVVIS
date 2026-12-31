@@ -89,6 +89,7 @@ mod odd_rows;
 mod plot_index;
 mod previewed_cards;
 mod products;
+mod royal_society;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
 pub use products::product_resource;
@@ -492,6 +493,7 @@ pub struct Snapshot {
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
     retirements: military_retirements::Retirements,
+    contributions: Vec<royal_society::Contribution>,
     // Plot names temporarily missing from a captured city on this turn.
     transfers: Vec<captured_wonders::Transfer>,
 }
@@ -785,6 +787,11 @@ pub fn snapshot_from_events_at(
         snapshot.confirm_transfers(&raw, start, board_turn, frame);
         snapshot.retirements = military_retirements::read(&raw, start, end, board_turn);
         let board = &raw.as_bytes()[start..end];
+        if memchr::memmem::find(board, b"\"BUILDING_GOV_SCIENCE\"").is_some()
+            || memchr::memmem::find(board, b"\"BUILDING_ROYAL_SOCIETY\"").is_some()
+        {
+            snapshot.contributions = royal_society::read(&raw, start, end, board_turn);
+        }
         if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
@@ -1768,12 +1775,12 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
             state_line_can_match_turn_in_log(raw, range, Some(turn))
         })
         .find_map(|(start, end)| {
-            let state = state_from_json(&raw[start..end]).ok()?;
-            if state.turn != turn {
-                return None;
-            }
             #[cfg(target_arch = "wasm32")]
-            embedded_history::remember(raw, (start, end), &state);
+            let state = embedded_history::read_requested(raw, (start, end), turn)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let state = state_from_json(&raw[start..end])
+                .ok()
+                .filter(|s| s.turn == turn)?;
             Some(((start, end), state))
         })
 }
@@ -4078,7 +4085,10 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     if let Some(state) = json_tape::read(line) {
         return Ok(state);
     }
+    state_from_text(line)
+}
 
+fn state_from_text(line: &str) -> serde_json::Result<StateSnapshot> {
     let value: serde_json::Value = serde_json::from_str(line)?;
     let mut schema_gaps = state_schema_gaps(&value);
     let mut state = match serde_json::from_value::<StateSnapshot>(value) {
@@ -8923,6 +8933,7 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     band_closed_hosts::apply(ctx.game, ctx.snapshot, ctx.state);
     band_concert_history::apply(ctx);
     military_retirements::apply(ctx);
+    royal_society::apply(ctx);
 }
 
 /// The derived net income, and the treasury reading the next call differences
