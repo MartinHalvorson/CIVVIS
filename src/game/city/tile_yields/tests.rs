@@ -263,7 +263,7 @@ fn what_plots_yield_asks_the_deck_for_one_effect_only() {
         g.players[0].civics.extend(civics);
         g.players[0].pantheon = Some("god_of_craftsmen".to_string());
         let kinds: Vec<Name> = g.rules.improvements.keys().copied().collect();
-        let plots: Vec<Pos> = g.cities[&city].owned_tiles.iter().copied().collect();
+        let plots: Vec<Pos> = g.cities[&city].owned_tiles.to_vec();
         for kind in kinds {
             for pos in &plots {
                 let tile = g.map.tiles.get_mut(pos).unwrap();

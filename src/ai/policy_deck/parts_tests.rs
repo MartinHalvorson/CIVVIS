@@ -245,7 +245,7 @@ fn a_card_that_pays_amenities_scores_as_a_whole_sweep_in_every_mood() {
     let kinds = ["campus", "holy_site", "theater_square"].map(Name::new);
     for (index, cid) in cities.iter().enumerate() {
         let city = game.cities.get_mut(cid).unwrap();
-        let ground: Vec<Pos> = city.owned_tiles.iter().copied().collect();
+        let ground: Vec<Pos> = city.owned_tiles.to_vec();
         let ground = ground.into_iter().filter(|pos| *pos != city.pos);
         for (kind, pos) in kinds.into_iter().take(index).zip(ground) {
             city.districts.insert(kind, pos);
