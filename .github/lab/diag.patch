@@ -1,176 +1,98 @@
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 0a66c1536c..811198c9ac 100644
+index 8e69a31215..e1b1371009 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -4853,6 +4853,16 @@ impl Game {
+@@ -4844,6 +4844,7 @@ impl Game {
+ 
+         // 1. Own modeled yields on `view`
+         let mut known: Vec<Option<crate::rules::Yields>> = vec![None; own_cities.len()];
++        let told_by_board: Vec<bool>;
+         let modeled_own: Vec<(u32, crate::rules::Yields)> = {
+             let _memo = view.query_memo();
+             let bridge = OwnCityBridge::open(
+@@ -4854,6 +4855,22 @@ impl Game {
                  need_route_walk,
                  self_lux_for_bridge,
              );
-+            let bridged = bridge.is_some();
-+            if self.turn >= 110 && !own_cities.is_empty() {
-+                eprintln!(
-+                    "VIEW t{} p{pid} n{} bridge{} minor{}",
-+                    self.turn,
-+                    own_cities.len(),
-+                    u8::from(bridged),
-+                    u8::from(self.players[pid].is_minor)
-+                );
-+            }
++            let parts: BTreeMap<u32, (bool, bool)> = self_kept_opt
++                .as_ref()
++                .map(|(kept, _)| {
++                    (kept.yields.keys())
++                        .map(|&cid| {
++                            (
++                                cid,
++                                (
++                                    kept.plans.contains_key(&cid),
++                                    kept.housing.contains_key(&cid),
++                                ),
++                            )
++                        })
++                        .collect()
++                })
++                .unwrap_or_default();
              if let Some(bridge) = bridge.filter(|_| !own_cities.is_empty()) {
                  bridge.take_the_boards_answers(
                      view,
-@@ -4862,6 +4872,19 @@ impl Game {
-                     self_kept_opt.map(|(kept, _)| kept),
+@@ -4864,11 +4881,62 @@ impl Game {
                      &mut known,
                  );
-+                if self.turn >= 110 {
-+                    let split = view.luxury_split_in_memo(pid);
-+                    for ((&cid, known), was) in own_cities.iter().zip(&known).zip(observed_own) {
-+                        if known.is_none() {
-+                            let same = view.city_yields(cid) == *was;
-+                            eprintln!(
-+                                "OWN same{} [{}]",
-+                                u8::from(same),
-+                                bridge.why(view, cid, &split)
-+                            );
-+                        }
-+                    }
-+                }
              }
++            told_by_board = known.iter().map(Option::is_some).collect();
              (own_cities.iter().zip(known))
                  .map(|(&cid, known)| (cid, known.unwrap_or_else(|| view.city_yields(cid))))
-diff --git a/src/game/player_view/own_city_bridge.rs b/src/game/player_view/own_city_bridge.rs
-index 3fb8eb8b65..f5b309097f 100644
---- a/src/game/player_view/own_city_bridge.rs
-+++ b/src/game/player_view/own_city_bridge.rs
-@@ -36,12 +36,14 @@ impl<'a> OwnCityBridge<'a> {
-         luxuries: Option<&BTreeMap<u32, i64>>,
-     ) -> Option<Self> {
-         if hidden_unit_at_home || board.game_mode("monopolies") {
-+            eprintln!("NOBRIDGE 1");
-             return None;
-         }
-         // What an alliance pays a city comes with a Trade Route, and each city
-         // is asked about those. Only the Economic one's third level reaches
-         // further: it shares what the ally earns as a Suzerain.
-         if board.alliance_partner(pid, "economic", 3).is_some() {
-+            eprintln!("NOBRIDGE 2");
-             return None;
-         }
-         for minor in board.players.iter().filter(|m| m.is_city_state()) {
-@@ -50,6 +52,7 @@ impl<'a> OwnCityBridge<'a> {
-             // and pays for its Envoys there.
-             let unseen_fall = minor.alive != view.players[minor.id].alive;
-             if (led == Some(pid) || seen_led == Some(pid)) && (led != seen_led || unseen_fall) {
-+                eprintln!("NOBRIDGE 3");
-                 return None;
-             }
-             let envoys = board.envoys_at(pid, minor.id);
-@@ -58,6 +61,7 @@ impl<'a> OwnCityBridge<'a> {
-                     && (unseen_fall
-                         || board.is_at_war(pid, minor.id) != view.is_at_war(pid, minor.id)))
-             {
-+                eprintln!("NOBRIDGE 4");
-                 return None;
-             }
-         }
-@@ -71,7 +75,10 @@ impl<'a> OwnCityBridge<'a> {
-                 let range = wonder.and_then(|w| w.effects.get("improvement_amenity_range"));
-                 Some((temple, range.map_or(0, |range| *range as i32)))
-             }
--            _ => return None,
-+            _ => {
-+                eprintln!("NOBRIDGE temple");
-+                return None;
-+            }
+                 .collect()
          };
-         // The view has the player's own routes alone, and of the cities they go to only what
-         // the player knows. A route between two of its own cities is the same on both, but
-@@ -133,6 +140,87 @@ impl<'a> OwnCityBridge<'a> {
-         }
-     }
- 
-+    pub(super) fn why(&self, view: &Game, cid: u32, view_luxuries: &BTreeMap<u32, i64>) -> String {
-+        let share = |split: &BTreeMap<u32, i64>| split.get(&cid).copied().unwrap_or(0);
-+        let mut why = Vec::new();
-+        if share(&self.luxuries) != share(view_luxuries) {
-+            why.push("luxuries".to_string());
+         self.audit_own_yields(view, pid, &modeled_own, carry_yields);
++        thread_local! {
++            static BEFORE: RefCell<BTreeMap<(usize, u32), (u64, u64, crate::rules::Yields)>> = const { RefCell::new(BTreeMap::new()) };
 +        }
-+        let (board, pid) = (self.board, self.pid);
-+        if !board.passing_routes_pay_as_on(view, cid) {
-+            why.push("passing".into());
-+        }
-+        if self.routed.contains(&cid) && !board.routes_pay_as_on(view, cid) {
-+            let sends = board.routes.iter().any(|route| route.origin == cid);
-+            let gets = board
-+                .routes
-+                .iter()
-+                .any(|route| route.dest == cid && route.owner != pid);
-+            why.push(format!(
-+                "routes{}{}",
-+                if sends { "-sends" } else { "" },
-+                if gets { "-gets" } else { "" }
-+            ));
-+        }
-+        let city = &board.cities[&cid];
-+        let tiles = board.map.tiles.values().as_slice();
-+        let seen = view.map.tiles.values().as_slice();
-+        let mut land = std::collections::BTreeSet::<String>::new();
-+        for at in &city.owned_tiles {
-+            let index = board.map.tiles.index_of(*at).unwrap();
-+            let around = board.map.neighbor_indices(index);
-+            for (own, i) in std::iter::once((true, index))
-+                .chain(around.as_slice().iter().map(|&n| (false, n as usize)))
-+            {
-+                let (tile, was) = (&tiles[i], &seen[i]);
-+                let place = if own {
-+                    "own"
-+                } else if tile.owner_city.and_then(|c| board.cities.owner_of(c)) == Some(pid) {
-+                    "own"
-+                } else {
-+                    "beside"
-+                };
-+                if !self.shows(tile, was) {
-+                    let mut what = Vec::new();
-+                    macro_rules! field { ($($f:ident),+) => { $(if tile.$f != was.$f { what.push(stringify!($f)); })+ } }
-+                    field!(
-+                        terrain,
-+                        feature,
-+                        resource,
-+                        improvement,
-+                        improvement_owner,
-+                        pillaged,
-+                        district,
-+                        wonder,
-+                        wonder_foundation,
-+                        owner_city,
-+                        road,
-+                        pillaged_road,
-+                        drought,
-+                        flooded,
-+                        second_growth,
-+                        fallout_until,
-+                        storm,
-+                        disaster_food,
-+                        disaster_production,
-+                        riverside
-+                    );
-+                    if tile.district_foundation.is_some() != was.district_foundation.is_some() {
-+                        what.push("site");
++        if let Some(stamps) = own_resolved_stamps {
++            let sigs: BTreeMap<u32, u64> = {
++                let cache = self.query_memo.public_city_rates.borrow();
++                let entry = cache.entries.get(pid).and_then(Option::as_ref);
++                (entry.into_iter().flat_map(|entry| &entry.per_city))
++                    .map(|&(cid, sig, _, _)| (cid, sig))
++                    .collect()
++            };
++            BEFORE.with_borrow_mut(|before| {
++                for (&(cid, modeled), told) in modeled_own.iter().zip(&told_by_board) {
++                    let sig = sigs.get(&cid).copied().unwrap_or(0);
++                    let was = before.insert((pid, cid), (sig, stamps.shared_empire_stamp, modeled));
++                    if *told || self.turn < 110 {
++                        continue;
 +                    }
-+                    land.insert(format!("{place}({})", what.join(",")));
-+                } else if self.pays_by_unseen_buildings(tile) {
-+                    land.insert(format!("{place}(buildings)"));
++                    let city = was.map_or("new".to_string(), |(s, e, y)| {
++                        format!(
++                            "sig{} shared{} model{}",
++                            u8::from(s == sig),
++                            u8::from(e == stamps.shared_empire_stamp),
++                            u8::from(y == modeled)
++                        )
++                    });
++                    let food = {
++                        let of = |game: &Game| -> f64 {
++                            let sent = game.routes.iter().filter(|route| route.origin == cid);
++                            sent.filter_map(|route| {
++                                Some((route.dest, game.cities.owner_of(route.dest)?))
++                            })
++                            .map(|(dest, owner)| game.route_yields(dest, owner == pid).food)
++                            .sum()
++                        };
++                        of(self) == of(view)
++                    };
++                    let part = parts
++                        .get(&cid)
++                        .map_or("kept-".to_string(), |(plan, housing)| {
++                            format!(
++                                "kept+ plan{} housing{}",
++                                u8::from(*plan),
++                                u8::from(*housing)
++                            )
++                        });
++                    eprintln!("OWN [{city} {part} food{}]", u8::from(food));
 +                }
-+            }
-+            if self.reached_by_an_unshared_temple(*at, &tiles[index]) {
-+                land.insert("temple".into());
-+            }
++            });
 +        }
-+        why.extend(land);
-+        why.join("+")
-+    }
-+
-     /// Whether the view has the same Trade Routes and the same land for `cid`.
-     fn pays_the_same(&self, view: &Game, cid: u32) -> bool {
-         let (board, pid) = (self.board, self.pid);
+ 
+         // 2. Rival modeled yields on `view`
+         let own_player_stamp = own_resolved_stamps.map(|s| s.player_stamp);
