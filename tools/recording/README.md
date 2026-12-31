@@ -73,9 +73,26 @@ takes precedence. Other viewers keep their own labels.
 `--score` is the series before the game, CIVVIS first. The second line makes only the
 first minutes, to look at. The video goes to `Desktop/Series 5` under the series' title,
 with a description and chapters beside it. It is 4K without sound, about 3.5 GB an hour.
-It opens with the filmed setup, puts the map, the news, the victory race and all
-players' numbers round the game (`series_board.html`), and cuts waits of more than four
-seconds short. `series_mix.swift` puts film and panels together. A game that went on
+The opening shows the series record, settings and every seat in the draw. The
+in-game menu can show just six rows of a ten-player game. The cards use the table
+and seat journals. If the staging room logged a readback, the editor checks
+every slot and difficulty. Earlier results come from `docs/SERIES.md`. Missing history
+leaves the supplied score on screen without a breakdown. A complete history must
+agree with `--score`. A finished game closes with the winner and updated record.
+Previews omit the result.
+
+The victory tracker separates technology from launches and distance, and civics
+from visiting tourists. Science shows light-years and current speed after launch.
+Culture estimates come from the host. The city percentages use major counts and
+known city-state cities once all surviving majors have reported. A dash means
+the seats lack that number. When diplomatic victory is off, the last panel shows
+military strength.
+
+`series_mix.swift` combines full-screen cards (`series_cards.html`), the film and
+the labeled map, events, tracker and standings (`series_board.html`). The edit
+shortens waits longer than four seconds. During a camera hold with orders, the
+news shows those orders from 750 ms up to five seconds. Longer holds give the
+orders a larger panel beside the last image. A game that went on
 from a save is found by its `-cont1`, `-cont2` runs; name other runs after the first,
 in order. Nothing is uploaded and the film is kept.
 
