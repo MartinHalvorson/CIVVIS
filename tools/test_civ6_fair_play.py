@@ -21,7 +21,9 @@ What that rests on, held here so a later change cannot quietly undo it:
   difficulty gives every computer player and get nothing else; their games are
   never filed as results of ours.
 * Nothing else the mod ships gives a seat anything: no gold, unit, boost,
-  sight, movement or healing.
+  sight, movement or healing. One exception, for saves of version 18 and older
+  (#13132): a Spy that Civ VI's own AI still holds there, which would stop the
+  game, is replaced by a new one, one for one, with no more than it had learned.
 * The live seat's AI plans on what its civilization can see, not on the
   whole board (`AdvancedAi::enable_live_bridge_universe`).
 
@@ -74,6 +76,9 @@ class FairPlay(unittest.TestCase):
         giving = {path.name: sorted(set(match.rstrip("( ") for match in GIVES.findall(code(path))))
                   for path in scripts}
         giving = {name: calls for name, calls in giving.items() if calls}
+        # One for one, and only in an old save: see the next-to-last rule above and
+        # test_the_gameplay_scripts_change_only_what_they_say.
+        self.assertEqual(giving.pop("CivvisSolo.lua"), ["ChangeExperience", "InitUnit"])
         self.assertEqual(list(giving), ["CivvisHotseatHandicap.lua"],
                          "a script of the control mod changes the game outright: a CIVVIS seat may only "
                          "ask the game for a move, as a person's clicks do")
@@ -135,14 +140,20 @@ class FairPlay(unittest.TestCase):
         # allies see test_rivals_become_friends_only_as_a_person_could.
         self.assertEqual(sorted(set(CHANGES.findall(turns))),
                          ["PlayerManager.SetLocalObserverTo", "PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
-                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship", "player:SetProperty",
-                          "unit:SetProperty"])
-        # Save only the rival's plan, the last turn all its Spies were its own to order,
+                          "UnitManager.InitUnit", "UnitManager.Kill", "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship", "own:ChangeExperience", "own:SetPromotion",
+                          "player:SetProperty", "unit:SetProperty"])
+        # A rival's Spy that Civ VI's own AI still holds in an old save is replaced by a new
+        # one on its tile, one for one, with no more than it had learned.
+        self.assertEqual(re.findall(r"UnitManager\.(?:Kill|InitUnit)\([^\n]*\);", turns),
+                         ["UnitManager.Kill(unit, false);", 'UnitManager.InitUnit(player:GetID(), "UNIT_SPY", x, y);'])
+        self.assertEqual(re.findall(r"own:(?:Set|Change)\w*\([^\n]*?\);", turns),
+                         ["own:SetPromotion(index);", "own:ChangeExperience(points - own:GetExperiencePoints());"])
+        # Save only the rival's plan, which of its Spies are free of Civ VI's own AI,
         # and the named Merchant's assignment. No bonuses, resources, visibility or game
         # rules belong in the handoff.
-        self.assertIn('local SPIES_OURS = "CivvisSoloSpies1";', turns)
+        self.assertIn('local SPIES_FREE = "CivvisSoloSpies1";', turns)
         self.assertEqual(re.findall(r"player:SetProperty\(([^)]*)\)", turns),
-                         ["SPIES_OURS, turn", '"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
+                         ['SPIES_FREE, (fresh and turn - JOURNEYS - 1 or first or turn', '"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
         self.assertEqual(re.findall(r"unit:SetProperty\(([^)]*)\)", turns),
                          ['"CivvisCorporation1", job'])
         self.assertIn('if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end '

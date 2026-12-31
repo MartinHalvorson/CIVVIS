@@ -4875,60 +4875,6 @@ CivvisBusySpy = function(unit, turn)
 	return ok and busy == true;
 end;
 
--- A Spy of a Single Player rival that Civ VI's own "Manage Spy" may still be
--- steering (CivvisSolo.lua, guardSpies). Ours again once it has stood idle on one
--- tile at three openings in a row: Civ VI's AI passed twice in between, and its
--- step gives an idle Spy a mission or a journey, or is over. A journey ends in
--- a new unit with a new id, which has to show the same.
-CivvisSpyWatch = { held = 0 };
-CivvisSpyWatch.holds = function(unit, pid, turn)
-	local seats = ExposedMembers and ExposedMembers.CivvisSoloSpies;
-	local seen = type(seats) == "table" and seats[pid];
-	if type(seen) ~= "table" or seen.on ~= true then return false; end
-	local id, x, y = unit:GetID(), unit:GetX(), unit:GetY();
-	local last = seen[id];
-	if last == true then return false; end
-	local ok, idle = pcall(function() return unit:GetSpyOperation() == -1; end);
-	if not ok or not idle or x < 0 then
-		seen[id] = nil;
-	elseif not last or last.x ~= x or last.y ~= y then
-		seen[id] = { turn = turn, x = x, y = y };
-	elseif turn - last.turn >= 2 then
-		seen[id] = true;
-		return false;
-	end
-	return true;
-end;
--- What the board says of a Spy: a watched one that stands idle is on a journey until
--- next turn, and the planner gives such a Spy no order. Refusing one at every look
--- would add up to a ban of ten turns (host_refusals.rs, ORDER_REFUSAL_STRIKES).
-CivvisSpyWatch.board = function(unit, pid, turn, operation, ends)
-	if not CivvisSpyWatch.holds(unit, pid, turn) then return operation, ends; end
-	-- One already taken off the map is counted by `finish`.
-	if unit:GetX() >= 0 then CivvisSpyWatch.held = CivvisSpyWatch.held + 1; end
-	if operation ~= nil then return operation, ends; end
-	return "UNITOPERATION_SPY_TRAVEL_NEW_CITY", turn + 1;
-end;
--- How many Spies are on their way, counted as EspionageOverview.lua counts them: one
--- with no return turn is not.
-CivvisSpyWatch.away = function(player, pid)
-	local diplomacy, count = player:GetDiplomacy(), 0;
-	for i = 0, diplomacy:GetNumSpiesOffMap() - 1 do
-		local spy = diplomacy:GetNthOffMapSpy(pid, i);
-		if spy and spy.ReturnTurn ~= -1 then count = count + 1; end
-	end
-	return count;
-end;
--- The board has all Spies of the seat. With each of them ours and none on a journey
--- the watch is over, until Civ VI plays a turn of the seat again.
-CivvisSpyWatch.finish = function(player, pid)
-	local seats = ExposedMembers and ExposedMembers.CivvisSoloSpies;
-	local seen = type(seats) == "table" and seats[pid];
-	if CivvisSpyWatch.held > 0 or type(seen) ~= "table" or seen.on ~= true then return; end
-	local ok, away = pcall(CivvisSpyWatch.away, player, pid);
-	if ok and away == 0 then seats[pid] = false; end
-end;
-
 -- --------------------------------------------------------------------- war
 --
 -- A duel on the lowest difficulty ends fastest by conquest: two players, one
@@ -13387,7 +13333,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 		end
 	end
 	local units = {};
-	CivvisSpyWatch.held = 0;
 	eachUnit(player, function(unit)
 		local name = unitTypeName(unit);
 		local row = GameInfo.Units[name];
@@ -13556,7 +13501,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 				spyOperation = opRow ~= nil and opRow.OperationType or tostring(op);
 				spyEnds = CivvisK.turnHere(unit:GetSpyOperationEndTurn());
 			end);
-			spyOperation, spyEnds = CivvisSpyWatch.board(unit, pid, turn, spyOperation, spyEnds);
 			if spyOperation == nil then
 				-- See `CivvisSpyMenu.read`: the names and, beside them, each
 				-- offered mission's target plot and host odds.
@@ -13711,7 +13655,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 		};
 	end);
 
-	CivvisSpyWatch.finish(player, pid);
 	CivvisK.patrolBases(player, pid, units);
 	CivvisExportClock.mark("units");
 	local suzerainCounts = publicSuzerainCounts();
@@ -28421,7 +28364,6 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					teammate = true });
 				return false, "hotseat_teammate_spy";
 			end
-			if CivvisSpyWatch.holds(unit, pid, turn) then return false, "spy_with_civ_vi"; end
 			local params = {};
 			params[UnitOperationTypes.PARAM_X] = x;
 			params[UnitOperationTypes.PARAM_Y] = y;

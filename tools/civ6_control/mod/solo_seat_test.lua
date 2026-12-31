@@ -3332,47 +3332,102 @@ for _, mode in ipairs({"mixed", "split"}) do
 	assert(not X.CivvisSoloApp)
 end
 
--- A "Manage Spy" Civ VI began lives on in the save. Our engine leaves the Spies of a
--- seat alone (`on`) after a turn it did not play, and in a save that does not say it
--- played the turn before with all of them free: one of version 18, for example.
+-- A "Manage Spy" Civ VI began lives on in the save and holds its Spies for good. In a
+-- save without our record each Spy is replaced once, on its tile, with what it learned.
 do
-	local save = {}
+	local save, units, made, killed, nextId = {}, {}, 0, 0, 900
+	local function spy(id, x, y, points, learned)
+		local u = { kind = 7, id = id, x = x, y = y, points = points or 0, learned = learned or {} }
+		function u:GetID() return self.id end
+		function u:GetType() return self.kind end
+		function u:GetX() return self.x end
+		function u:GetY() return self.y end
+		function u:GetExperience()
+			return {
+				GetExperiencePoints = function() return self.points end,
+				HasPromotion = function(_, index) return self.learned[index] == true end,
+				SetPromotion = function(_, index) self.learned[index] = true end,
+				-- As in Civ VI: no further than the next level, one level per promotion.
+				ChangeExperience = function(_, by)
+					local level = 1; for _ in pairs(self.learned) do level = level + 1 end
+					self.points = math.min(self.points + by, 15 * level * (level + 1) / 2)
+				end,
+			}
+		end
+		units[id] = u
+		return u
+	end
+	local start = 1
 	local function session()
 		local h = game(0, {app=true, age=1, lineup="mixed"})
-		for id, player in pairs(h.shared.Players) do
-			function player:GetProperty(key) return stored(save[id .. "/" .. key]) end
-			function player:SetProperty(key, value) save[id .. "/" .. key] = value end
+		local shared = h.shared
+		shared.GameConfiguration.GetStartTurn = function() return start end
+		shared.GameInfo.Units = { [3] = { UnitType = "UNIT_WARRIOR" }, [7] = { UnitType = "UNIT_SPY" } }
+		local learnable = { { Index = 1, PromotionClass = "PROMOTION_CLASS_MELEE" },
+			{ Index = 4, PromotionClass = "PROMOTION_CLASS_SPY" }, { Index = 5, PromotionClass = "PROMOTION_CLASS_SPY" } }
+		shared.GameInfo.UnitPromotions = function()
+			local i = 0
+			return function() i = i + 1; return learnable[i] end
 		end
+		shared.UnitManager.Kill = function(unit, late)
+			assert(late == false and units[unit.id] == unit); units[unit.id] = nil; killed = killed + 1
+		end
+		shared.UnitManager.InitUnit = function(pid, kind, x, y)
+			assert(pid == 1 and kind == "UNIT_SPY"); nextId, made = nextId + 1, made + 1
+			return spy(nextId, x, y)
+		end
+		local player = shared.Players[1]
+		function player:GetID() return 1 end
+		function player:GetUnits() return { Members = function() return pairs(units) end } end
+		function player:GetCities() return { GetCapitalCity = function()
+			return { GetX = function() return 2 end, GetY = function() return 3 end } end } end
+		function player:GetProperty(key) return stored(save[key]) end
+		function player:SetProperty(key, value) save[key] = value end
 		fire(h.hooks.loaded)
-		return h, h.X.CivvisSoloSpies, function(turn, marked)
+		return h, function(turn, marked)
 			h.turn, h.human[1] = turn, marked
+			made, killed = 0, 0
 			fire(h.hooks.started, 1)
+			assert(made == killed, "one for one")
+			return made
 		end
 	end
-	local h, spies, turn = session()
-	turn(40, true)
-	assert(spies[1].on and save["1/CivvisSoloSpies1"] == nil, "a save that says nothing")
-	turn(41, true); assert(spies[1].on)
-	spies[1] = false -- the agent saw them all idle (solo_spy_watch_test.lua)
-	turn(42, true); assert(spies[1] == false and save["1/CivvisSoloSpies1"] == 42)
-	-- The next load goes on where it was, the same turn or the one after.
-	h, spies, turn = session(); turn(43, true); assert(spies[1] == false)
-	h, spies, turn = session(); turn(43, true); assert(spies[1] == false and save["1/CivvisSoloSpies1"] == 43)
-	-- One turn of Civ VI's, and they are watched again, whatever was known of them.
-	turn(44, false); assert(spies[1].on)
-	spies[1][7] = true
-	turn(45, false); assert(spies[1].on and spies[1][7] == nil)
-	turn(46, true); assert(spies[1].on and save["1/CivvisSoloSpies1"] == 43)
-	-- Saved in the middle of that, it is not forgotten.
-	h, spies, turn = session(); turn(47, true); assert(spies[1].on)
-	-- Civ VI does not move them itself in any of these turns.
-	assert(not h.hooks.spares[1](1) and h.hooks.spares[1](0))
-	-- Nor in a rest of the engine, however long.
+	-- A save of version 18: three Spies, one of them off the map, and a Warrior.
+	spy(11, 8, 9, 60, { [4] = true, [5] = true }); spy(12, 8, 9); spy(13, -9999, -9999)
+	spy(14, 6, 6).kind = 3
+	local h, turn = session()
+	assert(turn(40, true) == 3 and units[14] and not units[11] and not units[12] and not units[13])
+	local seen = {}
+	for id, u in pairs(units) do if id ~= 14 then seen[#seen + 1] = u.x .. ":" .. u.y .. " " .. u.points
+		.. (u.learned[4] and u.learned[5] and " learned" or "") end end
+	table.sort(seen)
+	assert(table.concat(seen, ", ") == "2:3 0, 8:9 0, 8:9 60 learned", table.concat(seen, ", "))
+	assert(turn(41, true) == 0 and turn(42, false) == 0, "once, and no more after a missed turn")
+	-- One comes back from a journey under a new id: replaced as well, also after a load.
+	spy(21, 5, 5)
+	h, turn = session()
+	assert(turn(43, true) == 1 and not units[21] and turn(44, true) == 0)
+	-- The longest journey is over: from here on Spies come and go untouched.
+	h, turn = session()
+	assert(turn(80, true) == 0); spy(31, 5, 5); assert(turn(81, true) == 0 and units[31])
+	-- Civ VI does not move them itself, not even in a rest of the engine, however long.
 	h.X.CivvisSoloPlanner = { rests = function() return true end, turn = function() h.X.CivvisAiFixRest = ",1," end }
-	for t = 48, 60 do
-		turn(t, false)
-		assert(not h.hooks.plays[1](1) and not h.hooks.spares[1](1) and spies[1].on)
+	for t = 82, 94 do
+		assert(turn(t, false) == 0)
+		assert(not h.hooks.plays[1](1) and not h.hooks.spares[1](1) and h.hooks.spares[1](0))
 	end
+	-- A new game has nothing left behind, also one that starts in a late era.
+	for _, first in ipairs({ 1, 208 }) do
+		save, start = {}, first
+		h, turn = session()
+		assert(turn(first, true) == 0 and units[31]); spy(first + 40, 4, 4)
+		assert(turn(first + 1, true) == 0 and turn(first + 2, false) == 0 and units[first + 40])
+	end
+	-- A Spy that cannot be replaced does not stop the rival's turn.
+	save, start = {}, 1
+	h, turn = session()
+	h.shared.UnitManager.Kill = function() error("no") end
+	assert(turn(90, true) == 0 and h.X.CivvisSoloOpen and h.X.CivvisSoloOpen.seat == 1)
 end
 
 -- An expired turn must still reach End Turn without reserving a

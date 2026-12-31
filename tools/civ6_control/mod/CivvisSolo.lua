@@ -82,29 +82,60 @@ GameEvents.CivvisSoloPlays.Add(plays);
 -- even while the engine rests: Civ VI holds the answer for twenty turns, and the
 -- engine is back after 1, 8 or 27.
 GameEvents.CivvisSoloSpares.Add(function(pid) return not ours(pid); end);
--- A "Manage Spy" that Civ VI has begun lives on in its AI, and in the save: version 18
--- and older could leave one behind for every turn they missed. Its "Do Operation" asks
--- for the tile of each Spy it holds and stops the game on one that is off the map
--- (GameCore_XP2.dll, arm64, 0xb04f58; four times in Playtest 12). So after a turn our engine did not play, and in a save that does not say our
--- engine played the turn before, it gives a Spy no order until the Spy has stood idle
--- through two turns (CivvisControlAgent.lua, CivvisSpyWatch): a step still alive would
--- have moved it. By seat: what is known of its Spies so far (`on` = they are watched), or
--- false once they are all free.
-local spies = {};
-X.CivvisSoloSpies = spies;
-local SPIES_OURS = "CivvisSoloSpies1"; -- the last turn with every Spy free
-local function guardSpies(pid, marked)
-	local player, turn = Players[pid], Game.GetCurrentGameTurn();
-	if not marked then spies[pid] = { on = true }; return; end
-	if spies[pid] == nil then
-		-- Watched unless the save says otherwise, also when it cannot be read.
-		spies[pid] = { on = true };
-		-- A property nobody has set comes back as no value at all: name it first.
-		local last = player:GetProperty(SPIES_OURS);
-		last = tonumber(last);
-		if last and last <= turn and turn - last <= 1 then spies[pid] = false; end
+-- A "Manage Spy" that Civ VI has begun lives on in the save: version 18 and older could
+-- leave one behind for every turn they missed. It holds its Spies for good, also idle
+-- ones. Once our engine moves one, its "Do Operation" asks for the tile of a Spy that is
+-- off the map and stops the game (GameCore_XP2.dll, arm64, 0xb04f58; Playtest 12 t155).
+-- With no Spy left it gives up. So in a save without our record each Spy is replaced
+-- once by a new one on its tile with the same promotions and experience, and one on a
+-- journey when it is back. The record: the first turn, and the Spies known to be free.
+local SPIES_FREE = "CivvisSoloSpies1";
+local JOURNEYS = 40; -- the longest takes 8 turns at Standard speed, 24 at Marathon
+local function replaceSpy(player, unit)
+	local x, y, old = unit:GetX(), unit:GetY(), unit:GetExperience();
+	local points, learned = old:GetExperiencePoints(), {};
+	for row in GameInfo.UnitPromotions() do
+		if row.PromotionClass == "PROMOTION_CLASS_SPY" and old:HasPromotion(row.Index) then
+			learned[#learned + 1] = row.Index;
+		end
 	end
-	if spies[pid] == false then player:SetProperty(SPIES_OURS, turn); end
+	if x < 0 then
+		local home = player:GetCities():GetCapitalCity();
+		x, y = home:GetX(), home:GetY();
+	end
+	UnitManager.Kill(unit, false);
+	local new = UnitManager.InitUnit(player:GetID(), "UNIT_SPY", x, y);
+	-- The promotions first: experience stops at the next level.
+	pcall(function()
+		local own = new:GetExperience();
+		for _, index in ipairs(learned) do own:SetPromotion(index); end
+		own:ChangeExperience(points - own:GetExperiencePoints());
+	end);
+	return new:GetID();
+end
+local function freeSpies(pid)
+	local player, turn = Players[pid], Game.GetCurrentGameTurn();
+	-- A property nobody has set comes back as no value at all, not nil.
+	local record = player:GetProperty(SPIES_FREE);
+	local first, known = tostring(record):match("^(-?%d+)|([%d,]*)$");
+	first, known = tonumber(first), known or ",";
+	if first and turn - first > JOURNEYS then return; end
+	local held = {};
+	for _, unit in player:GetUnits():Members() do
+		local kind = GameInfo.Units[unit:GetType()];
+		if kind and kind.UnitType == "UNIT_SPY" and not known:find("," .. unit:GetID() .. ",", 1, true) then
+			held[#held + 1] = unit;
+		end
+	end
+	if first and #held == 0 then return; end
+	-- Nothing can be left behind in a game that has just begun.
+	local fresh = not first and turn <= GameConfiguration.GetStartTurn();
+	for _, unit in ipairs(held) do
+		local done, id = true, unit:GetID();
+		if not fresh then done, id = pcall(replaceSpy, player, unit); end
+		if done then known = known .. id .. ","; end
+	end
+	player:SetProperty(SPIES_FREE, (fresh and turn - JOURNEYS - 1 or first or turn) .. "|" .. known);
 end
 local person = nil;
 local function humanSeat()
@@ -226,7 +257,7 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 		local last, turn = missed[pid], Game.GetCurrentGameTurn();
 		missed[pid] = not marked and { turn = turn,
 			turns = last and last.turn == turn - 1 and last.turns + 1 or 1 } or nil;
-		pcall(guardSpies, pid, marked);
+		pcall(freeSpies, pid);
 	end
 	local planner = X.CivvisSoloPlanner;
 	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then
