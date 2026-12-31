@@ -581,6 +581,16 @@ impl Game {
                 }
                 let by = usize::from(trader.by);
                 let left = trader.left - 1;
+                let beside = match neighbors {
+                    Some(neighbors) => &neighbors[stands],
+                    None => &self.map.neighbor_indices(stands),
+                };
+                // Five steps in six are of no use, mostly as one with more left has been
+                // there. All sides are asked about that at once, before anything else.
+                let sides = beside.as_slice().iter().zip(0..);
+                let open = sides.fold(0_u32, |open, (&at, side)| {
+                    open | u32::from(left >= least[at as usize][by]) << side
+                });
                 let mut step = |at: usize, trip: u32| {
                     // Who changes here between land and water has no more left
                     // than who does not, so this answers for both.
@@ -612,12 +622,10 @@ impl Game {
                         }
                     }
                 };
-                let beside = match neighbors {
-                    Some(neighbors) => &neighbors[stands],
-                    None => &self.map.neighbor_indices(stands),
-                };
-                for &at in beside.as_slice() {
-                    step(at as usize, 0);
+                for (side, &at) in beside.as_slice().iter().enumerate() {
+                    if open >> side & 1 != 0 {
+                        step(at as usize, 0);
+                    }
                 }
                 if by == BY_LAND {
                     for &at in trips_from(trips, stands) {
