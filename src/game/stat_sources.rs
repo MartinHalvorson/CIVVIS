@@ -293,6 +293,24 @@ impl Game {
         CityBooks { notes, yields }
     }
 
+    pub(crate) fn diag_city_notes(&self, cid: u32) -> Vec<String> {
+        let books = self.city_books(cid);
+        let lines = |of: &str, list: &[(PaidBy, Yields)]| {
+            list.iter()
+                .map(|(by, paid)| {
+                    format!(
+                        "{of} {by:?} science {:.4} culture {:.4}",
+                        paid.science, paid.culture
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut told = lines("flat", &books.notes.flat);
+        told.extend(lines("percent", &books.notes.percent));
+        told.extend(lines("after", &books.notes.after));
+        told
+    }
+
     /// A city with 6 Production and a card for +100% toward the Galley it is
     /// building makes 6 and puts 12 into it. Were the +100% its civilization's own,
     /// it would make 12 ([`stays`]). `made` is its Production as `city_yields` has it.
