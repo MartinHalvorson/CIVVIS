@@ -1071,6 +1071,36 @@ assert.deepEqual(recapSummary({turn: 25, since: 0, count: {}, cityTotal: 1}), ['
 """, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node to check the ranking columns")
+    def test_recap_status_leaves_room_for_the_player_and_rank_change(self):
+        script = Path(video.__file__).with_name("series_cards.html").read_text().split("<script>")[1].split("</script>")[0]
+        run = subprocess.run(["node", "-"], input="""
+const document = {querySelector: () => ({getContext: () => ({
+  beginPath(){}, arc(){}, stroke(){}, fill(){}, roundRect(){}, fillRect(){}
+})})};
+""" + script + """
+const assert = require('node:assert/strict');
+trend = () => {};
+for (const over of [true, false]) {
+  const ranking = [{gone:true}, {met:false}, {met:true,score:1234,moved:2}].map(
+    row => ({...row, name:'Japan', side:'CIVVIS', colors:['white','red']}));
+  const rows = [];
+  text = (x,y,label,size,color,weight,align,width=1700) => {
+    if (label === 'Japan') rows.push({y, cells:[]});
+    if (rows.length && rows.at(-1).y === y)
+      rows.at(-1).cells.push([label, align === 'right' ? x-width : x, align === 'right' ? x : x+width]);
+  };
+  recap({turn:173, over, count:{}, ranking, races:[], events:[]});
+  assert.equal(rows.length,3);
+  for (const [index,{cells}] of rows.entries()) {
+    assert.deepEqual(cells.slice(0,3).map(c=>c[0]), ['Japan','CIVVIS',['eliminated','not met',1234][index]]);
+    for (let i=1; i<cells.length; i++) assert.ok(cells[i][1] - cells[i-1][2] >= 8, JSON.stringify(cells));
+  }
+  assert.equal(rows[2].cells.length,over?3:4);
+}
+""", text=True, capture_output=True, timeout=15)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_progress_and_ties_follow_the_tracker_in_recaps(self):
         story = video.Story({0: "CIVVIS", 1: "RHAI"})
 
