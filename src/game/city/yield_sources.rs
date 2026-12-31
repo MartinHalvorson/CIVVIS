@@ -1,13 +1,14 @@
-//! The two longest sources of a city's yields: its buildings and the trade
-//! routes it sends.
+//! The longest sources of a city's yields: its buildings and its trade routes.
 //!
 //! `city_yields_inner` adds up everything a city makes, one source after the
 //! next. Its buildings are read here, by what `tables.rs` holds about each,
-//! and its routes in `route_sender.rs`.
+//! the routes it sends in `route_sender.rs`, and those that reach it in
+//! `route_arrivals.rs`.
 
 use super::placed_districts::Seat;
 use super::*;
 
+mod route_arrivals;
 mod route_sender;
 mod tables;
 pub(crate) use tables::BuildingYieldTables;
