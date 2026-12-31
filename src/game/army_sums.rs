@@ -8,6 +8,10 @@
 use super::*;
 use std::cell::Cell;
 
+/// Seats beyond these add their units up each time: city-states, which have few.
+/// A board is copied and passed on whole hundreds of times a turn: this stays small.
+const SEATS: usize = 16;
+
 /// The sum holds whatever becomes of its seat's own record.
 const WITHOUT_A_CORPS: u64 = u64::MAX;
 
@@ -16,10 +20,10 @@ pub(super) struct ArmySums {
     /// The address of the rules the sums were read under.
     rules: Cell<usize>,
     /// Not a number where nothing is kept.
-    sums: [Cell<f64>; OWNER_SIGHT_EPOCH_SLOTS],
+    sums: [Cell<f64>; SEATS],
     /// The state of the seat each sum was read under. What a Corps is worth
     /// follows from its owner's civics and civilization.
-    seats: [Cell<u64>; OWNER_SIGHT_EPOCH_SLOTS],
+    seats: [Cell<u64>; SEATS],
 }
 
 impl Default for ArmySums {
