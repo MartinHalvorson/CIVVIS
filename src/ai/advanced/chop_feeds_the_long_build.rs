@@ -276,7 +276,8 @@ impl AdvancedAi {
             && g.victory_conditions.diplomatic
             && matches!(item, Item::Wonder { .. })
             && super::diplo_wonder_claim::diplomatic_points(g, item) > 0.0;
-        // EXPERIMENT: by coin the Colosseum is cleared for on the same terms.
+        // `advanced/league_colosseum.rs`: the Colosseum on the same terms, and
+        // however short the rest of it is.
         let colosseum = self.chops_for_the_colosseum(g, pid, item);
         let diplo_wonder = diplo_wonder || colosseum;
         // `chop-feeds-the-space-race` (or large No-Barbarians planning parity)
@@ -525,8 +526,7 @@ impl AdvancedAi {
         if !self.chop_feeds_the_long_build
             && !self.space_race_chop_active(g)
             && !self.diplo_wonder_takes_the_chops
-            && !self.colosseum_by_coin(g, pid)
-            && !g.players[pid].counters.contains_key("exp_oxford")
+            && !self.wants_the_league_colosseum(g, pid)
         {
             return None;
         }

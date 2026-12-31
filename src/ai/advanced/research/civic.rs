@@ -142,10 +142,12 @@ impl AdvancedAi {
         if self.culture_drama_after_government(g, pid) {
             return Some("drama_poetry");
         }
-        // EXPERIMENT: the Great Library's civic. See `advanced/great_library_claim.rs`.
+        // See `advanced/league_colosseum.rs`.
         if self.colosseum_wants_its_civic(g, pid) {
             return Some("games_recreation");
         }
+        // EXPERIMENT: Oxford's civic, and the Great Library's. See
+        // `advanced/great_library_claim.rs`.
         if self.oxford_claim_wants_its_civic(g, pid) {
             return Some("urbanization");
         }

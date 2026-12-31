@@ -9955,6 +9955,9 @@ mod launched_racer;
 /// Under the league's rules the first real government is Autocracy. See
 /// `advanced/league_autocracy.rs`.
 mod league_autocracy;
+/// At a league table of ten a Science seat goes for the Colosseum early. See
+/// `advanced/league_colosseum.rs`.
+mod league_colosseum;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;

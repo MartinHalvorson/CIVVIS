@@ -46,11 +46,11 @@ const WALLS_HELD_TO: u32 = 60;
 /// The Colosseum's first turn.
 const COLOSSEUM_FROM: u32 = 85;
 /// The longest the three builds may take together.
-const COLOSSEUM_MAX: u32 = 25;
+pub(super) const COLOSSEUM_MAX: u32 = 25;
 /// How far the Colosseum's Amenities and Culture reach.
 const COLOSSEUM_REACH: i32 = 6;
 /// Turns of building one more city in the Colosseum's reach is worth.
-const COLOSSEUM_CITY_TURNS: f64 = 4.0;
+pub(super) const COLOSSEUM_CITY_TURNS: f64 = 4.0;
 /// The army's first turn.
 const ARMY_FROM: u32 = 110;
 /// The army is big enough once the rival's strength is this share of ours.
@@ -67,7 +67,7 @@ pub(super) struct HeldWalls(Blocks, Blocks);
 
 /// Online turns at this game's speed. Not `standard_duration`: that is the
 /// table deals run on, which Online cuts by a third where turns are halved.
-fn at_this_speed(g: &Game, online_turns: u32) -> u32 {
+pub(super) fn at_this_speed(g: &Game, online_turns: u32) -> u32 {
     online_turns * g.game_speed.cost_percent() / crate::setup::GameSpeed::Online.cost_percent()
 }
 
@@ -77,31 +77,6 @@ impl AdvancedAi {
             && !self.base.minor
             && !self.base.barb
             && two_major_world(g, pid)
-    }
-
-    /// EXPERIMENT: by coin the same three builds at a league table of ten, from the turn
-    /// their civic is known. See `deal_one_wonder_each` in `gene_screen`.
-    pub(super) fn colosseum_by_coin(&self, g: &Game, pid: usize) -> bool {
-        g.players[pid].counters.contains_key("exp_colosseum")
-            && !self.base.minor
-            && !self.base.barb
-            && Self::the_space_race_decides(g, pid)
-    }
-
-    /// By that coin its civic comes right after the first government.
-    pub(super) fn colosseum_wants_its_civic(&self, g: &Game, pid: usize) -> bool {
-        self.colosseum_by_coin(g, pid)
-            && !(g.players[pid].civics).contains(&crate::name!("games_recreation"))
-    }
-
-    /// And Builders clear Woods into it once it is started.
-    pub(super) fn chops_for_the_colosseum(&self, g: &Game, pid: usize, head: &Item) -> bool {
-        let Item::Wonder { wonder, .. } = head else {
-            return false;
-        };
-        (*wonder == crate::name!("colosseum") && self.colosseum_by_coin(g, pid))
-            || (*wonder == crate::name!("oxford_university")
-                && g.players[pid].counters.contains_key("exp_oxford"))
     }
 
     /// Hold Walls out of every city's builds and purchases for this turn.
@@ -139,7 +114,12 @@ impl AdvancedAi {
 
     /// The free flat tile beside `complex` where `cid`'s Colosseum would
     /// reach the most of our cities, and how many.
-    fn colosseum_ground(g: &Game, cid: u32, complex: Pos, centers: &[Pos]) -> Option<(usize, Pos)> {
+    pub(super) fn colosseum_ground(
+        g: &Game,
+        cid: u32,
+        complex: Pos,
+        centers: &[Pos],
+    ) -> Option<(usize, Pos)> {
         let home = g.cities[&cid].pos;
         g.map
             .neighbors(complex)
@@ -161,7 +141,7 @@ impl AdvancedAi {
             .max_by_key(|(reach, pos)| (*reach, std::cmp::Reverse(*pos)))
     }
 
-    fn colosseum_reaches(g: &Game, pos: Pos, centers: &[Pos]) -> usize {
+    pub(super) fn colosseum_reaches(g: &Game, pos: Pos, centers: &[Pos]) -> usize {
         centers
             .iter()
             .filter(|center| g.wdist(pos, **center) <= COLOSSEUM_REACH)
@@ -245,113 +225,23 @@ impl AdvancedAi {
             .map(|(_, cid, item)| (cid, item))
     }
 
-    /// EXPERIMENT: by coin, the city that weighs best on how many of our cities the
-    /// Wonder would reach and how soon it stands, a Settler at the head of its queue
-    /// waited for. A city with the Complex or the Arena has less left to build.
-    fn next_colosseum_build_by_coin(&self, g: &Game, pid: usize) -> Option<(u32, Item)> {
-        let complex = crate::name!("entertainment_complex");
-        let colosseum = crate::name!("colosseum");
-        let arena = Item::Building {
-            building: crate::name!("arena"),
-        };
-        let cities = g.player_city_ids(pid);
-        let centers: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
-        let mut best: Option<(f64, u32, Item)> = None;
-        for cid in cities {
-            let city = &g.cities[&cid];
-            let head = city.queue.first();
-            if matches!(head, Some(Item::Wonder { wonder, .. }) if *wonder == colosseum) {
-                return None;
-            }
-            if !self.duel_city_is_quiet(g, cid) {
-                continue;
-            }
-            let made = g.city_yields(cid).production.max(0.5);
-            let turns_for = |item: &Item| g.item_remaining_cost_for_city(pid, cid, item) / made;
-            let is_complex = |item: &Item| match item {
-                Item::District { district, pos } if g.district_family(*district) == complex => {
-                    Some(*pos)
-                }
-                _ => None,
-            };
-            let wait = head.map_or(0.0, |head| {
-                let turns = turns_for(head);
-                let first = matches!(head, Item::Unit { unit } if *unit == "settler");
-                if (first || turns <= 2.0) && is_complex(head).is_none() {
-                    turns
-                } else {
-                    0.0
-                }
-            });
-            // The Complex that stands or is being built, or each place for a new one.
-            let mut plans: Vec<(Pos, Option<Item>)> = Vec::new();
-            if let Some(pos) = g.city_district_family_position(city, complex) {
-                plans.push((pos, None));
-            } else if let Some((pos, item)) = head.and_then(|head| Some((is_complex(head)?, head)))
-            {
-                plans.push((pos, Some(item.clone())));
-            } else {
-                for item in g.producible_items(pid, cid) {
-                    if let Some(pos) = is_complex(&item) {
-                        plans.push((pos, Some(item)));
-                    }
-                }
-            }
-            let has_arena = city.buildings.contains(&crate::name!("arena"));
-            for (by, start) in plans {
-                let sites = g.wonder_sites(cid, colosseum.as_str());
-                let listed = sites
-                    .into_iter()
-                    .map(|pos| (Self::colosseum_reaches(g, pos, &centers), pos))
-                    .max_by_key(|(reach, pos)| (*reach, std::cmp::Reverse(*pos)));
-                let ground = listed.or_else(|| Self::colosseum_ground(g, cid, by, &centers));
-                let Some((reach, pos)) = ground else {
-                    continue;
-                };
-                let wonder = Item::Wonder {
-                    wonder: colosseum,
-                    pos,
-                };
-                let mut turns = wait + turns_for(&wonder);
-                if !has_arena {
-                    turns += turns_for(&arena);
-                }
-                let new = start.is_some();
-                turns += start.as_ref().map_or(0.0, turns_for);
-                let next = match start {
-                    Some(item) => item,
-                    None if has_arena => wonder,
-                    None => arena.clone(),
-                };
-                let longest = COLOSSEUM_MAX + if new { 5 } else { 15 };
-                if turns > f64::from(at_this_speed(g, longest))
-                    || (!new && head != Some(&next) && !g.can_produce(pid, cid, &next))
-                {
-                    continue;
-                }
-                let score = reach as f64 * COLOSSEUM_CITY_TURNS - turns;
-                if best.as_ref().is_none_or(|(most, ..)| score > *most) {
-                    best = Some((score, cid, next));
-                }
-            }
-        }
-        best.map(|(_, cid, item)| (cid, item))
-    }
-
-    fn duel_city_is_quiet(&self, g: &Game, cid: u32) -> bool {
+    pub(super) fn duel_city_is_quiet(&self, g: &Game, cid: u32) -> bool {
         let hit = g.cities[&cid].last_attacked;
         self.plan.as_ref().and_then(|plan| plan.threatened_city) != Some(cid)
             && !(hit > 0 && g.turn.saturating_sub(hit) <= 4)
     }
 
-    /// See the module: the Entertainment Complex, the Arena, the Colosseum.
+    /// See the module: the Entertainment Complex, the Arena, the Colosseum. A seat at
+    /// a league table of ten has its own turns and city (`advanced/league_colosseum.rs`).
     pub(super) fn claim_the_colosseum(&self, g: &mut Game, pid: usize) {
-        let by_coin = self.colosseum_by_coin(g, pid);
-        let in_a_duel = self.duel_grows_first(g, pid) && g.turn >= at_this_speed(g, COLOSSEUM_FROM);
-        // A seat is told of a Wonder finished in a city it has never seen.
-        let gone = by_coin && (g.host_unavailable_wonders).contains(&crate::name!("colosseum"));
-        if !(in_a_duel || by_coin)
-            || gone
+        if self.wants_the_league_colosseum(g, pid) {
+            if let Some(step) = self.league_colosseum_step(g, pid) {
+                self.start_toward_the_colosseum(g, pid, step, "league-colosseum");
+            }
+            return;
+        }
+        if !self.duel_grows_first(g, pid)
+            || g.turn < at_this_speed(g, COLOSSEUM_FROM)
             || g.map
                 .tiles
                 .values()
@@ -359,14 +249,20 @@ impl AdvancedAi {
         {
             return;
         }
-        let next = if by_coin {
-            self.next_colosseum_build_by_coin(g, pid)
-        } else {
-            self.next_colosseum_build(g, pid)
-        };
-        let Some((city, item)) = next else {
-            return;
-        };
+        if let Some(step) = self.next_colosseum_build(g, pid) {
+            self.start_toward_the_colosseum(g, pid, step, "duel-grows-first-then-guards");
+        }
+    }
+
+    /// Put `item` ahead of the city's work, unless that is a Settler or ends within
+    /// two turns.
+    fn start_toward_the_colosseum(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        (city, item): (u32, Item),
+        rule: &str,
+    ) {
         let head = g.cities[&city].queue.first();
         let finishes_first = head.is_some_and(|head| {
             let left = g.item_cost_for_city(pid, city, head) - g.cities[&city].production;
@@ -382,7 +278,7 @@ impl AdvancedAi {
         if g.apply(pid, &Action::Produce { city, item }).is_ok() {
             think!(self.journal(), Economy, Decision,
                    "{} starts {name} on the way to the Colosseum", g.cities[&city].name;
-                   "duel-grows-first-then-guards: it goes ahead of {displaced}");
+                   "{rule}: it goes ahead of {displaced}");
         }
     }
 
