@@ -1,0 +1,33 @@
+diff --git a/src/ai/policy_deck.rs b/src/ai/policy_deck.rs
+index 0812f8f282..353292e2cb 100644
+--- a/src/ai/policy_deck.rs
++++ b/src/ai/policy_deck.rs
+@@ -1414,6 +1414,28 @@ fn score_classified_candidate(
+     stages: &[CityStage],
+ ) -> (f64, usize, String, Name) {
+     let (priority, slot, card) = candidate;
++    {
++        let mut why: std::collections::BTreeMap<String, usize> = Default::default();
++        let effects: Vec<Name> = g.rules.policies.get_interned(*card).map(|spec| spec.effects.iter_named().map(|(key, _)| key).collect()).unwrap_or_default();
++        let mut note = |what: &str, reads: &PolicyReadSet| {
++            for key in &effects {
++                if reads.effects().contains_name(*key) { *why.entry(format!("{what}:{key}")).or_default() += 1; }
++            }
++            if reads.is_opaque() { *why.entry(format!("{what}:opaque")).or_default() += 1; }
++            if reads.cards().contains(card) { *why.entry(format!("{what}:by_name")).or_default() += 1; }
++        };
++        if !shared_inert { note("shared", &parts.shared_reads); }
++        for (city, stage) in parts.cities.iter().zip(stages) {
++            match stage {
++                CityStage::Full => note("full", &city.base.as_ref().unwrap().1),
++                CityStage::FromDistricts => note("districts", &city.after_districts.as_ref().unwrap().1),
++                CityStage::FromPalace => note("palace", &city.yield_reads),
++                _ => {}
++            }
++        }
++        let list: Vec<String> = why.iter().map(|(k, n)| format!("{k}={n}")).collect();
++        eprintln!("CARD {card} cities={} {}", parts.cities.len(), list.join(" "));
++    }
+     let incumbent = g.players[pid].policies.contains(card);
+     let (without, with) = if !any_city_affected
+         && !strength_affected
