@@ -35408,6 +35408,9 @@ CivvisQueue.drain = function(player, pid, turn)
 							end);
 							if safe then ok, why = res1, res2;
 							else CivvisK.orderThrew(res1, row, turn, "queued_order"); end
+							if ok and row._civvis_admiral_ship then
+								CivvisBoard.queueAdmiral(pid, turn, subject, row, q.expectFor(row));
+							end
 							if row == entry.approach_order then entry.approach_sent = ok; end
 							ran = ran + 1;
 							q.count = q.count - 1;
@@ -36014,9 +36017,10 @@ CivvisBoard.admiralShip = function(pid, unit, x, y, row, rows)
 end;
 
 -- Series 5 Game 4, Indonesia, turn 100. The Caravel at (16,41) sailed
--- before Santa Cruz could activate. Only reorder a fresh reply for the
--- open CIVVIS seat, never a person's turn or an older batch.
-CivvisBoard.admiralFFA = function(pid, turn)
+-- before Santa Cruz could activate. Only act on a fresh reply for
+-- the open CIVVIS seat, never a person's turn or an older batch.
+CivvisBoard.admiralSeat = function(pid, turn)
+	if CivvisFrames.activeRival(pid) then return true; end
 	if cfg.Hotseat ~= true or cfg.HotseatFreeForAll ~= true or cfg.SoloSeat == true
 			or cfg.CivvisDecides ~= true or awaiting.source ~= "civvis" or awaiting.turn ~= turn then return false; end
 	return try(function()
@@ -36083,8 +36087,17 @@ end;
 -- A highlighted ship offshore can be unreachable by sea even when Transfer
 -- to Another City offers the port beside it. Stay on the original target:
 -- no arbitrary coastal city or change to the ship's orders.
-CivvisBoard.admiralPort = function(pid, unit, x, y, row, rows, plots)
-	if not rows or not row or not CivvisFrames.activeRival(pid)
+CivvisBoard.admiralPort = function(pid, unit, x, y, row, rows, plots, turn)
+	-- For a filmed game, consult the original orders only for the
+	-- Admiral's sole deferred move from this seat, turn and frame.
+	if not rows and row and cfg.HotseatFreeForAll == true and CivvisQueue.turn == turn then
+		local entry = CivvisQueue.pending[unit:GetID()];
+		if entry and entry.portSeat == pid and entry.portFrame == CivvisFrames.current
+				and entry.paced_first and #entry.rows == 1 and entry.rows[1] == row then
+			rows = entry.portRows;
+		end
+	end
+	if not rows or not row or not CivvisBoard.admiralSeat(pid, turn)
 			or Map.GetPlotDistance(unit:GetX(), unit:GetY(), x, y) <= 1 then return nil; end
 	local pair = CivvisBoard.admiralShip(pid, unit, x, y, row, rows);
 	if not pair then return nil; end
@@ -36106,6 +36119,17 @@ CivvisBoard.admiralPort = function(pid, unit, x, y, row, rows, plots)
 	return best;
 end;
 
+-- The walk can start in applyOrders or later, when the camera is ready.
+-- In either case wait for the same city before trying the transfer.
+CivvisBoard.queueAdmiral = function(pid, turn, subject, row, expect)
+	local want = row._civvis_move_want;
+	local transfer = { kind = "unit", verb = "MOVE_TO", subject = subject,
+		x = want[1], y = want[2], ship = row._civvis_admiral_ship,
+		pid = pid, frame = CivvisFrames.current, turn = turn };
+	CivvisQueue.push(subject, transfer, expect);
+	CivvisQueue.pending[subject].admiral = transfer;
+end;
+
 -- This is still the requested trip to the ship. Only the drain can take
 -- this leg, after observing arrival at the local city. Do not chase a
 -- different unit or re-use an earlier menu. A refused transfer ends it.
@@ -36113,7 +36137,7 @@ CivvisBoard.boardAdmiral = function(pid, unit, row, turn)
 	local ship = liveUnit(pid, row.ship);
 	local refusal = "admiral_transfer_changed";
 	if row.pid ~= pid or row.turn ~= turn or row.frame ~= CivvisFrames.current
-			or not CivvisFrames.activeRival(pid) or not ship or ship:GetX() ~= row.x or ship:GetY() ~= row.y
+			or not CivvisBoard.admiralSeat(pid, turn) or not ship or ship:GetX() ~= row.x or ship:GetY() ~= row.y
 			or unitTypeName(unit) ~= "UNIT_GREAT_ADMIRAL" then return false, refusal; end
 	local _, why = CivvisBoard.capToTurn(unit, row.x, row.y);
 	if why ~= "no_path" then return false, refusal; end
@@ -36205,7 +36229,7 @@ CivvisBoard.transferForActivation = function(pid, unit, x, y, id, turn, row, row
 			return Map.GetPlot(x, y):GetOwner() == pid and { x = x, y = y };
 		end
 		if kind == "UNIT_GREAT_ADMIRAL" and not includes(highlights, Map.GetPlotIndex(unit:GetX(), unit:GetY())) then
-			return CivvisBoard.admiralPort(pid, unit, x, y, row, rows, plots);
+			return CivvisBoard.admiralPort(pid, unit, x, y, row, rows, plots, turn);
 		end
 	end, false);
 	if not offered then return false; end
@@ -39602,7 +39626,7 @@ local function applyOrders(player, pid, turn, rows)
 	for i, row in ipairs(rows) do
 		if row.kind == "unit" and row.verb == "ACTIVATE_GREAT_PERSON"
 				and cfg.GreatPeopleUse ~= false
-				and (CivvisFrames.activeRival(pid) or CivvisBoard.admiralFFA(pid, turn)) then
+				and CivvisBoard.admiralSeat(pid, turn) then
 			local sail = CivvisBoard.admiralFirst(pid, row, rows);
 			if sail and sail < i then
 				table.insert(rows, sail, table.remove(rows, i));
@@ -39999,9 +40023,15 @@ local function applyOrders(player, pid, turn, rows)
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.firstOrder(subject);
-				CivvisQueue.pending[subject].paced_first = true;
+				local entry = CivvisQueue.pending[subject];
+				entry.paced_first = true;
+				-- Series 5 Game 4, turns 92 and 96. The camera releases a walk
+				-- later. Keep the batch so the Admiral can check the ship's orders.
+				if cfg.HotseatFreeForAll == true and row.verb == "MOVE_TO" and not healBeforeWalk then
+					entry.portRows, entry.portSeat, entry.portFrame = rows, pid, CivvisFrames.current;
+				end
 				if healBeforeWalk then
-					CivvisQueue.pending[subject].heal_before_walk = healBeforeWalk;
+					entry.heal_before_walk = healBeforeWalk;
 					emit("queue_heal_before_walk", { turn = turn, unit = subject, guru = healBeforeWalk });
 				end
 				firstRun[subject] = { activates = row.verb == "ACTIVATE_GREAT_PERSON" };
@@ -40062,12 +40092,7 @@ local function applyOrders(player, pid, turn, rows)
 							emit("fishing_approach", { turn = turn, unit = subject, via = { row.x, row.y }, to = { tail.x, tail.y } });
 						end
 						if row._civvis_admiral_ship then
-							local want = row._civvis_move_want;
-							local transfer = { kind = "unit", verb = "MOVE_TO", subject = subject,
-								x = want[1], y = want[2], ship = row._civvis_admiral_ship,
-								pid = pid, frame = CivvisFrames.current, turn = turn };
-							CivvisQueue.push(subject, transfer, firstRun[subject].expect);
-							CivvisQueue.pending[subject].admiral = transfer;
+							CivvisBoard.queueAdmiral(pid, turn, subject, row, firstRun[subject].expect);
 						end
 					end
 				end

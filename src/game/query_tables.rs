@@ -207,6 +207,11 @@ pub(crate) struct QueryTables {
     pub(in crate::game) concert_audience: Table<usize, ConcertAudience>,
     /// `player_yield_extras`: the standings read every rival's for each seat.
     pub(in crate::game) yield_extras: Table<usize, Yields>,
+    /// `strategic_shortage`: a round of quotes asks both sides of every deal, and asks the
+    /// player who trades again for every partner.
+    pub(in crate::game) shortage: Table<(usize, Name), f64>,
+    /// `strategic_stockpile_capacity`, which those quotes ask as often.
+    pub(in crate::game) stockpile_capacity: Table<usize, f64>,
 
     // Single answers, which any guard for a city wipes.
     /// The city last asked about and what its Production would be with another
@@ -321,6 +326,8 @@ impl QueryTables {
             foreign_tourists: ALL,
             concert_audience: ALL,
             yield_extras: ALL,
+            shortage: ALL,
+            stockpile_capacity: ALL,
         }
     }
 

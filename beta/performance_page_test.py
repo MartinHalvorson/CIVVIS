@@ -302,7 +302,7 @@ class TheSpeedup(unittest.TestCase):
         self.assertEqual(len(heads), 4)
         for head in heads[:2]:
             self.assertEqual(re.findall(r"<th[^>]*>([^<]+)</th>", head)[1], "Faster than by hand")
-            self.assertIn('<th scope="col" class="perf-sum">The calculation</th>', head)
+            self.assertRegex(head, r'<th scope="col" class="perf-sum" title="[^"]+">The calculation</th>')
         self.assertEqual(heads[2], "")
         # The fourth is the cloud's cost: what is rented, the speedup it
         # adds, the machines, the sum, and the price for an hour and a year.

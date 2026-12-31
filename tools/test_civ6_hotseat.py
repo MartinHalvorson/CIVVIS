@@ -926,6 +926,14 @@ class ParkUpperLeftTest(unittest.TestCase):
 
     SAVED = (0, 33, 864, 542)
 
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.options = Path(folder.name) / "AppOptions.txt"
+
+    def draws(self, width: int, height: int) -> None:
+        self.options.write_text(f"[Video]\nRenderWidth {width}\n\nRenderHeight {height}\n")
+
     def park(self, windows, frame=SAVED, settle_s=3.0):
         placed, lines, now = [], [], [0.0]
         seen = iter(windows)
@@ -935,6 +943,7 @@ class ParkUpperLeftTest(unittest.TestCase):
 
         with patch.object(hotseat.play.window_layout, "frame_for",
                           lambda quadrant, screen: frame if quadrant == "upper-left" else None), \
+                patch.object(hotseat.env, "app_options_path", lambda: self.options), \
                 patch.object(hotseat.play, "GAME_CONFIGURED", False):
             got = hotseat.park_upper_left(
                 lines.append, get_window=lambda: next(seen, windows[-1]),
@@ -953,6 +962,21 @@ class ParkUpperLeftTest(unittest.TestCase):
     def test_a_resize_while_the_map_loads_is_put_back(self) -> None:
         _, placed, _, _ = self.park([(0, 33, 864, 1084), self.SAVED, (0, 0, 1728, 1117), self.SAVED])
         self.assertEqual(placed, [self.SAVED, self.SAVED])
+
+    def test_the_window_is_no_taller_than_the_picture(self) -> None:
+        self.draws(3456, 1944)
+        got, placed, _, _ = self.park([(0, 33, 864, 1084), (0, 33, 864, 514)])
+        self.assertEqual(got, (0, 33, 864, 514))
+        self.assertEqual(placed, [(0, 33, 864, 514)])
+
+    def test_a_taller_picture_keeps_the_saved_frame(self) -> None:
+        self.draws(3456, 2234)
+        self.assertEqual(self.park([(0, 33, 864, 1084), self.SAVED])[0], self.SAVED)
+
+    def test_unreadable_options_keep_the_saved_frame(self) -> None:
+        for text in ("", "RenderWidth wide\nRenderHeight 1944\n", "RenderWidth 0\nRenderHeight 0\n"):
+            self.options.write_text(text)
+            self.assertEqual(self.park([self.SAVED])[0], self.SAVED)
 
     def test_a_window_already_in_the_corner_is_left_alone(self) -> None:
         _, placed, lines, _ = self.park([(0, 34, 864, 541)])
