@@ -1,5 +1,6 @@
-//! The last inputs to the mirrored seat's visibility stamp.
-use super::{vision_key, vision_key_iter, Arc, BTreeSet, Pos};
+//! The plots the host reported in sight, in the mirrored seat's stamp and frame.
+use super::{vision_key, vision_key_iter, Arc, BTreeSet, Game, Pos, TileBits};
+use crate::world::TileGridWeak;
 use std::cell::RefCell;
 use std::sync::Weak;
 
@@ -49,9 +50,89 @@ fn digest(observed: &Arc<BTreeSet<Pos>>) -> u64 {
     })
 }
 
+impl Game {
+    /// Each move can change the army's sight while leaving the same host
+    /// plots to add to it. Keep just those plots, in this grid's tile order.
+    pub(in crate::game) fn add_host_sight(&self, visible: &mut TileBits) {
+        struct Projection {
+            plots: Weak<BTreeSet<Pos>>,
+            grid: TileGridWeak,
+            bits: TileBits,
+        }
+        thread_local! {
+            static LAST: RefCell<Option<Projection>> = const { RefCell::new(None) };
+        }
+        let plots = &self.host_observed;
+        let grid = &self.map.tiles;
+        LAST.with_borrow_mut(|last| {
+            // The weak handle has the same guarantee as in digest. The grid
+            // token also rules out a different map with the same tile count.
+            if let Some(held) = last {
+                if held.plots.as_ptr() == Arc::as_ptr(plots) && held.grid.matches(grid) {
+                    visible.union_with(&held.bits);
+                    return;
+                }
+            }
+            let mut bits = TileBits::with_capacity(grid.len());
+            for &pos in plots.iter() {
+                if let Some(index) = grid.index_of(pos) {
+                    bits.insert(index);
+                }
+            }
+            visible.union_with(&bits);
+            *last = Some(Projection {
+                plots: Arc::downgrade(plots),
+                grid: grid.weak_token(),
+                bits,
+            });
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_sight_follows_the_plots_and_the_grid_but_never_keeps_the_army() {
+        let mut game = Game::new_full(2, 26, 16, 86_014, 100, 0, false);
+        let check = |game: &Game, army| {
+            let grid = &game.map.tiles;
+            let mut actual = TileBits::with_capacity(grid.len());
+            actual.insert(army);
+            let mut expected = actual.clone();
+            for &pos in game.host_observed.iter() {
+                if let Some(index) = grid.index_of(pos) {
+                    expected.insert(index);
+                }
+            }
+            game.add_host_sight(&mut actual);
+            assert_eq!(actual.words(), expected.words());
+        };
+        game.host_observed = Arc::new(BTreeSet::from([(-2, 6), (1, 2), (18, 0), (90, 0)]));
+        check(&game, 0);
+        check(&game, 33);
+
+        let mut branch = game.clone();
+        let change = |game: &mut Game, new| {
+            let plots = Arc::make_mut(&mut game.host_observed);
+            assert!(plots.remove(&(1, 2)));
+            assert!(plots.insert(new));
+        };
+        change(&mut branch, (3, 4));
+        check(&branch, 9);
+        check(&game, 9);
+        change(&mut game, (4, 4));
+        check(&game, 9);
+
+        let other = crate::world::TileGrid::new(13, 32);
+        assert_eq!(game.map.tiles.len(), other.len());
+        game.map.tiles = other;
+        check(&game, 7);
+        let weak = Arc::downgrade(&game.host_observed);
+        drop(game);
+        assert!(weak.upgrade().is_none());
+    }
 
     #[test]
     fn one_set_has_one_digest_and_every_start_its_own_stamp() {
