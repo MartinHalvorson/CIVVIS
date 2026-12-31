@@ -17,6 +17,9 @@
   },
   "ice_hockey_rink": null,
   "lumber_mill": {
+    "feature_after_civic": {
+      "jungle": null
+    },
     "tech": "machinery",
     "yields": {
       "production": 1

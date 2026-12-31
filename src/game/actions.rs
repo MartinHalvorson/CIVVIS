@@ -6277,49 +6277,17 @@ impl Game {
         self.city_trade_base_value(city_id) * 0.88
     }
 
-    /// Whether the receiver can house the post-trade inventory. Typed slots
-    /// are exclusive except that Art and Religious Art share museum slots;
-    /// universal slots absorb only the remaining overflow, artifacts excepted
-    /// (`GreatWork_ValidSubTypes`).
+    /// Whether the receiver can house the post-trade inventory.
     pub(super) fn great_work_receipts_fit(
         &self,
         receiver: usize,
         incoming: &DealItems,
         outgoing: &DealItems,
     ) -> bool {
-        let adjusted = |kind: &str| {
-            self.great_work_inventory(receiver, kind)
-                + incoming.great_works.get(kind).copied().unwrap_or(0)
+        self.great_works_fit_after(receiver, |kind| {
+            incoming.great_works.get(kind).copied().unwrap_or(0)
                 - outgoing.great_works.get(kind).copied().unwrap_or(0)
-        };
-        let mut typed = BTreeMap::<String, i32>::new();
-        let mut any = 0;
-        for (_, slot) in self.great_work_slots(receiver) {
-            if slot == "any" {
-                any += 1;
-            } else {
-                *typed.entry(slot).or_insert(0) += 1;
-            }
-        }
-        let art = adjusted("art") + adjusted("religious_art");
-        if art < 0 {
-            return false;
-        }
-        let art_slots = typed.get("art").copied().unwrap_or(0)
-            + typed.get("religious_art").copied().unwrap_or(0);
-        let mut overflow = (art - art_slots).max(0);
-        for kind in ["writing", "artifact", "music", "relic"] {
-            let count = adjusted(kind);
-            if count < 0 {
-                return false;
-            }
-            let over = (count - typed.get(kind).copied().unwrap_or(0)).max(0);
-            if kind == "artifact" && over > 0 {
-                return false;
-            }
-            overflow += over;
-        }
-        overflow <= any
+        })
     }
 
     pub(super) fn receive_items_value(&self, pid: usize, other: usize, items: &DealItems) -> f64 {

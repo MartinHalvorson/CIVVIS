@@ -196,6 +196,37 @@ fn a_kept_count_belongs_to_one_board() {
     assert_eq!(game.connected_resources(0).of(silk), 1);
 }
 
+/// The count stands while others work their land, on the board and on a view of
+/// it in turn, and falls with the first write to a tile of the seat's own.
+#[test]
+fn a_kept_count_outlives_writes_to_other_land() {
+    let (mut game, _) = board();
+    let plot = connect(&mut game, 0, SILK);
+    let theirs = connect(&mut game, 1, SILK);
+    let silk = Name::new(SILK);
+    let first = game.connected_resources(0);
+    let mut view = game.clone();
+    let mut count = |board: &mut Game| {
+        let tile = board.map.tiles.get_mut(&theirs).unwrap();
+        tile.pillaged = !tile.pillaged;
+        board.connected_resources(0)
+    };
+    let counted = [&mut game, &mut view].map(&mut count);
+    for _ in 0..3 {
+        for (board, before) in [&mut game, &mut view].into_iter().zip(&counted) {
+            assert_eq!(**before, *first);
+            assert!(Arc::ptr_eq(before, &count(board)), "kept");
+        }
+    }
+    game.map.tiles.get_mut(&plot).unwrap().pillaged = true;
+    assert_eq!(game.connected_resources(0).of(silk), 0);
+    assert_eq!(view.connected_resources(0).of(silk), 1);
+    for tile in view.map.tiles.values_mut() {
+        tile.resource = None;
+    }
+    assert_eq!(view.connected_resources(0).of(silk), 0, "the whole map");
+}
+
 /// A strategic resource is counted by what is in store.
 #[test]
 fn a_strategic_resource_is_available_from_the_stockpile() {

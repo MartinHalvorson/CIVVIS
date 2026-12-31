@@ -109,15 +109,11 @@ impl ScienceRoadBoostCache {
     }
 }
 
-#[inline]
-fn with_science_road_boost_cache<R>(
-    rules: &crate::rules::Rules,
-    f: impl FnOnce(Option<&ScienceRoadBoostCache>) -> R,
-) -> R {
+fn science_road_boosts(rules: &crate::rules::Rules) -> &[ScienceRoadBoostEntry] {
     let cache = rules
         .science_road_boost_cache
         .get_or_init(|| ScienceRoadBoostCache::build(rules));
-    f(Some(cache))
+    &cache.builder_entries
 }
 
 impl AdvancedAi {
@@ -222,82 +218,44 @@ impl AdvancedAi {
         else {
             return 0.0;
         };
+        // Most jobs count for no Eureka: that is asked before the lane is.
+        let improvement_name = Name::new(improvement);
+        let mut counted = science_road_boosts(&g.rules)
+            .iter()
+            .filter(|entry| match entry.trigger {
+                BuilderBoostTrigger::Improvement(named) => named == improvement_name,
+                BuilderBoostTrigger::ImprovementOnResource(named) => {
+                    named == improvement_name && tile.resource.is_some()
+                }
+                BuilderBoostTrigger::ImproveResource(wanted) => {
+                    tile.resource == Some(wanted)
+                        && Self::improvement_connects(g, improvement, wanted.as_str())
+                }
+            })
+            .peekable();
+        if counted.peek().is_none() {
+            return 0.0;
+        }
         let ext = self.plays_planning_rules();
         if !self.science_road_builds_active(g, pid)
             && !(ext && self.science_road_builds_lane_ok(g, pid, None))
         {
             return 0.0;
         }
-        let resource = tile.resource;
-        let resource_str = resource.map(Name::as_str);
-        let imp_name = Name::new(improvement);
-        let short = with_science_road_boost_cache(&g.rules, |cache| {
-            let mut max_short: Option<i64> = None;
-            if let Some(cache) = cache {
-                for entry in &cache.builder_entries {
-                    let matched = match entry.trigger {
-                        BuilderBoostTrigger::Improvement(named) => named == imp_name,
-                        BuilderBoostTrigger::ImprovementOnResource(named) => {
-                            named == imp_name && resource.is_some()
-                        }
-                        BuilderBoostTrigger::ImproveResource(wanted) => {
-                            resource == Some(wanted)
-                                && Self::improvement_connects(g, improvement, wanted.as_str())
-                        }
-                    };
-                    let near = if ext {
-                        self.science_launch_road_tech_near(g, pid, entry.tech.as_str())
-                    } else {
-                        self.science_road_tech_near(g, pid, entry.tech.as_str())
-                    };
-                    if !matched || !near {
-                        continue;
-                    }
-                    let Some(boost) = g
-                        .rules
-                        .techs
-                        .get_interned(entry.tech)
-                        .and_then(|spec| spec.boost.as_ref())
-                    else {
-                        continue;
-                    };
-                    let (have, need) = g.boost_progress(pid, boost);
-                    if let Some(short) = Game::boost_shortfall(have, need) {
-                        max_short = Some(max_short.map_or(short, |prev| prev.max(short)));
-                    }
+        let short = counted
+            .filter(|entry| {
+                if ext {
+                    self.science_launch_road_tech_near(g, pid, entry.tech.as_str())
+                } else {
+                    self.science_road_tech_near(g, pid, entry.tech.as_str())
                 }
-            } else {
-                for (tech, spec) in &g.rules.techs {
-                    let Some(boost) = spec.boost.as_ref() else {
-                        continue;
-                    };
-                    let trigger = boost.trigger.as_str();
-                    let matched = if let Some(named) = trigger.strip_prefix("improvement:") {
-                        named == improvement
-                    } else if let Some(named) = trigger.strip_prefix("improvement_on_resource:") {
-                        named == improvement && resource_str.is_some()
-                    } else if let Some(wanted) = trigger.strip_prefix("improve_resource:") {
-                        resource_str == Some(wanted)
-                            && Self::improvement_connects(g, improvement, wanted)
-                    } else {
-                        false
-                    };
-                    let near = if ext {
-                        self.science_launch_road_tech_near(g, pid, tech.as_str())
-                    } else {
-                        self.science_road_tech_near(g, pid, tech.as_str())
-                    };
-                    if !matched || !near {
-                        continue;
-                    }
-                    let (have, need) = g.boost_progress(pid, boost);
-                    if let Some(short) = Game::boost_shortfall(have, need) {
-                        max_short = Some(max_short.map_or(short, |prev| prev.max(short)));
-                    }
-                }
-            }
-            max_short
-        });
+            })
+            .filter_map(|entry| {
+                let boost = g.rules.techs.get_interned(entry.tech)?.boost.as_ref()?;
+                let (have, need) = g.boost_progress(pid, boost);
+                Game::boost_shortfall(have, need)
+            })
+            .max();
         let Some(short) = short else {
             return 0.0;
         };

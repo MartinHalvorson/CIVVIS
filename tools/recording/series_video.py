@@ -49,7 +49,13 @@ LEVELS = {"SETTLER": 1, "CHIEFTAIN": 2, "WARLORD": 3, "PRINCE": 4, "KING": 5, "E
 WINS = {"VICTORY_TECHNOLOGY": "Science", "VICTORY_CONQUEST": "Domination", "VICTORY_RELIGIOUS": "Religious",
         "VICTORY_CULTURE": "Culture", "VICTORY_DIPLOMATIC": "Diplomatic", "VICTORY_SCORE": "Score"}
 ERAS = ["Ancient", "Classical", "Medieval", "Renaissance", "Industrial", "Modern", "Atomic", "Information", "Future"]
-LAUNCHES = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
+# Project order, tracker labels and play-by-play share the same native IDs.
+LAUNCHES = {
+    "PROJECT_LAUNCH_EARTH_SATELLITE": ("Satellite", "launches its first satellite"),
+    "PROJECT_LAUNCH_MOON_LANDING": ("Moon", "lands on the Moon"),
+    "PROJECT_LAUNCH_MARS_BASE": ("Mars", "founds a colony on Mars"),
+    "PROJECT_LAUNCH_EXOPLANET_EXPEDITION": ("Expedition", "launches the exoplanet expedition"),
+}
 WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn", "defeat"}
 # The camera announces an order before Civ VI finishes it. In Series 5 Game 9
 # some battles resolved over twelve seconds inside what looked like a wait.
@@ -392,8 +398,8 @@ class Board:
         leader = self.who.get(player, ("", ""))[0]
         return (self.labels.get(leader) or {}).get("label") or leader.replace("LEADER_", "").replace("_", " ").title()
 
-    def tell(self, kind: str, text: str, *who: int) -> None:
-        self.news.append({"turn": self.turn, "kind": kind, "text": text, "who": who, "at": self.at})
+    def tell(self, kind: str, text: str, *who: int, stage: int = 0) -> None:
+        self.news.append({"turn": self.turn, "kind": kind, "text": text, "who": who, "at": self.at, "stage": stage})
 
     def take(self, seat: int, event: dict) -> None:
         if event["kind"] == "tiles":
@@ -495,9 +501,10 @@ class Board:
 
     def launch(self, player: int, projects: list[str] | None) -> None:
         had = self.launches.setdefault(player, set())
-        for project in [p for p in LAUNCHED if p in (projects or []) and p not in had]:
-            had.add(project)
-            self.tell("launch", f"{self.civ(player)} {LAUNCHED[project]}", player)
+        for stage, (project, (_, action)) in enumerate(LAUNCHES.items(), 1):
+            if project in (projects or []) and project not in had:
+                had.add(project)
+                self.tell("launch", f"{self.civ(player)} {action}", player, stage=stage)
 
     def turn_faith(self, player: int, cities: int | None) -> None:
         """A civilization most of whose cities follow another player's religion, told once for each religion."""
@@ -541,6 +548,9 @@ class Board:
             converted = sum(sum(cities) * 2 > len(cities) for cities in following.values())
             target = self.table.count
         projects = known.get("science_projects")
+        completed = [p for p in LAUNCHES if p in (projects or [])]
+        # A partial report can count one known launch without saying it was the first one.
+        milestone = LAUNCHES[completed[-1]][0] if completed and completed == list(LAUNCHES)[:len(completed)] else None
 
         def nonnegative(key):
             value = known.get(key)
@@ -553,8 +563,8 @@ class Board:
                 "tour": known.get("tourism_per_turn", known.get("tourism")), "faith": known.get("faith_per_turn"), "gold": known.get("gold_per_turn"),
                 "mil": known.get("military"), "score": known.get("score"),
                 "prod": stats.get("production"), "units": stats.get("unit_count"),
-                "launches": len(LAUNCHES.intersection(projects)) if projects is not None else None,
-                "launched": "PROJECT_LAUNCH_EXOPLANET_EXPEDITION" in (projects or []),
+                "launches": len(completed) if projects is not None else None, "spaceMilestone": milestone,
+                "launched": "PROJECT_LAUNCH_EXOPLANET_EXPEDITION" in completed,
                 "distance": nonnegative("science_victory_points"), "goal": nonnegative("science_victory_points_needed"),
                 "speed": nonnegative("science_victory_points_per_turn"), "dvp": nonnegative("dvp"),
                 "faiths": nonnegative("cities_following_religion") if self.faith.get(player) else None,
@@ -573,13 +583,8 @@ class Board:
                 for state in self.state.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
                 if owner["player"] not in self.table.seats for u in owner.get("units") or []}
         era = max([state.get("world_era") or 0 for state in self.state.values()] or [0])
-        # Never turn a fraction of the map into a world percentage. Until every live
-        # major has a city count the tracker shows raw numbers without percentages.
-        alive = [r["city"] for r in table if not r["gone"]]
-        minor_cities = sum(t["o"] in self.minors for t in self.towns.values())
-        total = sum(alive) + minor_cities if alive and None not in alive else None
         return {"turn": self.turn, "max": self.table.turns, "era": f"{ERAS[min(era, len(ERAS) - 1)]} Era", "width": self.width, "plots": plots,
-                "cityTotal": total, "diplomatic": not self.table.no_diplomacy,
+                "cityTotal": None, "diplomatic": not self.table.no_diplomacy,
                 "techTotal": self.tech_total, "civicTotal": self.civic_total,
                 "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "over": None,
                 "rows": table, "units": units + list(seen.values()), "cities": [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values()],
@@ -638,8 +643,6 @@ def read(table: Table, tags: list[str], runs: list[Path]):
     return sorted(events, key=lambda row: row[0]), spans
 
 
-LAUNCHED = {"PROJECT_LAUNCH_EARTH_SATELLITE": "launches its first satellite", "PROJECT_LAUNCH_MOON_LANDING": "lands on the Moon",
-            "PROJECT_LAUNCH_MARS_BASE": "founds a colony on Mars", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION": "launches the exoplanet expedition"}
 #: The recap comes at these turns. The highlights use the same ones.
 RECAPS = 25
 SMALL = {"a", "an", "and", "for", "in", "of", "on", "or", "over", "the", "to"}
@@ -939,7 +942,7 @@ class Story:
     """Every player's numbers turn by turn, and the events between two recaps."""
 
     KEYS = ("score", "science", "culture", "mil", "city", "techs", "civics", "tourists", "needed", "cultureTurns",
-            "launches", "launched", "distance", "goal", "speed", "faiths", "converted", "religionTarget", "capitals", "prod")
+            "launches", "spaceMilestone", "launched", "distance", "goal", "speed", "faiths", "converted", "religionTarget", "capitals", "prod")
 
     def __init__(self, sides: dict[int, str]):
         self.sides = sides
@@ -960,7 +963,10 @@ class Story:
         before = max((t for t in shown if t <= since), default=shown[0])
         now, rows, was = self.rank(at), self.turns[at], self.rank(before)
         hero = result["who"] if result else None
-        events = told(news, since, turn, hero=hero)
+        if result and result["how"] == "Culture":
+            progress = self.tourism(shown, hero, result["turn"])
+            news = sorted(news + progress, key=lambda n: n["turn"])
+        events = told(news, since, turn, result=result)
         if result:
             # The card may trim the list again to fit. Always keep the finish.
             events.append({"kind": "end", "who": (hero,), "turn": result["turn"],
@@ -972,6 +978,23 @@ class Story:
                 "ranking": [{"id": p, "name": rows[p]["name"], "side": self.sides[p], "score": rows[p]["score"], "gone": rows[p]["gone"],
                              "met": rows[p]["met"], "colors": rows[p]["colors"], "moved": was.index(p) - now.index(p) if since and before < at else 0} for p in now],
                 "races": self.races(at, final=result is not None, result=result), "events": events, "count": tally(news, since, turn)}
+
+    def tourism(self, shown: list[int], winner: int, finish: int) -> list[dict]:
+        """First observations past each quarter of the changing tourist target."""
+        out, highest = [], 0
+        for t in shown:
+            r = self.turns[t].get(winner)
+            if not r or not r["met"] or r["gone"] or t >= finish:
+                continue
+            visitors, target = r["tourists"], r["needed"]
+            if visitors is None or target is None or not 0 < visitors < target:
+                continue
+            quarter = 4 * visitors // target
+            if quarter > highest:
+                highest = quarter
+                out.append({"kind": "tourists", "who": (winner,), "turn": t,
+                            "text": f"{r['name']} draws {round(visitors)}/{round(target)} tourists"})
+        return out
 
     def races(self, turn: int, *, final=False, result: dict | None = None) -> list[dict]:
         """Use the same measures and tie breaks as the on-screen victory tracker."""
@@ -995,11 +1018,17 @@ class Story:
         p = best("stage", "flight", "techs", "science")
         if p is not None:
             r = rows[p]
-            text = f"{r['launches']} of 4 launches" if r["launches"] else "Expedition launched"
-            if r["stage"] == 4 and r["flight"] is not None:
-                text = f"{round(r['distance'])}/{round(r['goal'])} ly"
+            if r["stage"] == 4:
+                text = "Expedition launched"
+                if r["distance"] is not None:
+                    target = f"/{round(r['goal'])}" if r["flight"] is not None else ""
+                    text = f"{round(r['distance'])}{target} ly"
                 if r["speed"] is not None:
                     text += f"  +{round(r['speed'])} ly/t"
+            elif r["spaceMilestone"]:
+                text = f"{r['spaceMilestone']}  {r['launches']}/4"
+            else:
+                text = f"{r['launches']} of 4 launches"
             out.append(("SCIENCE", p, text))
         elif (p := best("techs", "science")) is not None:
             out.append(("SCIENCE", p, f"{rows[p]['techs']} technologies"))
@@ -1053,7 +1082,7 @@ class Story:
 
 
 #: How much an event tells about a game: a fall or a launch before a war, and a war before a new city.
-WEIGHT = {"end": 9, "launch": 8, "take": 7, "wonder": 5, "faith": 5, "war": 4, "peace": 2, "city": 1}
+WEIGHT = {"end": 9, "launch": 8, "take": 7, "tourists": 6, "wonder": 5, "faith": 5, "war": 4, "peace": 2, "city": 1}
 
 
 def weight(item: dict) -> int:
@@ -1062,10 +1091,37 @@ def weight(item: dict) -> int:
     return WEIGHT.get(item["kind"], 0)
 
 
-def told(news: list[dict], since: int, turn: int, most: int = 9, hero: int | None = None) -> list[dict]:
-    """The weightiest events after turn `since`, in the order they happened. The winner's own come first at the end."""
-    fresh = [(weight(n) + 3 * (hero is not None and n["who"][:1] == (hero,)), i, n) for i, n in enumerate(news) if since < n["turn"] <= turn and weight(n) > 2]
-    return [{**n, "weight": w} for w, _, n in sorted(sorted(fresh, key=lambda f: (-f[0], f[1]))[:most], key=lambda f: f[1])]
+def told(news: list[dict], since: int, turn: int, most: int = 9, result: dict | None = None) -> list[dict]:
+    """Rank enough events for the widest card. Each shorter cut still reads in chronological order."""
+    hero = result["who"] if result else None
+    routes = {"Science": "launch", "Religious": "faith", "Domination": "take", "Culture": "tourists"}
+    route = routes.get(result["how"]) if result else None
+    pool = {i: n for i, n in enumerate(news) if since < n["turn"] <= turn and weight(n) > 2}
+    kept = {}
+    counts = Counter()
+
+    def priority(i):
+        n = pool[i]
+        kind, who = n["kind"], n["who"]
+        # The founder is last in both founding and conversion reports. A lone
+        # player in a city transfer is the player who lost the city.
+        actor = who[-1:] if kind == "faith" else who[:1]
+        own = hero is not None and hero in actor and (kind != "take" or len(who) > 1)
+        milestone = own and kind == route
+        founding = milestone and kind == "faith" and len(who) == 1
+        # Keep eliminations. Otherwise give another type of event a chance
+        # before filling the card with e.g. five first satellites.
+        importance = weight(n)
+        repeats = 0 if importance == WEIGHT["end"] else counts[kind]
+        gap = min((abs(n["turn"] - e["turn"]) for e in kept.values()), default=0)
+        return milestone, founding, importance + 3 * own - 2 * repeats, -repeats, n.get("stage", 0), gap, i
+
+    while pool and len(kept) < most:
+        i = max(pool, key=priority)
+        n = pool.pop(i)
+        kept[i] = {**n, "weight": most - len(kept)}
+        counts[n["kind"]] += 1
+    return [kept[i] for i in sorted(kept)]
 
 
 def tally(news: list[dict], since: int, turn: int) -> dict:
@@ -1190,8 +1246,41 @@ def game_roster(board: Board, logs: Path) -> None:
     board.who.update(draw)
 
 
-def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[int, int]]]:
-    """Production and land plus naval units, for the finished film's standings only.
+def player_rounds(path: Path, start: int) -> dict[int, list[dict]]:
+    rounds = {}
+    with path.open(encoding="utf-8-sig", errors="replace", newline="") as source:
+        for row in csv.DictReader(source, skipinitialspace=True):
+            try:
+                turn = int(row["Game Turn"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if turn >= start:
+                rounds.setdefault(turn, []).append(row)
+    return rounds
+
+
+def world_cities(records: list[dict], majors: list[str], second_log: list[dict] | None) -> int | None:
+    """All cities in a single round, including city-states outside the camera's view.
+
+    The game writes the major seats first and Free Cities last. A film can
+    end partway through a turn. Never divide by just the players seen so far.
+    """
+    names = [row.get("Player") for row in records]
+    if second_log is not None and names != [row.get("Player") for row in second_log]:
+        return None
+    minors = names[len(majors):]
+    if (not names or names[:len(majors)] != majors or names[-1] != "CIVILIZATION_FREE_CITIES"
+            or not all(names) or len(set(minors)) != len(minors) or set(minors).intersection(majors)):
+        return None
+    try:
+        counts = [int(row["Num Cities"]) for row in records]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return sum(counts) if min(counts) >= 0 else None
+
+
+def field_reports(board: Board, runs: list[Path], events=()) -> dict[int, dict]:
+    """Standings and the world city count for the finished film only.
 
     Player_Stats names a civilization, not a seat. Never attribute a row to one
     of two identical civilizations. A later save replaces the earlier attempt
@@ -1199,10 +1288,15 @@ def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[i
     """
     if not board.table.won:
         return {}
-    seats = {civ: p for p, (_, civ) in board.who.items() if civ and 0 <= p < board.table.count}
-    if len(seats) != board.table.count:
+    majors = [board.who.get(p, ("", ""))[1] for p in range(board.table.count)]
+    if not all(majors):
         return {}
-    reports: dict[int, dict[int, tuple[int, int]]] = {}
+    seats = {civ: p for p, civ in enumerate(majors)}
+    if len(seats) != len(majors):
+        seats = {}  # A repeated civ still contributes to the world total.
+    losses = {e["player"]: e["turn"] for _, _, e in events
+              if e["kind"] == "defeat" and isinstance(e.get("turn"), int) and "player" in e}
+    reports = {}
     for i, run in enumerate(runs):
         start = 1
         if i:
@@ -1214,26 +1308,28 @@ def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[i
         stats = run / "game-logs" / "Player_Stats.csv"
         if not stats.is_file():
             continue
-        seen = set()
-        with stats.open(encoding="utf-8-sig", errors="replace", newline="") as source:
-            records = csv.DictReader(source, skipinitialspace=True)
-            for row in records:
+        extra = stats.with_name("Player_Stats_2.csv")
+        second_log = player_rounds(extra, start) if extra.is_file() else None
+        for turn, group in player_rounds(stats, start).items():
+            copies = Counter(row.get("Player") for row in group)
+            seats_here = {}
+            for row in group:
                 seat = seats.get(row.get("Player"))
-                if seat is None:
+                if seat is None or copies[row["Player"]] != 1:
                     continue
                 try:
-                    turn = int(row["Game Turn"])
-                    if turn < start:
-                        continue
-                    if (turn, seat) in seen:
-                        reports.get(turn, {}).pop(seat, None)
-                        continue
-                    seen.add((turn, seat))
                     prod, land, sea = (int(row[k]) for k in ("Production", "Land Units", "Naval Units"))
                 except (KeyError, TypeError, ValueError):
                     continue
                 if min(prod, land, sea) >= 0:
-                    reports.setdefault(turn, {})[seat] = (prod, land + sea)
+                    seats_here[seat] = (prod, land + sea)
+            if seats_here:
+                reports[turn] = {"field": seats_here}
+            # A player defeated partway through a turn may already have a row.
+            alive = [civ for p, civ in enumerate(majors) if p not in losses or losses[p] > turn or copies[civ]]
+            total = world_cities(group, alive, None if second_log is None else second_log.get(turn, []))
+            if total:
+                reports.setdefault(turn, {})["cityTotal"] = total
     return reports
 
 
@@ -1459,8 +1555,9 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              "The editor adds them after play ends.",
              "Under the map are the goal, plan and reasons that the CIVVIS player on camera wrote down while it played.",
              "Every 25 turns a card shows the trends, the ranking and what has happened since the last one.",
-             "City shares include the known city-states. Dashes mean a reading is unavailable. "
-             "The science tracker shows light-years and speed per turn after launch.", "", "Chapters",
+             "City shares (≈) compare current counts with the previous turn’s world total, including city-states and Free Cities. "
+             "Dashes mean a reading is unavailable. "
+             "Science shows completed space projects, then light-years traveled and speed per turn.", "", "Chapters",
              *(f"{clock(at)} {name}" for at, name in chapters), "", "CIVVIS  ·  https://civvis.ai", ""]
     if interruptions:
         label = "turn" if len(interruptions) == 1 else "turns"
@@ -1525,7 +1622,7 @@ def main() -> int:
     for _, _, event in events:
         board.introduce(event)
     game_roster(board, runs[0] / "game-logs")
-    reports = field_reports(board, runs)
+    reports = field_reports(board, runs, events)
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
@@ -1580,7 +1677,7 @@ def main() -> int:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
             # The current turn can include rows written after this picture.
-            page.draw({**common, "score": args.score, **shot, "field": reports.get(shot["turn"] - 1)}, path)
+            page.draw({**common, "score": args.score, **shot, **reports.get(shot["turn"] - 1, {})}, path)
             if shot.get("orders") or shot.get("notices"):
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
