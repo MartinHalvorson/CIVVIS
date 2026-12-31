@@ -468,7 +468,56 @@ impl Game {
         told.into_iter().collect()
     }
 
+    /// The whole Wonder in the seat's capital, unless one of its cities has it. The
+    /// others may still build it.
+    fn exp_give_wonder(&mut self, pid: usize, wonder: &str) {
+        let wonder = Name::new(wonder);
+        let cities = self.player_city_ids(pid);
+        let held = (cities.iter()).any(|id| self.cities[id].wonders.contains_key(&wonder));
+        let Some(&city) = cities.first().filter(|_| !held) else {
+            return;
+        };
+        let pos = self.cities[&city].pos;
+        let spec = self.rules.wonders[wonder].clone();
+        let place = self.cities.get_mut(&city).unwrap();
+        place.wonders.insert(wonder, pos);
+        self.apply_wonder_completion_effects(pid, city, &wonder, pos, &spec);
+    }
+
+    /// Four things priced from seed 1,022,000,000 on, each by a coin of its own: 40
+    /// Culture a turn from turn 75, the civic of the league's Communism on turn 100, the
+    /// University of Sankore on turn 80 and the Forbidden City on turn 90.
+    fn exp_give_late_gifts(&mut self, pid: usize) {
+        if self.planning_role != PlanningRole::Off {
+            return;
+        }
+        let holds = |g: &Self, name: &str| -> bool { g.players[pid].counters.contains_key(name) };
+        if self.turn >= 75 && holds(self, "exp_free_culture") && self.players[pid].civic.is_some() {
+            self.players[pid].civic_progress += 40.0;
+        }
+        if self.turn == 80 && holds(self, "exp_free_sankore") {
+            self.exp_give_wonder(pid, "university_of_sankore");
+        }
+        if self.turn == 90 && holds(self, "exp_free_forbidden") {
+            self.exp_give_wonder(pid, "forbidden_city");
+        }
+        let third = crate::name!("class_struggle");
+        if self.turn == 100
+            && holds(self, "exp_free_third")
+            && !self.players[pid].civics.contains(&third)
+        {
+            let first = self.players[pid].civics.insert(third);
+            self.players[pid].boosted_civics.remove(&third);
+            if self.players[pid].civic.as_deref() == Some(third.as_str()) {
+                self.players[pid].civic = None;
+                self.players[pid].civic_progress = 0.0;
+            }
+            self.apply_tree_completion(pid, false, &third, first);
+        }
+    }
+
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
+        self.exp_give_late_gifts(pid);
         // Two technologies at once, as Oxford University gives them: a seat learns only
         // one a turn by research, and needs 59 of 77 for the colony on Mars.
         if self.turn == 110
@@ -543,20 +592,9 @@ impl Game {
             self.players[pid].civic_progress += 3.0;
         }
         for (bit, (wonder, turn)) in (16..).zip(WONDERS) {
-            let Some(city) = home.filter(|_| given(bit) && self.turn == turn) else {
-                continue;
-            };
-            let wonder = Name::new(wonder);
-            let held = (self.player_city_ids(pid).iter())
-                .any(|id| self.cities[id].wonders.contains_key(&wonder));
-            if held {
-                continue;
+            if given(bit) && self.turn == turn {
+                self.exp_give_wonder(pid, wonder);
             }
-            let pos = self.cities[&city].pos;
-            let spec = self.rules.wonders[wonder].clone();
-            let place = self.cities.get_mut(&city).unwrap();
-            place.wonders.insert(wonder, pos);
-            self.apply_wonder_completion_effects(pid, city, &wonder, pos, &spec);
         }
         if given(25) && (40..=80).contains(&self.turn) && self.players[pid].research.is_some() {
             self.players[pid].research_progress += 12.0;
