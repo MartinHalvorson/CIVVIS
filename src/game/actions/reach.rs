@@ -20,9 +20,9 @@
 //! * tiles: a tribal village, a barbarian camp, a pillage on entry. Each
 //!   writes the tile, and the tile grid's epoch drops what is kept on
 //!   the next read (`Game::kept_derivations_for`), as for any action;
-//! * a garrison: amenities read the soldiers on a city's centre and
-//!   defending districts. A lone civilian cannot join or leave a garrison.
-//!   Count a whole party at either end in case a soldier goes with it;
+//! * a garrison: city yields and amenities read the units on the city's
+//!   own centre and its defending districts, and nothing else of any
+//!   unit. So a move that starts or ends on one drops everything;
 //! * first contact (`meet_everyone_in`): a meeting can hand out
 //!   an envoy and with it a suzerain's bonuses, so a move after which
 //!   any seat has met anyone new drops everything;
@@ -246,13 +246,9 @@ impl Game {
     }
 
     fn stand_in_a_garrison(&self, units: [Option<u32>; 2]) -> bool {
-        units.iter().flatten().any(|uid| {
-            self.units.get(uid).is_some_and(|unit| {
-                // The same military class as `garrison_formation`. A swap
-                // can move a whole company, including a linked escort.
-                self.holds_a_garrison(unit.pos)
-                    && (self.unit_kind_is_military(unit.kind) || self.company_of(*uid).len() > 1)
-            })
+        units.iter().flatten().any(|unit| {
+            let unit = self.units.get(unit);
+            unit.is_some_and(|unit| self.holds_a_garrison(unit.pos))
         })
     }
 
