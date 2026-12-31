@@ -1,0 +1,131 @@
+CIVVIS live status: origin/ledger e1cd9082 (fetched), through 2026-12-30T23:23:21Z
+window: the last 7 UTC days of the ledger (2026-12-24); setup: 1 CIVVIS + 5 AI rivals, 6P Continents.lua
+counted: 86 games (a game counts once, by its best run); 9 outside the setup; 0 launches never finished
+live screen, newest 20 games: border-cities-wall-against-the-stronger on 12 off 8 (python3 tools/live_screen.py read)
+live screen health: UNDERFILLED 1/4 slots (3 open); 3 queued orthogonal (21 eligible); ready: shooters-man-the-capital, tribute-and-friendship-land, luxury-asks-pay-in-strategics-2; scoreboard STALE (43.5h > 24.0h)
+  block/cooldown: scoreboard stale (43.5h > 24.0h)
+
+Win rate by level  (par = equal odds, 1 in players; 95% Wilson interval)
+  level          wins/games   rate        95%   par  vs par
+  Lv 4 Prince      20/22       91%    72%-97%   17%  above par
+  Lv 5 King         2/2       100%   34%-100%   17%  above par
+  Lv 6 Emperor      0/3         0%     0%-56%   17%  par within interval
+  Lv 7 Immortal     9/18       50%    29%-71%   17%  above par
+  Lv 8 Deity       21/41       51%    36%-66%   17%  above par
+
+Record by the AI the seat played  (wins/games at each level; the game's own readback)
+  rival AI                  Lv 4     Lv 5     Lv 6     Lv 7     Lv 8      all  eliminated  days ended
+  rhai-5                     1/2      2/2      0/3     8/17    16/32    27/56          11  2026-12-24 to 2026-12-30
+  civvis-ai-fix-trial        6/6        -        -        -      2/5     8/11           0  2026-12-24 to 2026-12-24
+  rhai-5-fair                6/7        -        -        -        -      6/7           0  2026-12-25 to 2026-12-29
+  rhai-fair                  7/7        -        -        -        -      7/7           0  2026-12-25 to 2026-12-30
+  stock                        -        -        -      1/1      3/4      4/5           0  2026-12-28 to 2026-12-29
+
+Lv 8 Deity: 21/41 = 51% (95% 36%-66%, par 17%, above par)
+  Diplomatic victory off: 1/7 = 14% (95% 3%-51%); on: 20/34 = 59%; setting unknown: 0
+  by the AI across the table, and how each was lost (the line above adds these together):
+    rhai-5                  16/32     50%  95% 34%-66%  (rival Science 9, eliminated 5, rival Culture 2)
+    civvis-ai-fix-trial      2/5      40%  95% 12%-77%  (rival Science 3)
+    stock                    3/4      75%  95% 30%-95%  (rival Science 1)
+  Rival mods reported by the game
+    modded   Diplomatic off     0/5 = 0% (95% 0%-43%)  rival Science 2  eliminated 2
+    modded   Diplomatic on      18/32 = 56% (95% 39%-72%)  rival Science 10  eliminated 3
+    stock    Diplomatic off     1/2 = 50% (95% 9%-91%)  rival Science 1  eliminated 0
+    stock    Diplomatic on      2/2 = 100% (95% 34%-100%)  rival Science 0  eliminated 0
+  Stock Firaxis games by disabled victories and assigned lane
+    off [none]  2/2 = 100% (95% 34%-100%)  rival Science 0  eliminated 0  median score / best rival 0.41 (n=2)
+      diplomatic 2/2
+    off [diplomatic]  1/1 = 100% (95% 21%-100%)  rival Science 0  eliminated 0  median score / best rival 0.69 (n=1)
+      religious 1/1
+    off [diplomatic, religious]  0/1 = 0% (95% 0%-79%)  rival Science 1  eliminated 0  median score / best rival 0.53 (n=1)
+      science 0/1
+  by UTC day the game ended:
+    2026-12-24    8/16     50%
+    2026-12-28    9/13     69%
+    2026-12-29    2/5      40%
+    2026-12-30    2/7      29%
+  by tag family:
+    civvis-                  3/6      50%
+    civvis-t11-              5/6      83%
+    civvis-t12-             13/29     45%
+  by lane the seat was assigned (wins by the victory that ended the game):
+    diplomatic              15/21     71%  95% 50%-86%  eliminated 1  (Diplomatic 15; Diplomatic off 0/0, on 15/21)
+    religious                4/10     40%  95% 17%-69%  eliminated 3  (Diplomatic 3, Religious 1; Diplomatic off 1/2, on 3/8)
+    science                  2/9      22%  95% 6%-55%  eliminated 1  (Diplomatic 2; Diplomatic off 0/5, on 2/4)
+    culture                  0/1       0%  95% 0%-79%  eliminated 0  (no wins; Diplomatic off 0/0, on 0/1)
+  by civilization in each lane (lanes of one civilization are not split):
+    diplomatic / Canada            8/11     73%  95% 43%-90%  eliminated 0
+    diplomatic / Aztec             1/1     100%  95% 21%-100%  eliminated 0
+    diplomatic / Byzantium         0/1       0%  95% 0%-79%  eliminated 0
+    diplomatic / Ethiopia          1/1     100%  95% 21%-100%  eliminated 0
+    diplomatic / Greece            1/1     100%  95% 21%-100%  eliminated 0
+    diplomatic / Inca              1/1     100%  95% 21%-100%  eliminated 0
+    diplomatic / Macedon           0/1       0%  95% 0%-79%  eliminated 1
+    diplomatic / Mapuche           1/1     100%  95% 21%-100%  eliminated 0
+    diplomatic / Phoenicia         1/1     100%  95% 21%-100%  eliminated 0
+    diplomatic / Russia            0/1       0%  95% 0%-79%  eliminated 0
+    diplomatic / Sweden            1/1     100%  95% 21%-100%  eliminated 0
+    religious / Russia             2/5      40%  95% 12%-77%  eliminated 0
+    religious / America            0/1       0%  95% 0%-79%  eliminated 1
+    religious / Mali               1/1     100%  95% 21%-100%  eliminated 0
+    religious / Maya               0/1       0%  95% 0%-79%  eliminated 1
+    religious / Mongolia           1/1     100%  95% 21%-100%  eliminated 0
+    religious / Nubia              0/1       0%  95% 0%-79%  eliminated 1
+    science / England              0/2       0%  95% 0%-66%  eliminated 1
+    science / America              0/1       0%  95% 0%-79%  eliminated 0
+    science / China                0/1       0%  95% 0%-79%  eliminated 0
+    science / Georgia              0/1       0%  95% 0%-79%  eliminated 0
+    science / Macedon              0/1       0%  95% 0%-79%  eliminated 0
+    science / Mali                 1/1     100%  95% 21%-100%  eliminated 0
+    science / Scythia              1/1     100%  95% 21%-100%  eliminated 0
+    science / Sumeria              0/1       0%  95% 0%-79%  eliminated 0
+  wins by victory: Diplomatic 20, Religious 1
+  losses (20): rival Science 13 (65%), eliminated 5 (25%), rival Culture 2 (10%)
+  turn the game ended:
+    rival Culture wins     n=2    p10 112  p25 115  median 118  p75 122  p90 124
+    rival Science wins     n=13   p10 147  p25 150  median 160  p75 166  p90 169
+    our Diplomatic wins    n=20   p10 134  p25 147  median 151  p75 170  p90 171
+    our Religious wins     n=1    p10 144  p25 144  median 144  p75 144  p90 144
+    our eliminations       n=5    p10 52  p25 63  median 76  p75 108  p90 144
+  our score / best rival's:
+    in wins                n=21   median 0.31  (p25 0.24, p75 0.46)
+    in losses              n=20   median 0.24  (p25 0.17, p75 0.34)
+  clock margin by lane, from each game's last run summary (the run that reached the end; 41 of 41 games' summaries read: 41 from the ledger tree, which was asked for the newest 41 games not found locally (at most 100: --summaries N))
+    margin = the rival's clock - our turns short: positive, we were ahead; at a rival's win it is minus our turns short
+    median (p25..p75) over the games where each is defined (n)
+    lane           carry/games  margin               n  turns short          n  progress
+    diplomatic           21/21  20 (3..30)          18  0 (0..1)            20  1.00 (0.95..1.00)
+    religious            10/10  2 (-28..27)          5  0 (0..21)            6  0.76 (0.59..1.00)
+    science                9/9  6 (-6..21)           3  0 (0..10)            3  0.00 (0.00..0.85)
+    culture                1/1  -                    0  -                    0  0.01 (0.01..0.01)
+  clock margin of the losses (tools/clock_margin.py batch_summary, docs/CLOCK_MARGIN.md):
+    41 of 41 games' summaries read carry clock_margin (0 no margin recorded): 21 wins, 20 losses
+    losses, our best lane per game (diplomatic 12, culture 4, religious 2, science 2): margin median -16.65 (n=12, the losses whose turns short is estimable), turns short median 19.0
+    losses within 10 turns 4 of 20 (20%), within 20 turns 8 of 20 (40%); eliminated 5 of 20 (25%)
+  reach (reach_marks, on summaries from a host built at or after ba9c3dd0):
+    diplomatic    21 games carry it; rivals met at t100: median 4 (4..5), n=20; rival cities seen at t125: median 33% (29%..46%) of the public total, n=19 (0 without a total); every own city had left the founded religion at t100 in 1 of 13 founded-religion games
+    religious     10 games carry it; rivals met at t100: median 4 (3..5), n=9; rival cities seen at t125: median 56% (52%..62%) of the public total, n=8 (0 without a total); every own city had left the founded religion at t100 in 0 of 9 founded-religion games
+    science       9 games carry it; rivals met at t100: median 4 (3..5), n=8; rival cities seen at t125: median 26% (24%..40%) of the public total, n=8 (0 without a total); every own city had left the founded religion at t100 in 0 of 0 founded-religion games
+    culture       1 games carry it; rivals met at t100: median 4 (4..4), n=1; rival cities seen at t125: median 20% (20%..20%) of the public total, n=1 (0 without a total); every own city had left the founded religion at t100 in 0 of 0 founded-religion games
+
+Live host throughput (every finished game in the window, any setup)
+  2026-12-24    22 finished   idle 82% of 23.6 h
+  2026-12-25     8 finished   idle 94% of 24.0 h
+  2026-12-28    27 finished   idle 71% of 24.0 h
+  2026-12-29    18 finished   idle 78% of 24.0 h
+  2026-12-30    20 finished   idle 74% of 23.4 h
+  idle share of wall time: 86% over 2026-12-24T00:22:22Z to 2026-12-30T23:23:21Z (99 launches with a recorded duration)
+
+Gene backlog
+  registry rows: 901 (OptIn 827, HostOnly 35, Repair 33, Production 6)
+  default on (gene ledger deployment genome): 459 (OptIn 433, Repair 21, Production 5); the live seat's default genome, host-only and repair rows included: 489
+  deploy/live-force-on.txt: 432 tags; 167 opt-ins it adds, 261 already on by default, 4 held live rows it restores, 0 not in the registry
+  deploy/lane-force-on/culture.txt: 26 tags for a seat assigned the culture lane, on top of the force-on list; 6 already in deploy/live-force-on.txt, 13 already on by default, 0 not in the registry
+  deploy/lane-force-on/diplomatic.txt: 12 tags for a seat assigned the diplomatic lane, on top of the force-on list; 9 already in deploy/live-force-on.txt, 9 already on by default, 0 not in the registry
+  deploy/lane-force-on/domination.txt: 6 tags for a seat assigned the domination lane, on top of the force-on list; 0 already in deploy/live-force-on.txt, 2 already on by default, 0 not in the registry
+  deploy/lane-force-on/religious.txt: 18 tags for a seat assigned the religious lane, on top of the force-on list; 5 already in deploy/live-force-on.txt, 9 already on by default, 0 not in the registry
+  deploy/lane-force-on/science.txt: 23 tags for a seat assigned the science lane, on top of the force-on list; 6 already in deploy/live-force-on.txt, 10 already on by default, 0 not in the registry
+  opt-in and not armed: 226 (neither on by default nor in the forced list civvis-t12-20261230T230215Z played)
+  armed set the newest recorded game played (civvis-t12-20261230T230215Z, 2026-12-30T23:23:21Z): 433 tags forced at launch + 17 from deploy/lane-force-on/science.txt (184 of them not already on), 669 treatments in the decider's genome
+    DIFFERS from deploy/live-force-on.txt: 1 only in the game, 0 only in the file. The seat plays a list the repository does not hold (a host's ~/.civvis-live-force-on)
+    (--json lists every tag)
