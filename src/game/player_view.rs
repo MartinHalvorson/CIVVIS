@@ -5976,6 +5976,9 @@ mod view_city_tests;
 mod public_yield_tests;
 
 #[cfg(test)]
+mod kept_rivals_tests;
+
+#[cfg(test)]
 mod kept_rates_tests;
 
 #[cfg(test)]
