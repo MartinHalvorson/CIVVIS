@@ -715,11 +715,7 @@ impl Game {
                 (self.units[&peer].moves_left.min(dest_max) - peer_cost).max(0.0)
             } else {
                 let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
-                if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
-                    peer_rem.min(self.unit_max_moves(peer))
-                } else {
-                    0.0
-                }
+                self.at_most_max_moves(peer, peer_rem)
             };
             self.units.update_in_place(&peer, |passenger| {
                 passenger.moves_left = peer_moves;
@@ -758,11 +754,7 @@ impl Game {
             (self.units[&uid].moves_left.min(dest_max) - cost).max(0.0)
         } else {
             let rem = (self.units[&uid].moves_left - cost).max(0.0);
-            if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
-                rem.min(self.unit_max_moves(uid))
-            } else {
-                0.0
-            }
+            self.at_most_max_moves(uid, rem)
         };
         self.units.update_in_place(&uid, |mu| {
             mu.moves_left = new_moves;
