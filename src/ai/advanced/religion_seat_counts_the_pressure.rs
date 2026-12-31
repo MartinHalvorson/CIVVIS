@@ -92,7 +92,7 @@ pub(super) const SOLO_FLIP_BONUS: i32 = 45;
 pub(super) const ADVANTAGE_BONUS: i32 = 25;
 
 /// TRIAL, not for merging: paid to a campaign city of a person we are at peace with.
-const PERSON_FIRST: i32 = 120;
+const PERSON_FIRST: i32 = 400;
 
 /// Paid against a major's city outside its campaign.
 pub(super) const OUTSIDE_CAMPAIGN: i32 = 180;
