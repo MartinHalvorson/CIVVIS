@@ -658,31 +658,46 @@ const UNREACHABLE_COMPONENT_CACHE_CAP: usize = 16;
 type JoinedZones = (Arc<Vec<u32>>, Arc<movement::Tunnels>, Arc<Vec<u32>>);
 const JOINED_ZONES_KEPT: usize = 4;
 
-/// Where there are tunnels `zones_ptr` tells them apart too: see `joined_zones`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct UnreachableComponentKey {
-    rules_ptr: usize,
-    slot_ptr: usize,
-    tile_len: usize,
-    city_slots_ptr: usize,
-    zones_ptr: usize,
-    cities_loc_stamp: u64,
-    owner: usize,
+/// Ground that a search came to the end of without reaching its goal.
+///
+/// No unit of its class gets off it as long as every way out is shut, whatever else has
+/// changed on the board: that is asked of the ways out each time, for the unit in question.
+struct UnreachableComponentEntry {
+    rules: std::sync::Weak<crate::rules::Rules>,
+    grid: std::sync::Weak<Vec<u32>>,
+    /// Trips through the mountains differ with the regions they join: see `joined_zones`.
+    joined: Option<std::sync::Weak<Vec<u32>>>,
     class: TraversalClass,
-    access_key: u64,
+    bits: TileBits,
+    /// Every step off it, as (inside, outside), and where trips from it end outside.
+    ways_out: Vec<(u32, u32)>,
+    trips_out: Vec<u32>,
 }
 
-struct UnreachableComponentEntry {
-    key: UnreachableComponentKey,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
-    slot_weak: std::sync::Weak<Vec<u32>>,
-    city_slots_weak: std::sync::Weak<Vec<u32>>,
-    zones_weak: std::sync::Weak<Vec<u32>>,
-    border_blockers: Vec<(u32, Option<u32>)>,
-    /// The cliffs along its edge, as (inside, outside). A city or a Golden
-    /// Gate Bridge may open one without moving a zone label.
-    cliff_blockers: Vec<(u32, u32)>,
-    bits: TileBits,
+impl UnreachableComponentEntry {
+    /// Whether it was found on these tiles, under these rules, for this class.
+    fn fits(&self, g: &Game, class: TraversalClass, zones: &Arc<Vec<u32>>, tunnels: bool) -> bool {
+        // The `Weak`s keep the addresses from being given to anything else.
+        self.class == class
+            && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(&g.rules))
+            && std::ptr::eq(self.grid.as_ptr(), Arc::as_ptr(g.map.tiles.slot_arc()))
+            && match &self.joined {
+                Some(joined) => tunnels && std::ptr::eq(joined.as_ptr(), Arc::as_ptr(zones)),
+                None => !tunnels,
+            }
+    }
+
+    /// Whether `unit` can take none of the ways out, asked as the search does past its first
+    /// step.
+    fn is_shut(&self, g: &Game, unit: &Unit, ground: &RoadGround<'_>) -> bool {
+        let tiles = g.map.tiles.values().as_slice();
+        let shut = |&(inside, outside): &(u32, u32)| {
+            let (inside, outside) = (inside as usize, outside as usize);
+            !ground.open(g, outside) || g.cliff_ends_road(unit.id, &tiles[inside], &tiles[outside])
+        };
+        self.ways_out.iter().all(shut)
+            && (self.trips_out.iter()).all(|&end| !ground.open(g, end as usize))
+    }
 }
 
 type BoardZoneEntry = (TraversalClass, Arc<Vec<u8>>, Arc<Vec<u32>>);
@@ -1124,20 +1139,6 @@ impl Game {
             }
         };
         let start_index = start_index_opt.or_else(|| self.map.tiles.index_of(start))?;
-        // The search reads who may cross a closed border on its first step only, and a first
-        // step that is refused is asked about below, so a board that lists closed borders
-        // keeps what was found like any other.
-        let neg_key = UnreachableComponentKey {
-            rules_ptr: Arc::as_ptr(&self.rules) as usize,
-            slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
-            tile_len: map_tiles.len(),
-            city_slots_ptr: Arc::as_ptr(self.city_by_pos.slots()) as usize,
-            zones_ptr: Arc::as_ptr(&traversal_zones) as usize,
-            cities_loc_stamp: self.cities.location_stamp(),
-            owner: unit.owner,
-            class,
-            access_key,
-        };
         let fallback_nbrs;
         let start_neighbors = match adj {
             Some(table) => table[start_index].as_slice(),
@@ -1146,67 +1147,54 @@ impl Game {
                 fallback_nbrs.as_slice()
             }
         };
+        let tunnels = self.tunnels();
+        let mut ground = None;
+        let on_these_tiles = || {
+            let (zones, access) = (traversal_zones.as_slice(), territory_access.as_slice());
+            RoadGround::new(self, unit, zones, access)
+        };
+        // The search reads who may cross a closed border on its first step only, and a first
+        // step that is refused is asked about below, so a board that lists closed borders
+        // keeps what was found like any other.
         let disproved = UNREACHABLE_COMPONENT_CACHE.with(|cell| {
             let mut cache = cell.borrow_mut();
-            // All four backing `Arc`s are live in this frame while each
-            // cache entry's `Weak` pins its allocation address until
-            // eviction; matching `e.key` guarantees live identity without
-            // four atomic `strong_count()` loads per probed entry.
-            let pos = cache.iter().position(|e| {
-                e.key == neg_key
-                    && e.bits.contains(start_index)
-                    && e.border_blockers
-                        .iter()
-                        .all(|&(idx, expected)| map_tiles[idx as usize].owner_city == expected)
-                    && e.cliff_blockers.iter().all(|&(inside, outside)| {
-                        let inside = &map_tiles[inside as usize];
-                        self.cliff_ends_road(uid, inside, &map_tiles[outside as usize])
-                    })
-            })?;
-            if pos > 0 {
-                cache[..=pos].rotate_right(1);
-            }
-            let entry = &cache[0];
-            let target_in_component = if range == 0 {
-                to_index.is_some_and(|idx| entry.bits.contains(idx))
-            } else {
+            let holds_the_goal = |bits: &TileBits| {
+                if let Some(index) = to_index {
+                    return bits.contains(index);
+                }
                 let mut hit = false;
                 self.map.for_each_disk(to, range, |p| {
-                    if !hit
-                        && self
-                            .map
-                            .tiles
-                            .index_of(p)
-                            .is_some_and(|i| entry.bits.contains(i))
-                    {
-                        hit = true;
-                    }
+                    let index = (!hit).then(|| self.map.tiles.index_of(p)).flatten();
+                    hit |= index.is_some_and(|index| bits.contains(index));
                 });
                 hit
             };
-            if !target_in_component {
-                // A trip into the mountains can be the first step out as well.
-                let trip_outside = self.tunnels().is_some_and(|tunnels| {
-                    let ends = self.ways_through(&tunnels, unit, start_index);
-                    ends.into_iter().any(|end| {
-                        !entry.bits.contains(end)
-                            && self.can_enter_neighbor(uid, start, map_tiles[end].pos)
-                    })
-                });
-                let mut outside = [0u32; 6];
-                let mut outside_len = 0usize;
-                for &ni in start_neighbors {
-                    if !entry.bits.contains(ni as usize) {
-                        outside[outside_len] = ni;
-                        outside_len += 1;
-                    }
+            let pos = cache.iter().position(|e| {
+                e.fits(self, class, &traversal_zones, tunnels.is_some())
+                    && e.bits.contains(start_index)
+                    && !holds_the_goal(&e.bits)
+                    && e.is_shut(self, unit, ground.get_or_insert_with(on_these_tiles))
+            })?;
+            cache[..=pos].rotate_right(1);
+            let entry = &cache[0];
+            // A trip into the mountains can be the first step out as well.
+            let trip_outside = tunnels.as_ref().is_some_and(|tunnels| {
+                let ends = self.ways_through(tunnels, unit, start_index);
+                ends.into_iter().any(|end| {
+                    !entry.bits.contains(end)
+                        && self.can_enter_neighbor(uid, start, map_tiles[end].pos)
+                })
+            });
+            let mut outside = [0u32; 6];
+            let mut outside_len = 0usize;
+            for &ni in start_neighbors {
+                if !entry.bits.contains(ni as usize) {
+                    outside[outside_len] = ni;
+                    outside_len += 1;
                 }
-                let bits =
-                    (range == 0 && reachable_component.is_some()).then(|| entry.bits.clone());
-                Some((outside, outside_len, bits, trip_outside))
-            } else {
-                None
             }
+            let bits = (range == 0 && reachable_component.is_some()).then(|| entry.bits.clone());
+            Some((outside, outside_len, bits, trip_outside))
         });
         if let Some((outside, outside_len, bits_opt, trip_outside)) = disproved {
             let can_step_outside = outside[..outside_len].iter().any(|&ni| {
@@ -1232,12 +1220,7 @@ impl Game {
         // The zone check above has already turned down what no road leads to, so
         // the search keeps to roughly the corridor of the road it finds.
         let _memo = self.movement_query_memo();
-        let ground = RoadGround::new(
-            self,
-            unit,
-            traversal_zones.as_slice(),
-            territory_access.as_slice(),
-        );
+        let ground = ground.unwrap_or_else(on_these_tiles);
         // Taken out while it is used, so a search within this one finds room.
         let mut roads = ROADS.with(RefCell::take);
         let road = self.quickest_road(unit, start_index, to, range, &ground, &mut roads);
@@ -1248,8 +1231,7 @@ impl Game {
                 range,
                 &ground,
                 &roads,
-                &traversal_zones,
-                neg_key,
+                (class, &traversal_zones),
                 reachable_component,
             );
         }
@@ -1279,8 +1261,7 @@ impl Game {
         range: i32,
         ground: &RoadGround<'_>,
         roads: &Roads,
-        traversal_zones: &Arc<Vec<u32>>,
-        neg_key: UnreachableComponentKey,
+        (class, traversal_zones): (TraversalClass, &Arc<Vec<u32>>),
         reachable_component: Option<&mut Option<TileBits>>,
     ) {
         let tunnels = self.tunnels();
@@ -1316,8 +1297,7 @@ impl Game {
                     *slot = Some(bits.clone());
                 }
             }
-            let mut border_blockers = Vec::new();
-            let mut cliff_blockers = Vec::new();
+            let (mut ways_out, mut trips_out) = (Vec::new(), Vec::new());
             for index in bits.iter() {
                 let fallback_nbrs;
                 let nbrs = match adj {
@@ -1327,46 +1307,32 @@ impl Game {
                         fallback_nbrs.as_slice()
                     }
                 };
-                for &ni in nbrs {
-                    let n_idx = ni as usize;
-                    if bits.contains(n_idx) || ground.zones[n_idx] == 0 {
-                        continue;
-                    }
-                    if map_tiles[n_idx].owner_city.is_some() {
-                        border_blockers.push((ni, map_tiles[n_idx].owner_city));
-                    }
-                    if self.cliff_ends_road(uid, &map_tiles[index], &map_tiles[n_idx]) {
-                        cliff_blockers.push((index as u32, ni));
-                    }
-                }
+                let outside = nbrs.iter().filter(|&&next| !bits.contains(next as usize));
+                ways_out.extend(outside.map(|&next| (index as u32, next)));
                 // No cliff stops a trip through the mountains, but a border does.
-                for end in trips_from(index) {
-                    let owner_city = map_tiles[end].owner_city;
-                    if !bits.contains(end) && ground.zones[end] != 0 && owner_city.is_some() {
-                        border_blockers.push((end as u32, owner_city));
-                    }
-                }
+                let ends = trips_from(index).into_iter();
+                trips_out.extend(
+                    ends.filter(|&end| !bits.contains(end))
+                        .map(|end| end as u32),
+                );
             }
-            border_blockers.sort_unstable();
-            border_blockers.dedup();
             let entry = UnreachableComponentEntry {
-                key: neg_key,
-                rules_weak: Arc::downgrade(&self.rules),
-                slot_weak: Arc::downgrade(self.map.tiles.slot_arc()),
-                city_slots_weak: Arc::downgrade(self.city_by_pos.slots()),
-                zones_weak: Arc::downgrade(traversal_zones),
-                border_blockers,
-                cliff_blockers,
+                rules: Arc::downgrade(&self.rules),
+                grid: Arc::downgrade(self.map.tiles.slot_arc()),
+                joined: tunnels.is_some().then(|| Arc::downgrade(traversal_zones)),
+                class,
                 bits,
+                ways_out,
+                trips_out,
             };
             UNREACHABLE_COMPONENT_CACHE.with(|cell| {
                 let mut cache = cell.borrow_mut();
                 if cache.len() >= UNREACHABLE_COMPONENT_CACHE_CAP {
                     if let Some(dead) = cache.iter().position(|e| {
-                        e.rules_weak.strong_count() == 0
-                            || e.slot_weak.strong_count() == 0
-                            || e.city_slots_weak.strong_count() == 0
-                            || e.zones_weak.strong_count() == 0
+                        let joined = e.joined.as_ref();
+                        e.rules.strong_count() == 0
+                            || e.grid.strong_count() == 0
+                            || joined.is_some_and(|zones| zones.strong_count() == 0)
                     }) {
                         cache.remove(dead);
                     } else {
