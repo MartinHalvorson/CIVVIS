@@ -132,6 +132,7 @@ impl AdvancedAi {
 mod tests {
     use super::*;
     use crate::name::Name;
+    use crate::Pos;
 
     /// A city on grass with one mountain two tiles off, for an Aqueduct between the two.
     fn city_near_a_mountain(coin: bool) -> (Game, u32) {
@@ -210,6 +211,34 @@ mod tests {
             panic!("an Aqueduct");
         };
         assert!(g.nbrs(pos).contains(&beside));
+    }
+
+    #[test]
+    fn a_hub_goes_where_it_pays_the_campus_too() {
+        let (mut g, one) = city_near_a_mountain(false);
+        g.players[0].techs.insert(crate::name!("currency"));
+        let center = g.cities[&one].pos;
+        let hub = crate::name!("commercial_hub");
+        let campus = g.nbrs(center)[0];
+        let name = crate::name!("campus");
+        g.map.tiles.get_mut(&campus).unwrap().district = Some(name);
+        (g.cities.get_mut(&one).unwrap().districts).insert(name, campus);
+        g.board_written();
+        let beside = |at: Pos| g.nbrs(at).contains(&campus) && g.nbrs(at).contains(&center);
+        let far = (g.district_sites(one, hub).into_iter())
+            .find(|at| !g.nbrs(*at).contains(&campus) && !g.nbrs(*at).contains(&center))
+            .unwrap();
+        let item = Item::District {
+            district: hub,
+            pos: far,
+        };
+        assert_eq!(g.exp_together_item(0, one, &item), None, "only by the coin");
+        let mut dealt = g.clone();
+        (dealt.players[0].counters).insert("exp_together".to_string(), 1);
+        let Some(Item::District { pos, .. }) = dealt.exp_together_item(0, one, &item) else {
+            panic!("a plot between the Campus and the City Center pays both");
+        };
+        assert!(beside(pos), "{pos:?} beside {campus:?} and {center:?}");
     }
 
     #[test]

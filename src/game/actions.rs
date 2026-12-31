@@ -3639,9 +3639,15 @@ impl Game {
         if !self.can_produce(pid, cid, item) {
             return Err("cannot produce that".into());
         }
-        if let Some(better) = self.exp_setup_item(pid, cid, item) {
+        let better = (self.exp_setup_item(pid, cid, item))
+            .map(|it| (it, "exp_setups_moved"))
+            .or_else(|| {
+                let it = self.exp_together_item(pid, cid, item)?;
+                Some((it, "exp_together_moved"))
+            });
+        if let Some((better, moved)) = better {
             if self.can_produce(pid, cid, &better) {
-                self.exp_count(pid, "exp_setups_moved", 1);
+                self.exp_count(pid, moved, 1);
                 return self.do_produce(pid, cid, &better);
             }
         }

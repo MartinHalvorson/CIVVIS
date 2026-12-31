@@ -304,6 +304,10 @@ impl<'a> Readings<'a> {
                         let Some(points) = game.exp_site_points(cid, name, pos) else {
                             continue;
                         };
+                        let [got, most] = game.exp_together_room(cid, name, pos);
+                        for (what, sum) in [("n", 1.0), ("got", got), ("own", most)] {
+                            *told.entry(format!("room:{family}:{what}")).or_insert(0.0) += sum;
+                        }
                         let [here, own, near] = points;
                         for (what, sum) in [("n", 1.0), ("got", here), ("own", own), ("near", near)]
                         {

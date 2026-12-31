@@ -353,7 +353,12 @@ impl Game {
             };
             bare.district = None;
             let supports = self.exp_supports_beside(pid, at).min(3);
-            self.exp_points(*district, at, pid, &bare) + 2.0 * supports as f64
+            let given = if self.players[pid].counters.contains_key("exp_together") {
+                self.exp_given(pid, *district, at)
+            } else {
+                0.0
+            };
+            self.exp_points(*district, at, pid, &bare) + 2.0 * supports as f64 + given
         };
         let mut best = (worth(*pos), *pos);
         for at in self.district_sites(cid, *district) {
@@ -365,6 +370,123 @@ impl Game {
         (best.1 != *pos).then_some(super::Item::District {
             district: *district,
             pos: best.1,
+        })
+    }
+
+    /// EXPERIMENT: Gold and Faith points count half.
+    fn exp_point_worth(&self, district: Name) -> f64 {
+        match self.district_family(district).as_str() {
+            "commercial_hub" | "harbor" | "holy_site" => 0.5,
+            _ => 1.0,
+        }
+    }
+
+    /// EXPERIMENT: what `district` at `at` adds to the districts of `pid` beside it.
+    fn exp_given(&self, pid: usize, district: Name, at: Pos) -> f64 {
+        let Some(mut bare) = self.map.get(at).copied() else {
+            return 0.0;
+        };
+        bare.district = None;
+        bare.district_foundation = None;
+        let mut placed = bare;
+        placed.district = Some(district);
+        placed.improvement = None;
+        placed.feature = None;
+        placed.pillaged = false;
+        let mut given = 0.0;
+        for beside in self.nbrs(at) {
+            let Some(tile) = self.map.get(beside) else {
+                continue;
+            };
+            let owner = tile.owner_city.and_then(|cid| self.cities.get(&cid));
+            let begun = tile.district_foundation.as_ref().map(|it| it.district);
+            let Some(name) = tile.district.or(begun) else {
+                continue;
+            };
+            if owner.is_none_or(|city| city.owner != pid) {
+                continue;
+            }
+            let more = self.exp_points(name, beside, pid, &placed)
+                - self.exp_points(name, beside, pid, &bare);
+            given += self.exp_point_worth(name) * more;
+        }
+        given
+    }
+
+    /// EXPERIMENT: a district's own points at `at` and what it adds to those beside it.
+    fn exp_together_points(&self, pid: usize, district: Name, at: Pos) -> f64 {
+        let Some(mut bare) = self.map.get(at).copied() else {
+            return 0.0;
+        };
+        bare.district = None;
+        bare.district_foundation = None;
+        self.exp_point_worth(district) * self.exp_points(district, at, pid, &bare)
+            + self.exp_given(pid, district, at)
+    }
+
+    /// EXPERIMENT: the points of the district of `cid` at `pos` with what it adds beside it,
+    /// and of the best plot its city could give it today, `pos` included.
+    pub fn exp_together_room(&self, cid: u32, district: Name, pos: Pos) -> [f64; 2] {
+        let city = &self.cities[&cid];
+        let here = self.exp_together_points(city.owner, district, pos);
+        let mut best = here;
+        for at in self.wdisk(city.pos, 3) {
+            let free = self.map.get(at).is_some_and(|tile| {
+                let mut free = *tile;
+                free.owner_city = None;
+                tile.owner_city == Some(cid) && self.tile_could_hold_a_district(&free)
+            });
+            if at != city.pos
+                && free
+                && self.plot_fits_placement(city.owner, district, at, city.pos)
+            {
+                best = best.max(self.exp_together_points(city.owner, district, at));
+            }
+        }
+        [here, best]
+    }
+
+    /// EXPERIMENT: by the coin `exp_together`, the same district on the plot of the city where
+    /// its own points and what it adds to the districts beside it are highest, if that is a
+    /// point more. See `PREREG.md`.
+    pub(crate) fn exp_together_item(
+        &self,
+        pid: usize,
+        cid: u32,
+        item: &super::Item,
+    ) -> Option<super::Item> {
+        let super::Item::District { district, pos } = item else {
+            return None;
+        };
+        let counters = &self.players[pid].counters;
+        let from = self.map.get(*pos)?;
+        if !counters.contains_key("exp_together") || from.district_foundation.is_some() {
+            return None;
+        }
+        let moves = match self.district_family(*district).as_str() {
+            "campus" | "theater_square" | "commercial_hub" | "harbor" | "holy_site"
+            | "government_plaza" | "diplomatic_quarter" => true,
+            "industrial_zone" => !counters.contains_key("exp_setups"),
+            _ => false,
+        };
+        if !moves {
+            return None;
+        }
+        let least = self.exp_together_points(pid, *district, *pos) + 1.0 - 1e-9;
+        let mut best: Option<(f64, Pos)> = None;
+        for at in self.district_sites(cid, *district) {
+            let low = (self.map.get(at)).is_none_or(|tile| tile.coastal_lowland > 0);
+            if at == *pos || low && from.coastal_lowland == 0 {
+                continue;
+            }
+            let points = self.exp_together_points(pid, *district, at);
+            if points >= least && best.is_none_or(|(most, _)| points > most + 1e-9) {
+                best = Some((points, at));
+            }
+        }
+        best.map(|(_, pos)| super::Item::District {
+            district: *district,
+            pos,
         })
     }
 
