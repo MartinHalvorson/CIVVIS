@@ -1,4 +1,4 @@
-// The engine in two parts, checked in node on an engine made by hand
+// The engine in parts, checked in node on an engine made by hand
 // (`engine_halves_test.py` runs this; `beta/engine_halves.mjs` has what the
 // parts are). worker.js is run as it ships, in a world of its own whose
 // `fetch` sends what a check says, when it says.
@@ -73,41 +73,65 @@ const noted = await alone(tool.noting(engine)), notes = tool.placeNotes(noted, e
 assert.equal(noted.memory.buffer.byteLength, plain.memory.buffer.byteLength, "counting must leave the game's heap where it was");
 assert.deepEqual([ask(noted), ask(noted)], [{ k: "C", n: 1 }, { k: "C", n: 2 }], "an engine that takes notes answers as it did");
 const wanted = notes();
-assert.deepEqual([...wanted], [1, 1, 1, 1, 0, 0, 0, 0], "a function is noted when it is entered, and no other");
+assert.deepEqual([...wanted], [2, 2, 2, 2, 0, 0, 0, 0], "each call of a function is counted, and of no other");
 ask(noted, LONG);
-assert.deepEqual([...notes()], [1, 1, 1, 1, 1, 1, 0, 0]);
+assert.deepEqual([...notes()], [3, 3, 3, 3, 1, 1, 0, 0]);
 assert.equal(noted.memory.grow(1), plain.memory.grow(1), "allocations must start on the same page during profiling and play");
-assert.deepEqual([...notes()], [1, 1, 1, 1, 1, 1, 0, 0], "growing the heap keeps the notes");
-assert.deepEqual([...wanted], [1, 1, 1, 1, 0, 0, 0, 0], "an earlier snapshot stays unchanged");
+assert.deepEqual([...notes()], [3, 3, 3, 3, 1, 1, 0, 0], "growing the heap keeps the notes");
+assert.deepEqual([...wanted], [2, 2, 2, 2, 0, 0, 0, 0], "an earlier snapshot stays unchanged");
 
-// Boundary bits, repeated calls and a partial last word. This engine's
-// single memory cannot grow, and separate instances have separate notes.
+// More functions than one byte of a number tells apart. This engine's single
+// memory cannot grow, and separate instances have separate notes.
 {
-  const ids = Array.from({ length: 65 }, (_, i) => i);
+  const ids = Array.from({ length: 130 }, (_, i) => i);
   const many = tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8),
     section(1, list([0x60, 0, 0])),
     section(3, list(...ids.map(() => 0))),
     section(4, list([0x70, 0, 0])),
     section(5, list([1, 1, 1])),
     section(6, list([I32, 1, 0x41, 0, 0x0b])),
-    section(7, list([text("memory"), 2, 0], ...ids.map((i) => [text("f" + i), 0, i]))),
+    section(7, list([text("memory"), 2, 0], ...ids.map((i) => [text("f" + i), 0, leb(i)]))),
     section(9, list()),
     section(10, list(...ids.map(() => [2, 0, 0x0b]))),
   ].flat(Infinity)));
   const bytes = tool.noting(many), a = await alone(bytes), b = await alone(bytes);
   const readA = tool.placeNotes(a, ids.length), readB = tool.placeNotes(b, ids.length);
-  for (const i of [31, 32, 0, 32, 63, 64]) a["f" + i]();
-  assert.deepEqual([...readA()], ids.map((i) => Number([0, 31, 32, 63, 64].includes(i))));
+  const called = [63, 64, 0, 64, 127, 128, 129];
+  for (const i of called) a["f" + i]();
+  assert.deepEqual([...readA()], ids.map((i) => called.filter((one) => one === i).length));
   assert.deepEqual([...readB()], ids.map(() => 0));
 }
 
-// ------------------------------------------------------------------- two parts
+// Which part a function goes in: the first has what an opening calls by the
+// turn it can go to on it and what a long game calls all the time, the second
+// what openings call later.
+assert.deepEqual([...tool.sorted([
+  { soon: { notes: [1, 0, 0, 0, 0] }, notes: [9, 1, 0, 0, 0] },
+  { soon: { notes: [0, 0, 1, 0, 0] }, notes: [0, 1, 1, 0, 0] },
+  { long: true, soon: { notes: [1, 1, 1, 1, 1] }, notes: [0, tool.BUSY - 1, 0, tool.BUSY, 1] }], 5)], [0, 1, 0, 0, 2]);
+// A short function goes with the first part that calls it, and what that one
+// calls with it. What is called through the table is not seen.
+assert.deepEqual([...tool.short(engine, Uint8Array.from([0, 0, 0, 2, 2, 2, 2, 2]))], [0, 0, 0, 0, 0, 2, 0, 2]);
+assert.deepEqual([...tool.short({ ...engine, kept: new Set() }, Uint8Array.from([2, 2, 2, 2, 2, 1, 2, 2]))], [2, 2, 2, 1, 2, 1, 2, 2]);
+
+// ---------------------------------------------------------------- the parts
 
 const whole = tool.workersWhole(WORKER);
-const { first, second, early, late, links } = tool.halved(engine, wanted);
-assert.ok(WebAssembly.validate(first) && WebAssembly.validate(second));
-// What is called from outside stays in the first part, called yet or not.
-assert.deepEqual([early, late, links], [5, 3, 2]);
+const [first, second] = tool.halved(engine, wanted.map((calls) => calls ? 0 : 1)).parts;
+{
+  const { parts, functions, links } = tool.halved(engine, wanted.map((calls) => calls ? 0 : 1));
+  assert.ok(parts.every((part) => WebAssembly.validate(part)));
+  // What is called from outside stays in the first part, called yet or not.
+  assert.deepEqual([parts.length, functions, links], [2, [5, 3], 2]);
+  assert.deepEqual(Buffer.from(whole(...parts)), Buffer.from(ENGINE), "the parts are the engine again, byte for byte");
+}
+// The function a longer request calls by its name is in the second of these,
+// and the one that calls through the table in the third.
+const three = tool.halved(engine, Uint8Array.from([0, 0, 0, 0, 1, 2, 2, 2]));
+assert.deepEqual([three.parts.length, three.functions], [3, [5, 1, 2]]);
+assert.ok(three.parts.every((part) => WebAssembly.validate(part)));
+assert.deepEqual(Buffer.from(whole(...three.parts)), Buffer.from(ENGINE));
+assert.deepEqual(tool.halved(engine, Uint8Array.from([0, 0, 0, 0, 2, 2, 2, 2])).parts, [first, second], "a part nothing is in is none");
 // What stands in for a function is long enough for Chrome not to take the part
 // for a module nobody made smaller (`TINY`), and does not move the engine's own.
 {
@@ -115,33 +139,37 @@ assert.deepEqual([early, late, links], [5, 3, 2]);
     const code = new Reader(part, sections(part).find((one) => one.id === 10).from);
     return Array.from({ length: code.number() }, () => { const size = code.number(); code.at += size; return size; });
   };
-  const its = lengths(ENGINE), here = (which) => which < 4 || NAMES[which] === "panic";
-  assert.deepEqual(lengths(first), its.map((size, which) => here(which) ? size : tool.TINY));
-  assert.deepEqual(lengths(second), its.map((size, which) => here(which) ? tool.TINY : size));
+  const its = lengths(ENGINE), where = [0, 0, 0, 0, 1, 2, 0, 2];
+  three.parts.forEach((part, mine) => assert.deepEqual(lengths(part), its.map((size, which) => where[which] === mine ? size : tool.TINY)));
 }
-assert.deepEqual(Buffer.from(whole(first, second)), Buffer.from(ENGINE), "the two parts are the engine again, byte for byte");
 {
   const one = await alone(first);
   assert.deepEqual([ask(one), ask(one)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
   assert.throws(() => ask(one, LONG), WebAssembly.RuntimeError);
-  const both = await tool.together(first, second);
-  assert.deepEqual([ask(both), ask(both, LONG), ask(both), ask(both, LONG)],
-    [{ k: "C", n: 1 }, { k: "R", n: 2 }, { k: "C", n: 3 }, { k: "R", n: 4 }]);
+  assert.throws(() => ask(one, LONG), WebAssembly.RuntimeError);
+  for (const parts of [[first, second], three.parts]) {
+    const all = await tool.together(...parts);
+    assert.deepEqual([ask(all), ask(all, LONG), ask(all), ask(all, LONG)],
+      [{ k: "C", n: 1 }, { k: "R", n: 2 }, { k: "C", n: 3 }, { k: "R", n: 4 }]);
+  }
+  const two = await tool.together(...three.parts.slice(0, 2));
+  assert.deepEqual(ask(two), { k: "C", n: 1 });
+  assert.throws(() => ask(two, LONG), WebAssembly.RuntimeError);
 }
 // With what it says of its rare branches: each part has its own functions'.
 {
   const { module, where } = counting(ENGINE), counts = where.flatMap((_, at) => [5000 * (at % 2), 5000 * (1 - at % 2)]);
-  const said = new Uint8Array(hinted(ENGINE, hints(where, counts))), parts = tool.halved(tool.engineOf(said), wanted);
-  assert.ok(module.length && WebAssembly.validate(parts.first) && WebAssembly.validate(parts.second));
-  assert.deepEqual(Buffer.from(whole(parts.first, parts.second)), Buffer.from(said));
-  const section_ = sections(parts.second).find((one) => one.name === "metadata.code.branch_hint");
-  assert.deepEqual([...parts.second.subarray(section_.from + 1 + 25, section_.from + 1 + 25 + 2)], [1, 5], "one function, the late one");
+  const said = new Uint8Array(hinted(ENGINE, hints(where, counts))), { parts } = tool.halved(tool.engineOf(said), wanted.map((calls) => calls ? 0 : 1));
+  assert.ok(module.length && parts.every((part) => WebAssembly.validate(part)));
+  assert.deepEqual(Buffer.from(whole(...parts)), Buffer.from(said));
+  const section_ = sections(parts[1]).find((one) => one.name === "metadata.code.branch_hint");
+  assert.deepEqual([...parts[1].subarray(section_.from + 1 + 25, section_.from + 1 + 25 + 2)], [1, 5], "one function, the late one");
 }
 // A part of another build's engine is not taken for this one's.
 const other = Uint8Array.from(ENGINE);
 other[other.length - 2] = 0x31;
-const others = tool.halved(tool.engineOf(other), wanted);
-await assert.rejects(tool.together(first, others.second), WebAssembly.LinkError);
+const others = tool.halved(tool.engineOf(other), wanted.map((calls) => calls ? 0 : 1)).parts[1];
+await assert.rejects(tool.together(first, others), WebAssembly.LinkError);
 // An engine that is not as this knows it is not taken apart.
 assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...section(2, list([text("a"), text("b"), 0, 0])), ...ENGINE.subarray(8)])),
   /imports something/);
@@ -177,13 +205,15 @@ function thread(sends, cached = {}) {
     self.onmessage({ data: { id: ids, wasmUrl: "engine.wasm", ...message } });
   });
   const say = (message) => self.onmessage({ data: message });
-  const answer = async (extra) => {
-    const got = await post(asked(extra));
+  const answer = async (extra, path_ = "/n") => {
+    const got = await post({ ...asked(extra), path: path_ });
     return got.ok ? JSON.parse(Buffer.from(got.answer).toString("utf8")) : got.error;
   };
-  return { fetched, told, post, say, answer };
+  // A watched world, asked for the turn after this one.
+  const after = (turn) => answer("", `/state?have=1:${turn}:0:0`);
+  return { fetched, told, post, say, answer, after };
 }
-const parts = (more = {}) => ({ first: "first.wasm", second: "second.wasm", bytes: [first.length, second.length], held: false, ...more });
+const parts = (more = {}) => ({ parts: ["first.wasm", "second.wasm"], bytes: [first.length, second.length], turns: [30], held: false, ...more });
 const later = () => { let done; const promise = new Promise((resolve) => { done = resolve; }); return { promise, done }; };
 const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((done) => setTimeout(done, ms, "waiting"))]);
 
@@ -243,6 +273,70 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.ok(!one.told.some((told) => told.wanted));
 }
 
+// In three parts, the others come one after the other, and a watched world is
+// not asked for a turn that those in hand were not made for. What else is
+// asked goes on meanwhile.
+{
+  const [a, b, c] = three.parts, inThree = { parts: ["a.wasm", "b.wasm", "c.wasm"], bytes: [a, b, c].map((part) => part.length), turns: [3, 5], held: false };
+  const wants = (one) => one.told.filter((told) => told.wanted !== undefined).map((told) => told.wanted);
+  {
+    const second_ = later(), third = later(), one = thread({ "a.wasm": a, "b.wasm": second_.promise, "c.wasm": third.promise });
+    one.say({ engineHalves: inThree });
+    assert.deepEqual([await one.after(1), await one.after(2)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    const next = one.after(3);
+    assert.equal(await settled(next), "waiting");
+    assert.deepEqual([await one.answer(), wants(one)], [{ k: "C", n: 3 }, [true]]);
+    assert.deepEqual(one.fetched.map(([name]) => name), ["a.wasm", "b.wasm"], "one after the other");
+    await settled(new Promise(() => {}), 300);                 // how much is in is said four times a second
+    second_.done(b);
+    assert.deepEqual([await next, await one.after(4), wants(one)], [{ k: "C", n: 4 }, { k: "C", n: 5 }, [true, false]]);
+    assert.ok(!one.told.some((told) => told.held));
+    // And of the two that come behind together.
+    const said = one.told.filter((told) => told.behind && told.of);
+    assert.ok(said.length && said.every((told) => told.of === b.length + c.length));
+    const last = one.after(5);
+    assert.equal(await settled(last), "waiting");
+    third.done(c);
+    assert.deepEqual([await last, await one.answer(LONG)], [{ k: "C", n: 6 }, { k: "R", n: 7 }], "on the same engine");
+    assert.deepEqual([one.told.filter((told) => told.held), wants(one)], [[{ behind: true, attempt: 0, held: true }], [true, false, true, false]]);
+  }
+  // Something else wants the third, and then the watched world the second.
+  {
+    const second_ = later(), third = later(), one = thread({ "a.wasm": a, "b.wasm": second_.promise, "c.wasm": third.promise });
+    one.say({ engineHalves: inThree });
+    assert.deepEqual(await one.answer(), { k: "C", n: 1 });
+    const watched = one.after(3), long = one.answer(LONG);
+    second_.done(b);
+    assert.equal(await settled(Promise.race([watched, long])), "waiting");
+    third.done(c);
+    assert.deepEqual([await long, await watched], [{ k: "R", n: 2 }, { k: "C", n: 3 }]);
+  }
+  // The third is gone: the watched world goes on when the whole engine is in,
+  // and, if that is not to be had either, on what there is.
+  for (const [engine_, then] of [[ENGINE, { k: "R", n: 4 }], [404, /could not load CIVVIS \(404\)/]]) {
+    const instead = later(), one = thread({ "a.wasm": a, "b.wasm": b, "c.wasm": 404, "engine.wasm": instead.promise });
+    one.say({ engineHalves: inThree });
+    assert.deepEqual([await one.after(1), await one.after(3)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    const next = one.after(5);
+    assert.equal(await settled(next), "waiting");
+    instead.done(engine_);
+    assert.deepEqual(await next, { k: "C", n: 3 });
+    const long = await one.answer(LONG);
+    if (then instanceof RegExp) assert.match(long, then);
+    else assert.deepEqual(long, then);
+  }
+  // All three in the browser's cache, and the next build's engine made of them.
+  const held = thread({ "a.wasm": a, "b.wasm": b, "c.wasm": c });
+  held.say({ engineHalves: { ...inThree, held: true } });
+  assert.deepEqual([await held.after(9), await held.answer(LONG), wants(held)], [{ k: "C", n: 1 }, { k: "R", n: 2 }, []]);
+  const next = Uint8Array.from(ENGINE);
+  next[next.length - 2] = 0x33;
+  const one = thread({ "delta.bin": make(ENGINE, next) }, { "a.wasm": a, "b.wasm": b, "c.wasm": c });
+  one.say({ engineFrom: { held: inThree.parts, delta: "delta.bin" } });
+  assert.ok((await one.post({ ...asked(), wasmUrl: `engine.wasm?v=${sha256(next)}` })).ok);
+  assert.deepEqual(one.told.at(-1), { attempt: 0, done: true, patched: true });
+}
+
 // A second part that breaks on its way is asked for again. For one that is
 // gone, or is another build's, the whole engine comes, and is asked all the
 // first part was; so it is for a first part that is gone.
@@ -253,7 +347,7 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.deepEqual(await one.answer(LONG), { k: "R", n: 1 });
   assert.deepEqual(one.told.filter((told) => told.retrying).map(({ behind, attempt, why }) => [behind, attempt, why]),
     [[true, 0, "could not load CIVVIS (503)"]]);
-  for (const [sent, why] of [[404, /could not load CIVVIS \(404\)/], [others.second, /unknown import|not (an object|a function)|import/i]]) {
+  for (const [sent, why] of [[404, /could not load CIVVIS \(404\)/], [others, /unknown import|not (an object|a function)|import/i]]) {
     // Asked for something it needs the rest for, before the engine is in.
     const whole = later(), two = thread({ "first.wasm": first, "second.wasm": sent, "engine.wasm": whole.promise });
     two.say({ engineHalves: parts() });
@@ -348,6 +442,14 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     await run(false, { bytes: other });
     assert.equal(fs.readdirSync(cache).length, 3);
     assert.deepEqual(await run(false, { dir: file }), cold, "unwritable storage still publishes");
+    // A lane of an older revision, whose page and thread know of two parts.
+    assert.deepEqual(cold.result.table.turns, [tool.FIRST_TURNS]);
+    const older = WORKER.replace("function wholeEngine(first, ...later) {", "function wholeEngine(first, second) {\n  const later = [second];");
+    assert.notEqual(older, WORKER);
+    fs.writeFileSync(path.join(lane, "worker.js"), older);
+    const two = await run(true);
+    assert.deepEqual(Object.keys(two.result.table), ["first", "second", "bytes"]);
+    assert.deepEqual(Buffer.from(whole(...two.parts)), Buffer.from(ENGINE));
     fs.writeFileSync(path.join(lane, "worker.js"), "function wholeEngine() { return new Uint8Array(); }");
     await assert.rejects(run(true), /worker.js does not make the engine/, "a hit still checks the worker");
     fs.writeFileSync(path.join(lane, "worker.js"), WORKER);
@@ -367,16 +469,18 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     modes: { fronts: { preset: preset(true), at: "c-", seeds: { 9: "d" }, view: 3 }, play: { preset: preset(false), at: "e-", seeds: { 4: "f" } } } };
   const worlds = tool.openingsOf(`  const OPENING_BANK = ${JSON.stringify(bank)};\n`), turns = tool.WATCHED_TURNS;
   assert.deepEqual(worlds.map(({ page, seed, turns: watched }) => [page, seed, watched]),
-    [["", 5, turns], ["", 6, turns], ["fronts", 9, turns], ["play", 4, 0]]);
+    [["", 5, turns], ["", 6, turns], ["", 5, turns], ["fronts", 9, turns], ["play", 4, 0]]);
   const saidOf = (world) => { const said = []; world.play((method, target, body) => said.push([`${method} ${target.split("?")[0]}`, body])); return said; };
-  const reads = [];
-  worlds[0].play((_, target) => reads.push(target));
-  assert.ok(reads.some((target) => target.endsWith("&baked=5:1:0:0")));
-  assert.ok(reads.some((target) => target.endsWith("&planet=1")));
-  assert.deepEqual(saidOf(worlds[2]).slice(0, 2),
+  // The front page draws its map from the file and asks for its marks and the
+  // next turn; one whose file did not come asks for the world and the rules.
+  const reads = (world) => { const targets = []; world.play((_, target) => targets.push(target)); return targets; };
+  assert.deepEqual(reads(worlds[0]).slice(-2), ["/state?painted=&viewer=h&think=0&planet=1&baked=5:1:0:0", "/state?have=5:1:0:0"]);
+  assert.ok(!reads(worlds[0]).includes("/rules"));
+  assert.deepEqual(reads(worlds[2]).slice(-2), ["/state?painted=&viewer=h&think=0&planet=1", "/rules"]);
+  assert.deepEqual(saidOf(worlds[3]).slice(0, 2),
     [["POST /new", { spectate: true, force: true, state: false }], ["POST /view", { player: 3, state: false }]]);
-  assert.ok(!saidOf(worlds[2]).some(([what]) => what === "POST /action"));
-  assert.equal(saidOf(worlds[3]).filter(([what]) => what === "POST /action").length, tool.PLAYED_TURNS);
+  assert.ok(!saidOf(worlds[3]).some(([what]) => what === "POST /action"));
+  assert.equal(saidOf(worlds[4]).filter(([what]) => what === "POST /action").length, tool.PLAYED_TURNS);
 }
 
-console.log("the engine's two parts: the same answers, before the second has come, while it is waited for and after; and the engine again");
+console.log("the engine's parts: the same answers, before the others have come, while it is waited for and after; and the engine again");
