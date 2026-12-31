@@ -720,6 +720,15 @@ impl<'a> Menu<'a> {
     /// Every building the city could build, in the ruleset's order. [`Self::offers`] also
     /// asks whether fallout stops the work.
     pub(in crate::game) fn buildings(&self) -> impl Iterator<Item = Name> + '_ {
+        self.buildings_among(|_, _| true)
+    }
+
+    /// Those of [`Self::buildings`] that `wanted` lets through. It is asked before
+    /// anything else, so a caller after a few of them pays for no others.
+    pub(in crate::game) fn buildings_among<'b>(
+        &'b self,
+        wanted: impl Fn(Name, &BuildingSpec) -> bool + 'b,
+    ) -> impl Iterator<Item = Name> + 'b {
         self.candidates(
             "building:",
             self.tables.buildings(self.rules),
@@ -729,6 +738,7 @@ impl<'a> Menu<'a> {
                     .building(self.rules, *self.rules.buildings.get_key_value(key)?.0)
             },
         )
+        .filter(move |(building, _)| wanted(building.name, building.spec))
         .filter(|(building, listed)| {
             let building_item = Item::Building {
                 building: building.name,

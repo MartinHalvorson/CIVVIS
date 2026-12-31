@@ -38377,13 +38377,19 @@ function drawTurnButton() {
     .concat(standingNotices())
     .concat([...noticeLog].reverse().filter(n => !noticeDismissed.has(n.kind)));
   noticeChips = chips;
-  rail.innerHTML = chips.map((chip, i) =>
+  const html = chips.map((chip, i) =>
     `<button class="notice tone-${chip.tone}${chip.blocking ? " blocking" : ""}" ` +
     `onclick="noticeAct(${i})" title="${escapeAttr(chip.label)}${chip.detail ? " — " + escapeAttr(chip.detail) : ""}" ` +
     `aria-label="${escapeAttr(chip.label)}">${chip.icon}` +
     (chip.count > 1 ? `<span class="notice-count">${chip.count}</span>` : "") +
     (chip.blocking ? "" : `<span class="notice-dismiss" onclick="noticeDismiss(${i},event)" title="Dismiss">✕</span>`) +
     `</button>`).join("");
+  // Next Turn draws the rail several times. Its buttons look up the current
+  // chips by index. Replace focused buttons as before so focus leaves the rail.
+  if (rail._noticeHtml !== html || rail.contains(document.activeElement)) {
+    rail.innerHTML = html;
+    rail._noticeHtml = html;
+  }
   rail.classList.toggle("on", chips.length > 0);
   if (!button) return;
   // A finished game has no next turn, and neither does an eliminated one:

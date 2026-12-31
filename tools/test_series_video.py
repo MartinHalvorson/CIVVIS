@@ -754,6 +754,30 @@ class Recaps(unittest.TestCase):
             cards = video.draw_recaps(Path(tmp), [(9.5, {"turn": 150}), (float("inf"), {"turn": 150, "over": True})])
             self.assertEqual([(at, Path(row["still"]).read_text()) for at, row in cards], [(9.5, "so far"), (float("inf"), "result")])
 
+    def test_world_city_counts_only_come_from_the_previous_full_round(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(video, "Page") as page:
+            recaps = [(5, {"turn": 25}), (10, {"turn": 50}), (float("inf"), {"turn": 135, "over": True})]
+            reports = {24: {"cityTotal": 49}, 25: {"cityTotal": 52}, 49: {"field": {1: (25, 6)}},
+                       50: {"cityTotal": 92}, 134: {"cityTotal": 153}, 135: {"cityTotal": 56}}
+            video.draw_recaps(Path(tmp), recaps, reports)
+            self.assertEqual([call.args[0]["cityTotal"] for call in page.return_value.draw.call_args_list], [49, None, 153])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node to read the recap headings")
+    def test_first_sightings_do_not_claim_to_count_every_settlement(self):
+        script = Path(video.__file__).with_name("series_cards.html").read_text().split("<script>")[1].split("</script>")[0]
+        run = subprocess.run(["node", "-"], input="const document = {querySelector: () => ({getContext: () => ({})})};\n" + script + """
+const assert = require('node:assert/strict');
+const count = {city: 85, take: 18, wonder: 39, war: 37};
+const final = recapSummary({turn: 135, over: true, cityTotal: 153, count});
+assert.equal(final[0], 'TURN 135  ·  153 cities worldwide on turn 134');
+assert.ok(final[1].includes('18 cities changed hands'));
+assert.ok(!final.join(' ').includes('85'));
+assert.deepEqual(recapSummary({turn: 50, since: 25, count: {city: 10, war: 1}}), ['Reports since turn 25  ·  1 war began']);
+assert.deepEqual(recapSummary({turn: 25, since: 0, count: {city: 3}}), []);
+assert.deepEqual(recapSummary({turn: 25, since: 0, count: {}, cityTotal: 1}), ['1 city worldwide on turn 24']);
+""", text=True, capture_output=True, timeout=15)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_progress_and_ties_follow_the_tracker_in_recaps(self):
         story = video.Story({0: "CIVVIS", 1: "RHAI"})
 
