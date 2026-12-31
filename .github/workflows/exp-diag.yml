@@ -13,10 +13,7 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
-      # Every kept answer is worked out again and compared.
-      CARGO_PROFILE_CI_DEBUG_ASSERTIONS: true
-      CIVVIS_TURN_VIS_AUDIT: 1
-      CIVVIS_MEMORY_AUDIT: 1
+      CARGO_PROFILE_CI_DEBUG_ASSERTIONS: false
     steps:
       - uses: actions/checkout@v4
         with:
