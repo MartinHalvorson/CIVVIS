@@ -36,7 +36,7 @@ struct Finished {
 }
 
 /// The finished competitions a state row shows. Few rows have one, and a row is
-/// long, so the text is asked first.
+/// long, so the text is asked first: with `memmem`, which has a form for Lua.
 fn finished(line: &str) -> Vec<Finished> {
     #[derive(Deserialize)]
     struct Score {
@@ -62,8 +62,9 @@ fn finished(line: &str) -> Vec<Finished> {
         #[serde(default)]
         emergencies: Option<Vec<Emergency>>,
     }
-    let over = line.contains("\"success\": true") || line.contains("\"success\":true");
-    if !over || !LASTING.iter().any(|kind| line.contains(kind)) {
+    let says = |what: &str| memchr::memmem::find(line.as_bytes(), what.as_bytes()).is_some();
+    let over = says("\"success\": true") || says("\"success\":true");
+    if !over || !LASTING.iter().any(|kind| says(kind)) {
         return Vec::new();
     }
     let Ok(state) = serde_json::from_str::<State>(line) else {
