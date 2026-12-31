@@ -4,6 +4,7 @@
 use super::*;
 use crate::game::city::placed_districts::Seat;
 use crate::game::notes::PaidBy;
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 /// What the cities of one empire read alike while their Amenities are counted.
@@ -13,7 +14,7 @@ pub(super) struct EmpireAmenities<'g> {
     names: &'static AmenityNames,
     tables: &'g AmenityRuleTables,
     cards: CardEffects<'g, 8>,
-    government: crate::rules::GovEffects,
+    government: Cow<'g, crate::rules::GovEffects>,
     /// Only empires with a source of regional Amenities need a distance check.
     region: Option<Arc<Vec<RegionalSlot>>>,
     /// Whether any religion has a belief that pays for specialty districts.
