@@ -59,6 +59,8 @@ class Runs(unittest.TestCase):
         self.assertEqual(value(args, "--victories"), "science,culture,religious,domination,score")
         self.assertEqual(value(args, "--seat-cheat-level"), "2")
         self.assertEqual(value(args, "--difficulty"), "king")
+        # The screen refuses a level of 0.
+        self.assertNotIn("--seat-cheat-level", self.run_of("6p,king,firaxis", "free"))
 
     def test_a_seat_plays_the_rules_of_the_victory_it_is_dealt(self) -> None:
         self.assertEqual(value(self.run_of("6p,deity,rhai", "religious"), "--target-mix"), "religion")

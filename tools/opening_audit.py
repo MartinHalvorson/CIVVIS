@@ -107,10 +107,10 @@ def run_args(lobby: Lobby, arm: str, games: int, seed: int, out: Path) -> list[s
         ("--height", height),
         ("--city-states", city_states),
         ("--victories", ",".join(victories)),
-        ("--seat-cheat-level", lobby.bonus),
         ("--games", games),
         ("--start-seed", seed),
         ("--out", out),
+        *([("--seat-cheat-level", lobby.bonus)] if lobby.bonus else []),
     ):
         if flag in args:
             args[args.index(flag) + 1] = str(value)
