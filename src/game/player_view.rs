@@ -30,15 +30,15 @@ pub(crate) struct TerrainFlagsTable {
     pub(super) gated_resources: Vec<Name>,
     pub(super) strategic_resources: Vec<Name>,
     pub(super) improvement_city_loyalty: Vec<f64>,
-    pub(super) improvement_has_power: Vec<bool>,
     pub(super) mission_foreign_continent_loyalty: f64,
     pub(super) building_loyalty_per_turn: Vec<f64>,
     pub(super) building_has_no_gov_loyalty: Vec<bool>,
     pub(super) district_loyalty: Vec<(f64, f64)>,
     pub(super) unit_is_military: Vec<bool>,
     pub(super) policy_has_garrison_amenity: Vec<bool>,
-    pub(super) building_is_regional_candidate: Vec<bool>,
-    pub(super) building_is_regional_power: Vec<bool>,
+    /// Buildings that decide something in other cities of their owner and are no regional
+    /// buildings, or not only that.
+    pub(super) building_pays_elsewhere: Vec<bool>,
     pub(super) district_is_shared: Vec<bool>,
     pub(super) tech_affects_yields: Vec<bool>,
     pub(super) civic_affects_yields: Vec<bool>,
@@ -141,7 +141,6 @@ impl TerrainFlagsTable {
             }
         }
         let mut improvement_city_loyalty: Vec<f64> = Vec::new();
-        let mut improvement_has_power: Vec<bool> = Vec::new();
         for (&name, spec) in &rules.improvements {
             if !spec.effects.is_empty() {
                 if let Some(&val) = spec.effects.get("city_loyalty") {
@@ -152,13 +151,6 @@ impl TerrainFlagsTable {
                         }
                         improvement_city_loyalty[id] = val;
                     }
-                }
-                if spec.effects.get("power").copied().unwrap_or(0.0) != 0.0 {
-                    let id = name.id() as usize;
-                    if id >= improvement_has_power.len() {
-                        improvement_has_power.resize(id + 1, false);
-                    }
-                    improvement_has_power[id] = true;
                 }
             }
         }
@@ -237,14 +229,10 @@ impl TerrainFlagsTable {
                 policy_has_garrison_amenity[id] = true;
             }
         }
-        let mut building_is_regional_candidate: Vec<bool> = Vec::new();
-        let mut building_is_regional_power: Vec<bool> = Vec::new();
+        let mut building_pays_elsewhere: Vec<bool> = Vec::new();
         let mut shared_district_families: Vec<Name> = Vec::new();
         let stadium = crate::name!("stadium");
         let market = crate::name!("market");
-        let industrial_zone = crate::name!("industrial_zone");
-        let entertainment_complex = crate::name!("entertainment_complex");
-        let water_park = crate::name!("water_park");
         let government_plaza = crate::name!("government_plaza");
         let preserve = crate::name!("preserve");
         let district_fam = |dname: Name| -> Name {
@@ -259,39 +247,28 @@ impl TerrainFlagsTable {
             cur
         };
         for (&name, spec) in &rules.buildings {
-            let is_regional_power = spec.regional_range > 0
-                || name == stadium
-                || spec.district.is_some_and(|d| {
-                    let f = district_fam(d);
-                    f == industrial_zone || f == entertainment_complex || f == water_park
-                });
-            // A Grove pays the land beside its Preserve in every city of its empire.
-            let is_reg = is_regional_power
+            // A Stadium pays the Ice Hockey Rinks beside it, and a Grove the land beside its
+            // Preserve, in every city of its empire. What a regional building brings to a
+            // city is in that city's own stamp (`Game::regional_buildings_reaching`).
+            let pays_elsewhere = name == stadium
                 || name == market
                 || !spec.great_work_slots.is_empty()
                 || spec.district.is_some_and(|d| {
                     let f = district_fam(d);
                     f == government_plaza || f == preserve
                 });
-            if is_reg {
+            if pays_elsewhere {
                 let id = name.id() as usize;
-                if id >= building_is_regional_candidate.len() {
-                    building_is_regional_candidate.resize(id + 1, false);
+                if id >= building_pays_elsewhere.len() {
+                    building_pays_elsewhere.resize(id + 1, false);
                 }
-                building_is_regional_candidate[id] = true;
+                building_pays_elsewhere[id] = true;
                 if let Some(d) = spec.district {
                     let f = district_fam(d);
                     if !shared_district_families.contains(&f) {
                         shared_district_families.push(f);
                     }
                 }
-            }
-            if is_regional_power {
-                let id = name.id() as usize;
-                if id >= building_is_regional_power.len() {
-                    building_is_regional_power.resize(id + 1, false);
-                }
-                building_is_regional_power[id] = true;
             }
         }
         let mut district_is_shared: Vec<bool> = Vec::new();
@@ -432,15 +409,13 @@ impl TerrainFlagsTable {
             gated_resources,
             strategic_resources,
             improvement_city_loyalty,
-            improvement_has_power,
             mission_foreign_continent_loyalty,
             building_loyalty_per_turn,
             building_has_no_gov_loyalty,
             district_loyalty,
             unit_is_military,
             policy_has_garrison_amenity,
-            building_is_regional_candidate,
-            building_is_regional_power,
+            building_pays_elsewhere,
             district_is_shared,
             tech_affects_yields,
             civic_affects_yields,
@@ -1686,13 +1661,6 @@ impl Game {
                     .copied()
                     .unwrap_or(false)
             });
-            let is_power_tile = tile.improvement.is_some_and(|imp| {
-                tf_table
-                    .improvement_has_power
-                    .get(imp.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            });
             let mut touched_owner_mask = 0u64;
             let mut touched_shared_mask = 0u64;
             let bump_owner = |owner: usize, mask: &mut u64, epochs: &mut [u64]| {
@@ -1748,11 +1716,7 @@ impl Game {
                 if let Some(city) = owner_city_obj {
                     let owner = city.owner;
                     bump_owner(owner, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
-                    if is_shared_district
-                        || is_power_tile
-                        || is_national_park
-                        || tile.wonder.is_some()
-                    {
+                    if is_shared_district || is_national_park || tile.wonder.is_some() {
                         bump_owner(
                             owner,
                             &mut touched_shared_mask,
@@ -2201,8 +2165,8 @@ impl Game {
         let mut full_fold = StampMix::new(0x6c6f_6361_3031);
         let settler_name = ViewNames::get().settler;
         let tf_table = TerrainFlagsTable::get(&self.rules);
-        let reg_bldg = &tf_table.building_is_regional_candidate;
-        let reg_power = &tf_table.building_is_regional_power;
+        let pays_elsewhere = &tf_table.building_pays_elsewhere;
+        let district_is_shared = &tf_table.district_is_shared;
         let has_any_routes = !ctx.city_routes_stamp.is_empty();
         let owner_player = &self.players[other];
         let has_directives = !owner_player.city_directives.is_empty();
@@ -2240,29 +2204,24 @@ impl Game {
                 shared_h.bool(c.is_capital);
                 shared_h.u64(c.palace_key());
                 shared_h.usize(c.original_owner);
-                let mut any_reg = false;
-                let mut any_reg_power = false;
+                let mut any_elsewhere = false;
                 for &b in &c.buildings {
-                    if reg_bldg.get(b.id() as usize).copied().unwrap_or(false) {
+                    if pays_elsewhere
+                        .get(b.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                    {
                         shared_h.u64(u64::from(b.id()));
                         shared_h.bool(c.pillaged_buildings.contains(&b));
-                        any_reg = true;
-                        if !any_reg_power
-                            && reg_power.get(b.id() as usize).copied().unwrap_or(false)
-                        {
-                            any_reg_power = true;
-                        }
+                        any_elsewhere = true;
                     }
                 }
-                if any_reg_power {
-                    shared_h.bool(self.city_is_powered(c));
-                }
-                if any_reg {
-                    shared_h.u64(c.keepsakes.stamp());
-                }
-                if any_reg {
-                    shared_h.usize(c.districts.len());
+                if any_elsewhere {
                     for &(d, ref positions) in &c.districts.0 {
+                        let id = d.id() as usize;
+                        if !district_is_shared.get(id).copied().unwrap_or(false) {
+                            continue;
+                        }
                         for &dpos in positions {
                             shared_h.u64(u64::from(d.id()));
                             shared_h.pos(dpos);
@@ -2299,6 +2258,8 @@ impl Game {
                 ch.bool(c.encampment_pillaged);
                 ch.bool(c.center_pillaged);
                 ch.u64(cache.city_tile_epoch.get(&cid).copied().unwrap_or(0));
+                self.regional_buildings_reaching(c, |fact| ch.u64(fact));
+                ch.bool(self.city_is_powered(c));
 
                 ch.usize(c.buildings.len());
                 for &b in &c.buildings {
@@ -2601,6 +2562,9 @@ impl Game {
         cgk.bool(need_garrison);
         cgk.u64(owner_tile_epoch);
         cgk.u64(per_city_player_stamp);
+        // How far regional buildings reach and what they pay more: Mexico City, James Watt.
+        cgk.u64(player_stamp);
+        cgk.u64(ctx.suzerained_stamp[other].finish());
         cgk.u64(ctx.routes_stamp[other].finish());
         self.districts_paying_elsewhere(other, |fact| cgk.u64(fact));
         // A project's price rises with every technology and civic, and it turns no more
@@ -2955,6 +2919,29 @@ impl Game {
             amenities,
         });
         (science, culture)
+    }
+
+    /// Puts what is kept of `pid`'s cities and still holds into the open tables, and
+    /// returns what those cities make.
+    pub(super) fn kept_yields_that_hold(&self, pid: usize) -> Vec<(u32, crate::rules::Yields)> {
+        let is_kept = {
+            let cache = self.query_memo.public_city_rates.borrow();
+            cache.entries.get(pid).is_some_and(Option::is_some)
+        };
+        if !is_kept || !self.can_use_public_city_rates_cache() {
+            return Vec::new();
+        }
+        let mut city_sigs = Vec::new();
+        let (stamps, all_hold, some_may) =
+            self.resolve_owner_rates_stamp(pid, &LentRates::of(self), &mut city_sigs);
+        if all_hold {
+            self.preseed_own_city_cache(pid, stamps.stamp);
+        } else if some_may {
+            self.preseed_city_cache_partial(pid, stamps.shared_empire_stamp, &city_sigs);
+        }
+        let holds = |cid: &u32| Some((*cid, self.memo.yields.get(cid)?));
+        self.cities
+            .with_ids_for_owner(pid, |cids| cids.iter().filter_map(holds).collect())
     }
 
     pub(super) fn begin_turn_rate_audit_enabled() -> bool {
@@ -5862,6 +5849,9 @@ mod public_yield_tests;
 
 #[cfg(test)]
 mod kept_rates_tests;
+
+#[cfg(test)]
+mod kept_regions_tests;
 
 #[cfg(test)]
 mod public_city_rates_cache_tests {
