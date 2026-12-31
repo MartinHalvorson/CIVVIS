@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "recording"))
 import series_video as video  # noqa: E402
@@ -39,9 +40,51 @@ def rival(player, cities=(), **more):
     return {"player": player, "leader": leader, "civ": civ, "cities": list(cities), **more}
 
 
+def journal(folder, *rows):
+    folder.mkdir(exist_ok=True)
+    with (folder / "events.jsonl").open("w") as file:
+        for second, kind, turn in rows:
+            event = {"kind": kind, "turn": turn, "relay_utc": f"1970-01-01T00:00:{second:02}Z"}
+            print(json.dumps(event, separators=(",", ":")), file=file)
+
+
 class Cut(unittest.TestCase):
     def test_a_long_wait_is_cut_down_and_a_short_one_stays(self):
         self.assertEqual(video.lively([0, 3, 6, 100, 104], keep=4), [(0, 8), (98, 104)])
+
+    def test_a_late_move_or_battle_stays_on_screen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run = Path(folder) / "game"
+            journal(run, (1, "watch_seat_begin", 1), (2, "watch_action", 1), (45, "watch_seat_begin", 2))
+            journal(run / "game-p0", (1, "state", 1), (6, "host_move", 1), (9, "combat", 1), (15, "pulse_tick", 1))
+            journal(run / "game-p2", (24, "gp", 1), (28, "order_refused", 1), (34, "state", 1))
+            events, spans = video.read(game, ["game"], [run])
+            self.assertEqual(spans, [(1, 11), (22, 30), (43, 45)])
+            self.assertEqual([(at, seat, e["kind"]) for at, seat, e in events], [(1, 0, "state"), (34, 2, "state")])
+
+    def test_a_resume_replaces_the_old_copy_of_a_turn(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run, resume = Path(folder) / "game", Path(folder) / "resume"
+            journal(run, (1, "watch_seat_begin", 1), (4, "watch_action", 1), (18, "watch_seat_begin", 2))
+            journal(run / "game-p2", (8, "host_move", 1), (18, "combat", 2), (20, "host_move", 2))
+            journal(resume, (30, "watch_seat_begin", 2), (45, "watch_seat_turn", 2))
+            journal(resume / "resume-p2", (34, "combat", 2), (38, "unit_lost", 2))
+            _, spans = video.read(game, ["game", "resume"], [run, resume])
+            self.assertEqual(spans, [(1, 10), (30, 40), (43, 45)])
+
+    def test_the_last_effect_stops_at_the_handoff_even_if_a_seat_logs_later(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run, resume = Path(folder) / "game", Path(folder) / "resume"
+            journal(run, (1, "watch_seat_begin", 1), (5, "watch_action", 1), (11, "watch_seat_begin", 2))
+            journal(run / "game-p0", (10, "city_occupation", 1), (12, "state", 2))
+            journal(resume, (20, "watch_seat_begin", 2), (29, "defeat", 2), (45, "watch_seat_turn", 2))
+            journal(resume / "resume-p0", (32, "defeat", 2))   # the seat reports it a few seconds later
+            events, spans = video.read(game, ["game", "resume"], [run, resume])
+            self.assertEqual(spans, [(1, 11), (20, 22), (27, 34), (43, 45)])
+            self.assertEqual([(at, e["kind"]) for at, _, e in events], [(29, "defeat")])
 
     def test_the_ending_lasts_until_the_harness_closes_the_game(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -81,6 +124,15 @@ class Cut(unittest.TestCase):
         self.assertEqual(len(changes[55]), 1)
         self.assertIsNone(changes[60])
 
+    def test_brief_camera_holds_only_put_the_affected_orders_in_the_news(self):
+        actions = [(n, {"pid": 0, "turn": 12, "text": str(n)}) for n in range(1, 30)]
+        seen = video.brief_holds([(2, 3), (5, 6), (10, 15), (18, 19)], actions)
+        self.assertEqual(list(seen), [2, 5, 9, 18, 22])
+        self.assertEqual([e["text"] for e in seen[5]], ["2", "5"])
+        self.assertIsNone(seen[9])
+        self.assertEqual([e["text"] for e in seen[18]], ["18"])
+        self.assertEqual(video.brief_holds([(2.1, 3)], actions), {})
+
     def test_cut_inside_a_camera_gap_uses_the_last_picture_and_then_returns_to_full_size(self):
         panels = [{"wall": 106., "picture": "journal", "orders": True}, {"wall": 165., "picture": "board"}]
         made = video.pieces([(140., 145.), (160., 170.), (180., 190.)], [(100., 200., Path("film.mp4"))], panels, [(105., 165.)])
@@ -101,6 +153,51 @@ class Cut(unittest.TestCase):
 
 
 class Names(unittest.TestCase):
+    def test_description_reports_the_first_goal_even_when_the_player_switches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            table(root)
+            folder = root / "game" / "game-p0"
+            folder.mkdir()
+            path = folder / "decisions.jsonl"
+
+            def packet(turn, primary, tag="game-p0"):
+                return json.dumps({"run": tag, "decision": {"turn": turn, "victory_portfolio": {
+                    "assigned_target": "religious", "primary": primary}}}) + "\n"
+
+            def notes():
+                game = video.Table([root / "game"], None)
+                board = video.Board(game)
+                for p, (leader, civ) in enumerate(LEADERS):
+                    board.introduce({"kind": "seat", "local_player": p, "leader": leader, "civ": civ})
+                args = SimpleNamespace(score=(4, 5), game=10)
+                return video.describe(game.title(5, 10), args, game, board, [], args.score)
+
+            path.write_text(packet(1, "science") + packet(100, "culture"))
+            text = notes()
+            self.assertIn("LeapOfFaith 20261230, initially pursuing a Science victory  ·  Zulu", text)
+            self.assertNotIn("Culture victory", text)
+            self.assertEqual(text.count("initially pursuing"), 1)
+            for missing in ("", "{", "null", packet(2, "science"), packet(1, "science", "game-p2"),
+                            packet(1, "other"), packet(1, None)):
+                path.write_text(missing)
+                text = notes()
+                self.assertNotIn("initially pursuing", text)
+                self.assertNotIn("religion plan", text)
+
+    def test_lobby_must_confirm_all_seats_and_difficulties_when_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game = table(root)
+            log = root / "game" / "hotseat.log"
+            rows = [["0", "host", "PRINCE", "nil"], ["1", "ai", "EMPEROR", "nil"], ["2", "host", "PRINCE", "nil"]]
+            log.write_text(f"[setup] Staging room readback {rows}")
+            game.check_lobby(log)
+            for bad in (rows[:-1], rows[:2] + rows[:1], rows[:2] + [["2", "host", "EMPEROR", "nil"]]):
+                log.write_text(f"[setup] Staging room readback {bad}")
+                with self.assertRaisesRegex(ValueError, "staging room"):
+                    table(root)
+
     def test_the_title_is_the_operators(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(table(Path(folder)).title(5, 7),
@@ -109,7 +206,7 @@ class Names(unittest.TestCase):
     def test_each_player_has_its_level_and_maker(self):
         with tempfile.TemporaryDirectory() as folder:
             players = table(Path(folder)).players
-        self.assertTrue(players[0].startswith("Lv 4 (Prince) CIVVIS LeapOfFaith 2026"), players[0])
+        self.assertEqual(players[0], "Lv 4 (Prince) CIVVIS LeapOfFaith 20261230")
         self.assertEqual(players[1], "Lv 6 (Emperor) RHAI v5.227 Beta")
 
     def test_the_winner_is_read_from_the_result(self):
@@ -127,6 +224,28 @@ class News(unittest.TestCase):
 
     def said(self):
         return [line["text"] for line in self.board.news]
+
+    def test_tracker_uses_the_host_scale_and_world_rankings(self):
+        self.board.introduce(state(1, [], research_tree=[{}] * 77, civic_tree=[{}] * 57))
+        self.board.introduce(state(2, [], research_tree=[{}] * 69))
+        self.board.take(0, state(139, [], [rival(1, public_stats={"city_count": 10}, culture_turns_to_victory=11)],
+                                 science_projects=sorted(video.LAUNCHES), science_victory_points=12,
+                                 science_victory_points_needed=25, science_victory_points_per_turn=7,
+                                 cities_following_religion=18, religions=[{"founder": 0, "type": "RELIGION_ISLAM"}],
+                                 public_stats={"city_count": 12, "religious_conversion": [2, 3],
+                                               "production": 904, "unit_count": 33}))
+        self.assertIsNone(self.board.shot()["cityTotal"])
+        self.board.take(2, state(139, [], public_stats={"city_count": 8}, science_victory_points=-1))
+        shot = self.board.shot()
+        self.assertEqual((shot["techTotal"], shot["civicTotal"], shot["cityTotal"]), (77, 57, 30))
+        self.assertFalse(shot["diplomatic"])
+        a, b, c = (self.board.row(i) for i in range(3))
+        self.assertEqual((a["launched"], a["launches"], a["distance"], a["goal"], a["speed"]), (True, 4, 12, 25, 7))
+        self.assertEqual((a["faiths"], a["converted"], a["religionTarget"]), (18, 2, 3))
+        self.assertEqual((a["prod"], a["units"], b["cultureTurns"]), (904, 33, 11))
+        self.assertIsNone(b["units"])
+        self.assertIsNone(c["distance"])
+        self.assertIsNone(c["launches"])
 
     def test_a_city_that_changes_hands_is_told_once(self):
         self.board.take(0, state(30, [city("Kawa", 5, 0)]))
@@ -146,6 +265,27 @@ class News(unittest.TestCase):
         self.board.take(0, state(25, [], [rival(1)]))
         self.assertEqual(self.said(), ["War: Zulu and Germany", "Peace: Zulu and Germany"])
 
+    def test_two_ottomans_keep_their_letters_when_score_or_survival_changes(self):
+        # Series 5 Game 4 drew both Suleimans. Introduce the higher seat first.
+        board = video.Board(self.board.table)
+        other = rival(1, leader="LEADER_SULEIMAN_ALT", civ="CIVILIZATION_OTTOMAN", score=80)
+        board.introduce(state(1, [], [other]))
+        board.introduce({"kind": "seat", "local_player": 0, "leader": "LEADER_SULEIMAN", "civ": "CIVILIZATION_OTTOMAN"})
+        board.take(0, state(1, [], [other], score=60))
+        self.assertEqual([r["name"] for r in board.shot()["rows"]], ["Ottomans B", "Ottomans A", "?"])
+        board.take(0, state(2, [], [dict(other, at_war=True)], score=90))
+        panel = board.shot()
+        self.assertEqual([r["name"] for r in panel["rows"]], ["Ottomans A", "Ottomans B", "?"])
+        self.assertEqual(panel["wars"], [["Ottomans A", "Ottomans B"]])
+        self.assertEqual(panel["news"][0]["text"], "War: Ottomans A and Ottomans B")
+        board.take(-1, {"kind": "defeat", "player": 0})
+        self.assertEqual(board.civ(1), "Ottomans B")
+
+    def test_no_letter_for_unknown_players_or_city_states(self):
+        board = video.Board(self.board.table)
+        board.minors[3] = board.minors[4] = {"civ": "CIVILIZATION_GENEVA"}
+        self.assertEqual([board.civ(p) for p in range(5)], ["?", "?", "?", "Geneva", "Geneva"])
+
     def test_a_player_no_seat_has_met_has_a_name_and_no_numbers(self):
         self.board.take(0, state(1, [], score=5))
         unmet = next(row for row in self.board.shot()["rows"] if row["id"] == 1)
@@ -157,7 +297,68 @@ class News(unittest.TestCase):
         self.assertIsNone(self.board.row(1)["faiths"])
 
 
-@unittest.skipUnless(shutil.which("node"), "needs Node to exercise the series map")
+class SeriesCards(unittest.TestCase):
+    ledger = """### Series 4
+| 1 | old | 0 | other series | CIVVIS SiegeTheDay, Science, turn 162 |
+### Series 5
+| 1 | a | 1 | seat list | RHAI v5.227, Korea, Science, turn 165 (no film) |
+| 2 | b | 2 | seat list | CIVVIS HolyRoller, Religious, turn 132 |
+| 3 | c | 3 | seat list | CIVVIS SiegeTheDay, Culture, turn 152 |
+### Series 6
+| 1 | d | 4 | other series | CIVVIS LeapOfFaith, Religious, turn 100 |
+"""
+
+    def cards(self, seat=2, preview=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = table(Path(tmp), members=[seat], turn=152, at="2026-12-31T00:00:00Z", victory_type="VICTORY_CULTURE")
+            board = video.Board(game)
+            for p, (leader, civ) in enumerate(LEADERS):
+                board.introduce({"kind": "seat", "local_player": p, "leader": leader, "civ": civ})
+            previous = video.series_history(self.ledger, 5, 3, (1, 1))
+            return video.card_data(board, 5, 3, (1, 1), previous, preview=preview)
+
+    def test_record_is_per_series_includes_unfilmed_games_and_stops_before_the_draw(self):
+        before, settings, lineup, after = self.cards()
+        self.assertEqual([c["kind"] for c in (before, settings, lineup, after)], ["before", "settings", "lineup", "after"])
+        self.assertNotIn("result", before)
+        self.assertNotIn("result", lineup)
+        self.assertEqual(before["score"], (1, 1))
+        self.assertEqual(before["record"]["order"], ["RHAI", "CIVVIS"])
+        self.assertEqual(before["record"]["agents"], {"holy": 1})
+        self.assertEqual(after["record"]["agents"], {"holy": 1, "siege": 1})
+        self.assertEqual(after["record"]["CIVVIS"], {"Religious": 1, "Culture": 1})
+        self.assertEqual(after["score"], (2, 1))
+        self.assertIn("Rome", after["result"])
+        self.assertEqual([row["seat"] for row in lineup["roster"]], [0, 1, 2])
+        self.assertEqual([row["civ"] for row in lineup["roster"]], ["Zulu", "Germany", "Rome"])
+        self.assertEqual([row["side"] for row in lineup["roster"]], ["CIVVIS", "RHAI", "CIVVIS"])
+
+    def test_rival_win_and_preview(self):
+        after = self.cards(1)[-1]
+        self.assertEqual(after["score"], (1, 2))
+        self.assertEqual(after["record"]["RHAI"], {"Science": 1, "Culture": 1})
+        self.assertEqual(after["record"]["agents"], {"holy": 1})
+        self.assertEqual([c["kind"] for c in self.cards(preview=True)], ["before", "settings", "lineup"])
+
+    def test_history_cannot_invent_a_breakdown_or_silently_contradict_the_score(self):
+        self.assertEqual(video.series_history("", 12, 1, (0, 0)), [])
+        self.assertIsNone(video.series_history("", 12, 2, (0, 1)))
+        self.assertIsNone(video.series_history(self.ledger.replace("| 2 | b", "| 9 | b"), 5, 3, (1, 1)))
+        with self.assertRaisesRegex(ValueError, "score"):
+            video.series_history(self.ledger, 5, 3, (2, 0))
+
+    def test_card_durations_are_part_of_the_chapter_clock(self):
+        opening, closing = video.card_pieces(Path("/cards"), self.cards())
+        self.assertEqual([p["to"] for p in opening], [6, 8, 12])
+        self.assertEqual([p["to"] for p in closing], [10])
+        self.assertTrue(all("wall" not in p and not p["panels"] for p in opening + closing))
+        body = [{"wall": 1000, "from": 14, "to": 74}]
+        self.assertEqual(video.video_time(opening + body + closing, 1000), 26)
+        self.assertEqual(video.video_time(opening + body + closing, 1057), 83)
+        self.assertFalse(video.card_pieces(Path("/cards"), self.cards(preview=True))[1])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node to exercise the series map and tracker")
 class MapLabels(unittest.TestCase):
     def check_map(self, check):
         script = (video.HERE / "series_board.html").read_text().split("<script>", 1)[1].split("</script>", 1)[0]
@@ -168,6 +369,43 @@ const civ = (id, name) => ({id, name, met: true, gone: false});
 const labels = (rows, cities) => civLabels({rows, cities}, (x, y) => [x, y], g);
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_tracker_keeps_separate_progress_and_reports_only_observed_numbers(self):
+        self.check_map("""
+const row = {...civ(0, 'Mali'), colors: ['#eeddaa'], techs: 76, launches: 4, launched: true,
+  distance: 12, goal: 25, speed: 7, civics: 45, tourists: 152, needed: 274, cultureTurns: 11,
+  city: 16, faiths: 28, converted: 2, religionTarget: 3, capitals: 1, score: 1169, mil: 2001, dvp: 9};
+const s = {rows: [row, {...row, id: 1, name: 'Unknown', met: false}, {...row, id: 2, name: 'Gone', gone: true}],
+  cityTotal: 80, techTotal: 77, civicTotal: 57, turn: 139, max: 250};
+const late = tracker(s);
+for (const value of ['12/25 ly', '+7 ly/t', 'width:48%', '152/274', '~11t', '35%', '2/3', '20%', '1/3', 'MILITARY'])
+  assert.ok(late.includes(value), value);
+for (const value of ['Unknown', 'Gone', 'NaN', 'DIPLOMACY']) assert.ok(!late.includes(value));
+const early = tracker({...s, rows: [{...row, launched: false, launches: 2, distance: 0}], diplomatic: true, cityTotal: null});
+assert.equal((early.match(/class="on"/g) || []).length, 2);
+assert.ok(early.includes('2/4') && early.includes('9/20') && !early.includes('0/25 ly') && !early.includes('MILITARY'));
+assert.ok(!early.includes('35%</small>'));
+const end = tracker({...s, victory: 'Science', over: 'Won', rows: [{...row, won: true}]});
+assert.equal(end.match(/>WON</g).length, 1);
+assert.ok(!end.includes('12/25 ly') && !end.includes('~11t'));
+assert.ok(news({...s, notices: [{pid: 0, turn: 12, text: 'Move <east>'}]}).includes('Mali · Move &#60;east&#62;'));
+""")
+
+    def test_turn_box_names_the_match_before_play_through_the_result(self):
+        self.check_map("""
+const fields = {};
+const document = {getElementById: id => fields[id] ??= {style: {}}};
+for (const [series, game] of [[1, 17], [5, 9], [5, 10], [12, 103]]) {
+  for (const over of [false, true]) {
+    drawTurn({series, title: `Game ${game}`, turn: over ? 137 : 1, max: 250,
+              score: [3, over ? 6 : 5], era: 'Modern Era', over});
+    assert.equal(fields.name.textContent, `Series ${series} Game ${game}`);
+    assert.equal(fields.era.textContent, 'Modern Era');
+    assert.equal(fields.turn.innerHTML, over ? 'TURN <b>137</b>FINAL' : 'TURN <b>1</b>/ 250');
+    assert.equal(fields.tally.innerHTML, `CIVVIS 3<u>–</u><b>${over ? 6 : 5} RHAI</b>`);
+  }
+}
+""")
 
     def test_civs_follow_known_homes_and_exit_on_defeat(self):
         self.check_map("""

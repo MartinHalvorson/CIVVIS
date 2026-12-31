@@ -188,6 +188,13 @@ impl AdvancedAi {
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
             return acted;
         }
+        self.spreader_errand(g, pid, uid, offensive)
+    }
+
+    /// [`Self::advanced_missionary_step`] for a unit that has just asked, on
+    /// this very board, whether it flees, spreads at the gate or goes home:
+    /// every one of those would say no again.
+    fn spreader_errand(&self, g: &mut Game, pid: usize, uid: u32, offensive: bool) -> bool {
         if offensive {
             if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
                 return acted;
@@ -270,6 +277,7 @@ impl AdvancedAi {
         } else {
             BTreeMap::new()
         };
+        let may_target = self.religion_targets(g, pid, &religion);
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> = g
             .cities
             .values()
@@ -277,7 +285,7 @@ impl AdvancedAi {
                 Self::city_needs_religious_support(g, pid, city, &religion)
                     || (offensive
                         && city.owner != pid
-                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
+                        && may_target(city.owner)
                         && self.religion_campaign_needs_city(g, pid, city, &religion)
                         && g.city_religion(city) != Some(religion.as_str()))
             })
@@ -320,6 +328,7 @@ impl AdvancedAi {
                 )
             })
             .collect();
+        drop(may_target);
         // The native city banners still show this frame's opening pressure.
         // Don't send the whole group to finish the same conversion.
         if targets.len() > 1 && !pressure_plan.is_empty() {
@@ -701,8 +710,10 @@ impl AdvancedAi {
             return acted;
         }
 
+        // Nothing has been written since the first four checks above: every
+        // step that writes to the board returned.
         if g.rules.units[unit.kind].religious_spread > 0.0 && unit.charges > 0 {
-            return self.advanced_missionary_step(g, pid, uid, offensive);
+            return self.spreader_errand(g, pid, uid, offensive);
         }
 
         // `guru-walks-to-the-wounded`: a Guru cannot start a fight, so it goes

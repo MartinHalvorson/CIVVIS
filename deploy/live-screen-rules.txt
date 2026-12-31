@@ -77,6 +77,12 @@ free-shot-is-taken = army orders
 # `src/ai/advanced/commitments.rs`, `src/ai/advanced/lens_reads_beside_the_site.rs`).
 settle-sooner = settling
 
+# Once a Settler has walked about fifteen Online turns, a site within three tiles
+# of it may be founded beyond our Loyalty reach on ground we have not explored
+# (`src/ai/advanced/fog_yields_stranded.rs`). `holdable-land-keeps-settling`,
+# which every live game plays, asks the same question before it trains a Settler.
+fog-yields-to-a-stranded-settler-2 = settling, city production
+
 # Holds one more defender's Gold reserve past a full capital garrison while an
 # unfriendly or denouncing major fields twice our power near the unwalled
 # capital (`src/ai/advanced/defender_gold_outlasts_the_full_garrison.rs`).

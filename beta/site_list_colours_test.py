@@ -32,6 +32,7 @@ six blue buttons on the pages, six black ones in the simulator. Now a button
 says where it goes, and says the same thing on every page:
 
     Home, Other and the charts under it          the pages' blue
+    Steam Mod: CIVVIS AI fix                     Steam's button blue
     CIVVIS                                       gold
     AI Debugger                                  the simulator's black, and
                                                  a green bug after the name
@@ -95,22 +96,21 @@ GOLD = (
 )
 #: The white it wore for that day, which no page's list is to carry now.
 WHITE = ("#cfd6dd", "#e3e8ee", "#12171d")
-#: The way to play the agents in Civilization VI itself: its name and its
-#: battle red, crimson running to a brighter red, edged in steel (operator,
-#: 2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6 (swords
-#: emoji). Change the color on the button to whatever you think best"). It
-#: opens the site's own setup page, so the rule reads that page's address
-#: (operator, 2026-12-03: "this will be our canonical setup instructions").
-BATTLE_NAME = "Battle CIVVIS AI in Civ 6 ⚔️"
+#: The Steam link is Steam's button blue across the site (operator,
+#: 2026-12-30: "make steam mod civvis ai fix button on civvis.ai the blue
+#: steam color"; battle red from 2026-12-03 until then), the dark end under
+#: the name so it reads, ringed in the light blue of Steam's own links.
+BATTLE_NAME = "Steam Mod:\nCIVVIS AI fix"
 BATTLE = (
-    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"] {\n'
+    '  .site-link[href$="/steam-mod-civvis-ai-fix/"] {\n'
     "    text-transform: none; letter-spacing: normal;\n"
-    "    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;\n"
-    "    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);\n"
+    "    white-space: pre; text-align: center; line-height: 1.15; padding-block: 3px;\n"
+    "    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;\n"
+    "    box-shadow: inset 0 0 0 1px #66c0f4, 0 0 6px rgba(71, 191, 255, 0.5);\n"
     "  }\n"
-    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:hover,\n'
-    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:focus-visible '
-    "{ background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }\n"
+    '  .site-link[href$="/steam-mod-civvis-ai-fix/"]:hover,\n'
+    '  .site-link[href$="/steam-mod-civvis-ai-fix/"]:focus-visible '
+    "{ background: linear-gradient(90deg, #2352d6 35%, #2480de); color: #fff; }\n"
 )
 #: AI Debugger's little green bug, drawn after the name (an SVG in the CSS,
 #: not a word in the link), the same green on the pages and the simulator.
@@ -180,7 +180,7 @@ def ground(href: str) -> str:
         return "moneyball"
     if href.endswith("/doctor-strange"):
         return "strange"
-    if href.endswith("/battle-civvis-ai-in-civ-6/"):
+    if href.endswith("/steam-mod-civvis-ai-fix/"):
         return "battle"
     return "blue"
 
@@ -264,15 +264,16 @@ class Pages(unittest.TestCase):
                 ring = page[page.index(RING):]
                 self.assertIn("{ box-shadow: inset 0 0 0 2px #fff; }\n", ring[:ring.index("}") + 2])
 
-    def test_the_battle_link_wears_battle_red_on_every_page(self):
-        # Operator 2026-12-03: "Change button wording to: Battle CIVVIS AI
-        # in Civ 6 (swords emoji). Change the color on the button to
-        # whatever you think best". The same red on every page, Home's too:
-        # Home's lavender network went with its old name.
+    def test_the_steam_link_wears_steam_blue_on_every_page(self):
         for source in lists():
             page = (BETA / source).read_text(encoding="utf-8")
             with self.subTest(page=source):
                 self.assertEqual(page.count(BATTLE), 1)
+                # The link at the foot of a page is the same button, in the
+                # same blue.
+                foot = re.search(r"  \.foot-link\.is-battle \{\n(.*?)  \}\n", page, re.S)
+                if foot:
+                    self.assertIn("background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;", foot.group(1))
                 self.assertNotIn("#d4b9f6", page)
                 self.assertNotIn("#2c1748", page)
 
@@ -282,7 +283,7 @@ class Pages(unittest.TestCase):
             return {name for kind, _, _, name in LINK.findall(nav) if kind.endswith("sub-link")}
 
         for source, links in lists().items():
-            beta_label = BATTLE_NAME
+            beta_label = " ".join(BATTLE_NAME.splitlines())
             worn = {name: ground(href) for name, href in links}
             with self.subTest(page=source):
                 self.assertEqual({name for name, kind in worn.items() if kind == "gold"}, {"CIVVIS"})
@@ -324,7 +325,7 @@ class Pages(unittest.TestCase):
 
     def test_the_simulator_is_never_the_page_on_screen_here(self):
         # The page on screen here is always one of the blue pages, or the
-        # setup page, which keeps its battle red when it is on screen.
+        # setup page, which keeps its Steam blue when it is on screen.
         for source in lists():
             page = (BETA / source).read_text(encoding="utf-8")
             current = re.findall(r'href="([^"]*)" aria-current="page"', NAV.search(page).group(1))
@@ -341,9 +342,7 @@ class Simulator(unittest.TestCase):
             ("otherlink", "Other"),
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
-            # Two lines (operator, 2026-12-04: "battle civvis AI on top
-            # please. (swords) in Civ 6 swords on bottom please").
-            ("civ6betalink", 'Battle CIVVIS AI\n<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span>'),
+            ("civ6betalink", BATTLE_NAME),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
             ("moneyballlink", "CIVVIS: Moneyball"),
@@ -362,47 +361,71 @@ class Simulator(unittest.TestCase):
         self.assertIn('  #homelink:hover, #otherlink:hover, .home-menu > [href*="charts/"]:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }\n', VIEWER)
         self.assertNotIn("chaoslink", VIEWER)
 
-    def test_the_battle_link_is_the_pages_battle_red(self):
+    def test_the_steam_link_is_the_pages_steam_blue(self):
         self.assertIn(
             "  #civ6betalink {\n"
-            "    color: #fff3e8; border-color: #c9d1d8;\n"
-            "    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;\n",
+            "    color: #fff; border-color: #66c0f4;\n"
+            "    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0) border-box;\n",
             VIEWER,
         )
         self.assertIn("  #civ6betalink:hover { color: #fff; border-color: #fff; "
-                      "background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }\n", VIEWER)
+                      "background: linear-gradient(90deg, #2352d6 35%, #2480de) border-box; }\n", VIEWER)
 
-    def test_the_battle_link_is_two_lines_with_even_swords(self):
-        # Operator, 2026-12-04: "fix the spacing and make this 2 lines
-        # please. battle civvis AI on top please. (swords) in Civ 6 swords
-        # on bottom please". The link is a block (in the list's grid each
-        # sword would be an item of its own), its lines closer than the
-        # list's 1.56, and each sword in a box 1em wide so the gaps either
-        # side of "in Civ 6" match.
+    def test_the_steam_link_shows_the_workshop_name_on_the_second_line(self):
         self.assertIn(
             "  .head-links > #civ6betalink {\n"
             "    display: block; align-content: center;\n"
             "    grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;\n"
-            "    font-size: 13px; font-weight: 750; line-height: 1.3;\n"
-            "  }\n"
-            "  #civ6betalink .sword { display: inline-block; width: 1em; }\n",
+            "    padding-block: 1px; font-size: 13px; font-weight: 750; line-height: 1.3;\n"
+            "  }\n",
             VIEWER,
         )
         link = re.search(r'<a class="home-link" id="civ6betalink" [^>]*>(.*?)</a>', VIEWER, re.S)
         self.assertEqual(re.sub(r"<[^>]+>", "", link.group(1)).split("\n"),
-                         ["Battle CIVVIS AI", "⚔️ in Civ 6 ⚔️"])
-        self.assertIn('aria-label="Battle CIVVIS AI in Civ 6"', link.group(0))
+                         ["Steam Mod:", "CIVVIS AI fix"])
+        self.assertIn('aria-label="Steam Mod: CIVVIS AI fix"', link.group(0))
 
     def test_the_battle_link_is_a_size_above_the_other_names(self):
         # Operator, 2026-12-04: "this text size can be slightly larger
         # than the other buttons. and the other buttons can be slightly
         # larger than they are now". The names were 9.5px (8.5px in the
-        # column) and Battle CIVVIS AI 12px (11px).
+        # column) and the Steam link 12px (11px). The four names are 10px
+        # since 2026-12-30, 10.5px where the column has room for it, and the
+        # list Other drops down keeps its 10.5px.
         self.assertIn("color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650;", VIEWER)
         self.assertIn("  --type-caption: 9.5px;\n", VIEWER)
-        self.assertIn("#side .brand:has(> .head-links:not([hidden])) #civ6betalink {\n"
-                      "      font-family: Arial, sans-serif; font-size: 12px; letter-spacing: -.015em;\n", VIEWER)
-        self.assertIn("grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n", VIEWER)
+        self.assertIn("  --type-label: 10px;\n", VIEWER)
+        self.assertIn("    #side .brand:has(> .head-links:not([hidden])) #civ6betalink { font-size: 12px; letter-spacing: 0; }\n", VIEWER)
+        self.assertIn(":is(.head-links > .home-link:not(#civ6betalink), #otherlink) { font-size: 10.5px; }\n", VIEWER)
+
+    def test_the_one_line_links_are_one_size(self):
+        # Operator, 2026-12-30: "clean up the look of the upper left corner
+        # of civvis. the sizing onthe buttons looks off". the Steam link,
+        # CIVVIS, AI Debugger, Home and Other were 37, 21, 27, 21 and 21px
+        # tall, and in the two-by-two layout CIVVIS and AI Debugger split
+        # their row 76px to 116 over Home and Other's 96 and 96. One rule
+        # sizes the four now and the grid gives their rows one height.
+        self.assertIn(
+            "    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));\n"
+            "    grid-template-rows: 1.5fr; grid-auto-rows: 1fr; flex: 0 0 100%; gap: 4px; margin-top: 8px;\n",
+            VIEWER,
+        )
+        self.assertIn(
+            "  .head-links > .home-link, #otherlink {\n"
+            "    min-height: 26px; padding: 2px 3px; justify-content: center; text-align: center;\n"
+            "    font-size: var(--type-label); line-height: 1.2; letter-spacing: 0; box-shadow: inset 0 1px #ffffff1a;\n"
+            "  }\n",
+            VIEWER,
+        )
+        # Nothing gives one of the four a height, a padding or a share of its
+        # row of its own.
+        rules = [chunk.rpartition("{") for chunk in VIEWER.split("}")]
+        for mark in ("#watchlink", "#playlink", "#homelink"):
+            own = [body for selector, _, body in rules
+                   if re.search(rf"{mark}(?![\w:])", re.sub(r"/\*.*?\*/", "", selector, flags=re.S))]
+            self.assertTrue(own, mark)
+            for body in own:
+                self.assertNotRegex(body, r"(?:height|padding|grid-column|grid-row|margin)[\w-]*\s*:", mark)
 
     def test_wizard_chess_is_set_aside(self):
         # The list is the names above, in the order of 2026-12-25, and ends at
@@ -469,14 +492,14 @@ class Simulator(unittest.TestCase):
         self.assertIn("  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }\n", VIEWER)
         # It drops under the whole of the links, whose last row the folder
         # is in, so half a row does not push it past the panel's edge.
-        self.assertIn("gap: 3px; margin-top: 8px;\n    position: relative;\n  }\n  .head-links[hidden]", VIEWER)
+        self.assertIn("gap: 4px; margin-top: 8px;\n    position: relative;\n  }\n  .head-links[hidden]", VIEWER)
         self.assertIn("  .home-folder { display: grid; min-width: 0; }\n", VIEWER)
-        # Two by two: CIVVIS beside AI Debugger, Home beside Other. In the
-        # column every one of them is one track.
-        self.assertIn("  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }\n"
-                      "  .head-links > #watchlink { grid-column: span 4; }\n"
-                      "  .head-links > #playlink { grid-column: span 6; }\n", VIEWER)
-        self.assertIn("    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }\n", VIEWER)
+        # Two by two, half a row each: CIVVIS beside AI Debugger, Home beside
+        # Other. In the column every one of them is one track, Battle CIVVIS
+        # AI too, which has a whole row otherwise.
+        self.assertNotIn("grid-column: span", VIEWER[VIEWER.index("  .head-links {\n"):VIEWER.index("  .home-menu {\n")])
+        self.assertIn("    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link, #otherlink) "
+                      "{ grid-column: auto; letter-spacing: .03em; }\n", VIEWER)
         self.assertIn('  #otherlink::after { content: "\\25BE"; }\n', VIEWER)
         # Touch: the first tap opens, a tap elsewhere closes; a pointer that
         # can hover is left to follow the link.
@@ -570,15 +593,14 @@ class Simulator(unittest.TestCase):
         # Operator 2026-11-26: "maybe add a green little bug to the end of ai
         # debugger if theres space". The link is a grid, so the bug is a
         # second column after the name, and the name is still its words.
-        self.assertIn("  #playlink {\n"
-                      "    grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .3em;\n", VIEWER)
+        self.assertIn("  #playlink { grid-auto-flow: column; align-items: center; column-gap: .3em; }\n", VIEWER)
         # Operator 2026-11-26: "make the debugger button 30% taller. make the
-        # bug bigger too": 1.3 times a one-line link's border box, and the
-        # bug grown from 1.15em to fill it.
-        self.assertIn("    min-height: calc((1.56em + 8.4px) * 1.3);\n", VIEWER)
+        # bug bigger too", from 1.15em. The button is the others' size since
+        # 2026-12-30 ("the sizing onthe buttons looks off"); the bug is still
+        # the bigger one, cut from 1.6em so the name fits half a row.
         bug = VIEWER[VIEWER.index("  #playlink::after {\n"):]
         bug = bug[:bug.index("  }\n")]
-        self.assertIn('content: ""; width: 1.6em; height: 1.6em;', bug)
+        self.assertIn('content: ""; width: 1.4em; height: 1.4em;', bug)
         self.assertIn(BUG_GREEN, bug)
         # "AI Debugger" again since 2026-11-28 (operator: "change civvis ai
         # debugger to AI Debugger"); CIVVIS AI Debugger from 2026-11-26.

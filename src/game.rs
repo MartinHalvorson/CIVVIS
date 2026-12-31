@@ -569,6 +569,7 @@ mod hidden_future_tree;
 mod notes;
 mod policy_ledger;
 mod stat_sources;
+mod told_yields;
 mod unseen_units;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
@@ -696,6 +697,8 @@ mod black_swan;
 mod emergencies;
 mod empire_percent;
 mod enkidu;
+/// How many cities follow each faith, counted once until a city changes.
+mod faith_tally;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
@@ -791,6 +794,10 @@ use save::GameSer;
 /// `game/asking_prices.rs`.
 mod asking_prices;
 pub use asking_prices::{Asking, AskingPrice};
+/// What a trade is worth by need, and the price two computer players settle on.
+/// See `game/fair_trade.rs`.
+mod fair_trade;
+use fair_trade::{LEAST_SHARE, SPARE_LUXURY};
 /// How long a rival waits between its offers to a person. See
 /// `game/gaps_between_offers.rs`.
 mod gaps_between_offers;
@@ -872,6 +879,8 @@ mod zone_of_control;
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
 pub(crate) use stat_sources::{ProductionRates, StatLine, StatSources};
+pub use told_yields::RivalYields;
+pub(crate) use told_yields::ToldYields;
 
 #[cfg(test)]
 mod area_damage_unit_removal_tests;
@@ -3239,10 +3248,10 @@ enum ActionReach {
     /// Only the acting unit was written, or nothing was: nothing kept is
     /// dropped. See `actions/reach.rs`.
     UnitOnly,
-    /// Only one of the acting seat's own cities was written, and only what
-    /// it builds: that city's kept answers are dropped and its seat's luxury
-    /// split, nothing else.
-    OwnCity(u32),
+    /// Only what one city builds changed. Its citizen plan and yields read
+    /// the queue. Housing, district income, local amenities and the empire's
+    /// luxury split stand (see `Game::watch_order`).
+    Production(u32),
 }
 
 impl QueryCache {
@@ -3279,11 +3288,10 @@ impl QueryCache {
         if !self.keeps_rival_yields.get() || reach == ActionReach::UnitOnly {
             return;
         }
-        if let ActionReach::OwnCity(cid) = reach {
+        if let ActionReach::Production(cid) = reach {
             let mut own = self.own_yields.borrow_mut();
-            own.forget_city(cid);
-            own.luxuries.clear();
-            own.luxury_names.clear();
+            own.yields.remove(&cid);
+            own.plans.remove(&cid);
             return;
         }
         self.own_yields.borrow_mut().clear();
@@ -5833,6 +5841,7 @@ impl From<BTreeMap<u32, Unit>> for Units {
 /// dozen of them; declaring the roster here means no other file in the crate
 /// can reach past the accessors, whatever it is a child of.
 mod city_roster {
+    use super::faith_tally::FaithTally;
     use super::{vision_key, Arc, City, IdMap, Pos, VisionKey};
 
     /// Every city fact the visibility derivation reads, folded once per
@@ -6156,6 +6165,8 @@ mod city_roster {
         /// `invalidate()`; inner `None` indicates sparse/large city IDs or
         /// owners requiring fallback to `self.map.get(&cid)`.
         owner_by_id: std::cell::RefCell<Option<Option<Arc<Vec<u16>>>>>,
+        /// See [`Self::faiths`], cleared alongside `invalidate()`.
+        faiths: std::cell::RefCell<Option<Arc<FaithTally>>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -6184,6 +6195,7 @@ mod city_roster {
             *self.ids_by_owner.get_mut() = None;
             *self.palace_by_owner.get_mut() = None;
             *self.owner_by_id.get_mut() = None;
+            *self.faiths.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -6460,6 +6472,20 @@ mod city_roster {
             stamp
         }
 
+        /// What `count` makes of the cities, kept until one is next exposed
+        /// mutably. It must read nothing but the cities it is handed.
+        pub(super) fn faiths(
+            &self,
+            count: impl FnOnce(&IdMap<City>) -> FaithTally,
+        ) -> Arc<FaithTally> {
+            if let Some(kept) = self.faiths.borrow().as_ref() {
+                return Arc::clone(kept);
+            }
+            let faiths = Arc::new(count(&self.map));
+            *self.faiths.borrow_mut() = Some(Arc::clone(&faiths));
+            faiths
+        }
+
         /// One fold until any city can change, including through a mutable
         /// iterator. A speculative branch starts with its parent's answer.
         #[inline]
@@ -6540,6 +6566,12 @@ mod city_roster {
             Arc::make_mut(&mut self.map).values_mut()
         }
 
+        /// Room for `more` cities. The cities themselves stay as they are, so nothing
+        /// that was worked out from them is dropped.
+        pub(super) fn reserve(&mut self, more: usize) {
+            Arc::make_mut(&mut self.map).reserve(more);
+        }
+
         pub fn insert(&mut self, id: u32, city: City) -> Option<City> {
             self.refold_vision_of(id);
             self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
@@ -6603,6 +6635,7 @@ mod city_roster {
                 ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
                 palace_by_owner: std::cell::RefCell::new(self.palace_by_owner.borrow().clone()),
                 owner_by_id: std::cell::RefCell::new(self.owner_by_id.borrow().clone()),
+                faiths: std::cell::RefCell::new(self.faiths.borrow().clone()),
                 generation: self.generation,
                 global_owner_gen: self.global_owner_gen,
                 owner_gens: self.owner_gens,
@@ -6646,6 +6679,7 @@ mod city_roster {
                 ids_by_owner: std::cell::RefCell::new(None),
                 palace_by_owner: std::cell::RefCell::new(None),
                 owner_by_id: std::cell::RefCell::new(None),
+                faiths: std::cell::RefCell::new(None),
                 generation: 0,
                 global_owner_gen: 0,
                 owner_gens: [0; 32],
@@ -8422,9 +8456,9 @@ impl Chronicle {
 /// fired, from what, or with which device — so the engine writes the account
 /// once and everybody reads it.
 /// One major civilization's empire for one turn, as `begin_turn` paid it:
-/// the Science, Culture, Production, Faith and net Gold it collected and the
-/// cities it held. The result screen draws the whole game from these rows,
-/// the way Civ VI's end-of-game graphs do.
+/// the Science, Culture, Production, Faith and net Gold it collected, the
+/// cities it held and its score. The result screen draws the whole game from
+/// these rows, the way Civ VI's end-of-game graphs do.
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
 pub struct TurnStats {
     pub turn: u32,
@@ -8435,6 +8469,9 @@ pub struct TurnStats {
     pub production: f32,
     pub faith: f32,
     pub gold: f32,
+    /// `None` in a row saved before the record kept it (2026-12-30).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<i32>,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
@@ -9007,33 +9044,35 @@ pub fn is_agent_note(key: &str) -> bool {
 }
 
 /// Timed production after a city capture, from the throne or BBG Macedon.
-const RULE_HOT_CONQUEST: u16 = 1 << 0;
-const RULE_HOT_GP_OIL: u16 = 1 << 1;
-const RULE_HOT_INQUISITION: u16 = 1 << 2;
-const RULE_HOT_FUTURE_TECH: u16 = 1 << 3;
-const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
-const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
-const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
-const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
+const RULE_HOT_CONQUEST: u32 = 1 << 0;
+const RULE_HOT_GP_OIL: u32 = 1 << 1;
+const RULE_HOT_INQUISITION: u32 = 1 << 2;
+const RULE_HOT_FUTURE_TECH: u32 = 1 << 3;
+const RULE_HOT_GP_LIBRARY: u32 = 1 << 4;
+const RULE_HOT_GP_UNIVERSITY: u32 = 1 << 5;
+const RULE_HOT_GP_RESEARCH_LAB: u32 = 1 << 6;
+const RULE_HOT_GP_WORKSHOP: u32 = 1 << 7;
 /// Rockefeller, Raja Todar Mal and Ibn Fadlan, by where a route goes.
-const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
-const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
-const RULE_HOT_TRADING_POST: u16 = 1 << 10;
-const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
-const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+const RULE_HOT_GP_ROUTE: u32 = 1 << 8;
+const RULE_HOT_EMERG_ROUTE: u32 = 1 << 9;
+const RULE_HOT_TRADING_POST: u32 = 1 << 10;
+const RULE_HOT_GREAT_WORK: u32 = 1 << 11;
+const RULE_HOT_GP_FACTORY: u32 = 1 << 12;
 /// Leif Erikson and Rajendra Chola, whose effects ships ask about each time
 /// they move, look around or fight.
-const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
+const RULE_HOT_GP_SEAFARER: u32 = 1 << 13;
 /// The ten turns after a war of Cyrus, Chandragupta, Robert or Curtin began.
-const RULE_HOT_LEADER_WAR: u16 = 1 << 14;
+const RULE_HOT_LEADER_WAR: u32 = 1 << 14;
 /// Abu al-Qasim al-Zahrawi, whom every wounded unit asks about.
-const RULE_HOT_GP_HEALER: u16 = 1 << 15;
-const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
+const RULE_HOT_GP_HEALER: u32 = 1 << 15;
+/// A Terrestrial Laser Station, which every city's demand for Power asks about.
+const RULE_HOT_GROUND_LASER: u32 = 1 << 16;
+const RULE_HOT_GP_BUILDING_YIELD_MASK: u32 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
     | RULE_HOT_GP_WORKSHOP
     | RULE_HOT_GP_FACTORY;
-const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_CONQUEST
+const RULE_HOT_YIELD_MASK: u32 = RULE_HOT_CONQUEST
     | RULE_HOT_GP_BUILDING_YIELD_MASK
     | RULE_HOT_GP_ROUTE
     | RULE_HOT_EMERG_ROUTE
@@ -9042,7 +9081,7 @@ const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_CONQUEST
     | RULE_HOT_LEADER_WAR;
 
 #[inline]
-fn rule_hot_bit(key: &str) -> u16 {
+fn rule_hot_bit(key: &str) -> u32 {
     let bytes = key.as_bytes();
     match bytes.first().copied() {
         Some(b'w') if key == "warlords_throne_until" => RULE_HOT_CONQUEST,
@@ -9050,6 +9089,7 @@ fn rule_hot_bit(key: &str) -> u16 {
         Some(b'i') if key == "inquisition" => RULE_HOT_INQUISITION,
         Some(b'l') if key.starts_with("leader_war_") => RULE_HOT_LEADER_WAR,
         Some(b'e') if key == "emergency_city_state_route_gold" => RULE_HOT_EMERG_ROUTE,
+        Some(b'p') if key == "project:terrestrial_laser_station" => RULE_HOT_GROUND_LASER,
         Some(b't') => {
             if bytes.starts_with(b"trading_post_city:") {
                 RULE_HOT_TRADING_POST
@@ -9103,7 +9143,7 @@ fn rule_hot_bit(key: &str) -> u16 {
 pub struct Counters {
     rules: Arc<BTreeMap<String, i64>>,
     notes: Arc<BTreeMap<String, i64>>,
-    rule_hot_mask: u16,
+    rule_hot_mask: u32,
 }
 
 impl PartialEq for Counters {
@@ -9643,6 +9683,10 @@ pub struct Player {
     pub dedications: BTreeSet<String>,
     #[serde(default)]
     pub dedication_choices: usize,
+    /// Host-offered Commemorations when a dedication choice is open
+    /// (`StateSnapshot::offered_dedications`). Empty/None outside live mirrors.
+    #[serde(skip)]
+    pub host_dedication_choices: Option<BTreeSet<Name>>,
     /// How often each Dedication trigger has fired for this civilization since
     /// the current age began, counted whether or not it was dedicated. A
     /// Dedication is a bet on your own behaviour, so the only honest estimate
@@ -9920,6 +9964,7 @@ impl Player {
             golden_age_threshold: 26,
             dedications: BTreeSet::new(),
             dedication_choices: 0,
+            host_dedication_choices: None,
             era_triggers: CowMap::new(),
             last_era_triggers: BTreeMap::new(),
             converted_cities: CowSet::new(),
@@ -11525,7 +11570,12 @@ pub struct HostMirror {
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
     /// counterfactual deltas when the AI evaluates a policy or build on a clone.
+    ///
+    /// ⚠ A rival whose figures the host told is not in here until one of its cities
+    /// changes hands. Ask [`Game::yield_correction`], which knows both.
     pub observed_yield_adjustments: Arc<BTreeMap<usize, crate::rules::Yields>>,
+    /// Each rival's own figures, as the host told them with this board (`told_yields`).
+    pub observed_rival_yields: Arc<BTreeMap<usize, RivalYields>>,
     /// Public empire-wide figures from an authoritative host which cannot be
     /// reconstructed from fog-limited city and unit records. Native games leave
     /// this empty and derive every standing from their full board.
@@ -11672,6 +11722,14 @@ pub struct HostMirror {
     /// reporting an undeveloped empire, CIVVIS orders another builder. One run ended
     /// with seven builders alive against an army of one.
     pub blocked_improvement_sites: Arc<BTreeSet<Pos>>,
+    /// Plots carrying a modded host improvement CIVVIS has no ruleset entry for,
+    /// rebuilt from each host tile update. Distinct from the persistent
+    /// `blocked_improvement_sites` refusal set so tiles recover once cleared.
+    pub host_unmapped_improvements: Arc<BTreeSet<Pos>>,
+    /// Plots carrying a modded host district CIVVIS has no ruleset entry for,
+    /// rebuilt on every city sync so Builder demand and worked-tile filters
+    /// never mistake a modded district for bare ground.
+    pub host_unmapped_districts: Arc<BTreeSet<Pos>>,
     /// Improvements a HOST ruleset refused on one tile, by name. A refusal that
     /// names its improvement condemns that improvement there, not the ground:
     /// only a refusal without a name lands in
@@ -12290,7 +12348,8 @@ pub struct Game {
     /// visibility sweeps that no caller can read.
     visibility_suppressed: bool,
     /// The mirror rebuilds this board and writes seat 0's memory of it when it
-    /// stands. During placement no seat has to remember terrain. With exported
+    /// stands. During placement no seat has to remember terrain, and what a rival's
+    /// pieces see only says whom they have met. With exported
     /// sight our own pieces also skip their founding and birth views. The
     /// host supplies that seat's turn sight once all its observations are in.
     memory_follows: bool,
@@ -12781,6 +12840,7 @@ impl Game {
         Arc::make_mut(&mut self.observed_empty_route_menus).clear();
         Arc::make_mut(&mut self.observed_city_worked_tiles).clear();
         Arc::make_mut(&mut self.observed_city_specialists).clear();
+        Arc::make_mut(&mut self.host_unmapped_districts).clear();
         for tile in self.map.tiles.values_mut() {
             tile.owner_city = None;
             let had_infrastructure =
@@ -12802,6 +12862,30 @@ impl Game {
         }
     }
 
+    /// Effective tile work radius for `cid`: stock [`CITY_WORK_RANGE`] (3),
+    /// expanding automatically if the host reports worked or purchasable plots
+    /// further out (e.g. Workable 4th Ring mods). Zero overhead in self-play.
+    pub(crate) fn city_work_range(&self, cid: u32) -> i32 {
+        let mut range = CITY_WORK_RANGE;
+        if self.observed_city_worked_tiles.is_empty() && self.host_plot_purchases.is_empty() {
+            return range;
+        }
+        let Some(city) = self.cities.get(&cid) else {
+            return range;
+        };
+        if let Some(worked) = self.observed_city_worked_tiles.get(&cid) {
+            for &pos in worked {
+                range = range.max(self.wdist(city.pos, pos));
+            }
+        }
+        if let Some(quotes) = self.host_plot_purchases.get(&cid) {
+            for quote in quotes {
+                range = range.max(self.wdist(city.pos, quote.pos));
+            }
+        }
+        range
+    }
+
     /// Give a city another number, as the live bridge does when it lays the
     /// board out again. Its tiles go on holding the old one.
     #[cfg(test)]
@@ -12820,6 +12904,8 @@ impl Game {
             .get(&cid)
             .is_some_and(|city| city.owner != owner);
         if changed {
+            self.settle_yields_of(self.cities[&cid].owner);
+            self.settle_yields_of(owner);
             self.move_to_the_list_of(cid, owner);
         }
         if let Some(city) = self.cities.get_mut(&cid) {
@@ -12833,6 +12919,9 @@ impl Game {
     /// Remove a city that the authoritative mirror says this seat no longer owns.
     /// A later observed owner can place it again in the same synchronization pass.
     pub(crate) fn mirror_remove_city(&mut self, cid: u32) {
+        if let Some(owner) = self.cities.owner_of(cid) {
+            self.settle_yields_of(owner);
+        }
         let Some(city) = self.cities.remove(&cid) else {
             return;
         };

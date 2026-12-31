@@ -431,6 +431,193 @@ fn a_contested_home_walk_checks_shelter_before_spending_its_only_forward_step() 
     }
 }
 
+// In Series 5 Game 9 on turn 86 France left Paris and stopped two
+// tiles from a visible Knight. Inca spent its last movement reaching a
+// founding site. The next reports showed both Settlers in enemy hands.
+fn cavalry_beside_walk(start: Pos, horse: Pos) -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, first, enemy) = walk_from_capital();
+    g.remove_unit(first);
+    g.remove_unit(enemy);
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    let uid = g.spawn_test_unit("settler", 0, start);
+    let knight = g.spawn_test_unit("knight", 1, horse);
+    g.spawn_test_unit("scout", 0, (11, 11));
+    assert!(g.unit_visible_to(knight, 0));
+    let mut ai = waiting(&g, uid, patience(&g));
+    ai.enable_live_settler_capture_lessons();
+    ai.enable_settler_shelters_from_the_war_3();
+    ai.settler_home_sites.insert(uid, (12, 8));
+    ai.settler_targets.insert(uid, (12, 8));
+    (g, ai, uid, knight)
+}
+
+#[test]
+fn a_live_settler_in_a_city_checks_where_its_second_step_would_stop() {
+    let home = (8, 8);
+    let (mut g, mut ai, uid, knight) = cavalry_beside_walk(home, (10, 10));
+    let route = g.route_preview(uid, (12, 8)).unwrap();
+    assert_eq!(&route[..2], &[((9, 8), 0), ((10, 8), 0)]);
+    assert_eq!(ai.settler_founds_close_to_home_step(&mut g, 0, uid), None);
+    assert_eq!(
+        ai.settler_shelters_from_the_war_step(&mut g, 0, uid),
+        Some(true)
+    );
+    assert_eq!(g.units[&uid].pos, home);
+    assert_eq!(ai.settler_targets[&uid], (12, 8));
+    g.remove_unit(knight);
+    next_turn(&mut g, uid);
+    assert_eq!(
+        ai.settler_founds_close_to_home_step(&mut g, 0, uid),
+        Some(true)
+    );
+    assert_eq!(g.units[&uid].pos, (10, 8));
+}
+
+#[test]
+fn a_soldier_that_can_only_reach_a_later_stop_does_not_cancel_the_departure() {
+    let (mut g, mut ai, uid, knight) = cavalry_beside_walk((8, 8), (10, 10));
+    g.remove_unit(knight);
+    let far = g.spawn_test_unit("warrior", 1, (14, 8));
+    assert!(g.unit_visible_to(far, 0));
+    let stop = (10, 8);
+    let site = (12, 8);
+    assert!(ai
+        .war_soldier_reaching_the_walk(&g, 0, uid, site)
+        .unwrap()
+        .is_some());
+    assert_eq!(
+        ai.war_soldier_reaching_the_walk(&g, 0, uid, stop),
+        Some(None)
+    );
+    // The reach map can also include an old sighting. Do not combine that
+    // with a different soldier threatening the site on a later turn.
+    ai.hostile_last_seen.insert(
+        999_999,
+        super::super::RememberedHostile {
+            pos: (10, 12),
+            when: g.turn - 1,
+            owner: 1,
+            kind: crate::name!("knight"),
+        },
+    );
+    assert!(in_reach(&ai, &g, stop));
+    assert_eq!(
+        ai.settler_founds_close_to_home_step(&mut g, 0, uid),
+        Some(true)
+    );
+    assert_eq!(g.units[&uid].pos, stop);
+}
+
+#[test]
+fn the_commitment_pass_keeps_a_deliberate_hold_in_the_city() {
+    let (mut g, mut ai, uid, knight) = cavalry_beside_walk((8, 8), (10, 10));
+    ai.enable_commitment_owner_acts();
+    ai.enable_settler_guard_holds();
+    let guard = g.spawn_test_unit("line_infantry", 0, (9, 8));
+    ai.bind_settler_guard(&g, uid, guard);
+    assert_eq!(ai.settler_founds_close_to_home_step(&mut g, 0, uid), None);
+    assert_eq!(
+        ai.settler_shelters_from_the_war_step(&mut g, 0, uid),
+        Some(true)
+    );
+    ai.commitment_owners_act(&mut g, 0);
+    assert_eq!(g.units[&uid].pos, (8, 8));
+    assert_eq!(ai.settler_targets[&uid], (12, 8));
+    g.remove_unit(knight);
+    next_turn(&mut g, uid);
+    ai.commitment_owners_act(&mut g, 0);
+    assert_eq!(g.units[&uid].pos, (9, 8));
+}
+
+#[test]
+fn the_last_step_keeps_a_real_guard_but_does_not_count_a_bystander() {
+    for condition in ["guard", "wounded", "passing"] {
+        let (mut g, mut ai, uid, _) = cavalry_beside_walk((8, 8), (10, 10));
+        ai.enable_settler_guard_holds();
+        let stop = (10, 8);
+        let guard = g.spawn_test_unit("line_infantry", 0, stop);
+        if condition != "passing" {
+            ai.bind_settler_guard(&g, uid, guard);
+        }
+        if condition == "wounded" {
+            g.units.get_mut(&guard).unwrap().hp = 1;
+        }
+        let protected = condition == "guard";
+        assert_eq!(
+            ai.settler_founds_close_to_home_step(&mut g, 0, uid),
+            protected.then_some(true),
+            "{condition}"
+        );
+        assert_eq!(g.units[&uid].pos, if protected { stop } else { (8, 8) });
+    }
+}
+
+#[test]
+fn a_guard_leaving_with_the_settler_needs_the_health_and_moves_to_cover_the_stop() {
+    for condition in ["together", "wounded", "spent", "unbound", "outmatched"] {
+        let home = (8, 8);
+        let (mut g, mut ai, uid, _) = cavalry_beside_walk(home, (10, 10));
+        ai.enable_settler_guard_holds();
+        let kind = if condition == "outmatched" {
+            "archer"
+        } else {
+            "line_infantry"
+        };
+        let guard = g.spawn_test_unit(kind, 0, home);
+        if condition != "unbound" {
+            ai.bind_settler_guard(&g, uid, guard);
+        }
+        if condition == "wounded" {
+            g.units.get_mut(&guard).unwrap().hp = 1;
+        }
+        if condition == "spent" {
+            g.units.get_mut(&guard).unwrap().moves_left = 0.0;
+        }
+        assert_eq!(
+            ai.home_walk_needs_shelter(&g, 0, uid, (12, 8)),
+            condition != "together",
+            "{condition}"
+        );
+    }
+}
+
+#[test]
+fn the_live_stop_check_needs_both_rules_and_a_war() {
+    for condition in ["peace", "no report", "no shelter", "no capture lessons"] {
+        let (mut g, mut ai, uid, _) = cavalry_beside_walk((8, 8), (10, 10));
+        match condition {
+            "peace" => g.at_war.clear(),
+            "no report" => g.host_observed = Default::default(),
+            "no shelter" => ai.settler_shelters_from_the_war_3 = false,
+            _ => ai.live_settler_capture_lessons = false,
+        }
+        assert_eq!(
+            ai.settler_founds_close_to_home_step(&mut g, 0, uid),
+            Some(true),
+            "{condition}"
+        );
+        assert_eq!(g.units[&uid].pos, (10, 8));
+    }
+}
+
+#[test]
+fn the_last_tile_can_still_be_taken_if_the_city_can_be_founded_today() {
+    for hill in [true, false] {
+        let start = (11, 8);
+        let site = (12, 8);
+        let (mut g, mut ai, uid, _) = cavalry_beside_walk(start, (12, 10));
+        g.map.tiles.get_mut(&site).unwrap().hills = hill;
+        let answer = ai.settler_founds_close_to_home_step(&mut g, 0, uid);
+        if hill {
+            assert_eq!(answer, None);
+            assert_eq!(g.units[&uid].pos, start);
+        } else {
+            assert_eq!(answer, Some(true));
+            assert_eq!(g.cities[&g.city_at(site).unwrap()].owner, 0);
+        }
+    }
+}
+
 #[test]
 fn a_peaceful_home_walk_keeps_its_progress_when_the_other_search_retired_the_site() {
     let (mut game, uid, enemy) = walk_from_capital();
@@ -489,4 +676,49 @@ fn a_peaceful_home_walk_keeps_its_progress_when_the_other_search_retired_the_sit
             assert_eq!(g.units[&uid].pos, (11, 8));
         }
     }
+}
+
+/// The search looks only at plots that no city of ours rules out by its
+/// nearness. It must name the site that asking every plot near home names, at
+/// the stock spacing, at a wider one, and beside an island over a channel.
+#[test]
+fn the_search_near_home_names_the_site_every_plot_would() {
+    let (mut game, home, settler) = board();
+    let second = tile_near(&game, home, 5, home);
+    game.found_city_for(0, second, None);
+    let mut found = 0;
+    for sea in [false, true] {
+        if sea {
+            for pos in game.wring(home, 2) {
+                if game.city_at(pos).is_none() {
+                    game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+                }
+            }
+        }
+        for spacing in [None, Some(5.0), Some(6.0)] {
+            let mut ai = waiting(&game, settler, patience(&game));
+            if let Some(spacing) = spacing {
+                ai.base.w.min_city_dist = spacing;
+            }
+            let visible = ai.battlefront_visibility(&game, 0);
+            let here = game.units[&settler].pos;
+            let plots: std::collections::BTreeSet<Pos> = game
+                .player_city_ids(0)
+                .into_iter()
+                .flat_map(|cid| game.wdisk(game.cities[&cid].pos, CLOSE_TO_HOME_RADIUS))
+                .collect();
+            let best = plots
+                .into_iter()
+                .filter(|pos| game.players[0].explored.contains(pos))
+                .filter(|pos| ai.close_to_home_site_stands(&game, 0, settler, *pos, &visible))
+                .map(|pos| {
+                    let walk = f64::from(game.wdist(here, pos)) * CLOSE_TO_HOME_WALK_PRICE;
+                    (pos, ai.settle_value(&game, 0, pos) - walk)
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)));
+            assert_eq!(ai.close_to_home_site(&game, 0, settler, &visible), best);
+            found += usize::from(best.is_some());
+        }
+    }
+    assert!(found >= 2, "{found} of the searches named a site");
 }

@@ -44,6 +44,7 @@ mod banked_settler_resumes;
 /// `besieged-capital-holds-the-chest`: see
 /// `advanced/besieged_capital_holds_the_chest.rs`.
 mod besieged_capital_holds_the_chest;
+mod big_table_opening;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
@@ -7577,6 +7578,11 @@ pub struct AdvancedAi {
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
+    /// This chair stands for the game's own player, Firaxis or RHAI, which
+    /// answers no founder together with the rest of the table. `false`
+    /// everywhere but a simulated rival chair. See
+    /// `advanced/table_guards_its_faith.rs`.
+    rival_guards_no_faith: bool,
     /// `racer-names-the-likely-winner`: a racing seat that cannot win World
     /// Leader casts its free vote for the rival with the most points. Live
     /// only, like `racer_spends_its_idle_favor`. See
@@ -8168,6 +8174,13 @@ pub struct AdvancedAi {
     /// by no gene: the same opening with no race chosen at the start, and the
     /// victory named when it closes. See `advanced/production_first.rs`.
     plays_industry_first: bool,
+    /// RunUpTheScore's own plan, set by [`AdvancedAi::play_for_points`] and by no
+    /// gene: peace, then a war for cities, then a sprint to the count. See
+    /// `advanced/runs_up_the_score.rs`.
+    plays_for_points: bool,
+    /// That plan's war is on: the seat plays the Domination army for the points
+    /// its captures add.
+    points_war_is_on: bool,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
@@ -10095,6 +10108,7 @@ mod culture_pingala_first;
 mod culture_work_purchase;
 
 /// A stronger rival that leads the Culture race is fought before it wins.
+mod a_person_nears_space;
 mod culture_leader_war;
 /// A Culture seat behind in a duel leaves it for the World Congress: see
 /// `advanced/culture_leaves_for_congress.rs`.
@@ -10231,6 +10245,8 @@ mod chop_feeds_the_long_build;
 /// one. See `advanced/chop_for_expansion.rs`.
 mod chop_for_expansion;
 
+/// RunUpTheScore's own plan: see `advanced/runs_up_the_score.rs`.
+mod runs_up_the_score;
 /// `safe-capital-yields-the-falling-city`: see
 /// `advanced/safe_capital_yields_the_falling_city.rs`.
 mod safe_capital_yields_the_falling_city;
@@ -10390,7 +10406,7 @@ mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
 mod unit_owner;
-pub(super) use battle_planner::strike_reach_of as movement_strike_reach;
+pub(super) use battle_planner::{kept_strike_reach, strike_reach_of as movement_strike_reach};
 
 /// Close as a body, and screen the shooters: two opt-in genes in the deployed
 /// mover's tile score; see `advanced/close_as_a_body.rs`.
@@ -10963,6 +10979,9 @@ mod launch_pad_holds_its_queue;
 /// `palace-makes-room-for-the-music`: see
 /// `advanced/palace_makes_room_for_the_music.rs`.
 mod palace_makes_room_for_the_music;
+/// The league's pantheon is the one the ground pays most. See
+/// `advanced/pantheon_by_the_land.rs`.
+mod pantheon_by_the_land;
 /// `parity-upgrades-before-it-buys`: see `advanced/parity_upgrades_before_it_buys.rs`.
 mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
@@ -12025,6 +12044,7 @@ impl AdvancedAi {
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
             production_first_crews_repair_and_synergize: false,
+            rival_guards_no_faith: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
@@ -12360,6 +12380,13 @@ impl AdvancedAi {
         self.rival_leaves_statue = true;
     }
 
+    /// `gene_screen --rivals firaxis-faithful`: the game's own players do not
+    /// band together against a founder, so neither does a chair that stands for
+    /// one. See `advanced/table_guards_its_faith.rs`.
+    pub fn set_rival_guards_no_faith(&mut self) {
+        self.rival_guards_no_faith = true;
+    }
+
     /// `gene_screen --rivals firaxis-faithful`: vote on World Leader as the
     /// live Deity field does; see `advanced/diplomacy/host_world_leader.rs`.
     /// `seed` is the game's own.
@@ -12575,6 +12602,8 @@ impl AdvancedAi {
     fn active_victory_target(&self, g: &Game) -> Option<VictoryTarget> {
         self.victory_target.filter(|target| {
             g.victory_conditions.is_enabled(target.as_str())
+                // RunUpTheScore takes cities for the points they add.
+                || self.conquers_for_points()
                 // The lobby may have switched Domination off, but a world
                 // played on to its last civilization has no other lane.
                 || (*target == VictoryTarget::Domination && g.plays_to_the_last_civ())
@@ -13279,8 +13308,8 @@ impl AdvancedAi {
             .iter()
             .filter(|other| other.id != pid && other.alive && other.is_major())
         {
-            let cities = g.player_city_ids(other.id);
-            if cities.is_empty() {
+            let cities = g.cities.with_ids_for_owner(other.id, <[u32]>::len);
+            if cities == 0 {
                 // A living major whose cities we have not seen is a holdout
                 // until the host says it follows the faith. Skipped, it left
                 // the least-converted holdout to be our own cities: live King
@@ -13298,17 +13327,11 @@ impl AdvancedAi {
                 );
                 continue;
             }
-            // The engine's own test is `following * 2 > cities.len()`, so the
+            // The engine's own test is `following * 2 > cities`, so the
             // majority a rival must lose is one more than half, floored.
-            let majority = cities.len() / 2 + 1;
-            let following = cities
-                .iter()
-                .filter(|city| {
-                    g.cities
-                        .get(city)
-                        .is_some_and(|city| g.city_religion(city) == Some(faith))
-                })
-                .count()
+            let majority = cities / 2 + 1;
+            let following = g
+                .cities_of_that_follow(other.id, faith)
                 // The host's own majority answer, where the mirror recorded
                 // one, counts the cities of theirs we have never seen; on a
                 // native board it is the same test as the count above.
@@ -23276,6 +23299,10 @@ impl AdvancedAi {
                 1
             };
             let attack_reach = attack_range + spec.moves.ceil() as i32;
+            let distance = g.wdist(unit.pos, pos);
+            if distance > attack_reach {
+                return false;
+            }
             // A ranged hostile breaks a stacked guard with the strength it
             // will actually use on the civilian tile.  The melee strength is
             // deliberately lower for units such as the Crossbowman (30
@@ -23288,10 +23315,6 @@ impl AdvancedAi {
                 g.unit_strength(unit, false)
             };
             let attacker = crate::game::effective_strength(attacker_base, unit.hp);
-            let distance = g.wdist(unit.pos, pos);
-            if distance > attack_reach {
-                return false;
-            }
             // T030430Z, turn 62. A 47 HP Swordsman passed the 1.5× test
             // at exactly 45 vs 30. The adjacent Man-at-Arms took both it
             // and the Settler. Check the hit against remaining HP as well.
@@ -25575,7 +25598,12 @@ impl Ai for AdvancedAi {
         let plan = self.plan.as_ref()?;
         Some(PlanReport {
             strategy: plan.strategy.as_str(),
-            victory_target: self.victory_target.map(VictoryTarget::as_str),
+            victory_target: if self.conquers_for_points() {
+                Some(VictoryTarget::Score)
+            } else {
+                self.victory_target
+            }
+            .map(VictoryTarget::as_str),
             target_player: plan.target_player,
             target_city: plan.target_city,
             threatened_city: plan.threatened_city,

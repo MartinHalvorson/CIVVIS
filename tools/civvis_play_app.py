@@ -180,11 +180,11 @@ FIRAXIS_CROWDED_DIFFICULTIES = {
     FIRAXIS_PRINCE: "DIFFICULTY_PRINCE",
 }
 DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing")
-#: What a quick game is, said before Play: our single-player game, not Civ
+#: What a quick game is, said before Play: CIVVIS's single-player game, not Civ
 #: VI's own Hot Seat defaults (`civ6_hotseat.QUICK_TABLE`; its words,
 #: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
-QUICK_NOTE = ("A quick game has the settings of our single-player games: 6 players on a "
-              "Small Continents map at Online speed, Deity difficulty, no game modes, with a "
+QUICK_NOTE = ("A quick game has the settings of CIVVIS's single-player games: 6 players on "
+              "a Small Continents map at Online speed, Deity difficulty, no game modes, with a "
               "random leader for you. CIVVIS seats play fairly whatever the difficulty, with "
               "no AI cheats or difficulty bonuses.")
 #: How long after the game opened its setup page a quick game may take to say
@@ -264,7 +264,7 @@ SEATS = 5
 #: and `AGENT_LANES` have them (the test holds them together). Spelled here so
 #: the window can start without importing the harness.
 AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("LeapOfFaith", "religious"),
-          "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotMaven", "science"),
+          "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotFactory", "science"),
           "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
 SEAT_KEYS = tuple(AGENTS)
 #: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
@@ -767,7 +767,7 @@ def opponents_note(opponents: str, ratings: dict[str, float] | None = None) -> s
                 "in every CIVVIS row with zero AI cheats.")
     if opponents == "mix":
         return ("Seats JackOfAllTrades, LeapOfFaith (religion), CultureShock (culture), "
-                "MoonshotMaven (science), and SiegeTheDay (conquest) — zero AI cheats.")
+                "MoonshotFactory (science), and SiegeTheDay (conquest) — zero AI cheats.")
     return ""
 
 

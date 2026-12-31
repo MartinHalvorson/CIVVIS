@@ -298,15 +298,18 @@ fn gpt_pays_each_turn_and_war_cancels_the_remaining_contract() {
     let mut silk = DealItems::default();
     silk.resources.insert("silk".to_string(), 1);
     let payment = DealItems {
-        gold_per_turn: 1.0,
+        gold_per_turn: 2.0,
         ..DealItems::default()
     };
+    let other = game.player_city_ids(1)[0];
+    game.cities.get_mut(&other).unwrap().pop = 12;
+    game.board_written();
     let before = game.players[0].gold;
     game.do_trade(0, 1, &silk, &payment).unwrap();
     assert_eq!(game.players[0].gold, before, "nothing at the signing");
     game.turn += 1;
     game.settle_gold_budget(0, 0.0);
-    assert_eq!(game.players[0].gold, before + 1.0);
+    assert_eq!(game.players[0].gold, before + 2.0);
 
     game.do_declare_war(0, 1).unwrap();
     assert!(game.active_trade_deals.is_empty());
@@ -1064,13 +1067,16 @@ fn an_instalment_is_bounded_by_net_income_and_not_by_the_treasury() {
     game.players[1].gold = 0.0;
     assert!(game.do_trade(0, 1, &silk, &by_the_turn(10.5)).is_err());
     game.players[1].gold_per_turn = 3.0;
-    game.do_trade(0, 1, &silk, &by_the_turn(1.0)).unwrap();
+    let other = game.player_city_ids(1)[0];
+    game.cities.get_mut(&other).unwrap().pop = 12;
+    game.board_written();
+    game.do_trade(0, 1, &silk, &by_the_turn(2.0)).unwrap();
     assert_eq!(game.players[1].gold, 0.0);
 
     // An income that covers it pays it in full from an empty treasury.
     game.turn += 1;
     game.settle_gold_budget(1, 3.0);
-    assert_eq!(game.players[1].gold, 2.0);
+    assert_eq!(game.players[1].gold, 1.0);
     assert_eq!(game.players[1].bankruptcy_amenity_penalty, 0);
 }
 

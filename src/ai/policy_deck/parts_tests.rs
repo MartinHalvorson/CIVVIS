@@ -2,7 +2,12 @@ use super::*;
 
 /// A seat with four cities, a garrison, every civic and so every card.
 fn empire() -> Game {
-    let mut game = Game::new_full(2, 30, 20, 91_517, 160, 0, false);
+    empire_beside(0)
+}
+
+/// The same with `states` city-states on the map.
+fn empire_beside(states: usize) -> Game {
+    let mut game = Game::new_full(2, 30, 20, 91_517, 160, states, false);
     let land: Vec<Pos> = game
         .map
         .tiles
@@ -93,7 +98,28 @@ fn a_garrison_a_flat_yield_and_a_queue_bonus_reach_different_stages() {
 /// reading is the same number.
 #[test]
 fn a_card_scored_by_parts_reads_exactly_as_a_whole_sweep_does() {
-    let mut game = empire();
+    every_card_reads_the_same_by_parts(empire());
+}
+
+/// The same for an empire paid a percentage of what its cities make, which
+/// prices every card that moves a city from the cities already read.
+#[test]
+fn a_percentage_on_the_empire_reads_the_same_by_parts() {
+    let mut game = empire_beside(3);
+    game.players[0].civ = "Greece".to_string();
+    let states = game.players.iter().filter(|state| state.is_city_state());
+    let states: Vec<usize> = states.map(|state| state.id).collect();
+    assert_eq!(states.len(), 3);
+    for state in states {
+        game.players[0].envoys.push((state, 3));
+        assert_eq!(game.suzerain_of(state), Some(0));
+    }
+    game.board_written();
+    assert!(game.empire_percent_yields(0).culture > 0.0);
+    every_card_reads_the_same_by_parts(game);
+}
+
+fn every_card_reads_the_same_by_parts(mut game: Game) {
     let weights = Weights {
         policy_deck: PolicyDeck::Live,
         ..Weights::default()
@@ -206,4 +232,102 @@ fn a_card_scored_by_parts_carries_the_empires_percentage() {
             }
         }
     }
+}
+
+/// A card that only pays Amenities reads a city again if that takes the city
+/// over a limit its yields ask about, and leaves it alone if not. Every such
+/// card must score as in a whole sweep, slotted or not, from cities with
+/// Amenities to spare to cities in revolt.
+#[test]
+fn a_card_that_pays_amenities_scores_as_a_whole_sweep_in_every_mood() {
+    let mut game = empire();
+    let cities = game.player_city_ids(0);
+    let kinds = ["campus", "holy_site", "theater_square"].map(Name::new);
+    for (index, cid) in cities.iter().enumerate() {
+        let city = game.cities.get_mut(cid).unwrap();
+        let ground: Vec<Pos> = city.owned_tiles.to_vec();
+        let ground = ground.into_iter().filter(|pos| *pos != city.pos);
+        for (kind, pos) in kinds.into_iter().take(index).zip(ground) {
+            city.districts.insert(kind, pos);
+        }
+    }
+    let weights = Weights {
+        policy_deck: PolicyDeck::Live,
+        pol_growth: 0.5,
+        ..Weights::default()
+    };
+    let effects = Game::effects_on_amenities_alone();
+    let pays = |card: &Name| {
+        let spec = game.rules.policies.get_interned(*card).unwrap();
+        spec.effects
+            .iter_named()
+            .any(|(it, _)| effects.contains(&it))
+    };
+    let mut cards = game.available_policies(0);
+    cards.retain(pays);
+    assert!(cards.len() >= 4, "{cards:?}");
+    let candidates: Vec<(usize, String, Name)> = cards
+        .iter()
+        .map(|card| (0, game.rules.policies[card].slot.clone(), *card))
+        .collect();
+    let (mut left_alone, mut read_again) = (0, 0);
+    for people in 1..=25 {
+        for (index, cid) in cities.iter().enumerate() {
+            game.cities.get_mut(cid).unwrap().pop = people + index as i32;
+        }
+        for slotted in [false, true] {
+            game.players[0].policies.clear();
+            if slotted {
+                game.players[0].policies.extend(cards.iter().copied());
+            }
+            game.board_written();
+            let (current, reads) = reading_with_policy_trace(&game, 0, &weights, true, true);
+            let parts = ReadingParts::new(&game, 0, &weights, true, true);
+            assert_eq!(parts.reading(&weights).to_bits(), current.to_bits());
+            let (index, compiled) = CandidateEffectIndex::build(&game.rules, &candidates);
+            let compiled_parts = CompiledReadingParts::build(&parts, &index);
+            let mut stages = Vec::new();
+            for (candidate, compiled) in candidates.iter().zip(&compiled) {
+                let card = candidate.2;
+                let whole = policy_card_score(
+                    &mut game, 0, &weights, candidate, current, &reads, true, true,
+                );
+                let by_parts = policy_card_score_by_parts_compiled(
+                    &mut game,
+                    0,
+                    &weights,
+                    candidate,
+                    compiled,
+                    &parts,
+                    &compiled_parts,
+                    current,
+                    true,
+                    &mut stages,
+                );
+                assert_eq!(whole.0.to_bits(), by_parts.0.to_bits(), "{card} {people}");
+                if compiled_parts.shared_reach(compiled) != SharedReach::Amenities {
+                    continue;
+                }
+                let mut other = game.clone();
+                if slotted {
+                    other.players[0].policies.remove(&card);
+                } else {
+                    other.players[0].policies.insert(card);
+                }
+                other.board_written();
+                for city in &parts.cities {
+                    let surplus = other.city_amenity_surplus(&other.cities[&city.cid]);
+                    if other.yields_alike_at(city.surplus, surplus) {
+                        left_alone += 1;
+                    } else {
+                        read_again += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        left_alone > 50 && read_again > 20,
+        "{left_alone} cities left alone and {read_again} read again"
+    );
 }

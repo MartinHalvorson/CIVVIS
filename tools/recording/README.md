@@ -47,6 +47,12 @@ without it a cover hides the CIVVIS seats' turns. It builds `match_recorder.swif
 the first time. The window may be covered, moved, resized or full screen. Keep the
 run's folder beside the film: the CIVVIS view and the standings are drawn from it.
 
+You can use CIVVIS full screen on its own macOS Space. If the game window
+is on a different Space and its video stream pauses, the recorder checks for
+a fresh frame of that window after 250 ms of silence. The on-screen threshold
+remains 750 ms. Both checks use the same window filter and do not move or
+activate either app.
+
 `series_video.py` makes the video when the game is over, on any Mac with Chrome and
 Xcode's command line tools:
 
@@ -55,12 +61,44 @@ python3 tools/recording/series_video.py TAG --series 5 --game 7 --score 3-3
 python3 tools/recording/series_video.py TAG --series 5 --game 7 --score 3-3 --minutes 5
 ```
 
+The turn box shows **Series 5 Game 7** in this example. Keep both numbers
+when a game resumes from a save. The score beside them changes at the result.
+
+`tools/ops/series5.sh` writes `series-label.json` beside each table's
+`table.json`, including when a game continues from a save. The live viewer
+reads the label on the Mode row of the turn box. It follows the seat through
+a link or reads the Global View in `mirror-global/runs/TAG-global`.
+The same tag prefix can appear in several series, so the launcher supplies
+both numbers.
+
+For a separate live viewer with its own label, write
+`{"label":"Series 5 Game 7"}` in the mirror's folder and set
+`CIVVIS_TOURNAMENT_FILE` to its path for that follower process. That setting
+takes precedence. Other viewers keep their own labels.
+
 `--score` is the series before the game, CIVVIS first. The second line makes only the
 first minutes, to look at. The video goes to `Desktop/Series 5` under the series' title,
 with a description and chapters beside it. It is 4K without sound, about 3.5 GB an hour.
-It opens with the filmed setup, puts the map, the news, the victory race and all
-players' numbers round the game (`series_board.html`), and cuts waits of more than four
-seconds short. `series_mix.swift` puts film and panels together. A game that went on
+The opening shows the series record, settings and every seat in the draw. The
+in-game menu can show just six rows of a ten-player game. The cards use the table
+and seat journals. If the staging room logged a readback, the editor checks
+every slot and difficulty. Earlier results come from `docs/SERIES.md`. Missing history
+leaves the supplied score on screen without a breakdown. A complete history must
+agree with `--score`. A finished game closes with the winner and updated record.
+Previews omit the result.
+
+The victory tracker separates technology from launches and distance, and civics
+from visiting tourists. Science shows light-years and current speed after launch.
+Culture estimates come from the host. The city percentages use major counts and
+known city-state cities once all surviving majors have reported. A dash means
+the seats lack that number. When diplomatic victory is off, the last panel shows
+military strength.
+
+`series_mix.swift` combines full-screen cards (`series_cards.html`), the film and
+the labeled map, events, tracker and standings (`series_board.html`). The edit
+shortens waits longer than four seconds. During a camera hold with orders, the
+news shows those orders from 750 ms up to five seconds. Longer holds give the
+orders a larger panel beside the last image. A game that went on
 from a save is found by its `-cont1`, `-cont2` runs; name other runs after the first,
 in order. Nothing is uploaded and the film is kept.
 

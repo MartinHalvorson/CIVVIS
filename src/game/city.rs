@@ -434,7 +434,7 @@ impl CityYieldNames {
 
 /// Amenities over a city's need at which it is Euphoric, a level the league's
 /// rules add over Ecstatic. Its yields are Ecstatic's.
-const EUPHORIC_AMENITIES: i64 = 8;
+pub(super) const EUPHORIC_AMENITIES: i64 = 8;
 
 /// `YIELD_FOOD_CITY_TERRAIN_REPLACE` and `YIELD_PRODUCTION_CITY_TERRAIN_REPLACE`: the
 /// least the ground under a City Center pays.
@@ -6097,6 +6097,11 @@ impl Game {
                 self.add_governor_special_city_yields(city, gov, names, &mut ys);
             }
             notes.flat(PaidBy::Governors, &ys);
+            if self.base_ruleset.uses_bbg() {
+                // The league's Audience Chamber: `GOV_TALL_FOOD_BUFF`.
+                ys.food += self.paid_to_a_governed_city(city, crate::name!("governor_city_food"));
+                notes.flat(PaidBy::FarBuildings, &ys);
+            }
         }
         notes.flat(PaidBy::Government, &ys);
         if city.keepsakes.holy_site_science != 0 {
@@ -6766,6 +6771,15 @@ impl Game {
         // check routes the planner around the tile everywhere at once.
         if !self.blocked_improvement_sites.is_empty()
             && self.blocked_improvement_sites.contains(&pos)
+        {
+            return;
+        }
+        // Modded host improvements and districts CIVVIS has no ruleset entry for:
+        // rebuilt each sync so Builders never treat occupied modded tiles as bare ground.
+        if (!self.host_unmapped_improvements.is_empty()
+            && self.host_unmapped_improvements.contains(&pos))
+            || (!self.host_unmapped_districts.is_empty()
+                && self.host_unmapped_districts.contains(&pos))
         {
             return;
         }

@@ -261,7 +261,7 @@
      The row wraps onto a second line on a narrow screen, and every name
      stands on one line (operator, 2026-11-21: "make sure it fits on one
      line"). */
-  .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: stretch; gap: 5px; }
   .site-brand { display: flex; align-items: center; gap: 18px; min-width: 0; }
   .site-lockup { min-width: 0; }
   .site-link {
@@ -284,28 +284,16 @@
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* The way to play the agents in Civilization VI itself is the first name
-     in the row (operator, 2026-12-25: "first lets have battle civvis..."),
-     on one line like the others (operator, 2026-12-01: "fix the
-     positioning"). It keeps
-     its own capitals. It is a call to battle on every page (operator,
-     2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6
-     (swords emoji). Change the color on the button to whatever you think
-     best"), so it wears a battle red: crimson under the name running to
-     a brighter red, edged in the steel of the swords, with a red glow.
-     Home's lavender went with the old
-     name. It opens the setup page on this site, not the README on
-     GitHub (operator, 2026-12-03: "the online page should have
-     instruction on how to help setup visually... this will be our
-     canonical setup instructions"), so it is read by its address.
-     */
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"] {
+  /* The Steam link: Steam's button blue, and its label on two lines, as
+     in the simulator. */
+  .site-link[href$="/steam-mod-civvis-ai-fix/"] {
     text-transform: none; letter-spacing: normal;
-    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
-    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);
+    white-space: pre; text-align: center; line-height: 1.15; padding-block: 3px;
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;
+    box-shadow: inset 0 0 0 1px #66c0f4, 0 0 6px rgba(71, 191, 255, 0.5);
   }
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:hover,
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }
+  .site-link[href$="/steam-mod-civvis-ai-fix/"]:hover,
+  .site-link[href$="/steam-mod-civvis-ai-fix/"]:focus-visible { background: linear-gradient(90deg, #2352d6 35%, #2480de); color: #fff; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -908,12 +896,12 @@
   .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
   .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .foot-link.is-battle {
-    border-color: rgba(232, 69, 75, 0.55);
-    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
-    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+    border-color: #66c0f4;
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;
+    box-shadow: 0 2px 10px rgba(71, 191, 255, 0.28);
   }
   .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
-    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+    border-color: #b5e0fb; background: linear-gradient(90deg, #2352d6 35%, #2480de); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
@@ -945,7 +933,8 @@
          <lane>/charts/civ-analytics/), so the test lane's page opens the
          test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../steam-mod-civvis-ai-fix/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Steam Mod:
+CIVVIS AI fix</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
@@ -1066,16 +1055,16 @@
          says so. -->
     <section class="civ-steps civ-levers" id="civ-levers" aria-labelledby="civ-levers-title" hidden>
       <h2 class="civ-steps-title" id="civ-levers-title">Biggest levers</h2>
-      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how we test this in self-play.</a></span></p>
+      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how CIVVIS tests this in self-play.</a></span></p>
       <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span title="Percentage-point win rate lead for games reaching this milestone over similar games that did not">Points</span><span title="Weekly trend sparkline and share of games reaching this milestone in the last 14 days">Last 2 weeks</span></div>
       <ol class="civ-steps-list" id="civ-levers-list"></ol>
       <details class="fine">
         <summary>How it is counted</summary>
-        <p class="rank-note"><b>Win rate gap.</b> We compare games where zero-bonus CIVVIS (playing under base Prince rules) reached each milestone with games where it didn’t, against <span id="civ-levers-games"></span> (see <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels">bonus tiers</a> and <a href="../elo-rankings/">ELO Rankings</a>). We match the week, opposing AI, allowed victories and CIVVIS’s target victory.</p>
-        <p class="rank-note">Of <span id="civ-levers-of"></span> milestones tested, we show up to four with a clear positive gap, ranked by the lower end of the 95% range. Technologies, policy cards, beliefs and openings have separate charts below.</p>
-        <p class="rank-note">We count completed districts, excluding City Centers and wonders. For some milestones we also compare games with the same number of cities at turn 100.</p>
+        <p class="rank-note"><b>Win rate gap.</b> This compares games where zero-bonus CIVVIS (playing under base Prince rules) reached each milestone with games where it didn’t, against <span id="civ-levers-games"></span> (see <a href="../../steam-mod-civvis-ai-fix/#bonus-levels">bonus tiers</a> and <a href="../elo-rankings/">ELO Rankings</a>). Games are matched on the week, opposing AI, allowed victories and CIVVIS’s target victory.</p>
+        <p class="rank-note">Of <span id="civ-levers-of"></span> milestones tested, the chart shows up to four with a clear positive gap, ranked by the lower end of the 95% range. Technologies, policy cards, beliefs and openings have separate charts below.</p>
+        <p class="rank-note">Districts count once completed, City Centers and wonders excluded. Some milestones also compare games with the same number of cities at turn 100.</p>
         <p class="rank-note"><b>Last 2 weeks</b> shows how often CIVVIS reached the milestone in the 14 days ending with the latest game. The line shows the weekly trend.</p>
-        <p class="rank-note">In <b>self-play</b>, we randomly switch AI rules on and off. For example, do rules that lead to more districts also help CIVVIS win? Here we count a rule as helpful if its 95% range stays above zero with Diplomatic victory disabled.</p>
+        <p class="rank-note">In <b>self-play</b>, CIVVIS switches AI rules on and off at random. For example, do rules that lead to more districts also help CIVVIS win? Here a rule counts as helpful if its 95% range stays above zero with Diplomatic victory disabled.</p>
       </details>
     </section>
 
@@ -1094,7 +1083,7 @@
     <nav class="civ-steps" aria-labelledby="civ-steps-title">
       <div class="civ-steps-head">
         <h2 class="civ-steps-title" id="civ-steps-title">Key decisions from the first turn to victory</h2>
-        <a class="civ-play-link" href="../../battle-civvis-ai-in-civ-6/" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">Play against this AI in Civ VI &#8594;</a>
+        <a class="civ-play-link" href="../../steam-mod-civvis-ai-fix/" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">Play against this AI in Civ VI &#8594;</a>
       </div>
       <ol class="civ-steps-list">
         <li><a href="#civ-capital-settlement" style="--from: 1; --to: 5"><span class="civ-step-n">1</span> <span class="civ-step-name">When to settle the capital</span> <span class="civ-step-turns">Turns 1&#8211;5</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
@@ -1170,7 +1159,7 @@
           CIVVIS&#8217;s capital&#8217;s build order: what it finished, in order. A step is a unit, building, district, wonder or project the capital&#8217;s production finished; one it put production into and dropped unfinished is not listed. The first steps are listed best win rate first; press one to list the steps after it, then the third, <span id="res-builds-depth">eight</span> steps deep.
           A row is CIVVIS&#8217;s win rate over the games whose build order opened with exactly the steps down to it and, in brackets, those games.
           An item bought with Gold or Faith, or handed over (a pantheon&#8217;s free Settler or Builder), is not a step.
-          Every finished game on record against the Deity AI counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
+          Every finished game on record against the Deity AI counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, CIVVIS&#8217;s elimination, or a game conceded early.
           <span id="res-builds-left"></span>
           A build order only one game played is not opened further.
           <span id="res-builds-luck"></span>
@@ -1372,13 +1361,13 @@
         <p class="rank-sub"><a href="../unreviewed-gen-ai-charts/#civ-victories">Its chart is on Unreviewed Gen AI Charts.</a></p>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once, even if it was stopped and resumed. A loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
+          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once, even if it was stopped and resumed. A loss is a rival&#8217;s victory, CIVVIS&#8217;s elimination, or a game conceded early.</p>
           <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong (standard RomanHoliday&#8217;s AI Rework / RHAI builds add +1&#9733; extra AI-only bonuses; see <a href="../tournaments/#bench-mods">Tournaments</a> for each mod separately), and par does not tell them apart.</p>
           <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one player in six wins, so par is 16.7%.</p>
           <p class="rank-note"><b>A column.</b> Its line is the 95% interval; one that fades out runs past the top of the chart. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game going well also founds more cities and keeps up in science.</p>
           <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not captured. Cities at turns 50 and 100 and science at turn 100 are read at the start of that turn, beside the most held by any rival it had met; a game with no record of that turn is left out.</p>
           <p class="rank-note"><b>Religion.</b> The two beliefs chosen when it was founded, not those added later.</p>
-          <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours with either of them on our land. Barbarians and city-states do not count. Never means not before the game ended.</p>
+          <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a CIVVIS city or district, or a CIVVIS unit with either of them on CIVVIS land. Barbarians and city-states do not count. Never means not before the game ended.</p>
           <p class="rank-note"><b>Self-play.</b> Each player&#8217;s record has only its cities, from November 20, 2026 on, and whether it founded a religion.</p>
           <p class="rank-note"><span id="civ-left"></span></p>
         </details>
@@ -1399,7 +1388,7 @@
         <p class="civ-why">
           A civ&#8217;s record is the bonuses Civilization VI gives it, and how well the AI&#8217;s strategy makes use of them.
           <a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>
-          <a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat us?</a>
+          <a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat CIVVIS?</a>
         </p>
         <div class="civ-pair">
           <section class="res-section rank-card" id="rank-civs" hidden aria-labelledby="rank-civs-title">
@@ -1431,11 +1420,11 @@
   <footer class="shell site-foot">
     <nav class="foot-cta" aria-label="Next steps">
       <span class="foot-cta-label">Ready to try CIVVIS?</span>
-      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
-      <a class="foot-link" href="../../">Watch live simulator</a>
-      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
-      <a class="foot-link" href="../win-analytics/">Win Analytics</a>
-      <a class="foot-link" href="../../home/">Home</a>
+      <a class="foot-link is-battle" href="../../steam-mod-civvis-ai-fix/" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">Steam Mod: CIVVIS AI fix</a>
+      <a class="foot-link" href="../../" title="Open the live browser simulator and watch AI civilizations play in real time">Watch live simulator</a>
+      <a class="foot-link" href="../elo-rankings/" title="Compare no-cheat CIVVIS strategies against Prince–Deity Firaxis AI and AI mods">ELO Rankings</a>
+      <a class="foot-link" href="../win-analytics/" title="Compare CIVVIS win rates, victory types, and finish turns against Firaxis AI and in self-play">Win Analytics</a>
+      <a class="foot-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos">Home</a>
     </nav>
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
   </footer>
@@ -3037,7 +3026,7 @@
         + civs.winners + " of " + plural(civs.played, "civ", "civs") + " played have won."
         + (spread ? " Par is the win rate of the games begun the same week with the same victories on and the same one aimed for; luck is judged over the "
           + plural(spread.tested, "civ", "civs") + " with " + fmt(spread.least) + " games or more. A civ with under ten stands last." : "")
-        + " A loss is a rival\u2019s victory, our elimination, or a game conceded early;"
+        + " A loss is a rival\u2019s victory, CIVVIS&#8217;s elimination, or a game conceded early;"
         + " a game stopped any other way is not counted."
         + (civs.unattributed_wins ? " " + plural(civs.unattributed_wins, "win is", "wins are")
           + " not listed: the game did not record its civ." : "");

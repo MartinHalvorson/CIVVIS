@@ -379,11 +379,13 @@ impl Game {
             return Vec::new();
         }
         let era = self.world_era;
+        let offered = self.players[pid].host_dedication_choices.as_ref();
         self.rules
             .dedications
             .iter()
             .filter(|(name, spec)| {
-                spec.available_in(era) && !self.players[pid].dedications.contains(name.as_str())
+                offered.map_or_else(|| spec.available_in(era), |set| set.contains(*name))
+                    && !self.players[pid].dedications.contains(name.as_str())
             })
             .map(|(name, _)| *name)
             .collect()

@@ -2333,7 +2333,7 @@ fn serve_at_two_turns_a_second(port: u16, params: Params) {
 }
 
 /// A new server opens at Max (operator 2026-11-15): no wait between turns
-/// until a viewer picks a slower Max Speed. The browser build's module
+/// until a viewer picks a lower speed ceiling. The browser build's module
 /// opens on the same constant.
 #[test]
 fn a_new_server_opens_at_max_speed() {
@@ -2602,7 +2602,7 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
 /// keeps the address it had. The same day AI Debugger, named CIVVIS AI
 /// Debugger since 2026-11-26, took its shorter name back (operator: "change
 /// civvis ai debugger to AI Debugger"). Since 2026-12-25 the list reads
-/// Battle CIVVIS AI in Civ 6, CIVVIS, AI Debugger, Home, Other (operator:
+/// Steam Mod: CIVVIS AI fix, CIVVIS, AI Debugger, Home, Other (operator:
 /// "first lets have battle civvis... then civvis, then ai debugger, then
 /// home, then other"). Other is what Charts/ was: the same folder on the
 /// pages and here, the charts and, at its foot, the thought exercises, and
@@ -2616,11 +2616,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         // The order asked on 2026-12-25 (operator: "first lets have battle
         // civvis... then civvis, then ai debugger, then home, then other").
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
-        "href=\"/battle-civvis-ai-in-civ-6\" ",
+        "href=\"/steam-mod-civvis-ai-fix\" ",
         "target=\"_top\" title=\"Get CIVVIS AI fix from the Steam Workshop for Single Player or ",
         "set up the desktop app for Hot Seat.\" ",
-        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
-        "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
+        "aria-label=\"Steam Mod: CIVVIS AI fix\">Steam Mod:\n",
+        "CIVVIS AI fix</a>\n",
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\" ",
         "title=\"Every civilization is played by a CIVVIS AI agent.\">CIVVIS</a>\n",
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\" ",
@@ -2902,21 +2902,19 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // `[hidden]`, so it has to restate what hidden means or the links
     // appear on desktop builds that honour neither destination.
     assert!(EMBEDDED_INDEX.contains(
-        ".head-links {\n    display: grid; grid-template-columns: repeat(10, minmax(0, 1fr));"
+        ".head-links {\n    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));"
     ));
     assert!(EMBEDDED_INDEX.contains(".head-links[hidden] { display: none; }"));
     assert!(EMBEDDED_INDEX
         .contains("#side[data-type-size=\"compact\"] .head-links {\n    grid-column: 1 / -1;"));
-    // Two by two, Battle CIVVIS AI has the first row, CIVVIS and AI DEBUGGER
-    // the second and HOME and OTHER the third (operator, 2026-12-25). A link
-    // is half its row, except on the second: there AI DEBUGGER and its bug
-    // take six tenths and CIVVIS four. In this type half a row holds 84px at
-    // its narrowest (a 195px band) and six tenths 103.8px; CIVVIS is 36px in
-    // the 64.2px left to it.
+    // Two by two, the Steam link has the first row, CIVVIS and AI DEBUGGER
+    // the second and HOME and OTHER the third (operator, 2026-12-25). Every
+    // link is half its row and the four are one size (operator, 2026-12-30:
+    // "the sizing onthe buttons looks off"): one rule sizes them, their rows
+    // share one height and the Steam link has one and a half of it.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }\n",
-        "  .head-links > #watchlink { grid-column: span 4; }\n",
-        "  .head-links > #playlink { grid-column: span 6; }\n",
+        "  .head-links > .home-link, #otherlink {\n",
+        "    min-height: 26px; padding: 2px 3px; justify-content: center; text-align: center;\n",
     )));
     for gone in [
         "tourlink",
@@ -2934,7 +2932,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // The list Other drops hangs under the whole of the links, whose last row
     // the folder is in: from half a row it would run past the panel's edge.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "    display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); flex: 0 0 100%; gap: 3px; margin-top: 8px;\n",
+        "    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));\n",
+        "    grid-template-rows: 1.5fr; grid-auto-rows: 1fr; flex: 0 0 100%; gap: 4px; margin-top: 8px;\n",
         "    position: relative;\n",
     )));
     assert!(EMBEDDED_INDEX.contains("  .home-folder { display: grid; min-width: 0; }\n"));
@@ -2949,12 +2948,12 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // column's height leaves. The list is still the last thing in the
     // lockup's markup, so each is given its track by name. It applies only
     // while the list is showing, so a desktop build's lockup keeps the whole
-    // band. The column is 100px, which with its type holds every name on
-    // one line or two (below).
+    // band. The column is 110px, which with its type holds every name on
+    // one line (below).
     assert!(EMBEDDED_INDEX.contains(concat!(
         "  @container (min-width: 233px) {\n",
         "    #side .brand:has(> .head-links:not([hidden])) {\n",
-        "      --site-rail: 100px; --site-mark: clamp(56px, 29cqw, 96px);\n",
+        "      --site-rail: 110px; --site-mark: clamp(56px, 29cqw, 96px);\n",
         "      display: grid; grid-template-columns: var(--site-rail) minmax(0, 1fr);\n",
         "      grid-template-rows: 1fr auto auto 1fr auto;\n",
         "      align-items: center; gap: 6px 7px;\n",
@@ -2977,22 +2976,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     );
     // The column is not on the right any more.
     assert!(!EMBEDDED_INDEX.contains("auto minmax(0, 1fr) var(--site-rail)"));
-    // Every name in the column stands on one line or two (operator,
-    // 2026-11-26: "make the vertical rows of buttons (home... civ 6) a bit
-    // wider. wide enough that all button text fits on 2 lines"). At 92px,
-    // the size it took for STRAT DEBUGGER, DOCTOR STRANGE'S CIVVIS took
-    // three lines; from 94px it takes two, and the column is 100px so a
-    // slightly wider face keeps it there: 8.5px type at .02em and 7px
-    // gutters. Neither width at which the lockup changes shape has moved.
-    // The type is 9.5px since 2026-12-04 (operator: "the other buttons
-    // can be slightly larger than they are now"); the one-line names
-    // still take one line, AI DEBUGGER and its bug the widest at 88px.
+    // The Steam link keeps its two lines in the narrow column too.
     // Each link is one track in the column wherever it stands two by two.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
-        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n",
-        "    }\n",
-        "    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }\n",
+        "    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link, #otherlink) { grid-column: auto; letter-spacing: .03em; }\n",
+        "    #side .brand:has(> .head-links:not([hidden])) #civ6betalink { font-size: 12px; letter-spacing: 0; }\n",
         "  }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 88px"));
@@ -3019,11 +3007,10 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // the wordmark, and the column then runs the whole height of the
     // lockup.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  @container (min-width: 246px) {\n",
+        "  @container (min-width: 256px) {\n",
         "    #side .brand:has(> .head-links:not([hidden])) { grid-template-rows: 1fr auto auto auto 1fr; }\n",
         "    #side .brand:has(> .head-links:not([hidden])) .tagline { grid-column: 2; grid-row: 4; }\n",
         "    #side .brand:has(> .head-links:not([hidden])) .head-links { grid-row: 1 / -1; }\n",
-        "  }",
     )));
     // The wordmark is sized from the lane the column leaves it, and the
     // tagline's two lines are fitted as one so they stay one size in it.
@@ -4101,8 +4088,9 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
         .split_once("function specFetch() {")
         .expect("the spectator's fetch")
         .1;
-    assert!(fetching
-        .contains("if (!SPEC || specFetching || specPending || worldTransitionPending()) return;"));
+    assert!(fetching.contains(
+        "if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;"
+    ));
     assert!(fetching.contains("generation === specFetchGeneration"));
 }
 
@@ -7345,10 +7333,10 @@ fn the_stock_opening_world_is_six_civilizations_on_a_continents_planet() {
     assert_eq!(params.seed, 7);
 }
 
-/// civvis.ai opens at Max Speed without a desktop build moving: the choice
-/// is the viewer's, gated to the hosts that serve the published site, and it
+/// civvis.ai opens with no speed ceiling without a desktop build moving: the
+/// choice is the viewer's, gated to the hosts that serve the published site, and it
 /// never reaches `localStorage`, so a pace somebody picked by hand still wins.
-/// The markup's own Max is what a desktop page shows before its server
+/// The markup's own None is what a desktop page shows before its server
 /// reports in, and since 2026-11-15 a server opens at Max too.
 #[test]
 fn the_published_site_opens_at_max_speed_as_a_soft_choice() {
@@ -7359,7 +7347,7 @@ fn the_published_site_opens_at_max_speed_as_a_soft_choice() {
     assert!(
         EMBEDDED_INDEX.contains(": window.CIVVIS_PUBLISHED_SITE ? PUBLISHED_SITE_PACE_MS : null;")
     );
-    assert!(EMBEDDED_INDEX.contains("<option value=\"0\" selected>Max</option>"));
+    assert!(EMBEDDED_INDEX.contains("<option value=\"0\" selected>None</option>"));
     assert_eq!(
         EMBEDDED_INDEX
             .matches("localStorage.setItem(PACE_KEY")
@@ -7369,32 +7357,36 @@ fn the_published_site_opens_at_max_speed_as_a_soft_choice() {
     );
 }
 
-/// The control is Max Speed (operator 2026-11-15): a cap, Max first and
-/// unpaced, then 10, 5, 2 and 1 turns a second. Below one turn a second a
+/// The control is the Speed Ceiling (operator 2026-12-30: "move max speed: max
+/// out of the turn box", "change the max speed label to \"Speed Ceiling:\"", "we
+/// can change the max option to \"None\""): a cap, None first and unpaced, then 10, 5, 2 and 1 turns a second. Below one turn a second a
 /// rate is a fraction nobody reads at a glance, so those caps are named the
 /// other way up, in seconds a turn: 2, 5 and 10 (operator 2026-12-22: "lets
 /// add a 10turns/s speed. and lets convert turns/s < 1 to s/turn. so 2, 5,
 /// 10"). Each value is the whole-turn budget in milliseconds the server
 /// already takes, so a pace remembered under the old names keeps its meaning.
 #[test]
-fn max_speed_offers_turns_per_second_caps() {
-    assert!(EMBEDDED_INDEX.contains("<div class=\"speed-row\"><span>Max Speed</span>"));
+fn the_speed_ceiling_offers_turns_per_second_caps() {
+    assert!(
+        EMBEDDED_INDEX.contains("<span>Speed Ceiling:</span>\n          <select id=\"specspeed\"")
+    );
     let ladder = concat!(
-        "<option value=\"0\" selected>Max</option>\n",
-        "              <option value=\"100\">10 turns/s</option>\n",
-        "              <option value=\"200\">5 turns/s</option>\n",
-        "              <option value=\"500\">2 turns/s</option>\n",
-        "              <option value=\"1000\">1 turn/s</option>\n",
-        "              <option value=\"2000\">2 s/turn</option>\n",
-        "              <option value=\"5000\">5 s/turn</option>\n",
-        "              <option value=\"10000\">10 s/turn</option>\n",
-        "            </select>",
+        "<option value=\"0\" selected>None</option>\n",
+        "            <option value=\"100\">10 turns/s</option>\n",
+        "            <option value=\"200\">5 turns/s</option>\n",
+        "            <option value=\"500\">2 turns/s</option>\n",
+        "            <option value=\"1000\">1 turn/s</option>\n",
+        "            <option value=\"2000\">2 s/turn</option>\n",
+        "            <option value=\"5000\">5 s/turn</option>\n",
+        "            <option value=\"10000\">10 s/turn</option>\n",
+        "          </select>",
     );
     assert!(
         EMBEDDED_INDEX.contains(ladder),
-        "the Max Speed ladder moved"
+        "the speed ceiling's ladder moved"
     );
-    assert!(EMBEDDED_INDEX.contains("<span>Max Speed:</span>${watchPaceValue}"));
+    assert_eq!(EMBEDDED_INDEX.matches("id=\"specspeed\"").count(), 1);
+    assert!(!EMBEDDED_INDEX.contains("Max Speed:"));
     assert!(!EMBEDDED_INDEX.contains(">Lightning</option>"));
     assert!(!EMBEDDED_INDEX.contains(">Blitz</option>"));
 }
@@ -7605,7 +7597,8 @@ fn browser_names_a_live_games_level_on_the_turn_plate() {
         "const liveLevel = livePause.available ? difficultyLevel(state.difficulty) : null;",
         "const setupLine = [mapRowValue, liveLevel && `Lv ${liveLevel.level}`, speedName]\n    .filter(Boolean).join(\" · \");",
         "`<div class=\"turn-setting turn-setup-line\" title=\"${escapeAttr(setupTitle)}\"><b>${escapeAttr(setupLine)}</b></div>` +",
-        "#playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 2; }",
+        "#playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 1; }",
+        "#playerhud.turn-plate-wide .has-live-time .turn-setup-line { grid-row: 2; }",
         "if (livePause.available !== wasAvailable && state) drawPlayerHud();",
     ] {
         assert!(
@@ -7640,11 +7633,9 @@ fn browser_names_a_live_games_level_on_the_turn_plate() {
 /// spectator and for a debugger game with Reveal on, and Single Player for
 /// a played seat or a Watch-as view, whose tooltip names the civilization.
 ///
-/// The two rows open the settings list. Live time and Max Speed stand above
-/// the age and the turn counter: they spent an afternoon under the counter
-/// and the operator moved them "back above age and turn counter like
-/// before". The setup line ("6P Continents · Lv 8 · Online") stands directly
-/// under Max Speed (operator 2026-11-24: "these are game settings and so
+/// The two rows open the settings list. Live time stands above the age and
+/// the turn counter, and the setup line ("6P Continents · Lv 8 · Online")
+/// directly under it (operator 2026-11-24: "these are game settings and so
 /// should be more highly visible"), fitted on its own so it keeps its size.
 ///
 /// A short roster's table can end above the box's turn count, so the
@@ -7683,9 +7674,8 @@ fn browser_turn_plate_names_the_mode_and_the_point_of_view() {
         "`mode ${plateMode[0]}${plateMode[2] ? `, ${plateMode[2]}` : \"\"}; point of view ${platePov[0]}`;",
         // The long Mode name is whole on the narrowest plate at 8px.
         "{selector:\"#playerhud .turn-settings\", min:8, max:12, slack:4},",
-        // Max Speed and the setup line are each fitted on their own, and the
-        // rule under the setup line closes their section.
-        "{selector:\"#playerhud .turn-pace-line\", min:8.5, max:12, slack:4},",
+        // The setup line is fitted on its own, and the rule under it closes
+        // the section it shares with the stopwatch.
         "{selector:\"#playerhud .turn-setup-line\", min:8, max:12, slack:4},",
         ".has-live-time .turn-setup-line { padding-bottom: 4px; border-bottom: 1px solid #d7b66a24; }",
         "function measureTurnPlateNeed(hud) {",
@@ -7698,7 +7688,7 @@ fn browser_turn_plate_names_the_mode_and_the_point_of_view() {
             "the turn box's Mode and POV rows are missing {piece}"
         );
     }
-    // Live time, Max Speed, the setup line, age, turn counter, then the list
+    // Live time, the setup line, age, turn counter, then the list
     // from Mode down.
     let (_, plate) = EMBEDDED_INDEX
         .split_once("function hudTurnPlate() {")
@@ -7708,7 +7698,6 @@ fn browser_turn_plate_names_the_mode_and_the_point_of_view() {
         .expect("the plate's markup");
     let order = [
         "<div class=\"turn-live\"",
-        "<span>Max Speed:</span>",
         "turn-setup-line",
         "<span class=\"turn-era\">",
         "<span class=\"turn-label\">Turn</span>",
@@ -10485,6 +10474,10 @@ fn every_link_of_the_page_leads_to_a_page() {
         ("/home/", "https://civvis.ai/home"),
         ("/charts/", "https://civvis.ai/charts"),
         (
+            "/steam-mod-civvis-ai-fix",
+            "https://civvis.ai/steam-mod-civvis-ai-fix",
+        ),
+        (
             "/charts/elo-rankings/",
             "https://civvis.ai/charts/elo-rankings",
         ),
@@ -11978,7 +11971,7 @@ fn browser_sets_up_and_reopens_a_single_player_game() {
     // game speed; neither needs a separate control.
     //
     // The seed is also the one setting the panel does not adopt from the
-    // world on screen. Copying it into the field made "Restart sim · same
+    // world on screen. Copying it into the field made "New game · same
     // settings" send it straight back, so the restart replayed the identical
     // map with the identical civilizations instead of starting a new game.
     // The field is blanked for every new world, the staged queue's seed
@@ -12038,8 +12031,8 @@ fn browser_transforms_restart_control_for_single_player() {
     // Only a world that is definitely spectated leaves this a restart.
     assert!(EMBEDDED_INDEX.contains("const human = settings.spectate !== true;"));
     // Choosing single player renames that control after the game it opens,
-    // rather than leaving "Restart sim" over a single-player subtitle.
-    assert!(EMBEDDED_INDEX.contains("<span class=\"lbl\">Restart sim</span>"));
+    // rather than leaving "New game" over a single-player subtitle.
+    assert!(EMBEDDED_INDEX.contains("<span class=\"lbl\">New game</span>"));
     assert!(EMBEDDED_INDEX.contains("button.classList.toggle(\"human-start\", human);"));
     assert!(EMBEDDED_INDEX.contains("? \"Start new game\""));
     assert!(EMBEDDED_INDEX
@@ -12051,7 +12044,7 @@ fn browser_transforms_restart_control_for_single_player() {
     // only gold button on it, since two would leave neither reading as the
     // one to press.
     assert!(EMBEDDED_INDEX.contains(
-        ".spec-controls:has(#restart-sim.human-start) { grid-template-columns: 96px minmax(0, 1fr); }"
+        ".spec-controls:has(#restart-sim.human-start) { grid-template-columns: minmax(0, 1fr) 96px; }"
     ));
     assert!(EMBEDDED_INDEX
         .contains(".spec-controls:has(#restart-sim.human-start) #specpause.primary {"));
@@ -12643,7 +12636,7 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     // The button reads Unpause while the hold is on, from the one place
     // every pause control is labelled.
     assert!(EMBEDDED_INDEX
-        .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause\";"));
+        .contains("if (finale) finale.textContent = specPaused ? \"Unpause\" : \"Pause\";"));
     // The row takes as many answers as are on offer, and wraps.
     assert!(EMBEDDED_INDEX.contains(
         "display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center;"
@@ -15291,8 +15284,9 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
     assert!(settled < seated);
 
     // A flag belongs to its world, not to the motion in the air: a new
-    // world clears the sites, and a change of observed seat does not.
-    assert!(js.contains("if (newWorld) SKY_SETTLED_SITES.clear();"));
+    // world clears the sites, as going back in this one does, and a change of
+    // observed seat does not.
+    assert!(js.contains("if (newWorld || rewound) SKY_SETTLED_SITES.clear();"));
     assert!(!body_of("function resetAnim()").contains("SKY_SETTLED_SITES"));
 }
 

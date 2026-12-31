@@ -258,6 +258,17 @@ fn war_holdout_spread_requires_corps_protection_and_peaceful_rivals_finished() {
         "peaceful unconverted major rival still exists"
     );
 
+    // One look at the wars does for every owner, in whatever order they are asked about.
+    let each = |ai: &AdvancedAi, g: &Game| {
+        let targets = ai.religion_targets(g, 0, "Taoism");
+        let one_by_one = |owner: &usize| ai.religion_target_war_allowed(g, 0, *owner, "Taoism");
+        let owners: Vec<usize> = (0..g.players.len()).chain([1, 2]).collect();
+        let allowed: Vec<bool> = owners.iter().map(|owner| targets(*owner)).collect();
+        assert_eq!(allowed, owners.iter().map(one_by_one).collect::<Vec<_>>());
+        (targets(1), targets(2))
+    };
+    assert_eq!(each(&ai, &g), (false, true));
+
     // Once every peaceful major rival follows our faith, the at-war holdout opens.
     g.cities
         .get_mut(&other_city)
@@ -269,6 +280,7 @@ fn war_holdout_spread_requires_corps_protection_and_peaceful_rivals_finished() {
         ai.religion_target_war_allowed(&g, 0, 1, "Taoism"),
         "only unconverted major rival is at war"
     );
+    assert_eq!(each(&ai, &g), (true, true));
 
     // Adjacent spreader converts the unguarded at-war holdout instead of freezing.
     let charges = g.units[&uid].charges;

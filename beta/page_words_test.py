@@ -18,6 +18,7 @@ to it the day it is added.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import unittest
@@ -89,6 +90,92 @@ class PageWords(unittest.TestCase):
         for name, page in PAGES.items():
             if '<details class="fine"' in page:
                 self.assertIn("  .fine > summary {", page, name)
+
+
+#: Everything the site puts in front of a visitor: its pages, the simulator's
+#: page and their scripts. Found, not listed.
+SPOKEN = sorted({*HERE.glob("*.html"), *HERE.glob("scoreboard/table.*"), HERE / "shim.js",
+                 HERE.parent / "web" / "index.html", *(HERE.parent / "web" / "assets").glob("*.js")})
+WE = re.compile(r"(?<![\w.$-])(we|we[’'](?:re|ve|ll|d)|our|ours|us|ourselves|let[’']s)(?![\w-])", re.I)
+#: `ours`, `our` and `we` are also names in the scripts: a name is followed by
+#: the script's own punctuation, a word of a sentence by a space and a word.
+#: In capitals it is a constant, or the country in "en-US".
+A_NAME = re.compile(r"\s?[=:?,)\].;(+\-&|!\"/}]")
+#: Not the project speaking: a leader on its relations with another, and the
+#: engine's note this pattern puts in other words.
+NOT_THE_PROJECT = ("Its opinion of me, from our relations", r"unit\(s\) of ours on the board$/")
+
+
+def says_we(name: str, text: str) -> list[str]:
+    """The lines of a page or a script that say "we", "our" or "us" to a
+    visitor. Comments and styles are not read: they quote the operator."""
+    def blank(found: re.Match) -> str:
+        return re.sub(r"[^\n]", " ", found.group(0))
+
+    if name.endswith(".html"):
+        text = re.sub(r"<!--.*?-->", blank, text, flags=re.S)
+        text = re.sub(r"<style\b.*?</style>", blank, text, flags=re.S)
+    text = re.sub(r"/\*.*?\*/", blank, text, flags=re.S)
+    said = []
+    for number, line in enumerate(text.split("\n"), 1):
+        if any(known in line for known in NOT_THE_PROJECT):
+            continue
+        line = re.sub(r"(^|\s)//(?!/?\w+\.\w).*", "", line)
+        for word in WE.finditer(line):
+            after = line[word.end():word.end() + 2]
+            if word.group(1).isupper() or word.group(1) in ("we", "our", "ours") and A_NAME.match(after or ")"):
+                continue
+            said.append(f"{name}:{number}: {line[max(0, word.start() - 50):word.end() + 50].strip()}")
+    return said
+
+
+#: Site data files rendered directly into pages (tournaments and chronology).
+SITE_DATA = (HERE.parent / "data" / "chronology.json", HERE.parent / "data" / "tournaments.json")
+DATA_METADATA_KEYS = frozenset(("_doc", "about", "provenance"))
+
+
+def data_says_we(name: str, obj: object, path: str = "") -> list[str]:
+    """Rendered string fields of a site JSON data file that say "we", "our" or
+    "us" to a visitor. Metadata blocks (`_doc`, `about`, `provenance`) quote
+    the operator and are not rendered on the page."""
+    said = []
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key in DATA_METADATA_KEYS:
+                continue
+            said.extend(data_says_we(name, value, f"{path}.{key}" if path else key))
+    elif isinstance(obj, list):
+        for index, value in enumerate(obj):
+            said.extend(data_says_we(name, value, f"{path}[{index}]"))
+    elif isinstance(obj, str) and WE.search(obj):
+        said.append(f"{name}:{path}: {obj}")
+    return said
+
+
+class TheSiteSaysCivvis(unittest.TestCase):
+    """Operator, 2026-12-30: "Lets use CIVVIS instead of "we" in our language
+    on the website, code, README, whatever." """
+
+    def test_no_page_says_we(self):
+        self.assertGreater(len(SPOKEN), 20, "the pages moved: nothing was read")
+        said = [line for path in SPOKEN for line in says_we(path.name, path.read_text(encoding="utf-8"))]
+        self.assertEqual(said, [], "say CIVVIS (or it, its) instead")
+
+    def test_no_site_data_says_we(self):
+        said = [line for path in SITE_DATA
+                for line in data_says_we(path.name, json.loads(path.read_text(encoding="utf-8")))]
+        self.assertEqual(said, [], "say CIVVIS (or it, its) instead")
+
+    def test_a_page_that_says_we_is_caught(self):
+        for name, text in (("a.html", "<h3>Which rivals attack us?</h3>"), ("a.html", "<b>Our army.</b>"),
+                           ("a.js", 'panel("Our army at turn 50", weeks)'), ("a.js", 'tip = "a win of ours today";'),
+                           ("a.js", 'say("the median where we built one")'), ("a.html", "<p>Let’s play</p>")):
+            self.assertEqual(len(says_we(name, text)), 1, text)
+
+    def test_a_name_and_a_comment_are_not_words(self):
+        for name, text in (("a.js", "const ours = 1, won = ours ? 2 : r[OURS];"), ("a.js", "// we should have this"),
+                           ("a.html", "<!-- our own -->"), ("a.js", "/* what we asked */"), ("a.js", 'count.toLocaleString("en-US")')):
+            self.assertEqual(says_we(name, text), [], text)
 
 
 if __name__ == "__main__":

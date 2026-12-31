@@ -103,8 +103,8 @@ use civvis::ai::{AdvancedAi, VictoryTarget};
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
+use civvis::sha256::sha256_hex;
 use serde::{Deserialize, Serialize};
-use sha256::sha256_hex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::time::Instant;
@@ -162,8 +162,6 @@ mod room;
 mod seat_fit;
 #[path = "gene_screen/settler_fates.rs"]
 mod settler_fates;
-#[path = "../sha256.rs"]
-mod sha256;
 #[path = "gene_screen/starting_land.rs"]
 mod starting_land;
 #[path = "gene_screen/tables.rs"]
@@ -1439,6 +1437,9 @@ fn rival_seat_on(
     // ...and leaves the Fertility Rites pantheon, with its free Builder, to
     // us. See `AdvancedAi::set_rival_leaves_fertility_rites`.
     ai.set_rival_leaves_fertility_rites();
+    // ...and does not band together against a founder, as our own seats do. See
+    // `AdvancedAi::set_rival_guards_no_faith`.
+    ai.set_rival_guards_no_faith();
     // ...and sends out Scouts, which is how most live contacts happen. See
     // `AdvancedAi::set_rival_scouts`.
     ai.set_rival_scouts();

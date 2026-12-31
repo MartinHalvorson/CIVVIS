@@ -36,7 +36,14 @@
 		<Mod id="9DE86512-DE1A-400D-8C0A-AB46EBBF76B9" title="GranColombia_Maya"/>
 		<Mod id="805cc499-c534-4e0a-bdce-32fb3c53ba38" title="Sukritact's Simple UI Adjustments"/>
 		<Mod id="619ac86e-d99d-4bf3-b8f0-8c5b8c402567" title="Multiplayer Helper"/>
+		<Mod id="619ac86e-d99d-4bf3-b8f0-8c5b8c402176" title="Multiplayer Helper (Classic)"/>
 		<Mod id="cb84075d-5007-4207-b662-c35a5f7be260" title="Better Balanced Game"/>
+		<Mod id="1d44b5e7-753e-405b-af24-5ee634ec8a01" title="CQUI"/>
+		<Mod id="521b8777-0977-4859-a5ee-3e411a732e5c" title="Harmony in Diversity"/>
+		<Mod id="23acd19c-377a-4da8-b8cb-87d3c7fc71af" title="Better Tech Tree"/>
+		<Mod id="4a8aa030-69f0-4677-9a43-2772088ea041" title="Real Eurekas"/>
+		<Mod id="835c3ece-1a9c-4efb-996d-367815774ff0" title="Real Fixes"/>
+		<Mod id="60A6CFAE-34CE-5D53-3640-15B122B9955B" title="Better Leader Icon"/>
 	</References>
 	<FrontEndActions>
 		<!-- ⚠ `AddUserInterfaces` with `<Context>FrontEnd</Context>` USED TO BE HERE and
@@ -148,6 +155,7 @@
 		</ReplaceUIScript>
 		<ReplaceUIScript id="CivvisControlAutoCloseChooseArtifact">
 			<Properties>
+				<LoadOrder>200000</LoadOrder>
 				<LuaContext>ChooseArtifact</LuaContext>
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>
@@ -207,6 +215,7 @@
 		</ReplaceUIScript>
 		<ReplaceUIScript id="CivvisControlAutoCloseDedicationPopup">
 			<Properties>
+				<LoadOrder>200000</LoadOrder>
 				<LuaContext>DedicationPopup</LuaContext>
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>
@@ -241,12 +250,14 @@
 		</ReplaceUIScript>
 		<ReplaceUIScript id="CivvisControlAutoCloseTechCivicCompleted">
 			<Properties>
+				<LoadOrder>200000</LoadOrder>
 				<LuaContext>TechCivicCompletedPopup</LuaContext>
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>
 		</ReplaceUIScript>
 		<ReplaceUIScript id="CivvisControlAutoCloseBoostUnlocked">
 			<Properties>
+				<LoadOrder>200000</LoadOrder>
 				<LuaContext>BoostUnlockedPopup</LuaContext>
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>

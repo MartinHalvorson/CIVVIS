@@ -1,10 +1,14 @@
 pcall(function() include("CivvisControlMapView"); end);
--- Keep the shipped HUD and its expansion chain, then borrow its visible UI
--- clock. Popup clocks stop when hidden; the script-only agent has no clock.
+-- Keep the shipped HUD (and CQUI's VFS-exported TopPanel wrapper when present)
+-- and its expansion chain, then borrow its visible UI clock. Popup clocks stop
+-- when hidden; the script-only agent has no clock.
 -- TopPanel_Expansion2.lua:5 includes Expansion1, which includes TopPanel.
-pcall(function() include("TopPanel_Expansion2"); end);
-if type(LateInitialize) ~= "function" then
-	pcall(function() include("TopPanel_Expansion1"); end);
+for _, script in ipairs({
+	"toppanel_CQUI_expansion2", "TopPanel_Expansion2",
+	"toppanel_CQUI_expansion1", "TopPanel_Expansion1",
+	"toppanel_CQUI_basegame",
+}) do
+	if type(LateInitialize) ~= "function" then pcall(function() include(script); end); end
 end
 if type(LateInitialize) ~= "function" then include("TopPanel"); end
 

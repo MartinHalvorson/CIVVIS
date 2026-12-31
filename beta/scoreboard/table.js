@@ -115,7 +115,7 @@
     const PLAYBOOKS = {
       holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves (formerly HolyRoller).",
       tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism (formerly TouristTrap).",
-      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects (formerly MoonshotMaven).",
       swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
       siege: "Assembles a combined field army and late air power to press directly for capitals.",
       jack: "Reads the map and pivots toward whichever victory path is most open.",
@@ -193,9 +193,9 @@
       const at = fit && fit !== key ? " (read at the " + (FITS[fit] || fit) + " self-play fit, the nearest one played)" : "";
       const who = fullName(r) + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
-      if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
+      if (x.baseline) return who + ": the simulator’s stand-in for it, a CIVVIS agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
       if (x.stand) return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x))
-        + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
+        + "; the simulator’s stand-in for it, a CIVVIS agent with " + x.stand + "’s handicap" + at
         + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
       return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + (x.games === 1 ? " self-play table" : " self-play tables") + at
         + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
@@ -235,18 +235,26 @@
     };
     const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
     const fitted = [...new Map(board.columns.filter((c) => c.self && c.self.fit).map((c) => [c.self.fit, c.self])).values()];
-    const tables = fitted.reduce((sum, f) => sum + (f.tables || 0), 0);
+    // The strategies at Lv 5 and up are rated from games of their own
+    // (`strategy_elo --add-bonus-games`), counted while those levels are listed.
+    const simulated = () => fitted.reduce((sum, f) => sum + (f.tables || 0)
+      + (state.cheat && [...state.levels].some((level) => level > 4) ? f.boosted || 0 : 0), 0);
     // The mods' games are among the ones that rate it, so it says so: until
     // 2026-12-22 it said "against the Firaxis AI alone", of 2,128 games with
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
-    const sub = () => (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
-      ? "Across " + count(tables) + (tables === 1 ? " simulated game" : " simulated games") + ", CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
-        + "Only the strategies Civilization VI can test are listed."
-        + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
-          .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Ratings use " + count(total) + (total === 1 ? " game" : " games") + " in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
-        + " across difficulty levels in the last " + days + (days === 1 ? " day" : " days") + ".");
+    const sub = () => {
+      const boostedAgents = state.play === "self" && board.rows.some((r) => r.kind === "agent" && r.cheat > 0 && listing(r));
+      return (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
+        ? "Across " + count(simulated()) + (simulated() === 1 ? " simulated game" : " simulated games") + ", CIVVIS uses each difficulty’s bonuses "
+          + (boostedAgents ? "both to model the Firaxis AI and to rate boosted CIVVIS strategies (matching Advanced Setup → CIVVIS bonuses in the Steam mod). "
+            : "to model the Firaxis AI. ")
+          + "Only the strategies Civilization VI can test are listed."
+          + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
+            .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
+        : "Ratings use " + count(total) + (total === 1 ? " game" : " games") + " in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
+          + " across difficulty levels in the last " + days + (days === 1 ? " day" : " days") + ".");
+    };
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,
@@ -413,7 +421,7 @@
         const ai = make("span", "fair-elo-ai");
         if (level) who.append(make("span", "fair-elo-level", level), " ");
         // A name may take more lines on a phone, broken between its words
-        // (MoonshotMaven's are two) and never inside a version's date.
+        // (MoonshotFactory's are two) and never inside a version's date.
         const parts = String(rest).split(/(\([^)]*\))/).flatMap((part, at) =>
           at % 2 ? part : part.replace(/([a-z])(?=[A-Z])/g, "$1\n").split("\n"));
         for (const part of parts) {
@@ -481,17 +489,23 @@
         const hasBonusRows = board.rows.some((r) => r.cheat > 0 && columns.some((key) => rated(r, key)));
         cheatHint.hidden = !state.fair || state.cheat || !hasBonusRows;
         if (!cheatHint.hidden) {
+          const bonusAgents = state.play === "self"
+            && board.rows.some((r) => r.kind === "agent" && r.cheat > 0 && columns.some((key) => rated(r, key)));
           const bonusMods = state.play === "firaxis"
             ? board.rows.filter((r) => r.kind === "mod" && r.cheat > 0 && columns.some((key) => rated(r, key)))
             : [];
           const hasRhai = bonusMods.some((r) => /rhai/i.test(r.player || r.name || ""));
           showCheatBtn.title = state.play === "self"
-            ? "Include King\u2013Deity Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
+            ? bonusAgents
+              ? "Include King\u2013Deity CIVVIS strategies and Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
+              : "Include King\u2013Deity Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
             : hasRhai
               ? "Include King\u2013Deity Firaxis AI and bonus-adding AI mods like RomanHoliday\u2019s AI Rework (RHAI) alongside no-cheat CIVVIS rows in the table"
               : "Include King\u2013Deity Firaxis AI and bonus-adding AI mods alongside no-cheat CIVVIS rows in the table";
           showCheatBtn.textContent = state.play === "self"
-            ? "Compare with King–Deity Firaxis stand-ins (★+) →"
+            ? bonusAgents
+              ? "Compare with King–Deity CIVVIS & Firaxis stand-ins (★+) →"
+              : "Compare with King–Deity Firaxis stand-ins (★+) →"
             : hasRhai
               ? "Compare with King–Deity Firaxis AI & RHAI (★+) →"
               : bonusMods.length

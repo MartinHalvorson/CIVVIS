@@ -38,8 +38,8 @@ struct Reached {
     steps: u32,
 }
 
-/// How many kinds of unit keep the prices of their steps: few move far in one plan.
-const KEPT_PAYERS: usize = 4;
+/// How many kinds of unit keep the prices of their steps across a turn.
+const KEPT_PAYERS: usize = 16;
 /// Five bits of a tile's prices for each of its six neighbours.
 const PRICE_BITS: u32 = 5;
 const PRICES: u32 = 1 << PRICE_BITS;
@@ -72,9 +72,48 @@ pub(super) struct Roads {
     pub(super) first_step_off_ground: bool,
     /// The newest last.
     pub(super) prices: Vec<StepPrices>,
+    /// Cached first dry and first wet tile index on `sample_board`.
+    sample_board: u64,
+    sample_rules: usize,
+    sample_tiles: usize,
+    sample_domain_tile: [u32; 2],
 }
 
 impl Roads {
+    /// The first tile on `tiles` whose `is_water` equals `want_wet`, cached per board.
+    #[inline]
+    fn first_tile_of_domain<'a>(
+        &mut self,
+        board: u64,
+        rules_ptr: usize,
+        tiles: &'a [Tile],
+        tables: &movement::MovementTables,
+        want_wet: bool,
+    ) -> Option<&'a Tile> {
+        const UNASKED: u32 = u32::MAX;
+        const ABSENT: u32 = u32::MAX - 1;
+        if board == 0 {
+            return tiles.iter().find(|tile| tables.is_water(tile) == want_wet);
+        }
+        if self.sample_board != board
+            || self.sample_rules != rules_ptr
+            || self.sample_tiles != tiles.len()
+        {
+            self.sample_board = board;
+            self.sample_rules = rules_ptr;
+            self.sample_tiles = tiles.len();
+            self.sample_domain_tile = [UNASKED; 2];
+        }
+        let slot = &mut self.sample_domain_tile[usize::from(want_wet)];
+        if *slot == UNASKED {
+            *slot = tiles
+                .iter()
+                .position(|tile| tables.is_water(tile) == want_wet)
+                .map_or(ABSENT, |idx| idx as u32);
+        }
+        (*slot < ABSENT).then(|| &tiles[*slot as usize])
+    }
+
     /// The prices known of `unit`'s steps on this board, for the search to add to.
     fn take_prices(&mut self, g: &Game, unit: &Unit) -> StepPrices {
         let board = g.map.tiles.state_id();
@@ -90,7 +129,15 @@ impl Roads {
         if let Some(known) = known {
             return self.prices.remove(known);
         }
-        let mut from = if self.prices.len() < KEPT_PAYERS {
+        let stale = self.prices.iter().position(|kept| {
+            kept.board != board
+                || board == 0
+                || !std::ptr::eq(kept.cities.as_ptr(), Arc::as_ptr(cities))
+                || !std::ptr::eq(kept.rules.as_ptr(), Arc::as_ptr(&g.rules))
+        });
+        let mut from = if let Some(stale) = stale {
+            self.prices.swap_remove(stale).from
+        } else if self.prices.len() < KEPT_PAYERS {
             Vec::new()
         } else {
             self.prices.remove(0).from
@@ -224,6 +271,8 @@ impl Game {
         roads: &mut Roads,
     ) -> Option<Vec<Pos>> {
         let uid = unit.id;
+        let board = self.map.tiles.state_id();
+        let rules_ptr = Arc::as_ptr(&self.rules) as usize;
         let tiles = self.map.tiles.values().as_slice();
         let tables = movement::movement_tables(&self.rules);
         let terms = self.step_terms(unit);
@@ -232,17 +281,21 @@ impl Game {
         let mut whole_on = |at: movement::StepPosition<'_>| quarters(allowance(at)).max(1);
         let here = &tiles[start];
         let wet = tables.is_water(here);
-        let whole = [here]
-            .into_iter()
-            .chain(tiles.iter().find(|tile| tables.is_water(tile) != wet))
-            .map(|tile| whole_on(position(tile)))
-            .max()?;
+        let other_domain = roads.first_tile_of_domain(board, rules_ptr, tiles, tables, !wet);
+        let here_pos = position(here);
+        let here_whole = whole_on(here_pos);
+        let other_sample = other_domain.map(|tile| {
+            let at = position(tile);
+            (at.embarked, whole_on(at))
+        });
+        let whole = other_sample.map_or(here_whole, |(_, other)| here_whole.max(other));
         // Turns lie end to end, each `day` long, and a road's price is where it stops: at the
         // day's end, less the movement left. Some ground gives a unit more movement than the
         // two tiles asked (a chariot's open start), so a day has room for more. No day's
         // movement may reach its length: a step that cost nothing would be walked for ever.
         let day = whole + 12;
-        let tunnels = self.tunnels();
+        let tunnels_arc = self.tunnels();
+        let tunnels = tunnels_arc.as_deref();
         // A trip through the mountains is one step however long it is, so where there are
         // tunnels the way to one and on from another may be shorter than the way across.
         let goal = self.map.tiles.index_of(to);
@@ -252,15 +305,46 @@ impl Game {
         } else {
             PER_TILE
         };
+        let from_the_goal = self.map.ruler(to);
         let ahead = |index: usize| {
-            let across = (self.wdist(tiles[index].pos, to) - range).max(0);
-            let steps = tunnels.as_deref().map_or(across, |tunnels| {
-                across.min(goal.map_or(1, |goal| tunnels.fewest_steps(index, goal, range)))
-            });
+            let across = (from_the_goal.to(tiles[index].pos) - range).max(0);
+            let steps = match tunnels {
+                None => across,
+                Some(tunnels) => {
+                    across.min(goal.map_or(1, |goal| tunnels.fewest_steps(index, goal, range)))
+                }
+            };
             steps as u32 * per_tile
         };
         // The Movement a unit has where a night ends, ashore and aboard, once it was asked.
         let mut on_all_ground = [0; 2];
+        if one_on_all_ground {
+            on_all_ground[usize::from(here_pos.embarked)] = here_whole.min(day - 1);
+            if let Some((embarked, sample_whole)) = other_sample {
+                if on_all_ground[usize::from(embarked)] == 0 {
+                    on_all_ground[usize::from(embarked)] = sample_whole.min(day - 1);
+                }
+            }
+        }
+        let fixed_whole = if one_on_all_ground
+            && on_all_ground[0] != 0
+            && (on_all_ground[0] == on_all_ground[1]
+                || (unit.host_embarked.is_none()
+                    && (other_sample.is_none()
+                        || matches!(
+                            self.rules.units[unit.kind].domain.as_deref(),
+                            Some("sea" | "air")
+                        )))) {
+            on_all_ground[0]
+        } else {
+            0
+        };
+        let dry_fast_whole =
+            if one_on_all_ground && unit.host_embarked.is_none() && on_all_ground[0] != 0 {
+                on_all_ground[0]
+            } else {
+                0
+            };
         let mut room_on = |at: movement::StepPosition<'_>| {
             let kept = &mut on_all_ground[usize::from(at.embarked)];
             if *kept == 0 || !one_on_all_ground {
@@ -269,8 +353,30 @@ impl Game {
             *kept
         };
         let city_slots = self.city_by_pos.slots().as_slice();
+        let blocked_bits = ground.masks.3.as_deref();
+        let zones = ground.zones;
+        let ground_open = |index: usize| {
+            zones[index] != 0
+                && match blocked_bits {
+                    Some(bits) if index >> 6 < bits.len() => {
+                        (bits[index >> 6] >> (index & 63)) & 1 == 0
+                    }
+                    _ => self.can_path_through_index_fast(
+                        ground.owner,
+                        index,
+                        ground.access,
+                        ground.any_denied,
+                        ground.masks.0,
+                        &ground.masks.1,
+                        &ground.masks.2,
+                        tiles,
+                        city_slots,
+                    ),
+                }
+        };
         let adjacent = self.map.cached_neighbor_indices();
         let mut prices = roads.take_prices(self, unit);
+        let mut can_climb_cliffs = None;
 
         roads.begin(tiles.len());
         let search = roads.search;
@@ -296,11 +402,17 @@ impl Game {
                 break;
             }
             let steps = roads.reached[at].steps + 1;
-            let used = spent % day;
+            let used = if spent < day { spent } else { spent % day };
             let left = if used == 0 { 0 } else { day - used };
             let night = spent + left;
-            let departure = position(from);
-            let whole = room_on(departure);
+            let mut departure_slot = None;
+            let whole = if fixed_whole != 0 {
+                fixed_whole
+            } else if dry_fast_whole != 0 && !tables.is_water(from) {
+                dry_fast_whole
+            } else {
+                room_on(*departure_slot.insert(position(from)))
+            };
             // No way on from here spends less than this, so a tile already reached for that
             // or less is passed over before its step is priced.
             let least_step = if from.road == 0 {
@@ -309,6 +421,8 @@ impl Game {
                 1
             };
             let mut facility = None;
+            let mut from_step_flags = None;
+            let from_has_cliffs = at != start && from.cliff_edges != [false; 6];
             let uncached;
             let neighbors = match adjacent {
                 Some(table) => &table[at],
@@ -318,9 +432,10 @@ impl Game {
                 }
             };
             let beside = neighbors.as_slice();
-            let exits = tunnels
-                .as_deref()
-                .map_or_else(Vec::new, |tunnels| self.ways_through(tunnels, unit, at));
+            let exits = match tunnels {
+                None => Vec::new(),
+                Some(tunnels) => self.ways_through(tunnels, unit, at),
+            };
             let mut known_prices = prices.from[at];
             for way in 0..beside.len() + exits.len() {
                 let through = way >= beside.len();
@@ -336,23 +451,30 @@ impl Game {
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
                 // The way back to a tile already reached sooner needs
                 // neither a border check nor another price for its terrain.
-                if no_better(spent + least_step) || (at != start && !ground.open(self, index)) {
+                if no_better(spent + least_step) || (at != start && !ground_open(index)) {
                     continue;
                 }
                 let tile = &tiles[index];
                 let mut price = || {
+                    let departure = *departure_slot.get_or_insert_with(|| position(from));
                     let arrival = position(tile);
                     let price = quarters(if through {
                         self.trip_price(&terms, from, tile)
                     } else {
+                        let (dry_river, ggb) = *from_step_flags.get_or_insert_with(|| {
+                            (
+                                from.river_edges != [false; 6] && !tables.is_water(from),
+                                from.wonder == Some(tables.golden_gate_bridge),
+                            )
+                        });
                         self.price_step_for_flood(
                             &terms,
                             tables,
                             departure,
                             at,
                             from.road,
-                            from.river_edges != [false; 6] && !tables.is_water(from),
-                            from.wonder == Some(tables.golden_gate_bridge),
+                            dry_river,
+                            ggb,
                             &mut facility,
                             arrival,
                             index,
@@ -402,11 +524,15 @@ impl Game {
                 }
                 let open = if at == start {
                     let steps = self.can_enter_neighbor(uid, from.pos, tile.pos);
-                    let ground = ground.open(self, index);
+                    let ground = ground_open(index);
                     roads.first_step_off_ground |= steps && !ground;
                     steps
                 } else {
-                    through || !self.cliff_ends_road(uid, from, tile)
+                    through
+                        || !from_has_cliffs
+                        || tile.cliff_edges == [false; 6]
+                        || !self.cliff_stands_between(from, tile)
+                        || *can_climb_cliffs.get_or_insert_with(|| self.climbs_cliffs(unit))
                 };
                 if !open {
                     continue;

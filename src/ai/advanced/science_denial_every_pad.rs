@@ -215,7 +215,7 @@ impl AdvancedAi {
                         && (rival.techs.contains(&crate::name!("rocketry"))
                             || Self::science_denial_stages(g, rival.id) >= 1
                             || (self.plays_planning_rules()
-                                && Self::science_denial_pad(g, pid, rival.id).is_some()))
+                                && Self::known_pads(g, pid, rival.id).next().is_some()))
                 })
                 .map(|rival| rival.id),
         );

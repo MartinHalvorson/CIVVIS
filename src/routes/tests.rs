@@ -303,7 +303,7 @@ fn mirrored_rivals_keep_their_assigned_names_without_changing_the_game_or_odds()
     rows["3"]["civvis_opening"] = json!("stock");
     let named = frame(&game, workshop);
     let players = &named["players"];
-    assert_eq!(players[0]["ai_username"], "CIVVIS MoonshotMaven");
+    assert_eq!(players[0]["ai_username"], "CIVVIS MoonshotFactory");
     assert_eq!(
         players[1]["ai_player"],
         "Lv 7 (Immortal) CIVVIS ForwardSettle"

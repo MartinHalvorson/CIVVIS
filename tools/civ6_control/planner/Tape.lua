@@ -3,11 +3,12 @@
 -- finds a whole name or number in one call, where the compiled form looks at
 -- every byte. Zero for a text that is no such object, or does not fit.
 do
-    local byte, char, find, sub = string.byte, string.char, string.find, string.sub
+    local byte, char, find, gmatch, sub = string.byte, string.char, string.find, string.gmatch, string.sub
+    local ceil, tonumber = math.ceil, tonumber
     local atoms = {["true"]=24,["false"]=16,["null"]=8}
     local function text(m,a,n)
         local skip = a%4
-        local first, stop = (a-skip)/4, math.ceil((a+n)/4)
+        local first, stop = (a-skip)/4, ceil((a+n)/4)
         local out, k = {}, 0
         local tail = stop-(stop-first)%8
         for j=first,tail-1,8 do
@@ -53,6 +54,26 @@ do
         _, more = find(s,"^[eE][%+%-]?%d+",e+1)
         return more or e
     end
+    local masks = {256, 65536, 16777216}
+    local function same_words(m,at,words,nwords,mask,tail)
+        if mask and m[at+nwords]%mask~=tail then return false end
+        for i=1,nwords do
+            if m[at+i-1]~=words[i] then return false end
+        end
+        return true
+    end
+    local function save_words(m,at,words,from_word,size)
+        local rem = size%4
+        local nwords = (size-rem)*0.25
+        for i=from_word,nwords do
+            words[i] = m[at+i-1]
+        end
+        for i=nwords+1,#words do
+            words[i] = nil
+        end
+        local mask = masks[rem]
+        return nwords, mask, mask and m[at+nwords]%mask or 0
+    end
     local kept = setmetatable({}, {__mode="k"})
     function X.json_tape(m,a,n,tape,room,names,size)
         local s = text(m,a,n)
@@ -60,26 +81,56 @@ do
         local top, o = first+room, first+1
         -- The number of each name, and where the new ones were found first.
         -- A match appends new field names onto one dictionary from row to row.
-        local raw = size>0 and text(m,names,size) or ""
         local entry = kept[m]
+        local aligned = names%4==0
+        local dict_at = aligned and names*0.25 or nil
         local base, known
-        if entry and entry.raw==raw then
+        if entry and aligned and entry.ptr==names and entry.size==size
+                and same_words(m,dict_at,entry.words,entry.nwords,entry.mask,entry.tail) then
             base, known = entry.base, entry.known
-        elseif entry and #raw>#entry.raw and (#entry.raw==0 or byte(entry.raw,#entry.raw)==34)
-                and sub(raw,1,#entry.raw)==entry.raw then
+        elseif entry and aligned and entry.ptr==names and size>entry.size and entry.quoted
+                and same_words(m,dict_at,entry.words,entry.nwords,entry.mask,entry.tail) then
+            local added = text(m,names+entry.size,size-entry.size)
             base, known = entry.base, entry.known
-            for name in string.gmatch(sub(raw,#entry.raw+1),'([^"]*)"') do
+            for name in gmatch(added,'([^"]*)"') do
                 base[name] = known
                 known = known+1
             end
-            entry.raw, entry.known = raw, known
+            local nwords, mask, tail = save_words(m,dict_at,entry.words,entry.nwords+1,size)
+            entry.size, entry.known = size, known
+            entry.nwords, entry.mask, entry.tail = nwords, mask, tail
+            entry.quoted, entry.raw = byte(added,#added)==34, nil
         else
-            base, known = {}, 0
-            for name in string.gmatch(raw,'([^"]*)"') do
-                base[name] = known
-                known = known+1
+            local raw = size>0 and text(m,names,size) or ""
+            if entry and entry.raw==raw then
+                base, known = entry.base, entry.known
+            elseif entry and entry.raw and #raw>#entry.raw
+                    and (#entry.raw==0 or byte(entry.raw,#entry.raw)==34)
+                    and sub(raw,1,#entry.raw)==entry.raw then
+                base, known = entry.base, entry.known
+                for name in gmatch(sub(raw,#entry.raw+1),'([^"]*)"') do
+                    base[name] = known
+                    known = known+1
+                end
+                entry.raw, entry.known = raw, known
+            else
+                base, known = {}, 0
+                for name in gmatch(raw,'([^"]*)"') do
+                    base[name] = known
+                    known = known+1
+                end
+                entry = {raw=raw, base=base, known=known}
+                kept[m] = entry
             end
-            kept[m] = {raw=raw, base=base, known=known}
+            if aligned then
+                local words = entry.words or {}
+                local nwords, mask, tail = save_words(m,dict_at,words,1,size)
+                entry.ptr, entry.size, entry.words = names, size, words
+                entry.nwords, entry.mask, entry.tail = nwords, mask, tail
+                entry.quoted = size==0 or byte(raw,#raw)==34
+            else
+                entry.ptr = nil
+            end
         end
         local extra, from, length, count = nil, {}, {}, 0
         -- Where each bracket was put down, and whether it opened an object.

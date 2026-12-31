@@ -2,6 +2,42 @@ use super::*;
 use std::sync::Arc;
 
 #[test]
+fn visible_raiders_still_have_the_home_pursuit_limit_with_camps_off() {
+    let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, true);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("plains");
+    }
+    let home = (4, 7);
+    let far = (14, 7);
+    g.place_city(0, home, None);
+    let guard = g.spawn_test_unit("warrior", 0, (5, 7));
+    let scout = g.spawn_test_unit("scout", 0, (14, 6));
+    let barb = g.barb_pid.take().unwrap();
+    g.players[barb].alive = true;
+    g.at_war.insert((0, barb));
+    g.spawn_test_unit("warrior", barb, far);
+    let ai = BasicAi::new();
+    assert!(g.player_can_see(0, far));
+    assert!(!BasicAi::raid_in_play(&g, 0, guard, barb));
+    assert!(BasicAi::raid_in_play(&g, 0, scout, barb));
+    assert_eq!(ai.nearest_enemy(&g, 0, guard, &[barb]), None);
+    // A major at the same distance remains a campaign target.
+    let other = (14, 8);
+    g.at_war.insert((0, 1));
+    g.spawn_test_unit("warrior", 1, other);
+    assert_eq!(ai.nearest_enemy(&g, 0, guard, &[barb, 1]), Some(other));
+    let near = (6, 7);
+    g.spawn_test_unit("warrior", barb, near);
+    assert!(BasicAi::raid_in_play(&g, 0, guard, barb));
+    assert_eq!(ai.nearest_enemy(&g, 0, guard, &[barb, 1]), Some(near));
+}
+
+#[test]
 fn an_unseen_builder_cannot_steer_a_later_ffa_patrol() {
     let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
     g.duel_trades = Some(crate::game::DuelTrades::CplFfa);

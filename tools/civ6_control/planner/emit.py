@@ -12,9 +12,9 @@ from collections import Counter, defaultdict
 import re
 
 from .lower import I64, Block, Function, negate
+from .ordering import ASSIGN, compare_keys
 from .reuse import Graph, share
 
-ASSIGN = re.compile(r"((?:[vwst]\d+)(?:,[vwst]\d+)*)=(?!=)")
 REGISTER = re.compile(r"\b[qstuvw]\d+\b")
 DIRECT_RETURN = re.compile(r"(?m)^s0=([qstuvw]?\d+)\nreturn s0$")
 
@@ -402,6 +402,7 @@ class Output:
         if room > 0 and sum(len(line) for b in blocks for line in b.lines) < 100_000:
             blocks, shared = share(blocks, room)
             fn.names |= set(shared)
+        compare_keys(blocks, fn.types)
         self.blocks = blocks
         self.head = None
         self.closed = False

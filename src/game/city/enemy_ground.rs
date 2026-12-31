@@ -6,10 +6,12 @@ impl Game {
     /// Whether an enemy that can fight stands on `pos`, ground of `owner`'s. The game
     /// asks it for a civilization alone, never for a city-state (`aed6ec`).
     pub(in crate::game) fn enemy_holds(&self, owner: usize, pos: Pos) -> bool {
-        self.players[owner].is_major()
+        // Most ground is empty, and whom an empire is at war with is a poll of every player.
+        let here = self.unit_ids_at(pos);
+        !here.is_empty()
+            && self.players[owner].is_major()
             && self.war_mask_cached(owner) != Some(0)
-            && self
-                .unit_ids_at(pos)
+            && here
                 .iter()
                 .filter_map(|uid| self.units.get(uid))
                 .any(|unit| {

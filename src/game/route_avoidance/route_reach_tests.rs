@@ -177,3 +177,22 @@ fn a_goal_that_is_shut_in_is_told_without_searching_the_whole_field() {
         }
     }
 }
+
+/// Over open ground the search looks at a strip of tiles and not at all that is as near to
+/// the unit as the goal, and a second goal beside the first adds next to nothing.
+#[test]
+fn a_far_goal_over_open_ground_is_reached_along_a_strip() {
+    let mut g = plain_field(44, 26, 40810041, crate::world::Topology::Rectangle);
+    let start = crate::hex::offset_to_axial(4, 13);
+    let uid = g.spawn_unit("warrior", 0, start);
+    let mut reach = g.route_reach(uid).unwrap();
+    let goal = crate::hex::offset_to_axial(34, 13);
+    assert!(reach.reaches(&g, goal, false, |_| false));
+    let seen = |reach: &RouteReach| reach.seen.iter().filter(|seen| **seen).count();
+    let strip = seen(&reach);
+    assert!((29..160).contains(&strip), "{strip} tiles");
+    for goal in g.nbrs(goal) {
+        assert!(reach.reaches(&g, goal, false, |_| false));
+    }
+    assert!(seen(&reach) <= strip + 12, "{} tiles", seen(&reach));
+}

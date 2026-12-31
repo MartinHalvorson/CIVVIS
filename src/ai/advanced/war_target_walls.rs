@@ -80,7 +80,7 @@ impl AdvancedAi {
     /// of the same city; `None` for a city we have never seen.
     fn seen_wall_pool(g: &Game, pid: usize, cid: u32) -> Option<i32> {
         let city = g.cities.get(&cid)?;
-        if g.player_visibility(pid).contains(&city.pos) {
+        if g.sees(&g.player_vision_frame(pid), city.pos) {
             return Some(city.wall_hp);
         }
         g.players[pid]

@@ -174,9 +174,9 @@ local books = {
     {"CultureShock", "Culture", "Develop a four-city core, fill theaters, then race to Flight and Computers.",
         "Build up domestic tourists with Culture. Compete for Great Writers early and watch your open borders.",
         tip="CultureShock (formerly TouristTrap) - Culture and Tourism specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
-    {"MoonshotMaven", "Science", "Prioritize the first Campus and fund a manufacturing base for space projects.",
+    {"MoonshotFactory", "Science", "Prioritize the first Campus and fund a manufacturing base for space projects.",
         "Train spies before Rocketry. Watch the science rankings for a launch and disrupt the leading Spaceport.",
-        tip="MoonshotMaven - Science and Space Race specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
+        tip="MoonshotFactory (formerly MoonshotMaven) - Science and Space Race specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"SwingVote", "Diplomacy", "Court city-states, bank Favor and build a Harbor for the Statue of Liberty.",
         "Check the diplomatic standings before voting. The Statue of Liberty is worth four points in Gathering Storm.",
         tip="SwingVote - Diplomacy and World Congress specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
@@ -547,6 +547,7 @@ end
 
 local function open()
     LuaEvents.PartialScreenHooks_CloseReportsList()
+    if LuaEvents.TopPanel_CloseReportsScreen then pcall(LuaEvents.TopPanel_CloseReportsScreen) end
     connection()
     collect()
     index = 1
@@ -591,6 +592,29 @@ end, true)
 Events.LoadGameViewStateDone.Add(attach)
 Events.LocalPlayerChanged.Add(close)
 Events.LocalPlayerTurnEnd.Add(close)
+if Events.InputActionTriggered then
+    local toggleReports = Input and Input.GetActionId and Input.GetActionId("ToggleReports")
+    if toggleReports ~= nil then
+        Events.InputActionTriggered.Add(function(actionId)
+            if actionId == toggleReports and not Controls.Report:IsHidden() then close() end
+        end)
+    end
+end
 LuaEvents.PartialScreenHooks_OpenReportsList.Add(attach)
 LuaEvents.PartialScreenHooks_CloseAllExcept.Add(close)
+for _, evName in ipairs({
+    "TopPanel_OpenReportsScreen",
+    "GlobalReportsList_OpenResources",
+    "ReportsList_OpenYields",
+    "ReportsList_OpenResources",
+    "ReportsList_OpenCityStatus",
+    "ReportsList_OpenGossip",
+    "ReportsList_OpenDeals",
+    "ReportsList_OpenUnits",
+    "ReportsList_OpenPolicies",
+    "ReportsList_OpenMinors",
+    "ReportsList_OpenCities2",
+}) do
+    if LuaEvents[evName] then LuaEvents[evName].Add(close) end
+end
 attach()

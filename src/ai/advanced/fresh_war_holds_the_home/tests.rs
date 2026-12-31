@@ -537,3 +537,104 @@ fn unpaid_fresh_war_window_holds_civil_gold_until_shooter_is_bought() {
     buy(&mut g, &mut ai, city, "crossbowman");
     assert!(!ai.fresh_war_holds_the_chest(&g, 0));
 }
+
+/// The Warrior is inside our second city, the force is gathering next door,
+/// and the two Warriors of the declaring major are still outside sight.
+fn blind_rally(enabled: bool) -> (Game, AdvancedAi, u32, u32, ForceGroup) {
+    let mut g = world();
+    let uid = g.player_unit_ids(0)[0];
+    let center = at(11, 8);
+    let cid = g.found_city_for(0, center, None);
+    for uid in g.player_unit_ids(1) {
+        g.remove_unit(uid);
+    }
+    g.spawn_test_unit("warrior", 1, at(29, 16));
+    g.spawn_test_unit("warrior", 1, at(29, 15));
+    g.host_observed = std::sync::Arc::new([center].into_iter().collect());
+    let mut ai = seat(enabled);
+    declared_on(&mut ai, &mut g);
+    let group = ForceGroup {
+        id: 1,
+        domain: ForceDomain::Land,
+        units: vec![uid],
+        anchor: at(11, 9),
+        objective: at(11, 9),
+        focus_target: None,
+        posture: ForcePosture::Advance,
+        readiness: 1.0,
+        local_strength_ratio: 3.0,
+    };
+    (g, ai, cid, uid, group)
+}
+
+#[test]
+fn keep_the_warrior_for_the_declaration_and_release_it_the_next_turn() {
+    let (mut g, mut ai, cid, uid, group) = blind_rally(true);
+    assert!(ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+    let defended = g.city_strength(cid);
+    g.relocate(uid, group.objective);
+    assert!(g.city_strength(cid) < defended);
+    let center = g.cities[&cid].pos;
+    g.relocate(uid, center);
+    g.turn += 1;
+    ai.observe_fresh_wars(&g, 0);
+    assert!(!ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+}
+
+#[test]
+fn a_real_target_or_an_existing_wall_leaves_the_force_in_charge() {
+    let (mut g, mut ai, cid, uid, mut group) = blind_rally(true);
+    group.focus_target = Some(group.objective);
+    assert!(!ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+    group.focus_target = None;
+    let near = group.objective;
+    group.objective = at(11, 7);
+    assert!(!ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+    group.anchor = at(17, 8);
+    group.objective = group.anchor;
+    assert!(!ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+    group.objective = near;
+    group.anchor = near;
+    g.cities.get_mut(&cid).unwrap().wall_hp = 75;
+    assert!(!ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+    g.cities.get_mut(&cid).unwrap().wall_hp = 0;
+    assert!(ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+    g.spawn_test_unit("warrior", 1, at(13, 8));
+    g.host_observed = std::sync::Arc::new([g.cities[&cid].pos, at(13, 8)].into_iter().collect());
+    ai.observe_fresh_wars(&g, 0);
+    assert!(!ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+}
+
+#[test]
+fn leave_the_post_to_the_ordinary_ladder_at_parity_or_with_the_rule_off() {
+    let (mut g, ai, _, uid, group) = blind_rally(true);
+    g.remove_unit(g.player_unit_ids(1)[0]);
+    assert_eq!(g.military_power(1), g.military_power(0));
+    assert!(!ai.fresh_war_keeps_the_post(&g, 0, uid, &group));
+    let (g, off, _, uid, group) = blind_rally(false);
+    assert!(!off.fresh_war_keeps_the_post(&g, 0, uid, &group));
+}
+
+/// Rome also knew Hunza's location. A possible target for a lone soldier
+/// is not an order to the force, which only wants to gather next door.
+#[test]
+fn a_distant_enemy_does_not_turn_the_rally_into_a_march() {
+    for keep in [false, true] {
+        let (mut g, mut ai, cid, uid, group) = blind_rally(keep);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Expansion,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        ai.force_groups = vec![group];
+        ai.force_groups_dirty = false;
+        assert!(ai.base.nearest_enemy(&g, 0, uid, &[1]).is_some());
+        let moved = ai.advanced_military_step_with_decline(&mut g, 0, uid, &plan, false);
+        assert_eq!(moved, !keep);
+        assert_eq!(g.units[&uid].pos == g.cities[&cid].pos, keep);
+        assert_eq!(g.units[&uid].fortified, keep);
+    }
+}

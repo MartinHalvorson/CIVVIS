@@ -39,7 +39,7 @@ TOP_CHEAT_LEVEL = len(CHEAT_PRESETS) - 1
 AGENT_LANES = {"jack": "civvis", "holy": "religious", "tourist": "culture",
                "moonshot": "science", "siege": "domination", "swing": "diplomatic"}
 AGENT_HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
-                 "moonshot": "MoonshotMaven", "siege": "SiegeTheDay", "swing": "SwingVote"}
+                 "moonshot": "MoonshotFactory", "siege": "SiegeTheDay", "swing": "SwingVote"}
 
 #: `--cover-sound`: what is heard while the cover is up (CivvisHotseatCover.lua,
 #: `BUSES`); the first is the default.
@@ -205,7 +205,7 @@ def _manual_lobby_options(ap: argparse.ArgumentParser) -> None:
                          f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
                          "install")
     ap.add_argument("--quick-game", action="store_true",
-                    help="with --front-lobby: Civ VI also sets our single-player game "
+                    help="with --front-lobby: Civ VI also sets CIVVIS's single-player game "
                          f"({QUICK_TABLE_WORDS}; CIVVIS rows play fairly with no AI cheats or "
                          "difficulty bonuses), presses Confirm Settings and "
                          "Start Game by itself, so nothing is set up by hand. Each is pressed "

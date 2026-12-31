@@ -253,6 +253,8 @@ impl AdvancedAi {
         // `lane-takes-the-weak-neighbour`: see
         // `advanced/lane_takes_the_weak_neighbour.rs`.
         self.take_the_weak_neighbour(g, pid);
+        // RunUpTheScore's war for cities: see `advanced/runs_up_the_score.rs`.
+        self.go_to_war_for_points(g);
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
@@ -317,6 +319,7 @@ impl AdvancedAi {
         // `advanced/astrology_before_the_second_city.rs`.
         self.base.pantheon_for_the_prophet_race =
             self.prophet_race_takes_divine_spark && self.race_points_wanted(g, pid);
+        self.base.pantheon_by_the_land = self.chooses_the_pantheon_by_the_land(g);
         if prophet_race_open || (prophet_race_enabled && g.players[pid].religion.is_some()) {
             self.base.pursue_religion = true;
         }

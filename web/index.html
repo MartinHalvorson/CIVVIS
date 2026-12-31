@@ -171,7 +171,7 @@
       // view's embedded games, the desktop program and special modes differ.
       if (window.parent === window && query.get("display") !== "dedicated") {
         const mode = window.CIVVIS_PAGE_MODE || "watch";
-        if (mode === "watch" || mode === "play") document.documentElement.dataset.guide = mode;
+        if (mode === "watch" || mode === "play" || mode === "tomorrow") document.documentElement.dataset.guide = mode;
       }
       document.addEventListener("DOMContentLoaded", () => {
         const links = document.getElementById("headlinks");
@@ -310,6 +310,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0;
   }
   html.exhibition-boot:not(.seat-known) .spec-controls #specpause { display: block; }
+  html.exhibition-boot:not(.seat-known) #specbar > .pace-row { display: flex; }
+  html.exhibition-boot:not(.seat-known) #specbar > .seek-row { display: grid; }
   #world-transition::before {
     content: ""; position: absolute; inset: -35%; z-index: -1;
     opacity: .18; transform: rotate(-8deg);
@@ -560,7 +562,7 @@
       linear-gradient(118deg, #192b27f5 0%, #101e1be8 70%, #0c1715f2 100%);
     box-shadow: inset 0 -1px #07100db8;
   }
-  #side .side-head:has(> .brand > .head-links:not([hidden])) { padding-block: 4px; }
+  #side .side-head:has(> .brand > .head-links:not([hidden])) { padding-block: 10px; }
   .side-head::after {
     content: ""; position: absolute; right: 11px; bottom: -1px; width: 76px; height: 1px;
     background: linear-gradient(90deg, transparent, #d7b66a8c);
@@ -647,53 +649,46 @@
      outranks the user agent's `[hidden]`, which is why the block has to say
      what hidden means for itself. */
   .head-links {
-    display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); flex: 0 0 100%; gap: 3px; margin-top: 8px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1.5fr; grid-auto-rows: 1fr; flex: 0 0 100%; gap: 4px; margin-top: 8px;
     position: relative;
   }
   .head-links[hidden] { display: none; }
-  /* Two by two: Battle CIVVIS AI has the first row, CIVVIS and AI DEBUGGER
-     the second, HOME and OTHER the third. A link is half its row, except on
-     the second: there AI DEBUGGER and its bug take six tenths and CIVVIS
-     four. Half a row holds 84px at its narrowest (a 195px band) and six
-     tenths of it 104px. Every name stands on one line (operator,
-     2026-11-21: "make sure it fits on one line"). The list is a tree that
-     keeps its branches folded (operator, 2026-11-21: "a somewhat
-     collapsable model for the info"): its one branch, Other, stays folded
-     until it is pointed at (the folder's rules, below), so AI Debugger and
-     CIVVIS stay clean tools (operator, 2026-11-22: "This keeps AI Debugger
-     as a clean tool. CIVVIS as a clean tool"). */
-  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }
-  .head-links > #watchlink { grid-column: span 4; }
-  .head-links > #playlink { grid-column: span 6; }
-  /* Battle CIVVIS AI is two lines, its name over where it is fought, a
-     sword each side (operator, 2026-12-04: "fix the spacing and make this
-     2 lines please. battle civvis AI on top please. (swords) in Civ 6
-     swords on bottom please"). It was three from 2026-12-03, the swords
-     alone on a line between "in" and "Civ 6". The two lines sit closer
-     than the list's 1.56, so they read as one name. The link is a block,
-     not the list's grid, so the swords stay in their line (a grid would
-     make each of them an item of its own), and it centres the two lines
-     with align-content as the grid did. Each sword stands in a box 1em
-     wide: Apple's emoji draws them at the left of a glyph 1.27em wide, and
-     the 3px left over made the gap after the first sword twice the gap
-     before the second (7px against 4px at 11px type) and pushed the line
-     off centre. Its type is a size above the other names' (operator,
-     2026-12-04: "this text size can be slightly larger than the other
-     buttons"): 13px against their 10.5px here, 12px against 9.5px in the
-     column. */
+  /* Two by two on one grid: the Steam link has the first row, CIVVIS and
+     AI DEBUGGER the second, HOME and OTHER the third, every link half its
+     row. The four one-line links are one size in every layout, whatever each
+     of them holds (operator, 2026-12-30: "clean up the look of the upper
+     left corner of civvis. the sizing onthe buttons looks off"): their rows
+     share one height, the Steam link's two lines take one and a half of
+     it, and every name stands in the middle of its button. AI DEBUGGER
+     was 30% taller than the rest from 2026-11-26 and had six tenths of its
+     row. Half a row is 95px at its narrowest (a 195px band)
+     and AI DEBUGGER with its bug, the widest name, 88px of 10px type set
+     without tracking. Every name stands on one line (operator, 2026-11-21:
+     "make sure it fits on one line"). The list is a tree that keeps its
+     branches folded (operator, 2026-11-21: "a somewhat collapsable model
+     for the info"): its one branch, Other, stays folded until it is pointed
+     at (the folder's rules, below), so AI Debugger and CIVVIS stay clean
+     tools (operator, 2026-11-22: "This keeps AI Debugger as a clean tool.
+     CIVVIS as a clean tool"). */
+  .head-links > .home-link, #otherlink {
+    min-height: 26px; padding: 2px 3px; justify-content: center; text-align: center;
+    font-size: var(--type-label); line-height: 1.2; letter-spacing: 0; box-shadow: inset 0 1px #ffffff1a;
+  }
+  /* Preserve the line break between the platform and the Workshop name. */
   .head-links > #civ6betalink {
     display: block; align-content: center;
     grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;
-    font-size: 13px; font-weight: 750; line-height: 1.3;
+    padding-block: 1px; font-size: 13px; font-weight: 750; line-height: 1.3;
   }
-  #civ6betalink .sword { display: inline-block; width: 1em; }
   /* A name stands on one line wherever it fits, and every one of them
      does in the typefaces measured. In a wider one a name of two words
      takes two lines, a word to each, and the link beside it in a row is as
      tall with its name centred. A single word too wide for its box is cut
-     at the edge, as it always was. The names are a pixel above the
-     caption size, 10.5px (operator, 2026-12-04: "the other buttons can be
-     slightly larger than they are now"; 9.5px until then). */
+     at the edge, as it always was. The names in the list Other drops down
+     are a pixel above the caption size, 10.5px (operator, 2026-12-04: "the
+     other buttons can be slightly larger than they are now"; 9.5px until
+     then). */
   .home-link {
     display: grid; align-content: center; min-width: 0; padding: 2.7px 5px 3.7px; overflow: hidden;
     color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650; line-height: 1.56;
@@ -714,33 +709,24 @@
   #homelink:hover, #otherlink:hover, .home-menu > [href*="charts/"]:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }
   #watchlink { color: #17130c; border-color: #efd184; background: linear-gradient(145deg, #dec176, #aa7d30); }
   #watchlink:hover { color: #000; border-color: #fff3c9; background: linear-gradient(145deg, #f0d68e, #c0913c); }
-  /* The way to play the agents in Civilization VI itself is a call to
-     battle (operator, 2026-12-03: "Change button wording to: Battle
-     CIVVIS AI in Civ 6 (swords emoji). Change the color on the button to
-     whatever you think best"), in the battle red the pages' lists give
-     it: crimson under the name running to a brighter red, edged in the
-     steel of the swords. */
+  /* The Steam link is Steam's button blue, the same as on the setup and
+     chart pages (operator, 2026-12-30: "make steam mod civvis ai fix button
+     on civvis.ai the blue steam color"; red until then). */
   #civ6betalink {
-    color: #fff3e8; border-color: #c9d1d8;
-    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;
-    box-shadow: 0 0 6px rgba(225, 50, 55, 0.5);
+    color: #fff; border-color: #66c0f4;
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0) border-box;
+    box-shadow: 0 0 6px rgba(71, 191, 255, 0.5);
   }
-  #civ6betalink:hover { color: #fff; border-color: #fff; background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }
+  #civ6betalink:hover { color: #fff; border-color: #fff; background: linear-gradient(90deg, #2352d6 35%, #2480de) border-box; }
   /* AI Debugger ends in a little green bug (operator, 2026-11-26: "maybe
      add a green little bug to the end of ai debugger if theres space"), the
      same bug as on the pages. It is drawn here rather than written in the
      link, so the link's name is still "AI Debugger" to a screen reader and
      to whatever reads the list. The link is a grid, so the bug is a second
      column beside the name. */
-  /* Still 30% taller than the other one-line links after the menu's 20%
-     height increase. The baseline includes 1.56em of type and 8.4px of
-     padding and border. */
-  #playlink {
-    grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .3em;
-    min-height: calc((1.56em + 8.4px) * 1.3);
-  }
+  #playlink { grid-auto-flow: column; align-items: center; column-gap: .3em; }
   #playlink::after {
-    content: ""; width: 1.6em; height: 1.6em;
+    content: ""; width: 1.4em; height: 1.4em;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.6 3 5.2 1.2M9.4 3l1.4-1.8M4.4 7.6 1.9 6.4M11.6 7.6l2.5-1.2M4 10.4H1.4M12 10.4h2.6M4.5 13l-2.2 1.8M11.5 13l2.2 1.8' stroke='%2345d16a' stroke-width='1.4' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='8' cy='4.6' r='2.2' fill='%2345d16a'/%3E%3Cellipse cx='8' cy='10.3' rx='4.1' ry='4.9' fill='%2345d16a'/%3E%3Cpath d='M8 6.6v8.4' stroke='%23050607' stroke-width='1'/%3E%3C/svg%3E") center / contain no-repeat;
   }
   /* Doctor Strange's Civ 6 stands out in Doctor Strange's own colours
@@ -819,7 +805,7 @@
      masthead otherwise (`#side > .side-scroll`), so the masthead is lifted
      over the deck for as long as the list is down. */
   .home-folder { display: grid; min-width: 0; }
-  #otherlink { grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .4em; }
+  #otherlink { grid-auto-flow: column; align-items: center; column-gap: .4em; }
   #otherlink::after { content: "\25BE"; }
   .home-menu {
     position: absolute; top: calc(100% + 3px); left: 0; z-index: 30;
@@ -855,12 +841,12 @@
      lane, the band less the column and its 7px gutter. The CIVVIS.ai run is
      4.65em wide (4.85 leaves fallback-font slack), so dividing the lane by
      that fills it without tripping the ellipsis. Under 233px that leaves the
-     wordmark too small to be the page's name. Under 246px the tagline's two
+     wordmark too small to be the page's name. Under 256px the tagline's two
      lines do not fit beside the column, and it stands across the band under
      all of it. */
   @container (min-width: 233px) {
     #side .brand:has(> .head-links:not([hidden])) {
-      --site-rail: 100px; --site-mark: clamp(56px, 29cqw, 96px);
+      --site-rail: 110px; --site-mark: clamp(56px, 29cqw, 96px);
       display: grid; grid-template-columns: var(--site-rail) minmax(0, 1fr);
       grid-template-rows: 1fr auto auto 1fr auto;
       align-items: center; gap: 6px 7px;
@@ -881,40 +867,18 @@
       grid-column: 1; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr);
       align-content: stretch; align-self: stretch; justify-self: stretch; margin-top: 0;
     }
-    /* Five to the column, and one line per name except for Battle CIVVIS AI.
-       The longer names are in the list Other drops down, which is as wide as
-       the longest of them. The column keeps the
-       100px it was given for those names (operator, 2026-11-26: "make the vertical rows of buttons (home...
-       civ 6) a bit wider. wide enough that all button text fits on 2
-       lines"): at 92px DOCTOR STRANGE'S CIVVIS took three lines and from
-       94px two. The
-       widths at which the lockup changes shape have not moved: the wordmark
-       and tagline beside the column are 8px narrower and fitted to it. Each
-       link is one track here, wherever it stands two by two. */
-    /* Here the taller one-line links have 6px of padding and border. The
-       names are 9.5px in the column, a pixel up on the 8.5px they were
-       until 2026-12-04 (operator: "the other buttons can be slightly
-       larger than they are now"), and Battle CIVVIS AI's 12px, up from
-       11px, stays a size above them ("this text size can be slightly
-       larger than the other buttons"). AI DEBUGGER and its bug, the
-       widest of the one-line names, still fit the 100px column on one
-       line, and Battle CIVVIS AI keeps 6px of its 94px spare. */
-    #side .brand:has(> .head-links:not([hidden])) #playlink { min-height: calc((1.56em + 6px) * 1.3); }
-    #side .brand:has(> .head-links:not([hidden])) #civ6betalink {
-      font-family: Arial, sans-serif; font-size: 12px; letter-spacing: -.015em;
-    }
-    #side .brand:has(> .head-links:not([hidden])) .home-link {
-      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;
-    }
-    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }
+    /* Each link takes one track. The two-line Steam link uses larger type. */
+    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link, #otherlink) { grid-column: auto; letter-spacing: .03em; }
+    #side .brand:has(> .head-links:not([hidden])) #civ6betalink { font-size: 12px; letter-spacing: 0; }
   }
-  /* From 246px the tagline's two lines fit beside the column too, under the
+  /* From 256px the tagline's two lines fit beside the column too, under the
      wordmark, so the column runs the whole height of the lockup and the box
-     is no taller than the links. */
-  @container (min-width: 246px) {
+     is no taller than the links. The names have room there for 10.5px. */
+  @container (min-width: 256px) {
     #side .brand:has(> .head-links:not([hidden])) { grid-template-rows: 1fr auto auto auto 1fr; }
     #side .brand:has(> .head-links:not([hidden])) .tagline { grid-column: 2; grid-row: 4; }
     #side .brand:has(> .head-links:not([hidden])) .head-links { grid-row: 1 / -1; }
+    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link:not(#civ6betalink), #otherlink) { font-size: 10.5px; }
   }
   /* A split-screen deck cannot afford the landing-page-sized mark and title.
      The compact band preserves both, but reflows the lockup: the copy column
@@ -975,7 +939,8 @@
      panel, where the panel's own Back button belongs at the top. */
   .sim-guide { display: none; flex: none; color: #cbd4d0; font: 400 13px/1.5 var(--font-ui); }
   html[data-guide="watch"] body:not(.watching-tactics) .sim-guide.watch,
-  html[data-guide="play"] .sim-guide.play { display: block; }
+  html[data-guide="play"] .sim-guide.play,
+  html[data-guide="tomorrow"] .sim-guide.tomorrow { display: block; }
   #side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > .sim-guide { display: none; }
   .sim-guide summary { padding: 10px 4px 0; color: var(--gold-bright); cursor: pointer; font-weight: 650; }
   .sim-guide summary:focus-visible, .sim-guide a:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
@@ -1044,6 +1009,9 @@
      guide's links and colliding with the command card. */
   html[data-guide="watch"] body:not(.watching-tactics) #side.deck-stops .side-scroll:has(> .sim-guide.watch[open]) > .sidebar-section:not([open]),
   html[data-guide="play"] #side.deck-stops .side-scroll:has(> .sim-guide.play[open]) > .sidebar-section:not([open]) {
+    position: static; box-shadow: none;
+  }
+  html[data-guide="tomorrow"] #side.deck-stops .side-scroll:has(> .sim-guide.tomorrow[open]) > .sidebar-section:not([open]) {
     position: static; box-shadow: none;
   }
   /* Below the last stuck label there is only the deck's own bottom inset, and
@@ -1580,15 +1548,14 @@
   .turn-mode-record b { color: #dce6e1; font-weight: 900; font-variant-numeric: tabular-nums; }
   #playerhud.turn-plate-wide .turn-mode-record { grid-column: 1 / -1; }
   #playerhud.turn-plate-wide .turn-settings { grid-auto-flow: row dense; }
-  /* Max Speed and the setup line under it ("6P Continents · Lv 8 · Online")
-     sit between the stopwatch and the age, in the settings block's type.
-     `safe` starts an overflowing row at its left edge, so the type fitter's
-     scrollWidth still measures all of it. */
-  .turn-pace-line, .turn-setup-line {
+  /* The setup line ("6P Continents · Lv 8 · Online") sits between the
+     stopwatch and the age, in the settings block's type. `safe` starts an
+     overflowing row at its left edge, so the type fitter's scrollWidth still
+     measures all of it. */
+  .turn-setup-line {
     justify-content: safe center; color: #9fb0a9;
     font-size: var(--type-small); font-weight: 700; letter-spacing: -.015em; line-height: 1.2;
   }
-  .turn-pace-line { margin: 0 0 2px; }
   .turn-setup-line { margin: 0 0 4px; }
   /* The stopwatch and the game settings read as one section; the rule closes it. */
   .has-live-time .turn-setup-line { padding-bottom: 4px; border-bottom: 1px solid #d7b66a24; }
@@ -1653,28 +1620,26 @@
      has wide-monitor room, while a viewer's dragged width remains decisive. */
   #playerhud.turn-plate-wide .victory-turn {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: repeat(3, max-content) minmax(0, 1fr);
+    grid-template-rows: repeat(2, max-content) minmax(0, 1fr);
     column-gap: 10px; align-items: center;
   }
-  #playerhud.turn-plate-wide .turn-pace-line { grid-column: 1 / -1; grid-row: 1; }
   /* The map, level and speed line is one reading: it keeps the whole width. */
-  #playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 2; }
-  #playerhud.turn-plate-wide .turn-era { grid-column: 1; grid-row: 3; text-align: left; }
+  #playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 1; }
+  #playerhud.turn-plate-wide .turn-era { grid-column: 1; grid-row: 2; text-align: left; }
   #playerhud.turn-plate-wide .turn-count {
-    grid-column: 2; grid-row: 3; margin: 0; justify-content: flex-end;
+    grid-column: 2; grid-row: 2; margin: 0; justify-content: flex-end;
   }
   #playerhud.turn-plate-wide .turn-settings {
-    grid-column: 1 / -1; grid-row: 4; align-self: start;
+    grid-column: 1 / -1; grid-row: 3; align-self: start;
     grid-template-columns: repeat(2, minmax(max-content, 1fr)); column-gap: 14px;
   }
-  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: repeat(4, max-content) minmax(0, 1fr); }
+  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: repeat(3, max-content) minmax(0, 1fr); }
   #playerhud.turn-plate-wide .turn-live { grid-column: 1 / -1; grid-row: 1; margin: 0 0 4px; padding: 0 16px; }
   #playerhud.turn-plate-wide .turn-live .turn-label { font-size: 1em; }
-  #playerhud.turn-plate-wide .has-live-time .turn-pace-line { grid-row: 2; }
-  #playerhud.turn-plate-wide .has-live-time .turn-setup-line { grid-row: 3; }
+  #playerhud.turn-plate-wide .has-live-time .turn-setup-line { grid-row: 2; }
   #playerhud.turn-plate-wide .has-live-time .turn-era,
-  #playerhud.turn-plate-wide .has-live-time .turn-count { grid-row: 4; }
-  #playerhud.turn-plate-wide .has-live-time .turn-settings { grid-row: 5; }
+  #playerhud.turn-plate-wide .has-live-time .turn-count { grid-row: 3; }
+  #playerhud.turn-plate-wide .has-live-time .turn-settings { grid-row: 4; }
   /* Tabular figures so a count changing from 10 to 9 moves the row by exactly
      one digit's width instead of an arbitrary one — the block is refitted on
      that width, and a proportional 1 would re-size all four rows mid-game. */
@@ -1867,6 +1832,11 @@
     line-height: var(--vt-line, 15px); text-align: right;
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
+  /* Keep distance and speed together. In the narrowest columns the meter
+     and tooltip still give the destination, leaving room for the name. */
+  .victory-value:has(.victory-rate) { font-size: clamp(10px, 8cqw, var(--vt-name, var(--type-small))); }
+  .victory-rate { margin-right: .25em; color: #a3b5ae; }
+  @container (max-width: 129px) { .victory-target { display: none; } }
   /* Domination's rows print two figures: the share of the map's cities, then
      the capitals. The share is the quieter of the two, since capitals decide
      the victory, and the one a band too narrow for both gives up: the name
@@ -2704,7 +2674,7 @@
   #livepause.live-pending #livepause-note { color: #aebeb7; font-style: italic; }
   #livepause.live-error #livepause-note { color: #f2b8a8; border-color: #8a4740; font-style: normal; }
   /* On that mirror the spectator Pause would start simulating the mirrored
-     world instead of holding the real one, and Restart sim would replace the
+     world instead of holding the real one, and New game would replace the
      mirrored world with a simulated one while the real game played on — so the
      live controls are the only pause and the only restart it offers. */
   body.live-pause-available #specpause,
@@ -2824,7 +2794,8 @@
   body:not(.watching-sim) .spec-controls:has(#restart-sim) {
     grid-template-columns: minmax(0, 1fr); margin: 0 0 7px;
   }
-  body:not(.watching-sim) .spec-controls #specpause { display: none; }
+  body:not(.watching-sim) .spec-controls #specpause,
+  body:not(.watching-sim) #specbar > :is(.pace-row, .seek-row) { display: none; }
   /* 2P Pangaea New Game and 6P Continents New Game, side by side over Start
      new game in a played game (the AI Debugger, Edge of Tomorrow): each sets
      World size and Map on Game Setup and starts the game as Start new game
@@ -3157,12 +3128,17 @@
   #winner .viewing-map > :not(#finale-back) { display: none; }
   #winner .viewing-map > #finale-back { display: block; box-shadow: 0 7px 22px #000a; }
   #winner:has(> .viewing-map > #finale-back) {
+    /* The card of charts is a container for its own width, and one of those
+       has no width of its content's to take: the button came out squeezed to
+       nothing. Its grid goes too, so the button is a button again. */
+    container: none;
     top: 0; right: auto; left: 0; width: max-content; height: auto; padding: 0; overflow: visible;
     background: none; border: 0; border-radius: 10px; box-shadow: none;
     transform: translate(
       var(--result-across),
       calc(var(--result-top) + var(--panel-edge)));
   }
+  #winner:has(> .viewing-map > #finale-back) > .viewing-map { display: block; height: auto; }
   /* A phone has its strip at the top, so there the button is over the bar. */
   html.phone-stage #winner:has(> .viewing-map > #finale-back) {
     top: auto; bottom: calc(var(--phone-bottom) + var(--phone-dock) + 8px); left: 50%; padding: 0; transform: translateX(-50%);
@@ -3577,9 +3553,6 @@
     height: min(1180px, calc(var(--result-height) - 2 * var(--panel-edge))); padding: 14px 18px 16px; overflow: hidden;
     container: winner-stats / inline-size;
   }
-  /* Up to three civilizations sit in one row, which needs no more height
-     than this to read. */
-  #winner:has(.game-stats-one-row) { height: min(600px, calc(var(--result-height) - 2 * var(--panel-edge))); }
   /* The band. Each part of the verdict is a child of the card's content and
      gets a named place: what happened and when on the left, the answers on
      the right. A watched game has the count there and its menu on a line of
@@ -3717,6 +3690,7 @@
     #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
   }
   @media (max-width: 640px) {
+    .gs-key .gs-by { display: none; }
     #winner .game-stats-grid { grid-template-columns: repeat(min(var(--gs-cols, 2), 2), minmax(0, 1fr)); }
   }
   @media (max-width: 359px) {
@@ -3728,11 +3702,19 @@
     text-align: left; font: 600 12px/1.35 var(--font-ui);
   }
   .game-stats-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 8px; color: #cbd3ce; }
-  .game-stats-title { margin-right: auto; color: var(--gold-bright); font: 600 18px/1.2 Georgia, serif; }
-  .game-stats-title small { color: var(--muted); font: 700 10px/1 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
-  .game-stats-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-weight: 700; }
+  .game-stats-key { flex: 1; display: flex; flex-wrap: wrap; gap: 3px 16px; min-width: 0; font-weight: 700; }
   .game-stats i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; background: var(--c); }
-  .game-stats i.gs-strip { height: 9px; background: color-mix(in srgb, var(--c) 35%, transparent); border-top: 2px solid var(--c); border-radius: 0; }
+  .game-stats i.gs-dashed { border-radius: 0; background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 7px); }
+  .gs-key { max-width: 100%; cursor: default; overflow-wrap: anywhere; }
+  .gs-key small { margin-left: 5px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .gs-key .gs-by { color: #9aa49f; }
+  .gs-key .gs-won { color: var(--gold-bright); }
+  .gs-key .gs-out { color: var(--muted); }
+  .gs-faded { opacity: .16; }
+  .gs-key.gs-faded { opacity: .45; }
+  /* A long table's key, like a phone's, has room for its civilizations; who
+     played each is in the hover. */
+  .game-stats-many .gs-key .gs-by { display: none; }
   .game-stats-log { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
   .game-stats-log input { width: auto; margin: 0; }
   /* The arrangement is settled in gameStatsLayout: every cell the same size,
@@ -3742,56 +3724,36 @@
     grid-template-columns: repeat(var(--gs-cols, 3), minmax(0, 1fr));
     grid-template-rows: repeat(var(--gs-rows, 2), minmax(0, 1fr));
   }
-  .game-stats-civ {
+  .game-stats-measure {
     display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: 6px 8px 4px;
-    background: #050a08a8; border: 1px solid #ffffff14; border-top: 3px solid var(--civ); border-radius: 10px;
+    background: #050a08a8; border: 1px solid #ffffff14; border-radius: 10px;
   }
-  .game-stats-civ figcaption {
-    flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px;
+  .game-stats-measure figcaption {
+    flex: none; display: flex; align-items: baseline; gap: 0 9px; overflow: hidden; white-space: nowrap;
     color: #f3e5bd; font-size: 13px; font-weight: 800;
   }
-  /* One line of figures. One that does not fit wraps under it, out of sight,
-     and takes its dot along, so a narrow chart loses whole figures from the
-     end and never half a word. */
-  .game-stats-civ figcaption small {
-    display: flex; flex-wrap: wrap; column-gap: 5px; width: 100%; height: 1.35em; overflow: hidden;
-    color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
-  }
-  .game-stats-civ figcaption small span + span::before { content: "\00b7"; margin-right: 5px; }
-  .gs-by { color: #cbd3ce; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .gs-won, .gs-out { margin-left: auto; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
-  .gs-won { color: var(--gold-bright); }
-  .gs-out { color: var(--muted); }
-  /* On fixed-height desktop grids (e.g. 10-16 players in 3-4 rows), keep the
-     agent/version line compact and single-line with ellipsis so each plot
-     keeps >= 60px of drawing height instead of staying blank. */
-  @media (min-width: 641px) and (min-height: 481px) {
-    .gs-civ { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .gs-by {
-      flex: 1 1 0; min-width: 0;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    .gs-won, .gs-out { flex: none; white-space: nowrap; }
-  }
+  .game-stats-measure figcaption small { color: var(--muted); font-size: 11px; font-weight: 600; }
   /* The chart is drawn for the pixels of this box and laid over it, so the
      drawing never sets the size it was measured from. */
   .game-stats-plot { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   .game-stats-chart { position: absolute; inset: 0; display: block; }
   .game-stats-chart text { fill: #9aa49f; font-family: var(--font-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .game-stats-chart .gs-last { font-weight: 800; }
+  .game-stats-chart .gs-last { fill: #d5dcd7; font-weight: 700; }
   .game-stats-chart .gs-grid { stroke: #ffffff17; stroke-width: 1; }
   .game-stats-chart .gs-turn { stroke: #ffffff0d; }
   .game-stats-chart .gs-zero { stroke: #ffffff4d; }
   .game-stats-chart .gs-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-  .game-stats-chart .gs-cities { fill: #cbd3ce30; stroke: #cbd3ce; stroke-width: 1.5; }
+  .game-stats-chart .gs-line.gs-dashed { stroke-dasharray: 5 4; stroke-linecap: butt; }
+  .game-stats-chart .gs-lead { fill: none; stroke-width: 1; opacity: .75; }
   .game-stats-chart .gs-cursor { stroke: #f3e5bdaa; stroke-width: 1; }
   .game-stats-tip {
-    position: absolute; z-index: 2; min-width: 150px; padding: 7px 9px; pointer-events: none;
+    position: absolute; z-index: 2; display: grid; grid-template-columns: auto repeat(var(--gs-figures, 1), auto); gap: 1px 14px;
+    min-width: 150px; padding: 7px 9px; pointer-events: none;
     color: #e6ebe8; background: #050807f2; border: 1px solid #d7b66a55; border-radius: 8px; box-shadow: 0 6px 20px #000a;
   }
   .game-stats-tip[hidden] { display: none; }
-  .game-stats-tip b { display: block; margin-bottom: 2px; color: var(--gold-bright); }
-  .game-stats-tip span { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
+  .game-stats-tip b { margin-bottom: 2px; color: var(--gold-bright); }
+  .game-stats-tip .gs-figure { text-align: right; font-variant-numeric: tabular-nums; }
   .game-stats-tip em { font-style: normal; color: #cbd3ce; }
   .winner-countdown {
     display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -4248,20 +4210,51 @@
     border-color: #3b5049; font-size: var(--type-control); font-weight: 800;
     letter-spacing: .05em; text-transform: uppercase;
   }
-  .spec-controls #restart-sim::before { content: "↻"; margin-right: 5px; font-size: var(--type-body); }
   /* A narrow deck leaves this button a word and a glyph's width; the word was
      running out over the button's own edge. */
   #side[data-type-size="compact"] .spec-controls #restart-sim { padding-inline: 4px; font-size: var(--type-secondary); letter-spacing: 0; }
   #side[data-type-size="compact"] .spec-controls #restart-sim::before { margin-right: 3px; }
+  /* New game and Pause each keep their name on one line, and so stand at one
+     height with room round it (operator, 2026-12-30: "the sizing onthe
+     buttons looks off"). The name is a block, so the type fitter has a width
+     to measure: a run of text has none, and was always set at the fitter's
+     largest size and folded. */
+  .spec-controls #specpause { padding-inline: 4px; white-space: nowrap; }
+  .spec-controls #restart-sim:not(.human-start) { padding-inline: 8px; }
+  .spec-controls #restart-sim:not(.human-start) .lbl { display: block; white-space: nowrap; }
+  #side[data-type-size="compact"] .spec-controls #specpause { padding-inline: 2px; letter-spacing: 0; }
+  #side[data-type-size="compact"] .spec-controls #restart-sim:not(.human-start) { padding-inline: 6px; }
+  /* The speed ceiling is a line of words, thinner than the buttons over it. */
+  .pace-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 6px 0 0; padding: 0 2px; color: var(--muted);
+    font-size: var(--type-small); font-weight: 750;
+  }
+  .pace-row > span { flex: 0 0 auto; white-space: nowrap; }
+  .pace-row > select {
+    flex: 0 1 auto; width: auto; min-width: 0; min-height: 24px; height: 24px; margin: 0;
+    padding-block: 0; font-size: var(--type-small); font-weight: 800;
+  }
+  /* Back on the left, on to the right, the nearest in the middle, and each as
+     wide as its words ask on the narrowest deck. */
+  .seek-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 4px; margin-top: 6px; }
+  .seek-row[hidden] { display: none !important; }
+  .seek-row button {
+    min-width: 0; min-height: 30px; margin: 0; padding: 0; color: #c7ccca;
+    font-size: var(--type-secondary); font-weight: 800; font-variant-numeric: tabular-nums;
+    letter-spacing: -.01em; white-space: nowrap;
+  }
+  .seek-row button:disabled { opacity: .4; }
+  .seek-row button.going { color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435); border-color: #d8b763; }
   /* Choosing single player turns this one control into the way into that game,
-     so it says which game it starts instead of leaving "Restart sim" over a
-     single-player subtitle. A start is not a restart: the glyph changes too.
+     so it says which game it starts instead of leaving "New game" over a
+     single-player subtitle, and wears a glyph of its own.
      It stays on the same row as Pause/Resume — the two controls are the same
      decision (keep watching, or leave for your own game) and reading them as a
      pair is worth more than one long line. The name does not fit two equal
      columns, so the row stops being equal: Pause shrinks to its own label and
      the start takes everything left, which is enough for two lines. */
-  .spec-controls:has(#restart-sim.human-start) { grid-template-columns: 96px minmax(0, 1fr); }
+  .spec-controls:has(#restart-sim.human-start) { grid-template-columns: minmax(0, 1fr) 96px; }
   .spec-controls #restart-sim.human-start { text-wrap: balance; }
   .spec-controls #restart-sim.human-start::before { content: "▶"; font-size: var(--type-control); }
   /* Side by side the two would be gold together and neither would read as the
@@ -4352,6 +4345,8 @@
   .setting-row kbd { margin: 0; }
   .shortcut-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
   .shortcut-grid span { color: var(--muted); font-size: var(--type-small); }
+  body.watching-sim .shortcut-city, body:not(.watching-sim) .shortcut-turn { display: none; }
+  body.watching-sim:has(#seek-row[hidden]) .shortcut-arrows { display: none; }
   /* A four-group legend needs its groups named, and a heading is the one row
      that spans both columns. */
   kbd { display: inline-grid; min-width: 19px; height: 18px; place-items: center; margin-right: 5px; padding: 0 4px; border-radius: 5px; color: #cbd5d0; background: #091310; border: 1px solid #354c44; box-shadow: inset 0 -1px #000; font: 700 var(--type-label)/1 var(--font-ui); }
@@ -7313,7 +7308,6 @@
     #empire, #diplomacy, #tree, #pedia, #trade { inset: 4px 6px; border-radius: 14px; }
     #playerhud > .victory-turn { padding: 4px 6px; overflow-y: auto; scrollbar-width: thin; }
     #playerhud > .victory-turn .turn-live { margin: 0 12px 1px 0; font-size: 12px; }
-    #playerhud > .victory-turn .turn-pace-line { margin: 0; }
     #playerhud > .victory-turn .turn-setup-line { margin: 0 0 2px; }
     #playerhud > .victory-turn.has-live-time .turn-setup-line { padding-bottom: 2px; }
     #playerhud > .victory-turn .turn-era { font-size: 12px; }
@@ -8176,7 +8170,7 @@
       <button type="button" class="fd-entry" id="fd-continue" title="Resume your active game or most recent saved game" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
       <button type="button" class="fd-entry fd-primary" id="fd-play" title="Play one civilization or use AI Debugger mode to rewind turns and branch timelines"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
       <button type="button" class="fd-entry" id="fd-watch" title="Return to the live AI-vs-AI simulation running right now in your browser"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
-      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free offline Steam Workshop mod — normal Civ VI rules, beats Lv 8 Deity with zero bonuses</small></a>
+      <a class="fd-entry" href="/steam-mod-civvis-ai-fix" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Steam Mod:<br>CIVVIS AI fix</b><small>Free offline mod for Civ VI — beats Lv 8 Deity with zero bonuses</small></a>
       <a class="fd-entry" href="/home" target="_top" title="Open Home for live ELO Rankings, Firaxis &amp; RomanHoliday&#8217;s AI Rework (RHAI) benchmarks, and showcase videos"><b>About CIVVIS</b><small>Elo leaderboard, benchmarks, and how the AI works</small></a>
     </nav>
   </section>
@@ -8364,7 +8358,7 @@
        the mirror beside a Civilization VI verification game; see
        `toggleLivePause` and `pressLiveNewGame`. -->
   <div id="livepause" hidden role="group" aria-label="Live Civilization VI game">
-    <div id="livetracker" hidden aria-label="What our civilization is studying and running">
+    <div id="livetracker" hidden aria-label="What the CIVVIS civilization is studying and running">
       <button class="lt-grip" type="button"
         aria-label="Resize the research box: drag this corner, or use the arrow keys; double-click resets"
         title="Drag to resize · double-click resets"></button>
@@ -8553,10 +8547,7 @@
            seat of your own. Both are relative, so they stay in whichever
            lane they were clicked in, and every link leaves a split's frame
            for the whole window.
-           Battle CIVVIS AI in Civ 6 is the site's setup page (operator,
-           2026-12-03: "the online page should have instruction on how to
-           help setup visually ... this will be our canonical setup
-           instructions").
+           The Steam link opens the setup page.
            Other is a folder: the nine pages of charts, then, at its foot,
            the thought exercises (operator, 2026-12-25: "lets change charts/
            to Other and lets move thought exercises to the bottom of other").
@@ -8567,12 +8558,12 @@
            a jump back; `doctor-strange`, the same game as a tree of
            timelines; and `moneyball`, played by the numbers alone.
            Only the published site has a /home, a /charts and a
-           /battle-civvis-ai-in-civ-6 to go to (`beta/publish.sh` makes the
+           /steam-mod-civvis-ai-fix to go to (`beta/publish.sh` makes the
            links lane-relative); the script after the list unhides it on the
            hosts that serve them. -->
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
-        <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
-<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
+        <a class="home-link" id="civ6betalink" href="/steam-mod-civvis-ai-fix" target="_top" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat." aria-label="Steam Mod: CIVVIS AI fix">Steam Mod:
+CIVVIS AI fix</a>
         <a class="home-link" id="watchlink" href="./" target="_top" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
         <a class="home-link" id="homelink" href="/home" target="_top" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
@@ -8669,17 +8660,24 @@
   <div class="side-scroll">
     <details class="sim-guide watch">
       <summary title="Expand or collapse a quick guide to watching and inspecting this live AI simulator">What is this? · How to watch</summary>
-      <p>This live browser simulator runs fast <cite>Civilization VI</cite> games to build and test CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) — proven beating Lv 8 Deity with zero AI bonuses and built 100% offline into our free Steam Workshop mod (no rule or unit changes).</p>
-      <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan and reasoning. <b>Game setup</b> starts a custom world.</p>
+      <p>This live browser simulator runs fast <cite>Civilization VI</cite> games to build and test CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) — proven beating Lv 8 Deity with zero AI bonuses and built 100% offline into CIVVIS&#8217;s free Steam Workshop mod (no rule or unit changes).</p>
+      <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, use <b>−era / −10 / −1 / +1 / +10 / +era</b> and <b>Speed Ceiling</b> to rewind or pace the match, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
-      <p><a href="/battle-civvis-ai-in-civ-6" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">AI Debugger</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
+      <p><a href="/steam-mod-civvis-ai-fix" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">AI Debugger</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
     </details>
     <details class="sim-guide play">
       <summary title="Expand or collapse a quick guide to playing, delegating turns, and branching timelines">AI Debugger · First steps</summary>
-      <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war — the exact same AI brain inside our free Steam Workshop mod. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
+      <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war — the exact same AI brain inside CIVVIS&#8217;s free Steam Workshop mod. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
       <p>Jump back to any earlier turn and choose <b>Branch</b> to compare two AI strategies side by side from the exact same board.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
-      <p><a href="/battle-civvis-ai-in-civ-6" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="./" target="_top" title="Watch CIVVIS AI strategies play full games live in your browser">Watch AI vs. AI</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
+      <p><a href="/steam-mod-civvis-ai-fix" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="./" target="_top" title="Watch CIVVIS AI strategies play full games live in your browser">Watch AI vs. AI</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
+    </details>
+    <details class="sim-guide tomorrow">
+      <summary title="Expand or collapse a quick guide to playing with time-loop checkpoints and fog-of-war memory">Edge of Tomorrow · Guide</summary>
+      <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war — the exact same AI brain inside CIVVIS&#8217;s free Steam Workshop mod. Play normally or use <b>Auto-play</b> in the bottom bar to advance turns with any CIVVIS strategy.</p>
+      <p>Going badly? Click <b>Jump back</b> to rewind to turn 1 (or any turn saved with <b>Checkpoint here</b>). Events discovered in earlier loops stay marked on the timeline so you can outplay what is coming.</p>
+      <p class="by-finger">Press and hold a button to read what it does.</p>
+      <p><a href="/steam-mod-civvis-ai-fix" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">AI Debugger</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
     </details>
     <div class="side-actions" aria-label="Simulation controls">
       <div id="specbar" style="display:none">
@@ -8706,8 +8704,8 @@
           <button type="button" id="league-game" title="Practice 4v4 in CPL seat order with no difficulty bonuses. Watch simultaneous AI planning or take a seat for sequential turns. Standard map, Online speed, Balanced starts, New world, no Barbarians, minimum disasters and CPL practice rules."><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
+          <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">New game</span><span class="sub">same settings</span></button>
           <button class="primary" id="specpause" title="Pause or resume the live AI simulation to inspect the map, cities, and AI reasoning">⏸&#xFE0E; Pause</button>
-          <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">Restart sim</span><span class="sub">same settings</span></button>
         </div>
         <script>
           // A supervised restart replaces this whole page. Restore the label
@@ -8721,6 +8719,29 @@
                 paused ? "▶ Resume" : "⏸\uFE0E Pause";
           } catch (e) {}
         </script>
+        <!-- Under New game and Pause (operator 2026-12-30): how fast the
+             simulation may play, then the buttons that take it back and on
+             (`TURN_SEEK`, app_setup.js). -->
+        <label class="pace-row" title="The fastest the simulation may play. None is as fast as this computer can; every other choice is a cap, in turns a second down to one and in seconds a turn below it"><span>Speed Ceiling:</span>
+          <select id="specspeed" aria-label="Speed ceiling">
+            <option value="0" selected>None</option>
+            <option value="100">10 turns/s</option>
+            <option value="200">5 turns/s</option>
+            <option value="500">2 turns/s</option>
+            <option value="1000">1 turn/s</option>
+            <option value="2000">2 s/turn</option>
+            <option value="5000">5 s/turn</option>
+            <option value="10000">10 s/turn</option>
+          </select>
+        </label>
+        <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
+          <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
+          <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
+          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn (←)">−1</button>
+          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn (→)">+1</button>
+          <button type="button" data-seek="10" title="Play 10 turns">+10</button>
+          <button type="button" data-seek-era="1" title="Play on to the start of the next era">+era</button>
+        </div>
       </div>
       <!-- The turn itself is played from the map: End Turn stands in the
            action corner (`#actionpanel`), where Civilization VI keeps it.
@@ -9116,7 +9137,7 @@
         <!-- Who the rivals are. Difficulty is what the rules hand them; this
              is how well they play, on an Elo scale pinned to Civilization
              VI's own levels (docs/ELO.md). -->
-        <label class="small human-setting civ6-hidden">Rival Civ AI Agent<select id="rivalstrategy" style="margin-top:4px" title="Which of our Civ AI Agents plays every rival. CIVVIS default is our standard AI, the same one for each of them"><option value="">CIVVIS default</option></select><small id="rivalstrategy-note" style="display:block;margin-top:3px;opacity:.75"></small></label>
+        <label class="small human-setting civ6-hidden">Rival Civ AI Agent<select id="rivalstrategy" style="margin-top:4px" title="Which CIVVIS AI agent plays every rival. CIVVIS default is the standard CIVVIS AI, the same one for each of them"><option value="">CIVVIS default</option></select><small id="rivalstrategy-note" style="display:block;margin-top:3px;opacity:.75"></small></label>
         <details class="advanced-settings" id="game-advanced-settings" data-advanced-settings="game">
           <summary title="Configure rulesets, pre-game teams, custom leaders, climate, disasters, barbarians, and replayable map seeds"><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Rules, teams, leaders, climate, seed</small></span></summary>
           <div class="advanced-settings-body" id="game-advanced-settings-body"></div>
@@ -9301,18 +9322,6 @@
           <div class="view-row"><span>Watch as</span>
             <select id="viewplayer" aria-label="Observation perspective" title="Switch between full Spectator map visibility and any individual civilization’s fog-of-war view">
               <option value="spectator">Spectator - Full Map Visibility</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" aria-label="Simulation speed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
-              <option value="0" selected>Max</option>
-              <option value="100">10 turns/s</option>
-              <option value="200">5 turns/s</option>
-              <option value="500">2 turns/s</option>
-              <option value="1000">1 turn/s</option>
-              <option value="2000">2 s/turn</option>
-              <option value="5000">5 s/turn</option>
-              <option value="10000">10 s/turn</option>
             </select>
           </div>
           <div class="speed-row"><span>Unit Tail (Turns)</span>
@@ -9588,7 +9597,8 @@
         <span><kbd>B</kbd>Found city</span><span><kbd>N</kbd>Next action</span>
         <span><kbd>.</kbd>Next unit</span><span><kbd>,</kbd>Previous unit</span>
         <span><kbd>]</kbd>Next city</span><span><kbd>[</kbd>Previous city</span>
-        <span><kbd>\</kbd>Capital</span><span><kbd>→</kbd><kbd>←</kbd>Next · previous city</span>
+        <span><kbd>\</kbd>Capital</span>
+        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn</span></span>
         <span><kbd>T</kbd>Tech tree</span><span><kbd>C</kbd>Civics tree</span>
         <span><kbd>L</kbd>Religion</span><span><kbd>O</kbd>Great People</span>
         <span><kbd>D</kbd>Quick Deals</span><span><kbd>F7</kbd>Government</span>

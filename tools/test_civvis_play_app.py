@@ -181,7 +181,7 @@ class ScreensTest(unittest.TestCase):
         self.assertIn("Elo 1620", strongest)
         self.assertIn("zero AI cheats", strongest)
         mix = window.opponents_note("mix")
-        for handle in ("JackOfAllTrades", "LeapOfFaith", "CultureShock", "MoonshotMaven", "SiegeTheDay"):
+        for handle in ("JackOfAllTrades", "LeapOfFaith", "CultureShock", "MoonshotFactory", "SiegeTheDay"):
             self.assertIn(handle, mix)
         self.assertEqual(window.opponents_note(window.EACH), "")
 

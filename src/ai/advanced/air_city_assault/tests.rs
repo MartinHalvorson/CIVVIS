@@ -1034,3 +1034,44 @@ fn native_spotting_needs_time_sight_a_safe_landing_and_an_available_sortie() {
         assert!(g.strike_blocked(bomber, target), "{case}");
     }
 }
+
+#[test]
+fn cavalry_free_volley_advances_infantry_followup_onto_fresh_breach() {
+    let (mut g, mut ai, plan, cavalry, _) = fixture();
+    g.remove_unit(cavalry);
+    let cid = plan.target_city.unwrap();
+    let target_pos = g.cities[&cid].pos;
+    g.cities.get_mut(&cid).unwrap().hp = 40;
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    std::sync::Arc::make_mut(&mut std::sync::Arc::make_mut(&mut g.host).observed_city_max_wall_hp)
+        .insert(cid, 400);
+    // An archer provides live sight of the city without acting as a melee taker.
+    g.spawn_test_unit("archer", 0, (18, 10));
+    assert!(g.player_can_see(0, target_pos));
+    // 2-move Infantry 4 tiles from (20, 10): within AIR_ASSAULT_TAKER_REACH (6)
+    // and AIR_ASSAULT_FOLLOWUP_TURNS (2 turns), too far to capture this turn.
+    let inf = g.spawn_test_unit("infantry", 0, (16, 10));
+    ai.enable_air_surge_2();
+    ai.observe_air_assault_frame(BTreeSet::from([target_pos]), 2);
+
+    let mut frozen_g = g.clone();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let frozen_res = frozen.plan_air_city_assault(&mut frozen_g, 0, &plan);
+    assert!(
+        !frozen_res.contains(&inf),
+        "frozen rival leaves non-cavalry unadvanced"
+    );
+    assert_eq!(frozen_g.units[&inf].pos, (16, 10));
+
+    let reserved = ai.plan_air_city_assault(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].wall_hp, 0, "volley breached the walls");
+    assert!(
+        reserved.contains(&inf),
+        "followup infantry advanced and reserved"
+    );
+    assert!(
+        g.wdist(g.units[&inf].pos, target_pos) < 4,
+        "followup infantry closed distance toward the 1-HP breach"
+    );
+}

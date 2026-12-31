@@ -1360,6 +1360,18 @@ impl DangerField {
         Self::from_shared_hostiles(g, pid, hostiles)
     }
 
+    /// [`Self::with_reach`] on the strike reach, for a caller that does not
+    /// ask how many reaches it widened: only that count needs the plain flood.
+    pub(super) fn on_strike_reach(g: &Game, pid: usize) -> Self {
+        let hostile_ids = Self::collect_hostile_unit_ids(g, pid);
+        let _memo = (!hostile_ids.is_empty()).then(|| g.movement_query_memo());
+        let hostiles = hostile_ids
+            .into_iter()
+            .map(|uid| (uid, strike_reach_of_shared(g, pid, uid), None))
+            .collect();
+        Self::from_shared_hostiles(g, pid, hostiles)
+    }
+
     pub(super) fn collect_hostile_structures(g: &Game, pid: usize) -> Vec<HostileStructure> {
         let war_mask = g.war_mask_cached(pid);
         if war_mask == Some(0) {
@@ -1923,7 +1935,7 @@ pub(super) fn danger(g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
 
 /// The same reading on the strike reach (`strike-reach` on).
 pub(super) fn strike_danger(g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
-    DangerField::with_reach(g, pid, true).danger(tile, uid)
+    DangerField::on_strike_reach(g, pid).danger(tile, uid)
 }
 
 /// One of our units that could strike this turn.
@@ -2503,6 +2515,20 @@ type KeptStrikeReach = BTreeMap<(usize, u32), (Arc<crate::ai::EnvelopeReach>, Ar
 thread_local! {
     /// How many strike reaches [`AdvancedAi::danger_field`] read fresh.
     pub(super) static STRIKE_REACH_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The strike reach of hostile `id` that seat `pid`'s danger field has read
+/// beside `envelope`, for another reader of the same envelope.
+pub(crate) fn kept_strike_reach(
+    pid: usize,
+    id: u32,
+    envelope: &Arc<crate::ai::EnvelopeReach>,
+) -> Option<Arc<[Pos]>> {
+    KEPT_STRIKE_REACH.with(|slot| {
+        let kept = slot.borrow();
+        let (seen, strike) = kept.get(&(pid, id))?;
+        Arc::ptr_eq(seen, envelope).then(|| Arc::clone(strike))
+    })
 }
 
 fn danger_field_audit_enabled() -> bool {

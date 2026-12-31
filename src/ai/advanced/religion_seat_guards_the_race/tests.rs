@@ -158,6 +158,21 @@ fn a_pillaged_district_is_repaired_before_its_shrine() {
 }
 
 #[test]
+fn a_blocked_holy_site_repair_is_left_out_of_both_menus() {
+    let (base, ai, capital, _) = seat_board(VictoryTarget::Religion, true);
+    let plan = ai.assess(&base, 0);
+    let repair = ai.race_guard_repair(&base, 0, capital, &plan).unwrap();
+    let mut g = base.clone();
+    assert!(is_repair(Some(&repair)));
+    std::sync::Arc::make_mut(&mut g.blocked_production)
+        .entry(capital)
+        .or_default()
+        .insert(Game::production_block_key(&repair));
+    assert!(!g.producible_items(0, capital).contains(&repair));
+    assert!(ai.race_guard_repair(&g, 0, capital, &plan).is_none());
+}
+
+#[test]
 fn a_pillaged_shrine_waits_for_another_target_or_a_rival_faith() {
     let (g, ai, capital, _) = pillaged_shrine_board(VictoryTarget::Science);
     let mut other = g.clone();

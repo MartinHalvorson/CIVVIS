@@ -379,12 +379,51 @@ do
 		return p
 	end
 	plots[porto], plots[second] = port(50, 29), port(49, 30)
+	GameInfo.Units.UNIT_CARAVEL = { UnitType = "UNIT_CARAVEL", Domain = "DOMAIN_SEA", Combat = 55 }
 	GameInfo.Units.UNIT_PORTUGUESE_NAU = { UnitType = "UNIT_PORTUGUESE_NAU", Domain = "DOMAIN_SEA", Combat = 55 }
 	GameInfo.Units.UNIT_MUSKETMAN = { UnitType = "UNIT_MUSKETMAN", Domain = "DOMAIN_LAND", Combat = 55 }
 	GameInfo.Units.UNIT_TRADER = { UnitType = "UNIT_TRADER", Domain = "DOMAIN_SEA", Combat = 0 }
 	GameInfo.GreatPersonIndividuals[GP_INDIVIDUAL] = { GreatPersonIndividualType = "GREAT_PERSON_INDIVIDUAL_SANTA_CRUZ" }
 	local oldQueue = cfg.OrderQueue
-	local function voyage(case)
+	local function ffaSeat(case, when)
+		local pending
+		for i = 1, 100 do
+			local name, value = debug.getupvalue(applyOrders, i)
+			if name == "awaiting" then pending = value break end
+		end
+		assert(pending)
+		local turn, source = pending.turn, pending.source
+		local localPlayer, seat, watch = Game.GetLocalPlayer, CivvisSeat.seat, CivvisPace.on
+		local solo, named, embedded = cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded
+		local elapsed, complete = UI.GetElapsedTime, UI.HasSentTurnComplete
+		CivvisSeat.seat = case == "FFA other seat" and PID + 1 or PID
+		cfg.SoloNamed, cfg.SoloEmbedded = false, false
+		local hotseat, ffa, seats, human, decides = cfg.Hotseat, cfg.HotseatFreeForAll,
+			cfg.HotseatSeats, cfg.HotseatHumanSeats, cfg.CivvisDecides
+		cfg.SoloSeat, cfg.Hotseat, cfg.HotseatFreeForAll = false, true, case ~= "FFA off"
+		cfg.HotseatSeats = case == "FFA observer" and { PID + 1 } or { PID }
+		cfg.HotseatHumanSeats = case == "FFA human" and { PID } or {}
+		cfg.CivvisDecides = case ~= "FFA fallback"
+		Game.GetLocalPlayer = function() return case == "FFA handover" and PID + 1 or PID end
+		UI.HasSentTurnComplete = function() return case == "FFA over" end
+		pending.turn, pending.source = when, case == "FFA stale" and "civvis_stale" or "civvis"
+		if case == "FFA prior turn" then pending.turn = when - 1 end
+		return function()
+			CivvisSeat.seat, CivvisPace.on, cfg.OrderQueue = seat, watch, oldQueue
+			pending.turn, pending.source = turn, source
+			Game.GetLocalPlayer = localPlayer
+			UI.GetElapsedTime, UI.HasSentTurnComplete = elapsed, complete
+			cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded = solo, named, embedded
+			cfg.Hotseat, cfg.HotseatFreeForAll, cfg.HotseatSeats = hotseat, ffa, seats
+			cfg.HotseatHumanSeats, cfg.CivvisDecides = human, decides
+		end
+	end
+	local function admiralOrders()
+		local actions = {}
+		for _, order in ipairs(host.ops) do if order.id == 81 then actions[#actions + 1] = order end end
+		return actions
+	end
+	local function voyage(case, mode)
 		cfg.OrderQueue = oldQueue
 		reset(81)
 		LOG = {}
@@ -498,25 +537,76 @@ do
 				if w:GetID() == 82 and operation == "UNITOPERATION_MOVE_TO" then sent[#sent + 1] = "sail" end
 				return beforeOp(w, operation, params)
 			end
-			applyOrders(player, PID, 182, rows)
+			if case:match("^activate FFA") then
+				-- Series 5 Game 4, Indonesia, turn 100. Santa Cruz could
+				-- activate on the Caravel, which left before his command.
+				local restore = ffaSeat(case:match("^activate (FFA.*)"), 100)
+				local now = 100
+				host.units[82].kind = "UNIT_CARAVEL"
+				if case == "activate FFA no highlight" then host.highlights = {} end
+				if case == "activate FFA two moves" then
+					table.insert(rows, 2, {kind = "unit", subject = 82, verb = "MOVE_TO", x = 47, y = 29})
+				end
+				if case == "activate FFA watch" then
+					cfg.OrderQueue, CivvisPace.on = true, true
+					CivvisQueue.reset(100)
+					CivvisPace.reset(-1)
+					UI.GetElapsedTime = function() return now end
+				end
+				applyOrders(player, PID, 100, rows)
+				if case == "activate FFA watch" then
+					check(case .. " queues both orders", CivvisQueue.pendingCount(), 2)
+					check(case .. " waits for the camera", #sent, 0)
+					for _ = 1, 8 do
+						now = now + 2
+						CivvisQueue.drain(player, PID, 100)
+						if #sent > 0 and sent[#sent] == "sail" then host.units[82].x = 48 end
+					end
+					check(case .. " drains", CivvisQueue.pendingCount(), 0)
+				end
+				restore()
+			else
+				applyOrders(player, PID, 182, rows)
+			end
 			UnitManager.RequestOperation, UnitManager.RequestCommand = beforeOp, beforeCommand
 			return table.concat(sent, ",")
 		end
+		-- Series 5 Game 4, Indonesia, turns 92 and 96. Santa Cruz and
+		-- the idle Galley were in different Harbors. The camera deferred
+		-- his move, so the queue must still see any orders for the ship.
+		local restore, now, frame = nil, 100, CivvisFrames.current
+		local function tick(turn)
+			now = now + 2
+			CivvisQueue.drain(player, PID, turn)
+		end
+		if mode then
+			restore = ffaSeat(mode, 144)
+			cfg.OrderQueue = true
+			CivvisQueue.reset(144)
+			CivvisPace.reset(-1)
+			CivvisPace.on = mode == "FFA watch"
+			UI.GetElapsedTime = function() return now end
+		end
 		applyOrders(player, PID, 144, rows)
+		if mode == "FFA watch" then
+			check(case .. " waits for the camera", #admiralOrders(), 0)
+			if case == "harbor camera frame" then CivvisFrames.current = frame + 1 end
+			if case == "harbor camera handover" then Game.GetLocalPlayer = function() return PID + 1 end end
+			tick(144)
+			tick(144)
+		end
 		if case:match("^harbor arrival") then
-			local function sent()
-				local actions = {}
-				for _, order in ipairs(host.ops) do if order.id == 81 then actions[#actions + 1] = order end end
-				return actions
-			end
-			check(case .. " one walk before arrival", #sent(), 1)
+			check(case .. " one walk before arrival", #admiralOrders(), 1)
 			check(case .. " waits for arrival", CivvisQueue.pendingCount(), 1)
-			CivvisQueue.drain(player, PID, 144)
+			tick(144)
 			check(case .. " no transfer on old tile", checked, 0)
 			u.x, u.y, u.moves = 52, 38, 1
 			host.paths["81:" .. ship] = {plots = {braga}, turns = {0}}
 			menu = {plots = {porto}}
-			if case == "harbor arrival moved" then host.units[82].x = 48
+			if case == "harbor arrival frame" then CivvisFrames.current = frame + 1
+			elseif case == "harbor arrival over" then UI.HasSentTurnComplete = function() return true end
+			elseif case == "harbor arrival handover" then Game.GetLocalPlayer = function() return PID + 1 end
+			elseif case == "harbor arrival moved" then host.units[82].x = 48
 			elseif case == "harbor arrival replacement" then
 				host.units[83], host.units[82] = host.units[82], nil
 				host.units[83].id = 83
@@ -528,18 +618,24 @@ do
 			elseif case == "harbor arrival route" then host.paths["81:" .. ship] = {plots = {braga, ship}, turns = {0, 1}}
 			elseif case == "harbor arrival refused" then UnitManager.CanStartOperation = function() return false end end
 			local turn = case == "harbor arrival late" and 145 or 144
-			CivvisQueue.drain(player, PID, turn)
+			tick(turn)
+			if mode == "FFA watch" then tick(turn) end
 			local accepted = case == "harbor arrival"
-			check(case .. " requests", #sent(), accepted and 2 or 1)
+			check(case .. " requests", #admiralOrders(), accepted and 2 or 1)
 			check(case .. " rechecks the offered city", checked, accepted and 1 or 0)
 			if accepted then
-				check(case .. " uses the port", sent()[2] and sent()[2].x, 50)
+				check(case .. " uses the port", admiralOrders()[2] and admiralOrders()[2].x, 50)
 				check(case .. " checks landing", CivvisQueue.pendingCount(), 1)
 				u.x, u.y, u.moves = 50, 29, 0
 			end
-			CivvisQueue.drain(player, PID, turn)
-			check(case .. " no more actions", #sent(), accepted and 2 or 1)
+			tick(turn)
+			check(case .. " no more actions", #admiralOrders(), accepted and 2 or 1)
 			check(case .. " drains", CivvisQueue.pendingCount(), 0)
+		end
+		if restore then
+			CivvisFrames.current = frame
+			restore()
+			CivvisQueue.reset(-1)
 		end
 		return row
 	end
@@ -554,14 +650,20 @@ do
 		check(case .. " keeps the ship as destination", row._civvis_move_want and row._civvis_move_want[1], 49)
 		check(case .. " records the waypoint", (lastEvent("gp_transfer_requested") or ""):find('"x":50', 1, true) ~= nil, true)
 	end
-	for _, case in ipairs({"activate", "activate app", "activate first"}) do
+	for _, case in ipairs({"activate", "activate app", "activate first", "activate FFA", "activate FFA watch"}) do
 		check(case .. " before the ship leaves", voyage(case), "activate,sail")
 		check(case .. " moved ahead only when needed", lastEvent("gp_before_sailing") ~= nil, case ~= "activate first")
 	end
 	for _, case in ipairs({"activate unavailable", "activate other mode", "activate other class", "activate land unit",
 			"activate cooldown", "activate stale", "activate linked", "activate follow up", "activate walk first",
-			"activate formation", "activate attack"}) do
-		voyage(case)
+			"activate formation", "activate attack", "activate FFA off", "activate FFA observer",
+			"activate FFA human", "activate FFA handover", "activate FFA over", "activate FFA stale",
+			"activate FFA other seat", "activate FFA fallback", "activate FFA prior turn",
+			"activate FFA no highlight", "activate FFA two moves"}) do
+		local sent = voyage(case)
+		if case:match("^activate FFA") then
+			check(case .. " leaves the move first", sent:match("^[^,]+"), "sail")
+		end
 		check(case .. " preserves original priority", lastEvent("gp_before_sailing"), nil)
 	end
 	for _, case in ipairs({"harbor", "harbor royal", "harbor cothon", "harbor other highlight"}) do
@@ -578,6 +680,30 @@ do
 	for _, case in ipairs({"harbor arrival", "harbor arrival moved", "harbor arrival missing", "harbor arrival replacement",
 			"harbor arrival hidden", "harbor arrival no menu", "harbor arrival stale", "harbor arrival closed",
 			"harbor arrival route", "harbor arrival late", "harbor arrival refused"}) do voyage(case) end
+	for _, mode in ipairs({"FFA", "FFA watch"}) do
+		for _, case in ipairs({"harbor arrival", "harbor arrival moved", "harbor arrival no menu",
+				"harbor arrival hidden", "harbor arrival handover", "harbor arrival route",
+				"harbor arrival frame", "harbor arrival over"}) do
+			voyage(case, mode)
+		end
+		for _, case in ipairs({"harbor ship leaving", "ship leaving", "harbor no path", "harbor no port",
+				"harbor stays", "no ship", "fog", "hidden city", "FORM_CORPS"}) do
+			local row = voyage(case, mode)
+			check(mode .. " " .. case .. " keeps the order", row.x, 49)
+			check(mode .. " " .. case .. " no transfer", checked, 0)
+		end
+	end
+	for _, case in ipairs({"harbor camera frame", "harbor camera handover"}) do
+		local row = voyage(case, "FFA watch")
+		check(case .. " leaves the Admiral alone", #admiralOrders(), 0)
+		check(case .. " keeps the ship as destination", row.x, 49)
+	end
+	for _, mode in ipairs({"FFA human", "FFA handover", "FFA observer", "FFA fallback", "FFA over",
+			"FFA off", "FFA stale", "FFA prior turn", "FFA other seat"}) do
+		local row = voyage("harbor", mode)
+		check(mode .. " stays in the Harbor", row.x, 49)
+		check(mode .. " leaves the Admiral alone", #admiralOrders(), 0)
+	end
 	for _, case in ipairs({"harbor queue off", "harbor commerce", "harbor no home", "harbor no port", "harbor wrong route",
 			"harbor long route", "harbor stays", "harbor no path", "harbor ship leaving", "harbor no offer",
 			"harbor unavailable", "harbor error", "other mode", "closed", "fog", "hidden city", "land", "no ship", "not highlighted",
@@ -692,6 +818,7 @@ do
 	rawset(_G, "Cities", oldCities)
 	CivvisGreatWorks.survey = oldSurvey
 	plots[district], plots[centre] = nil, nil
+	GameInfo.Units.UNIT_CARAVEL = nil
 	GameInfo.Units.UNIT_PORTUGUESE_NAU, GameInfo.Units.UNIT_MUSKETMAN, GameInfo.Units.UNIT_TRADER = nil, nil, nil
 	cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded = oldSeat, oldNamed, oldEmbedded
 	rawset(_G, "CivvisSolo", oldSolo)

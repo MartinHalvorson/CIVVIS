@@ -250,6 +250,15 @@ M.write(m,dictAt,'turn"abc"')
 local ok3='{"abc":9}'
 M.write(m,4096,ok3)
 assert(X.json_tape(m,4096,#ok3,tapeAt,64,dictAt,9)>0 and m[tapeAt/4]==0 and m[tapeAt/4+2]==1*8+4)
+-- Aligned dictionary word-witness caching detects in-place single-byte edits
+-- at the same pointer and length, and handles multi-step append growth.
+M.write(m,dictAt,'turn"abc"gold"')
+local ok4='{"gold":5,"abc":1}'
+M.write(m,4096,ok4)
+assert(X.json_tape(m,4096,#ok4,tapeAt,64,dictAt,14)>0 and m[tapeAt/4]==0 and m[tapeAt/4+2]==2*8+4)
+assert(X.json_tape(m,4096,#ok4,tapeAt,64,dictAt,14)>0 and m[tapeAt/4]==0 and m[tapeAt/4+2]==2*8+4)
+M.write(m,dictAt,'turn"abc"gole"')
+assert(X.json_tape(m,4096,#ok4,tapeAt,64,dictAt,14)>0 and m[tapeAt/4]==1 and m[tapeAt/4+2]==3*8+4)
 """
 
 

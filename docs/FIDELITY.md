@@ -3547,6 +3547,14 @@ abroad stop being paid for it.
 is established. The 8 a Governor brings come on arrival: in both clean cases logged,
 the city gained 8 that turn, not 10. CIVVIS gave 10.
 
+**Its Housing and Amenities go to every governed city (2026-12-30).** `GOV_TALL_HOUSING_BUFF`
+and `GOV_TALL_AMENITY_BUFF` are paid to all of the player's cities
+(`COLLECTION_PLAYER_CITIES`) with an established Governor. CIVVIS paid them only in the city
+with the Plaza, and took the 2 Loyalty from every city without a Governor. Games played
+before this say nothing about what the building is worth. In a league game it pays
+3 Housing, 1 Amenity and 3 Food, the Foreign Ministry adds 2 Envoys and 2 Influence Points
+a turn, and the Intelligence Agency trains Spies 50% faster.
+
 ## A soldier in the Encampment garrisons the city (2026-12-25)
 
 "Cities with a garrisoned unit" is `REQUIREMENT_CITY_HAS_GARRISON_UNIT` for
@@ -4089,6 +4097,21 @@ One difference is deliberate, on every script (2026-12-30): the seventh rise of
 the sea melts all the ice that is left. The game stops at `IceLoss` 85, so a
 seventh of its ice outlasts the climate, and so does all of a Tilted Axis
 world's.
+
+So is the order (2026-12-30). The game melts its layers in the reverse of the
+order it froze them, and a gap the freezing left at the pole then opens outward.
+Here each rise takes as much ice from each pole as its layer had there, and
+takes it from the equator's side: whatever is nearer the equator goes first.
+
+And so is what the ice may cover (2026-12-30). The game's ice lies on the sea
+and nothing else. Here each pole of a generated world has an even chance of a
+landmass under its ice, from 30% to 70% of the cap in size. It is not on the
+map, in the page or in what an agent is told until the ice above it melts, and
+it keeps a tile of water from all other land, so no coast gives it away. Then it
+is bare tundra of no continent, with a coast round it, open to walk on and to
+settle. The Earth maps have none, for what is under their ice is known, nor do
+mirror worlds. The land is drawn last and from a copy of the random stream, so
+a seed makes the world it always made.
 
 Over 20 Small worlds at Standard World Age, as the script hands them over: land
 46% of the map (Continents 35%), Hills 27% of the land (24%), Mountains 6% (7%),

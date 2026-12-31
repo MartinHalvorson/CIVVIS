@@ -49,10 +49,36 @@ impl AdvancedAi {
         }
         let pid = g.spies.get(&spy)?.owner;
         let here = current_city.and_then(|city| g.cities.get(&city))?;
-        if here.owner == leader || !racers.contains(&here.owner) {
-            return None;
-        }
         let explored = &g.players[pid].explored;
+        if here.owner == leader {
+            let here_pads_all_pillaged = self.plays_planning_rules() && {
+                let mut saw_pad = false;
+                let mut all_pillaged = true;
+                for (district, position) in &here.districts {
+                    if g.district_family(*district) == "spaceport" {
+                        saw_pad = true;
+                        if !explored.contains(position)
+                            || g.map.get(*position).is_none_or(|tile| !tile.pillaged)
+                        {
+                            all_pillaged = false;
+                            break;
+                        }
+                    }
+                }
+                saw_pad && all_pillaged
+            };
+            if !here_pads_all_pillaged {
+                return None;
+            }
+        } else if !racers.contains(&here.owner) {
+            let leader_projects = &g.players[leader].science_projects;
+            let match_point_recall = self.plays_planning_rules()
+                && (reached_mars(leader_projects)
+                    || leader_projects.contains("exoplanet_expedition"));
+            if !match_point_recall {
+                return None;
+            }
+        }
         g.player_city_ids(leader)
             .into_iter()
             .filter(|cid| {

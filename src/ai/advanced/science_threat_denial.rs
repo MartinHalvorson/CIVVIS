@@ -187,29 +187,38 @@ impl AdvancedAi {
     /// city. A pillaged pad still establishes that this rival can race, but
     /// must not hide its other pads from a spy or raider. Unseen pads are
     /// never targets — both orders need a location on our board.
+    ///
+    /// Which of two pads comes first asks what their cities produce. A caller that only
+    /// wants to know whether there is one asks [`Self::known_pads`].
     pub(crate) fn science_denial_pad(g: &Game, pid: usize, rival: usize) -> Option<(u32, Pos)> {
-        let explored = &g.players[pid].explored;
         let _memo = g.query_memo();
-        g.player_city_ids(rival)
-            .into_iter()
-            .filter_map(|cid| {
-                let city = &g.cities[&cid];
-                let pad = city.districts.iter().find_map(|(district, position)| {
-                    (g.district_family(*district) == "spaceport").then_some(*position)
-                })?;
-                explored.contains(&pad).then_some((cid, pad))
-            })
-            .max_by(|(left, lpad), (right, rpad)| {
-                let standing = |pad| g.map.get(pad).is_some_and(|tile| !tile.pillaged);
-                standing(*lpad)
-                    .cmp(&standing(*rpad))
-                    .then_with(|| {
-                        g.city_yields(*left)
-                            .production
-                            .total_cmp(&g.city_yields(*right).production)
-                    })
-                    .then_with(|| right.cmp(left))
-            })
+        Self::known_pads(g, pid, rival).max_by(|(left, lpad), (right, rpad)| {
+            let standing = |pad| g.map.get(pad).is_some_and(|tile| !tile.pillaged);
+            standing(*lpad)
+                .cmp(&standing(*rpad))
+                .then_with(|| {
+                    g.city_yields(*left)
+                        .production
+                        .total_cmp(&g.city_yields(*right).production)
+                })
+                .then_with(|| right.cmp(left))
+        })
+    }
+
+    /// Every Spaceport city of `rival` whose pad `pid` has explored, pillaged or not.
+    pub(super) fn known_pads(
+        g: &Game,
+        pid: usize,
+        rival: usize,
+    ) -> impl Iterator<Item = (u32, Pos)> + '_ {
+        let explored = &g.players[pid].explored;
+        g.player_city_ids(rival).into_iter().filter_map(move |cid| {
+            let city = &g.cities[&cid];
+            let pad = city.districts.iter().find_map(|(district, position)| {
+                (g.district_family(*district) == "spaceport").then_some(*position)
+            })?;
+            explored.contains(&pad).then_some((cid, pad))
+        })
     }
 
     /// Space projects `pid` has completed, a Mars colony in parts as one.
@@ -250,6 +259,17 @@ impl AdvancedAi {
     /// of [`SCIENCE_THREAT_TECH_LEAD`] after
     /// [`SCIENCE_THREAT_TECH_LEAD_TURN`] standard turns.
     pub(crate) fn science_threats(&self, g: &Game, pid: usize) -> Vec<ScienceThreat> {
+        self.science_threats_with(g, pid, |rival| Self::science_denial_pad(g, pid, rival))
+    }
+
+    /// [`Self::science_threats`] with the pad `pad_of` names for each rival. It must name
+    /// one whenever there is one.
+    fn science_threats_with(
+        &self,
+        g: &Game,
+        pid: usize,
+        pad_of: impl Fn(usize) -> Option<(u32, Pos)>,
+    ) -> Vec<ScienceThreat> {
         if !self.science_denial_active(g) {
             return Vec::new();
         }
@@ -267,7 +287,7 @@ impl AdvancedAi {
             })
             .filter_map(|rival| {
                 let stages = Self::science_denial_stages(g, rival.id);
-                let pad = Self::science_denial_pad(g, pid, rival.id);
+                let pad = pad_of(rival.id);
                 let their_techs = g
                     .observed_public_empire_stats
                     .get(&rival.id)
@@ -289,9 +309,15 @@ impl AdvancedAi {
         threats
     }
 
+    /// [`Self::science_threats`] in the same order for a caller that asks whether a rival
+    /// has a pad and not which: naming the one to aim at weighs what its cities produce.
+    fn science_threats_ranked(&self, g: &Game, pid: usize) -> Vec<ScienceThreat> {
+        self.science_threats_with(g, pid, |rival| Self::known_pads(g, pid, rival).next())
+    }
+
     /// The threatening seats alone, for the filters that only need the set.
     pub(crate) fn science_threat_seats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        self.science_threats(g, pid)
+        self.science_threats_ranked(g, pid)
             .into_iter()
             .map(|threat| threat.rival)
             .collect()
@@ -351,7 +377,7 @@ impl AdvancedAi {
     /// for the other rungs.
     pub(crate) fn science_threat_denunciation(&self, g: &mut Game, pid: usize) -> Option<usize> {
         let mut ranked: Vec<usize> = self
-            .science_threats(g, pid)
+            .science_threats_ranked(g, pid)
             .into_iter()
             .filter(|threat| {
                 !self.science_denounce_waits_for_the_race

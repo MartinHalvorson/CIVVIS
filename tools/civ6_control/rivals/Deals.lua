@@ -99,19 +99,28 @@ local function placeOf(id)
     return places[id]
 end
 
+local function tradeBanned(key)
+    local v = GameConfiguration and GameConfiguration.GetValue and GameConfiguration.GetValue(key)
+    return v == true or v == 1
+end
+
 -- What rival `id` pays rival `other` for one copy of the luxury `wish`, in Gold a turn, and the most it should: halfway, and three
 -- quarters of the way, from the least the one would sell for to the most the other would pay, each by its own price. With `mine`
 -- it gives a copy of that as well, and pays what evens the two gains out. Nil when there is too little in it for either.
 function fairTerms(id, other, wish, mine)
+    if tradeBanned("DIPLOMATIC_DEAL") or tradeBanned("NO_TRADING_LUXURIES") then return nil end
     local function copy(index)
-        return {{type = "RESOURCE", class = "luxury", name = GameInfo.Resources[index].ResourceType, amount = 1, duration = 30}}
+        local row = GameInfo.Resources and GameInfo.Resources[index]
+        if not row then return nil end
+        return {{type = "RESOURCE", class = "luxury", name = row.ResourceType, amount = 1, duration = 30}}
     end
-    local ours, theirs = placeOf(id), placeOf(other)
     local want, give = copy(wish), mine and copy(mine) or {}
+    if not want or not give or not Players[id] or not Players[other] then return nil end
+    local ours, theirs = placeOf(id), placeOf(other)
     local worth, cost = Price.net(ours, give, want, theirs), -Price.net(theirs, want, give, ours)
     local gain, turnly = worth - cost, Price.net(ours, {}, {{type = "GOLD", amount = 1, duration = 30}}, theirs)
     -- Each side should come away with 5 Gold, the least a deal has to bring (`Price.margin`).
-    if not (gain >= 10 and gain < math.huge) then return nil end
+    if not (gain >= 10 and gain < math.huge and turnly and turnly > 0) then return nil end
     local price = math.max(math.floor((worth + cost) / 2 / turnly + 0.5), 0)
     -- A swap that leaves us less than a quarter of the gain, and the other has nothing to pay with, is not fair either.
     if worth - price * turnly < gain / 4 then return nil end
@@ -144,8 +153,12 @@ end
 local function sides(deal, id)
     local give, get = {}, {}
     for item in deal:Items() do
-        local list = item:GetFromPlayerID() == id and give or get
-        list[#list+1] = itemOf(item)
+        -- Skip engine-generated dependent child items attached to a city (resources/Great Works),
+        -- which belong to the city transfer rather than separate priced goods.
+        if not (deal.GetItemParent and deal:GetItemParent(item) ~= nil) then
+            local list = item:GetFromPlayerID() == id and give or get
+            list[#list+1] = itemOf(item)
+        end
     end
     return give, get
 end
@@ -169,6 +182,7 @@ local function rewrite(deal, giver, old, new)
         if item.id then
             left[item.id] = item.amount
         else
+            if tradeBanned("NO_TRADING_GOLD") then return false end
             local gold = deal:AddItemOfType(DealItemTypes.GOLD, giver)
             if not gold then return false end
             -- The duration first: the most a side can pay depends on it (DiplomacyDealView.lua:874).
@@ -187,7 +201,13 @@ local function rewrite(deal, giver, old, new)
 end
 
 -- What each rival is asked for its terms, and the deal it has turned down though Civ VI's AI would take it.
-local asked, vetoed = {}, {}
+local asked, vetoed, dealTurn = {}, {}, nil
+local function freshDeals()
+    local turn = Game and Game.GetCurrentGameTurn and Game.GetCurrentGameTurn()
+    if turn and turn ~= dealTurn then
+        asked, vetoed, dealTurn = {}, {}, turn
+    end
+end
 
 -- Put the rival's own terms on the screen and before Civ VI's AI, which has to take them as well. `old` is the deal it was asked about.
 local function propose(p, from, to, partner, holds, old)
@@ -343,6 +363,7 @@ end
 -- The least Gold the rival `from` sells what it has on the table for, to the last coin, and how the person can pay it: `lump`
 -- now and `turnly` a turn. `short` when they cannot. Nil for what has no price of the rival's own, as a city.
 local function leastFor(from, to, deal)
+    if tradeBanned("DIPLOMATIC_DEAL") or tradeBanned("NO_TRADING_GOLD") then return nil end
     local p, other = contextOf(from, to)
     if not p or not deal then return nil end
     local give, get = sides(deal, from)
@@ -562,6 +583,7 @@ end
 -- and is nil while they put the deal together themselves. Returns the answer to show and the leader's words, false while the
 -- rival waits for Civ VI's word on its own terms, and nil when the answer stands.
 function answerDeal(from, to, action, press)
+    freshDeals()
     local say = DealProposalAction
     if not managed(from, to) then return end
     local deal = DealManager.GetWorkingDeal(DealDirection.INCOMING, to, from)

@@ -91,7 +91,7 @@ installed); run it after any data change, and see
 | Natural wonders + goody huts | ✅ | map-scaled 2–7 unique Natural Wonders use their connected one-to-four-tile footprints, terrain/feature placement rules, passability, tile yields, and per-wonder discovery era score; huts use map-scaled placement and gold/faith/eureka/inspiration rewards. A random free technology or civic (a hut, the Oxford University, the Bolshoi Theatre, Nalanda, Grace Hopper, Paula Santander) is drawn from those the player could research now: in 592 live games the turns that finished 23 Oxford Universities and 35 Bolshoi Theatres brought 105 nodes, none missing a prerequisite | `GameplayDB.Features` (natural wonders), `Base/Assets/Maps/Utility/NaturalWonderGenerator.lua`, `GameplayDB.GoodyHuts`, `GameplayDB.GoodyHutSubTypes` | `civ6_fidelity.py` (Features, GoodyHuts), `natural_wonder_influence_beats_ordinary_tile_yields`, `a_random_free_node_has_its_prerequisites` |
 | Zone of control | ✅ | innate from turn 1 for the modeled roster; explicit per-unit capability, native domains, river blocking, defensible districts, religious ZOC, cavalry immunity, and class-specific stop behavior | DLL — behavioural only (the Civilopedia's Zone of Control concept; unit flags in `GameplayDB.Units` `ZoneOfControl`, `IgnoreMoves`) | `zoc_stops_combatants_but_cavalry_ignores_and_rivers_block_it`, `a_read_range_passes_units_and_still_stops_at_zone_of_control` |
 | Movement cost: MP paid up front, min-1-tile, river +2 MP | ✅ | surcharge applies only when crossing the exact shared river edge | `GameplayDB.GlobalParameters` `MOVEMENT_*`, `GameplayDB.Terrains` / `GameplayDB.Features` `MovementCost`; the river-edge surcharge and the minimum-one-tile rule are DLL — behavioural only | `river_cost_and_min_one_move`, `a_bridged_river_crossing_costs_its_route_and_never_returns_movement` |
-| Movement: passing through our own units | ✅ | ⚠ **this row is why the rest of them are split.** The stacking layer is checked at the END of a move, not at every step: a unit crosses a tile held by its own unit of the same layer when it has the Movement to leave again, and never finishes there. It was wrong from the start of the project and invisible to every test, screen and bench here — a friendly unit was a wall — until somebody played the arena. See `docs/MOVEMENT.md` | Civilopedia [Movement](https://www.civilopedia.net/en-US/standard-rules/concepts/movement_3/); the shipped `ENDTURN_BLOCKING_STACKED_UNITS` blocker (`docs/CIV6_COMPUTER_CONTROL.md`) exists because units may be stacked mid-turn — DLL — behavioural only | `a_unit_passes_through_its_own_military_with_movement_to_spare`, `a_unit_cannot_end_on_its_own_unit`, `passing_through_needs_the_movement_to_get_out`, `the_first_free_step_never_lands_on_a_friend` |
+| Movement: passing through your own units | ✅ | ⚠ **this row is why the rest of them are split.** The stacking layer is checked at the END of a move, not at every step: a unit crosses a tile held by its own unit of the same layer when it has the Movement to leave again, and never finishes there. It was wrong from the start of the project and invisible to every test, screen and bench here — a friendly unit was a wall — until somebody played the arena. See `docs/MOVEMENT.md` | Civilopedia [Movement](https://www.civilopedia.net/en-US/standard-rules/concepts/movement_3/); the shipped `ENDTURN_BLOCKING_STACKED_UNITS` blocker (`docs/CIV6_COMPUTER_CONTROL.md`) exists because units may be stacked mid-turn — DLL — behavioural only | `a_unit_passes_through_its_own_military_with_movement_to_spare`, `a_unit_cannot_end_on_its_own_unit`, `passing_through_needs_the_movement_to_get_out`, `the_first_free_step_never_lands_on_a_friend` |
 | Movement: stacking layers | ✅ | land military, naval military, civilian, support and religious each hold one unit per tile at end of movement; based aircraft occupy a slot rather than a layer; an embarked land unit and a ship are separate layers. Peaceful foreign units permit transit but not occupied arrivals; hostile units still block transit except for capture cases | [Official Civ VI manual p72](https://downloads.2kgames.com/civilization/vi/manuals/eu/CIV_VI_25TH_ONLINE_MANUAL_ENG.pdf); native run `civvis-20260909T055408Z` t9/t12 — DLL — behavioural only | `the_stacking_layers_decide_who_crosses_whom`, `peaceful_units_allow_transit_but_hostile_units_block_it`, `a_walk_never_leaves_two_units_stacked` |
 | Movement: swapping two adjacent units | ✅ | two adjacent units of one player on one layer exchange tiles and both pay the entry cost of the tile they take, both losing fortification; a formation moves whole, on either side, and needs the whole step's Movement; refused across layers, for a tile carrying based aircraft, and for another player's unit. Not yet driven over the Civilization VI bridge | Civilopedia [Movement](https://www.civilopedia.net/en-US/standard-rules/concepts/movement_3/) — DLL — behavioural only | `adjacent_friendly_units_swap_and_both_pay_the_step`, `a_swap_needs_movement_on_both_sides`, `a_swap_across_stacking_layers_is_refused`, `a_swap_never_touches_a_foreign_unit`, `a_swap_moves_the_whole_formation` |
 | Support units; Corps/Fleets/Armies/Armadas | ✅ | battering ram + siege tower; a land unit, a ship, a civilian and a support unit on one tile, one of each at most and a soldier or a ship among them, move as one formation. Nationalism Corps/Fleets (+10) and Mobilization Armies/Armadas (+17) form from two units on neighbouring plots; the unit giving the order keeps its plot, HP is the average of the two rounded up, and it takes the better level/XP, every Gathering Storm promotion of both, and the highest training XP modifier; formations never split. Anti-air receives +7 at either tier, Gold upkeep is 150%/200%, per-turn strategic upkeep remains one unit, and upgrades plus direct Gold/Faith purchases cost/pay resources for two or three constituent units. City-states cannot train or merge formations; levied units, aircraft, GDRs, and Carriers cannot merge. GDRs cannot exist as formations, while Carrier Fleets/Armadas remain available from a Seaport or Zulu city capture. Military Academies and Seaports expose direct formation production at 150%/200% Production and two/three strategic-resource costs; an Ikanda needs no Academy and applies its 25% discount. Spain unlocks both naval tiers at Mercantilism. Shaka unlocks land Corps at Mercenaries and land Armies at Nationalism, adds +5 strength to those land formations, upgrades any eligible conquering unit at its proper civic, and receives +3/+5 garrison Loyalty. El Cid, Napoleon, Gaius Duilius, and Santa Cruz apply their land/naval formation retirements. Military Engineers route to queued Aqueducts, Dams, and Canals and spend one charge for 20% Production (40% for England) | `GameplayDB.GlobalParameters` `COMBAT_CORPS_STRENGTH_MODIFIER` (10), `COMBAT_ARMY_STRENGTH_MODIFIER` (17), `GameplayDB.UnitFormationClasses`; the merged unit's HP and XP rules are DLL — behavioural only | `civ6_fidelity.py` (GlobalParameters), `a_corps_and_an_army_pay_for_every_body_they_carry` |
@@ -145,7 +145,8 @@ declaration is applied — and never before a mere denouncement — the attacker
 offers its victim only the terms the declaration is about to cancel: spare
 Luxury copies, directional Open Borders, and Gold per turn. It asks lump Gold
 in return, priced just under what the rival's own valuation says the package
-is worth, up to the rival's spendable treasury; a Gold-per-turn rider reaches
+is worth (a computer rival keeps a quarter of what the trade gains), up to the
+rival's spendable treasury; a Gold-per-turn rider reaches
 a treasury larger than the goods alone can. Each contract is then re-quoted,
 because every sale moves the rival's treasury and the attacker's uncommitted
 income, and the attacker never promises income it has already sold. Nothing
@@ -157,6 +158,42 @@ Strategic stockpiles, Great Works, captured Spies, cities, and Favor are never
 offered into a war eve, because a war does not bring them back. A peace treaty
 is a hard block on declaring, so while one holds a campaign target trades on
 ordinary terms again rather than being frozen out.
+
+### The price two computer players settle on
+
+`game/fair_trade.rs`, since 2026-12-30. Each side plays for itself, and the
+price is one both can live with:
+
+- **What a good is worth goes by need.** A Luxury is worth what its Amenity
+  brings the cities with the fewest: much where they are short of Amenities or
+  one step from a better mood, next to nothing where all are Ecstatic. The
+  owner's last copy costs what its own cities would lose, and a spare one next
+  to nothing. A strategic resource is worth 20 Gold a unit up to what the next
+  units, their upkeep, the army's and the power plants take, and 2 a unit
+  beyond. The first points of Favor are worth more than the hundredth.
+- **The price starts halfway** between the least the seller would take and the
+  most the buyer would pay.
+- **It leans toward whoever can do without the trade.** Every other seller
+  lowers it and every other buyer raises it by a twentieth of the gain, up to
+  three of each. It rises by a tenth when the buyer has a city short of
+  Amenities or lacks the resource in a war, and falls by a tenth when the
+  seller is about to run out of Gold. The seller's part of the gain stays
+  between 35% and 65%.
+- **A buyer short of Gold pays what it has**, as long as the seller still gets a
+  quarter of the gain. The ones that need a good most are often the poorest.
+- **Nobody is fobbed off.** A computer player refuses a trade for Gold with
+  another that leaves either side less than a quarter of the gain.
+- **Nobody sells the game.** Favor costs a rival more with every Diplomatic
+  Victory point past half of what wins.
+
+A computer player plans with the rivals' real quotes on every turn it may
+trade: its turn in six for the whole market, every second turn for what it has
+spare, and at once when its Gold runs out or a city lacks Amenities.
+
+A person's trades are not held to the quarter: a person decides what a trade is
+worth to them, and may buy at a rival's least price. A board that mirrors a
+game of Civilization VI keeps the older prices, because the live seat's limits
+toward the game's own leaders were measured on them.
 
 Borders remain open to everyone until their owner completes Early Empire.
 After enforcement begins, every ordinary unit step and every future segment of
@@ -236,7 +273,7 @@ it takes half the blast and nothing from fallout. Improvements, districts and
 all their buildings inside the radius are pillaged, and the citizens at work
 there die. A City Center in it loses its Outer Defenses and all its health, has
 every building pillaged, and is ruined: it heals nothing until its center is
-repaired, so the next melee unit to enter takes the city. That is what 80 of our cities lost in live games
+repaired, so the next melee unit to enter takes the city. That is what 80 CIVVIS cities lost in live games
 (`docs/FIDELITY.md`, "A ruined City Center"). Every tile in the radius carries fallout for the device's shipped duration.
 
 Fallout is not decoration. A tile under it yields nothing, and any unit

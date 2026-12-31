@@ -3,7 +3,8 @@
 // PLAN is {"out", "fps", "mbps", "pieces"}. A piece plays `film` from second `from` to second `to`,
 // or holds the picture `still` for `to - from` seconds. The game goes into the upper left 2560x1440;
 // the rest is the piece's newest panel: `panels` lists [second, picture] on the film's own clock.
-// A third value of true makes room for the order log. An optional seek reads an earlier held image.
+// A still with no panels is a full-screen card. A panel's third value of true makes room
+// for the order log. An optional seek reads an earlier held image.
 // The film has a frame only where the screen changed, so a tick with nothing new is left out too.
 //
 // Built and run by series_video.py: swiftc -swift-version 5 -O series_mix.swift -o series-mix
@@ -34,18 +35,18 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--gaps", let u
         guard let track = try? await asset.loadTracks(withMediaType: .video).first,
               let cursor = track.makeSampleCursor(presentationTimeStamp: .zero) else { fail("cannot read the film's timestamps") }
         var gaps = [[Double]]()
-        // A four-second step cannot skip a five-second hole. If it lands inside a held
+        // A half-second step cannot skip a 750 ms hole. If it lands inside a held
         // picture the cursor can stay put, so then advance by exactly one sample.
         while cursor.presentationTimeStamp.seconds < until {
             let last = cursor.presentationTimeStamp.seconds
-            if cursor.step(byPresentationTime: CMTime(value: 4, timescale: 1), wasPinned: nil).seconds <= 0,
+            if cursor.step(byPresentationTime: CMTime(value: 1, timescale: 2), wasPinned: nil).seconds <= 0,
                cursor.stepInPresentationOrder(byCount: 1) != 1 { break }
             let now = cursor.presentationTimeStamp.seconds
-            if now - last >= 5 {
+            if now - last >= 0.75 {
                 let previous = cursor.copy() as! AVSampleCursor
                 guard previous.stepInPresentationOrder(byCount: -1) == -1 else { fail("cannot find the preceding frame") }
                 let before = previous.presentationTimeStamp.seconds
-                if now - before >= 5 { gaps.append([before, now]) }
+                if now - before >= 0.75 { gaps.append([before, now]) }
             }
         }
         guard let result = try? JSONEncoder().encode(gaps) else { fail("invalid presentation time") }
@@ -121,7 +122,7 @@ writer.startSession(atSourceTime: .zero)
 
 let inflight = DispatchSemaphore(value: 6), order = DispatchQueue(label: "append"), began = Date()
 var frames = 0
-func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64, orders: Bool) {
+func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64, orders: Bool, fullScreen: Bool = false) {
     inflight.wait()
     var made: CVPixelBuffer?
     while adaptor.pixelBufferPool == nil { usleep(1000) }
@@ -136,7 +137,7 @@ func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64, orders:
         for (n, texture) in textures.enumerated() { pass.setTexture(CVMetalTextureGetTexture(texture)!, index: n) }
         // During a gap, the page keeps the upper left 640 × 360 points for the last camera image.
         let shift = i + (orders ? 1 : 0)
-        var hole = SIMD2<Float>(Float(HOLE.width >> shift), Float(HOLE.height >> shift))
+        var hole = fullScreen ? SIMD2<Float>.zero : SIMD2<Float>(Float(HOLE.width >> shift), Float(HOLE.height >> shift))
         pass.setBytes(&hole, length: 8, index: 0)
         let w = mix.threadExecutionWidth, h = mix.maxTotalThreadsPerThreadgroup / w
         pass.dispatchThreadgroups(MTLSize(width: (W >> i) / w + 1, height: (H >> i) / h + 1, depth: 1), threadsPerThreadgroup: MTLSize(width: w, height: h, depth: 1))
@@ -204,8 +205,17 @@ var reopened = 0
 let fps = Double(plan.fps), LEAD = 5.0, REPEAT = Int64(plan.fps) / 2
 var base: Int64 = 0
 for (number, piece) in plan.pieces.enumerated() {
-    guard !piece.panels.isEmpty, piece.to > piece.from else { fail("piece \(number) is empty") }
     let ticks = Int64(((piece.to - piece.from) * fps).rounded())
+    guard ticks > 0 else { fail("piece \(number) is empty") }
+    if let path = piece.still, piece.panels.isEmpty {
+        let card = picture(path)
+        for tick in stride(from: Int64(0), to: ticks, by: Int(REPEAT)) {
+            submit(card, card, base + tick, orders: false, fullScreen: true)
+        }
+        base += ticks
+        continue
+    }
+    guard !piece.panels.isEmpty else { fail("piece \(number) has no panels") }
     var game: CVPixelBuffer?, frames: Frames?, ahead: (Double, CVPixelBuffer)?
     if let still = piece.still { game = picture(still) } else {
         // The picture on show at `from` may be older than it.

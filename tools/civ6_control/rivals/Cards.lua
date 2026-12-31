@@ -345,7 +345,8 @@ local function betterCards(player, culture, job, asleep, previous)
     -- if the rival is out of Envoys (CityStates.lua:635).
     local idleLeague = held.POLICY_DIPLOMATIC_LEAGUE and read(read(player, "GetInfluence"), "GetTokensToGive") == 0
     local settlerSlot, limes
-    for _, slot in pairs(slots) do
+    for i = 0, total - 1 do
+        local slot = slots[i]
         local name = slot.row and slot.row.PolicyType
         if name == "POLICY_LIMES" and (slot.kind == "SLOT_MILITARY" or slot.kind == "SLOT_WILDCARD") then
             limes = slot

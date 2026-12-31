@@ -115,7 +115,7 @@ systemd unit or a `while` wrapper works the same way.
 
 **Operator-requested simulation requirement:** every turn the exhibition plays
 must be shown in at least one complete frame before the simulation advances.
-At Max Speed caps of **2 turns/s and slower** (2 and 1 turns/s, then 2, 5 and
+At speed ceilings of **2 turns/s and slower** (2 and 1 turns/s, then 2, 5 and
 10 s/turn; these were Blitz, Fast, Standard and Slow), “turn” here means each
 living player's completed turn: major players in seat order, then city-states,
 then Free Cities/barbarians. That makes each civilization's unit movement

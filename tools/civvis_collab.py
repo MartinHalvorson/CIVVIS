@@ -5419,7 +5419,7 @@ def start_task(args: argparse.Namespace) -> int:
               "fleet account (this clone only; the machine's own identity is untouched)")
     install_push_guard(root)
     # The task needs a fresh origin/main and the usual safeguards on main.
-    # Only manual and scheduled refreshes need to inspect every agent's files.
+    # Only a refresh somebody asked for needs to inspect every agent's files.
     report = refresh_repository(root, wait_seconds=30.0, check_other_changes=False)
     dirty_main = report.get("main_dirty")
     failure = (
@@ -7091,6 +7091,11 @@ def refresh_command(args: argparse.Namespace) -> int:
         root,
         wait_seconds=0.0 if args.scheduled else 30.0,
         scheduled=bool(args.scheduled),
+        # Nobody reads what the timer finds in other worktrees' files: `doctor`
+        # takes only their distances from it. On a 4 GB laptop with Civ VI open,
+        # 26 of these scans ran for over ten minutes and a round took three
+        # times as long.
+        check_other_changes=not args.scheduled,
     )
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
@@ -7102,6 +7107,34 @@ def refresh_command(args: argparse.Namespace) -> int:
     ):
         print_refresh_report(report)
     return 1 if report.get("fetch_error") or report.get("main_update_error") else 0
+
+
+def service_python() -> str:
+    """The interpreter a background service starts with.
+
+    `sys.executable` is the name this command was started by, and a service keeps
+    it for weeks. On 2026-12-30 a session had put a `python3` link in its own folder
+    under /tmp, and the memory guard, the cache pruner, the ladder watchdog, the
+    ledger publisher and the freshness refresh of that Mac were all rewritten to
+    start through it: they would have died with the folder. A link, or a virtual
+    environment, in a temporary folder is followed to the first name outside one.
+    Any other name is kept, for a package manager's link outlives its versions.
+    """
+    temporary = {os.path.realpath(folder) for folder in
+                 (tempfile.gettempdir(), "/tmp", "/var/tmp", "/var/folders")}
+
+    def passing(name: str) -> bool:
+        folder = os.path.realpath(os.path.dirname(name))
+        return any(folder == root or folder.startswith(root + os.sep) for root in temporary)
+
+    name = sys.executable
+    for _ in range(16):
+        if not passing(name):
+            return name
+        if not os.path.islink(name):
+            break
+        name = os.path.join(os.path.dirname(name), os.readlink(name))
+    return sys.executable
 
 
 def install_managed_freshness_worker(repo: Path) -> Path:
@@ -7154,7 +7187,7 @@ def macos_freshness_command(repo: Path, worker: Path) -> List[str]:
     label = freshness_service_label(repo)
     refresh = shlex.join(
         [
-            sys.executable,
+            service_python(),
             str(worker),
             "refresh",
             "--scheduled",
@@ -7212,7 +7245,7 @@ def systemd_freshness_units(repo: Path, worker: Path) -> Tuple[bytes, bytes]:
     command = " ".join(
         systemd_quote(value)
         for value in (
-            sys.executable,
+            service_python(),
             str(worker),
             "refresh",
             "--scheduled",
@@ -7264,7 +7297,7 @@ def vbscript_string(value: str) -> str:
 def windows_freshness_launcher_data(repo: Path, worker: Path) -> bytes:
     command = subprocess.list2cmdline(
         (
-            sys.executable,
+            service_python(),
             str(worker),
             "refresh",
             "--scheduled",
@@ -7355,7 +7388,7 @@ def macos_memguard_plist(guard: Path) -> bytes:
     arguments = "".join(
         f"\n\t\t<string>{value}</string>"
         for value in (
-            sys.executable,
+            service_python(),
             str(guard),
             "--hard-gb",
             MEMGUARD_HARD_GB,
@@ -7525,7 +7558,7 @@ def macos_ladder_watchdog_plist(
     wrapper = () if wrapper_path is None else ("--supervisor", str(wrapper_path))
     arguments = "".join(
         f"\n\t\t<string>{value}</string>"
-        for value in (sys.executable, str(watchdog),
+        for value in (service_python(), str(watchdog),
                       "--stale-hours", LADDER_STALE_HOURS, *wrapper)
     )
     return (
@@ -7666,7 +7699,7 @@ def installed_ledger_publisher_is_durable(path: Path) -> bool:
 
 def ledger_publish_command(ladder: Path) -> List[str]:
     return [
-        sys.executable,
+        service_python(),
         str(ladder),
         "publish-pending",
         "--all-lanes",
@@ -7973,7 +8006,7 @@ def macos_cache_prune_plist(pruner: Path) -> bytes:
     logs = Path.home() / "Library" / "Logs" / "civvis-cache-prune.log"
     arguments = "".join(
         f"\n\t\t<string>{value}</string>"
-        for value in (sys.executable, str(pruner))
+        for value in (service_python(), str(pruner))
     )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

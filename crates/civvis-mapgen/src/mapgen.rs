@@ -2581,6 +2581,12 @@ pub fn generate_with_script_and_leader_starts(
         );
         return (wm, spawns);
     }
+    // --- the land nobody can see (`mapgen/ice.rs`). What lies under the ice
+    // of the Earth is known.
+    if poles.has_poles() && !script.is_battlefield() && !script.is_fixed_geography() {
+        let under = ice::land_under_ice(&wm, rows, &mut rng.clone());
+        wm.polar_land = std::sync::Arc::new(under);
+    }
     (wm, spawns)
 }
 

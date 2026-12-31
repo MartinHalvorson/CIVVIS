@@ -287,16 +287,19 @@ fn simultaneous_commit_rechecks_a_prisoner_trade_even_if_the_plan_submits_it() {
         }
         g.turn = 60;
         let spy = prisoner(&mut g);
+        let request = DealItems {
+            captured_spies: vec![spy],
+            ..Default::default()
+        };
+        let worth = g.receive_items_value(0, 1, &request);
+        let cost = g.give_items_cost(1, 0, &request);
         let order = Action::Trade {
             player: 1,
             offer: Box::new(DealItems {
-                gold: 200.0,
+                gold: ((worth + cost) / 2.0).round(),
                 ..Default::default()
             }),
-            request: Box::new(DealItems {
-                captured_spies: vec![spy],
-                ..Default::default()
-            }),
+            request: Box::new(request),
         };
         let mut board: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
         let mut plans = [Pending(Some(order)), Pending(None)];

@@ -235,7 +235,7 @@ class RivalsBuild(unittest.TestCase):
             "JackOfAllTrades",
             "ForwardSettle",
             "HammerTime",
-            "MoonshotMaven",
+            "MoonshotFactory",
             "CultureShock",
             "LeapOfFaith",
             "SwingVote",
@@ -1493,7 +1493,7 @@ class NativeLists(unittest.TestCase):
                 ("foundry", "Industry (formerly ProdMaxxer):"),
                 ("holy", "Religion (formerly HolyRoller):"),
                 ("tourist", "Culture (formerly TouristTrap):"),
-                ("moonshot", "Science:"),
+                ("moonshot", "Science (formerly MoonshotMaven):"),
                 ("swing", "Diplomacy:"),
                 ("siege", "Domination:"),
             ):
@@ -1550,6 +1550,41 @@ class NativeLists(unittest.TestCase):
                     "CIVVIS_FEARS_LEADER_MOD_ALT_ROME",
                 },
             )
+
+    def test_mp_determinism_and_autosave_rewind_safety(self):
+        work_lua = (rivals.SOURCE / "Work.lua").read_text(encoding="utf-8")
+        cities_lua = (rivals.SOURCE / "Cities.lua").read_text(encoding="utf-8")
+        cards_lua = (rivals.SOURCE / "Cards.lua").read_text(encoding="utf-8")
+        crew_lua = (rivals.SOURCE / "Crew.lua").read_text(encoding="utf-8")
+        settle_lua = (rivals.SOURCE / "Settle.lua").read_text(encoding="utf-8")
+        deals_lua = (rivals.SOURCE / "Deals.lua").read_text(encoding="utf-8")
+
+        # 1. Work.lua: pantheon ties break deterministically by lowest Belief Index,
+        # and denied/barred caches clear on autosave rewind.
+        self.assertIn("value == best and choice and row.Index < choice.Index", work_lua)
+        self.assertIn("if turn and denied._turn and turn < denied._turn then denied = {} end", work_lua)
+        self.assertIn("if turn and barred._turn and turn < barred._turn then barred = {} end", work_lua)
+
+        # 2. Cities.lua: powerPlants is an ordered array (no pairs(powerPlants) hash walk
+        # or overwriting an active power plant), Statue placement picks lowest plot index
+        # instead of arbitrary next(), and holdOn/directCities purge future-turn caches on rewind.
+        self.assertNotIn(" in pairs(powerPlants)", cities_lua)
+        self.assertIn(" in ipairs(powerPlants)", cities_lua)
+        self.assertIn('{"BUILDING_COAL_POWER_PLANT", "RESOURCE_COAL"}', cities_lua)
+        self.assertNotIn("next(offer and offer[CityOperationResults.PLOTS]", cities_lua)
+        self.assertIn("if now < last.turn then", cities_lua)
+        self.assertIn("if now and citiesTurn and now < citiesTurn then", cities_lua)
+
+        # 3. Cards.lua: 0-indexed policy slots iterate 0..total-1 instead of pairs(slots).
+        self.assertNotIn(" in pairs(slots)", cards_lua)
+
+        # 4. Crew.lua, Settle.lua & Deals.lua: autosave rewind purges future-turn state.
+        self.assertIn("if own.turn and turn < own.turn then", crew_lua)
+        self.assertIn("if crewTurn and turn < crewTurn then refused, aims, sent = {}, {}, {} end", crew_lua)
+        self.assertIn("counted[id].turn <= turn", settle_lua)
+        self.assertIn("if settleTurn and turn < settleTurn then", settle_lua)
+        self.assertIn("value == best.value and place.index < best.index", settle_lua)
+        self.assertIn("asked, vetoed, dealTurn = {}, {}, turn", deals_lua)
 
 
 if __name__ == "__main__":

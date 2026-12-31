@@ -56,6 +56,7 @@ fn line_of(class: &str) -> &'static [&'static str] {
         "PROMOTION_CLASS_NAVAL_RAIDER" => &["privateer", "submarine", "nuclear_submarine"],
         "PROMOTION_CLASS_AIR_FIGHTER" => &["biplane", "fighter", "jet_fighter"],
         "PROMOTION_CLASS_AIR_BOMBER" => &["bomber", "jet_bomber"],
+        "PROMOTION_CLASS_RANGED_CAVALRY" => &["saka_horse_archer", "keshig"],
         _ => &[],
     }
 }
@@ -91,19 +92,34 @@ pub(super) fn by_strength(rules: &Rules, combat: f64, ranged: f64) -> Option<&'s
     nearest(rules, line, combat, ranged)
 }
 
-/// The one of `line` whose strength is nearest: by its shot if it has one. Of two
-/// as near, the stronger.
+/// The one of `line` whose strength is nearest: by its shot if it has one
+/// (using ranged or bombard strength for siege/bomber classes, and falling back
+/// to melee combat strength when no stand-in in the class shoots). Of two as
+/// near, the stronger.
 fn nearest(rules: &Rules, line: &[&'static str], combat: f64, ranged: f64) -> Option<&'static str> {
     let shoots = ranged > 0.0;
-    let strength = if shoots { ranged } else { combat };
+    let shot_of = |spec: &crate::rules::UnitSpec| spec.ranged_strength.max(spec.bombard_strength);
+    let any_shoots = shoots
+        && line
+            .iter()
+            .filter_map(|&name| rules.units.get(name))
+            .any(|spec| shot_of(spec) > 0.0);
+    let use_ranged = shoots && any_shoots;
+    let strength = if use_ranged {
+        ranged
+    } else if combat > 0.0 {
+        combat
+    } else {
+        ranged
+    };
     if strength.is_nan() || strength <= 0.0 {
         return None;
     }
     line.iter()
         .filter_map(|&name| {
             let spec = rules.units.get(name)?;
-            let own = if shoots {
-                spec.ranged_strength
+            let own = if use_ranged {
+                shot_of(spec)
             } else {
                 spec.strength
             };
