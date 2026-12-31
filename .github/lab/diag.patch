@@ -1,16 +1,3 @@
-diff --git a/crates/civvis-world/src/world.rs b/crates/civvis-world/src/world.rs
-index ea05bd03cc..a5d26eac7d 100644
---- a/crates/civvis-world/src/world.rs
-+++ b/crates/civvis-world/src/world.rs
-@@ -409,7 +409,7 @@ fn next_tile_memory_epoch() -> u64 {
-     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
- }
- 
--const TILE_MEMORY_WRITE_LOG: usize = 64;
-+const TILE_MEMORY_WRITE_LOG: usize = 4096;
- 
- /// JSON cannot directly encode tuple-keyed maps. Keep fast position lookup at
- /// runtime while serializing player map memory as a stable list of snapshots.
 diff --git a/src/game.rs b/src/game.rs
 index bd6d2fa3c1..c63084e940 100644
 --- a/src/game.rs
@@ -24,6 +11,23 @@ index bd6d2fa3c1..c63084e940 100644
  pub use host_policy_windows::HostPolicyWindow;
  pub use native_settlement_loyalty::NativeSettlementPressure;
  use serde::{Deserialize, Serialize};
+diff --git a/src/game/city.rs b/src/game/city.rs
+index 949711379a..2fe0bf17e0 100644
+--- a/src/game/city.rs
++++ b/src/game/city.rs
+@@ -5214,6 +5214,12 @@ impl Game {
+         }
+     }
+ 
++    pub(super) fn lab_incoming(&self, cid: u32) -> (bool, f64, f64, Yields) {
++        let city = &self.cities[&cid];
++        let player = &self.players[city.owner];
++        self.scan_city_routes_for_yields(cid, city, player, CityYieldNames::get())
++    }
++
+     #[inline(never)]
+     fn scan_city_routes_for_yields(
+         &self,
 diff --git a/src/game/pathfinding/roads.rs b/src/game/pathfinding/roads.rs
 index dfa04bde58..000da4a5db 100644
 --- a/src/game/pathfinding/roads.rs
@@ -101,7 +105,7 @@ index dfa04bde58..000da4a5db 100644
      }
  
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 62237084f7..678f64e98d 100644
+index 62237084f7..56d0788b3d 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
 @@ -690,6 +690,65 @@ fn public_rate_audit_enabled() -> bool {
@@ -662,7 +666,7 @@ index 62237084f7..678f64e98d 100644
                          return false;
                      }
                      cached.view_tiles = view.map.tiles.clone();
-@@ -4706,6 +5060,7 @@ impl Game {
+@@ -4706,11 +5060,13 @@ impl Game {
          }
          let slot = cache.view_modeled[pid].get_or_insert_with(CachedViewModeled::default);
          let reset_all = |slot: &mut CachedViewModeled, cur_chain: u64| {
@@ -670,7 +674,52 @@ index 62237084f7..678f64e98d 100644
              slot.rivals.clear();
              slot.last_view_tiles_chain = cur_chain;
          };
-@@ -4804,6 +5159,9 @@ impl Game {
+         if slot.rules_ptr != rules_ptr {
+             slot.rules_ptr = rules_ptr;
++            why::count("vall rules", 1);
+             return reset_all(slot, cur_chain);
+         }
+         if slot.last_view_tiles_chain == cur_chain {
+@@ -4721,6 +5077,7 @@ impl Game {
+         if let Some(delta) = view_tiles_delta.filter(|d| d.prev_chain == slot.last_view_tiles_chain)
+         {
+             if delta.force_global_reset {
++                why::count("vall delta_global", 1);
+                 return reset_all(slot, cur_chain);
+             }
+             delta_entries_opt = Some(delta.entries.as_slice());
+@@ -4734,6 +5091,7 @@ impl Game {
+             delta_entries_opt = None;
+             single_writes_opt = Some(w);
+         } else {
++            why::count("vall no_history", 1);
+             return reset_all(slot, cur_chain);
+         }
+         slot.last_view_tiles_chain = cur_chain;
+@@ -4796,6 +5154,22 @@ impl Game {
+                         & VIEW_T_PASSABLE)
+                         == 0));
+             if global_impact {
++                let what = if tile.submerged {
++                    "submerged".to_string()
++                } else if tile.improvement == Some(feitoria) {
++                    "feitoria".to_string()
++                } else if is_national_park && owner_city_obj.is_none() {
++                    "park".to_string()
++                } else if monopolies_mode && any_non_bonus {
++                    "monopolies".to_string()
++                } else {
++                    format!(
++                        "walk {} {:?}",
++                        tile.terrain.as_str(),
++                        tile.feature.map(|f| f.as_str().to_string())
++                    )
++                };
++                why::count(&format!("vall {what}"), 1);
+                 return reset_all(slot, cur_chain);
+             }
+             let minor_suz = minor_owner.and_then(|m| view.suzerain_of(m));
+@@ -4804,6 +5178,9 @@ impl Game {
                  for city in [owner_city_obj, old_owner_city_obj].into_iter().flatten() {
                      if city.owner != pid {
                          if let Some(entry) = slot.rivals.get_mut(city.owner) {
@@ -680,7 +729,7 @@ index 62237084f7..678f64e98d 100644
                              *entry = None;
                          }
                      }
-@@ -4836,6 +5194,16 @@ impl Game {
+@@ -4836,6 +5213,16 @@ impl Game {
                              .any(|cid| view.wdist_capped(view.cities[cid].pos, pos, 5) <= 5)
                      });
                      if nearby {
@@ -697,7 +746,7 @@ index 62237084f7..678f64e98d 100644
                          *entry = None;
                      }
                  }
-@@ -4902,9 +5270,9 @@ impl Game {
+@@ -4902,9 +5289,9 @@ impl Game {
          rctx: &ViewRivalStampCtx,
          need_follower_counts: bool,
      ) -> u64 {
@@ -710,7 +759,7 @@ index 62237084f7..678f64e98d 100644
          let handicap_hash = if !view.seat_cheat_levels.is_empty() {
              Self::hash_yields(view.handicap_yield_pct(other))
          } else if !view.takes_handicap(other) || view.is_human_seat(other) {
-@@ -4920,6 +5288,8 @@ impl Game {
+@@ -4920,6 +5307,8 @@ impl Game {
              }
          };
          h.u64(handicap_hash);
@@ -719,7 +768,7 @@ index 62237084f7..678f64e98d 100644
          let p = &view.players[other];
          h.bytes(p.civ.as_bytes());
          h.bool(p.alive);
-@@ -4956,11 +5326,15 @@ impl Game {
+@@ -4956,11 +5345,15 @@ impl Game {
              let faith = view.majority_religion_of(other).unwrap_or_default();
              h.bytes(faith.as_bytes());
          }
@@ -735,7 +784,7 @@ index 62237084f7..678f64e98d 100644
          let mut allied_or_routed_with_pid = rctx.routed_with_pid[other];
          if let Some(al) = p.alliances.get(&pid) {
              let active = al.ends > view.turn;
-@@ -4973,6 +5347,8 @@ impl Game {
+@@ -4973,6 +5366,8 @@ impl Game {
          } else {
              h.u64(0);
          }
@@ -744,7 +793,7 @@ index 62237084f7..678f64e98d 100644
          let suzerain = if p.is_city_state() {
              rctx.suzerain_of_minor[other]
          } else {
-@@ -4984,8 +5360,14 @@ impl Game {
+@@ -4984,8 +5379,14 @@ impl Game {
              h.u64(rctx.at_war_stamp[s].finish());
              view.hash_a_suzerains_sight(&mut h, s);
          }
@@ -759,7 +808,7 @@ index 62237084f7..678f64e98d 100644
          if allied_or_routed_with_pid {
              h.u64(own_rates_stamp.unwrap_or(u64::MAX));
              if own_rates_stamp.is_none() {
-@@ -4993,15 +5375,39 @@ impl Game {
+@@ -4993,15 +5394,39 @@ impl Game {
                  h.u64(view.cities.generation());
              }
          }
@@ -802,7 +851,31 @@ index 62237084f7..678f64e98d 100644
      }
  
      #[inline(never)]
-@@ -5155,6 +5561,23 @@ impl Game {
+@@ -5076,9 +5501,21 @@ impl Game {
+                     &mut known,
+                 );
+             }
+-            (own_cities.iter().zip(known))
++            let modeled: Vec<(u32, crate::rules::Yields)> = (own_cities.iter().zip(known))
+                 .map(|(&cid, known)| (cid, known.unwrap_or_else(|| view.city_yields(cid))))
+-                .collect()
++                .collect();
++            let would =
++                own_city_bridge::WOULD.with(|would| std::mem::take(&mut *would.borrow_mut()));
++            for (&(cid, modeled), observed) in modeled.iter().zip(observed_own) {
++                if let Some(same_pay) = would.get(&cid) {
++                    let same = modeled == *observed;
++                    why::count(
++                        &format!("ownroute pay_same {same_pay} yields_same {same}"),
++                        1,
++                    );
++                }
++            }
++            modeled
+         };
+         self.audit_own_yields(view, pid, &modeled_own, carry_yields);
+ 
+@@ -5155,6 +5592,23 @@ impl Game {
                          rate
                      })
              };
@@ -827,10 +900,21 @@ index 62237084f7..678f64e98d 100644
                  if public_rate_audit_enabled() {
                      let mut check = view.clone();
 diff --git a/src/game/player_view/own_city_bridge.rs b/src/game/player_view/own_city_bridge.rs
-index d819b8aa72..e506ffdfc5 100644
+index d819b8aa72..2785186515 100644
 --- a/src/game/player_view/own_city_bridge.rs
 +++ b/src/game/player_view/own_city_bridge.rs
-@@ -34,13 +34,16 @@ impl<'a> OwnCityBridge<'a> {
+@@ -6,6 +6,10 @@
+ 
+ use super::*;
+ 
++thread_local! {
++    pub(super) static WOULD: RefCell<BTreeMap<u32, bool>> = const { RefCell::new(BTreeMap::new()) };
++}
++
+ /// The board's answers for `pid`'s own cities. It opens only where nothing that
+ /// reaches a whole empire sets the view apart from the board.
+ pub(super) struct OwnCityBridge<'a> {
+@@ -34,13 +38,16 @@ impl<'a> OwnCityBridge<'a> {
          walks_posts: bool,
          luxuries: Option<&BTreeMap<u32, i64>>,
      ) -> Option<Self> {
@@ -847,7 +931,7 @@ index d819b8aa72..e506ffdfc5 100644
              return None;
          }
          for minor in board.players.iter().filter(|m| m.is_city_state()) {
-@@ -49,6 +52,7 @@ impl<'a> OwnCityBridge<'a> {
+@@ -49,6 +56,7 @@ impl<'a> OwnCityBridge<'a> {
              // and pays for its Envoys there.
              let unseen_fall = minor.alive != view.players[minor.id].alive;
              if (led == Some(pid) || seen_led == Some(pid)) && (led != seen_led || unseen_fall) {
@@ -855,7 +939,7 @@ index d819b8aa72..e506ffdfc5 100644
                  return None;
              }
              let envoys = board.envoys_at(pid, minor.id);
-@@ -57,6 +61,7 @@ impl<'a> OwnCityBridge<'a> {
+@@ -57,6 +65,7 @@ impl<'a> OwnCityBridge<'a> {
                      && (unseen_fall
                          || board.is_at_war(pid, minor.id) != view.is_at_war(pid, minor.id)))
              {
@@ -863,7 +947,7 @@ index d819b8aa72..e506ffdfc5 100644
                  return None;
              }
          }
-@@ -70,7 +75,10 @@ impl<'a> OwnCityBridge<'a> {
+@@ -70,7 +79,10 @@ impl<'a> OwnCityBridge<'a> {
                  let range = wonder.and_then(|w| w.effects.get("improvement_amenity_range"));
                  Some((temple, range.map_or(0, |range| *range as i32)))
              }
@@ -875,7 +959,7 @@ index d819b8aa72..e506ffdfc5 100644
          };
          Some(Self {
              board,
-@@ -98,6 +106,10 @@ impl<'a> OwnCityBridge<'a> {
+@@ -98,6 +110,10 @@ impl<'a> OwnCityBridge<'a> {
      ) {
          let share = |split: &BTreeMap<u32, i64>, cid| split.get(&cid).copied().unwrap_or(0);
          for ((&cid, &yields), known) in cities.iter().zip(observed).zip(known) {
@@ -886,17 +970,27 @@ index d819b8aa72..e506ffdfc5 100644
              if known.is_some()
                  || share(&self.luxuries, cid) != share(view_luxuries, cid)
                  || !self.pays_the_same(view, cid)
-@@ -129,6 +141,9 @@ impl<'a> OwnCityBridge<'a> {
+@@ -129,8 +145,17 @@ impl<'a> OwnCityBridge<'a> {
          });
          // Reyna is paid for the routes that only cross her city, and the view
          // leaves out those the player does not see.
+-        if foreign_route || board.foreign_routes_through(city) != view.foreign_routes_through(city)
+-        {
++        let mut would = None;
 +        if foreign_route {
 +            super::why::count("own city route", 1);
++            let pay = |g: &Game| {
++                let mut sent = crate::rules::Yields::default();
++                g.add_trade_route_yields(cid, &g.cities[&cid], &mut sent, None);
++                (sent, g.lab_incoming(cid))
++            };
++            would = Some(pay(board) == pay(view));
 +        }
-         if foreign_route || board.foreign_routes_through(city) != view.foreign_routes_through(city)
-         {
++        if board.foreign_routes_through(city) != view.foreign_routes_through(city) {
              return false;
-@@ -145,6 +160,41 @@ impl<'a> OwnCityBridge<'a> {
+         }
+         let tiles = board.map.tiles.values().as_slice();
+@@ -145,6 +170,41 @@ impl<'a> OwnCityBridge<'a> {
          let mut same = |index: usize| {
              let (word, bit) = (index / 64, 1 << (index % 64));
              if same_tiles[word] & bit == 0 {
@@ -938,7 +1032,7 @@ index d819b8aa72..e506ffdfc5 100644
                  if !self.shows(&tiles[index], &seen[index])
                      || self.pays_by_unseen_buildings(&tiles[index])
                  {
-@@ -161,6 +211,7 @@ impl<'a> OwnCityBridge<'a> {
+@@ -161,6 +221,7 @@ impl<'a> OwnCityBridge<'a> {
              built.all(|at| board.map.tiles.index_of(*at).is_some_and(&mut same))
          };
          if board.city_has_palace(city) && !same_abroad() {
@@ -946,7 +1040,7 @@ index d819b8aa72..e506ffdfc5 100644
              return false;
          }
          let mut same_land = |at: &Pos| {
-@@ -170,9 +221,18 @@ impl<'a> OwnCityBridge<'a> {
+@@ -170,9 +231,28 @@ impl<'a> OwnCityBridge<'a> {
                      && !self.reached_by_an_unshared_temple(*at, &tiles[index])
              })
          };
@@ -955,6 +1049,16 @@ index d819b8aa72..e506ffdfc5 100644
              && (city.districts.0.iter()).all(|(_, at)| at.iter().all(&mut same_land))
 -            && city.wonders.values().all(&mut same_land)
 +            && city.wonders.values().all(&mut same_land);
++        if let Some(same_pay) = would {
++            super::why::count(
++                &format!("own route pay_same {same_pay} land_same {same}"),
++                1,
++            );
++            if same {
++                WOULD.with(|would| would.borrow_mut().insert(cid, same_pay));
++            }
++            return false;
++        }
 +        super::why::count(
 +            if same {
 +                "own city same"
