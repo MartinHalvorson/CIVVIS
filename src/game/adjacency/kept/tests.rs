@@ -6,6 +6,9 @@ use crate::Pos;
 
 const CAMPUS: &str = "campus";
 
+/// What is done to a neighbour, and how many of a kind there are then.
+type Change = (&'static str, fn(&mut Tile), Kinds, usize);
+
 /// Two Roman cities, and flat ground of the first one's around a district far from both.
 fn board(district: &str) -> (Game, Pos, [u32; 2]) {
     let mut g = Game::new_full(2, 28, 18, 91_779, 200, 0, false);
@@ -77,7 +80,7 @@ fn an_answer_is_kept_until_a_neighbor_changes() {
     g.map.tiles.get_mut(&far.unwrap()).unwrap().hills = true;
     assert_eq!(ask(&g, site), (empty, true));
 
-    let changes: [(&str, fn(&mut Tile), Kinds, usize); 5] = [
+    let changes: [Change; 5] = [
         (
             "a mountain",
             |it| it.terrain = crate::name!("mountain"),
