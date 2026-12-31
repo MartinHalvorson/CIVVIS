@@ -1,0 +1,5 @@
+group,idx,frame,tag,t,gold,income,coal,rate,quote,dark,plants,in_reach,buildable,net,gross,powered,oil,oilrate,oilplants,drops,extras,ask,seller,listed,peace,amount,cap
+dev,333,0,civvis-t11-20261229T042750Z,146,392,114.688,0,3,85,2,3,2,0,2,6,6,7,3,0,1,0,1,5,85,1,20,615
+dev,339,0,civvis-t11-20261229T042750Z,149,215,99.3594,0,3,85,3,3,3,0,3,8,5,10,3,0,1,0,1,5,85,1,20,615
+dev,394,0,civvis-t11-20261229T042750Z,170,269,104.484,0,3,85,3,3,2,0,3,7,6,17,3,0,1,0,1,5,85,1,20,620
+dev,359,0,civvis-t11-20261216T081546Z,146,376,216.684,0,4,15,3,2,3,3,4,7,4,12,6,0,0,0,1,4,15,1,15,495

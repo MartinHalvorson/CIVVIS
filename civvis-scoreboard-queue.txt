@@ -5,7 +5,6 @@
 # 2026-12-29 round 3: the 18 games that narrow Deity v Immortal most (greedy on the site's own fit, at most 4 of a kind), random leaders
 # 2026-12-30: 3 games lost to the locked screen (timed out, on no ledger), put back
 # 2026-12-29 Elo round 2 (The op's goal: accurate, sensible tables): every strategy once at each level, same builds, random leaders
-civvis c6 DIFFICULTY_DEITY rhai-5
 # 2026-12-30: game 20261231T054706Z hung at turn 70 (unfinished, unrated), put back
 diplomatic c6 DIFFICULTY_IMMORTAL rhai-5
 # Stock run 20261231 (06:25 UTC), block A. T11 standard, separate no-diplo, no-diplo/religion and duels. Keep prior deals in order.
