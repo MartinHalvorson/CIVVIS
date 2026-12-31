@@ -82,6 +82,20 @@ const LARGE_NOBARB_BBG_PACT_BAR_PRESSURE: i32 = 12;
 const LARGE_NOBARB_KEEP_WAR_PRESSURE: i32 = 60;
 const LARGE_NOBARB_KEEP_WAR_TOURISTS: i64 = 15;
 
+/// The same three for a person: percent of the race from which its leader is answered,
+/// percent at which there is war, and visitors that make it a race.
+const PERSON_ANSWERED_AT: (i64, i64, i64) = (10, 10, 3);
+
+/// From where on the Culture race of `rival` is answered and fought, and with how many
+/// visitors.
+fn answered_at(g: &Game, rival: usize) -> (i64, i64, i64) {
+    if g.is_human_seat(rival) {
+        PERSON_ANSWERED_AT
+    } else {
+        (LEADER_AT_PERCENT, WAR_AT_PERCENT, WAR_AT_VISITORS)
+    }
+}
+
 impl AdvancedAi {
     /// Whether we are a rival in a live game and `rival` is a person who runs away
     /// with it: they know more than anybody else, us included. Never in a duel or
@@ -187,11 +201,11 @@ impl AdvancedAi {
 
     /// Whether the Culture race of `rival` is under way and nobody's is further.
     fn leads_the_culture_race(g: &Game, rival: usize) -> bool {
-        if g.foreign_tourists(rival) < WAR_AT_VISITORS {
+        if g.foreign_tourists(rival) < answered_at(g, rival).2 {
             return false;
         }
         let percent = Self::culture_race_percent(g, rival);
-        percent >= LEADER_AT_PERCENT
+        percent >= answered_at(g, rival).0
             && Self::other_majors(g, rival)
                 .all(|other| percent >= Self::culture_race_percent(g, other))
     }
@@ -232,13 +246,13 @@ impl AdvancedAi {
     /// Percent of the way to a Culture Victory, for a rival far enough along to
     /// be at war with us over it.
     pub(super) fn culture_leader_race(&self, g: &Game, pid: usize, rival: usize) -> Option<i64> {
-        if g.foreign_tourists(rival) < WAR_AT_VISITORS
+        if g.foreign_tourists(rival) < answered_at(g, rival).2
             || !self.answers_the_culture_race_of(g, pid, rival)
         {
             return None;
         }
         let percent = Self::culture_race_percent(g, rival);
-        (percent >= WAR_AT_PERCENT).then_some(percent)
+        (percent >= answered_at(g, rival).1).then_some(percent)
     }
 
     /// Declare the war, or denounce first where no war is legal yet. `true` when
@@ -394,7 +408,7 @@ impl AdvancedAi {
     pub(super) fn culture_leader_war_is_kept(&self, g: &Game, pid: usize, rival: usize) -> bool {
         (self.culture_leader_at_war(g, pid) == Some(rival)
             && (self.space_race_to_fight(g, pid, rival).is_some()
-                || Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT))
+                || Self::culture_race_percent(g, rival) >= answered_at(g, rival).1))
             || self.large_nobarb_culture_runaway_war_kept(g, pid, rival)
     }
 }
