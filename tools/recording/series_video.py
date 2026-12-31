@@ -146,7 +146,7 @@ def brief_holds(gaps, actions):
         if recent and at > last + 4:
             changes[last + 4] = None
             recent = []
-        recent.append({k: event.get(k) for k in ("pid", "turn", "text")})
+        recent.append({k: event.get(k) for k in ("pid", "turn", "text", "from", "to")})
         changes[at] = recent[-5:]
         last = at
     if recent:
