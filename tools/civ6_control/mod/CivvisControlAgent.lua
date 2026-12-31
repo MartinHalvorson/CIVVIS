@@ -39319,6 +39319,11 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	end
 	CivvisFrames.heldFrameReason = nil;
 	CivvisFrames.current = CivvisFrames.current + 1;
+	if cfg.SoloEmbedded == true and CivvisSolo.onlyLearned then
+		CivvisSolo.channel.learns(turn, CivvisFrames.current, CivvisSolo.onlyLearned(player, turn, reason)
+			and CivvisFrames.revealed == 0 and not CivvisFrames.requested
+			and CivvisFrames.contact == nil and not CivvisFrames.peaceShot);
+	end
 	CivvisFrames.reason = reason;
 	CivvisFrames.settled = false;
 	local strikes, revealed = CivvisFrames.strikes, CivvisFrames.revealed;

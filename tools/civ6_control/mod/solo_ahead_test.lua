@@ -333,12 +333,14 @@ do
 	stands("late, an Envoy", function() g.envoys = 1 end)
 	-- Unspent, a title would end the turn by the switch.
 	stands("late, a Governor title", function() g.titles = 1 end, "titles")
+	check("which the small look settles", seat.CivvisSolo.wide, nil)
 	stands("late, a civic", function() g.civic = -1 end)
 	stands("late, the civic after it", function() g.civic = 4 end)
 	stands("late, a build begun", function() city.builds, city.left = 7, 1 end)
 	stands("late, a build that ended in time", function() city.builds = 0 end)
 	stands("late, the next build", function() city.builds, city.left = 7, 5 end)
 	stands("late, a build that ended too soon", function() city.builds = 0 end, "production")
+	check("which takes the whole look", seat.CivvisSolo.wide, true)
 	stands("late, that city's next build", function() city.builds = 7 end)
 	stands("late, a tech begun", function() g.research[1] = 5 end)
 	stands("late, a tech too soon", function() g.research[1] = -1 end)
@@ -350,6 +352,7 @@ do
 	check("no order for the next one", seat.CivvisSolo.unfinished.research, true)
 	stands("late, the person's offer is gone", function() g.offer = 2 end)
 	stands("late, an offer from the person", function() g.offer = 1 end, "offers")
+	check("so does an offer", seat.CivvisSolo.wide, true)
 	-- Another rival's stands for three turns. The next turn's plan answers it.
 	stands("late, an offer from a rival", function() g.X.CivvisSoloMail["3:1"] = { turn = g.turn } end)
 	stands("late, nothing", function() end)
@@ -373,19 +376,66 @@ do
 	local me = seat.Players[1]
 	local function open(name, want) check(name, seat.CivvisSolo.standsOpen(me), want) end
 	open("an attack that leaves nothing open", false)
+	-- A look that is due for nothing but what was learned leaves all else as it is.
+	local late = g.turn
+	local function only(name, reason, want) check("only what was learned: " .. name, seat.CivvisSolo.onlyLearned(me, late, reason), want) end
+	only("a civic is done", "news", true)
+	only("after an attack", "strike", true)
+	only("a title of a village", "title", true)
+	only("ground", "revealed", false)
+	only("a rival met", "contact", false)
+	only("an air raid to finish", "air_assault", false)
+	only("an idle city's look", "production", false)
+	seat.CivvisSolo.wide = true
+	only("not with something else", "news", false)
+	only("which holds for one look", "news", true)
+	late = seat.CivvisFrames.GROUND_LOOKS_TO - 1
+	only("not early in a game", "news", false)
+	late = g.turn
 	city.builds = 0
 	open("a city without a build", true)
+	only("not with a city without a build", "news", false)
 	city.builds, g.civic = 7, -1
 	open("no civic", true)
+	only("the next civic", "strike", true)
 	g.civic, g.research[1] = 4, -1
 	open("no research", true)
 	g.research[1], me.GetTechs = 5, nil
 	open("a seat that cannot be read", true)
+	local cities = me.GetCities
+	me.GetCities = nil
+	only("not where the cities cannot be read", "news", false)
+	me.GetCities = cities
 	g.offer, g.studied = nil, nil
 	seat.CivvisFrames.GROUND_LOOKS_TO = nil
 end
 stands("early again", function() end, "offers")
 stands("early turns look again as ever", function() g.unit(1, 16, 1, 5, 5) end, "units")
+
+-- The board of a look for only what was learned says so, and no other board does.
+do
+	local seat = g.seats[1].env
+	local function asks(name, only, frame, want)
+		local n = #g.asked
+		seat.CivvisSolo.channel.learns(g.turn, 1, only)
+		seat.CivvisSolo.channel.emit("state", { turn = g.turn, frame = frame, government = "G" }, "board " .. g.turn .. "." .. frame)
+		g.draws_(50)
+		local ask = g.asked[n + 1]
+		check(name, ask.seat .. "@" .. ask.turn .. "." .. ask.frame .. " " .. tostring(ask.head:find(',"learned":true}', 1, true) ~= nil),
+			"1@" .. g.turn .. "." .. frame .. " " .. tostring(want))
+	end
+	g.play(1)
+	check("a turn's first board", g.asked[#g.asked].head:find("learned", 1, true), nil)
+	asks("a look for what was learned", true, 1, true)
+	asks("the look after it", nil, 2, false)
+	g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+	g.play(1)
+	asks("a whole look", false, 1, false)
+	g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+	g.play(1)
+	asks("the word of another look does not count", true, 2, false)
+	g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+end
 
 -- The turn opens while the plan is being made. If it stands, the engine goes on.
 g.play(1); g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0

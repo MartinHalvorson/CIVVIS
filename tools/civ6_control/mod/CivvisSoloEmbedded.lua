@@ -840,6 +840,9 @@ do
 					a.spoilt, pending = true, a;
 				end
 			end
+			-- The seat's next board asks for no more than what it has learned
+			-- (`onlyLearned` in CivvisSoloSeat.lua).
+			function port.learns(turn, frame, only) w.learns = only and { turn = turn, frame = frame } or nil; end
 			function port.busy() return live() and pending ~= nil and pending.owner == w; end
 			-- Whether this seat's next board goes to a new engine, which has
 			-- seen nothing of the map (`exportTiles`).
@@ -939,9 +942,11 @@ do
 				w.whole = nil;
 				government(payload);
 				if w.turn ~= open.turn then w.turn, w.spent = open.turn, 0; end
-				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv","table":"%s"%s}',
-					seat, payload.turn, frame, w.plan, w.table, w.ahead and ',"undo":true' or "");
-				w.ahead = nil;
+				local learns = w.learns;
+				local only = learns and learns.turn == payload.turn and learns.frame == frame;
+				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv","table":"%s"%s%s}',
+					seat, payload.turn, frame, w.plan, w.table, w.ahead and ',"undo":true' or "", only and ',"learned":true' or "");
+				w.ahead, w.learns = nil, nil;
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
 					fresh = true, input = table.concat(w.events, "\n", 0) };

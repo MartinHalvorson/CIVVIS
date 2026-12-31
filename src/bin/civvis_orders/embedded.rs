@@ -38,6 +38,10 @@ struct Request {
     /// The turn planned ahead opened differently. Forget that plan first.
     #[serde(default)]
     undo: bool,
+    /// Only a civic, a technology or a Governor title is new since the last look at this
+    /// turn: `decision/learned.rs`.
+    #[serde(default)]
+    learned: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -199,7 +203,7 @@ impl Worker {
             return Err("missing board events".to_owned());
         }
         let compact = matches!(request.format, Output::Tsv);
-        let ahead = request.ahead;
+        let (ahead, learned) = (request.ahead, request.learned);
         if ahead && (slot.is_none() || !compact) {
             return Err("nothing to plan ahead from".to_owned());
         }
@@ -239,7 +243,7 @@ impl Worker {
         drop(bytes);
         let answer = worker
             .session
-            .embedded_turn(stamp, worker.first.seat, compact);
+            .embedded_turn(stamp, worker.first.seat, compact, learned);
         civvis::ai::workshop_boards::forget();
         if ahead {
             if answer.is_err() {

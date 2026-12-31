@@ -1205,6 +1205,30 @@ do
 	frames.observe(player, PID, late, true)
 	check("embedded: late, a strike still opens a look", frames.why(), "strike")
 	check("embedded: late, and its board has the ground", told.tiles_delta ~= nil, true)
+	-- What the look is for goes to the engine with the number of its board, and with
+	-- anything else that waits for that board it is a whole one.
+	local only, said = true, nil
+	local learned, learns = CivvisSolo.onlyLearned, CivvisSolo.channel.learns
+	CivvisSolo.onlyLearned = function(_, turn, reason) said = turn .. " " .. reason; return only end
+	local word
+	CivvisSolo.channel.learns = function(turn, frame, yes) word = turn .. "." .. frame .. " " .. tostring(yes) end
+	local function begins(name, want, set)
+		frames.current, frames.revealed, frames.requested, frames.contact, frames.peaceShot = 0, 0, false, nil, nil
+		if set then set() end
+		word = nil
+		check("embedded: it begins, " .. name, frames.begin(player, PID, late, "news"), true)
+		check("embedded: " .. name, word, late .. ".1 " .. tostring(want))
+	end
+	begins("only what was learned", true)
+	check("embedded: asked for its reason", said, late .. " news")
+	begins("a rival met as well", false, function() frames.contact = { subject = 3, turn = late, polls = 0 } end)
+	begins("a peace as well", false, function() frames.peaceShot = true end)
+	begins("an air raid as well", false, function() frames.requested = true end)
+	begins("ground as well", false, function() frames.revealed = 1 end)
+	only = false
+	begins("more than that", false)
+	CivvisSolo.onlyLearned, CivvisSolo.channel.learns = learned, learns
+	frames.current = 0
 	frames.strikes = 0
 	revealed[key(2, 1)] = true
 	frames.observe(player, PID, late - 1, true)

@@ -199,6 +199,7 @@ impl Session {
         stamp: (u32, u32),
         seat: u32,
         compact: bool,
+        learned: bool,
     ) -> Result<String, String> {
         let (snapshot, mut state) = self
             .options
@@ -222,14 +223,12 @@ impl Session {
         if self.before.is_some() {
             self.foresee(&mut board, &mut state);
         }
-        let mut rows = decision::order_rows(
-            &mut board,
-            &mut self.ai,
-            &snapshot,
-            &state,
-            self.options.arm(),
-            &mut self.memory,
-        );
+        let (ai, arm) = (&mut self.ai, self.options.arm());
+        let mut rows = if learned {
+            decision::learned::rows(&mut board, ai, &snapshot, &state, arm, &mut self.memory)
+        } else {
+            decision::order_rows(&mut board, ai, &snapshot, &state, arm, &mut self.memory)
+        };
         board.game.keep_only_who_was_there();
         self.board = Some(board);
         let issued: Vec<_> = rows

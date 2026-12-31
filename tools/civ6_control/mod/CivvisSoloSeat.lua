@@ -974,18 +974,40 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				if not begun then return key; end
 			end
 		end
-		-- Whether something of this seat's stands open: no technology or civic under way, or a
-		-- city without a build, as one that it just took.
+		-- Whether a city of this seat's has no build, as one that it just took. What cannot
+		-- be read here is no reason to do less, below as well.
+		local function idles(player)
+			local ok, idle = pcall(function()
+				local idle = false;
+				each(player, "GetCities", function(city)
+					idle = idle or city:GetBuildQueue():GetCurrentProductionTypeHash() == 0;
+				end);
+				return idle;
+			end);
+			return not ok or idle;
+		end
+		-- Whether something of this seat's stands open: that, or no technology or civic
+		-- under way.
 		function CivvisSolo.standsOpen(player)
 			local ok, open = pcall(function()
-				local open = player:GetTechs():GetResearchingTech() < 0 or player:GetCulture():GetProgressingCivic() < 0;
-				each(player, "GetCities", function(city)
-					open = open or city:GetBuildQueue():GetCurrentProductionTypeHash() == 0;
-				end);
-				return open;
+				return player:GetTechs():GetResearchingTech() < 0 or player:GetCulture():GetProgressingCivic() < 0;
 			end);
-			-- What cannot be read here is no reason to do less.
-			return not ok or open;
+			return not ok or open or idles(player);
+		end
+		-- Whether the late look that is due for `reason` has only this to settle: the next
+		-- technology or civic, the cards that a civic lets a seat change, a Governor title.
+		-- The planner then leaves all else as it is (`decision/learned.rs`), in a fraction of
+		-- the time. Asked once for each look.
+		local LEARNED = { research = true, civic = true, titles = true };
+		function CivvisSolo.onlyLearned(player, turn, reason)
+			local wide = CivvisSolo.wide;
+			CivvisSolo.wide = nil;
+			return patient(turn) and not wide and (reason == "news" or reason == "strike" or reason == "title")
+				and not idles(player);
+		end
+		local function news(key)
+			CivvisSolo.news = key;
+			if not LEARNED[key] then CivvisSolo.wide = true; end
 		end
 		-- After an attack in a late turn: nil asks for the look that every attack has had,
 		-- "wait" is for one that has not landed yet, "over" needs none.
@@ -1073,7 +1095,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).
 		-- True when a plan made ahead stands and is this turn's first answer.
 		function CivvisSolo.foresaw(player, pid, turn)
-			CivvisSolo.news, CivvisSolo.unfinished = nil, {};
+			CivvisSolo.news, CivvisSolo.wide, CivvisSolo.unfinished = nil, nil, {};
 			local channel = CivvisSolo.channel;
 			if reading ~= nil then
 				-- Half of the ground is noted as sent. Send the other half too; the rest
@@ -1099,14 +1121,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				for key, value in pairs(now) do
 					if early.asked[key] ~= value then
 						local ok, later = pcall(waits, player, early, key, value);
-						if not (calm and ok and later) then CivvisSolo.news = key; end
+						if not (calm and ok and later) then news(key); end
 					end
 				end
 				-- A technology or a city still at it after all keeps on: no order from this plan
 				-- (`premature`), and in a late turn that is all.
 				local function unfinished(key)
 					CivvisSolo.unfinished[key] = true;
-					if not calm then CivvisSolo.news = "unfinished"; end
+					if not calm then news("unfinished"); end
 				end
 				if early.finishing.research ~= nil and now.research == tostring(early.finishing.research) then unfinished("research"); end
 				pcall(each, player, "GetCities", function(city)
@@ -1114,7 +1136,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					if early.finishing[id] and city:GetBuildQueue():GetCurrentProductionTypeHash() == early.finishing[id] then unfinished(id); end
 				end);
 				-- A surprise attack is told on the board of the turn itself.
-				if next(ExposedMembers.CivvisSoloOpen.surprises or {}) then CivvisSolo.news = "surprise"; end
+				if next(ExposedMembers.CivvisSoloOpen.surprises or {}) then news("surprise"); end
 				return true;
 			end
 			while channel.busy() do coroutine.yield(); end

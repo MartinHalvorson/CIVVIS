@@ -114,6 +114,12 @@ impl AdvancedAi {
         let production_stands = std::mem::take(&mut self.production_stands);
         let spending_begins = g.log.len();
         self.advanced_research(g, pid, plan);
+        if self.learns {
+            self.govern(g, pid, plan);
+            self.strategic_policies(g, pid, self.policy_lane(plan));
+            self.close_the_turn(g, pid, reviews, early_walls);
+            return;
+        }
         let defense = self.buy_the_defense(g, pid, plan);
         let acropolis_site = self.buy_at_peace(g, pid, plan, defense);
         self.modernize_the_army(g, pid, plan);
