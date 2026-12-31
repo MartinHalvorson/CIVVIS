@@ -102,6 +102,7 @@ fn an_envoy_counts_when_it_is_the_first_the_third_or_the_sixth() {
     let (mut g, _) = three_cities(1);
     let minor = g.players.iter().find(|player| player.is_city_state());
     let minor = minor.unwrap().id;
+    g.players[minor].civ = "Geneva".into();
     g.place_city(minor, (18, 20), None);
     g.players[1].envoys.clear();
     g.players[1].envoys.push((minor, 0));
