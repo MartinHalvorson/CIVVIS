@@ -5116,6 +5116,46 @@ Looked at and left:
   110 ms less layout, but the world came no sooner in six pairs, and 21 to 26 of the site's 126
   symbols change their shape or width. Windows has had its own font named since 2026-12-24.
 
+## Chrome read the shut sections as the page opened (2026-12-31)
+
+A tenth of an opening's work on the page thread was the layout of text and controls nobody could
+see, and no script had asked for it. The deck has nine shut sections with 92 controls in them. The browser hides the body of a shut `<details>` (`content-visibility: hidden`) and does
+not lay it out, unless something asks about an element inside. Two parts of Chrome ask:
+
+- its form filler, about every control, inside `Document::FinishedParsing` and once more after:
+  each section it comes to is styled and laid out for the answer, eight passes in a row, between
+  the first world being drawn and being seen;
+- its page reader (`AIPageContentAgent`), about all the text, once, half a second or so later:
+  1,295 elements styled and 654 boxes laid out in one task, 90 ms at a seventh of an M5 Pro's speed.
+
+A shut section has no body now while the page opens (`display: none`), and both pass it by.
+Fifteen seconds after the page has loaded, or with the first Ctrl+F, the sections are `findable`
+and hidden as before, so the browser's search still finds words in a shut section. That costs
+5 ms for all nine at a seventh of the speed, and Chrome did not come back to read them.
+
+Old and new by turns, game 7, lean, warm visits. The page thread's own processor time at full speed:
+
+| | until the first world, before | after | less in | until turn 8, before | after | less in |
+|---|---:|---:|---:|---:|---:|---:|
+| front page, 1366x768 | 164.5 ms | 157.9 ms | 10 of 12 | 298.9 ms | 274.9 ms | 12 of 12 |
+| front page, a phone's size | 186.3 ms | 173.5 ms | 12 of 12 | 326.9 ms | 300.3 ms | 12 of 12 |
+| Three Fronts, 1366x768 | 183.4 ms | 176.1 ms | 12 of 12 | 332.5 ms | 307.3 ms | 12 of 12 |
+
+By the clock, front page, the middle of 16 pairs:
+
+| | world in sight | sooner in | turn 8 | sooner in |
+|---|---:|---:|---:|---:|
+| a seventh of the speed | 128 ms sooner | 16 of 16 | 208 ms sooner | 16 of 16 |
+| a quarter | 58 ms sooner | 14 of 16 | 102 ms sooner | 14 of 16 |
+
+This is Chrome 159 without a window. Which readers a visitor's browser has is up to the browser;
+one with neither gains nothing and loses nothing. The deck's 87 boxes are where they were, before
+and after the sections are `findable`, at a laptop's and a phone's size, and each section opened
+during the opening and after it shows what it did.
+
+To find such work: no script is named for the pass, so `devtools.timeline` alone says nothing.
+Trace `blink` and `toplevel` as well and read what the pass stands in.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the

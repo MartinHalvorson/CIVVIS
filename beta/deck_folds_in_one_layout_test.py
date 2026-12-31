@@ -89,5 +89,40 @@ class TheDeckUsesIt(unittest.TestCase):
                       function("keepWholePlanetInView", "app_camera.js"))
 
 
+@unittest.skipUnless(NODE, "needs node")
+class AShutSectionWhileThePageOpens(unittest.TestCase):
+    """Chrome lays the hidden body of a shut <details> out for its form filler
+    and its page reader as a page loads: a tenth of an opening's work."""
+
+    def test_it_has_no_body_until_it_is_findable(self):
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn("  #side .sidebar-section:not([open], .findable)::details-content { display: none; }\n", page)
+        # Only the page's scripts say a section is findable: none is from the start.
+        self.assertNotRegex(page, r'class="[^"]*\bfindable\b')
+
+    def test_it_is_findable_after_the_opening_or_when_words_are_sought(self):
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        start = setup.index("const SECTIONS_FINDABLE_AFTER_MS = ")
+        block = setup[start:setup.index("\n// ---- ", start)]
+        out = json.loads(subprocess.run([NODE, "-e", r"""
+const run = act => {
+  const on = {}, sections = [new Set(), new Set()], timers = [];
+  const page = {SIDEBAR_SECTIONS: "deck", document: {querySelectorAll: what => what === "deck" ? sections.map(classList => ({classList})) : []},
+    addEventListener: (what, heard) => { on[what] = heard; }, removeEventListener: (what, heard) => { if (on[what] === heard) delete on[what]; },
+    setTimeout: (work, wait) => timers.push([work, wait])};
+  new Function(...Object.keys(page), BLOCK)(...Object.values(page));
+  act(on, timers);
+  return [sections.map(classes => [...classes].join()).join("|"), "keydown" in on];
+};
+const press = event => run(on => on.keydown(event));
+console.log(JSON.stringify({opening: run(() => {}), loaded: run((on, timers) => { on.load(); if (timers[0][1] < 10000) throw 0; }),
+  later: run((on, timers) => { on.load(); timers[0][0](); }), ctrl: press({key: "f", ctrlKey: true}), cmd: press({key: "F", metaKey: true}),
+  next: press({key: "F3"}), typed: press({key: "f"}), copied: press({key: "c", ctrlKey: true})}));
+""".replace("BLOCK", json.dumps(block))], check=True, capture_output=True, text=True).stdout)
+        unseen, findable = ["|", True], ["findable|findable", False]
+        self.assertEqual(out, {"opening": unseen, "loaded": unseen, "typed": unseen, "copied": unseen,
+                               "later": findable, "ctrl": findable, "cmd": findable, "next": findable})
+
+
 if __name__ == "__main__":
     unittest.main()
