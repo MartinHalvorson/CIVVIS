@@ -1228,10 +1228,12 @@ pub(super) struct StepPosition<'a> {
     pub(super) embarked: bool,
 }
 
-/// Two units for which this is the same pay the same for every step on one board.
+/// Two units for which this is the same pay the same for every step on one board, and the same
+/// cliffs stop them.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct StepPayer {
     terms: StepTerms,
+    climbs_cliffs: bool,
     embarks: bool,
     /// Where the host saw the unit aboard or ashore against what the ground there says.
     seen_otherwise: Option<(Pos, bool)>,
@@ -1940,7 +1942,8 @@ impl Game {
         }
     }
 
-    /// All that a step's price reads of `unit`, and whether the step leads across a shore.
+    /// All that a step's price reads of `unit`, whether the step leads across a shore, and
+    /// whether a cliff ends it.
     pub(super) fn step_payer(&self, unit: &Unit) -> StepPayer {
         let tables = movement_tables(&self.rules);
         let embarks = (tables.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0;
@@ -1950,6 +1953,7 @@ impl Game {
         };
         StepPayer {
             terms: self.step_terms_with_tables(unit, tables),
+            climbs_cliffs: self.climbs_cliffs(unit),
             embarks,
             seen_otherwise: (unit.host_embarked)
                 .filter(|&(pos, embarked)| by_the_ground(pos) != Some(embarked)),
