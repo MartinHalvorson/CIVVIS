@@ -281,6 +281,106 @@ fn a_launched_racer_yields_its_pads_to_the_next() {
     assert_eq!(racers(&ai, &g), [2], "the launched racer is passed over");
 }
 
+/// Under BBG, both rivals with a pad: seat 1's ship is under way, seat 2 has landed three
+/// projects and out-researches it.
+fn bbg_flight() -> (Game, u32, u32) {
+    let (mut g, _, second, rival) = board();
+    g.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    give_pad(&mut g, second);
+    give_pad(&mut g, rival);
+    g.players[2].techs.insert(crate::name!("rocketry"));
+    set_science(&mut g, 2, 900.0);
+    land(&mut g, 1, 4);
+    land(&mut g, 2, 3);
+    set_flight(&mut g, 1, 10.0, 4.0);
+    (g, second, rival)
+}
+
+/// The victory screen's reading of `seat`'s ship, of 50 light-years.
+fn set_flight(g: &mut Game, seat: usize, flown: f64, speed: f64) {
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(seat)
+        .or_default();
+    stats.science_victory_points = Some(flown);
+    stats.science_victory_points_per_turn = Some(speed);
+    stats.science_victory_points_needed = Some(50.0);
+}
+
+#[test]
+fn under_bbg_the_ship_under_way_comes_before_every_other_racer() {
+    // Macedon, 20261231T135110Z: launched on turn 167, won on 173.
+    let ai = seat(true);
+    let (mut g, second, _) = bbg_flight();
+    assert_eq!(racers(&ai, &g), [1, 2]);
+
+    // Our own ship arrives first: seat 1 is nothing to stop.
+    land(&mut g, 0, 4);
+    set_flight(&mut g, 0, 30.0, 5.0);
+    assert!(!racers(&ai, &g).contains(&1));
+    // A ship of ours that stands still wins nothing.
+    set_flight(&mut g, 0, 30.0, 0.0);
+    assert_eq!(racers(&ai, &g)[0], 1);
+
+    // The ship moves, so the pad our board shows pillaged works again.
+    let pad = *g.cities[&second]
+        .districts
+        .get(crate::name!("spaceport"))
+        .expect("seat 1's pad");
+    g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
+    assert_eq!(racers(&ai, &g)[0], 1);
+}
+
+#[test]
+fn a_spy_leaves_the_next_racers_pad_to_stop_the_ship() {
+    let ai = seat(true);
+    let (mut g, second, rival) = bbg_flight();
+    let post = |g: &Game, agent: u32, from: u32| {
+        let racers = ai.seen_pad_racers(g, 0);
+        let legal = g.legal_spy_actions(0, agent);
+        AdvancedAi::seen_pad_post(g, 0, agent, Some(from), &racers, &legal, 0, &[])
+    };
+    let agent = spy(&mut g, rival, true);
+    assert_eq!(post(&g, agent, rival), Some((second, 1)));
+    // A second Spy stays: one is at the ship's only pad.
+    g.spies.get_mut(&agent).unwrap().city = Some(second);
+    let next = spy(&mut g, rival, true);
+    assert_eq!(post(&g, next, rival), None);
+    assert_eq!(post(&g, agent, second), None);
+
+    let mut ai = seat(true);
+    ai.advanced_spies(&mut g, 0, &religion_plan());
+    assert_eq!(mission(&g, agent).as_deref(), Some("disrupt_rocketry"));
+}
+
+#[test]
+fn a_listening_post_of_fifty_turns_is_off_the_menu() {
+    let (mut g, capital, _, _) = board();
+    let agent = spy(&mut g, capital, true);
+    let listens = |g: &Game| {
+        let mut legal = g.legal_spy_actions(0, agent);
+        AdvancedAi::skip_long_listening_posts(g, agent, &mut legal);
+        legal.iter().any(|action| {
+            matches!(action, Action::SpyMission { mission, .. } if mission == "listening_post")
+        })
+    };
+    assert!(listens(&g), "eight standard turns");
+    let offer = crate::game::HostSpyTarget {
+        pos: g.cities[&capital].pos,
+        observed_turn: Some(g.turn),
+        turns: Some(50),
+        ..Default::default()
+    };
+    Arc::make_mut(&mut g.host_unit_facts).insert(
+        agent,
+        HostUnitFacts {
+            spy_missions: Some(["listening_post".to_string()].into()),
+            spy_targets: Some([("listening_post".to_string(), offer)].into()),
+            ..Default::default()
+        },
+    );
+    assert!(!listens(&g));
+}
+
 #[test]
 fn the_racer_ahead_comes_first_and_one_two_behind_not_at_all() {
     let ai = seat(true);

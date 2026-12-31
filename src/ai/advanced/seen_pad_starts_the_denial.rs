@@ -44,8 +44,8 @@
 //! stand a completed Spaceport we have seen (the board carries a foreign
 //! district only once it is complete) and
 //!
-//! - have not launched the Exoplanet Expedition (without BBG nothing at a pad stops a
-//!   launched one; with it a pillaged pad does, see `Game::pad_counts`),
+//! - have not launched the Exoplanet Expedition, unless the game plays by BBG
+//!   (see "A ship under way" below),
 //! - are within one project of the racer that has landed the most and has
 //!   not launched, and
 //! - lead us in the space race: more space progress than ours, or as much and
@@ -91,6 +91,21 @@
 //! The trigger is a rival with a seen Spaceport or its first launch: a
 //! completed pad is the first thing a Spy can act on. It reads the same in
 //! every lane; Religious and Culture seats lose to the same launches.
+//!
+//! ## A ship under way
+//!
+//! Without BBG nothing at a pad stops a launched Expedition. Under BBG the ship, and
+//! each laser station, stands still while the Spaceport of the city that built it is
+//! pillaged (`Game::pad_counts`). In Series 5 Game 12 (`rhai5-ffa-20261231T135110Z`)
+//! three of our ships stood still for that until the end, while Macedon launched on
+//! turn 167 and won on 173. Our five seats had room for 35 Spies. In ten such games
+//! they had room for 382 Spy-turns while a computer player's ship flew, and spent 8 of
+//! them on Disrupt Rocketry at its pads.
+//!
+//! So under BBG a launched racer stays one of the racers, unless our own ship arrives
+//! first. The ship that arrives soonest comes before every other racer, a pad of its
+//! that our board shows pillaged still takes a Spy (it moves, so a pad of its works),
+//! and a Spy leaves the pad of a racer that has not launched to stop it.
 //!
 //! `Kind::OptIn`. With the gene off [`AdvancedAi::seen_pad_racers`] is empty
 //! and every rule below returns before it reads the board.
@@ -140,8 +155,12 @@ impl AdvancedAi {
         {
             return Vec::new();
         }
+        // A ship flies only while its pads stand (BBG): what our board shows pillaged of a
+        // ship that moves is an old sighting.
+        let flies = |racer: usize| Self::spies_stop_its_ship(g, racer);
         let pads_of = |racer: usize| {
-            let mut pads = Self::every_pad_cities(g, pid, &BTreeSet::from([racer]));
+            let threats = BTreeSet::from([racer]);
+            let mut pads = Self::pad_cities(g, pid, &threats, flies(racer));
             pads.retain(|cid| !self.science_denial_refused_pads.contains_key(cid));
             pads
         };
@@ -159,7 +178,7 @@ impl AdvancedAi {
                     && rival.is_major()
                     && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
-                    && !rival.science_projects.contains("exoplanet_expedition")
+                    && (flies(rival.id) || !rival.science_projects.contains("exoplanet_expedition"))
             })
             .map(|rival| rival.id)
             .filter(|rival| {
@@ -192,6 +211,11 @@ impl AdvancedAi {
         // does not mean we lead a Spaceport-holding rival when we hold no
         // Spaceport yet or they already lead in public World Rankings techs.
         let we_clearly_lead = |racer: usize| {
+            if flies(racer) {
+                let ours = Self::science_expedition_clock(g, pid);
+                let theirs = Self::science_expedition_clock(g, racer);
+                return ours.is_some_and(|ours| theirs.is_none_or(|theirs| ours <= theirs));
+            }
             if !Self::seen_pad_we_lead(g, pid, racer) {
                 return false;
             }
@@ -215,10 +239,14 @@ impl AdvancedAi {
             .filter(|racer| stages(*racer) + 1 >= top && !we_clearly_lead(*racer))
             .map(|racer| (racer, level(racer), science(racer)))
             .collect();
+        let clock = |racer: usize| {
+            flies(racer)
+                .then(|| Self::science_expedition_clock(g, racer))
+                .flatten()
+        };
         ranked.sort_by_shared(|left, right| {
-            right
-                .1
-                .cmp(&left.1)
+            Self::compare_expedition_clocks(clock(left.0), clock(right.0))
+                .then_with(|| right.1.cmp(&left.1))
                 .then_with(|| right.2.total_cmp(&left.2))
                 .then_with(|| left.0.cmp(&right.0))
         });
@@ -229,6 +257,15 @@ impl AdvancedAi {
                 (!pads.is_empty()).then_some(SeenPadRacer { racer, pads })
             })
             .collect()
+    }
+
+    /// Whether `racer` has a ship under way that stops while a Spaceport of its is
+    /// pillaged. Only BBG has that rule (`Game::pad_counts`).
+    pub(crate) fn spies_stop_its_ship(g: &Game, racer: usize) -> bool {
+        g.base_ruleset.uses_bbg()
+            && g.players[racer]
+                .science_projects
+                .contains("exoplanet_expedition")
     }
 
     /// The racer whose pad city `cid` is, if any.
@@ -298,8 +335,12 @@ impl AdvancedAi {
         min_stages: usize,
         co_leaders: &[usize],
     ) -> Option<(u32, usize)> {
-        if racers.is_empty() || Self::seen_pad_racer_at(racers, current_city).is_some() {
-            return None;
+        let first = racers.first()?;
+        // Only a ship under way takes a Spy from another racer's pad.
+        if let Some(here) = Self::seen_pad_racer_at(racers, current_city) {
+            if Self::spies_stop_its_ship(g, here) || !Self::spies_stop_its_ship(g, first.racer) {
+                return None;
+            }
         }
         let here = current_city.and_then(|city| g.cities.get(&city));
         let from = here.map(|city| city.pos);

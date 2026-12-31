@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use super::AdvancedAi;
-use crate::game::Game;
+use crate::game::{Action, Game};
 
 impl AdvancedAi {
     pub(crate) fn host_spy_inbound(g: &Game, pid: usize, cid: u32) -> bool {
@@ -19,6 +19,22 @@ impl AdvancedAi {
 
     pub(crate) fn spy_post_is_covered(g: &Game, pid: usize, cid: u32) -> bool {
         Self::spy_holding(g, pid, cid).is_some() || Self::host_spy_inbound(g, pid, cid)
+    }
+
+    /// Drop a Listening Post that would tie the Spy up for more than twelve standard
+    /// turns. BBG makes it last 100 (`sql/Base/Spy.sql`), 50 at Online speed, and the
+    /// rules never call a Spy off: of the 51 posts in ten Series 5 games 45 ran to the
+    /// end, one of them in the city Macedon launched its ship from.
+    pub(super) fn skip_long_listening_posts(g: &Game, spy: u32, legal: &mut Vec<Action>) {
+        let turns = g
+            .spies
+            .get(&spy)
+            .and_then(|agent| g.spy_mission_duration(agent, "listening_post"));
+        if turns.is_some_and(|turns| turns > g.standard_duration(12)) {
+            legal.retain(|action| {
+                !matches!(action, Action::SpyMission { mission, .. } if mission == "listening_post")
+            });
+        }
     }
 
     /// Whether the host lists `mission` on `spy`'s own menu. A spy the host

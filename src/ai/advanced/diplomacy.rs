@@ -2666,6 +2666,7 @@ impl AdvancedAi {
             // the racer's last projects. See `advanced/disrupt_waits_for_the_match_point.rs`.
             let mut legal =
                 self.withhold_early_disrupts(g, spy_id, g.legal_spy_actions(pid, spy_id));
+            Self::skip_long_listening_posts(g, spy_id, &mut legal);
             // `disrupt-from-the-first-landing`: journal a disruption this
             // gene alone leaves on the menu. See
             // `advanced/disrupt_from_the_first_landing.rs`.

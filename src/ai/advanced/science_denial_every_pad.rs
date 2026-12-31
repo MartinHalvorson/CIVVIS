@@ -321,6 +321,16 @@ impl AdvancedAi {
         pid: usize,
         threats: &BTreeSet<usize>,
     ) -> BTreeSet<u32> {
+        Self::pad_cities(g, pid, threats, false)
+    }
+
+    /// The same, with the pads our board shows pillaged when `pillaged_too`.
+    pub(super) fn pad_cities(
+        g: &Game,
+        pid: usize,
+        threats: &BTreeSet<usize>,
+        pillaged_too: bool,
+    ) -> BTreeSet<u32> {
         let mut cities = BTreeSet::new();
         if threats.is_empty() {
             return cities;
@@ -333,7 +343,9 @@ impl AdvancedAi {
                 for (district, pad) in g.cities[cid].districts.iter() {
                     if g.district_family(*district) != "spaceport"
                         || !explored.contains(pad)
-                        || g.map.get(*pad).is_none_or(|tile| tile.pillaged)
+                        || g.map
+                            .get(*pad)
+                            .is_none_or(|tile| tile.pillaged && !pillaged_too)
                     {
                         continue;
                     }
