@@ -32,7 +32,8 @@ struct Range {
     doors: Vec<(u32, u32)>,
 }
 
-/// The tunnels of a board and what they join.
+/// The tunnels of a board and what they join. As long as a board has the same
+/// `Arc` of them, every trip leads where it did.
 #[derive(PartialEq)]
 pub(crate) struct Tunnels {
     topology: Topology,
@@ -43,6 +44,8 @@ pub(crate) struct Tunnels {
     foot: Vec<u32>,
     /// By a tile beside a tunnel: the tunnel, and its range.
     beside: BTreeMap<u32, Vec<(u32, usize)>>,
+    /// The tiles beside a tunnel that are under water: no trip begins or ends there.
+    wet: Vec<u32>,
     /// For every tile, how many tiles away the nearest one beside a tunnel is.
     to_door: Vec<u8>,
     /// No trip is longer than this, in tiles.
@@ -112,12 +115,13 @@ impl Tunnels {
         Some(Arc::new(Self::measured(game, holes)))
     }
 
-    /// Whether these are the tunnels at `holes`, in the same ranges. The rest
-    /// follows from that, and no other tile has a say in it.
+    /// Whether these are the tunnels at `holes`, in the same ranges and with
+    /// the same shore. The rest follows, and no other tile has a say in it.
     fn holds_for(&self, game: &Game, holes: &[u32]) -> bool {
         let tables = movement_tables(&game.rules);
         let tiles = game.map.tiles.values().as_slice();
         let is_peak = |&at: &u32| tables.is_peak(&tiles[at as usize]);
+        let is_water = |at: &&u32| tables.is_water(&tiles[**at as usize]);
         let flat = matches!(self.topology, Topology::Cylinder | Topology::Rectangle)
             && game.map.sphere().is_none();
         flat && self.topology == game.map.topology
@@ -127,6 +131,7 @@ impl Tunnels {
                 .iter()
                 .all(|range| range.peaks.iter().all(is_peak))
             && !self.foot.iter().any(is_peak)
+            && self.beside.keys().filter(is_water).eq(&self.wet)
     }
 
     fn measured(game: &Game, holes: Vec<u32>) -> Self {
@@ -138,6 +143,7 @@ impl Tunnels {
             ranges: Vec::new(),
             foot: Vec::new(),
             beside: BTreeMap::new(),
+            wet: Vec::new(),
             to_door: vec![u8::MAX; tiles.len()],
             longest: 0,
         };
@@ -181,6 +187,8 @@ impl Tunnels {
             }
             tunnels.ranges.push(range);
         }
+        let is_water = |at: &u32| tables.is_water(&tiles[*at as usize]);
+        tunnels.wet = tunnels.beside.keys().copied().filter(is_water).collect();
         tunnels.measure_to_doors(game);
         tunnels
     }
@@ -287,7 +295,8 @@ impl Game {
             let tables = movement_tables(&self.rules);
             let tiles = grid.values().as_slice();
             // What was found a few writes ago holds if none of them made or
-            // unmade a tunnel. Mountains themselves do not come and go.
+            // unmade a tunnel or moved the shore beside one. Mountains
+            // themselves do not come and go.
             let still = |board: &KeptTunnels| {
                 board.grid.same_shape(grid)
                     && grid
@@ -295,10 +304,14 @@ impl Game {
                         .is_some_and(|writes| {
                             writes.iter().all(|&(_, _, pos)| {
                                 pos.and_then(|pos| grid.index_of(pos)).is_some_and(|at| {
-                                    let was = board.tunnels.as_ref().is_some_and(|tunnels| {
-                                        tunnels.holes.binary_search(&(at as u32)).is_ok()
-                                    });
-                                    tables.is_tunnel(&tiles[at]) == was
+                                    let tile = &tiles[at];
+                                    let Some(tunnels) = &board.tunnels else {
+                                        return !tables.is_tunnel(tile);
+                                    };
+                                    let has = |tiles: &[u32]| tiles.contains(&(at as u32));
+                                    tables.is_tunnel(tile) == has(&tunnels.holes)
+                                        && (!tunnels.is_door(at)
+                                            || tables.is_water(tile) == has(&tunnels.wet))
                                 })
                             })
                         })

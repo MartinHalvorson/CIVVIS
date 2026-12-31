@@ -180,8 +180,8 @@ fn the_search_finds_what_following_every_trader_finds() {
     assert!(through > 100, "{through}");
 }
 
-/// A trip begins and ends on land. The tunnels stay the same ones when a tile
-/// beside them goes under water or comes out of it, and where they lead does not.
+/// A trip begins and ends on land, so the tunnels are other ones once a tile
+/// beside them goes under water or comes out of it.
 #[test]
 fn trips_follow_the_shore_beside_a_tunnel() {
     let mut game = Game::new_full(2, 24, 16, 742_203, 250, 0, false);
@@ -198,7 +198,6 @@ fn trips_follow_the_shore_beside_a_tunnel() {
     let end = end.expect("a tile below the wall");
     let mut reaches = TradeReaches::default();
     game.read_trade_ground(&mut reaches);
-    let tunnels = game.tunnels().unwrap();
     for one_write in [true, false] {
         for terrain in ["coast", "plains"] {
             let before = reaches.trips.clone();
@@ -212,7 +211,7 @@ fn trips_follow_the_shore_beside_a_tunnel() {
                 }
             }
             game.read_trade_ground(&mut reaches);
-            assert!(Arc::ptr_eq(&tunnels, &game.tunnels().unwrap()));
+            let tunnels = game.tunnels().unwrap();
             assert_eq!(reaches.trips, game.trader_trips(&tunnels));
             assert_ne!(reaches.trips, before, "{terrain}, one write: {one_write}");
         }
