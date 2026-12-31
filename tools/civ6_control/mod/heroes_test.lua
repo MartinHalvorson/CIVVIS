@@ -819,15 +819,32 @@ check("a conversion of zombies is waited for as well", select(2, load_piece(orde
 env.current = 4103
 check("and an ordinary build is replaced as ever", load_piece(order), nil)
 
--- The soldier that stands for a Hero in the engine's rules has a successor. A Hero has none.
-local verdict = assert(source:match("\n(\t\tif upgradeTo == nil and CivvisK%.heroName%(name%)[^\n]+)\n"))
+-- The soldier that stands for a Hero in the engine's rules has a successor. A Hero has
+-- none, nor has a zombie or a vampire.
+local verdict = assert(source:match("\n(\t\tif upgradeTo == nil then upgradeBlocked = CivvisK%.endOfLine%(name%)[^\n]+)\n"))
+local looks = 0
+env.GameInfo.Units = setmetatable({ UNIT_WARRIOR = { Combat = 20 }, UNIT_MODE_ZOMBIE = { Combat = 20 },
+    UNIT_VAMPIRE = { Combat = 20 }, UNIT_BUILDER = { Combat = 0 } }, { __index = env.GameInfo.Units })
+env.GameInfo.UnitUpgrades = function()
+    looks = looks + 1
+    local rows, i = { { Unit = "UNIT_SCOUT", UpgradeUnit = "UNIT_SKIRMISHER" }, { Unit = "UNIT_WARRIOR", UpgradeUnit = "UNIT_SWORDSMAN" } }, 0
+    return function() i = i + 1; return rows[i] end
+end
 local function blocked(name, target)
     env.name, env.upgradeTo, env.upgradeBlocked = name, target, nil
     load_piece(verdict)
     return env.upgradeBlocked
 end
 check("a Hero is not to be upgraded", blocked("UNIT_HERO_ARTHUR"), "a Hero")
+check("nor is a zombie", blocked("UNIT_MODE_ZOMBIE"), "no successor")
+check("nor is a vampire", blocked("UNIT_VAMPIRE"), "no successor")
 check("which is said of nobody else", blocked("UNIT_WARRIOR"), nil)
+check("least of all of one who does not fight", blocked("UNIT_BUILDER"), nil)
+looks = 0
+check("and Civ VI is asked once for each kind", blocked("UNIT_MODE_ZOMBIE"), "no successor")
+check("not on every board", looks, 0)
+env.upgradeBlocked = nil
+check("a successor that is named leaves the verdict alone", blocked("UNIT_MODE_ZOMBIE", "UNIT_SWORDSMAN"), nil)
 
 -- The board itself.
 check("a Hero who is led has no moves there", source:find("moves = CivvisK.heroes.led[unitId] ~= nil and 0 or unitMoves,", 1, true) ~= nil, true)
