@@ -6509,6 +6509,7 @@ flat maps and on the globe, line for line.
 | demand for Power reads only the buildings that need some (#13235) | -0.47% |
 | a gun's way to its post is searched toward the post (#13224) | -0.43% |
 | war first, saved work, kept tables: three small questions (#13300) | -0.40% |
+| what a turn has seen is written down from new ground alone (#13404) | -0.30% |
 
 A shared sort that compares through one indirect call instead of three (#13298) shows
 only in WebAssembly: 1.27% to 0.70% of a late turn in the browser.
@@ -6535,7 +6536,7 @@ looks like a loss of its own. Keep new tables behind a pointer.
 
 ### Counted and left out
 
-The first two were built and played the same; the third was only counted.
+The first two were built and played the same; the others were only counted.
 
 - Regional buildings in each city's stamp instead of the empire's (#13319): +0.09%,
   and +1.13% with what holds at a turn's start taken over. Filling the rates a view
@@ -6544,6 +6545,10 @@ The first two were built and played the same; the third was only counted.
   times a view forgets its rivals come to 0.4% at most, before the check.
 - Skipping a policy card's second reading where only Housing or Amenities move:
   about 6,000 of 26,000 come out the same, and proving which costs the reading.
+- What stands around a district, kept and compared with the ground before each use
+  (#13399): -0.08%. The six neighbours were counted 418,017 times instead of
+  1,029,370, but finding and comparing a kept answer costs about 700 instructions,
+  nearly what the count costs.
 
 ⚠ How often a kept answer is thrown out for one reason is not what that reason costs.
 Most cities thrown out by an ally's rank change for another reason too: sparing 16% of
