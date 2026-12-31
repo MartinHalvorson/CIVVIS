@@ -228,7 +228,7 @@ fn settle_reyna(game: &mut Game, city: u32) {
         promotions: BTreeSet::from(["foreign_exchange".to_string()]),
     };
     let roster = &mut game.players[0].governor_roster;
-    roster.insert(crate::name!("reyna"), established);
+    roster.insert("reyna".into(), established);
 }
 
 #[test]
