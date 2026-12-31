@@ -16,6 +16,26 @@ use crate::shared_sort::SharedSort;
 
 const EMPTY: u32 = u32::MAX;
 
+#[inline]
+const fn roster_hash(id: u32) -> usize {
+    let mixed = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    (mixed ^ (mixed >> 32)) as usize
+}
+
+// The Workshop numbers pieces afresh on each board, usually from 50.
+// Lua needs two words and several calls for this product and fold.
+// Keep the first 256 answers in one KiB of the planner's memory.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+static FIRST_HASHES: [usize; 256] = {
+    let mut slots = [0; 256];
+    let mut i = 0;
+    while i < slots.len() {
+        slots[i] = roster_hash(i as u32);
+        i += 1;
+    }
+    slots
+};
+
 #[derive(Clone)]
 pub struct IdMap<T> {
     entries: Vec<(u32, T)>,
@@ -46,8 +66,11 @@ impl<T> IdMap<T> {
 
     #[inline]
     fn hash(id: u32) -> usize {
-        let mixed = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        (mixed ^ (mixed >> 32)) as usize
+        #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+        if let Some(&hash) = FIRST_HASHES.get(id as usize) {
+            return hash;
+        }
+        roster_hash(id)
     }
 
     fn reindex(&mut self) {
@@ -507,6 +530,24 @@ mod tests {
             assert_eq!(actual.get(id), expected.get(id));
             assert_eq!(actual.get_key_value(id), expected.get_key_value(id));
             assert_eq!(actual.contains_key(id), expected.contains_key(id));
+        }
+    }
+
+    #[test]
+    fn compact_and_sparse_rosters_start_at_the_same_slots_as_before() {
+        for id in (0..=512).chain([65_535, 65_536, u32::MAX]) {
+            assert_eq!(IdMap::<i32>::hash(id), roster_hash(id));
+        }
+        let mut actual = IdMap::new();
+        let mut expected = BTreeMap::new();
+        for id in (50..=300).chain([u32::MAX, 1, 0]) {
+            actual.insert(id, id as i32);
+            expected.insert(id, id as i32);
+        }
+        agree(&actual, &expected);
+        for id in [u32::MAX, 300, 256, 255, 254, 1, 256] {
+            assert_eq!(actual.remove(&id), expected.remove(&id));
+            agree(&actual, &expected);
         }
     }
 
