@@ -5867,6 +5867,13 @@ in the last row. Each number is the middle of the visits, from the press to a wo
 - **Nothing is downloaded twice.** The later parts are sent as differences from the ones before, in the
   format of the engine's own (`beta/engine_delta.mjs`), lined up by the splitter, which knows where each
   piece is from. The generic tool's difference was 730 KB larger. Putting them together is 10 ms.
+- **Pause and speed answer at once.** Until all the parts were in, a press on the clock (pause, speed, whose
+  eyes) wanted code no opening runs: its answer is the whole world, which the page asks for at no other time.
+  So every one of them stopped the engine and waited for the last part, up to 5 s on 5 Mbit/s, and so it was
+  with whole functions. Each opening is now counted with the clock pressed all along, two turns of six
+  through one civilization's eyes, and a function a press runs more of than the openings do is not cut. Of 160
+  presses, five kinds in the eight openings at turns 4, 14, 22 and 29, none stopped on the first part. It is
+  8 KB. What is behind the panels (`/pedia`, `/reasoning`, `/stat-sources` and the like) is in the second.
 - Closed: a stretch left out for every 8 bytes rather than 12 (13 KB less in the first part, 15 KB more in
   all), and what a long game calls less often in the second part (12% larger, no quicker).
 

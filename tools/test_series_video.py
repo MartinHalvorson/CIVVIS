@@ -197,6 +197,42 @@ class Cut(unittest.TestCase):
         self.assertEqual([e["text"] for e in seen[18]], ["18"])
         self.assertEqual(video.brief_holds([(2.1, 3)], actions), {})
 
+    def test_last_orders_stay_readable_after_picture_returns(self):
+        # Series 5 Game 11, turn 54. The scout got a single movie frame.
+        actions = [(t, {"turn": 54, "pid": 0, "text": unit, "from": start, "to": end})
+                   for t, unit, start, end in [
+                       (35, "Earlier", [1, 0], [2, 1]),
+                       (36.303, "Warrior", [21, 25], [22, 24]),
+                       (36.999, "Scout", [49, 22], [46, 21]),
+                       (37.006, "Live", [4, 1], [5, 2])]]
+        log = video.camera_changes([(25, 32), (32.5, 37.006)], actions)
+        seen = video.brief_holds([], actions, log)
+        self.assertEqual(list(seen), [37.006, 41.006])
+        self.assertEqual(seen[37.006], [e for _, e in actions[1:3]])
+        self.assertIsNone(seen[41.006])
+        self.assertEqual(log[36.999], [e for _, e in actions[:3]])
+        self.assertIsNone(log[37.006])
+
+    def test_overlapping_still_and_brief_gap_show_each_order_once(self):
+        actions = [(t, {"text": name}) for t, name in [
+            (8, "Two seconds"), (9, "Left"), (9, "Right"), (11, "Later"), (27, "Next hold")]]
+        log = video.camera_changes([(0, 10), (20, 28)], actions)
+        seen = video.brief_holds([(8.5, 9.5), (11, 12)], actions, log)
+        self.assertEqual(list(seen), [10, 11, 15, 28, 32])
+        self.assertEqual([e["text"] for e in seen[11]], ["Left", "Right", "Later"])
+        self.assertEqual([e["text"] for e in seen[28]], ["Next hold"])
+
+    def test_first_full_size_board_gets_the_last_move_of_a_freeze(self):
+        move = {"turn": 1, "pid": 4, "text": "Warrior", "relay_utc": "1970-01-01T00:00:15.999Z"}
+        with patch.object(video, "mixer", return_value="mix"), patch.object(video, "rows", return_value=[move]), \
+                patch.object(subprocess, "check_output", side_effect=[b"[]", b"[[0,6]]"]):
+            gaps, held, log, news = video.camera([Path("run")], {"run": [(10., 30., Path("01.mp4"))]}, [(10., 30.)])
+        self.assertEqual(gaps, [])
+        self.assertEqual(held, [(10, 16)])
+        self.assertIsNone(log[16])
+        self.assertEqual(news, {16: log[15.999], 20: None})
+        self.assertEqual(news[16][0]["text"], "Warrior")
+
     def test_short_hold_keeps_two_french_scouts_separate(self):
         moves = [(1, [61, 29], [61, 28]), (3, [62, 23], [63, 24])]
         actions = [(t, {"pid": 6, "turn": 76, "text": "Scout moves 1 tile", "from": start, "to": end})
@@ -1041,6 +1077,7 @@ const end = tracker({...s, victory: 'Science', over: 'Won', rows: [{...row, won:
 assert.equal(end.match(/>WON</g).length, 1);
 assert.ok(!end.includes('12/25 ly') && !end.includes('~11t'));
 assert.ok(news({...s, notices: [{pid: 0, turn: 12, text: 'Move <east>'}]}).includes('Mali · Move &#60;east&#62;'));
+assert.ok(news({...s, notices: [{pid: 0, turn: 12, text: 'Scout'}]}).includes('RECORDED ORDERS · CAMERA HOLD'));
 """)
 
     def test_four_leaders_per_race_and_only_a_live_flight_has_an_arrival_estimate(self):

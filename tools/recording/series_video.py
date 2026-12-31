@@ -164,17 +164,25 @@ def camera_changes(gaps, actions):
     return changes
 
 
-def brief_holds(gaps, actions):
-    """Keep the full-size film during a short hold. Put affected orders in the news for four seconds."""
+def brief_holds(gaps, actions, camera_log=None):
+    """Show brief interruptions and the last hard-to-read orders in the news for four seconds."""
+    # The large order list ends as soon as the picture returns. Reuse its
+    # actual end times (including merged interruptions) without delaying play.
+    resume, carry = None, {}
+    for at, group in sorted((camera_log or {}).items(), reverse=True):
+        if group is None:
+            resume = at
+        elif group and resume is not None and resume - at < 2:
+            carry[at] = resume
     holds = iter(sorted((a, b) for a, b in gaps if b - a < 5))
     current = next(holds, None)
     recent, changes = [], {}
     for at, event in sorted(actions, key=lambda row: row[0]):
         while current and at >= current[1]:
             current = next(holds, None)
-        if current is None:
-            break
-        if at < current[0]:
+        if at in carry:
+            at = carry[at]
+        elif current is None or at < current[0]:
             continue
         if recent and at > last + 4:
             changes[last + 4] = None
@@ -205,8 +213,9 @@ def camera(runs, films, spans):
                 held.extend((start + a, start + b) for a, b in json.loads(stills))
         gaps.extend(missing)
         frozen.extend(held)
-        changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept))
-        brief.update(brief_holds(missing, kept))
+        log = camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept)
+        changes.update(log)
+        brief.update(brief_holds(missing, kept, log))
     return gaps, frozen, changes, brief
 
 
