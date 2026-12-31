@@ -352,6 +352,7 @@ fn the_mid_game_shopping_buys_points_and_leaves_a_builder_alone() {
         (Some('f'), score, 60, false, false),
         (Some('b'), score, 60, true, false),
         (Some('a'), score, 60, true, true),
+        (Some('e'), score, 60, false, true),
         (Some('a'), score, 59, false, false),
         (Some('a'), VictoryTarget::Science, 60, false, false),
     ] {

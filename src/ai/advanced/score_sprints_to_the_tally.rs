@@ -387,7 +387,7 @@ impl AdvancedAi {
         }
         for cid in cities {
             if !Self::score_sprint_may_take(g, plan, cid, at_war)
-                || (shopping && Self::points_shop_leaves(g, pid, cid))
+                || (shopping && self.points_shop_leaves(g, pid, cid))
             {
                 continue;
             }

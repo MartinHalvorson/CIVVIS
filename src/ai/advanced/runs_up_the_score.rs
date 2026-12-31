@@ -68,7 +68,8 @@ impl AdvancedAi {
     }
 
     /// EXPERIMENT: what the seat shops for points with before it names a victory:
-    /// `f` spare Faith, `b` Faith and Gold, `a` both and the queues.
+    /// `f` spare Faith, `b` Faith and Gold, `a` both and the queues, `e` the
+    /// queues alone and never a head that grows the economy.
     pub(super) fn points_shops_with(&self, g: &Game, what: &str) -> bool {
         self.points_shop.is_some_and(|(online, how)| {
             self.plays_for_points
@@ -76,18 +77,36 @@ impl AdvancedAi {
                 && !g.is_arena()
                 && g.turn >= g.standard_duration(online * 3 / 2)
                 && match what {
-                    "faith" => true,
-                    "gold" => how != 'f',
-                    _ => how == 'a',
+                    "faith" => how != 'e',
+                    "gold" => !matches!(how, 'f' | 'e'),
+                    _ => matches!(how, 'a' | 'e'),
                 }
         })
     }
 
     /// EXPERIMENT: a queue the mid-game shopping leaves alone: a civilian at its
     /// head, or a soldier while the empire has fewer of them than cities.
-    pub(super) fn points_shop_leaves(g: &Game, pid: usize, cid: u32) -> bool {
-        let Some(Item::Unit { unit } | Item::Formation { unit, .. }) = g.cities[&cid].queue.first()
-        else {
+    pub(super) fn points_shop_leaves(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let head = g.cities[&cid].queue.first();
+        let home = match head {
+            Some(Item::District { district, .. }) => Some(*district),
+            Some(Item::Building { building }) => g
+                .rules
+                .buildings
+                .get(building)
+                .and_then(|spec| spec.district),
+            _ => None,
+        };
+        let grows = home.is_some_and(|home| {
+            matches!(
+                g.district_family(home).as_str(),
+                "campus" | "industrial_zone" | "commercial_hub" | "harbor"
+            )
+        });
+        if grows && self.points_shop.is_some_and(|(_, how)| how == 'e') {
+            return true;
+        }
+        let Some(Item::Unit { unit } | Item::Formation { unit, .. }) = head else {
             return false;
         };
         let soldier = |kind: &Name| {
