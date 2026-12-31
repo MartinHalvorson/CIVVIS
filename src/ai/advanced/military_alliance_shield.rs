@@ -384,6 +384,9 @@ impl AdvancedAi {
             {
                 continue;
             }
+            if self.war_comes_before_a_pact_ends(g, pid, id) {
+                continue;
+            }
             // The kind: Military under version one; under version two the
             // first of `SHIELD_KINDS` free on both sides and not refused
             // lately (never Religious on a Religion lane: allies take no
