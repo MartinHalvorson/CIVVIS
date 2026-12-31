@@ -537,7 +537,7 @@ function fit(element, size, least) {
 
 function news(s) {
   if (s.notices?.length) {
-    return '<h3>RECORDED ORDERS · BRIEF CAMERA HOLD</h3>' + s.notices.slice().reverse().map(e => {
+    return '<h3>RECORDED ORDERS · CAMERA HOLD</h3>' + s.notices.slice().reverse().map(e => {
       const r = s.rows.find(row => row.id === e.pid && row.met);
       const who = esc(r ? r.name : 'Player ' + e.pid), where = orderTiles(e);
       return `<p class="notice"><i>T${esc(e.turn)}</i><span>${who} · ${esc(orderText(e.text))}</span>` +
