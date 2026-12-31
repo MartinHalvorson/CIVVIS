@@ -122,7 +122,7 @@ impl AdvancedAi {
                     .plan
                     .as_ref()
                     .is_some_and(|p| p.strategy == GrandStrategy::Culture));
-        if (!self.culture_faith_patronizes_the_creators && !ext)
+        if (!false && !ext)
             || self.lane_lost
             || !culture_active
         {

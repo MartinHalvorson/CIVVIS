@@ -75,7 +75,7 @@ impl AdvancedAi {
     /// also [`Self::counterfaith_leaves_two_holdouts_at`].
     pub(super) fn counterfaith_is_safe(&self, g: &Game, pid: usize, faith: &str) -> bool {
         Self::safe_adopted_counterfaith(g, pid, faith)
-            && (!self.counterfaith_leaves_two_holdouts
+            && (!false
                 || Self::counterfaith_leaves_two_holdouts_at(g, pid, faith))
     }
 

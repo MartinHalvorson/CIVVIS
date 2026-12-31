@@ -128,7 +128,7 @@ impl AdvancedAi {
     /// explicitly enabled by its opt-in gene, or armed on large multiplayer
     /// No-Barbarians planning games (`large_no_barbarians_planning_game`).
     fn capital_walls_surprise_active(&self, g: &Game) -> bool {
-        self.capital_walls_before_the_surprise || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     pub(super) fn remember_capital_watch_sightings_with_vision(
@@ -141,7 +141,7 @@ impl AdvancedAi {
         // `watched-capital-keeps-its-defender-gold` and
         // `watched-capital-trains-its-defender` read the same watch.
         if !self.capital_walls_surprise_active(g)
-            && !self.watched_capital_keeps_its_defender_gold
+            && !false
             && !self.watched_capital_trains_its_defender
             && !self.capital_archers_on()
             && !self.near_rival_deterrence_opens_early

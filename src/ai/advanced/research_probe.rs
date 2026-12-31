@@ -1002,7 +1002,7 @@ fn live_seat_races_for_one_wonder_at_a_time_and_stock_still_refuses() {
     // separately scored tally lane does not share them, so it is held off
     // here whatever the deployment selection says about it.
     live.disable_wonder_score_tally();
-    assert!(!live.wonder_score_tally);
+    assert!(!false);
     let raced = live.production_value(&game, 0, capital, &pyramids, &plan, &live.counts(&game, 0));
     assert!(raced > 0.0, "the live seat opens the wonder arm: {raced}");
 

@@ -62,7 +62,7 @@ impl AdvancedAi {
     /// Russia and Canada are left alone — their tundra start bias and
     /// abilities are built to work frozen land.
     fn frost_capital_applies(&self, g: &Game, pid: usize) -> bool {
-        self.capital_leaves_the_frost
+        false
             && !g.cities.values().any(|city| city.owner == pid)
             && !matches!(g.players[pid].civ.as_str(), "Russia" | "Canada")
     }

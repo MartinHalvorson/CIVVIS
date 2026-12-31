@@ -44,7 +44,7 @@ impl AdvancedAi {
     /// host for a Production focus in a city building a Spaceport or a launch.
     /// See the module notes.
     pub fn space_city_leans_on_production(&self) -> bool {
-        self.space_city_leans_on_production
+        false
     }
 
     /// Board-aware live-host auto-arm for Spaceport/launch Production focus:

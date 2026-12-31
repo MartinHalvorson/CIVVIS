@@ -126,18 +126,18 @@ impl AdvancedAi {
     fn culture_monument_lane(&self, g: &Game) -> Option<MonumentClaimLane> {
         let large_nobarb = self.large_no_barbarians_planning_game(g);
         if !(large_nobarb
-            || self.culture_seat_monuments
-            || self.science_seat_monuments
+            || false
+            || false
             || self.adaptive_and_diplomat_monuments)
         {
             return None;
         }
         match self.active_victory_target(g) {
-            Some(VictoryTarget::Culture) if self.culture_seat_monuments || large_nobarb => {
+            Some(VictoryTarget::Culture) if false || large_nobarb => {
                 Some(MonumentClaimLane::Culture)
             }
             Some(VictoryTarget::Science)
-                if self.science_seat_monuments
+                if false
                     || large_nobarb
                     || (self.plays_planning_rules() && self.adaptive_and_diplomat_monuments) =>
             {

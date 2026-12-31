@@ -12061,7 +12061,7 @@ impl AdvancedAi {
         // use the same bounded memory for barbarian sightings, while the
         // opt-in `hostile-memory` gene additionally widens the owner scope on
         // native/evaluator boards.
-        if self.live_settler_capture_lessons || self.staging_gun_remembers_hostiles {
+        if self.live_settler_capture_lessons || false {
             self.remember_visible_hostiles(g, pid, &mut visible);
         }
         // `capital-walls-before-the-surprise`: the watched majors' soldiers
@@ -12182,7 +12182,7 @@ impl AdvancedAi {
 
     /// Whether the opening-only ranged-support experiment is enabled.
     pub fn opening_ranged_support(&self) -> bool {
-        self.opening_ranged_support
+        false
     }
 
     /// Whether the sea's recon arm is on. See `BasicAi::naval_recon`.
@@ -12204,7 +12204,7 @@ impl AdvancedAi {
 
     /// Whether `luxury-asks-twice-a-week` is on; only the live bridge reads it.
     pub fn luxury_asks_twice_a_week_enabled(&self) -> bool {
-        self.luxury_asks_twice_a_week
+        false
     }
 
     /// Whether `luxury-buy-asks` is on; the live bridge asks before it plans
@@ -12216,7 +12216,7 @@ impl AdvancedAi {
     /// Whether `luxury-swap-asks` is on; the live bridge asks before it plans
     /// a luxury swap (`append_luxury_swap_order` in `civvis_orders`).
     pub fn luxury_swap_asks_enabled(&self) -> bool {
-        self.luxury_swap_asks
+        false
     }
 
     /// Whether `luxury-swap-asks-2` is on; the live bridge then asks the
@@ -12679,7 +12679,7 @@ impl AdvancedAi {
         // The first own land unit within two tiles of an at-war city is the
         // campaign arriving. Rebuild the reached set from the current war so
         // peace forgets a city and a later war gets one fresh arrival reset.
-        if self.siege_is_progress_2 {
+        if false {
             let mut siege_advanced = false;
             let mut reached_now = BTreeSet::new();
             for (city, observed) in &g.cities {
@@ -12714,7 +12714,7 @@ impl AdvancedAi {
         // war: leaving and returning, or landing more damage, does not renew
         // it. Rebuild the health baselines and retain spent credits only for
         // cities whose owners remain at war, so a later war starts clean.
-        if self.siege_is_progress_3 {
+        if false {
             let at_war_cities = g
                 .cities
                 .iter()
@@ -12908,7 +12908,7 @@ impl AdvancedAi {
         if !self.modernize_before_spending || g.players[pid].is_barbarian {
             return 0;
         }
-        let lifted = if self.obsolete_army_holds_its_upgrade_gold {
+        let lifted = if false {
             self.upgrades_that_lift_every_city(g, pid)
         } else {
             0
@@ -13226,7 +13226,7 @@ impl AdvancedAi {
     /// cities. Version two measures each civilization separately, then reads
     /// the least-converted holdout the victory rule still requires.
     fn conversion_majority_pressure(&self, g: &Game, pid: usize) -> i32 {
-        if !self.conversion_majority_alarm && !self.conversion_majority_alarm_2 {
+        if !self.conversion_majority_alarm && !false {
             return 0;
         }
         let Some(faith) = g.players[pid].religion.as_deref() else {
@@ -13287,7 +13287,7 @@ impl AdvancedAi {
         if required == 0 {
             return 0;
         }
-        if self.conversion_majority_alarm_2 {
+        if false {
             bottleneck_progress.unwrap_or(0) as i32
         } else {
             (100 * held / required) as i32
@@ -13556,7 +13556,7 @@ impl AdvancedAi {
                 // climbed, which the launch ladder above scores as nothing. The
                 // unearned 25 base of `rocketry_readiness` is dropped so a rival
                 // racing nothing still reads nothing.
-                .max(if self.science_chain_alarm {
+                .max(if false {
                     (self.rocketry_readiness(g, pid) - 25).max(0)
                 } else {
                     0
@@ -14130,7 +14130,7 @@ impl AdvancedAi {
         // assigned to, else the campaign's target city: the plan's target can
         // move on while the board still besieges the old one (live King
         // 2026-10-04T235724Z t108: Siege of Trabzon, plan target elsewhere).
-        self.base.front_objective = (self.front_weighted_floor
+        self.base.front_objective = (false
             && self.victory_target == Some(VictoryTarget::Domination))
         .then(|| {
             self.sieges
@@ -14533,7 +14533,7 @@ impl AdvancedAi {
     ) -> f64 {
         let mut value = self.rival_value_with_culture(g, pid, other, culture_pressure);
         // See `tourism_leader`: the march the culture race is worth.
-        if self.campaign_weighs_the_tourism_leader && Self::tourism_leader(g, pid) == Some(other) {
+        if false && Self::tourism_leader(g, pid) == Some(other) {
             value -= TOURISM_LEADER_TILES * 7.0;
         }
         if !g.players[other].is_minor {
@@ -15029,8 +15029,8 @@ impl AdvancedAi {
 
     fn chain_horizon(&self, g: &Game, rung: ChainRung) -> f64 {
         let payback = match rung {
-            ChainRung::Building => self.chain_payback_window || self.chain_payback_window_2,
-            ChainRung::District => self.chain_payback_window,
+            ChainRung::Building => false || self.chain_payback_window_2,
+            ChainRung::District => false,
         };
         if payback {
             Self::campus_payback_horizon(g)
@@ -15770,7 +15770,7 @@ impl AdvancedAi {
         target: usize,
         objective: Pos,
     ) -> i32 {
-        if !self.staging_reaches_the_border {
+        if !false {
             return 5;
         }
         let key = (g.turn, target, objective);
@@ -15933,7 +15933,7 @@ impl AdvancedAi {
         let distance = g.wdist(position, objective);
         // `staging-reaches-the-border`: see `campaign_staging_reach`.
         let reach = self.campaign_staging_reach(g, pid, target, objective);
-        let forward = self.vanguard_holds_the_opening
+        let forward = false
             && (1..=2).contains(&distance)
             && g.units[&uid].pos == position
             && self.vanguard_in_position(g, pid, target, uid, objective);
@@ -16006,7 +16006,7 @@ impl AdvancedAi {
                 || extinct_founder
                 || !g.victory_conditions.religious
                 || g.players[pid].faith >= 3_000.0);
-        let idle_faith = self.idle_faith_patronage
+        let idle_faith = false
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
                 || extinct_founder
@@ -16565,7 +16565,7 @@ impl AdvancedAi {
         // reserve should not also cost the city the Settler it was saving
         // for. See `advanced/camp_buyout.rs`.
         let bought_out_an_outpost =
-            self.camp_tile_buyout && self.camp_tile_buyout_purchase(g, pid, reserve);
+            false && self.camp_tile_buyout_purchase(g, pid, reserve);
         // `chokepoint-claim` + `encampment-seals-the-pass`: buy one unowned
         // ring-2/3 frontier pass tile above the emergency reserve so the city
         // can seal the corridor with an Encampment on the same turn.
@@ -16633,7 +16633,7 @@ impl AdvancedAi {
                     // Version 3 keeps the whole reserve, but removes version
                     // 1's extra 200-Gold surplus requirement when the idle
                     // city can actually start the plan's head next.
-                    let affordable_to_the_plan = if self.district_planning_3 {
+                    let affordable_to_the_plan = if false {
                         bank + f64::EPSILON >= reserve + cost
                     } else {
                         bank + f64::EPSILON >= reserve + 200.0 + cost
@@ -17290,7 +17290,7 @@ impl AdvancedAi {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let expansion_covered = counts.settlers > 0 || city_ids.len() >= plan.desired_cities.max(2);
-        if !self.first_builder_reserve_2
+        if !false
             || self.first_builder_reserve_2_paid
             || counts.builders > 0
             || !expansion_covered
@@ -18021,7 +18021,7 @@ impl AdvancedAi {
         // `domination-specializes-earlier`: an assigned Domination lane turns
         // to Conquest at 40% of the clock rather than halfway. See
         // `AdvancedAi::domination_specializes_earlier`.
-        if self.domination_specializes_earlier
+        if false
             && self.victory_target == Some(VictoryTarget::Domination)
             && g.max_turns > 0
             && g.difficulty_spec().order <= DOMINATION_SPECIALIZATION_MAX_ORDER
@@ -19136,7 +19136,7 @@ impl AdvancedAi {
         let sanctuary = self.adopted_faith_sanctuary_choice(g, pid, plan.threatened_city);
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
         let science_specialized = self.phase_specialization_active(g) && science_targeted;
-        if self.first_builder_reserve_2 && counts.builders > 0 {
+        if false && counts.builders > 0 {
             self.first_builder_reserve_2_paid = true;
         }
         let widespread_amenity_pressure =
@@ -19429,7 +19429,7 @@ impl AdvancedAi {
             // `commercial-hub-in-the-strategic-queue`: a queued Commercial Hub
             // or its Market finishes before routine rescoring can claim the
             // city.
-            let commercial_hub_commitment = (self.commercial_hub_in_the_strategic_queue
+            let commercial_hub_commitment = (false
                 && committed.as_ref().is_some_and(|(_, item)| {
                     self.base
                         .commercial_hub_build_holds(g, cid, item, plan.threatened_city)
@@ -19581,7 +19581,7 @@ impl AdvancedAi {
                 // placeable, in cities whose garrison the same probe had just
                 // judged sufficient.
                 let walls_wait = |item: &Item| {
-                    self.walls_after_districts
+                    false
                         && matches!(item, Item::Building { .. })
                         && g.cities[&cid].districts.is_empty()
                 };
@@ -19637,7 +19637,7 @@ impl AdvancedAi {
             // 1,560 by the same argmax, for the same reason.
             let reserve_first_builder = committed.is_none()
                 && counts.builders == 0
-                && (self.first_builder_reserve || first_builder_reserve_2_city == Some(cid));
+                && (false || first_builder_reserve_2_city == Some(cid));
             if reserve_first_builder {
                 let builder = Item::Unit {
                     unit: crate::name!("builder"),
@@ -19654,7 +19654,7 @@ impl AdvancedAi {
                     .is_ok()
                 {
                     counts.add_item(g, &builder);
-                    if self.first_builder_reserve_2 {
+                    if false {
                         self.first_builder_reserve_2_paid = true;
                     }
                     self.clear_idle_production_streak(cid);
@@ -19672,7 +19672,7 @@ impl AdvancedAi {
             // city built Walls, Castles, wonders and units instead. The same
             // shape as `first_builder_reserve`: one compounding asset ahead of
             // the argmax, once per city.
-            if committed.is_none() && self.first_granary_reserve {
+            if committed.is_none() && false {
                 let granary = crate::name!("granary");
                 let housing_bound = {
                     let city = &g.cities[&cid];
@@ -19834,7 +19834,7 @@ impl AdvancedAi {
             // soldiers than cities). The plan's threatened city is lent for
             // the call, as `delegated_cities` lends it.
             if committed.is_none()
-                && self.commercial_hub_in_the_strategic_queue
+                && false
                 && self.base.commercial_hub_window_open(g)
                 && plan.threatened_city != Some(cid)
                 && !(counts.military < n_cities && g.at_war_with_a_major(pid))
@@ -20059,7 +20059,7 @@ impl AdvancedAi {
                 && science_targeted
                 && self.idle_production_recovery_due(cid, g.turn);
             let never_empty_queue =
-                self.never_an_empty_queue_2 || self.large_no_barbarians_planning_game(g);
+                false || self.large_no_barbarians_planning_game(g);
             let chosen = match chosen {
                 Some(found) => Some(found),
                 None if (never_empty_queue || persistent_idle_recovery) && committed.is_none() => {
@@ -20373,7 +20373,7 @@ impl AdvancedAi {
         // or defender): -78's 523-board census found 10 of 12 lost Walls hints
         // in cities with a hostile within six.
         let claims_and_writers =
-            self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
+            false && self.base.book_pos >= 4 && !in_reach_of_war;
         if claims_and_writers {
             preview.claim_encampment_seals_the_pass(&mut board, pid);
             preview.claim_prewar_encampment_seals_the_pass(&mut board, pid);
@@ -21626,7 +21626,7 @@ impl AdvancedAi {
     }
 
     fn production_time_divisor(&self, g: &Game, cid: u32, item: &Item, turns: f64) -> f64 {
-        let first_district = self.first_district_first
+        let first_district = false
             && g.cities[&cid].districts.is_empty()
             && matches!(item, Item::District { district, .. } if g.rules.districts[district].specialty);
         7.0 + turns.max(1.0) * if first_district { 0.6 } else { 1.0 }
@@ -22022,7 +22022,7 @@ impl AdvancedAi {
                     && counts.settlers < in_flight_allowed
                     && city.pop >= 2
                     && self.settler_expansion_window_open(g, pid, cid)
-                    && (!self.settler_factory_coordination
+                    && (!false
                         || self.settler_factory_is_competitive(g, pid, cid, plan, counts))
                     && (!self.settlement_safety
                         || Self::settler_queue_loyalty_risk(g, cid, turns).is_none())
@@ -22040,7 +22040,7 @@ impl AdvancedAi {
                                 None
                             }
                         }
-                    } else if self.settler_factory_coordination {
+                    } else if false {
                         self.coordinated_settler_site(g, pid, cid)
                     } else {
                         self.best_settle_site(g, pid, city.pos, 11).or_else(|| {
@@ -22073,10 +22073,10 @@ impl AdvancedAi {
                 // 0.75-Builder floor here as well. The stronger opt-in still
                 // owns its one-per-city quota and its higher bid.
                 let targeted = self.active_victory_target(g).is_some();
-                let has_work = (self.builder_supply_floor
+                let has_work = (false
                     || (self.production_builder_floor && targeted))
                     && BasicAi::has_builder_work(g, pid);
-                let (desired, base) = if self.builder_supply_floor && has_work {
+                let (desired, base) = if false && has_work {
                     (city_count.max(1), BUILDER_SUPPLY_FLOOR_BASE)
                 } else if self.production_builder_floor && targeted && has_work {
                     (
@@ -22631,7 +22631,7 @@ impl AdvancedAi {
                         // Banks, and Dams while homeland cities fall. Keep a
                         // single unthreatened city free to found its second city.
                         + if self.plays_planning_rules()
-                            && !self.outmatched_war_prices_the_army
+                            && !false
                             && plan.strategy == GrandStrategy::Recovery
                             && land_unit
                             && !siege_not_field_defender
@@ -22829,7 +22829,7 @@ impl AdvancedAi {
                 // See `trade_route_network`: the Market's or Lighthouse's
                 // Trade Route, priced on the production side for the first
                 // time; Market and Lighthouse are an either/or per city.
-                let trade_capacity_value = if self.trade_route_network
+                let trade_capacity_value = if false
                     && spec.trade_route_capacity > 0
                     && !city
                         .buildings
@@ -22966,7 +22966,7 @@ impl AdvancedAi {
                 // See `power_the_laboratory_2`: a building whose powered
                 // half would be on the day it stands is worth that half.
                 let powered_now =
-                    if self.power_the_laboratory_2 || self.large_no_barbarians_planning_game(g) {
+                    if false || self.large_no_barbarians_planning_game(g) {
                         self.yield_value(
                             Self::powered_yields_if_powered(g, city, spec),
                             plan.strategy,
@@ -23153,15 +23153,15 @@ impl AdvancedAi {
     }
 
     fn campus_adjacency_threshold_on(&self) -> bool {
-        self.campus_adjacency_threshold || self.campus_adjacency_threshold_2
+        false || self.campus_adjacency_threshold_2
     }
 
     pub(super) fn district_planning_on(&self) -> bool {
-        self.district_planning_3
+        false
     }
 
     fn power_the_laboratory_on(&self) -> bool {
-        self.power_the_laboratory_2
+        false
     }
 
     fn settler_guard_holds_on(&self) -> bool {
@@ -24239,7 +24239,7 @@ impl AdvancedAi {
     /// an earned promotion must be taken even at full health. This also
     /// applies when the deployment ledger enables `promote-when-wounded`.
     fn promotion_heal_is_wasted(&self, g: &Game, uid: u32) -> bool {
-        if !self.promote_when_wounded || g.promotion_pending(uid) {
+        if !false || g.promotion_pending(uid) {
             return false;
         }
         g.units
@@ -24449,7 +24449,7 @@ impl AdvancedAi {
             let equipment = &g.units[&with];
             let needs_infantry = matches!(equipment.kind.as_str(), "battering_ram" | "siege_tower")
                 && !g.is_embarked(equipment)
-                && ((self.siege_needs_a_breaker && self.siege_train_on())
+                && ((false && self.siege_train_on())
                     || self.domination_breaker_active(g));
             if let Some(peer) = equipment.linked_to {
                 if needs_infantry {
@@ -25410,7 +25410,7 @@ impl AdvancedAi {
             let unsupported_revolt = nearest_core > 9 && turns_to_flip <= 8.0;
             // `raze-a-doomed-capture`: a small city that flips before any
             // rescue can establish. See `DOOMED_CAPTURE_TURNS`.
-            let doomed_capture = self.raze_doomed_capture
+            let doomed_capture = false
                 && turns_to_flip <= DOOMED_CAPTURE_TURNS
                 && loyalty_delta <= DOOMED_CAPTURE_PRESSURE
                 && development < DOOMED_CAPTURE_DEVELOPMENT;

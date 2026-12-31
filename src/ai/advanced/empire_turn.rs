@@ -308,14 +308,14 @@ impl AdvancedAi {
         // `found-against-a-rival-faith` keeps the prize once its race won a
         // religion. See `advanced/faith_veto.rs`.
         let prophet_race_enabled = self.prophet_race_enabled_for(g, lane.target)
-            || (self.found_against_a_rival_faith && lane.target == Some(VictoryTarget::Domination));
+            || (false && lane.target == Some(VictoryTarget::Domination));
         let prophet_race_open = self.prophet_race_enterable_for(g, pid, lane.target);
         self.base.enter_prophet_race = prophet_race_open;
         self.base.founds_no_religion = self.leaves_the_prophets(g, pid);
         // `prophet-race-takes-divine-spark`: see
         // `advanced/astrology_before_the_second_city.rs`.
         self.base.pantheon_for_the_prophet_race =
-            self.prophet_race_takes_divine_spark && self.race_points_wanted(g, pid);
+            false && self.race_points_wanted(g, pid);
         if prophet_race_open || (prophet_race_enabled && g.players[pid].religion.is_some()) {
             self.base.pursue_religion = true;
         }
@@ -400,7 +400,7 @@ impl AdvancedAi {
         self.journal_silent_counter(g, pid);
         // See `denial_keeps_its_rival`: this turn's counter rival, chosen
         // against last turn's, is the incumbent for the next.
-        if self.denial_keeps_its_rival {
+        if false {
             self.denial_incumbent = self
                 .actionable_victory_denial(g, pid)
                 .map(|(rival, _)| rival);
@@ -953,7 +953,7 @@ impl AdvancedAi {
         // `gold-buys-the-opening-builder`: a Builder one turn from done keeps
         // the capital's queue ahead of the Settlers below. See
         // `ai/opening_builder.rs`.
-        self.base.builder_finishes_before_the_settler = self.gold_buys_the_opening_builder;
+        self.base.builder_finishes_before_the_settler = false;
         // The opening book's held Settler takes the capital's queue the turn
         // the city reaches the host's floor, whether or not the book is still
         // in play. See `opening_settler_waits`.

@@ -108,7 +108,7 @@ const SCORE_SLOT_ATTACK_MEMORY: u32 = 4;
 impl AdvancedAi {
     /// The gene is on and the seat aims at Score.
     pub(super) fn score_fills_its_slots(&self) -> bool {
-        self.score_seat_fills_its_district_slots
+        false
             && self.victory_target == Some(VictoryTarget::Score)
     }
 
@@ -119,7 +119,7 @@ impl AdvancedAi {
             return true;
         }
         let rules = &g.victory_conditions;
-        self.score_seat_fills_its_district_slots
+        false
             && self.victory_target == Some(VictoryTarget::Domination)
             && rules.domination
             && rules.score

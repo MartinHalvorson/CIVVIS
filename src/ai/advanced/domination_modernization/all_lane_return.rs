@@ -201,7 +201,7 @@ impl AdvancedAi {
         } else {
             ForceDomain::Land
         };
-        let assigned_siege = (self.siege_train || self.siege_positive_damage_budget)
+        let assigned_siege = (false || self.siege_positive_damage_budget)
             && self.force_groups.iter().any(|group| {
                 group.domain == domain
                     && group.units.contains(&uid)

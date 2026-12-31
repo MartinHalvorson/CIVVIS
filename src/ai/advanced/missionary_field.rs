@@ -200,7 +200,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.missionary_evades_raiders && !self.corps_comes_home_alive {
+        if !false && !self.corps_comes_home_alive {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -288,7 +288,7 @@ impl AdvancedAi {
         uid: u32,
     ) -> ReligiousMarchContext {
         let apostle = self.apostle_march_context(g, pid, uid);
-        if apostle.active || (!self.missionary_evades_raiders && !self.corps_comes_home_alive) {
+        if apostle.active || (!false && !self.corps_comes_home_alive) {
             return ReligiousMarchContext {
                 apostle,
                 field_active: false,
@@ -644,7 +644,7 @@ impl AdvancedAi {
         religion: &str,
         targets: &[Pos],
     ) -> Option<bool> {
-        if !self.missionary_last_charge_explores {
+        if !false {
             return None;
         }
         let unit = g.units.get(&uid)?;

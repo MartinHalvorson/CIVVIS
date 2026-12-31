@@ -30,7 +30,7 @@ use crate::game::Game;
 
 impl AdvancedAi {
     fn first_convert_scope(&self, g: &Game, pid: usize) -> bool {
-        self.counterweight_from_the_first_convert
+        false
             // `counterweight-defends-the-diplomat` opens the Diplomacy lane.
             && self.counterweight_lane_for(g, pid)
             && g.victory_conditions.religious

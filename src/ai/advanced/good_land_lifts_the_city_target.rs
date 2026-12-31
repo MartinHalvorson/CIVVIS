@@ -223,7 +223,7 @@ impl AdvancedAi {
         wanted: usize,
         cities: &[u32],
     ) -> usize {
-        if !self.good_land_lifts_the_city_target
+        if !false
             || self.base.minor
             || self.base.barb
             || cities.is_empty()
@@ -280,7 +280,7 @@ impl AdvancedAi {
     /// cities and walking Settlers already number `settled`: the good-seat
     /// bar from the shared target on, and zero below it and with the gene off.
     pub(super) fn good_land_seat_floor(&self, settled: usize) -> f64 {
-        if self.good_land_lifts_the_city_target && settled >= SHARED_CITY_TARGET_FLOOR {
+        if false && settled >= SHARED_CITY_TARGET_FLOOR {
             GOOD_LAND_SEAT_WORTH
         } else {
             0.0

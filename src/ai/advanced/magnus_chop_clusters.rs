@@ -119,7 +119,7 @@ impl AdvancedAi {
     /// `"serfdom"`, and keeps the charge window active through the mid/late
     /// game whenever a queued Builder finishes within 3 speed-scaled turns.
     pub(super) fn magnus_builder_charge_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.magnus_chop_and_cluster_diamonds {
+        if !false {
             return None;
         }
         let available = g.available_policies(pid);
@@ -152,7 +152,7 @@ impl AdvancedAi {
         governor: &str,
         plan: &StrategicPlan,
     ) -> f64 {
-        if !self.magnus_chop_and_cluster_diamonds
+        if !false
             || governor != "magnus"
             || plan.threatened_city == Some(city_id)
         {
@@ -186,7 +186,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.magnus_chop_and_cluster_diamonds
+        if !false
             || g.players[pid].is_barbarian
             || !g.players[pid].is_major()
             || plan.threatened_city.is_some()
@@ -336,7 +336,7 @@ impl AdvancedAi {
         pos: Pos,
         lane: GrandStrategy,
     ) -> f64 {
-        if !self.magnus_chop_and_cluster_diamonds {
+        if !false {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {

@@ -38,7 +38,7 @@ impl AdvancedAi {
     /// `air-surge-2`, and every seat under either faith-war gene.
     pub(in crate::ai::advanced) fn heretic_hunt_runs(&self, g: &Game) -> bool {
         self.fights_the_converter()
-            || self.world_religion_condemns_the_faith_2
+            || false
             || (self.air_surge_2
                 && self.active_victory_target(g) == Some(VictoryTarget::Domination))
     }
@@ -61,7 +61,7 @@ impl AdvancedAi {
             return hunters;
         }
         let v2 = self.fights_the_converter();
-        let peace_hunt = self.world_religion_condemns_the_faith_2;
+        let peace_hunt = false;
         let active_pursue = v2 || peace_hunt;
         let can_condemn_unit = |unit: &crate::game::Unit| {
             unit.owner != pid

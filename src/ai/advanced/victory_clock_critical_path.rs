@@ -110,7 +110,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         threatened: bool,
     ) -> f64 {
-        if !self.victory_clock_critical_path
+        if !false
             || threatened
             || !self.seat_races_science_dag(g, pid, plan)
         {
@@ -161,7 +161,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         threatened: bool,
     ) -> f64 {
-        if !self.victory_clock_critical_path
+        if !false
             || threatened
             || !self.seat_races_science_dag(g, pid, plan)
         {
@@ -276,7 +276,7 @@ impl AdvancedAi {
         spec: &crate::rules::BuildingSpec,
         civic_tree_open: bool,
     ) -> bool {
-        if !self.victory_clock_critical_path {
+        if !false {
             return false;
         }
         let Some(city) = g.cities.get(&cid) else {
@@ -305,7 +305,7 @@ impl AdvancedAi {
     /// [`CULTURE_CLOCK_LEAD_TURNS`] turns (or holds `>= 35%` visitor readiness
     /// when Science has no finish clock).
     pub(super) fn culture_clock_holds_deity_lane(&self, g: &Game, pid: usize) -> bool {
-        if !self.victory_clock_critical_path || !g.victory_conditions.culture {
+        if !false || !g.victory_conditions.culture {
             return false;
         }
         let (cul_finish, cul_readiness, sci_finish) = Self::culture_vs_science_clocks(g, pid);

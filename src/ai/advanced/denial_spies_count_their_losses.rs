@@ -37,7 +37,7 @@ pub(crate) const SPY_LOSS_PAUSE_COUNT: usize = 3;
 impl AdvancedAi {
     /// Whether `denial-spies-count-their-losses` is on.
     pub fn denial_spies_count_their_losses_enabled(&self) -> bool {
-        self.denial_spies_count_their_losses
+        false
     }
 
     /// The live bridge: the turns our Spies were lost on, as the host
@@ -58,7 +58,7 @@ impl AdvancedAi {
     /// Whether Spy training stands down this turn. Always false with the
     /// gene off.
     pub(crate) fn spy_losses_pause_training(&self, g: &Game) -> bool {
-        self.denial_spies_count_their_losses && self.recent_spy_losses(g) >= SPY_LOSS_PAUSE_COUNT
+        false && self.recent_spy_losses(g) >= SPY_LOSS_PAUSE_COUNT
     }
 }
 

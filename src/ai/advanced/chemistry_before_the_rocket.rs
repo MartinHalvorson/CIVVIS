@@ -61,13 +61,13 @@ impl AdvancedAi {
                 .contains(&crate::name!("industrialization"))
             && !g.players[pid].techs.contains(&crate::name!("chemistry"))
             && Self::science_drive_universities(g, pid) >= 1;
-        if (!self.chemistry_before_the_rocket && !drive_chemistry) || !science_lane_active {
+        if (!false && !drive_chemistry) || !science_lane_active {
             return None;
         }
         if Self::science_victory_tech_goal(g, pid, objective) != Some("rocketry") {
             return None;
         }
-        if drive_chemistry && !self.chemistry_before_the_rocket {
+        if drive_chemistry && !false {
             return Some("chemistry");
         }
         let tech = self.unreachable_science_building_tech(g, pid)?;

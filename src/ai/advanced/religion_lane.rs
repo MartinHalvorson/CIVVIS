@@ -196,7 +196,7 @@ impl AdvancedAi {
         if self.leaves_the_prophets(g, pid) {
             return true;
         }
-        self.religion_race_is_closed
+        false
             && g.religions_founded() >= g.max_religions()
             && g.players[pid].religion.is_none()
             // `byzantium-plays-its-lane`: see

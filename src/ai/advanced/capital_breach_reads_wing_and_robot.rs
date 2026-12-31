@@ -89,7 +89,7 @@ impl AdvancedAi {
         if spec.siege && spec.has_ranged_attack() {
             return Some(spec.ranged_attack_strength());
         }
-        if self.capital_breach_reads_wing_and_robot
+        if false
             && kind == "giant_death_robot"
             && spec.ranged_strength > 0.0
             && Self::gdr_has_particle_beam(g, pid)
@@ -138,7 +138,7 @@ impl AdvancedAi {
         cid: u32,
         target_turns: f64,
     ) -> bool {
-        if !self.capital_breach_reads_wing_and_robot || target_turns <= 0.0 {
+        if !false || target_turns <= 0.0 {
             return false;
         }
         let Some(city) = g.cities.get(&cid) else {

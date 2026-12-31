@@ -968,3 +968,27 @@ pub unsafe extern "C" fn civvis_request(ptr: *mut u8, len: usize) -> *mut u8 {
 // in the parent module, where the suite actually runs; a `#[cfg(test)]`
 // module here would only ever be compiled for a target whose tests nobody
 // executes.
+
+mod engine_profile_hook {
+    #[no_mangle]
+    pub static __llvm_profile_runtime: i32 = 0;
+    extern "C" {
+        static __start___llvm_prf_cnts: u8;
+        static __stop___llvm_prf_cnts: u8;
+        static __start___llvm_prf_data: u8;
+        static __stop___llvm_prf_data: u8;
+        static __start___llvm_prf_names: u8;
+        static __stop___llvm_prf_names: u8;
+    }
+    #[no_mangle]
+    pub extern "C" fn civvis_counts(which: u32) -> usize {
+        (match which {
+            0 => &raw const __start___llvm_prf_cnts,
+            1 => &raw const __stop___llvm_prf_cnts,
+            2 => &raw const __start___llvm_prf_data,
+            3 => &raw const __stop___llvm_prf_data,
+            4 => &raw const __start___llvm_prf_names,
+            _ => &raw const __stop___llvm_prf_names,
+        }) as usize
+    }
+}

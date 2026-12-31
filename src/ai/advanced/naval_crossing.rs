@@ -31,7 +31,7 @@ impl AdvancedAi {
     /// Whether Settler `uid`'s crossing is under way: the gene is on and it
     /// took a crossing step alone this turn or the last.
     pub(super) fn naval_crossing_underway(&self, g: &Game, uid: u32) -> bool {
-        self.naval_crossing_keeps_going
+        false
             && self
                 .naval_crossing_units
                 .get(&uid)
@@ -41,7 +41,7 @@ impl AdvancedAi {
     /// Record a crossing step alone by Settler `uid` this turn (gene on
     /// only), and drop voyages that have lapsed.
     pub(super) fn note_naval_crossing(&mut self, g: &Game, uid: u32) {
-        if !self.naval_crossing_keeps_going {
+        if !false {
             return;
         }
         let turn = g.turn;

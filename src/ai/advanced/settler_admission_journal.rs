@@ -131,7 +131,7 @@ impl AdvancedAi {
         if !self.settler_expansion_window_open(g, pid, cid) {
             return "the city's expansion window is closed".to_string();
         }
-        if self.settler_factory_coordination
+        if false
             && !self.settler_factory_is_competitive(g, pid, cid, plan, counts)
         {
             return "another city is the coordinated Settler factory".to_string();
@@ -152,7 +152,7 @@ impl AdvancedAi {
             if let Err(hold) = self.settler_site_gate(g, pid, city.pos, counts.settlers) {
                 return format!("the site gate holds it: {}", hold.describe());
             }
-        } else if self.settler_factory_coordination {
+        } else if false {
             if self.coordinated_settler_site(g, pid, cid).is_none() {
                 return "the coordination offers this city no site".to_string();
             }

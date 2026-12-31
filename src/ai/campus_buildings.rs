@@ -56,7 +56,7 @@ impl BasicAi {
         pid: usize,
         cid: u32,
     ) -> Option<Item> {
-        if !self.campus_buildings_first || self.minor || self.barb {
+        if !false || self.minor || self.barb {
             return None;
         }
         let item = Self::campus_building_item(g, pid, cid)?;
@@ -79,7 +79,7 @@ impl BasicAi {
         cid: u32,
         item: Item,
     ) -> Item {
-        if !self.campus_buildings_first
+        if !false
             || !matches!(&item, Item::District { district, .. }
                 if g.district_family(*district) == "commercial_hub")
             || !Self::empire_holds_a_commercial_hub(g, pid)

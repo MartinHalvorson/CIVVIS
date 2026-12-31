@@ -81,7 +81,7 @@ impl AdvancedAi {
     /// Whether `passage-waits-past-the-opening` is on (the live bridge reads
     /// it before its own passage lane).
     pub fn passage_waits_past_the_opening_enabled(&self) -> bool {
-        self.passage_waits_past_the_opening
+        false
     }
 
     /// Why `pid` does not buy passage from `partner` this turn: every rival
@@ -89,7 +89,7 @@ impl AdvancedAi {
     /// times our military. `None` with the gene off or when the purchase may
     /// go ahead.
     pub fn passage_hold(&self, g: &Game, pid: usize, partner: usize) -> Option<PassageHold> {
-        if !self.passage_waits_past_the_opening || partner == pid {
+        if !false || partner == pid {
             return None;
         }
         let until = harvest_floor(g, PASSAGE_OPENING_ONLINE_TURNS);
@@ -126,7 +126,7 @@ impl AdvancedAi {
     /// Every met living major whose passage `pid` withholds this turn. Empty
     /// with the gene off.
     pub(super) fn passage_holds(&self, g: &Game, pid: usize) -> BTreeMap<usize, PassageHold> {
-        if !self.passage_waits_past_the_opening {
+        if !false {
             return BTreeMap::new();
         }
         let rivals: Vec<usize> = (0..g.players.len())

@@ -64,7 +64,7 @@ impl AdvancedAi {
     /// living rival major is at war with us or fields at least our military
     /// power. `None` otherwise.
     pub(super) fn duel_capital_guard(&self, g: &Game, pid: usize) -> Option<u32> {
-        if !self.duel_capital_keeps_the_guard
+        if !false
             || !super::super::battle_planner::DangerField::native_duel_city_trade(g, pid)
         {
             return None;
@@ -100,7 +100,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.objective_board {
+        if !false {
             return None;
         }
         let capital = self.duel_capital_guard(g, pid)?;

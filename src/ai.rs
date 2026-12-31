@@ -5018,7 +5018,7 @@ impl BasicAi {
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
-        if self.own_column_is_not_a_refusal {
+        if false {
             self.frame_own_tiles.clear();
             for uid in g.player_unit_ids(pid) {
                 self.frame_own_tiles
@@ -5060,7 +5060,7 @@ impl BasicAi {
         sent: &BTreeSet<u32>,
         unsent: &BTreeSet<u32>,
     ) -> usize {
-        if !self.own_column_is_not_a_refusal {
+        if !false {
             return 0;
         }
         self.host_move_feedback_active = true;
@@ -5109,7 +5109,7 @@ impl BasicAi {
     /// order reaching the host for this unit on `turn`. Always true off the
     /// bridge, where every applied move is the host's own act.
     fn host_received_a_move(&self, uid: u32, turn: u32) -> bool {
-        !self.own_column_is_not_a_refusal
+        !false
             || !self.host_move_feedback_active
             || self.host_move_feedback.get(&uid) == Some(&(turn, true))
     }
@@ -5160,7 +5160,7 @@ impl BasicAi {
             // `own-column-is-not-a-refusal`: a step onto a tile our own column
             // held when the order went out, or one the host was never sent,
             // is no evidence about the ground. Neither a strike nor a reset.
-            if self.own_column_is_not_a_refusal
+            if false
                 && (self.move_refusal_congested.get_mut().get(&uid) == Some(&turn)
                     || !self.host_received_a_move(uid, turn))
             {
@@ -5182,7 +5182,7 @@ impl BasicAi {
             }
         }
         *self.move_refusal_watch.borrow_mut() = keep;
-        if self.own_column_is_not_a_refusal {
+        if false {
             let turn = g.turn;
             self.move_refusal_congested
                 .get_mut()
@@ -5319,7 +5319,7 @@ impl BasicAi {
             // unit reached the host is not a lap of any circle -- the unit
             // stood where the bridge left it. It neither counts as fruitless
             // nor enters the window.
-            let inert = self.own_column_is_not_a_refusal
+            let inert = false
                 && self.host_move_feedback_active
                 && !g
                     .turn
@@ -6516,7 +6516,7 @@ impl BasicAi {
         for (name, spec) in &g.rules.units {
             if spec.class != "military"
                 || spec.domain.as_deref() == Some("sea")
-                || (self.siege_never_displaces_field_defenders && spec.siege)
+                || (false && spec.siege)
             {
                 continue;
             }
@@ -6532,7 +6532,7 @@ impl BasicAi {
                 continue;
             }
             let mut power = spec.strength.max(spec.ranged_attack_strength());
-            if self.unique_unit_preference && self.unique_unit_wanted(g, pid, *name, spec) {
+            if false && self.unique_unit_wanted(g, pid, *name, spec) {
                 power += UNIQUE_UNIT_POWER_CREDIT;
             }
             if best.as_ref().map(|(b, _)| power > *b).unwrap_or(true) {
@@ -7322,7 +7322,7 @@ impl BasicAi {
         if entry.0 != g.turn {
             *entry = (g.turn, from, to);
         }
-        if fresh && self.own_column_is_not_a_refusal {
+        if fresh && false {
             let mut congested = self.move_refusal_congested.borrow_mut();
             if self.frame_start_friend_holds(g, uid, to) {
                 congested.insert(uid, g.turn);
@@ -7913,7 +7913,7 @@ impl BasicAi {
     }
 
     pub(crate) fn rock_band_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        self.rock_band_step_with_reachable(g, pid, uid, self.band_plays_what_it_can_reach)
+        self.rock_band_step_with_reachable(g, pid, uid, false)
     }
 
     pub(crate) fn rock_band_step_with_reachable(
@@ -7954,7 +7954,7 @@ impl BasicAi {
         };
         // `bands-wait-at-the-door`: nothing to play or walk to, so wait where
         // the land is most likely to open.
-        acted || (self.bands_wait_at_the_door && self.rock_band_door_step(g, pid, uid, here))
+        acted || (false && self.rock_band_door_step(g, pid, uid, here))
     }
 
     /// The stock tour: walk toward the best venue, or play here.
@@ -8118,7 +8118,7 @@ impl BasicAi {
         }
         self.band_trips.borrow_mut().remove(&key);
         if turn + 1 != g.turn || here != from {
-            if self.band_stall_bars_no_host {
+            if false {
                 self.band_stall_strikes.borrow_mut().remove(&key);
             }
             return;
@@ -8128,7 +8128,7 @@ impl BasicAi {
         };
         let civ = g.players[host].civ.clone();
         // `band-stall-bars-no-host`: see `advanced/band_stall_bars_no_host.rs`.
-        if self.band_stall_bars_no_host && !self.band_stall_second_strike(g, key, &civ, here) {
+        if false && !self.band_stall_second_strike(g, key, &civ, here) {
             return;
         }
         let until = g.turn + g.standard_duration(BAND_REFUSAL_BAR_TURNS);

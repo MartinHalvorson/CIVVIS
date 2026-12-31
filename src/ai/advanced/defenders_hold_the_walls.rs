@@ -35,7 +35,7 @@ impl AdvancedAi {
     /// module. Auto-armed on large No-Barbarians planning boards; otherwise
     /// always false with the gene off.
     pub(super) fn holds_the_walls(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !(self.defenders_hold_the_walls || self.large_no_barbarians_planning_game(g)) {
+        if !(false || self.large_no_barbarians_planning_game(g)) {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {

@@ -49,7 +49,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !(self.outgrown_hold_lets_the_first_campus_through
+        if !(false
             || self.large_no_barbarians_planning_game(g))
             || self.base.minor
             || self.base.barb

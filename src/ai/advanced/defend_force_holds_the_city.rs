@@ -608,7 +608,7 @@ impl AdvancedAi {
             self.hold_the_cities_v2(g, pid, claimed);
             return;
         }
-        let board_rows: BTreeSet<u32> = if self.objective_board {
+        let board_rows: BTreeSet<u32> = if false {
             self.objective_board_state
                 .rows
                 .iter()
@@ -1701,7 +1701,7 @@ impl AdvancedAi {
     /// or a Defend row with a capturer within [`HOLD_ENEMY_RADIUS`]. Nearest
     /// capturer first.
     fn held_cities_v2(&self, g: &Game, pid: usize) -> Vec<(u32, Pos)> {
-        let board_rows: BTreeSet<u32> = if self.objective_board {
+        let board_rows: BTreeSet<u32> = if false {
             self.objective_board_state
                 .rows
                 .iter()
@@ -2140,7 +2140,7 @@ impl AdvancedAi {
         hp_before: i32,
         hp_after: Option<i32>,
     ) -> f64 {
-        if !(self.defend_force_holds_the_city_2 || self.battle_planner_2 || self.battle_planner_3) {
+        if !(self.defend_force_holds_the_city_2 || false || self.battle_planner_3) {
             return 0.0;
         }
         let Some(enemy) = g.units.get(&enemy_uid) else {

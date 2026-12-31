@@ -286,13 +286,13 @@ impl AdvancedAi {
             || self.base.barb
             || !self.deny_leaders
             || !g.victory_conditions.science
-            || self.science_denial_trains_spies
+            || false
             || self.spy_losses_pause_training(g)
             || plan.strategy == GrandStrategy::Recovery
             || !(self.racer_keeps_the_spies
                 || self.science_denial_every_pad
                 || self.science_threat_denial
-                || self.denial_spies_fill_every_slot_3
+                || false
                 || self.large_no_barbarians_planning_game(g))
         {
             return 0;

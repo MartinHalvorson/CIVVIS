@@ -316,7 +316,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        if self.settler_factory_coordination
+        if false
             && !self.settler_factory_is_competitive(g, pid, cid, plan, counts)
         {
             return false;

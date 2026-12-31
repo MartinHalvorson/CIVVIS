@@ -126,7 +126,7 @@ impl AdvancedAi {
         wants: &[GunResourceWant],
     ) -> BTreeSet<String> {
         if !self.siege_buys_the_gun_resource
-            && !self.army_upgrade_materials
+            && !false
             && !self.guns_keep_the_oil
         {
             return BTreeSet::new();
@@ -184,7 +184,7 @@ impl AdvancedAi {
         pid: usize,
         held: &BTreeSet<String>,
     ) -> Vec<BarterSpare> {
-        if !self.siege_buys_the_gun_resource && !self.army_upgrade_materials {
+        if !self.siege_buys_the_gun_resource && !false {
             return Vec::new();
         }
         Self::barter_spares(g, pid, held)
@@ -330,7 +330,7 @@ impl AdvancedAi {
     /// and of the Aluminum asks a rival answered, 0 of 28 above 15 were
     /// accepted against 2 of 8 at 15 or less.
     fn air_wing_resource_want(&self, g: &Game, pid: usize) -> Option<GunResourceWant> {
-        let small_stock = self.bombers_fly_on_a_small_stock;
+        let small_stock = false;
         if !self.siege_buys_the_gun_resource
             || Self::air_surge_missing_techs(g, pid) > AIR_WING_RESOURCE_TECHS
             || Self::air_surge_bomber_goal_after_spending(g, pid, 0.0, 0.0, small_stock)
@@ -452,7 +452,7 @@ impl AdvancedAi {
                 continue;
             }
             let hit = g.expected_city_damage(spec.ranged_attack_strength(), defense);
-            let guns = if self.breakers_match_the_walls {
+            let guns = if false {
                 matched_guns(hit, walls, health, *target_turns).map(|(guns, _, _)| guns)
             } else {
                 (hit > BREAKER_MATCH_MIN_HIT).then_some(stock_guns.max(1))

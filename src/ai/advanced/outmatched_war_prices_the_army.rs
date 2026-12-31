@@ -68,7 +68,7 @@ impl AdvancedAi {
         land: bool,
         force_gap: f64,
     ) -> f64 {
-        if !self.outmatched_war_prices_the_army || !land || force_gap <= 0.0 {
+        if !false || !land || force_gap <= 0.0 {
             return 0.0;
         }
         let Some(ratio) = self.outmatched_war_ratio(g, pid) else {

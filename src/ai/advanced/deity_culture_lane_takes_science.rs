@@ -47,7 +47,7 @@ impl AdvancedAi {
     /// A no-op on any other target or without Science, and below Deity or with
     /// the gene off unless the table is large.
     pub(super) fn hand_over_the_deity_culture_lane(&mut self, g: &Game, pid: usize) {
-        let at_deity = self.deity_culture_lane_takes_science && g.difficulty == "deity";
+        let at_deity = false && g.difficulty == "deity";
         if self.victory_target != Some(VictoryTarget::Culture)
             || !(at_deity || self.culture_is_hopeless_at_a_large_table(g, pid))
             || !g

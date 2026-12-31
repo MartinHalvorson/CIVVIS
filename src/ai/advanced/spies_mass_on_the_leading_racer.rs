@@ -40,7 +40,7 @@ impl AdvancedAi {
         racers: &BTreeSet<usize>,
         legal: &[Action],
     ) -> Option<u32> {
-        if !(self.spies_mass_on_the_leading_racer || self.large_no_barbarians_planning_game(g)) {
+        if !(false || self.large_no_barbarians_planning_game(g)) {
             return None;
         }
         let leader = leader?;

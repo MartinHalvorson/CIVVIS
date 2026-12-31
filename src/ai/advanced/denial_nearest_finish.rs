@@ -89,7 +89,7 @@ impl AdvancedAi {
     /// Whether `denial-nearest-finish` is active on `g`: explicitly armed, or
     /// auto-armed on large No-Barbarians planning games.
     pub(super) fn denial_nearest_finish_on(&self, g: &Game) -> bool {
-        self.denial_nearest_finish || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// One reading per living rival per turn: its foreign tourists and the

@@ -80,7 +80,7 @@ impl AdvancedAi {
             return 0;
         }
         let all_lanes = self.plays_planning_rules();
-        let active_tier = self.saved_envoys_work_the_takeover || all_lanes;
+        let active_tier = false || all_lanes;
         if !active_tier || g.at_war_with_a_major(pid) {
             return 0;
         }
@@ -243,7 +243,7 @@ impl AdvancedAi {
         settled: bool,
         distance: impl FnOnce() -> Option<i64>,
     ) -> i64 {
-        if !self.saved_envoys_work_the_takeover || saved > 0 {
+        if !false || saved > 0 {
             return saved;
         }
         if settled {
@@ -264,7 +264,7 @@ impl AdvancedAi {
     /// Whether the chosen target's score is a work encoding, so the save is
     /// placed. Always false with the gene off.
     pub(super) fn saved_envoy_work_chosen(&self, score: i64) -> bool {
-        self.saved_envoys_work_the_takeover && score < 0 && score > NOT_WORKED
+        false && score < 0 && score > NOT_WORKED
     }
 
     /// The shipped score to print for a worked placement.

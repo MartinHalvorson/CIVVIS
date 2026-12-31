@@ -169,7 +169,7 @@ pub(crate) fn level_two_reachable(turn: u32, max_turns: u32) -> bool {
 
 impl AdvancedAi {
     fn research_alliance_first_on(&self, g: &Game) -> bool {
-        self.research_alliance_first || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// Total science of an empire's cities (using public observed yield
@@ -209,7 +209,7 @@ impl AdvancedAi {
         }
         // `alliance-remembers-the-refusal` keeps its own, finer note of the same ask:
         // thirty turns for a refusal, five after the ask that only won the friendship.
-        let cooling = !self.alliance_remembers_the_refusal
+        let cooling = !false
             && self
                 .research_alliance_asked
                 .get(&partner)

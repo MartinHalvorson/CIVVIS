@@ -69,7 +69,7 @@ impl AdvancedAi {
     /// On (or auto-armed on large No-Barbarians planning games), an active
     /// Culture target, and the lane still open.
     pub(super) fn culture_road_triggers_active(&self, g: &Game) -> bool {
-        (self.culture_road_builds_its_triggers || self.large_no_barbarians_planning_game(g))
+        (false || self.large_no_barbarians_planning_game(g))
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }

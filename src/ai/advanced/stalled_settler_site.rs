@@ -192,7 +192,7 @@ impl AdvancedAi {
             // Keep a substantial upgrade even when it needs another
             // turn. Compare both sites on this board, using the margin
             // already charged for walking to a better site.
-            if self.settler_walks_to_the_better_site
+            if false
                 && best.1 > worth + super::far_settle_site::FAR_SITE_MARGIN
             {
                 return Some(best);

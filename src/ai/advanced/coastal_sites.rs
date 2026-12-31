@@ -45,7 +45,7 @@ const EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY: f64 = 20.0;
 impl AdvancedAi {
     /// One version of the coastal-city family plays at a time.
     pub(super) fn coastal_city_sites_on(&self) -> bool {
-        self.coastal_city_sites_2
+        false
     }
 
     /// The prefilter and final settlement forecast read one city-site water
@@ -134,7 +134,7 @@ impl AdvancedAi {
         if !harbor {
             return 0.0;
         }
-        let resource = if self.coastal_city_sites_2 {
+        let resource = if false {
             Self::coastal_resource_site_value_indexed(g, center_idx, positions_indexed, tiles)
         } else {
             0.0
@@ -146,7 +146,7 @@ impl AdvancedAi {
         if !self.coastal_city_sites_on() || !Self::has_harbor_coast(g, pos) {
             return 0.0;
         }
-        let resource = if self.coastal_city_sites_2 {
+        let resource = if false {
             Self::coastal_resource_site_value(g, positions)
         } else {
             0.0
@@ -238,7 +238,7 @@ impl AdvancedAi {
         if !harbor {
             return 0.0;
         }
-        let resource = if self.coastal_city_sites_2 {
+        let resource = if false {
             let coast = crate::name!("coast");
             let tables = g.movement_tables();
             let mut best = 0.0f64;

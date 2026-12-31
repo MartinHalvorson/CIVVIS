@@ -85,7 +85,7 @@ impl AdvancedAi {
         let to = &g.rules.units[target];
         let gain = to.strength.max(to.ranged_attack_strength())
             - from.strength.max(from.ranged_attack_strength());
-        let min_gain = if self.timing_push_upgrade_wave {
+        let min_gain = if false {
             10.0
         } else {
             15.0
@@ -111,7 +111,7 @@ impl AdvancedAi {
         }
         // A stalled, unready Stage reservation can otherwise keep its obsolete
         // finisher waiting forever. Ready assaults and other reservations retain it.
-        let assigned_siege = (self.siege_train || self.siege_positive_damage_budget)
+        let assigned_siege = (false || self.siege_positive_damage_budget)
             && self.force_groups.iter().any(|group| {
                 group.domain == ForceDomain::Land
                     && group.units.contains(&uid)
@@ -463,7 +463,7 @@ impl AdvancedAi {
             // Slotting an upgrade card locks the Military slot until the next
             // civic completes, so require an immediate affordable wave whose
             // discount clearly pays for the slot.
-            let savings_bar = if self.timing_push_upgrade_wave {
+            let savings_bar = if false {
                 g.game_speed.scale(100.0)
             } else {
                 100.0
@@ -703,7 +703,7 @@ impl AdvancedAi {
                     // ranked as ever among themselves. Auto-armed on large
                     // No-Barbarians planning boards. See
                     // `siege_train::upgrade_for_the_train`.
-                    let front = (self.siege_train_upgrades_first
+                    let front = (false
                         || self.large_no_barbarians_planning_game(g))
                         && self.upgrade_for_the_train(g, pid, uid, plan);
                     (g.players[pid].gold - gold >= floor).then_some((

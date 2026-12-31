@@ -76,7 +76,7 @@ impl AdvancedAi {
     /// test table adds for a rival's mod does not count: live, the difficulty
     /// is all we read.
     fn outgunned_by_at_least(&self, g: &Game, pid: usize, threshold: f64) -> bool {
-        self.outgunned_seat_opens_armed && {
+        false && {
             let added = g.difficulty_spec().ai_strength_not_the_rungs;
             let ours = g.handicap_combat_strength(pid) + added;
             g.players.iter().any(|rival| {
@@ -234,7 +234,7 @@ impl AdvancedAi {
         if self.outgunned_by_the_difficulty(g, pid) {
             return true;
         }
-        self.outgunned_seat_opens_armed && self.no_barbarians_under_approach_for_archers(g, pid)
+        false && self.no_barbarians_under_approach_for_archers(g, pid)
     }
 
     /// The government `strategic_government` should pursue given `choice`:
@@ -365,7 +365,7 @@ impl AdvancedAi {
     /// not start. Saved work and a short quote also fit a paused Settler.
     pub fn observe_opening_finishes(&mut self, g: &Game, pid: usize) {
         self.native_opening_finishes = None;
-        if !self.outgunned_seat_opens_armed
+        if !false
             || pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
             || self.rival_rules_frozen

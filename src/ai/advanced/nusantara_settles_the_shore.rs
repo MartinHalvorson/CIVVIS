@@ -45,7 +45,7 @@ impl AdvancedAi {
     /// any civilization but Indonesia, away from Coast and Lake, and on a
     /// coast-only seat with fresh water within reach.
     pub(super) fn nusantara_shore_site_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.nusantara_settles_the_shore
+        if !false
             || g.players
                 .get(pid)
                 .is_none_or(|seat| seat.civ != "Indonesia")

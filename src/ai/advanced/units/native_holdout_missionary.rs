@@ -16,7 +16,7 @@ impl AdvancedAi {
             || g.host_observed.is_empty()
             || g.observed_city_faiths.is_empty()
             || !g.victory_conditions.religious
-            || !self.last_charge_joins_the_army
+            || !false
             || !self.religion_seat_counts_the_pressure
             || !self.religion_finishes_majorities
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)

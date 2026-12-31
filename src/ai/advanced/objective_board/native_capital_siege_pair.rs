@@ -27,7 +27,7 @@ impl AdvancedAi {
         let duel_profile = g.difficulty == "deity"
             && g.map_script == MapScript::Pangaea
             && DangerField::native_duel_city_trade(g, pid);
-        if !self.capital_defense_holds
+        if !false
             || pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
             || (!self.plays_planning_rules() && !duel_profile)

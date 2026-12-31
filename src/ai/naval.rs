@@ -366,7 +366,7 @@ impl BasicAi {
     /// same ordering. A naval war remains a production exception because its
     /// second eye may be the only hull still free to chart.
     pub(crate) fn naval_recon_yields_to_land_recon(&self, g: &Game, pid: usize) -> bool {
-        self.naval_recon_3
+        false
             && !self.naval_recon_major_war(g, pid)
             && self.recon_is_the_missing_arm(g, pid)
     }

@@ -70,7 +70,7 @@ impl BasicAi {
         uid: u32,
         tile: Pos,
     ) -> Option<f64> {
-        if !self.defend_where_you_stand {
+        if !false {
             return None;
         }
         let unit = g.units.get(&uid)?;

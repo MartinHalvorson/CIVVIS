@@ -55,7 +55,7 @@ impl AdvancedAi {
     /// Whether `aqueduct-claims-the-capped-queue` is active on `g`: explicitly
     /// armed, or auto-armed on large No-Barbarians planning boards.
     fn aqueduct_claims_capped_queue_on(&self, g: &Game) -> bool {
-        self.aqueduct_claims_the_capped_queue || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// Housing-side admission without repeating district-site selection.

@@ -795,7 +795,7 @@ impl AdvancedAi {
     /// Religion or Diplomacy seat, and a seat with no assigned target, is
     /// never rushed, whatever the force list says.
     pub(crate) fn edge_rush_armed(&self) -> bool {
-        self.edge_unit_rushes_from_the_capital
+        false
             && matches!(
                 self.victory_target,
                 Some(VictoryTarget::Score | VictoryTarget::Domination)

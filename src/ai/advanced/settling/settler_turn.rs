@@ -56,7 +56,7 @@ impl AdvancedAi {
         if self.settler_never_idles {
             self.note_settler_idle(g, uid);
         }
-        if self.settle_sooner
+        if false
             || self.fog_yields_to_a_stranded_settler
             || self.fog_yields_to_a_stranded_settler_2
         {
@@ -416,7 +416,7 @@ impl AdvancedAi {
         if let Some(acted) = self.overdue_settler_step(g, pid, uid) {
             return Some(acted);
         }
-        if self.settler_walk_deadline {
+        if false {
             if let Some(acted) = self.settler_walk_deadline_step(g, pid, uid) {
                 return Some(acted);
             }

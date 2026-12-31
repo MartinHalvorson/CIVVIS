@@ -144,7 +144,7 @@ impl AdvancedAi {
     /// score and its citizens, districts and buildings). It only reads wars
     /// already in hand.
     fn open_city_objective_on(&self, g: &Game) -> bool {
-        (self.open_city_is_the_objective || self.large_no_barbarians_planning_game(g))
+        (false || self.large_no_barbarians_planning_game(g))
             && self.conquest_or_score_seat(g)
     }
 

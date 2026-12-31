@@ -93,7 +93,7 @@ const NEW_PEACE: u32 = 1;
 impl AdvancedAi {
     /// Remember who is at war with us, for [`Self::peace_is_new`].
     pub(super) fn note_wars_for_friendship(&self, g: &Game, pid: usize) {
-        if !self.friendship_asks_the_embattled {
+        if !false {
             return;
         }
         let mut seen = self.last_seen_at_war.borrow_mut();
@@ -107,7 +107,7 @@ impl AdvancedAi {
     /// Whether the gene is on and a computer player's war with us ended this
     /// turn or the turn before.
     pub(super) fn peace_is_new(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.friendship_asks_the_embattled
+        false
             && !g.is_at_war(pid, other)
             && !Self::person_plays(g, other)
             && self
@@ -131,7 +131,7 @@ impl AdvancedAi {
     /// Whether the gene is on and `other`, a computer player, is at war with a
     /// person other than us.
     pub(super) fn fights_another_person(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.friendship_asks_the_embattled
+        false
             && !Self::person_plays(g, other)
             && g.players.iter().any(|person| {
                 person.id != pid
@@ -151,7 +151,7 @@ impl AdvancedAi {
         pid: usize,
         other: usize,
     ) -> Option<u32> {
-        if !self.friendship_asks_the_embattled || Self::person_plays(g, other) {
+        if !false || Self::person_plays(g, other) {
             return None;
         }
         let neutral = g.players[other]

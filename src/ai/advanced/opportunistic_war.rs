@@ -304,7 +304,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if !self.raid_pillage_prizes {
+        if !false {
             return prizes;
         }
         let tile_value = Self::pillage_prize_value(g);
@@ -388,8 +388,8 @@ impl AdvancedAi {
                     | VictoryTarget::Diplomacy
             )
         );
-        if (peaceful_seat && !self.army_edge_raids_the_neighbour)
-            || !(self.opportunistic_war || self.opportunistic_war_2)
+        if (peaceful_seat && !false)
+            || !(self.opportunistic_war || false)
             || self.raid_war.is_some()
             || g.turn < g.standard_duration(RAID_MIN_TURN)
             || g.turn < self.peace_until
@@ -435,7 +435,7 @@ impl AdvancedAi {
                 RAID_WAR_MIN_VALUE
             };
             let mut prizes = self.raid_prizes_against(g, pid, target, &strikers);
-            if self.opportunistic_war_2 {
+            if false {
                 // Distance is only a cheap candidate filter. Check the route on
                 // the board AFTER the declaration, where the target's closed
                 // borders permit entry and its civilians can be captured.
@@ -542,7 +542,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !(self.opportunistic_war || self.opportunistic_war_2) {
+        if !(self.opportunistic_war || false) {
             self.raid_war = None;
             return false;
         }
@@ -791,7 +791,7 @@ impl AdvancedAi {
         decline_settlers: bool,
     ) -> Option<bool> {
         let raid = self.raid_war.clone()?;
-        if !(self.opportunistic_war || self.opportunistic_war_2) || !g.is_at_war(pid, raid.target) {
+        if !(self.opportunistic_war || false) || !g.is_at_war(pid, raid.target) {
             return None;
         }
         let unit = g.units.get(&uid)?.clone();

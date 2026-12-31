@@ -32,7 +32,7 @@ impl AdvancedAi {
     /// Whether this seat's research goes to Cartography now. See the module.
     pub(super) fn religion_founder_needs_the_ocean(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        self.religion_founder_heads_for_the_ocean
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && player.religion.is_some()
             && !player.techs.contains(&crate::name!("cartography"))

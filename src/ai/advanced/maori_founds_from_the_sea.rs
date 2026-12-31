@@ -145,8 +145,8 @@ impl AdvancedAi {
     /// See the module. Returns whether the Settler moved.
     pub(super) fn founding_voyage_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let holds_a_heading =
-            self.founding_voyage_3 || (!self.founding_voyage_2 && self.opened_at_sea(g, pid));
-        if !(self.founding_voyage_2 || holds_a_heading) {
+            false || (!false && self.opened_at_sea(g, pid));
+        if !(false || holds_a_heading) {
             return false;
         }
         if !g.player_city_ids(pid).is_empty() {
@@ -596,7 +596,7 @@ impl AdvancedAi {
         if stepped > 0 {
             let kind = plain(g.units[&escort].kind.as_str());
             let at = g.units[&escort].pos;
-            let version = if self.founding_voyage_3 { 3 } else { 2 };
+            let version = if false { 3 } else { 2 };
             think!(self.journal(), Expansion, Detail, "The {kind} sails with the Settler";
                    "founding-voyage-{version}: the Settler sailed from {from:?} to {to:?}; its \
                     escort follows to {at:?}"; at);

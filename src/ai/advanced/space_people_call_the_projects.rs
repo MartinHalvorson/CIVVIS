@@ -136,7 +136,7 @@ impl AdvancedAi {
                             .plan
                             .as_ref()
                             .is_some_and(|plan| plan.strategy == GrandStrategy::Science))));
-        if (!self.space_people_call_the_projects && !large_nobarb)
+        if (!false && !large_nobarb)
             || !planned.victory_conditions.science
             || !lane_ok
             || self.lane_lost
@@ -205,7 +205,7 @@ impl AdvancedAi {
                 && (self.science_endgame_lane_committed(g, pid)
                     || (self.active_victory_target(g).is_none()
                         && plan.strategy == GrandStrategy::Science)));
-        if (!self.space_people_call_the_projects && !ext_projects)
+        if (!false && !ext_projects)
             || !lane_ok
             || plan.strategy == GrandStrategy::Recovery
         {

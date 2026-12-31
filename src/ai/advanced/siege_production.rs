@@ -119,7 +119,7 @@ impl AdvancedAi {
     /// to the siege: at full movement, or under `breaker-reads-the-march` at
     /// [`BREAKER_MARCH_FACTOR`] of it.
     pub(super) fn breaker_march_turns(&self, distance: i32, moves: f64) -> f64 {
-        let factor = if self.breaker_reads_the_march {
+        let factor = if false {
             BREAKER_MARCH_FACTOR
         } else {
             1.0
@@ -151,7 +151,7 @@ impl AdvancedAi {
         pid: usize,
         cid: u32,
     ) -> Option<BreakerMatch> {
-        if !self.breakers_match_the_walls {
+        if !false {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -711,7 +711,7 @@ impl AdvancedAi {
             match (best_idle, best_fresh) {
                 (Some(idle), Some(fresh))
                     if fresh.0 <= FRESH_BREAKER_ARRIVAL_LIMIT
-                        && if self.breaker_to_the_fastest {
+                        && if false {
                             idle.0 >= fresh.0 + BREAKER_FASTEST_MARGIN
                                 && idle.0 >= fresh.0 * BREAKER_FASTEST_RATIO
                         } else {

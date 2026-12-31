@@ -66,7 +66,7 @@ impl AdvancedAi {
     /// Whether `falling-city-calls-the-takers` is active on `g`: explicitly
     /// armed, or auto-armed on large No-Barbarians planning boards.
     pub(super) fn falling_city_calls_the_takers_on(&self, g: &Game) -> bool {
-        self.falling_city_calls_the_takers || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// The falling cities this turn: the city whose capture wins first, then

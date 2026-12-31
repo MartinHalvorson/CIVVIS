@@ -136,7 +136,7 @@ impl AdvancedAi {
     /// Science Victory off.
     pub(crate) fn seen_pad_racers(&self, g: &Game, pid: usize) -> Vec<SeenPadRacer> {
         let auto_large_nobarb = self.large_no_barbarians_planning_game(g);
-        if !(self.seen_pad_starts_the_denial || auto_large_nobarb) || !g.victory_conditions.science
+        if !(false || auto_large_nobarb) || !g.victory_conditions.science
         {
             return Vec::new();
         }

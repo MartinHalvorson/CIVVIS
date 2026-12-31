@@ -90,7 +90,7 @@ impl AdvancedAi {
         if let Some(card) = self.magnus_builder_charge_card(g, pid) {
             return Some(card);
         }
-        let full_window = self.builder_charge_window || self.large_no_barbarians_planning_game(g);
+        let full_window = false || self.large_no_barbarians_planning_game(g);
         if !full_window
             && !self.culture_times_serfdom(g, pid)
             && !self.science_times_serfdom(g, pid)
@@ -124,8 +124,8 @@ impl AdvancedAi {
     }
 
     pub(super) fn builder_window_can_replace(&self, g: &Game, pid: usize, current: &Name) -> bool {
-        let full_window = self.builder_charge_window
-            || self.magnus_chop_and_cluster_diamonds
+        let full_window = false
+            || false
             || self.large_no_barbarians_planning_game(g);
         // The lane reviews only borrow a production slot. Science can also
         // give up God King once the pantheon is in hand.

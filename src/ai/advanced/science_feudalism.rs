@@ -20,7 +20,7 @@ impl AdvancedAi {
         let target = self.active_victory_target(g);
         let eligible_lane =
             target == Some(VictoryTarget::Science) || (large_nobarb && target.is_none());
-        if !(self.science_feudalism_for_builders || large_nobarb)
+        if !(false || large_nobarb)
             || self.lane_lost
             || !eligible_lane
         {

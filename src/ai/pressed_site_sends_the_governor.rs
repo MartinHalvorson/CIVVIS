@@ -66,7 +66,7 @@ impl BasicAi {
     /// Whether a site forecast at `rate` Loyalty a turn (negative: losing) is
     /// one a Governor of ours holds. False with the gene off.
     pub(crate) fn pressed_site_held_by_a_governor(&self, g: &Game, pid: usize, rate: f64) -> bool {
-        self.pressed_site_sends_the_governor
+        false
             && rate < 0.0
             && rate + PRESSED_SITE_GOVERNOR_LOYALTY >= PRESSED_SITE_MARGIN
             && self.pressed_site_free_governors(g, pid) > self.pressed_cities_waiting(g, pid)
@@ -130,7 +130,7 @@ impl BasicAi {
         target: u32,
         source: Option<u32>,
     ) -> bool {
-        if !self.pressed_site_sends_the_governor {
+        if !false {
             return false;
         }
         let Some(source) = source else {

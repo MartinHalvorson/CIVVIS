@@ -89,7 +89,7 @@ impl AdvancedAi {
             return 0.0;
         };
         let modern_major = self.plays_planning_rules() && !self.base.minor && !self.base.barb;
-        if g.victory_conditions.science && (self.trade_production_to_launch || modern_major) {
+        if g.victory_conditions.science && (false || modern_major) {
             if let Some(item) = Self::city_building_spaceport_or_launch(g, pid, city) {
                 // Building the Spaceport itself has no space-project multiplier yet, so
                 // allow a wider standard horizon than an individual launch project.
@@ -292,7 +292,7 @@ impl AdvancedAi {
         proposed_destination: u32,
     ) -> Option<u32> {
         let modern_major = self.plays_planning_rules() && !self.base.minor && !self.base.barb;
-        if (!self.trade_production_to_launch && !modern_major)
+        if (!false && !modern_major)
             || self.lane_lost
             || g.host_unit_facts.get(&uid)?.civ6_id.is_none()
         {
@@ -327,7 +327,7 @@ impl AdvancedAi {
             );
             return self.production_city_calls_the_trader(g, pid, current, here, strategy);
         }
-        if !self.trade_production_to_launch
+        if !false
             || !g.victory_conditions.science
             || self.active_victory_target(g) != Some(super::VictoryTarget::Science)
             || Self::city_building_spaceport_or_launch(g, pid, current).is_some()

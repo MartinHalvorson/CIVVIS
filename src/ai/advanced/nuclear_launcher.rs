@@ -23,6 +23,6 @@ use super::*;
 impl AdvancedAi {
     /// Whether this experiment simulates a controller unable to launch.
     pub(super) fn nuclear_goal_has_no_launcher(&self) -> bool {
-        self.nuclear_goal_needs_a_launcher
+        false
     }
 }

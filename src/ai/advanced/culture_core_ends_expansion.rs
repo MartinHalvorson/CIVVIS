@@ -69,7 +69,7 @@ impl AdvancedAi {
         } else {
             CULTURE_CORE_CITIES
         };
-        self.culture_core_ends_expansion
+        false
             && target == Some(VictoryTarget::Culture)
             && cities >= floor
     }

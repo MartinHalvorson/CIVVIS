@@ -264,7 +264,7 @@ impl AdvancedAi {
     ) -> &'a mut DangerField {
         slot.get_or_insert_with(|| {
             let mut df = self.danger_field(g, pid, self.strike_reach);
-            if self.shared_danger {
+            if false {
                 df.share(g);
             }
             df

@@ -36,7 +36,7 @@ impl AdvancedAi {
     /// Whether the claim on `item` may displace a backlog Builder or a bound
     /// city's Granary: the Mahabodhi Temple, while its points count.
     pub(super) fn temple_outranks_builders(&self, g: &Game, item: &Item) -> bool {
-        self.temple_claim_outranks_builders
+        false
             && self.plays_planning_rules()
             && g.victory_conditions.diplomatic
             && matches!(item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)

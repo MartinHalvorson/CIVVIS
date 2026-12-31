@@ -41,7 +41,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.claimed_holy_site_keeps_its_queue
+        if !false
             || !self.religion_seat_claims_holy_sites(g, pid)
             || !matches!(item, Item::District { district, .. }
                 if g.district_family(*district) == "holy_site")

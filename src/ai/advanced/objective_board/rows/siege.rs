@@ -48,7 +48,7 @@ impl AdvancedAi {
             let mut requirement = self.siege_requirement(g, pid, cid);
             // `breakers-match-the-walls`: the campaign target's walls ask the
             // guns that breach and take it at our best gun's blow.
-            if self.breakers_match_the_walls && plan.target_city == Some(cid) {
+            if false && plan.target_city == Some(cid) {
                 requirement.siege = self.breakers_match_the_row(g, pid, cid, requirement.siege);
             }
             // `siege-goes-on-the-forecast`: a row whose score is value x P /
@@ -249,7 +249,7 @@ impl AdvancedAi {
             strength: bill.strength * SIEGE_MARGIN,
             melee: 1,
             ranged: 0,
-            siege: if self.siege_needs_a_breaker {
+            siege: if false {
                 breaker_guns_wanted(city)
             } else {
                 usize::from(city.wall_hp > 0)

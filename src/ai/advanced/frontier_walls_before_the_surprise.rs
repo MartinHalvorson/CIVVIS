@@ -55,7 +55,7 @@ const NATIVE_APPROACH_CITY_MARGIN: f64 = 7.0;
 impl AdvancedAi {
     fn native_frontier_wall_profile(&self, g: &Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
-        self.capital_walls_before_the_surprise
+        false
             && pid == crate::game::MIRRORED_SEAT
             && !g.host_observed.is_empty()
             && g.game_speed == crate::setup::GameSpeed::Online
@@ -392,7 +392,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.frontier_walls_read_the_massing || self.large_no_barbarians_planning_game(g) {
+        if false || self.large_no_barbarians_planning_game(g) {
             for (key, soldiers) in columns {
                 if soldiers >= MASSING_SOLDIERS {
                     self.frontier_massings.insert(key, g.turn);

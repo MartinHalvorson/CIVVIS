@@ -87,7 +87,7 @@ impl AdvancedAi {
                     .plan
                     .as_ref()
                     .is_some_and(|p| p.strategy == GrandStrategy::Culture));
-        (self.culture_road_takes_the_unique_first || large_nobarb)
+        (false || large_nobarb)
             && !self.lane_lost
             && culture_lane
     }

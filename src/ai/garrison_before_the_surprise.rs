@@ -76,7 +76,7 @@ impl BasicAi {
                 .get(&to)
                 .is_some_and(|until| *until > g.turn)
         };
-        self.four_faces_bars_the_surprise
+        false
             && pid != rival
             && major(pid)
             && major(rival)

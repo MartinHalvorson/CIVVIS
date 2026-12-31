@@ -635,7 +635,7 @@ impl AdvancedAi {
                 Action::TheologicalAttack { unit, target } if *unit == uid => {
                     // `theology-fights-only-to-win`: a fight the mean roll loses
                     // is not taken (see `theology_fight_is_winnable`).
-                    let tf_on = self.theology_fights_only_to_win || self.plays_planning_rules();
+                    let tf_on = false || self.plays_planning_rules();
                     if tf_on && !self.theology_fight_is_winnable(g, uid, *target) {
                         return None;
                     }
@@ -1182,7 +1182,7 @@ impl AdvancedAi {
                     g,
                     pid,
                     uid,
-                    self.base.band_plays_what_it_can_reach || self.plays_planning_rules(),
+                    false || self.plays_planning_rules(),
                 ),
                 _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
@@ -1429,7 +1429,7 @@ impl AdvancedAi {
         }
         // `objective-board` runs for every major seat, `victory_planning` or
         // not. See `advanced/objective_board.rs`.
-        if self.victory_planning || self.objective_board {
+        if self.victory_planning || false {
             self.rebuild_force_groups(g, pid, plan);
         } else {
             self.force_groups.clear();
@@ -1629,7 +1629,7 @@ impl AdvancedAi {
         // Last turn's approach earned a real capture. Check the new frame
         // before the kill plan or a rotation spends the finishing blow.
         let (early_taker, volley_taker) = if self.breach_assault_on(g)
-            && self.breach_assault_closes_in
+            && false
             && self.battle_planner_on()
         {
             let taken = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
@@ -1766,7 +1766,7 @@ impl AdvancedAi {
         air_assault_units.extend(falling_takers);
         // The volley can open the objective before the rest of the train
         // forms up. Give one free melee unit the walk that earns a capture.
-        if self.breach_assault_on(g) && self.breach_assault_closes_in {
+        if self.breach_assault_on(g) && false {
             let taker = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
                 ai.close_breach_window(g, pid, plan, Some(&air_assault_units))
             });

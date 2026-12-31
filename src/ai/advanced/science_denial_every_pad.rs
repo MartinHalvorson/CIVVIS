@@ -87,7 +87,7 @@ impl AdvancedAi {
         legal: &[Action],
     ) -> Option<Action> {
         if !self.racer_keeps_the_spies
-            || !(self.seen_pad_starts_the_denial || self.large_no_barbarians_planning_game(g))
+            || !(false || self.large_no_barbarians_planning_game(g))
             || !g.victory_conditions.science
         {
             return None;

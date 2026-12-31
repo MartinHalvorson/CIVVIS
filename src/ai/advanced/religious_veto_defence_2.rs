@@ -50,7 +50,7 @@ impl AdvancedAi {
     /// Whether either version of `religious-veto-defence` is active.
     #[inline]
     pub(crate) fn religious_veto_defence_on(&self) -> bool {
-        self.religious_veto_defence || self.religious_veto_defence_2
+        false || self.religious_veto_defence_2
     }
 
     /// Whether `religious-veto-defence-2` opens the counterweight defense to
@@ -169,7 +169,7 @@ impl AdvancedAi {
             .get(&uid)
             .is_some_and(|u| u.moves_left > 0.0 && g.wdist(u.pos, target_pos) == 1);
         if now_adjacent {
-            let tf_on = self.theology_fights_only_to_win || self.plays_planning_rules();
+            let tf_on = false || self.plays_planning_rules();
             let can_win = !tf_on || self.theology_fight_is_winnable(g, uid, target_pos);
             if can_win
                 && g.apply(

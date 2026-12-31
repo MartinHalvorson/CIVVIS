@@ -481,7 +481,7 @@ impl AdvancedAi {
         let named_race_exception = Self::early_project_race_exception(g, pid, &gpp_awards);
         let early_gpp_project_restrained = repeatable_gpp_project
             && !named_race_exception
-            && (self.early_project_restraint
+            && (false
                 && g.turn < g.standard_duration(EARLY_PROJECT_RESTRAINT_STANDARD_TURNS));
         let host_competition_gpp_scores = [
             (

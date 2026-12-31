@@ -203,7 +203,7 @@ impl AdvancedAi {
     /// before `religion-lane-hands-over`, which would give a lost race to
     /// Science.
     pub(super) fn diplomat_founds_first(&mut self, g: &Game, pid: usize) {
-        if !self.diplomat_founds_for_the_mahabodhi {
+        if !false {
             return;
         }
         // Another rival of ours plays for Religion: it is the one to found.

@@ -71,7 +71,7 @@ pub(super) const ALLIANCE_FRIENDSHIP_STEP_TURNS: u32 = 5;
 
 impl AdvancedAi {
     fn alliance_refusal_active(&self, g: &Game) -> bool {
-        self.alliance_remembers_the_refusal || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// `alliance-remembers-the-refusal`: whether `partner` was asked within
@@ -144,8 +144,8 @@ impl AdvancedAi {
         }
         match self.active_victory_target(g) {
             None | Some(VictoryTarget::Diplomacy) => true,
-            Some(VictoryTarget::Culture) => self.culture_seat_allies,
-            Some(VictoryTarget::Science) => self.science_seat_allies,
+            Some(VictoryTarget::Culture) => false,
+            Some(VictoryTarget::Science) => false,
             Some(VictoryTarget::Religion | VictoryTarget::Domination | VictoryTarget::Score) => {
                 false
             }

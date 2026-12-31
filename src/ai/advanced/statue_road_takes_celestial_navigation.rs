@@ -82,7 +82,7 @@ impl AdvancedAi {
     /// [`STATUE_ROAD_VALUE`] for Celestial Navigation or a step toward it.
     /// See the module.
     pub(super) fn statue_road_research_value(&self, g: &Game, pid: usize, tech: &str) -> f64 {
-        if !self.statue_road_takes_celestial_navigation
+        if !false
             || !g.victory_conditions.diplomatic
             || g.turn < g.standard_duration(STATUE_ROAD_FROM_STANDARD)
             || !self.statue_road_seat(g)

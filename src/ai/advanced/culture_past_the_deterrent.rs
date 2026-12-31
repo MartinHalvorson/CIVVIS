@@ -69,7 +69,7 @@ impl AdvancedAi {
     /// No-Barbarians planning boards we field at least half the near
     /// neighbour's power (`CULTURE_PASS_ARMY_FLOOR`).
     pub(super) fn culture_builds_past_the_deterrent(&self, g: &Game, pid: usize) -> bool {
-        if !(self.culture_seat_builds_past_the_deterrent
+        if !(false
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && !g.at_war_with_a_major(pid))
         {

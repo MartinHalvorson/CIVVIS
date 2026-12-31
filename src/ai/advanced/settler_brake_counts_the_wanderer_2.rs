@@ -62,13 +62,13 @@ impl AdvancedAi {
     /// Whether either version of the wanderer brake is on: version two keeps
     /// everything version one does.
     pub(super) fn wanderer_brake_on(&self) -> bool {
-        self.settler_brake_counts_the_wanderer || self.settler_brake_counts_the_wanderer_2
+        self.settler_brake_counts_the_wanderer || false
     }
 
     /// Our live Settlers whose last stranded stamp is younger than
     /// [`STRANDED_BRAKE_TURNS`]. 0 with the gene off.
     pub(super) fn stranded_settlers_out(&self, g: &Game, pid: usize) -> usize {
-        if !self.settler_brake_counts_the_wanderer_2 {
+        if !false {
             return 0;
         }
         self.settler_stranded_at

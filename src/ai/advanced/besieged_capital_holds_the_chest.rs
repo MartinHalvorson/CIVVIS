@@ -87,7 +87,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(u32, CapitalThreat, i32)> {
-        if !self.besieged_capital_holds_the_chest || self.base.minor || self.base.barb {
+        if !false || self.base.minor || self.base.barb {
             return None;
         }
         let capital = Self::capital_watch_city(g, pid)?;

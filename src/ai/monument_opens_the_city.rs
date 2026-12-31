@@ -63,7 +63,7 @@ impl BasicAi {
         pid: usize,
         cid: u32,
     ) -> bool {
-        if !self.monument_first
+        if !false
             || self.minor
             || self.barb
             || self.book_pos == 0

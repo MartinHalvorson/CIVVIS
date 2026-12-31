@@ -100,7 +100,7 @@ impl AdvancedAi {
     /// war, and how long each urgent Defend row has gone unserved. Exact
     /// no-op with the gene off.
     pub(super) fn war_policy_observe(&mut self, g: &Game, pid: usize) {
-        if !self.war_policy_via_board {
+        if !false {
             return;
         }
         if self.war_policy.observed == Some((g.turn, pid)) {
@@ -136,7 +136,7 @@ impl AdvancedAi {
         }
         self.war_policy.tides = tides;
         // The urgent Defend rows left short, as the board last wrote them.
-        let short: Vec<u32> = if self.objective_board {
+        let short: Vec<u32> = if false {
             let requisitions = self.requisitions();
             self.objective_board()
                 .rows
@@ -207,7 +207,7 @@ impl AdvancedAi {
     /// committed domination player may also name a preparation target before
     /// its army is ready. Always true with the gene off.
     pub(super) fn war_policy_target_feasible(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        if !self.war_policy_via_board || rival == pid {
+        if !false || rival == pid {
             return true;
         }
         if g.is_at_war(pid, rival) || self.urgent_victory_threat(g, rival) {
@@ -249,7 +249,7 @@ impl AdvancedAi {
         target: usize,
         plan: &StrategicPlan,
     ) -> Option<Result<(), String>> {
-        if !self.war_policy_via_board {
+        if !false {
             return None;
         }
         let Some(city) = plan
@@ -267,7 +267,7 @@ impl AdvancedAi {
         // held its war on Australia ("another major war, with Macedon") on
         // 49 turns from 101 at 6-12 times Australia's power: the Macedon war
         // was our own faith war, opened at 97, and Melbourne walled up by 123.
-        let enemies = if self.board_ignores_the_faith_war {
+        let enemies = if false {
             self.without_faith_war(g, pid, self.one_war_enemies(g, pid))
         } else {
             self.one_war_enemies(g, pid)
@@ -330,7 +330,7 @@ impl AdvancedAi {
         other: usize,
     ) -> (bool, f64, f64) {
         let roster = self.war_policy_roster_strength(g, pid);
-        let rows: Vec<f64> = if self.objective_board {
+        let rows: Vec<f64> = if false {
             self.objective_board()
                 .rows
                 .iter()
@@ -399,7 +399,7 @@ impl AdvancedAi {
     /// own tide patience and rout decision. `None` with the gene off, and
     /// for a war the roster can still win.
     pub(super) fn war_policy_peace(&self, g: &Game, pid: usize, other: usize) -> Option<String> {
-        if !self.war_policy_via_board || !g.is_at_war(pid, other) {
+        if !false || !g.is_at_war(pid, other) {
             return None;
         }
         let (feasible, need, roster) = self.war_policy_siege_against(g, pid, other);

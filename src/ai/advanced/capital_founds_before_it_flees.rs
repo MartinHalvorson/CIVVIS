@@ -70,7 +70,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> bool {
-        if !(self.capital_founds_before_it_flees || self.opened_at_sea(g, pid)) {
+        if !(false || self.opened_at_sea(g, pid)) {
             return false;
         }
         if !g.player_city_ids(pid).is_empty() {
@@ -133,7 +133,7 @@ impl AdvancedAi {
         planned: Option<Pos>,
         target: Option<Pos>,
     ) -> bool {
-        if !(self.capital_founds_before_it_flees || self.opened_at_sea(g, pid))
+        if !(false || self.opened_at_sea(g, pid))
             || !g.player_city_ids(pid).is_empty()
         {
             return false;

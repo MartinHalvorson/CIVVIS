@@ -42,7 +42,7 @@ pub(crate) const DISRUPT_FROM_STAGES: usize = 1;
 
 impl AdvancedAi {
     fn disrupt_before_the_sources_active(&self, g: &Game) -> bool {
-        self.disrupt_before_the_sources || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// `disrupt-before-the-sources`: whether `spy`'s Gain Sources training

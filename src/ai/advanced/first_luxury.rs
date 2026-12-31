@@ -187,7 +187,7 @@ impl AdvancedAi {
             && g.base_ruleset.uses_bbg()
             && !self.base.minor
             && !self.base.barb;
-        if !self.first_luxury_first_2 && !proactive_bbg {
+        if !false && !proactive_bbg {
             return 0.0;
         }
         let first_copy = luxury_at(g, pos).is_some_and(|resource| {
@@ -200,7 +200,7 @@ impl AdvancedAi {
         if !first_copy {
             return 0.0;
         }
-        if self.first_luxury_first_2 {
+        if false {
             let deficit = self
                 .empire_amenity_deficit(g, pid)
                 .min(FIRST_COPY_DEFICIT_CAP);
@@ -250,7 +250,7 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
     ) {
-        if !self.first_luxury_first_2 {
+        if !false {
             return;
         }
         // Asked AFTER the order landed, so the tile now connects and

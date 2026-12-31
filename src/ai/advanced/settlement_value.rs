@@ -1652,7 +1652,7 @@ impl AdvancedAi {
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
         let wonder_adj_on = self.wonder_adjacent_sites_on();
-        let russia_tundra_on = self.russia_settles_the_tundra
+        let russia_tundra_on = false
             && g.players.get(pid).is_some_and(|seat| seat.civ == "Russia");
         PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
@@ -1758,10 +1758,10 @@ impl AdvancedAi {
             deposits: g.deposits_in_sight(pid),
             centers_pay_faith: g.league_centers_pay_faith(pid),
             coastal: self.coastal_city_sites_on(),
-            coastal_resources: self.coastal_city_sites_2,
+            coastal_resources: false,
             fresh_water: false,
-            nusantara: self.nusantara_settles_the_shore,
-            tundra: self.russia_settles_the_tundra,
+            nusantara: false,
+            tundra: false,
         }
     }
 

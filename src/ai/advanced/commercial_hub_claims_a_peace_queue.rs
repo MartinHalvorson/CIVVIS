@@ -202,7 +202,7 @@ impl AdvancedAi {
         let at_major_war = g.at_war_with_a_major(pid);
         let large_nobarb = self.large_no_barbarians_planning_game(g);
         if !(self.commercial_hub_claims_a_peace_queue || large_nobarb)
-            || !(self.commercial_hub_in_the_strategic_queue || large_nobarb)
+            || !(false || large_nobarb)
             // A Score seat too: see [`AdvancedAi::conquest_or_score_seat`].
             || !self.conquest_or_score_seat(g)
             || !self.base.commercial_hub_window_open(g)

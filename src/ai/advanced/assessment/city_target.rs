@@ -242,7 +242,7 @@ impl AdvancedAi {
 
     /// `science-expansion-phase`: whether a city founded now still matures.
     fn science_expansion_open(&self, g: &Game) -> bool {
-        self.science_expansion_phase && g.turn < g.standard_duration(SCIENCE_EXPANSION_UNTIL_TURN)
+        false && g.turn < g.standard_duration(SCIENCE_EXPANSION_UNTIL_TURN)
     }
 
     /// Whether a Settler has somewhere to go from one of our cities, or from

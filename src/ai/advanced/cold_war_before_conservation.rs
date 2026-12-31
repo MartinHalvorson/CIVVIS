@@ -36,7 +36,7 @@ impl AdvancedAi {
     /// docs. `None` with the gene off, or under rulesets such as BBG 7.5.1
     /// where Rock Bands do not unlock at Cold War.
     pub(super) fn cold_war_first_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.cold_war_before_conservation
+        if !false
             || self.lane_lost
             || !g.victory_conditions.culture
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)

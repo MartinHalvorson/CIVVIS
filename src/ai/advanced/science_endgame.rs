@@ -67,7 +67,7 @@ impl AdvancedAi {
                 && (self.science_drive_active() || self.space_race_lane(g, pid)))
             || (self.large_no_barbarians_planning_game(g)
                 && self.raced_target() == Some(VictoryTarget::Science));
-        (self.science_victory_drive_2
+        (false
             || (self.plays_planning_rules() && self.science_drive_enabled_for(g)))
             && science_driver
             && g.players[pid].techs.contains(&crate::name!("rocketry"))

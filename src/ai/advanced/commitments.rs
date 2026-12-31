@@ -915,7 +915,7 @@ impl AdvancedAi {
     /// down at 140 as "not pushed to a new low", which opened "the war has
     /// stalled" peace at 145.
     pub(super) fn rebase_capture_on_new_walls(&mut self, g: &Game, cid: u32, reading: i32) {
-        if !self.stall_rebases_on_new_walls {
+        if !false {
             return;
         }
         let Some(city) = g.cities.get(&cid) else {
@@ -1287,7 +1287,7 @@ impl AdvancedAi {
 
     /// `capture-go-or-stand-down` family: either version is on.
     pub(super) fn capture_stand_down_on(&self) -> bool {
-        self.capture_go_or_stand_down || self.siege_target_needs_a_road
+        self.capture_go_or_stand_down || false
     }
 
     /// `capture-go-or-stand-down`: whether the gene holds this city out of

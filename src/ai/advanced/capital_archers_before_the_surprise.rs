@@ -176,7 +176,7 @@ impl AdvancedAi {
 
     /// Either version of the gene.
     pub(super) fn capital_archers_on(&self) -> bool {
-        self.capital_archers_before_the_surprise_2
+        false
     }
 
     /// Version two's door: the game is still in its opening (Online turn
@@ -184,7 +184,7 @@ impl AdvancedAi {
     /// of the original capital in the watch's window. False with version two
     /// off.
     pub(super) fn capital_archers_opening_door(&self, g: &Game, rival: usize) -> bool {
-        self.capital_archers_before_the_surprise_2
+        false
             && g.turn <= g.standard_duration(CAPITAL_ARCHERS_OPENING_STANDARD)
             && self
                 .capital_archers_door_sightings
@@ -209,7 +209,7 @@ impl AdvancedAi {
         at: Pos,
         visible: &mut Option<std::sync::Arc<TileBits>>,
     ) {
-        if !self.capital_archers_before_the_surprise_2 {
+        if !false {
             return;
         }
         for unit in g.units.values() {

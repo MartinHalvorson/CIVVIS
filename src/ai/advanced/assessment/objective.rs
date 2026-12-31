@@ -276,7 +276,7 @@ impl AdvancedAi {
             // hands. See `advanced/city_campaign.rs`.
             .or_else(|| self.campaign_objective_city(g, pid, front.rival))
             .or_else(|| {
-                let capital = if self.domination_capital_focus {
+                let capital = if false {
                     self.domination_capital_target_for(g, pid, front.rival)
                 } else {
                     front.capital

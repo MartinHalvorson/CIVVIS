@@ -149,7 +149,7 @@ impl AdvancedAi {
             return None;
         }
         let campus_claims_on =
-            self.campus_building_claims_the_queue || self.large_no_barbarians_planning_game(g);
+            false || self.large_no_barbarians_planning_game(g);
         let science_drive_open = self.science_drive_campus_building_claim_open();
         if !campus_claims_on && !self.campus_and_library_armed() && !science_drive_open {
             return None;
@@ -220,7 +220,7 @@ impl AdvancedAi {
         science_first_only: bool,
     ) -> Option<(u8, f64, u32, Item, Option<String>)> {
         let campus_claims_on =
-            self.campus_building_claims_the_queue || self.large_no_barbarians_planning_game(g);
+            false || self.large_no_barbarians_planning_game(g);
         let science_drive_open = self.science_drive_campus_building_claim_open();
         if !campus_claims_on && !self.campus_and_library_armed() && !science_drive_open {
             return None;
@@ -364,7 +364,7 @@ impl AdvancedAi {
     /// University besides. Exact no-op with both genes off.
     pub(super) fn claim_campus_building(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let campus_claims_on =
-            self.campus_building_claims_the_queue || self.large_no_barbarians_planning_game(g);
+            false || self.large_no_barbarians_planning_game(g);
         let science_drive_open = self.science_drive_campus_building_claim_open();
         let rounds = if self.campus_and_library_armed() || science_drive_open {
             g.player_city_ids(pid).len().max(1)

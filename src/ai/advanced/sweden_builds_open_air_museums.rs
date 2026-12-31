@@ -54,7 +54,7 @@ impl AdvancedAi {
         improvement: &str,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.sweden_builds_open_air_museums || improvement != OPEN_AIR_MUSEUM {
+        if !false || improvement != OPEN_AIR_MUSEUM {
             return 0.0;
         }
         let Some(pid) = g

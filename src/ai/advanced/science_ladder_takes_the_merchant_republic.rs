@@ -60,7 +60,7 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         let auto_nobarb = self.large_no_barbarians_planning_game(g)
             && !g.players[pid].civics.contains(&crate::name!("ideology"));
-        if !(self.science_ladder_takes_the_merchant_republic || auto_nobarb)
+        if !(false || auto_nobarb)
             || objective != GrandStrategy::Science
         {
             return None;

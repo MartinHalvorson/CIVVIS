@@ -265,7 +265,7 @@ impl AdvancedAi {
         // See `trade_route_network`: a Commercial Hub (or, on a coast
         // with no Hub, a Harbor) beside a standing Campus is the
         // Science lane's trade capacity, not a generic Gold district.
-        let trade_network_district = self.trade_route_network
+        let trade_network_district = false
             && Self::city_holds_district_family(g, city, "campus")
             && (family == "commercial_hub"
                 || (family == "harbor"
@@ -376,7 +376,7 @@ impl AdvancedAi {
             });
             // See `launch_pad_keeps_its_rung`: resuming the city's own
             // placed pad is not a second pad.
-            let resumes_own_foundation = self.launch_pad_keeps_its_rung
+            let resumes_own_foundation = false
                 && matches!(item, Item::District { pos, .. }
                 if g.map
                     .get(*pos)
@@ -459,7 +459,7 @@ impl AdvancedAi {
         };
         let balanced_core = if theater_yields {
             0.0
-        } else if self.first_district_first {
+        } else if false {
             // `first-district-first`: a slope in place of the cliff.
             // Coverage measured at t150 lands exactly on the cliff —
             // Campus 0.56 of cities, Commercial Hub 0.33, Theatre 0.27
@@ -647,7 +647,7 @@ impl AdvancedAi {
             // keeps the first-pad rung in its own city until it
             // stands, so a claim that borrows the queue hands it back.
             (GrandStrategy::Science, "spaceport")
-                if self.launch_pad_keeps_its_rung
+                if false
                     && Self::unfinished_launch_pad_site(g, pid) == Some(cid) =>
             {
                 3_000.0
@@ -673,7 +673,7 @@ impl AdvancedAi {
                 if admitted_spaceport
                     && (specialization_active || Self::city_has_spaceport_commitment(g, cid)) =>
             {
-                if self.launch_pad_keeps_its_rung
+                if false
                     && Self::unfinished_launch_pad_site(g, pid) == Some(cid)
                 {
                     3_000.0
@@ -882,7 +882,7 @@ impl AdvancedAi {
         // 19 turns behind Settlers, Walls, Archers and Granaries. A
         // town of one may still grow first; from two the district wins
         // the tie with the filler and loses to a real emergency.
-        let first_district = if self.first_district_first
+        let first_district = if false
             && spec.specialty
             && city.districts.is_empty()
             && city.pop >= 2
@@ -1273,7 +1273,7 @@ impl AdvancedAi {
         // paid for the same wonder, so the Potala Palace cannot be
         // refused by one bar and handed a bonus by another — the
         // mistake the `strategic_value` comment above records.
-        let tally_opens = self.wonder_score_tally
+        let tally_opens = false
             && score_race_allowed
             && !lane_opens
             && !live_race_opens

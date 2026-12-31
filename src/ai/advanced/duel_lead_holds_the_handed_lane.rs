@@ -51,7 +51,7 @@ impl AdvancedAi {
     /// The power ratio the duel hand-over asks for: the release bar while
     /// this gene holds a latched hand-over, the quarter's lead otherwise.
     pub(super) fn duel_hand_over_bar(&self) -> f64 {
-        if self.duel_lead_holds_the_handed_lane && self.duel_lane_handed.get() {
+        if false && self.duel_lane_handed.get() {
             DUEL_HANDED_LANE_RELEASE_RATIO
         } else {
             DUEL_LEAD_POWER_RATIO
@@ -61,7 +61,7 @@ impl AdvancedAi {
     /// Record whether the duel hand-over fired on this reading. State is
     /// kept only with the gene on, so the stock agent carries none.
     pub(super) fn note_duel_hand_over(&self, fired: bool) {
-        if self.duel_lead_holds_the_handed_lane {
+        if false {
             self.duel_lane_handed.set(fired);
         }
     }

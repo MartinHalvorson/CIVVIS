@@ -30,7 +30,7 @@ pub(super) const MISSION_RETRY_TURNS: u32 = 16;
 
 impl AdvancedAi {
     fn delegations_reach_every_rival_on(&self, g: &Game) -> bool {
-        self.delegations_reach_every_rival || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// Every turn can contain the only Neutral first-contact window. The

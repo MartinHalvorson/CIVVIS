@@ -58,7 +58,7 @@ impl AdvancedAi {
         node: Name,
         techs: bool,
     ) -> Option<Name> {
-        let armed = self.research_parks_at_boost_line || self.large_no_barbarians_planning_game(g);
+        let armed = false || self.large_no_barbarians_planning_game(g);
         if !armed
             || !self.plays_planning_rules()
             || g.is_arena()

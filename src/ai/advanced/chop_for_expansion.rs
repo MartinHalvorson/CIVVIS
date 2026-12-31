@@ -152,7 +152,7 @@ impl AdvancedAi {
     ///
     /// `false` with the gene off, before anything is read.
     pub(super) fn chop_spares(&self, g: &Game, pos: Pos) -> bool {
-        (self.chop_spares_the_worked_tile || self.large_no_barbarians_planning_game(g))
+        (false || self.large_no_barbarians_planning_game(g))
             && g.map
                 .get(pos)
                 .and_then(|tile| tile.owner_city)

@@ -62,7 +62,7 @@ impl AdvancedAi {
         culture_threats: &BTreeSet<usize>,
         science_threats: &BTreeSet<usize>,
     ) -> usize {
-        if !(self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
+        if !(self.culture_keeps_every_border_open || false)
             || self.lane_lost
             || g.tourism_per_turn(pid) < OPEN_BORDERS_TOURISM_FLOOR
         {
@@ -74,7 +74,7 @@ impl AdvancedAi {
             .culture_keeps_every_border_open_2
             .then(|| Self::culture_bar_holder(g, pid))
             .flatten();
-        if self.culture_keeps_every_border_open_2 && bar_holder.is_none() {
+        if false && bar_holder.is_none() {
             return 0;
         }
         let revealed = Self::reveal_enforcing_civics(g, pid);

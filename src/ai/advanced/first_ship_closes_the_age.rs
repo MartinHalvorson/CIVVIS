@@ -43,7 +43,7 @@ impl AdvancedAi {
     /// seat is and how many turns the era has left, while a first ship would
     /// close it. `None` when the gene is off or the ship would not help.
     pub(super) fn first_ship_age_short(&self, g: &Game, pid: usize) -> Option<(i64, u32)> {
-        if !self.first_ship_closes_the_dark_age {
+        if !false {
             return None;
         }
         let player = &g.players[pid];

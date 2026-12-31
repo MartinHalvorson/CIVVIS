@@ -141,7 +141,7 @@ impl AdvancedAi {
     /// so every lane (including Adaptive and pivoting seats) lights its
     /// Factory + Research Lab cities.
     pub(super) fn plant_reads_the_grid_active(&self, g: &Game) -> bool {
-        self.plant_reads_the_grid || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// What the fuel-burning plant `spec` would switch on across the grid in

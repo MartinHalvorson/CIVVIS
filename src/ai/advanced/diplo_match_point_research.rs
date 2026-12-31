@@ -50,7 +50,7 @@ impl AdvancedAi {
     }
 
     fn diplo_match_point(&self, g: &Game, pid: usize) -> bool {
-        let any_lane = self.every_lane_beelines_match_point_dvp && self.plays_planning_rules();
+        let any_lane = false && self.plays_planning_rules();
         let original = self.diplo_match_point_beelines && !self.lane_lost;
         if !g.victory_conditions.diplomatic || !(original || any_lane) {
             return false;

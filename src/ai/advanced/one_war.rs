@@ -377,7 +377,7 @@ impl AdvancedAi {
     /// of those days were surprise wars, 36 of them neither urgent nor a
     /// culture embargo.
     pub(crate) fn favor_spares_surprise(&self, g: &Game, pid: usize, target: usize) -> bool {
-        if !self.favor_spares_the_surprise_war || !g.victory_conditions.diplomatic {
+        if !false || !g.victory_conditions.diplomatic {
             return false;
         }
         let contender = g
@@ -407,7 +407,7 @@ impl AdvancedAi {
         other: usize,
         plan: &super::StrategicPlan,
     ) -> bool {
-        self.recovery_keeps_a_winning_war
+        false
             && plan
                 .target_player
                 .is_none_or(|target| target == other || !g.is_at_war(pid, target))
@@ -507,7 +507,7 @@ impl AdvancedAi {
     /// won on Culture at 181 with 102 foreign tourists against our 52
     /// domestic, at peace with us all game.
     pub(crate) fn culture_counter_due(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        (self.culture_counter_declares || self.plays_planning_rules())
+        (false || self.plays_planning_rules())
             && self.urgent_victory_threat(g, rival)
             && self.culture_lane_threat(g, rival)
             && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
@@ -677,7 +677,7 @@ impl AdvancedAi {
     /// 89 domestic, and it won on Culture at 175 at peace with us. In game 61
     /// Norway's Tourism rose from 266 to 404 within six turns of a peace.
     pub(crate) fn culture_embargo_target(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.culture_counter_declares && !self.plays_planning_rules() {
+        if !false && !self.plays_planning_rules() {
             return None;
         }
         g.players
@@ -779,7 +779,7 @@ impl AdvancedAi {
     /// peace, and it won on Culture at 234.
     pub(crate) fn culture_lane_threat(&self, g: &Game, rival: usize) -> bool {
         let pid = g.current;
-        let on = self.culture_counter_declares || self.plays_planning_rules();
+        let on = false || self.plays_planning_rules();
         let is_dom = self.active_victory_target(g) == Some(VictoryTarget::Domination);
         // On non-Domination victory-planning seats, only counter a rival's
         // Culture lane when we hold at least military parity (avoiding losing
@@ -863,7 +863,7 @@ impl AdvancedAi {
     /// Maya behind Korea's land; Korea took it, its borders closed, and the
     /// Siege of Wak Kab'nal read "0 of 8 units staged" to the end.
     pub(crate) fn stalled_peace_spares(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.stalled_peace_spares_the_counter
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && (self.domination_counter_target(g, pid, other)
                 || self.urgent_victory_threat(g, other)
@@ -894,10 +894,10 @@ impl AdvancedAi {
         pid: usize,
         front: Option<usize>,
     ) -> (Option<usize>, Vec<(usize, &'static str)>) {
-        let armed = self.capital_prey_opens_a_front || self.capital_prey_opens_a_front_2;
+        let armed = self.capital_prey_opens_a_front || false;
         if !armed
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || (front.is_none() && !self.capital_prey_opens_a_front_2)
+            || (front.is_none() && !false)
         {
             return (None, Vec::new());
         }
@@ -987,7 +987,7 @@ impl AdvancedAi {
     /// still holds the war until a breaker stands on the ring (diagnosed by
     /// -60).
     fn capital_prey_walls(&self, power: f64, ours: f64) -> i32 {
-        if !self.capital_prey_scales_the_walls || ours <= 0.0 {
+        if !false || ours <= 0.0 {
             return CAPITAL_PREY_WALLS;
         }
         let share = (power / ours).max(1e-9);
@@ -1250,7 +1250,7 @@ impl AdvancedAi {
             return true;
         }
         let ours = crate::ai::BasicAi::seat_production_per_turn(g, pid);
-        if self.parity_reads_the_front || large_planning_board {
+        if false || large_planning_board {
             if let Some(front) = Self::rival_front_production(g, pid, target, objective, theirs) {
                 if ours >= DECLARATION_PRODUCTION_PARITY * front.production {
                     if ours < DECLARATION_PRODUCTION_PARITY * theirs {
@@ -1637,7 +1637,7 @@ impl AdvancedAi {
         rival: usize,
         objective: Pos,
     ) -> bool {
-        self.capital_prey_opens_a_front_2
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && self.steady_rival_power(g, rival) <= CAPITAL_PREY_DEEP_POWER * g.military_power(pid)
             && g.city_at(objective).is_some_and(|cid| {
@@ -1653,7 +1653,7 @@ impl AdvancedAi {
     /// when its failing gates change or once per [`CAPITAL_PREY_NOTE_TURNS`]
     /// standard turns, at war or at peace.
     pub(crate) fn journal_capital_prey(&mut self, g: &Game, pid: usize) {
-        if !(self.capital_prey_opens_a_front || self.capital_prey_opens_a_front_2) {
+        if !(self.capital_prey_opens_a_front || false) {
             return;
         }
         let (prey, near) = self.capital_prey_beside_the_front(g, pid, None);

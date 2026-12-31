@@ -102,7 +102,7 @@ impl AdvancedAi {
     /// aim too; under `denial-spies-fill-every-slot-3`, any aim).
     pub(super) fn denial_spies_fill_every_slot_on(&self, g: &Game) -> bool {
         let auto_large_nobarb = self.large_no_barbarians_planning_game(g);
-        (self.denial_spies_fill_every_slot_3 || auto_large_nobarb)
+        (false || auto_large_nobarb)
             && self.science_denial_trains_spies_active(g)
             && g.victory_conditions.science
             && match self.active_victory_target(g) {
@@ -112,7 +112,7 @@ impl AdvancedAi {
                     | VictoryTarget::Science
                     | VictoryTarget::Religion
                     | VictoryTarget::Diplomacy,
-                ) => self.denial_spies_fill_every_slot_3 || auto_large_nobarb,
+                ) => false || auto_large_nobarb,
                 None => auto_large_nobarb,
             }
     }
@@ -126,7 +126,7 @@ impl AdvancedAi {
     pub(super) fn denial_fill_keeps_the_launch(&self, g: &Game, cid: u32) -> bool {
         let target = self.active_victory_target(g);
         let auto_large_nobarb = self.large_no_barbarians_planning_game(g);
-        if !(self.denial_spies_fill_every_slot_3 || auto_large_nobarb)
+        if !(false || auto_large_nobarb)
             || !matches!(
                 target,
                 Some(VictoryTarget::Science | VictoryTarget::Religion | VictoryTarget::Diplomacy)

@@ -65,7 +65,7 @@ const PROPHET_RACE_ATTACK_MEMORY: u32 = 4;
 impl AdvancedAi {
     /// Whether `prophet-race-holds-the-queue` is active for `pid` on this turn.
     pub(super) fn prophet_race_holds_the_queue_active(&self, g: &Game, pid: usize) -> bool {
-        if !self.prophet_race_holds_the_queue
+        if !false
             || self.base.minor
             || self.base.barb
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)

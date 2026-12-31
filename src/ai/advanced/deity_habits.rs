@@ -247,7 +247,7 @@ impl AdvancedAi {
         improvement: &str,
         base_value: f64,
     ) -> f64 {
-        if !self.eureka_chasing_builder_2 {
+        if !false {
             return 0.0;
         }
         let tile = &g.map.tiles[&pos];

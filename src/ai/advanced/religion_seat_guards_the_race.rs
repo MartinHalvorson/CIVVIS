@@ -48,7 +48,7 @@ const RACE_REPAIR_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
     fn race_guard_active(&self, g: &Game) -> bool {
-        self.religion_seat_guards_the_race
+        false
             && !self.base.minor
             && !self.base.barb
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)

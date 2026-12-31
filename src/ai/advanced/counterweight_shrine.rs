@@ -51,7 +51,7 @@ impl AdvancedAi {
     /// founder's religion lane or at match point. The faith holding the most
     /// of our cities. `None` with the gene off.
     pub(super) fn rival_faith_presses_us(&self, g: &Game, pid: usize) -> Option<String> {
-        if !self.counterweight_finishes_one_shrine || !g.victory_conditions.religious {
+        if !false || !g.victory_conditions.religious {
             return None;
         }
         let own = g.players[pid].religion.as_deref();
@@ -145,7 +145,7 @@ impl AdvancedAi {
     /// Whether the siege reservation must leave `cid` alone: it is the one
     /// sanctuary and its Shrine heads the queue.
     pub(super) fn counterweight_shrine_held(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        self.counterweight_finishes_one_shrine
+        false
             && matches!(g.cities[&cid].queue.first(),
                 Some(Item::Building { building }) if building == "shrine")
             && self.counterweight_shrine_city(g, pid) == Some(cid)

@@ -1327,7 +1327,7 @@ impl AdvancedAi {
         // ask an idle city to start now. A purchased plot is useful only once
         // its district can enter the next production decision, and this
         // preserves the full ordinary reserve until then.
-        if self.district_planning_3 && !g.cities[&city].queue.is_empty() {
+        if false && !g.cities[&city].queue.is_empty() {
             return None;
         }
         let planned = cache
@@ -1337,7 +1337,7 @@ impl AdvancedAi {
         let row_index = planned
             .iter()
             .position(|row| row.pos == pos && row.purchase.is_some())?;
-        if self.district_planning_3 && row_index != 0 {
+        if false && row_index != 0 {
             return None;
         }
         let row = &planned[row_index];

@@ -299,7 +299,7 @@ impl AdvancedAi {
     ) -> bool {
         let unit = &g.units[&uid];
         if !self.religion_seat_charts_the_rivals_active(g, pid)
-            || !self.base.contact_fleet
+            || !false
             || unit.hp < CHARTING_SHIP_MIN_HP
             || !BasicAi::naval_recon_can_cross_ocean(g, pid)
             || g.at_war_with_a_major(pid)

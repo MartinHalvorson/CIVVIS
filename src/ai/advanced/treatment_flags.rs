@@ -2771,7 +2771,7 @@ impl AdvancedAi {
     /// The twin of `enable_opportunistic_war`.
     pub fn disable_opportunistic_war(&mut self) {
         self.opportunistic_war = false;
-        if !self.opportunistic_war_2 {
+        if !false {
             self.raid_war = None;
         }
     }
@@ -3376,7 +3376,7 @@ impl AdvancedAi {
         // The live bridge reapplies the same arm after remapping unit ids on
         // every decision. A fresh policy starts a new search. Reapplying one
         // must preserve the expedition goal and turns already spent scouting.
-        if !self.missionary_last_charge_explores {
+        if !false {
             self.missionary_explore.borrow_mut().clear();
         }
         self.missionary_last_charge_explores = true;

@@ -95,7 +95,7 @@ impl AdvancedAi {
                         .plan
                         .as_ref()
                         .is_some_and(|plan| plan.strategy == GrandStrategy::Science)));
-        (self.science_road_earns_its_eurekas || large_nobarb)
+        (false || large_nobarb)
             && !self.lane_lost
             && eligible_lane
             && !g.players[pid].techs.contains(&crate::name!("rocketry"))

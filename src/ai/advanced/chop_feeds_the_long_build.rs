@@ -233,13 +233,13 @@ impl AdvancedAi {
     /// seats (including Adaptive and pivoting lanes) chop into Spaceports and
     /// launch projects.
     pub(super) fn space_race_chop_active(&self, g: &Game) -> bool {
-        self.chop_feeds_the_space_race || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// Whether the native launch-city Builder walk is active: via the opt-in
     /// gene or automatically on large No-Barbarians planning boards.
     pub(super) fn first_pad_calls_active(&self, g: &Game) -> bool {
-        self.first_pad_calls_the_builders || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// Whether this seat is racing Science for native space-chop purposes:
@@ -280,10 +280,10 @@ impl AdvancedAi {
         // runs the space-race leg alone; without it or the whole errand on,
         // `diplo-wonder-takes-the-chops` alone leaves a space-race build to
         // the ordinary queue.
-        if space_race && !self.space_race_chop_active(g) && !self.chop_feeds_the_long_build {
+        if space_race && !self.space_race_chop_active(g) && !false {
             return None;
         }
-        if !space_race && !diplo_wonder && !self.chop_feeds_the_long_build {
+        if !space_race && !diplo_wonder && !false {
             return None;
         }
         let remaining = g.item_cost_for_city(pid, cid, item) - city.production;
@@ -519,7 +519,7 @@ impl AdvancedAi {
         uid: u32,
         strategy: GrandStrategy,
     ) -> Option<bool> {
-        if !self.chop_feeds_the_long_build
+        if !false
             && !self.space_race_chop_active(g)
             && !self.diplo_wonder_takes_the_chops
         {

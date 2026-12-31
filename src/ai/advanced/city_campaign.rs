@@ -332,13 +332,13 @@ impl AdvancedAi {
     /// treatment toggles make the versions exclusive, but spelling the family
     /// predicate here keeps every consumer of the plan on the same contract.
     pub(super) fn city_campaign_active(&self) -> bool {
-        self.city_campaign_2 || self.city_campaign_3
+        self.city_campaign_2 || false
     }
 
     /// Version two's staged-only plan at peace. Version three keeps it and
     /// adds the war in hand, so both read this.
     fn campaign_staged_only(&self) -> bool {
-        self.city_campaign_2 || self.city_campaign_3
+        self.city_campaign_2 || false
     }
 
     /// Whether a plan stands to read: the gene is on, the rival is alive and
@@ -487,7 +487,7 @@ impl AdvancedAi {
         // its best unit's less 10 and carries the gap itself. Live King G129
         // (Mpinda): 304 = (city 39 + edge 15) x 1.5 x 3.0 x 1.25 with no
         // defender at all, held off at 220 power against 103.
-        let once = self.tier_gap_priced_once && factor > 1.0;
+        let once = false && factor > 1.0;
         let edge = if once {
             0.0
         } else {
@@ -605,11 +605,11 @@ impl AdvancedAi {
     /// fields no ranged unit meets the rival's ranged line with its melee
     /// line. Zero with the gene off.
     pub(crate) fn war_bill_tier_gap(&self, g: &Game, pid: usize, rival: usize) -> f64 {
-        if !self.war_bill_prices_the_tier_gap || rival == pid || rival >= g.players.len() {
+        if !false || rival == pid || rival >= g.players.len() {
             return 0.0;
         }
         let (mut our_melee, mut our_ranged) = Self::tier_fielded_land(g, pid);
-        if self.timing_push_upgrade_wave {
+        if false {
             let proj = self.timing_push_ready_upgrade_projection(g, pid);
             our_melee = our_melee.max(proj.best_melee);
             our_ranged = our_ranged.max(proj.best_ranged);
@@ -1032,7 +1032,7 @@ impl AdvancedAi {
     /// instead of walking into the walls a unit at a time. `false` with the
     /// gene off, in an arena, and on the Domination lane.
     pub(crate) fn campaign_withholds_the_siege(&self, g: &Game, pid: usize, city: u32) -> bool {
-        if !self.city_campaign_3
+        if !false
             || g.is_arena()
             || self.active_victory_target(g) == Some(VictoryTarget::Domination)
         {
@@ -1107,7 +1107,7 @@ impl AdvancedAi {
         // had its peace offer (`city_campaign_diplomacy` runs the turn the
         // capture is counted). A war that goes on after it is a war in hand
         // again, and the next city is planned below.
-        if self.city_campaign_3
+        if false
             && taken_this_turn == 0
             && previous
                 .as_ref()
@@ -1120,7 +1120,7 @@ impl AdvancedAi {
             // nothing twenty turns into its war is a no-go: the army stops
             // feeding that siege, and the rival is not planned again for the
             // cooldown.
-            let clock_out = self.city_campaign_3
+            let clock_out = false
                 && plan.taken == 0
                 && plan.declared.is_some_and(|declared| {
                     g.turn.saturating_sub(declared) >= g.standard_duration(CAMPAIGN_V3_CLOCK)
@@ -1142,7 +1142,7 @@ impl AdvancedAi {
             // A war under way is a commitment: the plan holds until every
             // city is taken and the peace desk has closed it.
             self.campaign = Some(plan.clone());
-            if self.city_campaign_3 {
+            if false {
                 self.record_war_no_go(g, pid);
             }
             return;
@@ -1158,7 +1158,7 @@ impl AdvancedAi {
             previous = None;
         }
         let major_war = g.at_war_with_a_major(pid);
-        if self.city_campaign_3 && major_war {
+        if false && major_war {
             // `city-campaign-3`: the war in hand. Versions one and two stop
             // here; this one plans inside the war it is already paying for.
             self.campaign = if g.turn >= self.campaign_retry_after {

@@ -69,7 +69,7 @@ impl AdvancedAi {
         // `duel-lead-holds-the-handed-lane` carries this hand-over and, once
         // it is latched, holds it down to a lower bar. See
         // `advanced/duel_lead_holds_the_handed_lane.rs`.
-        (self.duel_lead_hands_over_the_lane || self.duel_lead_holds_the_handed_lane)
+        (self.duel_lead_hands_over_the_lane || false)
             && two_major_world(g, pid)
             && rival_power.is_finite()
             && rival_power > 0.0

@@ -64,7 +64,7 @@ impl AdvancedAi {
         other: usize,
         plan: &StrategicPlan,
     ) -> Option<u32> {
-        if !self.stalled_surge_takes_the_peace || !self.air_surge_holds_front(g, pid, other) {
+        if !false || !self.air_surge_holds_front(g, pid, other) {
             return None;
         }
         // Only a war the surge declared: a war the rival opened was not the

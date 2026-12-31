@@ -22,7 +22,7 @@ impl AdvancedAi {
         legal: &[Action],
         racer_leader: Option<usize>,
     ) -> Option<WingSpyOrder> {
-        if !self.wing_capital_spotting
+        if !false
             || plan.strategy != GrandStrategy::Conquest
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || self.forced_target_player.is_some()

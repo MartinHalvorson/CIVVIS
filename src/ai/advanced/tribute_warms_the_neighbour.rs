@@ -60,7 +60,7 @@ use super::*;
 impl AdvancedAi {
     /// Whether `tribute-warms-the-neighbour` is on, for the live bridge.
     pub fn tribute_warms_the_neighbour_enabled(&self) -> bool {
-        self.tribute_warms_the_neighbour
+        false
     }
 }
 

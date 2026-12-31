@@ -102,13 +102,13 @@ impl AdvancedAi {
     /// Whether `tribute-buys-the-friendship` or its version two is on, for the
     /// live bridge.
     pub fn tribute_buys_the_friendship_enabled(&self) -> bool {
-        self.tribute_buys_the_friendship || self.tribute_buys_the_friendship_2
+        self.tribute_buys_the_friendship || false
     }
 
     /// Whether `tribute-buys-the-friendship-2` is on: the bridge aims the
     /// tribute at +7 and keeps no Gold back.
     pub fn tribute_aims_past_the_line(&self) -> bool {
-        self.tribute_buys_the_friendship_2
+        false
     }
 }
 

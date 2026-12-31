@@ -184,7 +184,7 @@ impl AdvancedAi {
         pid: usize,
         offer: PrebuildOffer<'_>,
     ) -> f64 {
-        if !self.timing_push_upgrade_wave
+        if !false
             || g.players[pid].is_barbarian
             || !g.players[pid].is_major()
             || offer.plan.threatened_city.is_some()
@@ -288,7 +288,7 @@ impl AdvancedAi {
     /// [`TIMING_PUSH_RESERVE_HORIZON_TURNS`] turns of unlocking a `+9` CS
     /// upgrade for standing land combat hulls.
     pub(super) fn timing_push_upgrade_gold_held(&self, g: &Game, pid: usize) -> f64 {
-        if !self.timing_push_upgrade_wave
+        if !false
             || g.players[pid].is_barbarian
             || !g.players[pid].alive
             || !g.players[pid].is_major()
@@ -402,7 +402,7 @@ impl AdvancedAi {
     /// known whenever `>= 2` standing land hulls are either already
     /// upgrade-ready or within 10 turns of unlocking their `+9` CS upgrade.
     pub(super) fn timing_push_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.timing_push_upgrade_wave
+        if !false
             || !g.players[pid]
                 .civics
                 .contains(&crate::name!("political_philosophy"))
@@ -470,7 +470,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> ReadyUpgradeProjection {
-        if !self.timing_push_upgrade_wave
+        if !false
             || pid >= g.players.len()
             || !g.players[pid].alive
             || g.players[pid].is_barbarian
@@ -588,7 +588,7 @@ impl AdvancedAi {
     /// treasury) when `>= 2` hulls are ready and a timing-push front stands in
     /// reach, slotting an unlocked upgrade-discount card first.
     pub(super) fn fund_timing_push_upgrades(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.timing_push_upgrade_wave
+        if !false
             || g.players[pid].is_barbarian
             || !g.players[pid].is_major()
             || !self.has_timing_push_front(g, pid)

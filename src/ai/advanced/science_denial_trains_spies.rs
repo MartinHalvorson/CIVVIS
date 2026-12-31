@@ -81,7 +81,7 @@ impl AdvancedAi {
     /// under `space-denial-spies-from-rocketry` our whole Spy capacity, so the
     /// agents are trained before the racer's pads stand.
     pub(super) fn science_denial_trains_spies_active(&self, g: &Game) -> bool {
-        self.science_denial_trains_spies || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     pub(crate) fn denial_spies_wanted(

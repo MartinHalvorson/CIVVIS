@@ -215,7 +215,7 @@ impl AdvancedAi {
 
     fn rearm_watched_native_capital(&self, g: &mut Game, pid: usize) -> bool {
         let general = self.plays_planning_rules();
-        if !self.capital_walls_before_the_surprise
+        if !false
             || if general {
                 pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty()
             } else {

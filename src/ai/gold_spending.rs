@@ -29,7 +29,7 @@ impl BasicAi {
         // Rome t208 used the 160-Gold Trader list price to pass a
         // 100-Gold reserve, then paid the host's 260 and had 8 left.
         let v = &g.victory_conditions;
-        let read_quote = self.gold_unit_buys_read_the_host_quote
+        let read_quote = false
             || (pid == crate::game::MIRRORED_SEAT
                 && !g.host_observed.is_empty()
                 && g.difficulty == "deity"
@@ -115,7 +115,7 @@ impl BasicAi {
                 if spec.class != "military"
                     || (!self.legacy_defender_purchases && spec.promotion_class == "recon")
                     || spec.domain.as_deref() == Some("sea")
-                    || (self.siege_never_displaces_field_defenders && spec.siege)
+                    || (false && spec.siege)
                     || (!has_ranged && !is_melee)
                 {
                     return None;

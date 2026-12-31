@@ -339,7 +339,7 @@ impl AdvancedAi {
     /// auto-armed so adaptive and tech-parity seats stay in the Space Race.
     pub(super) fn science_drive_enabled_for(&self, g: &Game) -> bool {
         self.science_victory_drive
-            || self.science_victory_drive_2
+            || false
             || self.large_no_barbarians_planning_game(g)
     }
 
@@ -350,7 +350,7 @@ impl AdvancedAi {
     fn science_drive_uses_hybrid_for(&self, g: &Game) -> bool {
         (self.science_victory_drive || self.large_no_barbarians_planning_game(g))
             && self.plays_planning_rules()
-            && !self.science_victory_drive_2
+            && !false
     }
 
     /// Whether an adaptive seat has a queued or completed launch of its own:
@@ -487,7 +487,7 @@ impl AdvancedAi {
         // holds, while our own landed projects are level with the leading
         // racer's (within one under `-2`), whatever the science reading.
         let from_the_pad = answering && self.answer_holds_the_pad(g, pid);
-        let use_v2_rules = self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g);
+        let use_v2_rules = false || self.science_drive_uses_hybrid_for(g);
         let driving = assigned
             || adaptive_science_plan
             || from_the_pad
@@ -531,7 +531,7 @@ impl AdvancedAi {
                        {
                            "domination-joins-the-race: a Domination seat within reach of the field's techs answers a rival's space race beside its war"
                        } else if from_the_pad && !standing.leads_outright() {
-                           if self.science_drive_answers_from_the_pad_2 {
+                           if false {
                                "science-drive-answers-from-the-pad-2: our own pads within one of the racer's, answered beside the assigned lane"
                            } else {
                                "science-drive-answers-from-the-pad: our own pads level with the racer's, answered beside the assigned lane"
@@ -621,7 +621,7 @@ impl AdvancedAi {
     /// `false` with both genes off.
     pub(super) fn answer_holds_the_pad(&self, g: &Game, pid: usize) -> bool {
         let answers_from_pad =
-            self.science_drive_answers_from_the_pad_2 || self.large_no_barbarians_planning_game(g);
+            false || self.large_no_barbarians_planning_game(g);
         if !answers_from_pad {
             return false;
         }
@@ -717,7 +717,7 @@ impl AdvancedAi {
     /// is still ours, else re-picked.
     pub(super) fn science_drive_launch_city(&self, g: &Game, pid: usize) -> Option<u32> {
         let drive = self.science_drive?;
-        if self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g) {
+        if false || self.science_drive_uses_hybrid_for(g) {
             return drive
                 .launch_city
                 .filter(|cid| {
@@ -818,7 +818,7 @@ impl AdvancedAi {
         {
             return SCIENCE_DRIVE_PAD_BONUS;
         }
-        if self.science_victory_drive_2 {
+        if false {
             return self.science_drive_production_bonus_v2(g, pid, cid, item);
         }
         let Some(drive) = self.science_drive else {
@@ -1329,7 +1329,7 @@ impl AdvancedAi {
         let Some(pid) = g.cities.get(&cid).map(|city| city.owner) else {
             return 0.0;
         };
-        if self.science_victory_drive_2 || self.science_drive_uses_hybrid_for(g) {
+        if false || self.science_drive_uses_hybrid_for(g) {
             let Some(_) = self.science_drive else {
                 return 0.0;
             };

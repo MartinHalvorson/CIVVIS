@@ -76,7 +76,7 @@ impl AdvancedAi {
     /// first read Rocketry, before any of their cities were charted.
     fn science_embassy_window(&self, g: &Game, pid: usize) -> Option<usize> {
         let survey = self.denial_charts_the_racer
-            && (self.embassy_finds_the_capital || self.embassy_finds_the_capital_2)
+            && (false || false)
             && g.victory_conditions.science
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
             && g.turn >= g.standard_duration(SCIENCE_THREAT_TECH_LEAD_TURN)
@@ -137,7 +137,7 @@ impl AdvancedAi {
             early_science
                 .is_some_and(|lead| Self::science_embassy_uncharted_racer(g, pid, rival, lead))
         };
-        if !(self.embassy_finds_the_capital || self.embassy_finds_the_capital_2)
+        if !(false || false)
             || !(domination || science || early_science.is_some())
             || !g.players[pid]
                 .civics
@@ -204,7 +204,7 @@ impl AdvancedAi {
     /// peace on some turn within 40 of Diplomatic Service, when an Embassy
     /// would have been heard.
     pub(super) fn embassy_capital_reads_the_racers(&self, g: &Game) -> bool {
-        self.embassy_finds_the_capital_2
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
     }
 

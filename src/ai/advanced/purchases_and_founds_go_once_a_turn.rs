@@ -12,7 +12,7 @@ impl AdvancedAi {
     /// Whether `purchases-and-founds-go-once-a-turn` is on, for the live
     /// bridge.
     pub fn purchases_and_founds_go_once_a_turn_enabled(&self) -> bool {
-        self.purchases_and_founds_go_once_a_turn
+        false
     }
 }
 

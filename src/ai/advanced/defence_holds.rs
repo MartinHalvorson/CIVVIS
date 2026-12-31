@@ -58,7 +58,7 @@ impl AdvancedAi {
             return false;
         }
         self.frontier_walls_threat(g, pid, cid).is_some()
-            || (self.border_cities_wall_against_the_stronger
+            || (false
                 && Self::border_walls_threat(g, pid, cid).is_some())
             || self.war_front_walls_threat(g, pid, cid).is_some()
             || self.raided_city_struck_on(g, pid, cid).is_some()

@@ -117,7 +117,7 @@ impl AdvancedAi {
     /// A held generic frontier must not consume a native Science-denial Scout
     /// just because this expedition does not seek a Domination capital.
     fn assigned_capital_scout_goal(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        if !self.objective_board {
+        if !false {
             return None;
         }
         let force = self.objective_board_state.forces.iter().find(|force| {
@@ -136,7 +136,7 @@ impl AdvancedAi {
         let duel_chart = self.duel_rival_to_chart(g, pid) == Some(rival);
         if !(native_denial
             || duel_chart
-            || self.find_the_capital && self.unfound_capital_rivals(g, pid).contains(&rival))
+            || false && self.unfound_capital_rivals(g, pid).contains(&rival))
             || !(g.is_at_war(pid, rival)
                 || g.players[rival]
                     .open_borders_until
@@ -212,8 +212,8 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.find_the_capital
-            || !self.objective_board
+        if !false
+            || !false
             || g.host_observed.is_empty()
             || !super::find_the_capital::NATIVE_FINISH_SIGHT_WINDOW
                 .contains(&g.max_turns.saturating_sub(g.turn))

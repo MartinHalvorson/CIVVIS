@@ -261,7 +261,7 @@ impl AdvancedAi {
     /// Whether `bankruptcy-exits-the-drain-2` is active: explicitly armed, or
     /// auto-armed on large No-Barbarians planning boards.
     fn drain_v2_active(&self, g: &Game) -> bool {
-        self.bankruptcy_exits_the_drain_2 || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// `bankruptcy-exits-the-drain`: income is negative and the treasury holds
@@ -271,7 +271,7 @@ impl AdvancedAi {
         let player = &g.players[pid];
         let v2 = self.drain_v2_active(g);
         let runway = if v2 { DRAIN_RUNWAY_TURNS } else { 1.0 };
-        (self.bankruptcy_exits_the_drain || v2)
+        (false || v2)
             && player.gold_per_turn < 0.0
             && player.gold < -player.gold_per_turn * runway
     }

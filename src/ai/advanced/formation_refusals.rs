@@ -16,7 +16,7 @@ impl AdvancedAi {
 
     /// Whether `formations-heed-refusals` keeps `a` and `b` apart.
     pub(super) fn combination_refused(&self, a: u32, b: u32) -> bool {
-        self.formations_heed_refusals && self.refused_combinations.contains(&(a.min(b), a.max(b)))
+        false && self.refused_combinations.contains(&(a.min(b), a.max(b)))
     }
 }
 

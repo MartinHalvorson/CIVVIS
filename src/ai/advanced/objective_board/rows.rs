@@ -205,7 +205,7 @@ impl AdvancedAi {
     /// `denial-charts-the-racer`: the same hunt in the leading Science
     /// rival's ground for its unseen cities.
     fn capital_hunt_row(&self, survey: &Survey) -> Option<Objective> {
-        if !(self.find_the_capital
+        if !(false
             || self.denial_charts_the_racer
             || self.duel_scout_charts_the_rival)
         {

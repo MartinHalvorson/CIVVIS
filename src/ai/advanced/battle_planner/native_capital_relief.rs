@@ -17,7 +17,7 @@ impl AdvancedAi {
         force: u32,
     ) -> Option<Pos> {
         let general = self.plays_planning_rules();
-        if !self.objective_board
+        if !false
             || if general {
                 pid != crate::game::MIRRORED_SEAT
                     || g.host_observed.is_empty()

@@ -173,7 +173,7 @@ impl AdvancedAi {
         // cannot keep content, and the card's slot is the one Liberalism or
         // Rationalism would take. While two or more cities are short of
         // Amenities, the housing card is not wanted (held, it makes way).
-        if self.medina_yields_to_the_amenities {
+        if false {
             let short = Self::medina_amenity_short_cities(g, pid);
             if short >= MEDINA_YIELDS_SHORT_CITIES {
                 think!(self.journal(), Policies, Detail,

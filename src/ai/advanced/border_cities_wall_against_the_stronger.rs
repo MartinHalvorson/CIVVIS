@@ -173,7 +173,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(u32, usize, i32, f64)> {
-        if !self.border_cities_wall_against_the_stronger
+        if !false
             || g.players[pid].techs.contains(&crate::name!("masonry"))
             || g.max_turns.saturating_sub(g.turn) <= 10
         {
@@ -226,7 +226,7 @@ impl AdvancedAi {
 
     pub(super) fn claim_border_cities_wall_against_the_stronger(&self, g: &mut Game, pid: usize) {
         // Version 2 carries version 1.
-        if !self.border_cities_wall_against_the_stronger {
+        if !false {
             return;
         }
         let walls = Item::Building {

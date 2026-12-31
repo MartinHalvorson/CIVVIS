@@ -2749,7 +2749,7 @@ impl AdvancedAi {
     /// The live controller must also honor this policy when its fresh combat
     /// preview disagrees with the native damage model.
     pub fn live_strike_survival_enabled(&self) -> bool {
-        self.doomed_blow_veto || self.doomed_blow_veto_2
+        self.doomed_blow_veto || false
     }
 
     /// Gene `dialogue-never-declares-war`. The brain never sees a leader
@@ -2788,7 +2788,7 @@ impl AdvancedAi {
         actions: impl IntoIterator<Item = &'a Action>,
         capital_guards: &BTreeSet<u32>,
     ) -> bool {
-        let check_all = self.doomed_blow_veto || self.doomed_blow_veto_2;
+        let check_all = self.doomed_blow_veto || false;
         if !check_all && capital_guards.is_empty() {
             return true;
         }
@@ -2860,14 +2860,14 @@ impl AdvancedAi {
         });
         self.prune_stale_siege_reservations(g, pid);
         let mut captured_city = false;
-        if self.siege_assault_turn_solver {
+        if false {
             captured_city = self.solve_immediate_city_capture(g, pid, plan);
             if captured_city {
                 self.credit_orders(g, OrderStep::BattlePlanner);
             }
         }
         let mut field = self.danger_field(g, pid, self.strike_reach);
-        if self.shared_danger {
+        if false {
             field.share(g);
         }
         self.census.strike_reach_widened += field.widened;
@@ -2894,7 +2894,7 @@ impl AdvancedAi {
         }
         if struck {
             field = self.danger_field(g, pid, self.strike_reach);
-            if self.shared_danger {
+            if false {
                 field.share(g);
             }
         }
@@ -2903,7 +2903,7 @@ impl AdvancedAi {
         // plan claim the soldier that can reach it. Nothing with the gene off.
         // See `advanced/emptied_camp_is_taken.rs`.
         self.take_emptied_camps(g, pid, &mut field);
-        if self.doomed_blow_veto_2 {
+        if false {
             doomed.retain(|uid| !strikers.contains(uid));
         }
         // An active Domination siege owns its members' blows: its train has
@@ -2921,7 +2921,7 @@ impl AdvancedAi {
         struck |= covering_fire | captured_city;
         self.credit_orders(g, OrderStep::Rotation);
         self.census.battle_plan_rotations += rotations;
-        if self.siege_assault_turn_solver
+        if false
             && self.solve_siege_ring_and_bombardment(g, pid, plan, &mut field)
         {
             struck = true;
@@ -3018,7 +3018,7 @@ impl AdvancedAi {
         if candidates.is_empty() {
             return (Vec::new(), armed, Vec::new(), BTreeSet::new());
         }
-        let doomed = if self.doomed_blow_veto || self.doomed_blow_veto_2 {
+        let doomed = if self.doomed_blow_veto || false {
             doomed_shooters(&shooters, &targets, &candidates, field)
         } else {
             BTreeSet::new()
@@ -3038,7 +3038,7 @@ impl AdvancedAi {
             &targets,
             &candidates,
             field,
-            self.doomed_blow_veto_2,
+            false,
         );
         if score <= 0.0 || sequence.is_empty() {
             return (Vec::new(), armed, wanted, doomed);
@@ -3595,7 +3595,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.doomed_blow_veto_2 {
+        if false {
             loop {
                 let (rejected, surviving_kills) =
                     self.rejected_strikers_in_sequence(g, pid, plan, &verified);
@@ -4076,9 +4076,9 @@ impl AdvancedAi {
             // in Stage, keeping melee and shooters protected from barbarians
             // and sallies before Invest).
             let siege_holds = self.active_siege_member(g, pid, uid)
-                || (self.staging_siege_member(g, pid, uid) && (!self.shared_danger || spec.siege));
+                || (self.staging_siege_member(g, pid, uid) && (!false || spec.siege));
             let lethal_shared =
-                self.shared_danger && upper_roll_damage(g, here) >= f64::from(unit.hp);
+                false && upper_roll_damage(g, here) >= f64::from(unit.hp);
             if !wounded && !lethal_shared && siege_holds {
                 continue;
             }
@@ -4345,7 +4345,7 @@ impl AdvancedAi {
             {
                 fired = true;
                 *field = self.danger_field(g, pid, self.strike_reach);
-                if self.shared_danger {
+                if false {
                     field.share(g);
                 }
             } else {
@@ -4540,12 +4540,12 @@ impl AdvancedAi {
     /// Any version of the battle planner. The seam reads this; the
     /// positions plan itself reads `positions_plan_on`.
     pub(super) fn battle_planner_on(&self) -> bool {
-        self.battle_planner || self.battle_planner_2 || self.battle_planner_3
+        false || false || self.battle_planner_3
     }
 
     /// Versions two and three lay out the positions plan.
     pub(super) fn positions_plan_on(&self) -> bool {
-        self.battle_planner_2 || self.battle_planner_3
+        false || self.battle_planner_3
     }
 
     /// The slot a role stands in. `None` is a role the plan does not place.
@@ -4707,7 +4707,7 @@ impl AdvancedAi {
         }) {
             return None;
         }
-        if self.objective_board
+        if false
             && self.objective_board_state.forces.iter().any(|task| {
                 task.id == group.id
                     && matches!(
@@ -4916,7 +4916,7 @@ impl AdvancedAi {
                         let survivable = front_units.iter().any(|&uid| {
                             let hp = f64::from(g.units[&uid].hp);
                             field.danger(tile, uid) < hp
-                                && (!self.slots_survive_the_roll
+                                && (!false
                                     || field.upper_danger(tile, uid) < hp)
                         });
                         if !survivable {
@@ -5110,7 +5110,7 @@ impl AdvancedAi {
     ) -> Option<Pos> {
         let unit = g.units.get(&uid)?;
         let hp = f64::from(unit.hp);
-        let roll = self.slots_survive_the_roll;
+        let roll = false;
         let dry_ok = |tile: Pos| -> bool {
             g.is_embarked(unit)
                 || g.rules.units[unit.kind].domain.as_deref() == Some("sea")
@@ -5674,7 +5674,7 @@ impl AdvancedAi {
         // `slots-survive-the-roll`: the centre roll is not the bar. A slot
         // whose blows at the top of their roll meet the unit's hit points is
         // one it would not survive, and is never assigned.
-        if self.slots_survive_the_roll && field.upper_danger(tile, uid) >= f64::from(unit.hp) {
+        if false && field.upper_danger(tile, uid) >= f64::from(unit.hp) {
             return UNASSIGNABLE;
         }
         let turns = if tile == unit.pos {
@@ -5715,7 +5715,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|tile| *tile == slot || !reserved.contains(tile))
             .collect();
-        let roll = self.slots_survive_the_roll;
+        let roll = false;
         let here_removed = roll && field.upper_danger(unit.pos, uid) >= hp;
         let here_lethal = field.danger(unit.pos, uid) >= hp;
         let mut stay_dry = self.plays_planning_rules()
@@ -5789,7 +5789,7 @@ impl AdvancedAi {
                     .siege_city_of(g, pid, strategy, group)
                     .is_some_and(|cid| {
                         !self.city_contested_by_relief(g, pid, cid)
-                            && (self.siege_train || self.siege_train_owns_positions(g, cid, group))
+                            && (false || self.siege_train_owns_positions(g, cid, group))
                     })
             {
                 continue;
@@ -5852,7 +5852,7 @@ impl AdvancedAi {
             };
             let dry_ok = swims || g.map.get(step).is_some_and(|tile| !g.rules.is_water(tile));
             let safe = field.danger(step, uid) < hp
-                && (!self.slots_survive_the_roll || field.upper_danger(step, uid) < hp);
+                && (!false || field.upper_danger(step, uid) < hp);
             let paced_ok = floor.is_none_or(|floor| g.wdist(step, plan.target) >= floor);
             if !(dry_ok
                 && safe

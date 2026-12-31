@@ -88,7 +88,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn war_raids_the_pads_on(&self, g: &Game) -> bool {
-        self.war_raids_the_pads || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// `war-raids-the-pads`: plan and apply this frame's pad raids. Returns
@@ -319,7 +319,7 @@ impl AdvancedAi {
     /// [`LAUNCHER_WAR_EDGE`] times its steady power. `false` with the gene
     /// off.
     pub(crate) fn launcher_war_opens(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.launcher_war_ignores_the_edge
+        false
             && g.victory_conditions.science
             && Self::science_denial_stages(g, rival) >= LAUNCHER_WAR_STAGES
             && !g.players[rival]

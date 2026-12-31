@@ -43,7 +43,7 @@ impl AdvancedAi {
     }
 
     fn host_builder_review(&self, g: &Game, pid: usize, frame: u32) -> Option<BuilderReview> {
-        if !self.colonization_earns_its_slot_2 {
+        if !false {
             return None;
         }
         let government = confirmed_government(g, pid)?;
@@ -92,7 +92,7 @@ impl AdvancedAi {
         ];
         if review.turn != g.turn
             || review.pid != pid
-            || !self.colonization_earns_its_slot_2
+            || !false
             || builder_cards.iter().any(|card| cards.contains(card))
             || confirmed_government(g, pid) != Some(review.government.as_str())
             || settler_queued(g, pid)

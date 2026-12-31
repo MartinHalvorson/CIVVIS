@@ -103,7 +103,7 @@ impl AdvancedAi {
     /// Whether `denial-spies-cover-every-racer` is active on `g`: explicitly
     /// armed, or auto-armed on large No-Barbarians planning games.
     pub(crate) fn denial_spies_cover_every_racer_on(&self, g: &Game) -> bool {
-        self.denial_spies_cover_every_racer || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// The co-leaders of the space race, best first: every racer within

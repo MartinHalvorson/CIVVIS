@@ -648,17 +648,17 @@ impl AdvancedAi {
     pub(crate) fn air_wing_bomber_goal(&self, g: &Game, pid: usize) -> usize {
         // `air-wing-grows-with-the-aluminum`: the same reading under the
         // grown ceiling.
-        if self.air_wing_grows_with_the_aluminum {
+        if false {
             return Self::air_surge_bomber_goal_capped(
                 g,
                 pid,
                 0.0,
                 0.0,
-                self.bombers_fly_on_a_small_stock,
+                false,
                 AIR_WING_GROWN_BOMBERS,
             );
         }
-        if self.bombers_fly_on_a_small_stock {
+        if false {
             Self::air_surge_bomber_goal_after_spending(g, pid, 0.0, 0.0, true)
         } else {
             Self::air_surge_bomber_goal(g, pid)
@@ -2198,7 +2198,7 @@ impl AdvancedAi {
         // already aims at is not traded for the wing's objective either; in
         // game 111 the surge's Persia overrode every campaign while Spain held
         // 49 military beside 1,080.
-        if self.capital_prey_opens_a_front_2
+        if false
             && plan.target_player.is_some_and(|rival| {
                 rival != surge.target_player
                     && self.capital_prey_beside_the_front(g, pid, None).0 == Some(rival)

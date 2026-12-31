@@ -10,7 +10,7 @@ use super::*;
 impl AdvancedAi {
     pub(super) fn spy_time_card(&self, g: &Game, now: &Outlook) -> Option<&'static str> {
         let pid = now.pid;
-        if !(self.spies_take_machiavellianism || self.large_no_barbarians_planning_game(g))
+        if !(false || self.large_no_barbarians_planning_game(g))
             || !g.victory_conditions.science
             || now.objective == GrandStrategy::Recovery
             || !g.policy_available(pid, crate::name!("machiavellianism"))

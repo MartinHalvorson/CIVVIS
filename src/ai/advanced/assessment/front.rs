@@ -86,7 +86,7 @@ impl AdvancedAi {
         }
         // `capital-prey-opens-a-front-2`: at peace too, a collapsed
         // rival's original capital in reach is the campaign's first front.
-        if self.forced_target_player.is_none() && self.capital_prey_opens_a_front_2 {
+        if self.forced_target_player.is_none() && false {
             if let (Some(prey), _) = self.capital_prey_beside_the_front(g, pid, None) {
                 return Some(prey);
             }
@@ -121,7 +121,7 @@ impl AdvancedAi {
             // capital pick below yields to a capital our fielded
             // guns take sooner. See `advanced/war_target_walls.rs`.
             .or_else(|| {
-                self.war_target_prices_the_walls
+                false
                     .then(|| self.wall_priced_war_target(g, pid, domination()))
                     .flatten()
             })

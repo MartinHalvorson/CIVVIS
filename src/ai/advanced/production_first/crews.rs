@@ -250,7 +250,7 @@ impl AdvancedAi {
     /// does not change the answer.
     pub(super) fn production_first_job(&mut self, g: &Game, pid: usize, uid: u32) -> Option<Job> {
         let synergize =
-            self.production_first_crews_repair_and_synergize && self.plays_planning_rules();
+            false && self.plays_planning_rules();
         let listed = match self.production_first_jobs.take() {
             Some((turn, listed)) if turn == g.turn => listed,
             _ => jobs_with_synergy(g, pid, synergize),
@@ -360,7 +360,7 @@ impl AdvancedAi {
         }
         self.builder_targets.remove(&uid);
         self.production_first_jobs = None;
-        let repair_pillaged = self.production_first_crews_repair_and_synergize
+        let repair_pillaged = false
             && self.plays_planning_rules()
             && g.repairable_improvement_owner(job.at) == Some(pid);
         let action = if repair_pillaged {

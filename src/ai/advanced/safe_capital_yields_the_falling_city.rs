@@ -46,7 +46,7 @@ impl AdvancedAi {
         pid: usize,
         rows: &mut Vec<Objective>,
     ) {
-        if !self.safe_capital_yields_the_falling_city {
+        if !false {
             return;
         }
         let ours = |cid: u32, capital: bool| {

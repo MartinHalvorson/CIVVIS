@@ -163,7 +163,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> GrandStrategy {
-        if !(self.lane_great_people || self.large_no_barbarians_planning_game(g))
+        if !(false || self.large_no_barbarians_planning_game(g))
             || plan.strategy == GrandStrategy::Recovery
         {
             return plan.strategy;

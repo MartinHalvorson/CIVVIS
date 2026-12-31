@@ -38,7 +38,7 @@ impl AdvancedAi {
     /// Whether `tourism-land-reservation` is active on `g`: explicitly armed,
     /// or auto-armed on large No-Barbarians planning games.
     pub(super) fn tourism_land_reservation_on(&self, g: &Game) -> bool {
-        self.tourism_land_reservation || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     fn conversion_domination(&self, g: &Game) -> bool {
@@ -78,7 +78,7 @@ impl AdvancedAi {
         if domination && self.siege_positive_damage_budget {
             bonus += self.conversion_reinforcement_bonus(g, pid, cid, item, plan, quote);
         }
-        if self.capture_hold_chain && g.cities[&cid].occupied_from.is_some() {
+        if false && g.cities[&cid].occupied_from.is_some() {
             let city = &g.cities[&cid];
             let rate = g.city_loyalty_per_turn(city);
             if matches!(item, Item::Repair { .. }) && (city.hp < CITY_MAX_HP || rate < 0.0) {
@@ -317,7 +317,7 @@ impl AdvancedAi {
     /// Whether `capital-campaign-router` is active on `g`: explicitly armed,
     /// or auto-armed on large No-Barbarians planning games.
     pub(super) fn capital_campaign_router_on(&self, g: &Game) -> bool {
-        self.capital_campaign_router || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// A bounded campaign beam: the next capital plus one subsequent capital.
@@ -422,7 +422,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn conversion_hold_cost(&self, g: &Game, pid: usize, cid: u32) -> f64 {
-        if !self.capture_hold_chain || !self.conversion_domination(g) {
+        if !false || !self.conversion_domination(g) {
             return 0.0;
         }
         let city = &g.cities[&cid];
@@ -467,7 +467,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn conversion_garrison_priority(&self, g: &Game, city: &crate::game::City) -> f64 {
-        if !self.capture_hold_chain {
+        if !false {
             return city.loyalty;
         }
         let rate = g.city_loyalty_per_turn(city);
@@ -523,7 +523,7 @@ impl AdvancedAi {
         // `siege-budget-counts-what-fires`: the strongest melee blow, struck
         // once the city is low (see `finishing_blow` below).
         let mut finishing_blow = 0.0_f64;
-        let counts_what_fires = self.siege_budget_counts_what_fires;
+        let counts_what_fires = false;
         // `siege-counts-posted-shooters`: a shooter with no firing post fires
         // nothing, and one with a hostile unit in reach shoots that first
         // while the walls stand. See `siege_train::posted_shooters`.
@@ -562,7 +562,7 @@ impl AdvancedAi {
             // holds out to heal fires nothing, however near it stands. Live
             // King civvis-20261003T135713Z read Kwadukuza "damage ready" for
             // ten turns off a Bombard healing from 29 to 89 five tiles out.
-            if self.siege_needs_a_breaker && ranged && !self.siege_member_fit(g, *uid) {
+            if false && ranged && !self.siege_member_fit(g, *uid) {
                 continue;
             }
             let mut attack = if ranged {
@@ -583,7 +583,7 @@ impl AdvancedAi {
                 && spec.domain.as_deref() != Some("sea")
             {
                 attack += g.promotion_effect(unit, "ranged_vs_district") - 17.0;
-                if self.capital_breach_reads_wing_and_robot {
+                if false {
                     attack += Self::gdr_city_ranged_bonus(g, unit);
                 }
             }
@@ -613,7 +613,7 @@ impl AdvancedAi {
             // A melee body the train holds at a strong wall cannot supply
             // the wall damage that would make the siege ready to invest.
             let wall_multiplier = if spec.siege
-                || (self.capital_breach_reads_wing_and_robot && Self::is_particle_beam_gdr(g, unit))
+                || (false && Self::is_particle_beam_gdr(g, unit))
             {
                 1.0
             } else if shooter
@@ -647,7 +647,7 @@ impl AdvancedAi {
             }
             endurance += (unit.hp as f64 - 20.0).max(0.0) / incoming.max(1.0);
             taker |= (!ranged && spec.is_melee_capable())
-                || (self.capital_breach_reads_wing_and_robot
+                || (false
                     && unit.kind == "giant_death_robot"
                     && spec.is_melee_capable());
         }
@@ -807,7 +807,7 @@ impl AdvancedAi {
         cid: u32,
         governor: &str,
     ) -> f64 {
-        if !self.capture_hold_chain || governor != "victor" {
+        if !false || governor != "victor" {
             return 0.0;
         }
         let city = &g.cities[&cid];

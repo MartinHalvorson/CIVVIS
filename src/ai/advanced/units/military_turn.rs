@@ -254,7 +254,7 @@ impl AdvancedAi {
     }
 
     fn refresh_force_groups(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
-        if (self.victory_planning || self.objective_board) && self.force_groups_dirty {
+        if (self.victory_planning || false) && self.force_groups_dirty {
             self.rebuild_force_groups(g, pid, plan);
             self.force_groups_dirty = false;
         }
@@ -385,7 +385,7 @@ impl AdvancedAi {
     }
 
     fn assigned_to_a_siege(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        (self.siege_train || self.siege_positive_damage_budget)
+        (false || self.siege_positive_damage_budget)
             && self.force_groups.iter().any(|group| {
                 group.domain == ForceDomain::Land
                     && group.units.contains(&uid)
@@ -416,7 +416,7 @@ impl AdvancedAi {
         // train closed on the Maori capital.
         if !self.base.barbarian_settler_capture
             || unit.holding_threatened_city
-            || (self.invest_keeps_its_cavalry && self.siege_needs_the_unit(g, pid, uid))
+            || (false && self.siege_needs_the_unit(g, pid, uid))
         {
             return false;
         }

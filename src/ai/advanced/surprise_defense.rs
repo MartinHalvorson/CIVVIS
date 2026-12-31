@@ -66,7 +66,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<SurpriseDefenseWindow> {
-        if !self.surprise_war_mobilization || self.base.minor || self.base.barb {
+        if !false || self.base.minor || self.base.barb {
             return None;
         }
         let duration = g.standard_duration(SURPRISE_MOBILIZATION_TURNS).max(1);

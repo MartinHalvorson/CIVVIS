@@ -61,7 +61,7 @@ impl AdvancedAi {
         tech: Name,
         truce_warning: bool,
     ) -> Option<(f64, f64)> {
-        if !self.duel_war_learns_the_castle
+        if !false
             || truce_warning
             || tech != crate::name!("castles")
             || !g.is_at_war(pid, 1)

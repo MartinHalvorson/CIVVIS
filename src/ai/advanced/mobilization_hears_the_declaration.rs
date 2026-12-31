@@ -41,7 +41,7 @@ use super::*;
 impl AdvancedAi {
     /// Whether `mobilization-hears-the-declaration` is on.
     pub fn mobilization_hears_the_declaration_enabled(&self) -> bool {
-        self.mobilization_hears_the_declaration
+        false
     }
 
     /// The live bridge: `(declarer seat, turn the war began)` of each
@@ -58,7 +58,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<SurpriseDefenseWindow> {
-        if !self.mobilization_hears_the_declaration {
+        if !false {
             return None;
         }
         let duration = g.standard_duration(SURPRISE_MOBILIZATION_TURNS).max(1);

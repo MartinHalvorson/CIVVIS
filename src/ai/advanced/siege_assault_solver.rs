@@ -48,7 +48,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.siege_assault_turn_solver || !Self::has_living_war_enemy(g, pid) {
+        if !false || !Self::has_living_war_enemy(g, pid) {
             return false;
         }
         let visible = self.battlefront_visibility(g, pid);
@@ -125,7 +125,7 @@ impl AdvancedAi {
         _plan: &StrategicPlan,
         field: &mut DangerField,
     ) -> bool {
-        if !self.siege_assault_turn_solver || !Self::has_living_war_enemy(g, pid) {
+        if !false || !Self::has_living_war_enemy(g, pid) {
             return false;
         }
         let visible = self.battlefront_visibility(g, pid);

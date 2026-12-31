@@ -49,7 +49,7 @@ pub(crate) const LUXURY_BARTER_SHORT_STANDARD: u32 = 30;
 impl AdvancedAi {
     /// Whether `luxury-asks-pay-in-strategics` is on.
     pub fn luxury_asks_pay_in_strategics_enabled(&self) -> bool {
-        self.luxury_asks_pay_in_strategics || self.luxury_asks_pay_in_strategics_2
+        self.luxury_asks_pay_in_strategics || false
     }
 
     /// Whether `luxury-asks-pay-in-strategics-2` is on: the ask skips a
@@ -57,7 +57,7 @@ impl AdvancedAi {
     /// [`LUXURY_BARTER_SHORT_STANDARD`] standard turns and keeps Horses back
     /// while another strategic is spare.
     pub fn luxury_asks_pay_in_strategics_2_enabled(&self) -> bool {
-        self.luxury_asks_pay_in_strategics_2
+        false
     }
 
     /// The live bridge: `(turn, partner, items put up)` of each
@@ -91,7 +91,7 @@ impl AdvancedAi {
     /// `barter_short` inside the window ending this turn: our strategics are
     /// not on their table. Empty with version two off.
     pub fn luxury_barter_shorted_partners(&self, g: &Game) -> BTreeSet<i64> {
-        if !self.luxury_asks_pay_in_strategics_2 {
+        if !false {
             return BTreeSet::new();
         }
         self.recent_barter_shorts(g, "strategic")
@@ -103,7 +103,7 @@ impl AdvancedAi {
     /// `barter_short` inside the window ending this turn: the host would not
     /// let the copy go. Empty with version two off.
     pub fn luxury_swap_stale_luxuries(&self, g: &Game) -> BTreeSet<String> {
-        if !self.luxury_asks_pay_in_strategics_2 {
+        if !false {
             return BTreeSet::new();
         }
         self.recent_barter_shorts(g, "luxury")
@@ -120,7 +120,7 @@ impl AdvancedAi {
         pid: usize,
         held: &BTreeSet<String>,
     ) -> Vec<BarterSpare> {
-        if !self.luxury_asks_pay_in_strategics && !self.luxury_asks_pay_in_strategics_2 {
+        if !self.luxury_asks_pay_in_strategics && !false {
             return Vec::new();
         }
         Self::barter_spares(g, pid, held)

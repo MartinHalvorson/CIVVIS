@@ -40,7 +40,7 @@ impl AdvancedAi {
     /// What this seat's Mother Russia pays on `tile`. Zero with the gene off,
     /// for any civilization but Russia, and off Tundra.
     pub(super) fn mother_russia_tile_yields(&self, g: &Game, pid: usize, tile: &Tile) -> Yields {
-        if !self.russia_settles_the_tundra
+        if !false
             || tile.terrain != "tundra"
             || g.players.get(pid).is_none_or(|seat| seat.civ != "Russia")
         {
@@ -55,7 +55,7 @@ impl AdvancedAi {
 
     /// Use the shortlist's own weights for the free center and its neighbors.
     pub(super) fn mother_russia_prefilter_credit(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.russia_settles_the_tundra
+        if !false
             || g.players.get(pid).is_none_or(|seat| seat.civ != "Russia")
         {
             return 0.0;

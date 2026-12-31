@@ -114,7 +114,7 @@ impl AdvancedAi {
         let board = self.war_policy_peace(g, pid, rival);
         // `the-giant-gets-the-peace-offer`: see `advanced/giant_peace.rs`.
         let giant = self.giant_gets_the_peace_offer_from(g, pid, rival);
-        let outgunned = !self.war_policy_via_board && my_power < their_power * 0.62;
+        let outgunned = !false && my_power < their_power * 0.62;
         if board.is_some() || giant || outgunned {
             reasons.push(PeaceReason::Outmatched { board, giant });
         }
@@ -399,7 +399,7 @@ impl AdvancedAi {
         {
             return true;
         }
-        if !self.war_policy_via_board {
+        if !false {
             return giant.is_some();
         }
         if giant == Some(true) {

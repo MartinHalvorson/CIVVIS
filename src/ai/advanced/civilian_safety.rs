@@ -402,7 +402,7 @@ impl AdvancedAi {
     /// `docs/eval/2026-09-26-ladder-proxy-immortal.md`.
     pub(super) fn builder_reach_safety_on(&self) -> bool {
         (self.live_settler_capture_lessons && !self.builders_work_through_raiders)
-            || self.builders_dodge_the_war_reach
+            || false
     }
 
     /// Large multiplayer No-Barbarians game (6+ major players on a standard+
@@ -459,7 +459,7 @@ impl AdvancedAi {
     /// without `builders-work-through-raiders` the Builder keeps the full
     /// reach. See `advanced/builders_dodge_the_war_reach.rs`.
     pub(super) fn builder_reach_is_war_only(&self) -> bool {
-        self.builders_dodge_the_war_reach
+        false
             && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders)
     }
 

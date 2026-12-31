@@ -190,7 +190,7 @@ impl AdvancedAi {
     /// `every-plaza-seats-the-ministry`: whether every lane's second tier is
     /// the Foreign Ministry. See the module's last section.
     fn ministry_serves_every_lane(&self, g: &Game) -> bool {
-        self.every_plaza_seats_the_ministry && g.victory_conditions.diplomatic
+        false && g.victory_conditions.diplomatic
     }
 
     fn plaza_lane_plan(&self, g: &Game, pid: usize, is_district: bool) -> Option<PlazaLanePlan> {

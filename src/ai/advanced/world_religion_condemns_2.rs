@@ -55,7 +55,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<LeadingFaithThreat> {
-        if !self.world_religion_condemns_the_faith_2 || !g.victory_conditions.religious {
+        if !false || !g.victory_conditions.religious {
             return None;
         }
         let own_faith = g.players.get(pid).and_then(|p| p.religion.as_deref());
@@ -135,7 +135,7 @@ impl AdvancedAi {
         outcome: &str,
         target: &str,
     ) -> Option<f64> {
-        if !self.world_religion_condemns_the_faith_2 || !g.victory_conditions.religious {
+        if !false || !g.victory_conditions.religious {
             return None;
         }
         let mine = g.players[pid].religion.as_deref() == Some(target);
@@ -234,7 +234,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         choice: &str,
     ) -> Option<u32> {
-        if !self.world_religion_condemns_the_faith_2 || !g.victory_conditions.religious {
+        if !false || !g.victory_conditions.religious {
             return None;
         }
         let (outcome, target) = Game::congress_choice_parts(choice);
@@ -271,7 +271,7 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) -> bool {
-        if !self.world_religion_condemns_the_faith_2
+        if !false
             || !g.victory_conditions.religious
             || !g.host_observed.is_empty()
             || self.active_victory_target(g) == Some(VictoryTarget::Religion)
@@ -299,7 +299,7 @@ impl AdvancedAi {
         pid: usize,
         unit: &crate::game::Unit,
     ) -> bool {
-        if !self.world_religion_condemns_the_faith_2 || !self.world_religion_condemns(g, unit) {
+        if !false || !self.world_religion_condemns(g, unit) {
             return false;
         }
         let is_diplo = self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);

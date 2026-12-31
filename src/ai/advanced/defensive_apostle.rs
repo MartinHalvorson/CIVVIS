@@ -8,7 +8,7 @@ impl AdvancedAi {
     /// Whether `religion-seat-defends-its-faith` is active on `g`: explicitly
     /// armed, or auto-armed on large No-Barbarians planning boards.
     pub(super) fn religion_seat_defends_its_faith_on(&self, g: &Game) -> bool {
-        self.religion_seat_defends_its_faith || self.large_no_barbarians_planning_game(g)
+        false || self.large_no_barbarians_planning_game(g)
     }
 
     /// The lanes whose founder defences run: Domination, and Religion with
@@ -86,7 +86,7 @@ impl AdvancedAi {
         // `inquisition-answers-a-rival-majority`: the wait is for an empire
         // our faith has not reached yet; a city of ours already held by a
         // rival faith is the conversion the Inquisition exists to answer.
-        let rival_held = self.inquisition_answers_a_rival_majority
+        let rival_held = false
             && cities.iter().any(|cid| {
                 g.city_religion(&g.cities[cid])
                     .is_some_and(|religion| religion != faith)
@@ -152,7 +152,7 @@ impl AdvancedAi {
             // `apostle-transit-keeps-the-cover`: a threatened source still
             // buys its cover Missionary while the Faith left covers the
             // Inquisitor. Exact no-op while the gene is off.
-            if !launched && self.apostle_transit_keeps_the_cover {
+            if !launched && false {
                 self.apostle_transit_cover(g, pid, &faith);
             }
             return !launched;

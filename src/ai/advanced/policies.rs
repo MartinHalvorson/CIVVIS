@@ -278,7 +278,7 @@ impl AdvancedAi {
     /// Leader and then Gunboat Diplomacy.
     pub(super) fn merchant_confederation_pays(&self, g: &Game, pid: usize) -> Option<(i64, f64)> {
         if !self.merchant_confederation_earns_its_slot
-            && !self.merchant_confederation_earns_its_slot_2
+            && !false
         {
             return None;
         }
@@ -311,7 +311,7 @@ impl AdvancedAi {
                 .any(|card| matches!(card.as_str(), "conscription" | "levee_en_masse"))
         };
         relief(&g.players[pid].policies)
-            || ((self.policy_deck_hysteresis || self.policy_deck_hysteresis_2)
+            || ((false || self.policy_deck_hysteresis_2)
                 && relief(&self.turn_start_policies))
     }
 
@@ -339,7 +339,7 @@ impl AdvancedAi {
     /// deficit, and back in a turn later: live King 2026-10-03T040354Z
     /// alternated Aesthetics and Liberalism every turn from 110 to 132.
     pub(super) fn liberalism_repair_bar(&self, g: &Game, pid: usize) -> i64 {
-        if (self.policy_deck_hysteresis || self.policy_deck_hysteresis_2)
+        if (false || self.policy_deck_hysteresis_2)
             && g.players[pid]
                 .policies
                 .contains(&crate::name!("liberalism"))

@@ -61,7 +61,7 @@ impl AdvancedAi {
     /// `staged-siege-keeps-its-breakers`: a siege's breach reading left the
     /// walls shut this turn. Nothing with the gene off.
     pub(super) fn note_siege_wants_a_breaker(&mut self, g: &Game) {
-        if self.staged_siege_keeps_its_breakers {
+        if false {
             self.siege_breaker_wanted_turn = Some(g.turn);
         }
     }
@@ -75,7 +75,7 @@ impl AdvancedAi {
         current: &Item,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.staged_siege_keeps_its_breakers {
+        if !false {
             return false;
         }
         let Some(wanted) = self.siege_breaker_wanted_turn else {

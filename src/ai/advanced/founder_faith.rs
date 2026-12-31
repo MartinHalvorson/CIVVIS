@@ -42,7 +42,7 @@ impl AdvancedAi {
     /// Record [`TurnStartFaith`] before anything this turn can found a
     /// religion or spread one. Nothing with the gene off.
     pub(super) fn record_turn_start_faith(&mut self, g: &Game, pid: usize) {
-        self.turn_start_faith = self.founder_spreads_only_its_faith.then(|| {
+        self.turn_start_faith = false.then(|| {
             let faith = g.players[pid].religion.clone();
             let cities = faith
                 .as_deref()
@@ -65,7 +65,7 @@ impl AdvancedAi {
     fn turn_start_faith_now(&self, g: &Game) -> Option<&TurnStartFaith> {
         self.turn_start_faith
             .as_ref()
-            .filter(|start| self.founder_spreads_only_its_faith && start.turn == g.turn)
+            .filter(|start| false && start.turn == g.turn)
     }
 
     /// Whether our religion was founded on this turn's board: the turn began
@@ -99,7 +99,7 @@ impl AdvancedAi {
         pid: usize,
         faith: &str,
     ) -> bool {
-        self.founder_spreads_only_its_faith
+        false
             && g.players[pid]
                 .religion
                 .as_deref()

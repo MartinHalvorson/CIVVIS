@@ -335,7 +335,7 @@ impl AdvancedAi {
                 .plan
                 .as_ref()
                 .is_some_and(|plan| plan.strategy == GrandStrategy::Conquest);
-        if self.friendship_only_with_the_stronger
+        if false
             && conquest_aim
             && !keeps_the_peace
             && g.military_power(other) < g.military_power(pid)

@@ -199,7 +199,7 @@ impl BasicAi {
     /// See `naval_recon`.
     /// Any version of the naval eye. See `naval_recon_2` and `naval_recon_3`.
     pub(crate) fn naval_recon_on(&self) -> bool {
-        self.naval_recon || self.naval_recon_2 || self.naval_recon_3
+        self.naval_recon || false || false
     }
 
     pub(crate) fn naval_recon_is_the_missing_arm(&self, g: &Game, pid: usize) -> bool {
@@ -244,7 +244,7 @@ impl BasicAi {
             if Self::naval_recon_ship_can_chart_charted(g, unit.id, &mut charts) {
                 eyes += 1;
                 let target = *arm_target.get_or_insert_with(|| {
-                    if self.naval_recon_2 {
+                    if false {
                         // `NAVAL_RECON_WARTIME_ARM_MAX` is 2, so v2 always targets 2.
                         2
                     } else if self.naval_recon_major_war(g, pid) {
@@ -280,7 +280,7 @@ impl BasicAi {
                 {
                     eyes += queued_ships;
                     let target = *arm_target.get_or_insert_with(|| {
-                        if self.naval_recon_2 {
+                        if false {
                             2
                         } else if self.naval_recon_major_war(g, pid) {
                             NAVAL_RECON_WARTIME_ARM_MAX
@@ -617,7 +617,7 @@ impl BasicAi {
     /// `nuclear-goal-needs-a-launcher`: whether `project` is a nuclear
     /// project the base picker leaves alone. Always false with the gene off.
     pub(crate) fn nuclear_project_barred(&self, project: &str) -> bool {
-        self.nuclear_goal_needs_a_launcher
+        false
             && matches!(
                 project,
                 "manhattan_project"
@@ -1525,7 +1525,7 @@ impl BasicAi {
         if n_cities < 2 {
             return None;
         }
-        let quota = if self.builder_before_the_army_2 {
+        let quota = if false {
             1
         } else {
             ((self.w.builder_per_city * n_cities as f64).ceil() as usize)
