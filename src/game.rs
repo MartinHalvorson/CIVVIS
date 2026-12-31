@@ -3243,10 +3243,10 @@ enum ActionReach {
     /// Only the acting unit was written, or nothing was: nothing kept is
     /// dropped. See `actions/reach.rs`.
     UnitOnly,
-    /// Only one of the acting seat's own cities was written, and only what
-    /// it builds: that city's kept answers are dropped and its seat's luxury
-    /// split, nothing else.
-    OwnCity(u32),
+    /// Only what one city builds changed. Its citizen plan and yields read
+    /// the queue. Housing, district income, local amenities and the empire's
+    /// luxury split stand (see `Game::watch_order`).
+    Production(u32),
 }
 
 impl QueryCache {
@@ -3283,11 +3283,10 @@ impl QueryCache {
         if !self.keeps_rival_yields.get() || reach == ActionReach::UnitOnly {
             return;
         }
-        if let ActionReach::OwnCity(cid) = reach {
+        if let ActionReach::Production(cid) = reach {
             let mut own = self.own_yields.borrow_mut();
-            own.forget_city(cid);
-            own.luxuries.clear();
-            own.luxury_names.clear();
+            own.yields.remove(&cid);
+            own.plans.remove(&cid);
             return;
         }
         self.own_yields.borrow_mut().clear();
