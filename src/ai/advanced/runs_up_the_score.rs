@@ -106,6 +106,50 @@ impl AdvancedAi {
         self.retarget(VictoryTarget::Domination);
     }
 
+    /// EXPERIMENT: from the knob's turn the seat leaves the count for a victory.
+    pub(super) fn turn_to_a_victory(&mut self, g: &Game, pid: usize) {
+        let Some((share, lane)) = self.points_turn else {
+            return;
+        };
+        let clock = g.max_turns.min(g.game_speed.turn_limit());
+        if !self.plays_for_points
+            || Self::only_the_count_ends(g)
+            || self.victory_target != Some(VictoryTarget::Score)
+            || g.is_arena()
+            || f64::from(g.turn) < share * f64::from(clock)
+        {
+            return;
+        }
+        let open = |victory: &VictoryTarget| g.victory_conditions.is_enabled(victory.as_str());
+        let fallback = [
+            VictoryTarget::Science,
+            VictoryTarget::Culture,
+            VictoryTarget::Diplomacy,
+        ];
+        let named = match lane {
+            's' => Some(VictoryTarget::Science),
+            'c' => Some(VictoryTarget::Culture),
+            'd' => Some(VictoryTarget::Diplomacy),
+            _ => Self::victory_clocks(g, pid)
+                .into_iter()
+                .filter(|road| {
+                    !matches!(
+                        road.target,
+                        VictoryTarget::Score | VictoryTarget::Domination
+                    )
+                })
+                .filter_map(|road| road.finish_turn.map(|turn| (turn, road.target)))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, target)| target),
+        };
+        let Some(victory) = named.filter(open).or_else(|| fallback.into_iter().find(open)) else {
+            return;
+        };
+        think!(self.journal(), Strategy, Strategy, "Turning the points on {}", victory.as_str();
+               "named on turn {}", g.turn);
+        self.retarget(victory);
+    }
+
     /// Whether `other` is the neighbour the war is meant for, so no friendship
     /// or alliance is signed with it. The nearest rival we have met, a weak one
     /// before a strong one.

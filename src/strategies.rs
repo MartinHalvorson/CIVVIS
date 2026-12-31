@@ -433,6 +433,7 @@ impl PlayerStrategy {
                     row: self,
                     target: None,
                     switches: Vec::new(),
+                    points_turn: None,
                 };
                 let ai = named
                     .planner()
@@ -489,7 +490,7 @@ pub fn find(name: &str) -> Option<&'static PlayerStrategy> {
 /// by.
 pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
     let named = Named::parse(name)?;
-    if named.target.is_none() && named.switches.is_empty() {
+    if named.target.is_none() && named.switches.is_empty() && named.points_turn.is_none() {
         return Ok((named.row.build(), named.row.id.to_string()));
     }
     Ok((Box::new(named.planner()?), named.written()))
@@ -537,6 +538,7 @@ struct Named<'a> {
     row: &'a PlayerStrategy,
     target: Option<VictoryTarget>,
     switches: Vec<(&'static crate::ai::Gene, bool)>,
+    points_turn: Option<(f64, char)>,
 }
 
 impl Named<'_> {
@@ -553,6 +555,7 @@ impl Named<'_> {
             .map(|target| target.parse::<VictoryTarget>())
             .transpose()?;
         let mut switches: Vec<(&'static crate::ai::Gene, bool)> = Vec::new();
+        let mut points_turn = None;
         let mut rest = &name[start..];
         while let Some(on) = rest.chars().next().map(|c| c == '+') {
             let body = &rest[1..];
@@ -560,6 +563,12 @@ impl Named<'_> {
             let tag = body[..end].trim();
             rest = &body[end..];
             if tag.is_empty() {
+                continue;
+            }
+            // EXPERIMENT: `turn-<online turn>-<s|c|d|n>`.
+            if let Some((at, lane)) = tag.strip_prefix("turn-").and_then(|t| t.split_once('-')) {
+                let at: f64 = at.parse().map_err(|_| format!("no turn {tag}"))?;
+                points_turn = lane.chars().next().map(|lane| (at / 250.0, lane));
                 continue;
             }
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -575,6 +584,7 @@ impl Named<'_> {
             row,
             target,
             switches,
+            points_turn,
         })
     }
 
@@ -607,6 +617,7 @@ impl Named<'_> {
             OwnPlan::IndustryFirst => ai.play_industry_first(),
             OwnPlan::Points => ai.play_for_points(),
         }
+        ai.points_turn = self.points_turn;
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
             (gene.enable)(&mut ai);
