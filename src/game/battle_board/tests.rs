@@ -35,7 +35,7 @@ fn a_walk_pays_what_each_step_costs() {
     for seed in 0..6 {
         let mut g = rough(seed);
         for tech in ["shipbuilding", "celestial_navigation"].map(Name::new) {
-            if seed % 2 == 0 && g.rules.techs.contains_key(&tech) {
+            if seed % 2 == 0 && g.rules.techs.contains_key(tech) {
                 g.players[0].techs.insert(tech);
             }
         }
