@@ -350,8 +350,14 @@ world from the baked answers. The engine is still asked for its world, in the
 same order, so the world it builds is the one on screen, and the next turn is
 its own; it is asked for the rules only if the file does not bring them. The
 gene program, which one closed panel shows, is the engine's to say. So a first visit after each publish shows one of that build's 8
-worlds; once the engine is in the browser's cache, which a returning visit
-loads in well under a second anyway, every world is new again.
+worlds; once the engine is in the browser's cache, every world is new again.
+A visit back draws its world as soon, since the visit before had it made: eight
+seconds after a world plays, a second engine on a thread of its own is asked for
+the opening of a new seed, and the answers are kept in the browser
+(`makeNextWorld` in `shim.js`; Cache Storage, 3.5 MB, one world). It is drawn
+once, by a page of the same build on the same settings, and the engine makes
+that world too, as it does with one of the bank. A visit that finds none, since
+the one before was shorter than that, waits for its engine.
 
 **What a start waits for, and in what order.** The engine is four fifths of
 a first visit's bytes and the first frame needs none of it, so the rest is
