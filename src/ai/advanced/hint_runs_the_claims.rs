@@ -253,6 +253,8 @@ impl AdvancedAi {
         self.claim_duel_bargain_wonder(g, pid, plan);
         // EXPERIMENT: the Great Library by coin. See `advanced/great_library_claim.rs`.
         self.claim_the_great_library(g, pid, plan);
+        // EXPERIMENT: Arenas by payback, by coin. See `production_first/arenas.rs`.
+        self.claim_the_arenas(g, pid, plan);
         // `prophet-builds-its-site`: the Holy Site a Prophet founds on
         // goes first. Exact no-op while the gene is off.
         self.reserve_prophet_site(g, pid, plan);

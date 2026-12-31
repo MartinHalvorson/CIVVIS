@@ -64,6 +64,7 @@ use super::*;
 pub(super) use crews::Job;
 use returns::Works;
 
+mod arenas;
 mod crews;
 mod returns;
 #[cfg(test)]

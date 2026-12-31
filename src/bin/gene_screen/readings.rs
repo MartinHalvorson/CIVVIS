@@ -313,6 +313,7 @@ impl<'a> Readings<'a> {
             "exp_colosseum",
             "exp_oracle",
             "exp_librule",
+            "exp_arenas_begun",
         ] {
             let count = counter(world, seat, name) as u32;
             row.project_turns.insert(name.to_string(), count);
