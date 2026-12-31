@@ -6056,8 +6056,8 @@ for 877).
 
 - The openings are counted with the request (`aheadOf`, `beta/engine_halves.mjs`), which puts 21 KB more in the first
   part. A page of an older revision is counted as it asks.
-- The marks of a map drawn from its file are asked for without it (`withoutPaths`, `beta/shim.js`). Nobody reads that
-  answer, and the engine played a turn for it before the world could move.
+- The marks of a map drawn from its file are asked for without it (`withoutPaths`, `beta/shim.js`). That saves the engine
+  nothing: it answers with the marks before it comes to the paths (`src/wasm.rs`).
 - `OPENS` lets the request through on the first stages. A visitor who has two to five turns shown is that much further
   on in each part (`heldFor`).
 - `beta/engine_halves_test.mjs` makes the page's requests by the page's own code (`paintedQuery`) and holds the count
@@ -6068,6 +6068,32 @@ for 877).
   |---|---:|---:|---:|
   | 10 Mbit/s | 3,140 ms | not in 7 s | 2,446 ms |
   | 100 Mbit/s | 706 ms | 1,425 ms | 669 ms |
+
+### The turn shown ahead is the turn played (2026-12-31)
+
+To show where the units go next, the engine played the next turn on a copy of the world. Then it played that turn again on
+the table, so each turn cost two. The first turns hid it, for there the drawing is what takes the time. On a computer
+slowed four times, turn 50 came at 24.6 s for 22.2 without the paths (two rounds).
+
+- It is the same game by the same agents, so the copy's turn now goes on the table (`Session::take_turn_ahead`,
+  `src/server/watched.rs`): the world, the agents, where the units walked and what the agents thought.
+- The copy is the one that plays on and the table gets the copy of it, so what the engine has worked out for the world
+  is still there for the next turn.
+- The engine's time a turn in ms, three of the front page's worlds, one build (made without the compile record a publish
+  has, so slower than the site's):
+
+  | turns | no paths | one turn ahead | two, still played twice |
+  |---|---:|---:|---:|
+  | 11-30 | 19.4 | 19.0 | 30.3 |
+  | 31-60 | 32.5 | 35.8 | 62.3 |
+  | 61-100 | 64.9 | 71.2 | 122.5 |
+  | 101-150 | 120.7 | 122.9 | 231.8 |
+
+- All 447 answers and the agents' thoughts were the same as without the paths. It costs 3 to 7 MB.
+- It is done at Lightning, where a frame is a turn, and for one turn ahead, which is what a page asks unless the visitor
+  chose another number. Two to five turns still cost a second turn each time; a copy kept for each would end that too.
+- What changes a watched world from outside has to let go of the copy (`Session::trail_parts`), as it always had to for
+  going back a turn. It now matters for going on as well: a change that forgets it would be undone at the next turn.
 
 ## The edge kept the larger copy (2026-12-25)
 
