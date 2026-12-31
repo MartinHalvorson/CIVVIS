@@ -389,6 +389,7 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     let Some(mut view) = view.take() else {
         return;
     };
+    let civics = view.players[pid].civics.len();
     if !told("fresh") {
         view.current = pid;
         view.turn = turn + 1;
@@ -404,6 +405,11 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
                 to.civic = was.civic.clone();
                 to.civic_progress = was.civic_progress;
                 to.envoys_free = was.envoys_free;
+                view.board_written();
+            }
+            // `unenvoy`: a finished civic is foreseen, and its Envoys are not.
+            if told("unenvoy") {
+                view.players[pid].envoys_free = was.envoys_free;
                 view.board_written();
             }
             if told("untree") {
@@ -480,7 +486,39 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         count_ground("volley", game.turn);
         return;
     }
+    let deck = view.players[pid].policies.clone();
     let begin = plan_ordinary(ai, &mut view, pid);
+    // `twice`: where a finished civic would open a later look, that look is planned ahead
+    // too, on the board as the first plan leaves it.
+    let twice = told("twice") && view.players[pid].civics.len() > civics;
+    if twice && !view.is_finished() {
+        let first = view.log.len();
+        view.current = pid;
+        view.turn = turn + 1;
+        ai.policy_window.note(&view, pid, &deck);
+        ai.policy_window.open(&mut view, pid);
+        ai.expect_standing_production(true);
+        let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
+        let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
+        if let Some(memory) = before.as_ref().filter(|_| {
+            finishing
+                .execution
+                .iter()
+                .any(|(_, orders)| !orders.is_empty())
+        }) {
+            *ai = (**memory).clone();
+            count_ground("volley, second", game.turn);
+            return;
+        }
+        plan_ordinary(ai, &mut view, pid);
+        count_ground("planned twice", game.turn);
+        let more = view.log.since(first).filter(|(seat, action)| {
+            *seat == pid && !matches!(action, Action::EndTurn)
+        });
+        if more.count() == 0 {
+            count_ground("planned twice for nothing", game.turn);
+        }
+    }
     ai.view_yields.count(&view);
     let directives = (game.players[pid].citizen_food_bias.to_bits()
         != view.players[pid].citizen_food_bias.to_bits()
