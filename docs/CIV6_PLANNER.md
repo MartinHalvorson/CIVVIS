@@ -157,8 +157,8 @@ an idle city, as one it took, or where no technology or civic is under way (`wai
 `leftOpen` and `standsOpen` in `CivvisSoloSeat.lua`).
 
 From that turn on a unit that stays where it is gets no order to skip its turn or
-stand guard either. The end of a rival's turn uses up all moves at once, and Civ VI
-carries out only 55 to 117 orders a second, on a fast computer as on a slow one.
+stand guard either. The end of a rival's turn uses up all moves at once, and in a real
+late game each order took Civ VI about 10 ms on a fast Mac.
 
 The work must not show in your own turn. The scheduler first measures how long a
 draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws
