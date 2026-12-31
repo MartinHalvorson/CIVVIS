@@ -13,6 +13,14 @@ use super::*;
 
 impl Game {
     pub(super) fn x_merge(&mut self) {
+        if self.turn == 60 {
+            let ours: Vec<usize> = self.handicap_exempt.iter().copied().collect();
+            for pid in ours {
+                if self.x_draws_every_eureka(pid) {
+                    self.x_every_eureka(pid);
+                }
+            }
+        }
         let pairs = match (self.max_turns, self.turn) {
             (251, 60) => 1,
             (252, 60) => 2,
@@ -56,6 +64,40 @@ impl Game {
             };
             self.x_take(taker, giver, gap);
             ours.retain(|&pid| pid != a && pid != b);
+        }
+    }
+
+    /// The first level of factor 6 in `ai/advanced/x_research.rs`, worked out from the seed.
+    fn x_draws_every_eureka(&self, pid: usize) -> bool {
+        let key = self
+            .seed
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add((pid as u64).wrapping_mul(0xD1B5_4A32_D192_ED03));
+        let mut h = key ^ 0x51_7C_C1_B7;
+        for byte in "fac6".bytes() {
+            h = (h ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        h ^= h >> 31;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 29;
+        ((h >> 16) & 0xFFFF_FFFF) % 4 == 1
+    }
+
+    fn x_every_eureka(&mut self, pid: usize) {
+        let known = &self.players[pid];
+        let due: Vec<Name> = self
+            .rules
+            .techs
+            .iter()
+            .filter(|(name, node)| {
+                node.boost.is_some()
+                    && !known.techs.contains(*name)
+                    && !known.boosted_techs.contains(*name)
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        for tech in due {
+            self.grant_eureka(pid, tech);
         }
     }
 

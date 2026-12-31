@@ -25,11 +25,21 @@ pub(crate) const X_FACTORS: &[&[&str]] = &[
     // Campus Research Grants: from Rocketry in place of buildings, districts and other
     // projects; the same and in place of units where no enemy is near; or from Chemistry.
     &["sprint_rocketry", "sprint_units", "sprint_chemistry"],
+    // A ceiling, not a rule: every Eureka the seat has not had by turn 60. And two rules
+    // that exist and are off at this table: Spies that wait for a launch steal Eurekas, and
+    // the road to Rocketry is walked in the order its Eurekas land.
+    &["boost_all", "spies_steal", "road_order"],
 ];
 
 impl AdvancedAi {
     pub fn x_set_key(&mut self, key: u64) {
         self.base.x_key = Some(key);
+        if self.x_set("spies_steal") {
+            self.enable_racer_spies_steal_while_they_wait();
+        }
+        if self.x_set("road_order") {
+            self.enable_science_road_earns_its_eurekas();
+        }
     }
 
     pub(super) fn x_set(&self, name: &str) -> bool {
