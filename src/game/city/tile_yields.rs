@@ -8,7 +8,7 @@ use super::pantheon_ground::PantheonGround;
 use super::*;
 
 /// What a building adds to the tiles of its city.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct BuildingTileYields {
     cereal_resource_food: f64,
     fresh_water_tile_food: f64,
@@ -100,7 +100,7 @@ impl BuildingTileYields {
 }
 
 /// What a Wonder adds to the tiles of the city it stands in.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct WonderTileYields {
     floodplain: Yields,
     coast: Yields,
@@ -173,7 +173,7 @@ impl WonderTileYields {
 /// improvements are the same modifier (`EFFECT_ADJUST_PLOT_YIELD` on the city's plots), so they
 /// are paid only while a citizen works the plot. CIVVIS once added them to the city per improved
 /// plot in the territory, worked or not.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct PantheonTileYields {
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
@@ -291,7 +291,7 @@ struct LeagueWonderLand {
 }
 
 /// What the Governors established in a city add to its tiles.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct GovernorTileYields {
     /// Magnus's, in Rise and Fall, for every strategic resource there is to see.
     strategic_resource_production: f64,
@@ -333,6 +333,48 @@ pub(in crate::game) struct CityTileBonuses {
     governor: Option<GovernorTileYields>,
     pub(super) buildings: Option<BuildingTileYields>,
     pub(super) wonders: Option<WonderTileYields>,
+}
+
+impl CityTileBonuses {
+    /// Whether all of it pays by what lies on a tile and beside it. The rest asks for a tile's
+    /// Appeal, or for what lies further away.
+    pub(super) fn pays_by_the_ground(&self) -> bool {
+        let empire = &self.empire;
+        let asks_for_appeal =
+            |row: &PantheonTileYields| row.breathtaking_appeal_faith != 0.0 || row.ground.is_some();
+        !empire.great_mountains
+            && empire.leader_land.is_none()
+            && !self.pantheon.as_ref().is_some_and(asks_for_appeal)
+            && !(self.governor.as_ref()).is_some_and(|governor| governor.forestry_gold != 0.0)
+    }
+
+    /// Whether a tile gets the same of both.
+    pub(super) fn pays_like(&self, other: &Self) -> bool {
+        // Which tiles stand beside something that pays is read from the map with the tile.
+        let of_the_empire = |bonuses: &Self| {
+            let EmpireTileBonuses {
+                neighbors: _,
+                marsh,
+                lake,
+                woods_rainforest_faith,
+                mother_russia,
+                last_best_west,
+                great_mountains,
+                leader_land,
+            } = &*bonuses.empire;
+            (
+                (*marsh, *lake, *woods_rainforest_faith, *leader_land),
+                (*mother_russia, *last_best_west, *great_mountains),
+            )
+        };
+        self.pantheon == other.pantheon
+            && self.auckland_production == other.auckland_production
+            && self.governor == other.governor
+            && self.buildings == other.buildings
+            && self.wonders == other.wonders
+            && (Arc::ptr_eq(&self.empire, &other.empire)
+                || of_the_empire(self) == of_the_empire(other))
+    }
 }
 
 /// What a tile is paid for standing beside, counted in one walk over its neighbors.
@@ -427,6 +469,49 @@ impl Game {
         } else {
             self.known_tile_yields(tables, pid, pos, tile_index, tile, city)
         }
+    }
+
+    /// Whether [`Self::known_tile_yields`] reads nothing for this tile of `city` but the tile,
+    /// its `neighbors`, the city's bonuses and what its owner has learned. An answer may then
+    /// be kept until one of them changes (`citizens::kept_ground`). Whatever else a tile comes
+    /// to ask for has to be named here.
+    pub(super) fn tile_pays_by_the_ground<'a>(
+        &self,
+        tables: &WorkedYieldTables,
+        city: &City,
+        tile: &crate::world::Tile,
+        mut neighbors: impl Iterator<Item = &'a crate::world::Tile>,
+    ) -> bool {
+        let names = CityYieldNames::get();
+        let is_plain = |improvement: Name| {
+            let kind = tables.imp_kind(improvement);
+            improvement != names.fishery
+                && improvement != names.city_park
+                && tables.imp_appeal(improvement).is_none()
+                && matches!(
+                    kind,
+                    ImpYieldKind::Other
+                        | ImpYieldKind::Mine
+                        | ImpYieldKind::Pasture
+                        | ImpYieldKind::Quarry
+                        | ImpYieldKind::Plantation
+                        | ImpYieldKind::Camp
+                        | ImpYieldKind::FishingBoats
+                        | ImpYieldKind::LumberMill
+                        | ImpYieldKind::Oil
+                        | ImpYieldKind::Farm
+                )
+        };
+        tile.owner_city == Some(city.id)
+            && tile.fallout_until == 0
+            && !tile.drought
+            && !tile.still_walked
+            && tile.feature != Some(crate::name!("eye_of_the_sahara"))
+            && tile.improvement.is_none_or(is_plain)
+            && neighbors.all(|neighbor| {
+                neighbor.improvement != Some(names.nazca_line)
+                    && !self.is_a_preserve(neighbor, names)
+            })
     }
 
     #[inline(never)]
@@ -955,7 +1040,7 @@ impl Game {
     /// What `city` adds to its tiles. `cs_mask` holds the city-states known to pay its owner, for a
     /// caller that has asked.
     #[inline(never)]
-    fn city_tile_bonuses(&self, city: &City, cs_mask: Option<u16>) -> CityTileBonuses {
+    pub(super) fn city_tile_bonuses(&self, city: &City, cs_mask: Option<u16>) -> CityTileBonuses {
         let pid = city.owner;
         let tables = worked_yield_tables(&self.rules);
         let names = CityYieldNames::get();
