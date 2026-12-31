@@ -35,7 +35,7 @@ def recordings(opening: Path) -> tuple[Path, ...]:
     """Include new recordings automatically. A partial checkout must fail closed."""
     found = set(opening.parent.glob("live_mirror*events.jsonl"))
     required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
-                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules", "rival")}
+                for case in ("midgame", "points", "war", "assault", "rise_and_fall", "standard_rules", "rival")}
     if missing := (required | {opening}) - found:
         raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
     return (opening, *sorted(found - {opening}))
