@@ -172,45 +172,6 @@ fn renewable_power_prevents_fuel_burn() {
 }
 
 #[test]
-fn a_query_answers_every_shortage_as_if_it_were_asked_alone() {
-    let (mut game, city) = power_game();
-    install_power_plant(&mut game, city, "coal_power_plant");
-    install_test_district(&mut game, city, "campus");
-    let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
-    buildings.push(crate::name!("oil_power_plant"));
-    buildings.push(crate::name!("research_lab"));
-    let bare: Vec<Pos> = (game.cities[&city].owned_tiles.iter().copied())
-        .filter(|at| *at != game.cities[&city].pos && game.map.tiles[at].district.is_none())
-        .collect();
-    for (at, deposit) in bare.into_iter().zip(["iron", "coal"]) {
-        let tile = game.map.tiles.get_mut(&at).unwrap();
-        tile.resource = Some(Name::new(deposit));
-        tile.improvement = Some(crate::name!("mine"));
-    }
-    game.board_written();
-
-    let kinds = [
-        "horses", "iron", "niter", "coal", "oil", "aluminum", "uranium",
-    ]
-    .map(Name::new);
-    let shortages = |game: &Game| kinds.map(|kind| game.strategic_shortage(0, kind));
-    let burnt = |game: &Game| kinds.map(|kind| game.plant_fuel_wanted(0, kind));
-    let alone = (shortages(&game), burnt(&game));
-    assert_eq!(alone.1, [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]);
-
-    let _query = game.query_memo();
-    assert_eq!((shortages(&game), burnt(&game)), alone);
-    let incomes = game.memo.strategic_income.get(&0).unwrap();
-    assert_eq!(incomes.len(), kinds.len());
-    for (kind, income) in incomes {
-        let asked = game.strategic_resource_rate(0, kind.as_str());
-        assert_eq!(income, asked, "{kind}");
-        let has_a_mine = ["iron", "coal"].contains(&kind.as_str());
-        assert_eq!(income > 0.0, has_a_mine, "{kind}");
-    }
-}
-
-#[test]
 fn fuel_priority_is_efficiency_then_stockpile_then_technology() {
     let (mut game, target) = power_game();
     let target_pos = game.cities[&target].pos;

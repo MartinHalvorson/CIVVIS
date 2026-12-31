@@ -62,12 +62,9 @@ struct ShortCity {
 /// A fuel, its plant, the Power of a unit, its CO2 per Power, its priority.
 type FuelSpec = (&'static str, &'static str, f64, f64, i32);
 
-/// What power plants burn.
-const FUELS: [&str; 3] = ["uranium", "oil", "coal"];
-
 impl Game {
     fn fuel_specs(&self) -> Vec<FuelSpec> {
-        FUELS
+        ["uranium", "oil", "coal"]
             .into_iter()
             .filter_map(|resource| {
                 self.fuel_resource_profile(resource)
@@ -186,41 +183,25 @@ impl Game {
     /// Units of `resource` a turn that `pid`'s plants would burn to light every
     /// city they reach.
     pub(super) fn plant_fuel_wanted(&self, pid: usize, resource: Name) -> f64 {
-        let Some(fuel) = FUELS.iter().position(|fuel| *fuel == resource.as_str()) else {
+        let fuels = self.fuel_specs();
+        let Some(fuel) = fuels.iter().position(|spec| spec.0 == resource.as_str()) else {
             return 0.0;
         };
-        let wanted = || self.plant_fuels_wanted(pid);
-        // A trace of what the policy cards are asked has to see every question.
-        if self.query_memo.policy_reads_on.get() {
-            return wanted()[fuel];
-        }
-        self.memo.plant_fuels.remembered(pid, wanted)[fuel]
-    }
-
-    /// The same for each of [`FUELS`]. What a city lacks is worked out once for all of them.
-    fn plant_fuels_wanted(&self, pid: usize) -> [f64; FUELS.len()] {
-        let mut wanted = [0.0; FUELS.len()];
-        let fuels = self.fuel_specs();
         let plants = self.fuel_plants(pid, &fuels);
-        if plants.is_empty() {
-            return wanted;
+        let burns = |city: &City| {
+            plants
+                .iter()
+                .any(|plant| plant.fuel == fuel && self.wdist(plant.at, city.pos) <= plant.reach)
+        };
+        if plants.iter().all(|plant| plant.fuel != fuel) {
+            return 0.0;
         }
-        for city in self.player_city_ids(pid) {
-            let city = &self.cities[&city];
-            let mut need = None;
-            for (row, (fuel, _, power, _, _)) in fuels.iter().enumerate() {
-                let burns = plants.iter().any(|plant| {
-                    plant.fuel == row && self.wdist(plant.at, city.pos) <= plant.reach
-                });
-                if burns {
-                    let need = *need.get_or_insert_with(|| self.city_plant_power_need(city));
-                    let units: f64 = need / power;
-                    let place = FUELS.iter().position(|name| name == fuel);
-                    wanted[place.expect("a fuel of the list")] += units.ceil();
-                }
-            }
-        }
-        wanted
+        self.player_city_ids(pid)
+            .into_iter()
+            .map(|city| &self.cities[&city])
+            .filter(|city| burns(city))
+            .map(|city| (self.city_plant_power_need(city) / fuels[fuel].2).ceil())
+            .sum()
     }
 
     /// Terrestrial Laser Stations this city has completed for its owner.

@@ -152,8 +152,8 @@ impl Game {
             .filter(|unit| unit.requires_resource == Some(resource))
             .map(|unit| unit.resource_maintenance)
             .sum();
-        let burnt =
-            fuel + self.plant_fuel_wanted(pid, resource) - self.strategic_income(pid, resource);
+        let burnt = fuel + self.plant_fuel_wanted(pid, resource)
+            - self.strategic_resource_rate(pid, resource.as_str());
         unit * units + burnt * AHEAD - self.strategic_stockpile(pid, resource)
     }
 

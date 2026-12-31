@@ -254,39 +254,6 @@ impl Game {
         rates
     }
 
-    /// [`Self::strategic_resource_rate`] for one who goes on to ask about the player's other
-    /// resources: all of them are worked out at the first question of a query.
-    pub(super) fn strategic_income(&self, pid: usize, resource: Name) -> f64 {
-        let kept = &self.memo.strategic_income;
-        // A trace of what the policy cards are asked has to see every question.
-        if !kept.is_open() || self.query_memo.policy_reads_on.get() {
-            return self.strategic_resource_rate(pid, resource.as_str());
-        }
-        let of = |rates: &[(Name, f64)]| {
-            let rate = rates.iter().find(|(name, _)| *name == resource);
-            rate.map(|(_, rate)| *rate)
-        };
-        let known = kept.peek(&pid).map(|rates| of(&rates));
-        let rate = known.unwrap_or_else(|| {
-            let rates = self.strategic_resource_rates(pid, &self.strategic_resources());
-            let rate = of(&rates);
-            kept.keep(pid, rates);
-            rate
-        });
-        rate.unwrap_or_else(|| self.strategic_resource_rate(pid, resource.as_str()))
-    }
-
-    /// The strategic resources of these rules.
-    fn strategic_resources(&self) -> SmallList<Name, 16> {
-        let mut resources = SmallList::new(StrategicNames::get().horses);
-        for (&resource, spec) in self.rules.resources.iter() {
-            if spec.class == "strategic" {
-                resources.push(resource);
-            }
-        }
-        resources
-    }
-
     pub(super) fn modeled_strategic_resource_rate(&self, pid: usize, res: &str) -> f64 {
         let resource = StrategicNames::get().resource_name(res);
         if !self.rules.resources.contains_name(resource) {
@@ -758,7 +725,12 @@ impl Game {
             self.players[pid].strategic_resource_shortages.clear();
             return;
         }
-        let resources = self.strategic_resources();
+        let mut resources = SmallList::<Name, 16>::new(StrategicNames::get().horses);
+        for (&resource, spec) in self.rules.resources.iter() {
+            if spec.class == "strategic" {
+                resources.push(resource);
+            }
+        }
         let capacity = self.strategic_stockpile_capacity(pid);
         let mut demands = SmallList::<f64, 16>::filled(0.0, resources.len());
         self.units.with_owner_ids(pid, |uids| {
