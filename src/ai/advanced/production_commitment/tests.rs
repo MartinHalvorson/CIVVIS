@@ -42,6 +42,12 @@ fn a_stopped_ship_keeps_the_idle_queue_for_repairs_before_resuming_a_settler() {
     let settler = AdvancedAi::early_settler_item();
     assert_eq!(underway.cities[&city].queue.first(), Some(&settler));
 
+    let mut rival = ai.clone();
+    rival.set_rival_rules_frozen();
+    let mut frozen = g.clone();
+    rival.claim_banked_settler(&mut frozen, 0, &plan);
+    assert_eq!(frozen.cities[&city].queue.first(), Some(&settler));
+
     let mut refused = g.clone();
     Arc::make_mut(&mut refused.blocked_production)
         .entry(city)

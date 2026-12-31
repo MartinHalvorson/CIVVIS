@@ -166,7 +166,7 @@ impl AdvancedAi {
             // At Antium the resumed Settler counted as a one-turn finish.
             // Leave the queue open for the normal repair claim later in
             // the turn. The saved Settler production stays available.
-            if self.victory_planning
+            if self.plays_planning_rules()
                 && super::battle_planner::mirrored_board(g, pid)
                 && self.urgent_spaceport_repair(g, pid, cid).is_some()
             {
