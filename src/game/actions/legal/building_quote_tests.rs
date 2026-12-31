@@ -299,7 +299,7 @@ fn the_host_can_quote_a_locked_building_in_either_currency_then_refuse_it() {
 fn a_building_on_order_has_no_gold_price_for_who_asks_about_many() {
     let (mut g, cid) = capital();
     let granary = crate::name!("granary");
-    for tech in g.rules.buildings[granary].tech {
+    if let Some(tech) = g.rules.buildings[granary].tech {
         g.players[0].techs.insert(tech);
     }
     let price = |g: &Game| {
