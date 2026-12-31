@@ -1048,7 +1048,7 @@ impl Game {
         };
         let finish = |base| {
             let stamp = if pid == MIRRORED_SEAT && !key.arena_no_fog {
-                observed::extend(base, &self.host_observed)
+                observed::extend(base, &self.host_observed, &self.map.tiles)
             } else {
                 base
             };

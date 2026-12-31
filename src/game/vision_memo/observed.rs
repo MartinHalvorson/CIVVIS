@@ -1,97 +1,84 @@
 //! The plots the host reported in sight, in the mirrored seat's stamp and frame.
 use super::{vision_key, vision_key_iter, Arc, BTreeSet, Game, Pos, TileBits};
-use crate::world::TileGridWeak;
+use crate::world::TileGrid;
 use std::cell::RefCell;
 use std::sync::Weak;
 
-/// Add the plots the host reported in sight to a stamp.
 #[inline]
-pub(super) fn extend(start: u64, observed: &Arc<BTreeSet<Pos>>) -> u64 {
-    if observed.is_empty() {
+pub(super) fn extend(start: u64, plots: &Arc<BTreeSet<Pos>>, grid: &TileGrid) -> u64 {
+    if plots.is_empty() {
         return start;
     }
-    vision_key(&[start, digest(observed)])
-}
-
-/// One number for all these plots.
-fn fold(observed: &BTreeSet<Pos>) -> u64 {
-    vision_key_iter(
-        observed
-            .iter()
-            .map(|&(q, r)| u64::from(q as u32) | u64::from(r as u32) << 32),
-    )
-}
-
-/// [`fold`], kept for the set it was last asked of. A single frame asks
-/// hundreds of times about the same thousand plots, with other units standing
-/// in front of them each time, and the Workshop runs these 64-bit operations
-/// in Lua.
-fn digest(observed: &Arc<BTreeSet<Pos>>) -> u64 {
-    #[derive(Default)]
-    struct Last {
-        plots: Weak<BTreeSet<Pos>>,
-        digest: u64,
-    }
-
-    thread_local! {
-        static LAST: RefCell<Last> = RefCell::default();
-    }
-    LAST.with_borrow_mut(|last| {
-        // This is an immutable set. A weak handle prevents address reuse
-        // and Arc::get_mut. Arc::make_mut copies the data or dissociates
-        // this handle before a writer gets it. Keep no old board alive.
-        if last.plots.as_ptr() != Arc::as_ptr(observed) {
-            *last = Last {
-                plots: Arc::downgrade(observed),
-                digest: fold(observed),
-            };
-        }
-        last.digest
-    })
+    vision_key(&[start, project(plots, grid, None)])
 }
 
 impl Game {
-    /// Each move can change the army's sight while leaving the same host
-    /// plots to add to it. Keep just those plots, in this grid's tile order.
+    /// Add just the plots reported by the host to this army's sight.
     pub(in crate::game) fn add_host_sight(&self, visible: &mut TileBits) {
-        struct Projection {
-            plots: Weak<BTreeSet<Pos>>,
-            grid: TileGridWeak,
-            bits: TileBits,
-        }
-        thread_local! {
-            static LAST: RefCell<Option<Projection>> = const { RefCell::new(None) };
-        }
-        let plots = &self.host_observed;
-        let grid = &self.map.tiles;
-        LAST.with_borrow_mut(|last| {
-            // The weak handle has the same guarantee as in digest. The grid
-            // token also rules out a different map with the same tile count.
-            if let Some(held) = last {
-                if held.plots.as_ptr() == Arc::as_ptr(plots) && held.grid.matches(grid) {
-                    visible.union_with(&held.bits);
-                    return;
-                }
-            }
-            let mut bits = TileBits::with_capacity(grid.len());
-            for &pos in plots.iter() {
-                if let Some(index) = grid.index_of(pos) {
-                    bits.insert(index);
-                }
-            }
-            visible.union_with(&bits);
-            *last = Some(Projection {
-                plots: Arc::downgrade(plots),
-                grid: grid.weak_token(),
-                bits,
-            });
-        });
+        project(&self.host_observed, &self.map.tiles, Some(visible));
     }
+}
+
+/// Each move can change the army's sight while leaving the same thousand
+/// host plots to add to it. Read them once for both the stamp and the frame.
+fn project(plots: &Arc<BTreeSet<Pos>>, grid: &TileGrid, visible: Option<&mut TileBits>) -> u64 {
+    struct Projection {
+        plots: Weak<BTreeSet<Pos>>,
+        slots: Weak<Vec<u32>>,
+        digest: u64,
+        bits: TileBits,
+    }
+    thread_local! {
+        static LAST: RefCell<Option<Projection>> = const { RefCell::new(None) };
+    }
+    LAST.with_borrow_mut(|last| {
+        // Weak handles prevent address reuse. Arc::make_mut copies the set
+        // or dissociates the handle before a writer gets it. The grid's
+        // coordinate index is immutable, replaced in full on a rebuild and
+        // shared across tile edits. A sparse save can have different slots.
+        let slots = grid.slot_arc();
+        let held = match last {
+            Some(held)
+                if held.plots.as_ptr() == Arc::as_ptr(plots)
+                    && held.slots.as_ptr() == Arc::as_ptr(slots) =>
+            {
+                held
+            }
+            _ => {
+                let mut bits = TileBits::with_capacity(grid.len());
+                let digest = vision_key_iter(plots.iter().map(|&(q, r)| {
+                    if let Some(index) = grid.index_of((q, r)) {
+                        bits.insert(index);
+                    }
+                    // Include even off-map positions in the stamp, as before.
+                    u64::from(q as u32) | u64::from(r as u32) << 32
+                }));
+                last.insert(Projection {
+                    plots: Arc::downgrade(plots),
+                    slots: Arc::downgrade(slots),
+                    digest,
+                    bits,
+                })
+            }
+        };
+        if let Some(visible) = visible {
+            visible.union_with(&held.bits);
+        }
+        held.digest
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fold(observed: &BTreeSet<Pos>) -> u64 {
+        vision_key_iter(
+            observed
+                .iter()
+                .map(|&(q, r)| u64::from(q as u32) | u64::from(r as u32) << 32),
+        )
+    }
 
     #[test]
     fn host_sight_follows_the_plots_and_the_grid_but_never_keeps_the_army() {
@@ -112,6 +99,10 @@ mod tests {
         game.host_observed = Arc::new(BTreeSet::from([(-2, 6), (1, 2), (18, 0), (90, 0)]));
         check(&game, 0);
         check(&game, 33);
+        let grid = Arc::downgrade(game.map.tiles.slot_arc());
+        game.map.tiles.get_mut(&(1, 2)).unwrap().pillaged = true;
+        check(&game, 17);
+        assert_eq!(grid.as_ptr(), Arc::as_ptr(game.map.tiles.slot_arc()));
 
         let mut branch = game.clone();
         let change = |game: &mut Game, new| {
@@ -129,13 +120,17 @@ mod tests {
         assert_eq!(game.map.tiles.len(), other.len());
         game.map.tiles = other;
         check(&game, 7);
+        let slots = Arc::downgrade(game.map.tiles.slot_arc());
         let weak = Arc::downgrade(&game.host_observed);
         drop(game);
+        assert!(slots.upgrade().is_none());
         assert!(weak.upgrade().is_none());
     }
 
     #[test]
     fn one_set_has_one_digest_and_every_start_its_own_stamp() {
+        let grid = TileGrid::new(8, 8);
+        let extend = |seed, seen: &Arc<BTreeSet<Pos>>| super::extend(seed, seen, &grid);
         let seen = Arc::new(BTreeSet::from([(-3, 1), (2, 0), (4, -5)]));
         for seed in [0, 0, u64::MAX, 2, 2] {
             let expected = vision_key(&[seed, fold(&seen)]);
@@ -152,6 +147,8 @@ mod tests {
 
     #[test]
     fn an_independent_board_a_sibling_and_a_sole_writer_cannot_read_the_old_digest() {
+        let grid = TileGrid::new(8, 8);
+        let digest = |seen: &Arc<BTreeSet<Pos>>| project(seen, &grid, None);
         let mut first = Arc::new(BTreeSet::from([(1, 2)]));
         let old = digest(&first);
         let mut branch = Arc::clone(&first);
@@ -167,7 +164,7 @@ mod tests {
         assert_eq!(digest(&other), fold(&other));
         Arc::make_mut(&mut first).clear();
         assert_eq!(digest(&first), fold(&first));
-        assert_eq!(extend(51, &first), 51);
+        assert_eq!(extend(51, &first, &grid), 51);
     }
 
     /// A stamp that says "nothing moved" of two different sights hands a seat
