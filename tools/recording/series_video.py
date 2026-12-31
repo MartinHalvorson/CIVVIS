@@ -932,20 +932,27 @@ class Story:
         rows = self.turns[turn]
         return sorted(rows, key=lambda p: (rows[p]["gone"], not rows[p]["met"], -(rows[p]["score"] or 0), p))
 
-    def recap(self, turn: int, since: int, news: list[dict], hero: int | None = None) -> dict:
+    def recap(self, turn: int, since: int, news: list[dict], result: dict | None = None) -> dict:
         """The recap card of `turn`: trends so far, the ranking and how it moved, and what happened since the last one."""
         shown = [t for t in sorted(self.turns) if t <= turn]
         at = shown[-1]
         before = max((t for t in shown if t <= since), default=shown[0])
         now, rows, was = self.rank(at), self.turns[at], self.rank(before)
+        hero = result["who"] if result else None
+        events = told(news, since, turn, hero=hero)
+        if result:
+            # The card may trim the list again to fit. Always keep the finish.
+            events.append({"kind": "end", "who": (hero,), "turn": result["turn"],
+                           "text": f"{rows[hero]['name']} wins a {result['how']} victory",
+                           "weight": max((e["weight"] for e in events), default=0) + 1})
         trends = {key: {p: [[t, self.turns[t][p][key]] for t in shown if self.turns[t].get(p, {}).get(key) is not None and not self.turns[t][p]["gone"]]
                         for p in now} for key in ("score", "science", "culture", "mil")}
         return {"kind": "recap", "turn": turn, "since": since, "trends": trends,
                 "ranking": [{"id": p, "name": rows[p]["name"], "side": self.sides[p], "score": rows[p]["score"], "gone": rows[p]["gone"],
                              "met": rows[p]["met"], "colors": rows[p]["colors"], "moved": was.index(p) - now.index(p) if since and before < at else 0} for p in now],
-                "races": self.races(at, final=hero is not None), "events": told(news, since, turn, hero=hero), "count": tally(news, since, turn)}
+                "races": self.races(at, final=result is not None, result=result), "events": events, "count": tally(news, since, turn)}
 
-    def races(self, turn: int, *, final=False) -> list[dict]:
+    def races(self, turn: int, *, final=False, result: dict | None = None) -> list[dict]:
         """Use the same measures and tie breaks as the on-screen victory tracker."""
         def ratio(n, goal):
             return n / goal if n is not None and goal and goal > 0 else None
@@ -993,7 +1000,35 @@ class Story:
             out.append(("DOMINATION", p, f"{rows[p]['capitals']} of {len(self.turns[turn])} capitals"))
         elif (p := best("mil")) is not None:
             out.append(("ARMY", p, f"strength {round(rows[p]['mil']):,}"))
-        return [{"race": race, "name": rows[p]["name"], "side": self.sides[p], "text": text} for race, p, text in out]
+        if result:
+            out = self.with_result(out, turn, result)
+        return [{"race": race, "name": self.turns[turn][p]["name"], "side": self.sides[p], "text": text} for race, p, text in out]
+
+    def with_result(self, races: list[tuple], turn: int, result: dict) -> list[tuple]:
+        """A final rankings export can still be a move behind the victory."""
+        who, how = result["who"], result["how"]
+        lane = "RELIGION" if how == "Religious" else how.upper()
+        r = self.turns[turn][who]
+        # Keep the real winning figures when available. Otherwise show the
+        # separate count, e.g. cities following a faith, without guessing a
+        # conversion count from the win (Series 5 Game 10 still read 8/10).
+        value, goal, count, unit = {
+            "SCIENCE": (r["distance"], r["goal"], r["techs"], "techs"),
+            "CULTURE": (r["tourists"], r["needed"], r["civics"], "civics"),
+            "RELIGION": (r["converted"], r["religionTarget"], r["faiths"], "cities"),
+            "DOMINATION": (r["capitals"], len(self.turns[turn]), r["city"], "cities"),
+        }.get(lane, (None, None, None, ""))
+        index = next((i for i, (kind, _, _) in enumerate(races) if kind == lane), None)
+        if index is not None and races[index][1] == who and goal and goal > 0 and value is not None and value >= goal:
+            return races
+        text = f"{count} {unit}  WON" if count else "WON"
+        if index is None:
+            # Four lines fit. The military comparison gives way to the result.
+            if lane == "DOMINATION" or len(races) >= 4:
+                races = [item for item in races if item[0] != "ARMY"][:3]
+            return [*races, (lane, who, text)]
+        races[index] = (lane, who, text)
+        return races
 
 
 #: How much an event tells about a game: a fall or a launch before a war, and a war before a new city.
@@ -1479,7 +1514,7 @@ def main() -> int:
                 row["won"] = row["id"] == w["who"]
             put(max(w["at"], panels[-1]["wall"]), {**last, "turn": w["turn"], "score": after, "victory": w["how"], "mind": mind,
                 "over": f"{board.civ(w['who'])} wins a {w['how']} victory on turn {w['turn']}"})
-            recaps.append((float("inf"), {**about, **story.recap(w["turn"], 0, board.news, w["who"]), "over": True}))
+            recaps.append((float("inf"), {**about, **story.recap(w["turn"], 0, board.news, result=w), "over": True}))
     finally:
         page.close()
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
