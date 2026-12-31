@@ -709,3 +709,82 @@ fn a_seat_can_leave_auto_armed_rules_off() {
     }
     assert!((420..580).contains(&off), "{off} of 2000 at one in four");
 }
+
+/// A globe answers a raider's reach from distances. That has to be the very
+/// tiles its disks list, for a raider in sight, one last seen a turn ago and
+/// a ship last seen a turn ago, around corners of five neighbours too.
+#[test]
+fn a_globe_measures_the_tiles_its_disks_list() {
+    let mut board = Game::new_full(2, 20, 14, 91_611, 40, 0, false);
+    for id in board.units.keys().copied().collect::<Vec<_>>() {
+        board.remove_unit(id);
+    }
+    board.map = crate::world::WorldMap::globe(7);
+    board.turn = 20;
+    board.at_war.insert((0, 1));
+    board.at_war.insert((1, 0));
+    let live = || {
+        let mut ai = AdvancedAi::new();
+        ai.enable_live_settler_capture_lessons();
+        ai
+    };
+    let moves = |g: &Game, kind: &str| g.rules.units[kind].moves.ceil() as i32;
+    let centres: Vec<Pos> = board.map.tiles.keys().copied().step_by(37).collect();
+    let mut beyond_the_walk = 0;
+    for at in centres {
+        let mut g = board.clone();
+        let beside = g.nbrs(at).into_iter().next().unwrap();
+        for (index, tile) in g.map.tiles.values_mut().enumerate() {
+            tile.feature = None;
+            tile.hills = index % 4 == 0;
+            tile.terrain = match index % 5 {
+                2 if tile.pos != at && tile.pos != beside => crate::name!("coast"),
+                3 if tile.pos != at && tile.pos != beside => crate::name!("mountain"),
+                _ => crate::name!("plains"),
+            };
+        }
+        let water = |g: &Game, pos: Pos| g.rules.is_water(g.map.get(pos).unwrap());
+
+        let mut seen = g.clone();
+        seen.spawn_test_unit("scout", 0, beside);
+        let raider = seen.spawn_test_unit("horseman", 1, at);
+        assert!(seen.player_can_see(0, at));
+        let walk = seen.threat_reach(raider);
+        let floor = seen.wdisk(at, moves(&seen, "horseman"));
+        let reach = live().barbarian_reach(&seen, 0, beside, REACH_SCAN_RADIUS);
+        assert_eq!(reach.raiders.len(), 1);
+        for pos in seen.map.tiles.keys().copied().collect::<Vec<_>>() {
+            let on_the_floor = floor.contains(&pos) && !water(&seen, pos);
+            assert_eq!(
+                reach.raiders[0].reaches(&seen, pos),
+                walk.contains(&pos) || on_the_floor,
+                "{at:?} in sight, {pos:?}"
+            );
+            beyond_the_walk += usize::from(on_the_floor && !walk.contains(&pos) && pos != at);
+        }
+
+        for (kind, sea) in [("horseman", false), ("galley", true)] {
+            let mut remembering = live();
+            remembering.hostile_last_seen.insert(
+                999_999,
+                super::super::RememberedHostile {
+                    pos: at,
+                    when: g.turn - 1,
+                    owner: 1,
+                    kind: kind.into(),
+                },
+            );
+            let disk = g.wdisk(at, moves(&g, kind) + 1);
+            let reach = remembering.barbarian_reach(&g, 0, beside, REACH_SCAN_RADIUS);
+            assert_eq!(reach.raiders.len(), 1);
+            for pos in g.map.tiles.keys().copied().collect::<Vec<_>>() {
+                assert_eq!(
+                    reach.raiders[0].reaches(&g, pos),
+                    disk.contains(&pos) && water(&g, pos) == sea,
+                    "{at:?} {kind} remembered, {pos:?}"
+                );
+            }
+        }
+    }
+    assert!(beyond_the_walk > 0, "the floor adds tiles to the walk");
+}
