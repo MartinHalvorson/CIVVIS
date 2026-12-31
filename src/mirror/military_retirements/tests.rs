@@ -15,6 +15,44 @@ fn retired(id: u32, unit: &str) -> String {
 }
 
 #[test]
+fn replans_find_retirements_in_the_embedded_word_index() {
+    use crate::mirror::{append_embedded_events, EVENTS_READ};
+
+    let path = std::path::Path::new("/seat/retirements.jsonl");
+    let disband = retired(23, "ARCHER");
+    let activated = disband.replace("retired_by_civvis", "activated");
+    let other = disband.replace("\"gp\"", "\"note\"");
+    let later = retired(29, "CROSSBOWMAN");
+    let first = board(109, 0);
+    let second = board(109, 1);
+    for pad in 0..4 {
+        let pad = " ".repeat(pad);
+        let before = format!("{activated}\r\n{other}\n{first}\n{pad}{disband}\r\n");
+        append_embedded_events(path, &before, true);
+        append_embedded_events(path, &format!("{second}\n{later}\n"), false);
+        let raw = EVENTS_READ.with_borrow(|slot| slot.as_ref().unwrap().text.clone());
+        let at = |s: &str| {
+            let start = raw.find(s).unwrap();
+            read(&raw, start, start + s.len(), 109).kinds
+        };
+        assert!(at(&first).is_empty());
+        assert_eq!(at(&second), ["UNIT_ARCHER"]);
+        EVENTS_READ.with_borrow_mut(|slot| {
+            let log = slot.as_mut().unwrap();
+            // Native tests scan the text. Check that the Workshop index
+            // sees the same candidates at every alignment of the action.
+            assert!(!log.hits.contains_key("\"gp\""));
+            let action = "\"retired_by_civvis\"";
+            let mut hits = Vec::new();
+            log.recent.hits(&raw, 0, action, &mut hits);
+            assert_eq!(hits.len(), 3);
+            assert_eq!(&hits, log.hits[action].lines.as_ref());
+        });
+    }
+    append_embedded_events(path, "", true);
+}
+
+#[test]
 fn only_our_accepted_military_disbands_before_this_board_count() {
     let folder = std::env::temp_dir().join(format!("civvis-retirements-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
