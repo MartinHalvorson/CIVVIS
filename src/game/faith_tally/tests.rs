@@ -32,7 +32,8 @@ fn the_tally_agrees_with_a_look_at_every_city() {
                 2 => city.pressure.clear(),
                 3 => city.atheist_pressure = roll(300) as f64,
                 _ => {
-                    let faith = faiths[roll(1 + roll(faiths.len()))];
+                    let spread = 1 + roll(faiths.len());
+                    let faith = faiths[roll(spread)];
                     city.pressure.insert(faith.to_owned(), roll(900) as f64);
                 }
             }
