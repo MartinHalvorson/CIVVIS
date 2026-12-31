@@ -267,6 +267,15 @@ fn read_row<T: Default>(
     any.then_some(row)
 }
 
+/// What the league's Chichen Itza, Mont St. Michel and Huey Teocalli add to the tiles
+/// of their owner's whole empire.
+#[derive(Clone, Copy, Default)]
+struct LeagueWonderLand {
+    rainforest: Yields,
+    floodplain: Yields,
+    lake_culture: f64,
+}
+
 /// What the Governors established in a city add to its tiles.
 #[derive(Clone)]
 struct GovernorTileYields {
@@ -282,15 +291,6 @@ struct GovernorTileYields {
     improved_resource_food: f64,
     improved_resource_production: f64,
     floodplain_volcanic_production: f64,
-}
-
-/// What the league's Chichen Itza, Mont St. Michel and Huey Teocalli add to the tiles
-/// of their owner's whole empire.
-#[derive(Clone, Copy, Default)]
-struct LeagueWonderLand {
-    rainforest: Yields,
-    floodplain: Yields,
-    lake_culture: f64,
 }
 
 /// What a city adds to its tiles, whichever of them it works.
