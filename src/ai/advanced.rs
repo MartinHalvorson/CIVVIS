@@ -7578,6 +7578,11 @@ pub struct AdvancedAi {
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
+    /// This chair stands for the game's own player, Firaxis or RHAI, which
+    /// answers no founder together with the rest of the table. `false`
+    /// everywhere but a simulated rival chair. See
+    /// `advanced/table_guards_its_faith.rs`.
+    rival_guards_no_faith: bool,
     /// `racer-names-the-likely-winner`: a racing seat that cannot win World
     /// Leader casts its free vote for the rival with the most points. Live
     /// only, like `racer_spends_its_idle_favor`. See
@@ -12038,6 +12043,7 @@ impl AdvancedAi {
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
             production_first_crews_repair_and_synergize: false,
+            rival_guards_no_faith: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
@@ -12371,6 +12377,13 @@ impl AdvancedAi {
     /// See `advanced/diplo_wonder_claim.rs`.
     pub fn set_rival_leaves_the_statue(&mut self) {
         self.rival_leaves_statue = true;
+    }
+
+    /// `gene_screen --rivals firaxis-faithful`: the game's own players do not
+    /// band together against a founder, so neither does a chair that stands for
+    /// one. See `advanced/table_guards_its_faith.rs`.
+    pub fn set_rival_guards_no_faith(&mut self) {
+        self.rival_guards_no_faith = true;
     }
 
     /// `gene_screen --rivals firaxis-faithful`: vote on World Leader as the
@@ -23285,6 +23298,10 @@ impl AdvancedAi {
                 1
             };
             let attack_reach = attack_range + spec.moves.ceil() as i32;
+            let distance = g.wdist(unit.pos, pos);
+            if distance > attack_reach {
+                return false;
+            }
             // A ranged hostile breaks a stacked guard with the strength it
             // will actually use on the civilian tile.  The melee strength is
             // deliberately lower for units such as the Crossbowman (30
@@ -23297,10 +23314,6 @@ impl AdvancedAi {
                 g.unit_strength(unit, false)
             };
             let attacker = crate::game::effective_strength(attacker_base, unit.hp);
-            let distance = g.wdist(unit.pos, pos);
-            if distance > attack_reach {
-                return false;
-            }
             // T030430Z, turn 62. A 47 HP Swordsman passed the 1.5× test
             // at exactly 45 vs 30. The adjacent Man-at-Arms took both it
             // and the Settler. Check the hit against remaining HP as well.

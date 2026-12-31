@@ -2488,42 +2488,6 @@ impl AdvancedAi {
             civilian && self.live_formationless_settler_shadow
         });
         let escort_reach = if civilian_mover { 0 } else { 1 };
-        // A stacked guard mirrors the settler's step (`stacked_guard_step`
-        // runs after the settler and walks onto its tile), so a settler that
-        // starts the move with its bound guard on its own tile is priced as
-        // if the guard will stand on the destination too — which is how a
-        // pair walks through raider country at all. A guard too hurt to
-        // survive an attack is no shield.
-        let stacked_guard = civilian_mover
-            && uid.is_some_and(|settler| {
-                let settler_pos = g.units[&settler].pos;
-                let target_is_water = g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile));
-                self.settler_guard_ids(settler)
-                    .into_iter()
-                    .flatten()
-                    .any(|guard| {
-                        g.units.get(&guard).is_some_and(|guard| {
-                            let sea = g.rules.units[guard.kind].domain.as_deref() == Some("sea");
-                            guard.owner == pid
-                            // See `settler_guard_holds`: the guard mirrors the
-                            // settler's step from its tile, or already stands
-                            // on the destination and holds there.
-                            && (guard.pos == settler_pos
-                                || (self.settler_guard_holds_on() && guard.pos == pos))
-                            && guard.hp >= STACKED_GUARD_MIN_HP
-                            && g.rules.units[guard.kind].class == "military"
-                            && g.rules.units[guard.kind].domain.as_deref() != Some("air")
-                            // The naval layer protects the water leg only.
-                            // The embarked land guard is the one that walks
-                            // ashore with the Settler.
-                            && (!sea || target_is_water)
-                            // See `settler_guard_holds`: a guard the first
-                            // hostile in reach would break is no protection.
-                            && (!self.settler_guard_holds_on()
-                                || !self.guard_outmatched_at(g, pid, guard, pos, visible))
-                        })
-                    })
-            });
         // A civilian inside one of our own cities cannot be taken until the
         // city is.
         if civilian_mover
@@ -2770,10 +2734,47 @@ impl AdvancedAi {
             _ => Self::settlement_posts(g, pid, visible)
                 .for_each(|(post, price)| add_post(ruler.to(post), price)),
         }
-        // With nothing to discount, no search for an escort is needed.
+        // With nothing to discount, no search for an escort is needed. Most sites
+        // are such, and a guard is weighed against every enemy in sight.
         if risk == 0.0 {
             return risk;
         }
+        // A stacked guard mirrors the settler's step (`stacked_guard_step`
+        // runs after the settler and walks onto its tile), so a settler that
+        // starts the move with its bound guard on its own tile is priced as
+        // if the guard will stand on the destination too — which is how a
+        // pair walks through raider country at all. A guard too hurt to
+        // survive an attack is no shield.
+        let stacked_guard = civilian_mover
+            && uid.is_some_and(|settler| {
+                let settler_pos = g.units[&settler].pos;
+                let target_is_water = g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile));
+                self.settler_guard_ids(settler)
+                    .into_iter()
+                    .flatten()
+                    .any(|guard| {
+                        g.units.get(&guard).is_some_and(|guard| {
+                            let sea = g.rules.units[guard.kind].domain.as_deref() == Some("sea");
+                            guard.owner == pid
+                            // See `settler_guard_holds`: the guard mirrors the
+                            // settler's step from its tile, or already stands
+                            // on the destination and holds there.
+                            && (guard.pos == settler_pos
+                                || (self.settler_guard_holds_on() && guard.pos == pos))
+                            && guard.hp >= STACKED_GUARD_MIN_HP
+                            && g.rules.units[guard.kind].class == "military"
+                            && g.rules.units[guard.kind].domain.as_deref() != Some("air")
+                            // The naval layer protects the water leg only.
+                            // The embarked land guard is the one that walks
+                            // ashore with the Settler.
+                            && (!sea || target_is_water)
+                            // See `settler_guard_holds`: a guard the first
+                            // hostile in reach would break is no protection.
+                            && (!self.settler_guard_holds_on()
+                                || !self.guard_outmatched_at(g, pid, guard, pos, visible))
+                        })
+                    })
+            });
         // See `settler_guard_holds`: for a civilian only the bound guard counts —
         // any other own unit on the tile follows its own doctrine and walks
         // off, and that is how the settlers of civvis-20260819T025840Z were
