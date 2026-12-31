@@ -9174,10 +9174,14 @@ fn rule_hot_bit(key: &str) -> u32 {
 /// before.
 #[derive(Clone, Default, Debug)]
 pub struct Counters {
-    rules: Arc<BTreeMap<String, i64>>,
-    notes: Arc<BTreeMap<String, i64>>,
+    rules: Arc<Tallies>,
+    notes: Arc<Tallies>,
     rule_hot_mask: u32,
 }
+
+/// Numbers by name. A board and the view taken of it share one map, so the first
+/// write after a look copies it: shared texts, or that would write out each again.
+type Tallies = BTreeMap<Arc<str>, i64>;
 
 impl PartialEq for Counters {
     #[inline]
@@ -9188,7 +9192,7 @@ impl PartialEq for Counters {
 }
 
 impl Counters {
-    fn side(&self, key: &str) -> &BTreeMap<String, i64> {
+    fn side(&self, key: &str) -> &Tallies {
         if is_agent_note(key) {
             &self.notes
         } else {
@@ -9196,7 +9200,7 @@ impl Counters {
         }
     }
 
-    fn side_mut(&mut self, key: &str) -> &mut BTreeMap<String, i64> {
+    fn side_mut(&mut self, key: &str) -> &mut Tallies {
         if is_agent_note(key) {
             Arc::make_mut(&mut self.notes)
         } else {
@@ -9234,9 +9238,9 @@ impl Counters {
     pub fn insert(&mut self, key: String, value: i64) -> Option<i64> {
         if !is_agent_note(&key) {
             self.rule_hot_mask |= rule_hot_bit(&key);
-            Arc::make_mut(&mut self.rules).insert(key, value)
+            Arc::make_mut(&mut self.rules).insert(key.into(), value)
         } else {
-            Arc::make_mut(&mut self.notes).insert(key, value)
+            Arc::make_mut(&mut self.notes).insert(key.into(), value)
         }
     }
 
@@ -9244,12 +9248,12 @@ impl Counters {
         self.side_mut(key).remove(key)
     }
 
-    pub fn entry(&mut self, key: String) -> std::collections::btree_map::Entry<'_, String, i64> {
+    pub fn entry(&mut self, key: String) -> std::collections::btree_map::Entry<'_, Arc<str>, i64> {
         if is_agent_note(&key) {
-            Arc::make_mut(&mut self.notes).entry(key)
+            Arc::make_mut(&mut self.notes).entry(key.into())
         } else {
             self.rule_hot_mask |= rule_hot_bit(&key);
-            Arc::make_mut(&mut self.rules).entry(key)
+            Arc::make_mut(&mut self.rules).entry(key.into())
         }
     }
 
@@ -9353,7 +9357,7 @@ impl Counters {
             std::ops::Bound::Included(start),
             std::ops::Bound::Excluded(end_excl),
         )) {
-            f(k.as_str(), v);
+            f(k, v);
         }
     }
 
@@ -9369,14 +9373,15 @@ impl Counters {
     }
 
     /// Every tally, rules' and agents' together, in key order.
-    pub fn iter(&self) -> std::vec::IntoIter<(&String, &i64)> {
-        let mut all: Vec<(&String, &i64)> = self.rules.iter().chain(self.notes.iter()).collect();
+    pub fn iter(&self) -> std::vec::IntoIter<(&str, &i64)> {
+        let all = self.rules.iter().chain(self.notes.iter());
+        let mut all: Vec<(&str, &i64)> = all.map(|(key, value)| (&**key, value)).collect();
         all.sort();
         all.into_iter()
     }
 
     /// Every key, rules' and agents' together, in order.
-    pub fn keys(&self) -> impl Iterator<Item = &String> {
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.iter().map(|(key, _)| key)
     }
 
@@ -9386,19 +9391,19 @@ impl Counters {
     }
 
     /// The tallies the rules keep: the part of this map that is the world.
-    pub fn rules(&self) -> &BTreeMap<String, i64> {
+    pub fn rules(&self) -> &BTreeMap<Arc<str>, i64> {
         &self.rules
     }
 
     /// The stock agents' own notes.
-    pub fn notes(&self) -> &BTreeMap<String, i64> {
+    pub fn notes(&self) -> &BTreeMap<Arc<str>, i64> {
         &self.notes
     }
 }
 
 impl<'a> IntoIterator for &'a Counters {
-    type Item = (&'a String, &'a i64);
-    type IntoIter = std::vec::IntoIter<(&'a String, &'a i64)>;
+    type Item = (&'a str, &'a i64);
+    type IntoIter = std::vec::IntoIter<(&'a str, &'a i64)>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
