@@ -182,9 +182,11 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
 AGENT_NAME_LETTERS = 3
 # Keep the dispatcher's signature and the locals used by the private trial
 # recorder (tools/workshop_dispatch.py). Its trace is inserted after packing.
-# solo.py asks for `CivvisSettleTurn` by name.
+# solo.py asks for `CivvisSettleTurn` by name, and tests that run the finished package
+# for the others (`check_handoffs` in workshop_upload.py, test_civ6_solo_embedded.py).
 AGENT_NAMES_KEPT = frozenset({"applyOrders", "player", "pid", "turn", "rows", "awaiting", "cfg",
-                              "CivvisSettleTurn"})
+                              "CivvisSettleTurn", "CivvisApplyOrder", "CivvisOrdersReady",
+                              "CivvisFetchOrders", "CivvisCongressRacer", "CivvisTiles", "CivvisPolicy"})
 
 
 _LUA_WORD = re.compile(r"[A-Za-z_]\w*")

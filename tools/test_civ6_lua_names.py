@@ -122,10 +122,14 @@ class AgentNamesTest(unittest.TestCase):
         renamed = install.agent_globals(source) - install.AGENT_NAMES_KEPT
         self.assertIn("CivvisLedger", renamed)
         self.assertNotIn("CivvisTrade", renamed, "CivvisHotseatCover.lua reads it")
+        # These run the finished package, with the names that it has.
+        packaged = {"solo_seat_test.lua", "policy_deck_repair_test.lua", "solo_clans_test.lua",
+                    "test_civ6_solo_embedded.py"}
         told: dict[str, set[str]] = {}
         for path in [*install.MOD_SOURCE.parent.rglob("*.lua"), *install.MOD_SOURCE.parent.rglob("*.py"),
                      *TOOLS.glob("*.py")]:
-            if path.name.startswith("test_") or path.name.endswith("_test.lua") or path.name == "CivvisControlAgent.lua":
+            test = path.name.startswith("test_") or path.name.endswith("_test.lua")
+            if test and path.name not in packaged or path.name == "CivvisControlAgent.lua":
                 continue
             code = path.read_text(encoding="utf-8")
             if renamed.isdisjoint(re.findall(r"Civvis\w+", code)):
