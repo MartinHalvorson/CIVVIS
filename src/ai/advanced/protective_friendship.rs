@@ -229,11 +229,13 @@ impl AdvancedAi {
             return Some("already a friend");
         }
         // `refused-friendship-waits`: a major that refused our last ask is
-        // not asked again for ten turns. `false` with the gene off. See
+        // not asked again for five or ten turns. `false` with the gene off. See
         // `advanced/refused_friendship_waits.rs`.
         // `friendship-asks-the-embattled` keeps its own, shorter clock.
-        if self.refused_friendship_waits_for(g, other) && !self.asks_past_a_refusal(g, pid, other) {
-            return Some("refused-friendship-waits: they refused our last friendship ask under ten turns ago");
+        if self.refused_friendship_waits_for(g, pid, other)
+            && !self.asks_past_a_refusal(g, pid, other)
+        {
+            return Some("refused-friendship-waits: they refused our last friendship ask and its wait still runs");
         }
         if denounced(pid, other) {
             return Some("we have denounced them");
