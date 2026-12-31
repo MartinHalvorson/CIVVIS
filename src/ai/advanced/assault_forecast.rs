@@ -684,8 +684,8 @@ struct Posed {
     /// Per unit: the round at whose end it stands on the board; 0 = there
     /// now; [`NEVER`] = held out (a hypothetical outside its own variant).
     enter: Vec<u8>,
-    entry_hp: Vec<i16>,
-    entry_tile: Vec<u16>,
+    entry_hp: Vec<i32>,
+    entry_tile: Vec<u32>,
     /// Per class and tile: a unit of the class may stand there.
     standable: Vec<Vec<bool>>,
     /// Members are units `0..members`.
@@ -706,15 +706,15 @@ struct Posed {
 struct UnitTemplate {
     kind: Name,
     pos: Pos,
-    hp: i16,
-    entry_hp: i16,
-    max_mp: u16,
+    hp: i32,
+    entry_hp: i32,
+    max_mp: u32,
     max_moves_mp: f64,
     value: f32,
     max_attacks: u8,
     fort: u8,
-    flags: u8,
-    range: u8,
+    flags: u32,
+    range: u32,
     acted: bool,
     diag_def: f32,
     city_melee: Vec<f32>,
@@ -732,27 +732,27 @@ struct CorpsPoseCache<'a> {
     g: &'a Game,
     center: Pos,
     ground: Vec<Pos>,
-    tile_index: Vec<u16>,
+    tile_index: Vec<u32>,
     tiles: usize,
-    nbrs: Vec<[u16; 6]>,
+    nbrs: Vec<[u32; 6]>,
     river: Vec<u8>,
     defense: Vec<f32>,
     land: Vec<bool>,
     blocked: Vec<bool>,
-    dist: Vec<u8>,
-    city_at: Vec<u8>,
+    dist: Vec<u32>,
+    city_at: Vec<u32>,
     cities: Vec<CitySpec>,
     city_ids: Vec<u32>,
-    city_state: Vec<(i16, i16, u8)>,
+    city_state: Vec<(i32, i32, u32)>,
     city: usize,
     flank: [f32; 2],
     hostiles: Vec<u32>,
-    hostile_arrivals: Vec<Option<(u8, u16)>>,
-    heal_theirs: Vec<u8>,
+    hostile_arrivals: Vec<Option<(u8, u32)>>,
+    heal_theirs: Vec<u32>,
     support_turns: FastMap<u32, (usize, u8)>,
     routes_ours: FastMap<(u32, i32), RouteSearch>,
-    class_edges: FastMap<u32, (Vec<u16>, Vec<bool>)>,
-    heal_ours: FastMap<u32, Vec<u8>>,
+    class_edges: FastMap<u32, (Vec<u32>, Vec<bool>)>,
+    heal_ours: FastMap<u32, Vec<u32>>,
     unit_templates: FastMap<u32, UnitTemplate>,
     pair_bases: FastMap<(u32, u32), (f32, f32, f32, f32)>,
 }
@@ -772,10 +772,10 @@ impl<'a> CorpsPoseCache<'a> {
         let mut tile_index = vec![NO_TILE; g.map.tiles.len()];
         for (k, pos) in ground.iter().enumerate() {
             if let Some(idx) = g.map.tiles.index_of(*pos) {
-                tile_index[idx] = k as u16;
+                tile_index[idx] = k as u32;
             }
         }
-        let tile_of = |pos: Pos| -> Option<u16> {
+        let tile_of = |pos: Pos| -> Option<u32> {
             let idx = g.map.tiles.index_of(pos)?;
             let local = tile_index[idx];
             (local != NO_TILE).then_some(local)
@@ -807,11 +807,11 @@ impl<'a> CorpsPoseCache<'a> {
                 owner != pid && !g.is_at_war(pid, owner)
             });
         }
-        let mut dist = vec![0u8; tiles * tiles];
+        let mut dist = vec![0u32; tiles * tiles];
         for a in 0..tiles {
             let from = ground[a];
             for b in (a + 1)..tiles {
-                let d = g.wdist(from, ground[b]).min(250) as u8;
+                let d = g.wdist(from, ground[b]).min(250) as u32;
                 dist[a * tiles + b] = d;
                 dist[b * tiles + a] = d;
             }
@@ -832,12 +832,12 @@ impl<'a> CorpsPoseCache<'a> {
             } else {
                 continue;
             };
-            city_at[tile as usize] = cities.len() as u8;
+            city_at[tile as usize] = cities.len() as u32;
             let wound = (10.0 - f64::from(city.hp.clamp(0, 200)) / 20.0).round();
             cities.push(CitySpec {
                 tile,
                 strength: (g.city_strength(*id) + wound) as f32,
-                wall_max: g.city_max_wall_hp(city) as i16,
+                wall_max: g.city_max_wall_hp(city) as i32,
                 strike: if city.wall_hp > 0 {
                     g.city_ranged_strength(*id) as f32
                 } else {
@@ -846,7 +846,7 @@ impl<'a> CorpsPoseCache<'a> {
                 zoc: true,
             });
             city_ids.push(*id);
-            city_state.push((city.hp as i16, city.wall_hp as i16, side));
+            city_state.push((city.hp as i32, city.wall_hp as i32, side));
         }
         let city = city_ids.iter().position(|id| *id == cid)?;
 
@@ -889,10 +889,10 @@ impl<'a> CorpsPoseCache<'a> {
             .find_map(|(uid, arr)| {
                 (arr.is_some() && !g.unit_fuel_starved(&g.units[uid])).then_some(*uid)
             });
-        let mut heal_theirs = vec![0u8; tiles];
+        let mut heal_theirs = vec![0u32; tiles];
         if let Some(uid) = rep_theirs {
             for (t, pos) in ground.iter().enumerate() {
-                heal_theirs[t] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+                heal_theirs[t] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u32;
             }
         }
 
@@ -956,7 +956,7 @@ impl<'a> CorpsPoseCache<'a> {
     }
 
     #[inline]
-    fn tile_of(&self, pos: Pos) -> Option<u16> {
+    fn tile_of(&self, pos: Pos) -> Option<u32> {
         let idx = self.g.map.tiles.index_of(pos)?;
         let local = self.tile_index[idx];
         (local != NO_TILE).then_some(local)
@@ -972,14 +972,14 @@ impl<'a> CorpsPoseCache<'a> {
         rounds
     }
 
-    fn ensure_template(&mut self, uid: u32, side: u8) {
+    fn ensure_template(&mut self, uid: u32, side: u32) {
         if self.unit_templates.contains_key(&uid) {
             return;
         }
         let g = self.g;
         let u = &g.units[&uid];
         let spec = &g.rules.units[u.kind];
-        let mut flags = 0u8;
+        let mut flags = 0u32;
         if g.exerts_zoc(u) {
             flags |= F_ZOC;
         }
@@ -1000,7 +1000,7 @@ impl<'a> CorpsPoseCache<'a> {
             flags |= F_WALL_SUPPORTED;
         }
         let max_moves_mp = (g.unit_max_moves(uid) * f64::from(MP)).round();
-        let max_mp = max_moves_mp as u16;
+        let max_mp = max_moves_mp as u32;
         let max_attacks = g.battle_max_attacks(uid).clamp(1, 5) as u8;
         let diag_def =
             (g.unit_strength(u, true) - g.rules.parameters.fortification(u.fortify_turns)) as f32;
@@ -1018,8 +1018,8 @@ impl<'a> CorpsPoseCache<'a> {
             UnitTemplate {
                 kind: u.kind,
                 pos: u.pos,
-                hp: u.hp as i16,
-                entry_hp: u.hp.clamp(1, 100) as i16,
+                hp: u.hp as i32,
+                entry_hp: u.hp.clamp(1, 100) as i32,
                 max_mp,
                 max_moves_mp: max_moves_mp.max(1.0),
                 value: spec.cost as f32,
@@ -1029,7 +1029,7 @@ impl<'a> CorpsPoseCache<'a> {
                     .clamp(0, i32::from(CombatRules::of(g).fort_limit)) as u8,
                 flags,
                 range: if spec.has_ranged_attack() {
-                    g.unit_attack_range(uid).clamp(1, 8) as u8
+                    g.unit_attack_range(uid).clamp(1, 8) as u32
                 } else {
                     1
                 },
@@ -1055,7 +1055,7 @@ impl<'a> CorpsPoseCache<'a> {
                     continue;
                 }
                 if let Some(cost) = step_cost(*pos, self.ground[k as usize]) {
-                    edge[t * 6 + d] = (cost * f64::from(MP)).round().max(1.0) as u16;
+                    edge[t * 6 + d] = (cost * f64::from(MP)).round().max(1.0) as u32;
                     standable[k as usize] = true;
                 }
             }
@@ -1067,9 +1067,9 @@ impl<'a> CorpsPoseCache<'a> {
         if self.heal_ours.contains_key(&rep) {
             return;
         }
-        let mut heal = vec![0u8; self.tiles];
+        let mut heal = vec![0u32; self.tiles];
         for (t, pos) in self.ground.iter().enumerate() {
-            heal[t] = self.g.unit_heal_rate_at(rep, *pos).clamp(0, 100) as u8;
+            heal[t] = self.g.unit_heal_rate_at(rep, *pos).clamp(0, 100) as u32;
         }
         self.heal_ours.insert(rep, heal);
     }
@@ -1077,7 +1077,7 @@ impl<'a> CorpsPoseCache<'a> {
     fn pose_subset(&mut self, soldiers: &[u32]) -> Option<Posed> {
         let g = self.g;
         let center = self.center;
-        let mut soldier_arrivals: Vec<Option<(u8, u16)>> = vec![None; soldiers.len()];
+        let mut soldier_arrivals: Vec<Option<(u8, u32)>> = vec![None; soldiers.len()];
         let mut routing_ours: BTreeMap<Name, Vec<usize>> = BTreeMap::new();
         for (k, &uid) in soldiers.iter().enumerate() {
             self.ensure_template(uid, OURS);
@@ -1124,9 +1124,9 @@ impl<'a> CorpsPoseCache<'a> {
         }
 
         let mut ids: Vec<u32> = Vec::with_capacity(soldiers.len() + self.hostiles.len());
-        let mut sides: Vec<u8> = Vec::with_capacity(soldiers.len() + self.hostiles.len());
+        let mut sides: Vec<u32> = Vec::with_capacity(soldiers.len() + self.hostiles.len());
         let mut enter: Vec<u8> = Vec::with_capacity(soldiers.len() + self.hostiles.len());
-        let mut entry_tile: Vec<u16> = Vec::with_capacity(soldiers.len() + self.hostiles.len());
+        let mut entry_tile: Vec<u32> = Vec::with_capacity(soldiers.len() + self.hostiles.len());
         for (k, &uid) in soldiers.iter().enumerate() {
             if let Some((round, tile)) = soldier_arrivals[k] {
                 ids.push(uid);
@@ -1149,8 +1149,8 @@ impl<'a> CorpsPoseCache<'a> {
         let hostile_count = ids.len() - member_count;
         let n = ids.len();
 
-        let mut classes: Vec<(Name, u8, u32)> = Vec::new();
-        let class: Vec<u8> = ids
+        let mut classes: Vec<(Name, u32, u32)> = Vec::new();
+        let class: Vec<u32> = ids
             .iter()
             .zip(&sides)
             .map(|(uid, side)| {
@@ -1159,10 +1159,10 @@ impl<'a> CorpsPoseCache<'a> {
                     .iter()
                     .position(|(k, s, _)| *k == kind && *s == *side)
                 {
-                    Some(c) => c as u8,
+                    Some(c) => c as u32,
                     None => {
                         classes.push((kind, *side, *uid));
-                        (classes.len() - 1) as u8
+                        (classes.len() - 1) as u32
                     }
                 }
             })
@@ -1212,7 +1212,7 @@ impl<'a> CorpsPoseCache<'a> {
         if let Some(uid) = rep_ours {
             self.ensure_heal_ours(uid);
         }
-        let mut heal = vec![[0u8; 2]; tiles];
+        let mut heal = vec![[0u32; 2]; tiles];
         if let Some(uid) = rep_ours {
             let ours = &self.heal_ours[&uid];
             for ((slot, &our_heal), &their_heal) in heal.iter_mut().zip(ours).zip(&self.heal_theirs)
@@ -1323,13 +1323,13 @@ impl<'a> CorpsPoseCache<'a> {
 struct PoseLayout {
     posed: Posed,
     ground: Vec<Pos>,
-    tile_index: Vec<u16>,
+    tile_index: Vec<u32>,
     blocked: Vec<bool>,
     ids: Vec<u32>,
-    sides: Vec<u8>,
-    classes: Vec<(Name, u8, u32)>,
+    sides: Vec<u32>,
+    classes: Vec<(Name, u32, u32)>,
     city_ids: Vec<u32>,
-    city_state: Vec<(i16, i16, u8)>,
+    city_state: Vec<(i32, i32, u32)>,
     units: Vec<Unit>,
 }
 
@@ -1377,23 +1377,23 @@ fn pose_layout(
     let mut tile_index = vec![NO_TILE; g.map.tiles.len()];
     for (k, &pos) in ground.iter().enumerate() {
         if let Some(idx) = g.map.tiles.index_of(pos) {
-            tile_index[idx] = k as u16;
+            tile_index[idx] = k as u32;
         }
     }
-    let tile_of = |pos: Pos| -> Option<u16> {
+    let tile_of = |pos: Pos| -> Option<u32> {
         let idx = g.map.tiles.index_of(pos)?;
         let local = tile_index[idx];
         (local != NO_TILE).then_some(local)
     };
 
     // Who stands off the board, and when their route brings them on.
-    let candidates: Vec<(u32, u8)> = members
+    let candidates: Vec<(u32, u32)> = members
         .iter()
         .map(|uid| (*uid, OURS))
         .chain(hostiles.iter().map(|uid| (*uid, THEIRS)))
         .collect();
-    let mut arrival: Vec<Option<(u8, u16)>> = vec![None; candidates.len()];
-    let mut routing: BTreeMap<(Name, u8), Vec<usize>> = BTreeMap::new();
+    let mut arrival: Vec<Option<(u8, u32)>> = vec![None; candidates.len()];
+    let mut routing: BTreeMap<(Name, u32), Vec<usize>> = BTreeMap::new();
     for (k, (uid, side)) in candidates.iter().enumerate() {
         let unit = &g.units[uid];
         if let (Some(round), Some(tile)) = (arrive.get(uid), tile_of(unit.pos)) {
@@ -1434,9 +1434,9 @@ fn pose_layout(
     // The units that play: those that arrive, then the hypotheticals last,
     // so a run without them rolls the same dice as a board without them.
     let mut ids: Vec<u32> = Vec::new();
-    let mut sides: Vec<u8> = Vec::new();
+    let mut sides: Vec<u32> = Vec::new();
     let mut enter: Vec<u8> = Vec::new();
-    let mut entry_tile: Vec<u16> = Vec::new();
+    let mut entry_tile: Vec<u32> = Vec::new();
     for (k, (uid, side)) in candidates.iter().enumerate() {
         if let Some((round, tile)) = arrival[k] {
             ids.push(*uid);
@@ -1461,8 +1461,8 @@ fn pose_layout(
     let n = ids.len();
 
     // Classes: one per kind and side, read off its first unit.
-    let mut classes: Vec<(Name, u8, u32)> = Vec::new();
-    let class: Vec<u8> = ids
+    let mut classes: Vec<(Name, u32, u32)> = Vec::new();
+    let class: Vec<u32> = ids
         .iter()
         .zip(&sides)
         .map(|(uid, side)| {
@@ -1471,10 +1471,10 @@ fn pose_layout(
                 .iter()
                 .position(|(k, s, _)| *k == kind && *s == *side)
             {
-                Some(c) => c as u8,
+                Some(c) => c as u32,
                 None => {
                     classes.push((kind, *side, *uid));
-                    (classes.len() - 1) as u8
+                    (classes.len() - 1) as u32
                 }
             }
         })
@@ -1486,7 +1486,7 @@ fn pose_layout(
     for (i, uid) in ids.iter().enumerate() {
         let u = &g.units[uid];
         let spec = &g.rules.units[u.kind];
-        let mut flags = 0u8;
+        let mut flags = 0u32;
         if g.exerts_zoc(u) {
             flags |= F_ZOC;
         }
@@ -1507,11 +1507,11 @@ fn pose_layout(
             flags |= F_WALL_SUPPORTED;
         }
         let here = enter[i] == 0;
-        let max_mp = (g.unit_max_moves(*uid) * f64::from(MP)).round() as u16;
+        let max_mp = (g.unit_max_moves(*uid) * f64::from(MP)).round() as u32;
         let max_attacks = g.battle_max_attacks(*uid).clamp(1, 5) as u8;
         units.push(Unit {
             tile: entry_tile[i],
-            hp: if here { u.hp as i16 } else { 0 },
+            hp: if here { u.hp as i32 } else { 0 },
             mp: max_mp,
             max_mp,
             value: spec.cost as f32,
@@ -1526,7 +1526,7 @@ fn pose_layout(
             },
             flags,
             range: if spec.has_ranged_attack() {
-                g.unit_attack_range(*uid).clamp(1, 8) as u8
+                g.unit_attack_range(*uid).clamp(1, 8) as u32
             } else {
                 1
             },
@@ -1534,7 +1534,7 @@ fn pose_layout(
             adjacent_shot: g.adjacent_unit_shot_bonus(u) as f32,
             acted: if here { u.acted } else { true },
         });
-        entry_hp.push(u.hp.clamp(1, 100) as i16);
+        entry_hp.push(u.hp.clamp(1, 100) as i32);
     }
 
     // Ground: neighbours, rivers, footing; a neutral soldier or city is a
@@ -1575,17 +1575,17 @@ fn pose_layout(
                     continue;
                 }
                 if let Some(cost) = step_cost(*pos, ground[k as usize]) {
-                    edge[(c * tiles + t) * 6 + d] = (cost * f64::from(MP)).round().max(1.0) as u16;
+                    edge[(c * tiles + t) * 6 + d] = (cost * f64::from(MP)).round().max(1.0) as u32;
                     standable[c][k as usize] = true;
                 }
             }
         }
     }
-    let mut dist = vec![0u8; tiles * tiles];
+    let mut dist = vec![0u32; tiles * tiles];
     for a in 0..tiles {
         let from = ground[a];
         for b in (a + 1)..tiles {
-            let d = g.wdist(from, ground[b]).min(250) as u8;
+            let d = g.wdist(from, ground[b]).min(250) as u32;
             dist[a * tiles + b] = d;
             dist[b * tiles + a] = d;
         }
@@ -1607,12 +1607,12 @@ fn pose_layout(
         } else {
             continue;
         };
-        city_at[tile as usize] = cities.len() as u8;
+        city_at[tile as usize] = cities.len() as u32;
         let wound = (10.0 - f64::from(city.hp.clamp(0, 200)) / 20.0).round();
         cities.push(CitySpec {
             tile,
             strength: (g.city_strength(*id) + wound) as f32,
-            wall_max: g.city_max_wall_hp(city) as i16,
+            wall_max: g.city_max_wall_hp(city) as i32,
             strike: if city.wall_hp > 0 {
                 g.city_ranged_strength(*id) as f32
             } else {
@@ -1621,7 +1621,7 @@ fn pose_layout(
             zoc: true,
         });
         city_ids.push(*id);
-        city_state.push((city.hp as i16, city.wall_hp as i16, side));
+        city_state.push((city.hp as i32, city.wall_hp as i32, side));
     }
     let city = city_ids.iter().position(|id| *id == cid)?;
 
@@ -1634,13 +1634,13 @@ fn pose_layout(
     };
     let rep_ours = representative(OURS);
     let rep_theirs = representative(THEIRS);
-    let mut heal = vec![[0u8; 2]; tiles];
+    let mut heal = vec![[0u32; 2]; tiles];
     for (t, pos) in ground.iter().enumerate() {
         if let Some(uid) = rep_ours {
-            heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+            heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u32;
         }
         if let Some(uid) = rep_theirs {
-            heal[t][THEIRS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+            heal[t][THEIRS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u32;
         }
     }
 
@@ -1758,7 +1758,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
     let old_n = layout.ids.len();
     let old_classes_len = layout.classes.len();
     let tiles = layout.ground.len();
-    let mut added_extras: Vec<(ShortOf, u32, u16)> = Vec::with_capacity(extras.len());
+    let mut added_extras: Vec<(ShortOf, u32, u32)> = Vec::with_capacity(extras.len());
     for &(what, uid) in extras {
         let Some(pos) = board.units.get(&uid).map(|u| u.pos) else {
             continue;
@@ -1796,13 +1796,13 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
             .iter()
             .position(|(k, s, _)| *k == u.kind && *s == OURS)
         {
-            Some(c) => c as u8,
+            Some(c) => c as u32,
             None => {
                 layout.classes.push((u.kind, OURS, uid));
-                (layout.classes.len() - 1) as u8
+                (layout.classes.len() - 1) as u32
             }
         };
-        let mut flags = 0u8;
+        let mut flags = 0u32;
         if board.exerts_zoc(u) {
             flags |= F_ZOC;
         }
@@ -1822,7 +1822,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
         if matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry") {
             flags |= F_WALL_SUPPORTED;
         }
-        let max_mp = (board.unit_max_moves(uid) * f64::from(MP)).round() as u16;
+        let max_mp = (board.unit_max_moves(uid) * f64::from(MP)).round() as u32;
         let max_attacks = board.battle_max_attacks(uid).clamp(1, 5) as u8;
         layout.units.push(Unit {
             tile,
@@ -1836,7 +1836,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
             fort: 0,
             flags,
             range: if spec.has_ranged_attack() {
-                board.unit_attack_range(uid).clamp(1, 8) as u8
+                board.unit_attack_range(uid).clamp(1, 8) as u32
             } else {
                 1
             },
@@ -1844,7 +1844,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
             adjacent_shot: board.adjacent_unit_shot_bonus(u) as f32,
             acted: true,
         });
-        layout.posed.entry_hp.push(u.hp.clamp(1, 100) as i16);
+        layout.posed.entry_hp.push(u.hp.clamp(1, 100) as i32);
     }
 
     if layout.classes.len() > old_classes_len {
@@ -1868,7 +1868,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
                     }
                     if let Some(cost) = step_cost(*pos, layout.ground[k as usize]) {
                         layout.posed.board.edge[(c * tiles + t) * 6 + d] =
-                            (cost * f64::from(MP)).round().max(1.0) as u16;
+                            (cost * f64::from(MP)).round().max(1.0) as u32;
                         layout.posed.standable[c][k as usize] = true;
                     }
                 }
@@ -1885,7 +1885,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
         let first_extra = layout.ids[index];
         for (t, pos) in layout.ground.iter().enumerate() {
             layout.posed.board.heal[t][OURS as usize] =
-                board.unit_heal_rate_at(first_extra, *pos).clamp(0, 100) as u8;
+                board.unit_heal_rate_at(first_extra, *pos).clamp(0, 100) as u32;
         }
     }
 
@@ -2018,29 +2018,17 @@ fn place(sim: &mut Sim, posed: &Posed, i: usize) -> bool {
     let b = &posed.board;
     let class = sim.s.units[i].class as usize;
     let city_tile = b.cities[posed.city].tile;
-    let free = |t: u16| {
+    let want = posed.entry_tile[i];
+    let free = |t: u32| {
         sim.s.occ[t as usize] == NO_UNIT
             && b.city_at[t as usize] == NO_CITY
             && posed.standable[class][t as usize]
     };
-    let want = posed.entry_tile[i];
     let tile = if free(want) {
         Some(want)
     } else {
-        // The nearest, and the first of those as near. Most tiles are no nearer
-        // than one already found, so that is asked before the rest.
-        let mut nearest: Option<(u8, u16)> = None;
-        for t in 0..b.tiles as u16 {
-            let away = b.d(want, t);
-            if nearest.is_none_or(|(least, _)| away < least) && free(t) && b.d(t, city_tile) >= 2 {
-                nearest = Some((away, t));
-                // Only `want` itself is nearer, and it is taken.
-                if away <= 1 {
-                    break;
-                }
-            }
-        }
-        nearest.map(|(_, t)| t)
+        // The nearest, and the first of those as near.
+        (sim.near(want).iter().copied()).find(|t| free(*t) && b.d(*t, city_tile) >= 2)
     };
     let Some(tile) = tile else {
         return false;
@@ -2052,7 +2040,7 @@ fn place(sim: &mut Sim, posed: &Posed, i: usize) -> bool {
     unit.attacks = 0;
     unit.fort = 0;
     unit.acted = true;
-    sim.s.occ[tile as usize] = i as u16;
+    sim.s.occ[tile as usize] = i as u32;
     true
 }
 
@@ -2258,7 +2246,7 @@ fn play_out_inner(
         enemy_aggression: knobs().enemy_aggression,
         ..Weights::default()
     };
-    let mut sim = Sim::new(&posed.board, &posed.state, weights, Some(posed.city as u8));
+    let mut sim = Sim::new(&posed.board, &posed.state, weights, Some(posed.city as u32));
     let n = posed.state.units.len();
     let mut deferred_ours = 0usize;
     let mut deferred_theirs = 0usize;
@@ -2338,8 +2326,8 @@ fn play_out_inner(
             // enemy still moves, heals, and shoots during every air round.
             if let Some(volley) = air_volleys.get(usize::from(round) - 1) {
                 let city = posed.city;
-                sim.s.city_wall[city] = (sim.s.city_wall[city] - volley.walls).max(0);
-                sim.s.city_hp[city] = (sim.s.city_hp[city] - volley.health).max(1);
+                sim.s.city_wall[city] = (sim.s.city_wall[city] - i32::from(volley.walls)).max(0);
+                sim.s.city_hp[city] = (sim.s.city_hp[city] - i32::from(volley.health)).max(1);
             }
             sim.side_turn(OURS);
             if sim.s.city_side[posed.city] == OURS {
@@ -2392,9 +2380,8 @@ fn play_out_inner(
                 }
             }
             if !capture_only {
-                tally.health[round as usize - 1] += f32::from(
-                    sim.s.city_hp[posed.city].max(0) + sim.s.city_wall[posed.city].max(0),
-                );
+                tally.health[round as usize - 1] +=
+                    (sim.s.city_hp[posed.city].max(0) + sim.s.city_wall[posed.city].max(0)) as f32;
             } else if round < max_round_u8 {
                 let capturer_left = (0..posed.members).chain(extra.map(|(i, _)| i)).any(|i| {
                     let u = &sim.s.units[i];
