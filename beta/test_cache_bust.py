@@ -355,12 +355,12 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
             lane = pathlib.Path(temporary)
             (lane / "assets" / "engine-halves").mkdir(parents=True)
             parts = []
-            for module in (b"first", b"second", b"third", b"fourth"):
+            for module in (b"first", b"second", b"third", b"fourth", b"fifth"):
                 version = hashlib.sha256(module).hexdigest()
                 parts.append(f"assets/engine-halves/{version[:16]}.wasm?v={version}")
                 (lane / parts[-1].split("?")[0]).write_bytes(module)
             (lane / "civvis.wasm").write_bytes(b"whole")
-            (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s"};' % tuple(parts), encoding="utf-8")
+            (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",fifth:"%s"};' % tuple(parts), encoding="utf-8")
             pages = [lane / "home" / "index.html", lane / "charts" / "general" / "index.html"]
             for page in pages:
                 page.parent.mkdir(parents=True)
@@ -369,7 +369,7 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
             self.assertEqual(held_versions.strangers(lane, held_versions.held(lane)), [])
             for page in pages:
                 text = page.read_text(encoding="utf-8")
-                self.assertEqual(text.count("engine-halves/"), 4)
+                self.assertEqual(text.count("engine-halves/"), 5)
                 # What verify.py takes for a picture beside the page.
                 self.assertEqual(re.findall(r"""["'](assets/[^"']+)["']""", text), [])
 
@@ -377,14 +377,15 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class APlainPageFetchesTheEngineAhead(unittest.TestCase):
     WHOLE = "https://civvis.ai/test/civvis.wasm?v=" + "a" * 64
-    NAMES = ("first", "second", "third", "fourth")
-    PARTS = [f"assets/engine-halves/{at}.wasm?v={at}" for at in (1, 2, 3, 4)]
+    NAMES = ("first", "second", "third", "fourth", "fifth")
+    PARTS = [f"assets/engine-halves/{at}.wasm?v={at}" for at in (1, 2, 3, 4, 5)]
     NOTED = {"whole": WHOLE, **{name: "https://civvis.ai/test/" + part for name, part in zip(NAMES, PARTS)}}
-    SHIMS = {"as it is written": 'const ENGINE_HALVES = {"first":"%s","second":"%s","third":"%s","fourth":"%s","bytes":[1,2,3,4]};' % tuple(PARTS),
-             "minified": 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",bytes:[1,2,3,4]},y=2' % tuple(PARTS)}
+    SHIMS = {"as it is written": 'const ENGINE_HALVES = {"first":"%s","second":"%s","third":"%s","fourth":"%s","fifth":"%s","bytes":[1,2,3,4,5]};' % tuple(PARTS),
+             "minified": 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",fifth:"%s",bytes:[1,2,3,4,5]},y=2' % tuple(PARTS)}
     #: As lanes of older revisions have it.
     OLDER = {2: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",bytes:[1,2]},y=2' % tuple(PARTS[:2]),
-             3: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",bytes:[1,2,3],turns:[30,100]},y=2' % tuple(PARTS[:3])}
+             3: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",bytes:[1,2,3],turns:[30,100]},y=2' % tuple(PARTS[:3]),
+             4: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",bytes:[1,2,3,4],turns:[30,50,100]},y=2' % tuple(PARTS[:4])}
 
     def visit(self, shim: str = "", notes: dict | None = None, line: str = "null") -> dict:
         import cache_bust
@@ -402,7 +403,7 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
-    def test_an_older_lane_has_two_parts_or_three(self):
+    def test_an_older_lane_has_fewer_parts(self):
         for count, shim in self.OLDER.items():
             with self.subTest(count):
                 got = self.visit(shim)

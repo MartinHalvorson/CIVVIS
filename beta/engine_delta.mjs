@@ -46,13 +46,14 @@
 // browser, and was not worth that.
 //
 // A whole difference is as much to wait for as the first part a visit that
-// holds nothing plays on (beta/engine_halves.mjs): 2.0 MB of either from one
+// holds nothing plays on (beta/engine_halves.mjs): 2 MB of either from one
 // build of the front page to the next. So a lane that has its engine in parts
-// has two more for each of the older engines: what turns that engine into this
-// one's first part, 0.9 MB, on which the world plays, and what turns the two
-// into the engine that goes on from there, 1.4 MB. Together they are a sixth
-// more than the whole difference, which stays what a page takes that opens on
-// no baked world, and what the next build learns the old engine from.
+// has some more for each of the older engines: what turns that engine into this
+// one's first part, on which the world plays, then into each other that is cut
+// to a world's first turns, and last into the engine that goes on from there.
+// Together they are a sixth more than the whole difference, which stays what a
+// page takes that opens on no baked world, and what the next build learns the
+// old engine from.
 //
 // usage: node beta/engine_delta.mjs <lane> [site]
 //
@@ -71,7 +72,7 @@ import { promisify } from "node:util";
 import vm from "node:vm";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { FOLDER as PARTS, LIMITS, STRETCHES, comesBack, engineOf } from "./engine_halves.mjs";
+import { FOLDER as IN_PARTS, PARTS, STRETCHES, comesBack, engineOf } from "./engine_halves.mjs";
 
 export const MAGIC = "CVD1";
 export const FOLDER = "assets/engine-deltas";
@@ -483,7 +484,7 @@ export async function publish(lanePath, site, options = {}) {
   const version = sha256(engine);
   // What the first part has, if the lane has its engine in parts and a page
   // that knows what to do with a difference to it.
-  const kept = path.join(lanePath, PARTS, STRETCHES);
+  const kept = path.join(lanePath, IN_PARTS, STRETCHES);
   const start = fs.existsSync(kept) && shim.includes(STARTS)
     ? comesBack(engineOf(engine), new Uint8Array(fs.readFileSync(kept))) : null;
   fs.rmSync(kept, { force: true });
@@ -571,25 +572,26 @@ export async function publish(lanePath, site, options = {}) {
   };
   // A start is worth its files while it is clearly less than the first part as
   // it is, which a visit takes that holds nothing.
-  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.first, { level: 6 }).length * 0.9) : 0;
+  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.parts[0], { level: 6 }).length * 0.9) : 0;
   const startFrom = async (from, old, lies) => {
-    const [first, second] = start.from(old, lies);
-    const both = new Uint8Array(old.length + start.first.length);
-    both.set(old);
-    both.set(start.first, old.length);
-    if (Buffer.compare(apply(old, first), start.first) !== 0 || Buffer.compare(apply(both, second), start.second) !== 0) {
-      throw new Error(`worker.js does not make this engine's parts from ${from.slice(0, 16)} and their differences`);
-    }
-    const sent = await Promise.all([first, second].map((delta) => gzipAsync(delta, { level: 9 })));
+    const files = start.from(old, lies);
+    let held = old;
+    files.forEach((delta, at) => {
+      if (Buffer.compare(apply(held, delta), start.parts[at]) !== 0) {
+        throw new Error(`worker.js does not make this engine's parts from ${from.slice(0, 16)} and their differences`);
+      }
+      held = Buffer.concat([held, start.parts[at]]);
+    });
+    const sent = await Promise.all(files.map((delta) => gzipAsync(delta, { level: 9 })));
     if (sent[0].length > mostToFirst) return;
-    const names = ["first", "second"].map((part) => `${from.slice(0, 16)}.${part}`);
+    const names = files.map((_, at) => `${from.slice(0, 16)}.${PARTS[at]}`);
     names.forEach((name, at) => fs.writeFileSync(path.join(folder, `${name}.bin.gz`), sent[at]));
     starts[from] = {
       parts: names.map((name, at) => `${FOLDER}/${name}.bin.gz?v=${sha256(sent[at]).slice(0, 16)}`),
-      bytes: [first.length, second.length],
+      bytes: files.map((delta) => delta.length),
     };
-    copies.push(Promise.all([first, second].map((delta, at) => brotliBeside(delta, names[at], sent[at])))
-      .then((said) => `   ${from.slice(0, 16)}: ${said[0]} to the first part, and ${said[1]} to the rest`));
+    copies.push(Promise.all(files.map((delta, at) => brotliBeside(delta, names[at], sent[at])))
+      .then((said) => `   ${from.slice(0, 16)}, in parts: ${said.join(", then ")}`));
   };
   for (let idx = 0; idx < wanted.length; idx++) {
     const from = wanted[idx];
@@ -643,7 +645,7 @@ export async function publish(lanePath, site, options = {}) {
   const table = Object.fromEntries(Object.entries(deltas)
     .map(([from, entry]) => [from, `${FOLDER}/${entry.file}?v=${entry.v}`]));
   const begun = Object.keys(starts).length
-    ? JSON.stringify({ turns: [LIMITS[0]], versions: [start.first, start.second].map(sha256), from: starts }) : "null";
+    ? JSON.stringify({ turns: start.turns, cut: start.turns.length, versions: start.parts.map(sha256), from: starts }) : "null";
   fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, () => `const ENGINE_DELTAS = ${JSON.stringify(table)};`)
     .replace(STARTS, () => `const ENGINE_STARTS = ${begun};`));
   return { version, deltas, starts, history, bytes: spent };

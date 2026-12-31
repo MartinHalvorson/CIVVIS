@@ -51,6 +51,10 @@ Mac for two minutes, `film_front.m` makes the game the active app, and macOS sho
 On the first touch the app before it is active again. No window is moved. Each change is a line
 in `films/TAG/front.log`. While you use a full-screen app the film is choppy.
 
+To leave CIVVIS full screen on its own desktop even while you sit back and watch,
+put `--no-front` before `--`. The game stays in the background if you left it there.
+This can reduce the frame rate when the game's desktop is out of sight.
+
 What did not work: a screen that exists only in memory (Civ VI drew 5 pictures a second there
 in Game 11, and stood still in Game 12), and App Nap off with a shorter inactive tick (Game 12).
 
@@ -61,6 +65,11 @@ the screen, the disk needs 80 GB free, and the table needs `--watch`, because
 without it a cover hides the CIVVIS seats' turns. It builds `match_recorder.swift`
 the first time. The window may be moved, resized or full screen. Keep the
 run's folder beside the film: the CIVVIS view and the standings are drawn from it.
+
+If free space falls below 20 GB, the recorder closes its file. The game continues.
+The next recording can start once both the startup disk and the film's volume
+have 20.5 GB free. The extra space covers the first minute before the next check.
+Any play while the recorder waits will be missing from the footage.
 
 You can use CIVVIS full screen on its own macOS Space. If the game window
 is on a different Space and its video stream pauses, the recorder checks for

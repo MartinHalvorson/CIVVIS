@@ -2103,6 +2103,61 @@ and were left out. Stock rules, smaller tables, other goals, teams and levels ab
 Prince were not played and keep what they had. A live league game with ten players on
 level terms plays the rule too, though all of this was measured in simulated ones.
 
+### And sends its Traders to Pingala's city (2026-12-31)
+
+In the league every domestic route that ends in the city Pingala sits in pays 3 Science and
+1 Food more once he has the title for it. The league's best players take that title second
+and point every Trader there. Ours took it last, and 1.8 of a seat's routes ended in any one
+city on turn 80: a city sends one route to each destination and its Trader comes home to it,
+so a city's second Trader finds the hub served.
+
+So a seat on Science takes the title right after Researcher, and from Rocketry on the Space
+Initiative right after that. An idle Trader moves to the city of ours whose best route is
+worth 15% more (`advanced/league_hub.rs`). 3.8 routes then ended in one city on turn 80.
+Each Science or free seat of 1,000 league maps (`gene_screen --table-mix cpl:100`) had the
+rule by a coin of its own and was compared with the others at its table:
+
+| | Without | More with the rule | z |
+|---|---:|---:|---:|
+| Wins of 100 | 15.5 | **+4.7** | 3.2 |
+| Science on turn 80 | 114 | +12 | 8.6 |
+| Science on turn 125 | 497 | +37 | 5.8 |
+| Production on turn 100 | 527 | +27 | 5.4 |
+
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 4.7
+more again (error 2.0, z 2.3), with 33 more Science on turn 125.
+
+A rule for routes to allies, dealt in the same games, won 1.0 (z 0.7) and was left out. The
+rule answers where it was measured: the league's rules, ten players or more, level terms, a
+seat on Science.
+
+### And lays its Industrial Zones and Aqueducts out for each other (2026-12-31)
+
+An Industrial Zone earns 2 points from every Aqueduct and Dam beside it, the Craftsmen
+double them and a coal plant pays them again. The league's best players stand two zones
+between two Aqueducts and show 5 to 7 points a zone; ours earned 2.9 on turn 100.
+
+So a seat on Science has its zones, Aqueducts and Dams ordered on the plots of the city
+where they pay each other most, what could still be built counted
+(`src/game/adjacency/zone_layout.rs`), and a city builds the Aqueduct or the Dam once that
+pays within 30 turns and sooner than anything else
+(`advanced/production_first/zone_layout.rs`). It was dealt in the 1,000 games of the
+section above, by a coin of its own:
+
+| | Without | More with the rule | z |
+|---|---:|---:|---:|
+| Wins of 100 | 16.1 | **+4.0** | 2.7 |
+| Production on turn 100 | 528 | +28 | 5.4 |
+| Production on turn 125 | 774 | +42 | 6.2 |
+| Science on turn 125 | 509 | +18 | 2.7 |
+
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 1.6 more
+(error 1.9, z 0.8), with 52 more Production on turn 125 (z 6.0): above 0, as the mark asked,
+but no proof alone. Over all 1,500 maps it won 3.1 more (error 1.2, z 2.6).
+
+Woods cleared into the last ship in the same games won 0.3 (z 0.2) and were left out. The
+rule answers for the same seats as the one above.
+
 ### With three to six players a Science seat that trails stays on Science (2026-12-31)
 
 At Prince and below, with every victory open, a seat on Science that fell behind in

@@ -68,6 +68,7 @@ mod crews;
 mod returns;
 #[cfg(test)]
 mod tests;
+mod zone_layout;
 
 /// The share of a game's clock the opening lasts: turn 120 of an Online game.
 /// ProdMaxxer's may be shorter ([`AdvancedAi::production_first_share`]).

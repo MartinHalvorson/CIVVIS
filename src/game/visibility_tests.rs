@@ -1471,7 +1471,7 @@ fn whole_map_sight_marks_only_real_tiles_across_a_rewrite_and_new_turn() {
     let entire: BTreeSet<_> = game.map.tiles.keys().copied().collect();
     assert!(!entire.len().is_multiple_of(64));
     game.refresh_player_visibility(0);
-    assert_eq!(game.players[0].turn_visible, entire);
+    assert_eq!(*game.players[0].turn_visible, entire);
 
     game.map.tiles.get_mut(&center).unwrap().road = 1;
     game.turn += 1;
@@ -1479,7 +1479,7 @@ fn whole_map_sight_marks_only_real_tiles_across_a_rewrite_and_new_turn() {
     let memory = &game.players[0].remembered_tiles;
     assert_eq!(memory[&center].tile.road, 1);
     assert!(entire.iter().all(|pos| memory.seen_turn(pos) == game.turn));
-    assert_eq!(game.players[0].turn_visible, entire);
+    assert_eq!(*game.players[0].turn_visible, entire);
 }
 
 /// The turn's sight union adds only the hexes its bits say it lacks. It must
@@ -1501,7 +1501,7 @@ fn turn_sight_union_holds_every_sight_through_clears_and_edits() {
         game.refresh_player_visibility(0);
         every_sight.extend(game.player_visibility(0));
         assert_eq!(game.players[0].turn_visible, every_sight, "step {step}");
-        assert_eq!(bits_say(&game), every_sight, "step {step}");
+        assert_eq!(bits_say(&game), *every_sight, "step {step}");
     }
 
     let in_sight = game.player_visibility(0);
@@ -1512,12 +1512,12 @@ fn turn_sight_union_holds_every_sight_through_clears_and_edits() {
         game.players[0].turn_visible.contains(&taken),
         "a hex edited out of the union while in sight comes back"
     );
-    assert_eq!(bits_say(&game), game.players[0].turn_visible);
+    assert_eq!(bits_say(&game), *game.players[0].turn_visible);
 
     game.players[0].turn_visible.clear();
     game.refresh_player_visibility(0);
     assert_eq!(
-        game.players[0].turn_visible, in_sight,
+        *game.players[0].turn_visible, in_sight,
         "after a clear the union starts again from the current sight"
     );
     assert_eq!(bits_say(&game), in_sight);
@@ -2135,9 +2135,8 @@ fn a_walk_records_its_contacts_from_new_ground_alone() {
         assert!(kept.turn_units == fresh.turn_units, "step {step}");
         assert_eq!(kept.turn_visible, fresh.turn_visible, "step {step}");
         assert!(kept.turn_units.contains_key(&near), "step {step}");
-        let under = &game.remembered_under[0];
-        assert_ne!(under.turn_vis_flags, 0, "step {step} left no stamp");
-        assert_eq!(under.turn_vis_turn, game.turn);
+        let record = &game.remembered_under[0].turn_record;
+        assert_eq!(record.turn, Some(game.turn), "step {step} left no record");
     }
     assert!(lost_the_near_one && met_the_far_one);
     assert_eq!(game.players[0].turn_units[&far].hp, 60);

@@ -1141,11 +1141,12 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
 #: This build's engine in parts.
 PARTS = {"first": "assets/engine-halves/0123456789abcdef.wasm?v=01", "second": "assets/engine-halves/fedcba9876543210.wasm?v=fe",
          "third": "assets/engine-halves/00112233445566ff.wasm?v=00", "fourth": "assets/engine-halves/ff66554433221100.wasm?v=ff",
-         "bytes": [9_000_000, 1_500_000, 500_000, 4_000_000], "turns": [30, 50, 100]}
-#: And as the difference from the older engine, in two (`engine_delta.mjs`).
-START = {"parts": [f"assets/engine-deltas/{OLDER_ENGINE[:16]}.{part}.bin.gz?v=0123456789abcdef" for part in ("first", "second")],
-         "bytes": [3_000_000, 2_900_000]}
-STARTS = {"turns": [30], "versions": ["01" * 32, "02" * 32], "from": {OLDER_ENGINE: START}}
+         "fifth": "assets/engine-halves/0f1e2d3c4b5a6978.wasm?v=0f",
+         "bytes": [9_000_000, 1_000_000, 500_000, 500_000, 4_000_000], "turns": [10, 30, 50, 100], "cut": 2}
+#: And as the difference from the older engine, in three (`engine_delta.mjs`).
+START = {"parts": [f"assets/engine-deltas/{OLDER_ENGINE[:16]}.{part}.bin.gz?v=0123456789abcdef" for part in ("first", "second", "third")],
+         "bytes": [3_000_000, 900_000, 2_000_000]}
+STARTS = {"turns": [10, 30], "cut": 2, "versions": ["01" * 32, "02" * 32, "03" * 32], "from": {OLDER_ENGINE: START}}
 
 
 def stage_an_engine_in_parts(stage: pathlib.Path) -> None:
@@ -1174,7 +1175,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     holds: the next visit takes them from its cache, and a later build's engine
     is made from them."""
     site = f"http://127.0.0.1:{port}"
-    names = ("first", "second", "third", "fourth")
+    names = ("first", "second", "third", "fourth", "fifth")
     parts = [f"{site}/{PARTS[part]}" for part in names]
     noted = dict(zip(names, parts))
     seen, kept = ("localStorage.getItem('civvis-engine-seen')", "JSON.parse(localStorage.getItem('civvis-engine-parts'))")
@@ -1201,7 +1202,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
 
     forget_the_visits_before(dev, port)
     visit("parts")
-    assert told() == ([{"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "held": False}], []), told()
+    assert told() == ([{"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 2, "held": False}], []), told()
     # Its world is drawn, and the engine is what it waits for. The share that
     # is in is the first part's: the build's manifest says the whole engine's
     # size.
@@ -1242,8 +1243,8 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(older))}), true")
     visit("partsolder")
     assert told()[1] == [{"held": [older["first"], older["second"]], "delta": f"{site}/{OLDER_DELTA}"}], told()
-    # So are three, or four, of a build that had as many.
-    for name in ("third", "fourth"):
+    # So are three, or four, or five, of a build that had as many.
+    for name in ("third", "fourth", "fifth"):
         older[name] = f"{site}/{name}.wasm"
         dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(older))}), true")
         visit(f"partsolder{name}")
@@ -1255,7 +1256,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     # With a difference to the first part the world plays on that, whichever
     # way the older engine is held, and the whole engine is fetched for the
     # next visit: what was made of the older one lies nowhere.
-    start = {**START, "parts": [f"{site}/{part}" for part in START["parts"]], "turns": [30], "versions": STARTS["versions"], "held": False}
+    start = {**START, "parts": [f"{site}/{part}" for part in START["parts"]], "turns": STARTS["turns"], "cut": 2, "versions": STARTS["versions"], "held": False}
     visit("startsparts", page="starts")
     assert told()[0][0]["start"] == {**start, "from": [older[part] for part in names]}, told()
     forget_the_visits_before(dev, port)
