@@ -428,6 +428,8 @@ mod lake_shore_tests;
 #[cfg(test)]
 mod league_abilities_tests;
 #[cfg(test)]
+mod league_buildings_tests;
+#[cfg(test)]
 mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;

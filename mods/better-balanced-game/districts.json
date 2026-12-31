@@ -12,6 +12,7 @@
       }
     },
     "cost": 30,
+    "modifiers": [],
     "plunder_amount": 20
   },
   "aerodrome": {
@@ -107,6 +108,7 @@
       "naval_heal_full": null,
       "naval_settler_production_pct": 25
     },
+    "housing": 1,
     "plunder_amount": 40
   },
   "dam": {
@@ -151,6 +153,7 @@
     "citizen_yields": {
       "gold": 3
     },
+    "housing": 1,
     "plunder_amount": 40
   },
   "hippodrome": {
@@ -171,7 +174,11 @@
     "plunder_amount": 20
   },
   "ikanda": {
-    "cost": 30
+    "cost": 30,
+    "effects": {
+      "corps_army_discount_civic_pct": 5,
+      "corps_army_discount_pct": 5
+    }
   },
   "industrial_zone": {
     "adjacency": {
@@ -205,7 +212,10 @@
   },
   "neighborhood": {
     "cost": 40,
-    "plunder_amount": 40
+    "plunder_amount": 40,
+    "yields": {
+      "food": 2
+    }
   },
   "observatory": {
     "adjacency": {
@@ -229,7 +239,10 @@
         "production": 1
       }
     },
-    "cost": 30
+    "cost": 30,
+    "effects": {
+      "unlock_apprenticeship": null
+    }
   },
   "preserve": {
     "plunder_amount": 40
@@ -244,6 +257,7 @@
     "great_person_points": {
       "admiral": 1
     },
+    "housing": 1,
     "plunder_amount": 40
   },
   "seowon": {

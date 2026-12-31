@@ -619,6 +619,24 @@ impl Game {
             || self.host_buildable.contains_key(&cid)
     }
 
+    /// The league's Ikanda takes off more with each of four civics.
+    fn league_corps_discount(&self, city: &City) -> f64 {
+        let each = self.city_district_effect(city, "corps_army_discount_civic_pct");
+        if each == 0.0 {
+            return 0.0;
+        }
+        let civics = &self.players[city.owner].civics;
+        let known = [
+            crate::name!("mercenaries"),
+            crate::name!("nationalism"),
+            crate::name!("mobilization"),
+            crate::name!("ideology"),
+        ]
+        .iter()
+        .filter(|civic| civics.contains(*civic));
+        each * known.count() as f64
+    }
+
     pub(in crate::game) fn formation_discount_pct(&self, city: &City, naval: bool) -> f64 {
         // MODIFIER_CITY_CORPS_ARMY_ADJUST_DISCOUNT applies by domain.
         if naval {
@@ -626,6 +644,7 @@ impl Game {
         } else {
             self.city_building_effect(city, crate::name!("corps_army_production_pct"))
                 + self.city_district_effect(city, "corps_army_discount_pct")
+                + self.league_corps_discount(city)
                 // RHAI v5's AI-only Corps/Army discount, a player attachment.
                 + self.policy_effect(city.owner, crate::name!("player_corps_army_discount_pct"))
         }

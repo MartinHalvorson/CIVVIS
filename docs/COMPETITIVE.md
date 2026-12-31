@@ -394,6 +394,27 @@ That is the mod's database. Its text for Országház says 25%. Not carried: Jebe
 Amenities from improved Strategic resources, the Natural Wonders that Machu Picchu counts
 as Mountains, Warrior Monks for Faith beside Kotoku-in, and Gorgo's bonus from the Alhambra.
 
+Buildings and districts have the same check (`tools/civ6_bbg_buildings.py`):
+
+| Building or district | In the league |
+|---|---|
+| Water Mill | +1 Production on every Farm and Terrace Farm of its city, and no more Food from Rice, Wheat and Maize |
+| Palgum | +1 Production on every Farm, and its Food on fresh water only under another improvement |
+| Bank, Grand Bazaar | +2 Gold on each route from the city, +1 Gold for whoever sends one to it. The Grand Bazaar also brings a Trade Route |
+| Stock Exchange | +4 Gold and +2 Gold in the same way |
+| Shipyard | +2 Production on bare Coast and +1 on Fisheries |
+| Arena, Tlachtli | +3 Tourism |
+| Electronics Factory | Its Culture needs no Electricity |
+| Basilikoi Paides | 20% of a unit's cost as Science |
+| Harbor, Cothon, Royal Navy Dockyard | +1 Housing |
+| Neighborhood | +2 Food |
+| Acropolis, Oppidum | No Envoy, and no Apprenticeship |
+| Ikanda | Corps and Armies cost 5% less, and 5% less again with each of Mercenaries, Nationalism, Mobilization and Ideology |
+
+Military Science brings a Spy. Not carried: Buttress opens the Ocean and Cartography makes
+it cheap to cross, the Grand Master's Chapel sells soldiers only in cities their owner
+founded, and the Tsikhe has 3 Faith in a Golden Age, not 4.
+
 The World Congress is the league's too, 16 of its resolutions
 (`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has CIVVIS's):
 

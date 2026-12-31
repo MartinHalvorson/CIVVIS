@@ -2,7 +2,7 @@
 use super::*;
 use crate::setup::{BaseRuleset, GameSpeed};
 
-const RULES: [BaseRuleset; 3] = [
+pub(super) const RULES: [BaseRuleset; 3] = [
     BaseRuleset::Civ6,
     BaseRuleset::Bbg,
     BaseRuleset::CplPractice,
@@ -11,7 +11,7 @@ const HOME: Pos = (8, 12);
 
 /// Player 0's Capital at `HOME`, its second city six tiles off and its third
 /// fourteen, and a city of player 1, on one continent of dry grass.
-fn board(base: BaseRuleset) -> (Game, [u32; 3], u32) {
+pub(super) fn board(base: BaseRuleset) -> (Game, [u32; 3], u32) {
     let mut g = Game::new_full(2, 40, 24, 86_941, 200, 0, false);
     g.base_ruleset = base;
     g.rules = Rules::base(base);
@@ -52,7 +52,7 @@ fn finish(g: &mut Game, city: u32, wonder: &str) {
     g.apply_wonder_completion_effects(owner, city, wonder, at, &spec);
 }
 
-fn less(after: Yields, before: Yields) -> [f64; 6] {
+pub(super) fn less(after: Yields, before: Yields) -> [f64; 6] {
     [
         after.food - before.food,
         after.production - before.production,
@@ -108,7 +108,7 @@ fn plots_of_the_whole_empire_are_paid_in_the_league() {
     }
 }
 
-fn route(g: &Game, origin: u32, dest: u32) -> TradeRoute {
+pub(super) fn route(g: &Game, origin: u32, dest: u32) -> TradeRoute {
     TradeRoute {
         origin,
         dest,
