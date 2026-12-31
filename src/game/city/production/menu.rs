@@ -336,16 +336,8 @@ impl<'a> Menu<'a> {
             && (self.host.is_silent() || self.host.allows(self.city, item))
     }
 
-    /// Only a queued key missing from the host's offers can add a candidate
-    /// to that list. Refusals take precedence over the queue on both paths.
-    fn queued_off_menu(&self, kind: impl Fn(&Item) -> bool) -> bool {
-        self.city.queue.iter().any(|item| {
-            kind(item)
-                && self
-                    .host
-                    .offered
-                    .is_none_or(|menu| !menu.contains_key(&Game::production_block_key(item)))
-        })
+    fn queued(&self, kind: impl Fn(&Item) -> bool) -> bool {
+        self.city.queue.iter().any(kind)
     }
 
     /// A known host menu can only admit a listed key or one in the queue.
@@ -479,10 +471,7 @@ impl<'a> Menu<'a> {
         let units = self.candidates(
             "unit:",
             self.tables.units(self.rules),
-            || {
-                self.has_commitments
-                    || self.queued_off_menu(|item| matches!(item, Item::Unit { .. }))
-            },
+            || self.has_commitments || self.queued(|item| matches!(item, Item::Unit { .. })),
             |key| {
                 self.tables
                     .unit(self.rules, *self.rules.units.get_key_value(key)?.0)
@@ -734,7 +723,7 @@ impl<'a> Menu<'a> {
         self.candidates(
             "building:",
             self.tables.buildings(self.rules),
-            || self.queued_off_menu(|item| matches!(item, Item::Building { .. })),
+            || self.queued(|item| matches!(item, Item::Building { .. })),
             |key| {
                 self.tables
                     .building(self.rules, *self.rules.buildings.get_key_value(key)?.0)
@@ -873,7 +862,7 @@ impl<'a> Menu<'a> {
         let wonders = self.candidates(
             "wonder:",
             self.rules.wonders.iter(),
-            || self.queued_off_menu(|item| matches!(item, Item::Wonder { .. })),
+            || self.queued(|item| matches!(item, Item::Wonder { .. })),
             |key| self.rules.wonders.get_key_value(key),
         );
         for ((&name, spec), listed) in wonders {
@@ -928,7 +917,7 @@ impl<'a> Menu<'a> {
         let projects = self.candidates(
             "project:",
             self.tables.projects(self.rules),
-            || self.queued_off_menu(|item| matches!(item, Item::Project { .. })),
+            || self.queued(|item| matches!(item, Item::Project { .. })),
             |key| {
                 self.tables
                     .project(self.rules, *self.rules.projects.get_key_value(key)?.0)

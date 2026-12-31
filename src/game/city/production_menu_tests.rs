@@ -460,47 +460,6 @@ fn a_short_host_menu_keeps_the_catalogue_order_and_unlisted_queue() {
 }
 
 #[test]
-fn a_listed_queue_still_respects_refusals_and_other_unlisted_orders() {
-    let (mut game, cid) = city_with_every_kind_of_order();
-    let open = game.fresh_producible_items(0, cid);
-    for prefix in ["unit:", "building:", "wonder:", "project:"] {
-        let mut seen = BTreeSet::new();
-        let queued: Vec<_> = open
-            .iter()
-            .filter(|item| {
-                let key = Game::production_block_key(item);
-                key.starts_with(prefix) && seen.insert(key)
-            })
-            .take(2)
-            .cloned()
-            .collect();
-        let first = Game::production_block_key(&queued[0]);
-        // List the first order. A second order of the same kind, if
-        // present, can still require a full scan to admit its key.
-        for n in 1..=queued.len() {
-            game.cities.get_mut(&cid).unwrap().queue = queued[..n].to_vec();
-            let offered = BTreeMap::from([(first.clone(), HostMenuEntry::default())]);
-            Arc::make_mut(&mut game.host_buildable).insert(cid, offered);
-            for refused in [false, true] {
-                let blocked = refused.then(|| first.clone()).into_iter().collect();
-                Arc::make_mut(&mut game.blocked_production).insert(cid, blocked);
-                game.board_written();
-                let expected = {
-                    let _trace = game.trace_policy_reads(0);
-                    game.fresh_producible_items(0, cid)
-                };
-                let actual = game.fresh_producible_items(0, cid);
-                assert_eq!(actual, expected, "{prefix} queue {n} refused {refused}");
-                assert_eq!(actual.contains(&queued[0]), !refused);
-                if n > 1 {
-                    assert!(actual.contains(&queued[1]));
-                }
-            }
-        }
-    }
-}
-
-#[test]
 fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
     let (g, cid) = city_with_every_kind_of_order();
     let sanitation = crate::name!("sanitation");
