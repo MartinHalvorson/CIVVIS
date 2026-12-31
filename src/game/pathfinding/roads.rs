@@ -305,8 +305,9 @@ impl Game {
         } else {
             PER_TILE
         };
+        let from_the_goal = self.map.ruler(to);
         let ahead = |index: usize| {
-            let across = (self.wdist(tiles[index].pos, to) - range).max(0);
+            let across = (from_the_goal.to(tiles[index].pos) - range).max(0);
             let steps = match tunnels {
                 None => across,
                 Some(tunnels) => {

@@ -67,7 +67,7 @@ impl AdvancedAi {
         if threatened_city.is_none() && !native_menu {
             return false;
         }
-        let visible = g.player_visibility(pid);
+        let visible = g.player_vision_frame(pid);
         let immediate = threatened_city.filter(|cid| {
             g.cities.get(cid).is_some_and(|city| {
                 city.owner == pid
@@ -77,7 +77,7 @@ impl AdvancedAi {
                             && (g.barb_pid == Some(unit.owner) || g.is_at_war(pid, unit.owner))
                             && Self::defender_is_land_military(spec)
                             && g.wdist(unit.pos, city.pos) <= THREATENED_PURCHASE_REACH
-                            && visible.contains(&unit.pos)
+                            && g.sees(&visible, unit.pos)
                     })
             })
         });
@@ -189,12 +189,7 @@ impl AdvancedAi {
     /// capital offered an Archer for 120 Gold. Pella bought it five tiles
     /// away. Only fill an unclaimed emergency slot, using the usual local
     /// price, strength, reserve and cooldown checks above.
-    fn native_unguarded_frontier(
-        &self,
-        g: &Game,
-        pid: usize,
-        visible: &BTreeSet<Pos>,
-    ) -> Option<u32> {
+    fn native_unguarded_frontier(&self, g: &Game, pid: usize, visible: &TileBits) -> Option<u32> {
         if !g
             .players
             .iter()
@@ -210,7 +205,7 @@ impl AdvancedAi {
             if u.owner == pid
                 || !g.is_at_war(pid, u.owner)
                 || !g.host_observed.contains(&u.pos)
-                || !visible.contains(&u.pos)
+                || !g.sees(visible, u.pos)
                 || !Self::defender_is_land_military(&g.rules.units[u.kind])
                 || !g.unit_visible_to(u.id, pid)
             {
@@ -266,7 +261,7 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
-        visible: &BTreeSet<Pos>,
+        visible: &TileBits,
         budget: f64,
     ) -> Option<u32> {
         let majors: BTreeSet<usize> = g
@@ -301,7 +296,7 @@ impl AdvancedAi {
                     && u.hp >= 60
                     && !g.is_embarked(u)
                     && g.host_observed.contains(&u.pos)
-                    && visible.contains(&u.pos)
+                    && g.sees(visible, u.pos)
                     && Self::defender_is_land_military(&g.rules.units[u.kind])
             })
             .collect();

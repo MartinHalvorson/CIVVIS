@@ -48,10 +48,10 @@ def real(value: float) -> str:
 class Value:
     """One operand. `lo` is its text, `hi` the high word's for an i64."""
     __slots__ = ("ty", "lo", "hi", "deps", "mem", "top", "zeros", "cond", "wide", "htop", "sp", "split",
-                 "low", "base", "when", "sites", "back")
+                 "low", "base", "when", "sites", "back", "modulo")
 
     def __init__(self, ty, lo, hi=None, *, deps=None, mem=False, top=W - 1, zeros=0, cond=None, wide=None,
-                 htop=W - 1, sp=False, split=False, low=0, base=None, when=None, sites=NONE, back=False):
+                 htop=W - 1, sp=False, split=False, low=0, base=None, when=None, sites=NONE, back=False, modulo=None):
         self.ty, self.lo, self.hi = ty, lo, hi
         if deps is None:
             deps = frozenset(NAME.findall(lo + (" " + hi if hi else "")))
@@ -69,10 +69,35 @@ class Value:
         self.when = when      # what a condition says of locals: if it holds, if not
         self.sites = sites    # the assignments that left the %W to it
         self.back = back      # likely below zero, or no address at all
+        self.modulo = modulo  # (k, expression, upper bound) equivalent only under a later %k
 
     @property
     def const(self):
         return int(self.lo) if self.ty == I32 and self.lo.isdigit() else None
+
+
+def before_reduction(a: Value, b: Value, op: str) -> tuple[int, str, int] | None:
+    """Postpone inner remainders in a sum or product known not to wrap.
+
+    For example ((x%k)*y+z%k)%k can use (x*y+z)%k. Keep the original
+    expression for every other use. The larger numerator must stay below
+    2^52 so even a division one unit of the numerator short of the next
+    multiple cannot round up to it in Lua's floor-based remainder.
+    """
+    first = a.modulo or b.modulo
+    if first is None or a.wide or b.wide:
+        return None
+    k = first[0]
+
+    def operand(v):
+        return v.modulo[1:] if v.modulo and v.modulo[0] == k else (v.lo, v.top)
+
+    x, u = operand(a)
+    y, v = operand(b)
+    top = u + v if op == "+" else u * v
+    if top < EXACT // 2:
+        return k, f"({x}{op}{y})", top
+    return None
 
 
 def word(n: int) -> Value:
@@ -1088,9 +1113,10 @@ class Function:
             del self.stack[-2:]
             self.push(Value(I32, text, deps=deps, mem=mem, **more))
 
-        def wide(text, least, most, zeros=0):
+        def wide(text, least, most, zeros=0, arithmetic=None):
             if least >= 0 and most < W:
-                done(f"({text})", low=least, top=most, zeros=zeros, base=None if a.sites else base)
+                modulo = before_reduction(a, b, arithmetic) if arithmetic else None
+                done(f"({text})", low=least, top=most, zeros=zeros, base=None if a.sites else base, modulo=modulo)
             elif least > -EXACT and most < EXACT:
                 done(f"({text})", wide=(least, most), zeros=zeros, base=base, sites=a.sites | b.sites,
                      back=a.back or b.back or far)
@@ -1147,7 +1173,8 @@ class Function:
                     self.stack.pop()
                     return
                 if la + n > -EXACT and ha + n < EXACT:
-                    wide(f"{a.lo}+{n}" if n > 0 else f"{a.lo}-{-n}", la + n, ha + n, zeros)
+                    wide(f"{a.lo}+{n}" if n > 0 else f"{a.lo}-{-n}", la + n, ha + n, zeros,
+                         "+" if op == "add" and n > 0 else None)
                     return
             if op == "sub":
                 lb, hb = -hb, -lb
@@ -1161,7 +1188,8 @@ class Function:
                 self.norm(a)
                 self.norm(b)
                 la, ha, lb, hb = 0, W - 1, *((0, W - 1) if op == "add" else (1 - W, 0))
-            wide(f"{a.lo}{'+' if op == 'add' else '-'}{b.lo}", la + lb, ha + hb, zeros)
+            wide(f"{a.lo}{'+' if op == 'add' else '-'}{b.lo}", la + lb, ha + hb, zeros,
+                 "+" if op == "add" else None)
             return
         self.norm(a)
         self.norm(b)
@@ -1170,7 +1198,7 @@ class Function:
                 op, k = "shl", k.bit_length() - 1
             else:
                 if a.top * b.top < EXACT:
-                    wide(f"{a.lo}*{b.lo}", 0, a.top * b.top, min(32, a.zeros + b.zeros))
+                    wide(f"{a.lo}*{b.lo}", 0, a.top * b.top, min(32, a.zeros + b.zeros), "*")
                 elif k is not None and k >= S and a.top * (W - k) < EXACT:
                     wide(f"{a.lo}*-{W - k}", -a.top * (W - k), 0, min(32, a.zeros + b.zeros))
                 elif k is not None:
@@ -1363,7 +1391,11 @@ class Function:
         if op in ("div_u", "rem_u", "div_s", "rem_s"):
             if k and (op[-1] == "u" or (a.top < S and k < S)):
                 if op[:3] == "rem":
-                    done(f"({a.lo}%{k})", top=k - 1)
+                    if a.top < k and not a.mem:
+                        self.stack.pop()
+                        return
+                    reduced = a.modulo if a.modulo and a.modulo[0] == k else (k, a.lo, a.top)
+                    done(f"({reduced[1]}%{k})", top=k - 1, modulo=reduced)
                 else:
                     a = self.atom(2)
                     deps, mem = a.deps, a.mem
