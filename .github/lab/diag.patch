@@ -1,166 +1,65 @@
-diff --git a/src/game/city/citizens/kept_ground.rs b/src/game/city/citizens/kept_ground.rs
-index b431f474b6..818386a020 100644
---- a/src/game/city/citizens/kept_ground.rs
-+++ b/src/game/city/citizens/kept_ground.rs
-@@ -110,6 +110,80 @@ impl Kept {
-             && self.stands_on(&game.map.tiles)
-     }
+diff --git a/src/game/pathfinding/roads.rs b/src/game/pathfinding/roads.rs
+index acd2eca4a2..8c675c5fce 100644
+--- a/src/game/pathfinding/roads.rs
++++ b/src/game/pathfinding/roads.rs
+@@ -26,6 +26,15 @@ const PER_TILE_WITH_MODERN_ROADS: u32 = 6;
+ /// The least Movement any unit has on any ground, and the least a step off the roads costs.
+ const ONE_MOVE: u32 = 4;
  
-+    fn why(&self, game: &Game, city: &City, asked: &Asked, bonuses: &CityTileBonuses) -> String {
-+        let mut why = String::new();
-+        let old = &self.asked;
-+        for (name, differs) in [
-+            ("base", old.base != asked.base),
-+            ("owner", old.owner != asked.owner),
-+            ("knowledge", old.knowledge != asked.knowledge),
-+            ("center", old.center != asked.center),
-+            ("range", old.range != asked.range),
-+            ("owned", self.owned != city.owned_tiles),
-+            ("civ", self.civ != game.players[city.owner].civ),
-+            (
-+                "deposits",
-+                !(self.deposits.iter())
-+                    .all(|&(it, seen)| game.resource_visible_to(city.owner, it) == seen),
-+            ),
-+            ("bonuses", !self.bonuses.pays_like(bonuses)),
-+        ] {
-+            if differs {
-+                why.push('+');
-+                why.push_str(name);
-+            }
-+        }
-+        let tiles = game.map.tiles.values().as_slice();
-+        let stamps = game.map.tiles.stamps();
-+        let moved = self
-+            .patches
-+            .iter()
-+            .filter(|p| stamps.get(p.at) != Some(&p.stamp))
-+            .count();
-+        for (index, was) in &self.ground {
-+            let Some(now) = tiles.get(*index) else {
-+                why.push_str("+gone");
-+                continue;
-+            };
-+            if now.pos == was.pos && now.same_contents(was) {
-+                continue;
-+            }
-+            let what = if now.pos != was.pos {
-+                "pos"
-+            } else if now.terrain != was.terrain {
-+                "terrain"
-+            } else if now.feature != was.feature {
-+                "feature"
-+            } else if now.resource != was.resource {
-+                "resource"
-+            } else if now.improvement != was.improvement {
-+                "improvement"
-+            } else if now.pillaged != was.pillaged {
-+                "pillaged"
-+            } else if now.district != was.district {
-+                "district"
-+            } else if now.district_foundation.is_some() != was.district_foundation.is_some() {
-+                "foundation"
-+            } else if now.owner_city != was.owner_city {
-+                "ownercity"
-+            } else if now.road != was.road || now.pillaged_road != was.pillaged_road {
-+                "road"
-+            } else if now.storm != was.storm {
-+                "storm"
-+            } else {
-+                "else"
-+            };
-+            let own = now.owner_city == Some(city.id);
-+            why.push_str(if own { "+own_" } else { "+near_" });
-+            why.push_str(what);
-+        }
-+        if why.is_empty() {
-+            why.push_str("holds");
-+        }
-+        why.push_str(&format!(" m{moved}/{}", self.patches.len()));
-+        why
-+    }
++/// The first planner functions above this one.
++fn asked_by() -> String {
++    let trace = std::backtrace::Backtrace::force_capture().to_string();
++    let ai = trace.lines().filter(|line| line.contains("civvis::ai"));
++    let names = ai.map(|line| line.rsplit("::").take(2).collect::<Vec<_>>());
++    let names = names.map(|parts| parts.into_iter().rev().collect::<Vec<_>>().join("::"));
++    names.take(4).collect::<Vec<_>>().join("<").replace(' ', "")
++}
 +
-     fn stands_on(&mut self, map: &TileGrid) -> bool {
-         let stamps = map.stamps();
-         let tiles = map.values().as_slice();
-@@ -211,6 +285,23 @@ impl Game {
-             && bonuses
-                 .get_or_insert_with(|| self.city_tile_bonuses(city, cs_mask))
-                 .pays_by_the_ground();
-+        if self.turn >= 110 && !may_keep {
-+            let why = if self.query_memo.policy_reads_on.get() {
-+                "traced"
-+            } else if asked.as_deref().is_some_and(is_known) {
-+                "known"
-+            } else if city.keepsakes.breathtaking_gold != 0 {
-+                "keepsake"
-+            } else {
-+                bonuses.as_ref().map_or("none", |bonuses| bonuses.why_not())
-+            };
+ /// No tile comes before the first.
+ const NONE: u32 = u32::MAX;
+ 
+@@ -406,11 +415,13 @@ impl Game {
+         roads.queue.held = (kind, kind);
+         roads.queue.wait(kind, least, start as u32);
+         let mut end = None;
++        let mut looked = 0u32;
+         while let Some((kind, spent, at)) = roads.queue.next() {
+             let at = at as usize;
+             if reached[at].spent != spent {
+                 continue;
+             }
++            looked += 1;
+             let from = &tiles[at];
+             if kind as u32 + least == spent {
+                 end = Some(at);
+@@ -561,7 +572,29 @@ impl Game {
+             }
+         }
+         roads.prices.push(prices);
+-        end.map(|at| roads.road_to(at, tiles))
++        let road = end.map(|at| roads.road_to(at, tiles));
++        if self.turn >= 110 {
++            let far = self.wdist(here.pos, to);
++            let (steps, spent) = end.map_or((0, 0), |at| {
++                (roads.reached[at].steps, roads.reached[at].spent - least)
++            });
 +            eprintln!(
-+                "WHY t{} c{} no-{why} R{}",
++                "ROAD t{} p{} u{} {} far{far} r{range} looked{looked} {} s{steps} q{spent} to{},{} from{},{} w{} pt{per_tile} tun{} by{}",
 +                self.turn,
-+                city.id,
-+                self.rules.id()
++                unit.owner,
++                uid,
++                unit.kind,
++                if road.is_some() { "found" } else { "none" },
++                to.0,
++                to.1,
++                here.pos.0,
++                here.pos.1,
++                u8::from(tables.is_water(here)),
++                u8::from(tunnels.is_some()),
++                asked_by(),
 +            );
 +        }
-         let Some(paid) = bonuses.as_ref().filter(|_| may_keep) else {
-             self.work_tiles_afresh(city, bonuses, cs_mask, asked, false, work);
-             return;
-@@ -219,9 +310,23 @@ impl Game {
-         let place = (self.rules.id(), city.id);
-         let holds = LISTS.with(|lists| {
-             let mut lists = lists.borrow_mut();
-+            let size = lists.len();
-             let Some(kept) = lists.get_mut(&place) else {
-+                if self.turn >= 110 {
-+                    eprintln!(
-+                        "WHY t{} c{} new-{} R{}",
-+                        self.turn,
-+                        city.id,
-+                        size,
-+                        self.rules.id()
-+                    );
-+                }
-                 return false;
-             };
-+            if self.turn >= 110 {
-+                let why = kept.why(self, city, &key, paid);
-+                eprintln!("WHY t{} c{} {why} R{}", self.turn, city.id, self.rules.id());
-+            }
-             let holds = kept.holds(self, city, &key, paid);
-             if holds {
-                 work.extend_from_slice(&kept.tiles);
-diff --git a/src/game/city/tile_yields.rs b/src/game/city/tile_yields.rs
-index 5290e85668..3506f58e4d 100644
---- a/src/game/city/tile_yields.rs
-+++ b/src/game/city/tile_yields.rs
-@@ -348,6 +348,28 @@ impl CityTileBonuses {
-             && !(self.governor.as_ref()).is_some_and(|governor| governor.forestry_gold != 0.0)
++        road
      }
  
-+    pub(super) fn why_not(&self) -> &'static str {
-+        if self.empire.great_mountains {
-+            "mountains"
-+        } else if self.empire.leader_land.is_some() {
-+            "leaderland"
-+        } else if self
-+            .pantheon
-+            .as_ref()
-+            .is_some_and(|row| row.ground.is_some())
-+        {
-+            "pantheonground"
-+        } else if self
-+            .pantheon
-+            .as_ref()
-+            .is_some_and(|row| row.breathtaking_appeal_faith != 0.0)
-+        {
-+            "breathtaking"
-+        } else {
-+            "forestry"
-+        }
-+    }
-+
-     /// Whether a tile gets the same of both.
-     pub(super) fn pays_like(&self, other: &Self) -> bool {
-         // Which tiles stand beside something that pays is read from the map with the tile.
+     /// `uid` asked for another road and was answered without a search: the one kept for it is no
