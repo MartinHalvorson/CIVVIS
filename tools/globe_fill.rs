@@ -103,13 +103,13 @@ unsafe fn weighted(texels: v128, fa: i32, fb: i32) -> v128 {
 }
 
 /// Lay two premultiplied colours over their backgrounds. Each half has
-/// its own opacity. The output becomes opaque when written.
+/// its own opacity. Clamp before another layer or with the final
+/// saturating store. The sum of two bytes fits a signed lane.
 #[inline(always)]
 unsafe fn blend(ink: v128, c: v128) -> v128 {
     let alpha = i16x8_shuffle::<3, 3, 3, 3, 7, 7, 7, 7>(ink, ink);
     let rest = i16x8_sub(i16x8_sub(i16x8_splat(256), alpha), u16x8_shr(alpha, 7));
-    let sum = i16x8_add(u16x8_shr(i16x8_mul(c, rest), 8), ink);
-    i16x8_min(sum, i16x8_splat(255))
+    i16x8_add(u16x8_shr(i16x8_mul(c, rest), 8), ink)
 }
 
 /// For a single mark or edge pixel only the lower half is used.
@@ -299,17 +299,17 @@ unsafe fn together(
         return true;
     }
     let (mut low, mut high) = (u16x8_extend_low_u8x16(bare), u16x8_extend_high_u8x16(bare));
+    // Finish the horizontal interpolation for two pixels together.
+    let pair = |a: v128, b: v128| {
+        let left = i64x2_shuffle::<0, 2>(a, b);
+        let right = i64x2_shuffle::<1, 3>(a, b);
+        u16x8_shr(i16x8_add(left, right), 8)
+    };
     if inked {
-        // Add left to right for two pixels at once. Keep them paired until
-        // the store unless a mark needs to be painted on individual pixels.
+        // A mark may still go over these lines.
         let sample = |i: usize| weighted(texels[i], p[i] & 15, q[i] & 15);
-        let pair = |a: v128, b: v128| {
-            let left = i64x2_shuffle::<0, 2>(a, b);
-            let right = i64x2_shuffle::<1, 3>(a, b);
-            u16x8_shr(i16x8_add(left, right), 8)
-        };
-        low = blend(pair(sample(0), sample(1)), low);
-        high = blend(pair(sample(2), sample(3)), high);
+        low = i16x8_min(blend(pair(sample(0), sample(1)), low), i16x8_splat(255));
+        high = i16x8_min(blend(pair(sample(2), sample(3)), high), i16x8_splat(255));
     }
     let single = one && kinds & 2 == 0;
     if single && kinds != 0 {
@@ -340,37 +340,45 @@ unsafe fn together(
                 f32x4_le(u, f32x4_splat(most)),
             ));
             if on != 0 {
-                let whole = i32x4_trunc_sat_f32x4(u);
-                let part = i32x4_trunc_sat_f32x4(f32x4_mul(
-                    f32x4_sub(u, f32x4_convert_i32x4(whole)),
-                    f32x4_splat(16.0),
-                ));
-                let (mut iu, mut fa) = ([0i32; 4], [0i32; 4]);
-                v128_store(iu.as_mut_ptr() as *mut v128, whole);
-                v128_store(fa.as_mut_ptr() as *mut v128, part);
+                // A point on the sheet is positive and bounded by the slot.
+                // Scaling by 16 is exact. The low four bits give the fraction.
+                let scaled = i32x4_trunc_sat_f32x4(f32x4_mul(u, f32x4_splat(16.0)));
+                let mut texel = [0i32; 4];
+                v128_store(texel.as_mut_ptr() as *mut v128, scaled);
                 let iv = v as i32;
                 let fb = ((v - iv as f32) * 16.0) as i32;
                 let wide = (f.sheet_wide >> level) as usize;
                 let row = ((*f.slot_y.add(cell) >> level) + iv) as usize;
                 let column = *f.slot_x.add(cell) >> level;
                 let from = (*f.sheet.get_unchecked(level)).add(row * wide);
-                let dim = if kinds & 4 != 0 { 133 } else { 256 }; // .52: out of sight
-                let mut c = [
-                    low,
-                    i64x2_shuffle::<1, 1>(low, low),
-                    high,
-                    i64x2_shuffle::<1, 1>(high, high),
-                ];
-                for i in 0..4 {
-                    if on & (1 << i) != 0 {
-                        let texels = four(from.add((column + iu[i]) as usize), wide);
-                        if v128_any_true(texels) {
-                            c[i] = laid(texels, fa[i], fb, dim, c[i]);
-                        }
+                let dim = if kinds & 4 != 0 { 133 } else { 256 };
+                // A pixel off the mark is transparent. Never read outside
+                // the slot. Its four fraction bits still give a valid weight.
+                let sample = |i: usize| {
+                    if on & (1 << i) == 0 {
+                        i32x4_splat(0)
+                    } else {
+                        four(from.add((column + (texel[i] >> 4)) as usize), wide)
                     }
+                };
+                let touched = [sample(0), sample(1), sample(2), sample(3)];
+                if v128_any_true(v128_or(
+                    v128_or(touched[0], touched[1]),
+                    v128_or(touched[2], touched[3]),
+                )) {
+                    let apply = |i: usize, c: v128| {
+                        let mut ink = pair(
+                            weighted(touched[i], texel[i] & 15, fb),
+                            weighted(touched[i + 1], texel[i + 1] & 15, fb),
+                        );
+                        if dim != 256 {
+                            ink = u16x8_shr(i16x8_mul(ink, i16x8_splat(dim as i16)), 8);
+                        }
+                        blend(ink, c)
+                    };
+                    low = apply(0, low);
+                    high = apply(2, high);
                 }
-                low = i64x2_shuffle::<0, 2>(c[0], c[1]);
-                high = i64x2_shuffle::<0, 2>(c[2], c[3]);
             }
         }
     }
