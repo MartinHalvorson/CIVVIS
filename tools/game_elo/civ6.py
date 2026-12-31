@@ -15,10 +15,13 @@ The reading is `fit.py`'s and so are the functions. What differs is what is know
   is read from the empire they built: which level builds one like it. CIVVIS stands in
   for every person who plays to win, read the same way: it wins far more often than an
   AI with the same board, by the `person` term and, in a crowd, by `crowd` for each.
+  Every rival CIVVIS plays has that term too: the forecast adds it, the fit has none.
 * Whoever wins has played at least as well as the strongest player they beat, however
   small their empire was: a win is worth no less than that one's rating.
 * No clock says when a player wins, so the tourists it still needs, its points in the
   Congress and its launches stand beside its size. The phase goes by the turn alone.
+* The one exception is an expedition under way: the rankings show how far it is and how
+  fast, and nothing short of another victory stops it. `ARRIVAL` says what it is worth.
 * A rival nobody has met yet is taken for the mean of the met ones, and before anybody
   is met a reading is only what the player's own empire suggests.
 * Civ VI shows nobody a rival's production, so it counts only in what the player's own
@@ -66,6 +69,11 @@ EVERY = 5
 SIZES = (2, 6)
 #: How many games one rating for CIVVIS at every level counts for beside a level's own.
 START_PULL = 60.0
+#: An expedition under way: how sure one arriving this turn is of the win, by how many
+#: turns that wanes, and by how many the first is ahead of the next. Measured on 118
+#: games of November and December 2026 that ended late, every turn of them, 89 with an
+#: expedition: the log loss on those boards fell from 0.620 to 0.565 on games left out.
+ARRIVAL = [0.99, 10.0, 1.0]
 #: The first day whose games are read: CIVVIS was weaker in those before.
 SINCE = "20261201"
 
@@ -75,6 +83,12 @@ SINCE = "20261201"
 
 def number(value) -> float:
     return float(value) if isinstance(value, (int, float)) else float(len(value)) if isinstance(value, (list, dict)) else 0.0
+
+
+def arrives(row: dict) -> float | None:
+    """Turns until this player's expedition arrives at the speed shown, if one is under way."""
+    points, needed, speed = (number(row.get(f"science_victory_points{part}")) for part in ("", "_needed", "_per_turn"))
+    return math.ceil(max(needed - max(points, 0.0), 0.0) / speed) if needed > 0 and speed > 0 else None
 
 
 def seat_of(row: dict, production, cities=None) -> dict:
@@ -90,7 +104,8 @@ def seat_of(row: dict, production, cities=None) -> dict:
             "diplomacy": number(row.get("dvp")),
             "tourists": number(row.get("foreign_tourists")) / max(number(row.get("culture_tourists_required")), 1.0),
             "space": len(row.get("science_projects") or []) / 4
-            + number(row.get("science_victory_points")) / max(number(row.get("science_victory_points_needed")), 1.0)}
+            + number(row.get("science_victory_points")) / max(number(row.get("science_victory_points_needed")), 1.0),
+            "arrives": arrives(row)}
 
 
 def take(ledger: str, out: Path) -> None:
@@ -176,6 +191,7 @@ class Recorded:
         self.winner = np.array([game["winner"] for game in games])
         self.dealt = np.array([[seat < game["players"] for seat in range(self.most)] for game in games])
         self.inputs, self.met = np.full((*shape, len(INPUTS)), np.nan), np.zeros(shape, bool)
+        self.arrives = np.full(shape, np.inf)
         self.whole, seen = np.zeros(shape, bool), {}
         self.out = np.zeros(shape, bool)
         for at, (index, sample) in enumerate(rows):
@@ -183,6 +199,8 @@ class Recorded:
                 if told and told["cities"] is not None:
                     self.met[at, seat] = seen[index, seat] = True
                     self.whole[at, seat] = told["production"] is not None
+                    if told.get("arrives") is not None:
+                        self.arrives[at, seat] = told["arrives"]
                     self.inputs[at, seat] = [
                         *(math.log(max(told[name] or 0.0, 0.0) + floor) for name, floor in FLOORS.items()),
                         *(min(told[name], 2.0) for name in SHARES)]
@@ -328,7 +346,44 @@ def read(data: Recorded, model: dict, seat: int, rows: np.ndarray) -> dict:
     return {"own": own, "chance": chance, "delta": moved(chance, stands), "final": moved(won, last)}
 
 
+def arriving(arrives: np.ndarray, numbers) -> np.ndarray:
+    """How sure each player is to win by the expedition it has under way."""
+    sure, wanes, margin = numbers
+    first = arrives.min(1, keepdims=True)
+    under_way = np.isfinite(first)
+    first = np.where(under_way, first, 0.0)
+    near = np.where(np.isfinite(arrives), np.exp(-(arrives - first) / margin), 0.0)
+    return np.where(under_way, sure * np.exp(-first / wanes) * near / np.maximum(near.sum(1, keepdims=True), 1e-300), 0.0)
+
+
 # --- what comes of it ----------------------------------------------------------
+
+
+def report_arrival(data: Recorded, model: dict) -> None:
+    """What `ARRIVAL` makes of the boards with an expedition under way, each game as much
+    as another, and the numbers that would do best."""
+    rows = np.flatnonzero(np.isfinite(data.arrives).any(1) & data.faced)
+    if not len(rows):
+        return
+    games, elo = data.game[rows], data.elo[data.game[rows]].copy()
+    elo[:, 0] = suggested(data, model, 0, rows)[0]
+    board = np.nan_to_num(shares(data.wide(elo, 0, rows) @ model["win"], data.alive[rows])[1])
+    won, weight = data.winner[games], 1.0 / np.bincount(games)[games]
+
+    def loss(numbers) -> float:
+        due = arriving(data.arrives[rows], numbers) if numbers else np.zeros_like(board)
+        chance = (due + (1 - due.sum(1, keepdims=True)) * board)[np.arange(len(rows)), won]
+        return -(np.log(np.clip(chance, 1e-3, 1)) * weight).sum() / weight.sum()
+
+    tried = [[0.99, wanes, margin] for wanes in (5.0, 7.0, 10.0, 14.0, 20.0, 30.0) for margin in (0.5, 1.0, 2.0, 4.0)]
+    best = min(tried, key=loss)
+    print(f"\nan expedition under way, {len(set(games))} games: log loss {loss(None):.3f} by the board alone,"
+          f" {loss(ARRIVAL):.3f} with {ARRIVAL}, {loss(best):.3f} with the best tried, {best}")
+    first, due = data.arrives[rows].min(1), data.arrives[rows].argmin(1)
+    for low, high in ((0, 1), (2, 5), (6, 12), (13, 25)):
+        mine = (first >= low) & (first <= high)
+        if mine.any():
+            print(f"  first due in {low:2} to {high:2} turns: it won {(won == due)[mine].mean():.2f} of {mine.sum()} boards")
 
 
 def held_out(data: Recorded, seat: int) -> dict:
@@ -430,6 +485,8 @@ def as_lua(model: dict) -> str:
              f"    floors = {row(model['floors'].values())}, halfWay = {model['half_way']:g},",
              f"    winGain = {model['win_gain']:g}, placeGain = {model['place_gain']:g}, placeScale = {model['place_scale']:g},"
              f" ramp = {model['ramp']:g}, newcomer = {model['newcomer']:g},",
+             "    -- An expedition under way: how sure one arriving now is of the win, by how many turns that wanes, and the margin between two.",
+             f"    arrival = {row(model['arrival'])},",
              "    -- The rating, those figures without production, playing to win, and that by the number of rivals.",
              "    -- In the opening, then at the end.",
              f"    win = {{{halves('win')}}},", f"    order = {{{halves('order')}}},",
@@ -466,13 +523,14 @@ def main() -> int:
         report(data, players)
     report_start(data)
     whole = fit_all(data, np.ones(len(data.games), bool))
+    report_arrival(data, whole)
     names = ["elo", *np.array(INPUTS)[PUBLIC], "person", "crowd"]
     for label in ("win", "order"):
         for half, part in zip(("opening", "end"), whole[label].reshape(2, -1)):
             print(f"{label:>6} {half:8}" + " ".join(f"{name} {value:.2f}" for name, value in zip(names, part)))
     model = {"games": len(data.games), "floors": FLOORS, "half_way": HALF_WAY, "win_gain": WIN_GAIN,
              "place_gain": PLACE_GAIN, "place_scale": PLACE_SCALE, "ramp": RAMP, "newcomer": NEWCOMER,
-             "win": rounded(whole["win"], 3), "order": rounded(whole["order"], 3),
+             "arrival": ARRIVAL, "win": rounded(whole["win"], 3), "order": rounded(whole["order"], 3),
              "knots": KNOTS, "unsure": rounded(whole["unsure"], 0),
              "start": [[players, rounded(above, 0)] for players, above in fit_start(data, np.ones(len(data.games), bool))],
              "play": [rounded(row, 1) for row in whole["play"].reshape(len(KNOTS), -1)]}

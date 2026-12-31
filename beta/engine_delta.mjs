@@ -27,16 +27,17 @@
 //   extra  the new file's own bytes
 //   gaps   the old file's bytes that no add reads
 //
-// `gaps` is what makes a difference work both ways: with it and the new file
-// the old one can be written back out (`invert`). A build has only the site
-// to learn the old engines from, and the site keeps one engine a lane, so
-// each build rebuilds the older engines from the live one and the
-// differences beside it, and takes its own differences from those.
-//
 // A browser has the old engine and no use for `gaps`, so the file it takes
-// has none and they lie beside it in one of their own (`split`): between
-// the front page's engine and the test lane's of 2026-12-23 they were 0.96
-// of the 2.70 MB a visit would have downloaded.
+// has none (`split`): between the front page's engine and the test lane's of
+// 2026-12-23 they were 0.96 of the 2.70 MB a visit would have downloaded.
+//
+// A build has only the site to learn the old engines from, so a lane carries
+// them too, each packed in a file of its own (`<id>.engine.gz`, 6 MB) that no
+// page asks for. Until 2026-12-31 it had the gaps of each difference in their
+// place, with which the old engine can be written back out of the new one
+// (`invert`). Those were new files with every build, and with the differences
+// they left room for two or three engines, half a day of the front page. An
+// engine's own file is the same in every build, so it is uploaded once.
 //
 // Part of what is sent is only calls and data addresses that moved. Moving
 // them in the old engine first, by a map sent along, was measured on
@@ -46,13 +47,18 @@
 // browser, and was not worth that.
 //
 // A whole difference is as much to wait for as the first part a visit that
-// holds nothing plays on (beta/engine_halves.mjs): 2.0 MB of either from one
+// holds nothing plays on (beta/engine_halves.mjs): 2 MB of either from one
 // build of the front page to the next. So a lane that has its engine in parts
-// has two more for each of the older engines: what turns that engine into this
-// one's first part, 0.9 MB, on which the world plays, and what turns the two
-// into the engine that goes on from there, 1.4 MB. Together they are a sixth
-// more than the whole difference, which stays what a page takes that opens on
-// no baked world, and what the next build learns the old engine from.
+// has some more for each of the older engines: what turns that engine into this
+// one's first part, on which the world plays, then into each other that is cut
+// to a world's first turns, and last into the engine that goes on from there.
+// Together they are a sixth more than the whole difference, which stays what a
+// page takes that opens on no baked world.
+//
+// An engine of some days ago has only the first of those, 0.9 to 1.1 MB where
+// the first part is 1.7 (2026-12-31, engines 17 to 72 hours old), and a page
+// goes on from it with the parts a first visit takes. It is as soon under way,
+// and the lane has one file for it in place of four.
 //
 // usage: node beta/engine_delta.mjs <lane> [site]
 //
@@ -61,7 +67,7 @@
 // (`CIVVIS_SITE`, default https://civvis.ai/). The differences go to
 // `<lane>/assets/engine-deltas/`, with an `index.json` for the next build,
 // and the `ENGINE_DELTAS = null` placeholder in `shim.js` becomes the table
-// of them. Nothing is written unless every difference was applied by the
+// of them (`ENGINE_STARTS` and `ENGINE_FIRSTS` those of the ones in parts). Nothing is written unless every difference was applied by the
 // lane's own `worker.js` here and gave back this engine.
 
 import crypto from "node:crypto";
@@ -71,12 +77,13 @@ import { promisify } from "node:util";
 import vm from "node:vm";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { FOLDER as PARTS, LIMITS, STRETCHES, comesBack, engineOf } from "./engine_halves.mjs";
+import { FOLDER as IN_PARTS, PARTS, STRETCHES, comesBack, engineOf } from "./engine_halves.mjs";
 
 export const MAGIC = "CVD1";
 export const FOLDER = "assets/engine-deltas";
 export const PLACEHOLDER = "const ENGINE_DELTAS = null;";
 export const STARTS = "const ENGINE_STARTS = null;";
+export const FIRSTS = "const ENGINE_FIRSTS = null;";
 
 // ------------------------------------------------------------------- bytes
 
@@ -413,6 +420,9 @@ const isVersion = (text) => typeof text === "string" && /^[0-9a-f]{64}$/.test(te
 // from one of them, and one browser visits both, so every build carries
 // differences from the engines of both.
 const LANES = ["", "test/"];
+// How many of a lane's engines are kept, the newest: three days of the front
+// page, which has a new one every six hours, and some hours of the test lane.
+const KEEP = { "": 12, "test/": 4 };
 
 async function fetched(url) {
   for (let attempt = 0; ; attempt++) {
@@ -462,7 +472,7 @@ function past(lane, lanes, keep) {
 }
 
 export async function publish(lanePath, site, options = {}) {
-  const keep = options.keep ?? 8;
+  const keep = (lane) => options.keep ?? KEEP[lane];
   const budget = options.budget ?? 8 * 1048576;
   const ceiling = options.ceiling ?? null;
   const say = options.say ?? (() => {});
@@ -483,34 +493,45 @@ export async function publish(lanePath, site, options = {}) {
   const version = sha256(engine);
   // What the first part has, if the lane has its engine in parts and a page
   // that knows what to do with a difference to it.
-  const kept = path.join(lanePath, PARTS, STRETCHES);
+  const kept = path.join(lanePath, IN_PARTS, STRETCHES);
   const start = fs.existsSync(kept) && shim.includes(STARTS)
     ? comesBack(engineOf(engine), new Uint8Array(fs.readFileSync(kept))) : null;
   fs.rmSync(kept, { force: true });
 
   const lanes = (await Promise.all(LANES.map((lane) => live(site, lane)))).filter(Boolean);
-  // An old engine's bytes: the live engine itself, or the live engine with
-  // one of its differences run backwards. The site sends a difference in
+  // An old engine's bytes: the live engine itself, or its own file, or the
+  // live engine with one of its differences run backwards. The site sends a difference in
   // gzip, or, to what reads brotli, as its own bytes packed on the way
   // (`DELTA` in `_worker.js`), and `fetch` reads brotli. From 2026-12-22 to
   // the 23rd every one was unzipped here, those that came as themselves
   // failed with nothing said, and the older engines went out of the past for
   // good: the front page carried no difference in most builds, and a visit
   // back to it downloaded 4 MB. So a failure is a warning on the run.
-  const rebuilt = new Map();
+  const rebuilt = new Map(), asSent = new Map();
   const bytesOf = async (wanted) => {
     if (rebuilt.has(wanted)) return rebuilt.get(wanted);
     let bytes = null;
     for (const found of lanes) {
       if (found.version === wanted) { bytes = found.engine; break; }
-      const entry = found.index?.deltas?.[wanted];
-      if (!entry || typeof entry.file !== "string" || !/^[0-9a-f]+\.bin\.gz$/.test(entry.file)) continue;
+      const itself = found.index?.engines?.[wanted], entry = found.index?.deltas?.[wanted];
+      const named = (file, kind) => file && typeof file.file === "string" && new RegExp(`^[0-9a-f]+\\.${kind}\\.gz$`).test(file.file);
+      if (!named(itself, "engine") && !named(entry, "bin")) continue;
       try {
-        const taken = async ({ file, v }) => {
+        const sent = async ({ file, v }) => {
           const packed = await fetched(new URL(`${found.lane}${FOLDER}/${file}?v=${v}`, site));
           if (!packed) throw new Error("the site does not have it");
-          return unzipped(packed);
+          return packed;
         };
+        const taken = async (file) => unzipped(await sent(file));
+        if (named(itself, "engine")) {
+          const packed = await sent(itself), old = unzipped(packed);
+          if (sha256(old) !== wanted) throw new Error("it is another engine");
+          // The same file again: nothing to pack, and nothing to upload.
+          if (packed !== old) asSent.set(wanted, packed);
+          bytes = old;
+          break;
+        }
+        // From a build before 2026-12-31's evening, which had no such file.
         // One published before 2026-12-24 has its gaps within.
         const apart = entry.gaps && /^[0-9a-f]+\.gaps\.gz$/.test(entry.gaps.file) ? taken(entry.gaps) : null;
         const [delta, gaps] = await Promise.all([taken(entry), apart]);
@@ -530,9 +551,9 @@ export async function publish(lanePath, site, options = {}) {
 
   // Newest of each lane first, a lane at a time by turns, so that what the
   // budget leaves out is the oldest of both.
-  const history = Object.fromEntries(LANES.map((lane) => [lane, past(lane, lanes, keep)]));
+  const history = Object.fromEntries(LANES.map((lane) => [lane, past(lane, lanes, keep(lane))]));
   const wanted = [];
-  for (let depth = 0; depth < keep; depth++) {
+  for (let depth = 0; depth < Math.max(...LANES.map(keep)); depth++) {
     for (const lane of LANES) {
       const from = history[lane][depth];
       if (from && from !== version && !wanted.includes(from)) wanted.push(from);
@@ -551,6 +572,8 @@ export async function publish(lanePath, site, options = {}) {
 
   const deltas = {};
   const starts = {};
+  const firsts = {};
+  const engines = {};
   const copies = [];
   let spent = 0;
   // A brotli copy of a difference's own bytes, beside its `.bin.gz`, when it is
@@ -571,82 +594,82 @@ export async function publish(lanePath, site, options = {}) {
   };
   // A start is worth its files while it is clearly less than the first part as
   // it is, which a visit takes that holds nothing.
-  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.first, { level: 6 }).length * 0.9) : 0;
-  const startFrom = async (from, old, lies) => {
-    const [first, second] = start.from(old, lies);
-    const both = new Uint8Array(old.length + start.first.length);
-    both.set(old);
-    both.set(start.first, old.length);
-    if (Buffer.compare(apply(old, first), start.first) !== 0 || Buffer.compare(apply(both, second), start.second) !== 0) {
-      throw new Error(`worker.js does not make this engine's parts from ${from.slice(0, 16)} and their differences`);
-    }
-    const sent = await Promise.all([first, second].map((delta) => gzipAsync(delta, { level: 9 })));
+  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.parts[0], { level: 6 }).length * 0.9) : 0;
+  const startFrom = async (from, old, lies, whole) => {
+    const files = start.from(old, lies).slice(0, whole ? undefined : 1);
+    let held = old;
+    files.forEach((delta, at) => {
+      if (Buffer.compare(apply(held, delta), start.parts[at]) !== 0) {
+        throw new Error(`worker.js does not make this engine's parts from ${from.slice(0, 16)} and their differences`);
+      }
+      held = Buffer.concat([held, start.parts[at]]);
+    });
+    const sent = await Promise.all(files.map((delta) => gzipAsync(delta, { level: 9 })));
     if (sent[0].length > mostToFirst) return;
-    const names = ["first", "second"].map((part) => `${from.slice(0, 16)}.${part}`);
+    fs.mkdirSync(folder, { recursive: true });
+    const names = files.map((_, at) => `${from.slice(0, 16)}.${PARTS[at]}`);
     names.forEach((name, at) => fs.writeFileSync(path.join(folder, `${name}.bin.gz`), sent[at]));
-    starts[from] = {
-      parts: names.map((name, at) => `${FOLDER}/${name}.bin.gz?v=${sha256(sent[at]).slice(0, 16)}`),
-      bytes: [first.length, second.length],
-    };
-    copies.push(Promise.all([first, second].map((delta, at) => brotliBeside(delta, names[at], sent[at])))
-      .then((said) => `   ${from.slice(0, 16)}: ${said[0]} to the first part, and ${said[1]} to the rest`));
+    const versions = sent.map((packed) => sha256(packed).slice(0, 16));
+    if (whole) {
+      starts[from] = {
+        parts: names.map((name, at) => `${FOLDER}/${name}.bin.gz?v=${versions[at]}`),
+        bytes: files.map((delta) => delta.length),
+      };
+    } else firsts[from.slice(0, 16)] = [versions[0], files[0].length];
+    copies.push(Promise.all(files.map((delta, at) => brotliBeside(delta, names[at], sent[at])))
+      .then((said) => `   ${from.slice(0, 16)}, ${whole ? "in parts" : "the first part alone"}: ${said.join(", then ")}`));
   };
   for (let idx = 0; idx < wanted.length; idx++) {
     const from = wanted[idx];
     const old = fetchedOlds[idx];
     if (!old) { say(`   ${from.slice(0, 16)}: its engine could not be had from the site`); continue; }
-    const made = make(old, engine), { forward: delta, gaps } = split(made);
+    const made = make(old, engine), { forward: delta } = split(made);
     if (sha256(apply(old, delta)) !== version) {
       throw new Error(`worker.js does not make this engine from ${from.slice(0, 16)} and its difference`);
     }
-    if (sha256(invert(engine, delta, gaps)) !== from) {
-      throw new Error(`the difference from ${from.slice(0, 16)} does not run backwards`);
-    }
-    const [packed, beside] = await Promise.all([
+    const [packed, itself] = await Promise.all([
       gzipAsync(delta, { level: 9 }),
-      gzipAsync(gaps, { level: 9 }),
+      asSent.get(from) ?? gzipAsync(old, { level: 9 }),
     ]);
-    // Past the budget, the older engines go without.
-    if (packed.length > most || spent + packed.length + beside.length > budget) {
-      say(`   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes, left out`);
-      continue;
-    }
-    spent += packed.length + beside.length;
-    const file = `${from.slice(0, 16)}.bin.gz`;
-    const besideFile = `${from.slice(0, 16)}.gaps.gz`;
     fs.mkdirSync(folder, { recursive: true });
-    fs.writeFileSync(path.join(folder, file), packed);
-    fs.writeFileSync(path.join(folder, besideFile), beside);
-    deltas[from] = {
-      file, v: sha256(packed).slice(0, 16), bytes: packed.length,
-      gaps: { file: besideFile, v: sha256(beside).slice(0, 16) },
-    };
-    copies.push(brotliBeside(delta, from.slice(0, 16), packed)
-      .then((said) => `   ${from.slice(0, 16)}: ${said}, and ${beside.length.toLocaleString("en-US")} kept for the next build`));
-    if (start) {
-      await startFrom(from, old, stretches(made)).catch((error) =>
-        say(`::warning title=A visit back waits for a whole difference::${from.slice(0, 16)}: ${error.message}`));
+    const engineFile = `${from.slice(0, 16)}.engine.gz`;
+    fs.writeFileSync(path.join(folder, engineFile), itself);
+    engines[from] = { file: engineFile, v: sha256(itself).slice(0, 16) };
+    // Past the budget, the older engines go without the whole difference.
+    const whole = packed.length <= most && spent + packed.length <= budget;
+    if (whole) {
+      spent += packed.length;
+      const file = `${from.slice(0, 16)}.bin.gz`;
+      fs.writeFileSync(path.join(folder, file), packed);
+      deltas[from] = { file, v: sha256(packed).slice(0, 16), bytes: packed.length };
+      copies.push(brotliBeside(delta, from.slice(0, 16), packed).then((said) => `   ${from.slice(0, 16)}: ${said}`));
+    } else say(`   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes, left out`);
+    if (start && (whole || shim.includes(FIRSTS))) {
+      await startFrom(from, old, stretches(made), whole).catch((error) =>
+        say(`::warning title=A visit back waits for more than it need::${from.slice(0, 16)}: ${error.message}`));
     }
   }
   for (const line of await Promise.all(copies)) say(line);
 
-  // An engine the next build could not rebuild is no longer part of the past.
+  // An engine the next build could not have is no longer part of the past.
   for (const lane of LANES) {
-    history[lane] = history[lane].filter((from) => from === version || Object.hasOwn(deltas, from));
+    history[lane] = history[lane].filter((from) => from === version || Object.hasOwn(engines, from));
   }
   if (!Object.keys(deltas).length) {
     say("no engine the site serves differs from this one: no differences to carry");
   }
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, "index.json"),
-    JSON.stringify({ format: MAGIC, engine: version, deltas, history }, null, 1) + "\n");
+    JSON.stringify({ format: MAGIC, engine: version, deltas, engines, history }, null, 1) + "\n");
   const table = Object.fromEntries(Object.entries(deltas)
     .map(([from, entry]) => [from, `${FOLDER}/${entry.file}?v=${entry.v}`]));
   const begun = Object.keys(starts).length
-    ? JSON.stringify({ turns: [LIMITS[0]], versions: [start.first, start.second].map(sha256), from: starts }) : "null";
+    ? JSON.stringify({ turns: start.turns, cut: start.turns.length, versions: start.parts.map(sha256), from: starts }) : "null";
   fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, () => `const ENGINE_DELTAS = ${JSON.stringify(table)};`)
-    .replace(STARTS, () => `const ENGINE_STARTS = ${begun};`));
-  return { version, deltas, starts, history, bytes: spent };
+    .replace(STARTS, () => `const ENGINE_STARTS = ${begun};`)
+    .replace(FIRSTS, () => `const ENGINE_FIRSTS = ${Object.keys(firsts).length
+      ? JSON.stringify({ version: sha256(start.parts[0]), from: firsts }) : "null"};`));
+  return { version, deltas, starts, firsts, engines, history, bytes: spent };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

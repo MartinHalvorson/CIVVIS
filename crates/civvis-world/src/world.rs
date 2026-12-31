@@ -1784,6 +1784,17 @@ impl TileGrid {
         hex::offset_index(pos, self.bounds.0, self.bounds.1)
     }
 
+    /// A number for every [`Self::STAMPED_TOGETHER`] tiles, in the order of the tile vector.
+    /// Whoever opens one of those tiles for writing changes it, and no other tiles ever have
+    /// it: two grids with the same number there, unless it is 0, have the same tiles there.
+    #[inline]
+    pub fn stamps(&self) -> &[u64] {
+        &self.tiles.chunk_ver
+    }
+
+    /// See [`Self::stamps`].
+    pub const STAMPED_TOGETHER: usize = 64;
+
     /// Where a position sits in the tile vector. Callers that keep their own
     /// per-tile table — a visibility sweep's height cache, say — index it by
     /// this, so the table is dense and in the same order as the map itself.

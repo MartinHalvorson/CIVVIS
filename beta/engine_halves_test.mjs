@@ -110,24 +110,24 @@ assert.deepEqual([[...wanted.calls], of(2, wanted)], [[2, 2, 2, 2, 0, 0, 0, 0], 
   assert.deepEqual([...readB().calls, ...readB().ran], ids.flatMap(() => [0, 0]));
 }
 
-// By which of the limits a stretch is wanted: by any world, and for a panel not
-// by the first. A long game says only what it calls all the time, the same
+// By which of the limits a stretch is wanted: by any world, and for a panel by
+// none that a part is cut for. A long game says only what it calls all the time, the same
 // world in two memories which functions go by the memory, and a press on the
 // clock which it runs more of than the openings.
 {
   const world = (...limits) => ({ again: null, marks: limits.map((ran) => ({ ran: Uint8Array.from(ran) })) });
   const { level, busy, restless } = tool.sorted([
-    world([1, 0, 0, 0, 0], [1, 1, 0, 0, 0], [1, 1, 1, 0, 0]), world([0, 0, 1, 0, 0], [0, 0, 1, 0, 0], [0, 0, 1, 0, 0]),
-    { ...world([0, 0, 0, 1, 0], [0, 0, 0, 1, 0], [0, 0, 0, 1, 0]), pressed: "panels" },
-    { again: null, long: true, marks: [{}, {}, { calls: Uint32Array.of(tool.BUSY - 1, tool.BUSY, 0) }] },
-  ], { first: [0, 2, 4, 5], begins: Array(5) });
-  assert.deepEqual([[...level], [...busy], [...restless]], [[0, 1, 0, 1, 3], [0, 1, 0], [0, 0, 0]]);
-  const twice = tool.sorted([{ ...world([1, 0, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]), again: 7 }, { ...world([1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]), again: 8 },
-    { ...world([1, 0, 1, 0], [1, 0, 1, 1], [1, 0, 1, 1]), again: 7 }], { first: [0, 2, 4], begins: Array(4) });
-  assert.deepEqual([...twice.restless], [0, 1], "by the first of the limits, and the same world only");
-  const pressed = tool.sorted([{ ...world([1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 1, 0], [1, 1, 1, 0, 1, 0]), pressed: "clock" },
-    world([1, 1, 0, 0, 0, 0], [1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0])], { first: [0, 2, 4, 6], begins: Array(6) });
-  assert.deepEqual([[...pressed.level], [...pressed.restless]], [[0, 0, 0, 3, 1, 3], [0, 1, 0]]);
+    world([1, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0], [1, 1, 1, 0, 0, 0], [1, 1, 1, 1, 0, 0]), world([0, 0, 0, 1, 0, 0], [0, 0, 0, 1, 0, 0], [0, 0, 0, 1, 0, 0], [0, 0, 0, 1, 0, 0]),
+    { ...world([0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 1, 0]), pressed: "panels" },
+    { again: null, long: true, marks: [{}, {}, {}, { calls: Uint32Array.of(tool.BUSY - 1, tool.BUSY, 0) }] },
+  ], { first: [0, 2, 4, 6], begins: Array(6) });
+  assert.deepEqual([[...level], [...busy], [...restless]], [[0, 1, 2, 0, 2, 4], [0, 1, 0], [2, 2, 2]]);
+  const all = [1, 1, 1, 1, 1, 1], twice = tool.sorted([{ ...world([1, 0, 1, 1, 1, 0], [1, 0, 1, 1, 1, 1], all, all), again: 7 }, { ...world(all, all, all, all), again: 8 },
+    { ...world([1, 0, 1, 0, 1, 0], [1, 0, 1, 1, 1, 0], [1, 0, 1, 1, 1, 1], all), again: 7 }], { first: [0, 2, 4, 6], begins: Array(6) });
+  assert.deepEqual([...twice.restless], [2, 0, 1], "by the limits a part is cut for, and the same world only");
+  const pressed = tool.sorted([{ ...world([1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 1, 0], [1, 1, 1, 0, 1, 0], [1, 1, 1, 0, 1, 0]), pressed: "clock" },
+    world([1, 1, 0, 0, 0, 0], [1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0])], { first: [0, 2, 4, 6], begins: Array(6) });
+  assert.deepEqual([[...pressed.level], [...pressed.restless]], [[0, 0, 0, 4, 1, 4], [2, 0, 0]]);
 }
 // A short function goes with the first part that calls it, and what that one
 // calls with it. What is called through the table is not seen.
@@ -144,7 +144,10 @@ const level = Uint8Array.from(wanted.ran, (yes) => yes ? 0 : tool.LIMITS.length)
   assert.deepEqual(has(engine), ["1", "1", "1111", "1", "1", "000", "1", "0"]);
   const inner = { ...engine, kept: new Set(), exported: new Map() };
   assert.deepEqual(has(inner), ["1", "1", "1011", "1", "0", "000", "0", "0"]);
-  assert.deepEqual(has(inner, [0, 0, 0, 0, 0, 1, 0, 0]), ["1", "1", "1011", "1", "0", "111", "0", "0"]);
+  assert.deepEqual(has(inner, [2, 2, 2, 2, 2, 0, 2, 1]), ["1", "1", "1011", "1", "0", "111", "0", "0"]);
+  // And another that is cut: what is wanted by its own limit, and by the first.
+  const by = level.map((one, at) => at === engine.first[4] ? 1 : at === engine.first[5] ? 2 : one);
+  assert.deepEqual([0, 1].map((limit) => [4, 5, 7].map((which) => tool.early(inner, by, [2, 2, 2, 2, 2, 2, 2, 1], limit)[inner.first[which]])), [[0, 0, 0], [1, 0, 1]]);
 
   // An allocator: `free` puts a block on the list for its size, and `take` has
   // one from there, as opened up in it. If there is none, one is cut from the
@@ -182,14 +185,19 @@ const lengths = (part) => {
   return Array.from({ length: code.number() }, () => { const size = code.number(); code.at += size; return size; });
 };
 const its = lengths(ENGINE);
-// The first part and the engine; and with the late ones in a third.
-const both = tool.halved(engine, new Uint8Array(8), has), three = tool.halved(engine, Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 1]), has);
+// The first part and the engine; with the late ones in a third; and with
+// another between that is cut, but has more.
+const both = tool.halved(engine, new Uint8Array(8), [has]), three = tool.halved(engine, Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 1]), [has]);
+const more_ = has.map((yes, at) => yes || (at >= engine.first[2] && at < engine.first[3]) || at >= engine.first[7] ? 1 : 0);
+const four = tool.halved(engine, Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 1]), [has, more_]);
 const [first, second] = both.files;
 {
   assert.deepEqual([both.parts.length, both.functions, both.shortened], [2, [5, 8], 1]);
   // What is called from outside stays in the part that is an engine, called yet or not.
   assert.deepEqual([three.parts.length, three.functions, three.links], [3, [5, 6, 2], 1]);
-  for (const { parts, files } of [both, three]) {
+  assert.deepEqual([four.parts.length, four.functions, four.links], [4, [5, 6, 6, 2], 1]);
+  assert.deepEqual([0, 2, 3].map((at) => Buffer.from(four.parts[at])), three.parts.map((part) => Buffer.from(part)), "the others are as they were");
+  for (const { parts, files } of [both, three, four]) {
     assert.ok(parts.every((part) => WebAssembly.validate(part)));
     assert.deepEqual(Buffer.from(whole(...files)), Buffer.from(ENGINE), "the parts are the engine again, byte for byte");
     assert.deepEqual(files.map((file) => Buffer.from(file.subarray(0, 4)).toString()), ["\0asm", ...files.slice(1).map(() => "CVD1")]);
@@ -200,6 +208,10 @@ const [first, second] = both.files;
   const NO = tool.TINY;
   assert.deepEqual(three.parts.map(lengths), [[its[0], its[1], its[2] - (tool.WORTH + 5) + 1, its[3], NO, NO, its[6], NO],
     [...its.slice(0, 5), NO, its[6], NO], [NO, NO, NO, NO, NO, its[5], NO, its[7]]]);
+  assert.deepEqual(lengths(four.parts[1]), [its[0], its[1], its[2], its[3], NO, NO, its[6], its[7]]);
+  // What stands in for one is the same in both, and is not sent again.
+  const said = (file) => { const reader = new Reader(file, 4); return Array.from({ length: 8 }, () => reader.number()); };
+  assert.ok(said(four.files[1])[6] < its[2] + its[7] + 150, "no more of its own bytes than what it has more, and its lists");
 }
 // Whole functions only, as a page of an older revision takes them.
 const older = tool.halved(engine, wanted.calls.map((calls) => calls ? 0 : 1)), olderThree = tool.halved(engine, Uint8Array.from([0, 0, 0, 0, 1, 2, 2, 2]));
@@ -214,7 +226,7 @@ const older = tool.halved(engine, wanted.calls.map((calls) => calls ? 0 : 1)), o
   const where = [0, 0, 0, 0, 1, 2, 0, 2];
   olderThree.parts.forEach((part, mine) => assert.deepEqual(lengths(part), its.map((size, which) => where[which] === mine ? size : tool.TINY)));
 }
-for (const { parts } of [both, three, older, olderThree]) {
+for (const { parts } of [both, three, four, older, olderThree]) {
   const one = await alone(parts[0]);
   assert.deepEqual([ask(one), ask(one)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
   assert.throws(() => ask(one, LONG), WebAssembly.RuntimeError);
@@ -236,25 +248,31 @@ for (const { parts } of [both, three, older, olderThree]) {
   assert.deepEqual([ask(exports), ask(one), ask(exports)], [{ k: "C", n: 2 }, { k: "C", n: 3 }, { k: "C", n: 4 }]);
   await WebAssembly.instantiate(await WebAssembly.compile(three.parts[2]), { first: exports });
   assert.deepEqual(ask(exports, LONG), { k: "R", n: 5 });
+  // So is one that is cut, and the next goes on from that one as from the first.
+  const start = await alone(four.parts[0]), over = async (part, first) => (await WebAssembly.instantiate(part, { first })).instance.exports;
+  const cut = await over(four.parts[1], start), then = await over(four.parts[2], cut);
+  assert.deepEqual([ask(start), ask(cut), ask(then), ask(start)], [1, 2, 3, 4].map((n) => ({ k: "C", n })));
+  await over(four.parts[3], then);
+  assert.deepEqual(ask(then, LONG), { k: "R", n: 5 });
 }
-// With what it says of its rare branches: the first part says nothing, the
-// second all of it, and each other what is of its own functions.
+// With what it says of its rare branches: one that is cut says nothing, the
+// first with whole functions all of it, and each other what is of its own functions.
 {
   const { module, where } = counting(ENGINE), counts = where.flatMap((_, at) => [5000 * (at % 2), 5000 * (1 - at % 2)]);
   const said = new Uint8Array(hinted(ENGINE, hints(where, counts))), late = Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 1]), itself = tool.engineOf(said);
   const hint = (part) => { const found = sections(part).find((one) => one.name === "metadata.code.branch_hint"); return found && [...part.subarray(found.from + 1 + 25, found.end)]; };
   assert.ok(module.length);
-  for (const { parts, files } of [tool.halved(itself, late, has), tool.halved(itself, late)]) {
+  for (const { parts, files } of [tool.halved(itself, late, [has, more_]), tool.halved(itself, late, [has]), tool.halved(itself, late)]) {
     assert.ok(parts.every((part) => WebAssembly.validate(part)));
     assert.deepEqual(Buffer.from(whole(...files)), Buffer.from(said));
     assert.deepEqual(hint(parts.at(-1)).slice(0, 2), [1, 5], "one function, the late one");
-    assert.deepEqual(parts.slice(0, -1).map(hint), parts.length === 3 ? [undefined, hint(said)] : [hint(said)]);
+    assert.deepEqual(parts.slice(0, -1).map(hint), [...Array(parts.length - 2), hint(said)]);
   }
 }
 // A part of another build's engine is not taken for this one's.
 const other = Uint8Array.from(ENGINE);
 other[other.length - 2] = 0x31;
-const { parts: othersParts, files: othersFiles } = tool.halved(tool.engineOf(other), new Uint8Array(8), has), others = othersFiles[1];
+const { parts: othersParts, files: othersFiles } = tool.halved(tool.engineOf(other), new Uint8Array(8), [has]), others = othersFiles[1];
 await assert.rejects(tool.together(first, othersParts[1]), WebAssembly.LinkError);
 await assert.rejects(tool.together(older.parts[0], tool.halved(tool.engineOf(other), wanted.calls.map((calls) => calls ? 0 : 1)).parts[1]), WebAssembly.LinkError);
 // An engine that is not as this knows it is not taken apart.
@@ -266,7 +284,8 @@ assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...
 /// worker.js with a page to talk to. `sends[address]` is what is sent for an
 /// address: the bytes, a status, or a promise of either.
 function thread(sends, cached = {}) {
-  const fetched = [], told = [], waiting = new Map();
+  const fetched = [], told = [], waiting = new Map(), made = [];
+  const counted = Object.create(WebAssembly, { compile: { value: (bytes) => { made.push(bytes.length); return WebAssembly.compile(bytes); } } });
   const self = {
     location: { href: "https://civvis.test/" }, navigator: {}, crypto: crypto.webcrypto,
     postMessage(message) {
@@ -275,7 +294,7 @@ function thread(sends, cached = {}) {
     },
   };
   const context = vm.createContext({
-    self, performance, setTimeout: (run) => setTimeout(run, 1), clearTimeout, TextEncoder, TextDecoder, URL, WebAssembly, AbortController,
+    self, performance, setTimeout: (run) => setTimeout(run, 1), clearTimeout, TextEncoder, TextDecoder, URL, WebAssembly: counted, AbortController,
     Blob, DecompressionStream, Uint8Array, DataView, Map, Response, console,
     async fetch(address, options) {
       const name = String(address).split("?")[0], from = options.cache === "only-if-cached" ? cached : sends;
@@ -298,7 +317,7 @@ function thread(sends, cached = {}) {
   };
   // A watched world, asked for the turn after this one.
   const after = (turn) => answer("", `/state?have=1:${turn}:0:0`);
-  return { fetched, told, post, say, answer, after };
+  return { fetched, told, made, post, say, answer, after };
 }
 const parts = (more = {}) => ({ parts: ["first.wasm", "second.wasm"], bytes: [first.length, second.length], turns: [30], held: false, ...more });
 const later = () => { let done; const promise = new Promise((resolve) => { done = resolve; }); return { promise, done }; };
@@ -454,6 +473,49 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   }
 }
 
+// A second part that is cut takes a watched world a little further, and the
+// next takes its place. Where that is in at once anyway the game goes straight
+// to it, and so it does with all of them in the browser's cache.
+{
+  const names = ["a", "b", "c", "d"], sizes = [four.parts[1], four.parts[2], four.parts[3]].map((part) => part.length);
+  const wants = (one) => one.told.filter((told) => told.wanted !== undefined).map((told) => told.wanted);
+  const inFour = (bytes, more = {}) => ({ engineHalves: { parts: names, bytes, turns: [3, 5, 7], cut: 2, held: false, ...more } });
+  const ended = async (one) => { while (!one.told.some((told) => told.held)) await new Promise((done) => setTimeout(done, 5)); };
+  // (The first takes 50 ms and more, and the third eight times that, or nothing.)
+  for (const [soon, bytes] of [[false, [1e6, 1, 8e6, 1]], [true, [1e9, 1, 1, 1]]]) {
+    const [a, b, c, d] = [later(), later(), later(), later()], one = thread({ a: a.promise, b: b.promise, c: c.promise, d: d.promise });
+    one.say(inFour(bytes));
+    setTimeout(a.done, 50, four.files[0]);
+    assert.deepEqual([await one.after(1), await one.after(2)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    b.done(four.files[1]);
+    const next = one.after(3);
+    if (soon) assert.equal(await settled(next), "waiting", "the one that is as good as here is waited for");
+    else assert.deepEqual(await next, { k: "C", n: 3 });
+    const last = soon ? null : one.after(5);
+    if (last) assert.equal(await settled(last), "waiting", "a turn that the second was not made for");
+    c.done(four.files[2]);
+    assert.deepEqual([await (last ?? next), await one.after(6)], [4, 5].map((n) => ({ k: "C", n: soon ? n - 1 : n })));
+    const third = one.after(7);
+    assert.equal(await settled(third), "waiting", "nor the third for this one");
+    d.done(four.files[3]);
+    await ended(one);
+    assert.deepEqual([(await third).k, (await one.answer(LONG)).k], ["C", "R"]);
+    assert.deepEqual(one.made, soon ? sizes.slice(1) : sizes);
+    // A copy is made without the second.
+    const { answer: { module, memory } } = await one.post({ fork: "leave" }), copy = thread({});
+    assert.equal(module.length, 3);
+    assert.ok((await copy.post({ fork: "adopt", module, memory })).ok);
+    assert.equal((await copy.answer(LONG)).k, "R");
+  }
+  const held = thread(Object.fromEntries(names.map((name, at) => [name, four.files[at]])));
+  held.say(inFour([1e6, 1, 8e6, 1], { held: true }));
+  assert.deepEqual([await held.after(9), await held.answer(LONG), wants(held), held.made], [{ k: "C", n: 1 }, { k: "R", n: 2 }, [], sizes.slice(1)]);
+  // The third is gone, and the second was not put in: the whole engine.
+  const gone = thread({ a: four.files[0], b: four.files[1], c: 404, "engine.wasm": ENGINE });
+  gone.say(inFour([1e9, 1, 1, 1]));
+  assert.deepEqual([await gone.after(1), await gone.after(3), await gone.answer(LONG)], [{ k: "C", n: 1 }, { k: "C", n: 2 }, { k: "R", n: 3 }]);
+}
+
 // A second part that breaks on its way is asked for again. For one that is
 // gone, or is another build's, the whole engine comes, and is asked all the
 // first part was; so it is for a first part that is gone.
@@ -511,49 +573,77 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
 }
 
 // A browser that holds an older engine, whole or in parts, plays on this one's
-// first part made of it, and goes on with all the rest in one.
+// first part made of it, and goes on with the next that is cut, and with all
+// the rest in one.
 const elder = engineWith({ ...FUNCTIONS, unused: [0, Array(40).fill(1)], common: [1, [...FUNCTIONS.common[1].slice(0, -3), 0x01, ...ANSWER]] });
-const back = tool.comesBack(engine, has), [toFirst, toSecond] = back.from(elder, stretches(make(elder, ENGINE)));
+const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretches(make(elder, ENGINE)), toEach = back.from(elder, lies), [toFirst, toSecond, toThird] = toEach;
 {
   const apply = (before, sent) => vm.runInNewContext(`${/function applyEngineDelta[^]*?\n}\n/.exec(WORKER)[0]}; applyEngineDelta`)(before, sent);
-  assert.deepEqual(Buffer.from(back.first), Buffer.from(first), "the first part is the one a first visit has");
-  assert.deepEqual(Buffer.from(apply(elder, toFirst)), Buffer.from(first));
-  assert.deepEqual(Buffer.from(apply(Buffer.concat([elder, first]), toSecond)), Buffer.from(back.second));
-  assert.deepEqual(Buffer.from(whole(back.first, back.second)), Buffer.from(ENGINE), "the two are the engine");
-  assert.ok(toFirst.length < first.length && toSecond.length < back.second.length);
+  assert.deepEqual(Buffer.from(back.parts[0]), Buffer.from(first), "the first part is the one a first visit has");
+  assert.deepEqual(Buffer.from(back.parts[1]), Buffer.from(four.parts[1]), "and so is the second");
+  toEach.forEach((sent, at) => {
+    assert.deepEqual(Buffer.from(apply(Buffer.concat([elder, ...back.parts.slice(0, at)]), sent)), Buffer.from(back.parts[at]));
+    assert.ok(sent.length < back.parts[at].length);
+  });
+  assert.deepEqual(Buffer.from(whole(...back.parts)), Buffer.from(ENGINE), "they are the engine");
+  assert.deepEqual([back.turns, tool.comesBack(engine, has).turns], [tool.LIMITS.slice(0, 2), tool.LIMITS.slice(1, 2)]);
 
-  const start = (more = {}) => ({ parts: ["to-first", "to-second"], bytes: [toFirst.length, toSecond.length], turns: [30], held: false,
-    versions: [first, back.second].map(sha256), from: "elder.wasm", ...more });
+  const start = (more = {}) => ({ parts: ["to-first", "to-second", "to-third"], bytes: toEach.map((sent) => sent.length), turns: [10, 30], cut: 2, held: false,
+    versions: back.parts.map(sha256), from: "elder.wasm", ...more });
   const zip = (bytes) => new Uint8Array(zlib.gzipSync(bytes));
-  const olderEngine = tool.engineOf(elder), elders = tool.halved(olderEngine, new Uint8Array(8), new Uint8Array(olderEngine.begins.length).fill(1)).files;
+  const olderEngine = tool.engineOf(elder), elders = tool.halved(olderEngine, new Uint8Array(8), [new Uint8Array(olderEngine.begins.length).fill(1)]).files;
   for (const [held, more, pack] of [[{ "elder.wasm": elder }, {}, (one) => one], [{ a: elders[0], b: elders[1] }, { from: ["a", "b"] }, zip]]) {
-    const rest = later(), one = thread({ "to-first": pack(toFirst), "to-second": rest.promise }, held);
+    const rest = later(), one = thread({ "to-first": pack(toFirst), "to-second": rest.promise, "to-third": pack(toThird) }, held);
     one.say({ engineFrom: { held: more.from ?? "elder.wasm", delta: "whole.bin" } });
     one.say({ engineHalves: parts({ start: start(more) }) });
-    assert.deepEqual([await one.answer(), await one.after(29)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
-    const next = one.after(30);
+    assert.deepEqual([await one.answer(), await one.after(9)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    const next = one.after(10);
     assert.equal(await settled(next), "waiting", "a turn the first part was not made for");
     rest.done(pack(toSecond));
     assert.deepEqual([await next, await one.answer(LONG)], [{ k: "C", n: 3 }, { k: "R", n: 4 }]);
     assert.deepEqual(one.told.filter((told) => told.held), [{ behind: true, attempt: 0, held: true, patched: true }]);
-    assert.deepEqual(one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name), ["to-first", "to-second"]);
+    assert.deepEqual(one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name), ["to-first", "to-second", "to-third"]);
     // A copy of it plays on.
     const { answer: { module, memory } } = await one.post({ fork: "leave" }), copy = thread({});
     assert.ok((await copy.post({ fork: "adopt", module, memory })).ok);
     assert.deepEqual(await copy.answer(LONG), { k: "R", n: 5 });
   }
+  // The difference to the first part alone, and from there the parts a first
+  // visit takes, each the difference from those before it and not from the older
+  // engine: as they come it plays on, and has all that the engine has.
+  const names = ["second.wasm", "third.wasm", "fourth.wasm"], sizes = four.files.slice(1).map((sent) => sent.length);
+  const alone = (more = {}) => start({ parts: ["to-first", ...names], bytes: [toFirst.length, ...sizes], turns: [10, 30, 50], versions: [sha256(back.parts[0])], ...more });
+  const ordinary = Object.fromEntries(names.map((name, at) => [name, four.files[at + 1]]));
+  for (const [held, more, pack] of [[{ "elder.wasm": elder }, {}, (one) => one], [{ a: elders[0], b: elders[1] }, { from: ["a", "b"] }, zip]]) {
+    const rest = later(), one = thread({ ...ordinary, "to-first": pack(toFirst), "second.wasm": rest.promise }, held);
+    one.say({ engineHalves: parts({ start: alone(more) }) });
+    assert.deepEqual([await one.answer(), await one.after(9)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    const next = one.after(10);
+    assert.equal(await settled(next), "waiting", "a turn the first part was not made for");
+    rest.done(four.files[1]);
+    assert.deepEqual([await next, await one.answer(LONG)], [{ k: "C", n: 3 }, { k: "R", n: 4 }]);
+    assert.deepEqual(one.told.filter((told) => told.held || told.unpatched), [{ behind: true, attempt: 0, held: true, patched: true }]);
+    assert.deepEqual(one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name), ["to-first", ...names]);
+  }
+  // It is not the first part, or the older engine is gone: a first visit's own.
+  for (const [held, more] of [[{}, {}], [{ "elder.wasm": elder }, { versions: ["00"] }]]) {
+    const one = thread({ ...ordinary, "to-first": toFirst, "first.wasm": first }, held);
+    one.say({ engineHalves: { ...parts({ start: alone(more) }), parts: ["first.wasm", ...names], bytes: [first.length, ...sizes], turns: [10, 30, 50], cut: 2 } });
+    assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    assert.ok(one.told.some((told) => told.unpatched) && !one.told.some((told) => told.patched));
+  }
   // The older engine is in the cache no more, or the difference is another's:
-  // the parts a first visit takes. The second is: the whole engine.
+  // the parts a first visit takes. A later one is: the whole engine.
   for (const [sends, held, more] of [[{}, {}, {}], [{ "to-first": 404 }, null, {}], [{ "to-first": toSecond }, null, {}],
-    [{}, null, { versions: ["00", "00"] }]]) {
-    const one = thread({ "to-first": toFirst, "to-second": toSecond, "first.wasm": first, "second.wasm": second, ...sends }, held ?? { "elder.wasm": elder });
+    [{}, null, { versions: ["00", "00", "00"] }]]) {
+    const one = thread({ "to-first": toFirst, "to-second": toSecond, "to-third": toThird, "first.wasm": first, "second.wasm": second, ...sends }, held ?? { "elder.wasm": elder });
     one.say({ engineHalves: parts({ start: start(more) }) });
     assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
     assert.ok(one.told.some((told) => told.unpatched) && !one.told.some((told) => told.patched));
     assert.deepEqual(one.told.filter((told) => told.held), [{ behind: true, attempt: 0, held: true }]);
   }
-  for (const [sent, versions] of [[404, start().versions], [toSecond, [start().versions[0], "00"]]]) {
-    const one = thread({ "to-first": toFirst, "to-second": sent, "engine.wasm": ENGINE }, { "elder.wasm": elder });
+  for (const [sent, versions] of [[404, start().versions], [toSecond, [start().versions[0], "00", start().versions[2]]]]) {
+    const one = thread({ "to-first": toFirst, "to-second": sent, "to-third": toThird, "engine.wasm": ENGINE }, { "elder.wasm": elder });
     one.say({ engineHalves: parts({ start: start({ versions }) }) });
     assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
     assert.ok(one.told.some((told) => told.behind && told.whole && told.held));
@@ -564,7 +654,7 @@ const back = tool.comesBack(engine, has), [toFirst, toSecond] = back.from(elder,
 
 {
   const lane = fs.mkdtempSync(path.join(os.tmpdir(), "civvis-halves-")), read = (name) => fs.readFileSync(path.join(lane, name));
-  const shim = `  const OPENING_BANK = null;\n  ${tool.PLACEHOLDER}\n`;
+  const shim = `  const OPENING_BANK = null;\n  const named = (table) => [table.first, table.fifth];\n  ${tool.PLACEHOLDER}\n`;
   try {
     fs.writeFileSync(path.join(lane, "civvis.wasm"), ENGINE);
     fs.writeFileSync(path.join(lane, "worker.js"), WORKER);
@@ -576,7 +666,8 @@ const back = tool.comesBack(engine, has), [toFirst, toSecond] = back.from(elder,
     assert.ok(!fs.existsSync(cache), "caller-supplied worlds never share a lane's counts");
     const table = JSON.parse(/const ENGINE_HALVES = (.*);$/m.exec(read("shim.js").toString("utf8"))[1]);
     assert.deepEqual(table, made.table);
-    const sent = [table.first, table.second, table.third].map((address) => {
+    assert.deepEqual([Object.keys(table), table.turns, table.cut], [["first", "second", "third", "fourth", "bytes", "turns", "cut"], tool.LIMITS.slice(0, 3), 2]);
+    const sent = [table.first, table.second, table.third, table.fourth].map((address) => {
       const [, name, version] = /^(assets\/engine-halves\/[0-9a-f]{16}\.wasm)\?v=([0-9a-f]{64})$/.exec(address), bytes = new Uint8Array(read(name));
       assert.equal(sha256(bytes), version);
       assert.ok(name.includes(version.slice(0, 16)));
@@ -585,15 +676,16 @@ const back = tool.comesBack(engine, has), [toFirst, toSecond] = back.from(elder,
     assert.deepEqual(table.bytes, sent.map((bytes) => bytes.length));
     assert.deepEqual(Buffer.from(whole(...sent)), Buffer.from(ENGINE));
     assert.deepEqual(read("civvis.wasm"), Buffer.from(ENGINE), "the engine itself is as it was");
-    // What the first part has is left for engine_delta.mjs, on a page that
-    // knows what that makes of it.
+    // What the parts that are cut have is left for engine_delta.mjs, on a page
+    // that knows what that makes of it.
     const left = path.join(lane, tool.FOLDER, tool.STRETCHES);
     assert.ok(!fs.existsSync(left));
     fs.writeFileSync(path.join(lane, "shim.js"), `${shim}  ${STARTS}\n`);
     await tool.publish(lane, { worlds: [world, { ...world, seed: 2 }] });
-    assert.deepEqual(Buffer.from(tool.comesBack(engine, new Uint8Array(fs.readFileSync(left))).first), Buffer.from(sent[0]));
+    const starts_ = tool.comesBack(engine, new Uint8Array(fs.readFileSync(left)));
+    assert.deepEqual([starts_.parts.length, Buffer.from(starts_.parts[0])], [3, Buffer.from(sent[0])]);
     // That step, against a site that serves the older engine: the lane has the
-    // two differences beside the whole one, and nothing left over.
+    // three differences beside the whole one, and nothing left over.
     const server = http.createServer((request, response) => {
       response.writeHead(200, { "Content-Type": request.url === "/civvis.wasm" ? "application/wasm" : "text/html" });
       response.end(request.url === "/civvis.wasm" ? elder : "<!doctype html>");
@@ -610,30 +702,52 @@ const back = tool.comesBack(engine, has), [toFirst, toSecond] = back.from(elder,
         assert.ok(!fs.existsSync(left), "nothing is left for the site");
         const shim_ = read("shim.js").toString("utf8"), told = /const ENGINE_STARTS = (.*);/.exec(shim_);
         const files = fs.existsSync(path.join(lane, differences.FOLDER)) ? fs.readdirSync(path.join(lane, differences.FOLDER)) : [], id = sha256(elder).slice(0, 16);
-        assert.equal(files.filter((name) => /\.(?:first|second)\.bin\.gz$/.test(name)).length, starts ? 2 : 0, said.join("\n"));
+        assert.equal(files.filter((name) => /\.(?:first|second|third)\.bin\.gz$/.test(name)).length, starts ? 3 : 0, said.join("\n"));
         if (!starts) { assert.ok(!told || told[1] === "null", said.join("\n")); continue; }
         const table = JSON.parse(told[1]), { parts: names, bytes } = table.from[sha256(elder)];
-        assert.deepEqual([table.turns, table.versions, Object.keys(table.from)], [[tool.LIMITS[0]], [sha256(sent[0]), sha256(tool.comesBack(engine, new Uint8Array(kept)).second)], [sha256(elder)]]);
+        assert.deepEqual([table.turns, table.versions, Object.keys(table.from)], [tool.LIMITS.slice(0, 2), starts_.parts.map(sha256), [sha256(elder)]]);
+        assert.equal(table.cut, 2);
         const packed = names.map((address, at) => {
           const [, name, version] = /^assets\/engine-deltas\/(.*)\?v=([0-9a-f]{16})$/.exec(address), file = fs.readFileSync(path.join(lane, differences.FOLDER, name));
-          assert.deepEqual([name, sha256(file).slice(0, 16)], [`${id}.${["first", "second"][at]}.bin.gz`, version]);
+          assert.deepEqual([name, sha256(file).slice(0, 16)], [`${id}.${["first", "second", "third"][at]}.bin.gz`, version]);
           return file;
         });
         assert.deepEqual(packed.map((file) => zlib.gunzipSync(file).length), bytes);
         assert.ok(shim_.includes(sha256(elder)) && /ENGINE_DELTAS = \{"/.test(shim_), "beside the whole difference");
         // A page is given them, and plays.
-        const one = thread({ [names[0].split("?")[0]]: packed[0], [names[1].split("?")[0]]: packed[1] }, { "elder.wasm": elder });
-        one.say({ engineHalves: parts({ start: { parts: names, bytes, turns: table.turns, versions: table.versions, held: false, from: "elder.wasm" } }) });
+        const one = thread(Object.fromEntries(names.map((name, at) => [name.split("?")[0], packed[at]])), { "elder.wasm": elder });
+        one.say({ engineHalves: parts({ start: { parts: names, bytes, turns: table.turns, cut: table.cut, versions: table.versions, held: false, from: "elder.wasm" } }) });
         assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
         assert.ok(one.told.some((told_) => told_.patched) && !one.told.some((told_) => told_.unpatched));
       }
+      // With no room for the whole difference it has the one to the first part
+      // alone, on a page that knows of such, and is kept for the next build.
+      for (const [page, has_] of [[`${ready}  ${differences.FIRSTS}\n`, true], [ready, false]]) {
+        fs.writeFileSync(left, kept);
+        fs.writeFileSync(path.join(lane, "shim.js"), page);
+        const made = await differences.publish(lane, site, { ceiling: Infinity, budget: 0 }), id = sha256(elder).slice(0, 16);
+        const files = fs.readdirSync(path.join(lane, differences.FOLDER)).filter((name) => !name.endsWith(".br")).sort();
+        assert.deepEqual(files, [`${id}.engine.gz`, ...has_ ? [`${id}.first.bin.gz`] : [], "index.json"]);
+        assert.deepEqual([made.deltas, made.starts, made.history[""]], [{}, {}, [sha256(elder)]]);
+        const told = /const ENGINE_FIRSTS = (.*);/.exec(read("shim.js").toString("utf8"));
+        assert.ok(!read("shim.js").includes("ENGINE_STARTS = {"));
+        if (!has_) { assert.equal(told, null); continue; }
+        const packed = fs.readFileSync(path.join(lane, differences.FOLDER, `${id}.first.bin.gz`)), sent = zlib.gunzipSync(packed);
+        assert.deepEqual(JSON.parse(told[1]), { version: sha256(starts_.parts[0]), from: { [id]: [sha256(packed).slice(0, 16), sent.length] } });
+      }
+      // One no smaller than the first part itself is not worth a file.
+      fs.writeFileSync(left, kept);
+      fs.writeFileSync(path.join(lane, "shim.js"), `${ready}  ${differences.FIRSTS}\n`);
+      assert.deepEqual((await differences.publish(lane, site, { ceiling: 100, budget: 0 })).firsts, {});
+      assert.ok(read("shim.js").includes("const ENGINE_FIRSTS = null;"));
     } finally { server.close(); }
 
     // Two publishes of the same opening. Worker threads read the bank just as
     // they do on the site. The small engine answers without advancing a turn.
+    let shim_of = shim;
     const run = async (hit, { seed = 5, bytes = ENGINE, dir = cache } = {}) => {
       const bank = { settings: { ms: 0 }, seeds: { [seed]: "a" } };
-      fs.writeFileSync(path.join(lane, "shim.js"), shim.replace("BANK = null", "BANK = " + JSON.stringify(bank)));
+      fs.writeFileSync(path.join(lane, "shim.js"), shim_of.replace("BANK = null", "BANK = " + JSON.stringify(bank)));
       fs.writeFileSync(path.join(lane, "civvis.wasm"), bytes);
       const log = [], result = await tool.publish(lane, { cache: dir, say: (line) => log.push(line) });
       assert.equal(log.some((line) => line.includes("reusing opening counts")), hit);
@@ -651,7 +765,13 @@ const back = tool.comesBack(engine, has), [toFirst, toSecond] = back.from(elder,
     await run(false, { bytes: other });
     assert.equal(fs.readdirSync(cache).length, 3);
     assert.deepEqual(await run(false, { dir: file }), cold, "unwritable storage still publishes");
-    assert.deepEqual([cold.result.table.turns, Object.keys(cold.result.table)], [tool.LIMITS.slice(0, 2), ["first", "second", "third", "bytes", "turns"]]);
+    assert.deepEqual([cold.result.table.turns, Object.keys(cold.result.table)], [tool.LIMITS.slice(0, 3), ["first", "second", "third", "fourth", "bytes", "turns", "cut"]]);
+    // A page that knows of no fifth part has one that is cut, to the second of
+    // the limits, as it was before there were two.
+    const knows = shim, run_ = async (page) => { shim_of = page; const made = await run(false); shim_of = knows; return made; };
+    const one = await run_(shim.replace("table.fifth", "table.fourth"));
+    assert.deepEqual([one.result.table.turns, Object.keys(one.result.table)], [tool.LIMITS.slice(1, 3), ["first", "second", "third", "bytes", "turns"]]);
+    assert.deepEqual(Buffer.from(whole(...one.parts)), Buffer.from(ENGINE));
     // A lane of an older revision, whose thread takes whole functions only:
     // in three parts, or in two whose page knows of no turns.
     const now = /function wholeEngine\(\.\.\.sent\) \{[^]*?const \[first, \.\.\.later\] = modules;/;
@@ -661,7 +781,7 @@ const back = tool.comesBack(engine, has), [toFirst, toSecond] = back.from(elder,
       fs.writeFileSync(path.join(lane, "worker.js"), WORKER.replace(now, takes));
       const before = await run(true);
       assert.deepEqual(Object.keys(before.result.table), keys);
-      assert.deepEqual(before.result.table.turns, keys[3] && [tool.LIMITS[0]]);
+      assert.deepEqual(before.result.table.turns, keys[3] && [tool.LIMITS[1]]);
       assert.ok(before.parts.every((part) => WebAssembly.validate(part)));
       assert.deepEqual(Buffer.from(whole(...before.parts)), Buffer.from(ENGINE));
     }

@@ -207,4 +207,51 @@ queue.observeCongressHandback(turn, player)
 assert(#reports == 3 and not frame.settled and handbacks == 1,
        "an empty queue needs no intervention")
 
+-- Exercise the dispatch boundary, before a unit can be put on camera,
+-- have an old path cancelled or receive an order from the new frame.
+local batch = extract("(local function applyOrders%(player, pid, turn, rows%).-CivvisPace%.batch%(pid, turn, \"before\", rows%);)")
+local dispatch = assert(loadstring(batch .. "\nreturn rows; end\nreturn applyOrders", "Congress dispatch"))
+local pictures, held
+queue.noteOrder = function() end
+env.CivvisPace = {batch = function(_, _, _, rows) pictures = rows end}
+env.CivvisVerify = {}
+env.liveCity = function(_, id)
+    if id == 999 then return nil end
+    return {GetBuildQueue = function()
+        return {GetCurrentProductionTypeHash = function()
+            if id == 7 then error("unreadable queue") end
+            if id == 8 then return 0 end
+            return 123
+        end}
+    end}
+end
+env.emit = function(kind, data)
+    if kind == "congress_orders_held" then held = data end
+end
+setfenv(dispatch, env)
+local send = dispatch()
+local verdict = assert(loadstring(extract("(CivvisVerify%.isVerdict = function%(.-\nend;)")))
+setfenv(verdict, env)
+verdict()
+local policy = {kind = "combat_policy", verb = "CONGRESS_GUARDS_THE_LEADER"}
+local check = {kind = "order_verified"}
+local repair = {kind = "produce", subject = 8}
+local rows = {
+    {kind = "unit", verb = "RANGE_ATTACK"}, {kind = "city_strike"}, policy,
+    {kind = "governor_assign", subject = 393221}, {kind = "city_focus"},
+    {kind = "produce", subject = 393221}, {kind = "produce_next", subject = 8},
+    {kind = "produce", subject = 999}, {kind = "produce", subject = 7},
+    check, repair, {kind = "produce", subject = 8}, {kind = "unit", verb = "MOVE_TO"},
+}
+assert(queue.congressHandoffTurn == turn)
+local kept = send(player, 0, turn, rows)
+assert(kept == pictures and #kept == 3 and kept[1] == policy and kept[2] == check and kept[3] == repair,
+       "the Congress production frame can fill an empty queue once, without another normal turn")
+assert(held.turn == turn and held.count == 10 and held.by.unit == 2 and held.by.produce == 4)
+assert(#rows == 13 and send(player, 0, turn + 1, rows) == rows, "a new turn is unaffected")
+env.cfg.HotseatFreeForAll = false
+assert(send(player, 0, turn, rows) == rows, "ordinary Hot Seat is unaffected")
+env.cfg.Hotseat, env.cfg.HotseatFreeForAll = false, true
+assert(send(player, 0, turn, rows) == rows, "other game modes are unaffected")
+
 print("closed native production and ready peeks: all checks passed");

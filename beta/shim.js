@@ -67,17 +67,21 @@
   // (`worker.js`, "an engine in parts"; beta/engine_halves.mjs makes them and
   // writes their addresses, their sizes and how far each goes over the
   // `null`). A browser that has them all has the engine they are parts of,
-  // noted beside the other key as `{whole, first, second, third, fourth}`: the
-  // engine's address and the parts'. A build from before 2026-12-31 had two,
-  // and one of that morning three.
+  // noted beside the other key as `{whole, first, second, third, fourth, fifth}`:
+  // the engine's address and the parts'. A build from before 2026-12-31 had
+  // two, and those of that day three and four.
   const ENGINE_PARTS_KEY = "civvis-engine-parts";
   const ENGINE_HALVES = null;
   // For a browser that holds an older engine, by that one's version: the
   // difference that makes this build's first part of it, on which the world
-  // plays as on the first of those, and the one that brings all the rest
-  // (beta/engine_delta.mjs, over the `null`).
+  // plays as on the first of those, the one that makes the second, and the one
+  // that brings all the rest (beta/engine_delta.mjs, over the `null`).
   const ENGINE_STARTS = null;
-  const partsNamed = (table) => [table.first, table.second, table.third, table.fourth].filter((url) => url !== undefined);
+  // And for one whose engine is some days old, by the first sixteen digits of
+  // its version: the difference to the first part alone, its version and its
+  // size. The other parts it takes as a first visit does.
+  const ENGINE_FIRSTS = null;
+  const partsNamed = (table) => [table.first, table.second, table.third, table.fourth, table.fifth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
     const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
     let parts = null;
@@ -92,27 +96,43 @@
   const ENGINE_IN_PARTS = Boolean(ENGINE_CUT && ENGINE_HELD.parts && ENGINE_HELD.whole !== WASM_URL &&
     [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ...partsNamed(ENGINE_HELD.parts)].join());
   const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_IN_PARTS;
+  // The version of an engine of this site's by its address, or "" if it or one
+  // of the files it is `held` in is none.
+  const engineVersion = (whole, held) => {
+    try {
+      const urls = [whole, ...[held].flat()].map((url) => new URL(url));
+      if (urls.some((url) => url.origin !== window.location.origin) || !urls[0].pathname.endsWith("/civvis.wasm")) return "";
+      return urls[0].searchParams.get("v") || "";
+    } catch (_) {
+      return "";
+    }
+  };
   const ENGINE_FROM = (() => {
     if (!ENGINE_DELTAS || ENGINE_KEPT) return null;
     const made = (whole, held) => {
-      try {
-        const urls = [whole, ...[held].flat()].map((url) => new URL(url));
-        if (urls.some((url) => url.origin !== window.location.origin) || !urls[0].pathname.endsWith("/civvis.wasm")) return null;
-        const version = urls[0].searchParams.get("v") || "";
-        return Object.hasOwn(ENGINE_DELTAS, version) ? { held, delta: new URL(ENGINE_DELTAS[version], here).href } : null;
-      } catch (_) {
-        return null;
-      }
+      const version = engineVersion(whole, held);
+      return Object.hasOwn(ENGINE_DELTAS, version) ? { held, delta: new URL(ENGINE_DELTAS[version], here).href } : null;
     };
     const { whole, parts } = ENGINE_HELD;
     return made(whole, whole) || (parts && made(parts.whole, partsNamed(parts)));
   })();
   const ENGINE_START = (() => {
+    if (!ENGINE_FROM && !ENGINE_KEPT && ENGINE_FIRSTS && ENGINE_CUT) {
+      const { whole, parts } = ENGINE_HELD;
+      for (const [engine, held] of [[whole, whole], parts ? [parts.whole, partsNamed(parts)] : []]) {
+        const older = engineVersion(engine, held).slice(0, 16);
+        if (!older || !Object.hasOwn(ENGINE_FIRSTS.from, older)) continue;
+        const [version, size] = ENGINE_FIRSTS.from[older];
+        return { parts: [new URL(`assets/engine-deltas/${older}.first.bin.gz?v=${version}`, here).href, ...ENGINE_CUT.slice(1)],
+          bytes: [size, ...ENGINE_HALVES.bytes.slice(1)], turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut,
+          versions: [ENGINE_FIRSTS.version], held: false, from: held };
+      }
+    }
     if (!ENGINE_FROM || !ENGINE_STARTS) return null;
-    const { turns, versions, from } = ENGINE_STARTS;
+    const { turns, cut, versions, from } = ENGINE_STARTS;
     const held = Object.keys(from).find((version) => new URL(ENGINE_DELTAS[version], here).href === ENGINE_FROM.delta);
     return held ? { parts: from[held].parts.map((part) => new URL(part, here).href), bytes: from[held].bytes,
-      turns, versions, held: false, from: ENGINE_FROM.held } : null;
+      turns, cut, versions, held: false, from: ENGINE_FROM.held } : null;
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -1375,7 +1395,7 @@
   const ENGINE_PARTS = (() => {
     if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
     if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
-    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, held: ENGINE_IN_PARTS,
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, held: ENGINE_IN_PARTS,
       ...(ENGINE_START && { start: ENGINE_START }) };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
@@ -2717,7 +2737,11 @@
   // reports itself as 2G/3G, as the site's other pages fetch it ahead
   // (beta/cache_bust.py, `ENGINE_PREFETCH`). Until it has arrived a visit
   // patches the engine again, from files it already has.
+  //
+  // One that had only the first part of an older engine lacks no more than that
+  // part, and has it fetched.
   function keepWholeEngine() {
+    const part = ENGINE_START && ENGINE_START.versions.length === 1 ? ENGINE_CUT[0] : null;
     const line = navigator.connection;
     if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
     const fetchAhead = () => {
@@ -2725,8 +2749,9 @@
       hint.rel = "prefetch";
       hint.as = "fetch";
       hint.crossOrigin = "anonymous";
-      hint.href = WASM_URL;
+      hint.href = part || WASM_URL;
       hint.onload = () => {
+        if (part) return partsHeld();
         engineHeld();
         // The code this visit compiled goes with it (`worker.js`, "compiled code").
         if (worker) worker.postMessage({ engineHeld: WASM_URL });
@@ -2735,6 +2760,11 @@
     };
     if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
     else setTimeout(fetchAhead, 1500);
+  }
+  // Or it is there in its parts.
+  function partsHeld() {
+    const [first, second, third, fourth, fifth] = ENGINE_CUT;
+    try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth, fifth })); } catch (_) {}
   }
   function engineLoading(loading) {
     if (loading.codeKept) { report.codeKept = true; return; }
@@ -2771,9 +2801,7 @@
       else if (loading.patched) {
         report.patched = true;
         keepWholeEngine();
-      }
-      const [first, second, third, fourth] = ENGINE_PARTS.parts;
-      if (!loading.whole && !loading.patched) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth })); } catch (_) {}
+      } else partsHeld();
     }
     engineSay();
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for `fix_gov` / `fix_anarchy` / `fix_governor` trial readback parsing and
-DebugGameplay.sqlite validation of `tools/civ6_control/rivals/Governors.lua`.
+stock and active ruleset checks for `tools/civ6_control/rivals/Governors.lua`.
 """
 
 from __future__ import annotations
@@ -14,12 +14,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import civ6_ai_fix_bench as bench  # noqa: E402
+import civ6_env  # noqa: E402
+import civ6_fidelity  # noqa: E402
 from civ6_control import rivals  # noqa: E402
 
 try:
@@ -27,7 +30,7 @@ try:
 except ImportError:
     LuaRuntime = None
 
-DEBUG_GAMEPLAY_SQLITE = Path.home() / "Library/Application Support/Sid Meier's Civilization VI/Cache/DebugGameplay.sqlite"
+GOVERNOR_TEST = HERE / "civ6_control/mod/workshop_governors_test.lua"
 
 
 def _major(seat: int, fix: bool, **values) -> dict:
@@ -252,7 +255,7 @@ class GovReadbackParser(unittest.TestCase):
 
 
 class GovernorsSqliteAndLuaVerification(unittest.TestCase):
-    def test_all_governor_and_promotion_identifiers_exist_in_debug_gameplay_sqlite(self) -> None:
+    def test_stock_plans_follow_the_gathering_storm_promotion_tree(self) -> None:
         source = (rivals.SOURCE / "Governors.lua").read_text(encoding="utf-8")
         # Zero-cheat static check on executable code (comments may document why it is avoided).
         code_only = re.sub(r"--[^\n]*", "", source)
@@ -263,19 +266,28 @@ class GovernorsSqliteAndLuaVerification(unittest.TestCase):
         self.assertTrue(gov_ids, "expected GOVERNOR_* identifiers in Governors.lua")
         self.assertTrue(promo_ids, "expected GOVERNOR_PROMOTION_* identifiers in Governors.lua")
 
-        if not DEBUG_GAMEPLAY_SQLITE.is_file():
-            self.skipTest(f"Civ VI cache not present at {DEBUG_GAMEPLAY_SQLITE}")
-
-        with sqlite3.connect(DEBUG_GAMEPLAY_SQLITE.resolve().as_uri() + "?mode=ro", uri=True) as db:
-            known_govs = {r[0] for r in db.execute("SELECT GovernorType FROM Governors")}
-            known_promos = {r[0] for r in db.execute("SELECT GovernorPromotionType FROM GovernorPromotions")}
-            base_promos = {r[0] for r in db.execute("SELECT GovernorPromotionType FROM GovernorPromotions WHERE BaseAbility = 1")}
-            promo_sets: dict[str, set[str]] = {}
-            for gov, promo in db.execute("SELECT GovernorType, GovernorPromotion FROM GovernorPromotionSets"):
-                promo_sets.setdefault(gov, set()).add(promo)
-            prereqs: dict[str, set[str]] = {}
-            for promo, req in db.execute("SELECT GovernorPromotionType, PrereqGovernorPromotion FROM GovernorPromotionPrereqs"):
-                prereqs.setdefault(promo, set()).add(req)
+        # The last played game can have a different tree. BBG, for instance,
+        # removes Laying On of Hands and gives Connoisseur to the Cardinal.
+        try:
+            assets = civ6_env.assets_dir()
+        except SystemExit:
+            self.skipTest("Civilization VI is not installed")
+        xml = assets / "DLC/Expansion2/Data/Expansion1_Governors.xml"
+        if not xml.is_file():
+            self.skipTest("Gathering Storm is not installed")
+        tree = ET.parse(xml)
+        known_govs = {row.attrib["GovernorType"] for row in tree.findall("Governors/Row")}
+        promotions = tree.findall("GovernorPromotions/Row")
+        known_promos = {row.attrib["GovernorPromotionType"] for row in promotions}
+        base_promos = {row.attrib["GovernorPromotionType"] for row in promotions
+                       if row.get("BaseAbility") in ("true", "1")}
+        promo_sets: dict[str, set[str]] = {}
+        for row in tree.findall("GovernorPromotionSets/Row"):
+            promo_sets.setdefault(row.attrib["GovernorType"], set()).add(row.attrib["GovernorPromotion"])
+        prereqs: dict[str, set[str]] = {}
+        for row in tree.findall("GovernorPromotionPrereqs/Row"):
+            prereqs.setdefault(row.attrib["GovernorPromotionType"], set()).add(row.attrib["PrereqGovernorPromotion"])
+        self.assertTrue(prereqs)
 
         self.assertEqual(gov_ids - known_govs, set(), f"unknown GovernorType(s): {gov_ids - known_govs}")
         self.assertEqual(promo_ids - known_promos, set(), f"unknown GovernorPromotionType(s): {promo_ids - known_promos}")
@@ -305,8 +317,39 @@ class GovernorsSqliteAndLuaVerification(unittest.TestCase):
                         )
                     appointed[gov].add(promo)
 
+    @unittest.skipUnless(LuaRuntime, "needs Lua 5.1 through lupa")
+    def test_active_governor_tree_allows_legal_choices(self) -> None:
+        cache = civ6_fidelity.find_cache_database()
+        if cache is None:
+            self.skipTest("no gameplay cache")
+        with sqlite3.connect(cache.resolve().as_uri() + "?mode=ro", uri=True) as db:
+            db.row_factory = sqlite3.Row
+            if (not db.execute("SELECT 1 FROM sqlite_master WHERE name='Governors'").fetchone()
+                    or not db.execute("SELECT 1 FROM Governors LIMIT 1").fetchone()):
+                self.skipTest("the last game had no governors")
+            # Supply the same rows the Lua code queries. The fixture assigns
+            # indices separately from hashes, as the host does.
+            def indexed(table: str, key: str) -> list[dict]:
+                rows = db.execute(f"SELECT g.*, t.Hash FROM {table} g "
+                                  f"JOIN Types t ON t.Type=g.{key} ORDER BY g.rowid")
+                return [dict(row, Index=i) for i, row in enumerate(rows)]
+
+            rules = {
+                "governors": indexed("Governors", "GovernorType"),
+                "promotions": indexed("GovernorPromotions", "GovernorPromotionType"),
+                "sets": [dict(row) for row in db.execute("SELECT * FROM GovernorPromotionSets")],
+                "prereqs": [dict(row) for row in db.execute("SELECT * FROM GovernorPromotionPrereqs")],
+            }
+        for rows in rules.values():
+            self.assertTrue(rows)
+        rt = LuaRuntime()
+        rt.globals().built = rivals.files()
+        rt.globals().arg = rt.table_from({0: GOVERNOR_TEST.as_posix()})
+        check = rt.execute(GOVERNOR_TEST.read_text(encoding="utf-8"))
+        self.assertEqual(check(rt.table_from(rules, recursive=True)), 6)
+
     def test_workshop_governors_lua_suite_passes(self) -> None:
-        lua_test = HERE / "civ6_control/mod/workshop_governors_test.lua"
+        lua_test = GOVERNOR_TEST
         self.assertTrue(lua_test.is_file())
         lua51 = shutil.which("lua5.1") or (str(Path.home() / ".local/bin/lua5.1") if (Path.home() / ".local/bin/lua5.1").is_file() else None)
         if lua51:
