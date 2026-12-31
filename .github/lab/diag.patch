@@ -1,69 +1,95 @@
---- a/src/ai/advanced/policies/legacy_seat.rs
-+++ b/src/ai/advanced/policies/legacy_seat.rs
-@@ -58,6 +58,22 @@
-                 *worth = f64::INFINITY;
-             }
-         }
-+        LG.with_borrow_mut(|(measured, read)| {
-+            let cheap: usize = measured.iter().filter(|(card, _)| read.contains(card)).count();
-+            eprintln!("LGREAD {} {cheap}", measured.len());
-+            read.clear();
-+            *measured = beside.iter().map(|(card, worth)| (*card, *worth)).collect();
-+        });
-+        let held = &g.players[now.pid].policies;
-+        eprintln!(
-+            "LG turn {} cards {} infinite {} seated {} seated_infinite {} held {}",
-+            g.turn,
-+            beside.len(),
-+            beside.values().filter(|worth| worth.is_infinite()).count(),
-+            beside.keys().filter(|card| held.contains(*card)).count(),
-+            beside.iter().filter(|(card, worth)| held.contains(*card) && worth.is_infinite()).count(),
-+            held.contains(&legacy),
-+        );
-         deck.beside_the_legacy = beside;
-     }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -37,8 +37,71 @@
+ // dependency graph for `cargo check --target wasm32-unknown-unknown`.
+ #[cfg(not(target_arch = "wasm32"))]
+ #[global_allocator]
+-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
++static GLOBAL: sizes::Counting = sizes::Counting;
  
-@@ -185,6 +201,10 @@
-     pub(super) fn legacy_takes_the_seat(deck: &Deck, current: &str) -> Option<bool> {
-         let worth = deck.beside_the_legacy.get(&Name::new(LEGACY))?;
-         let seated = Name::new(current);
-+        LG.with_borrow_mut(|(_, read)| {
-+            read.insert(Name::new(LEGACY));
-+            read.insert(seated);
-+        });
-         Some(
-             !deck.is_spoken_for(current)
-                 && !deck.answers_an_emergency(current)
-@@ -204,8 +224,12 @@
-     }
- }
- 
-+type LgRead = (Vec<(Name, f64)>, std::collections::BTreeSet<Name>);
-+thread_local! { pub(super) static LG: std::cell::RefCell<LgRead> = Default::default(); }
-+
- impl Deck {
-     fn worth_beside_the_legacy(&self, card: &Name) -> f64 {
-+        LG.with_borrow_mut(|(_, read)| read.insert(*card));
-         self.beside_the_legacy.get(card).copied().unwrap_or(0.0)
-     }
- 
-@@ -213,6 +237,7 @@
-     /// it was made, else the league's.
-     pub(super) fn measured_for(&self, current: Name) -> &BTreeMap<Name, f64> {
-         if current == LEGACY && !self.beside_the_legacy.is_empty() {
-+            LG.with_borrow_mut(|(_, read)| read.insert(current));
-             &self.beside_the_legacy
-         } else {
-             &self.measured
---- a/src/ai/advanced/policies/measured.rs
-+++ b/src/ai/advanced/policies/measured.rs
-@@ -106,6 +106,9 @@
-             return false;
-         }
-         let asking = measured.get(&Name::new(card)).copied();
-+        if current == "gov_classical_republic" {
-+            super::legacy_seat::LG.with_borrow_mut(|(_, read)| read.insert(Name::new(card)));
++/// Lab only: how many blocks of every size are asked for.
++pub mod sizes {
++    use std::alloc::{GlobalAlloc, Layout};
++    use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
++    pub struct Counting;
++    const N: usize = 80;
++    const Z: AtomicI64 = AtomicI64::new(0);
++    static ASKED: [AtomicI64; N] = [Z; N];
++    static GROWN: [AtomicI64; N] = [Z; N];
++    static LIVE: [AtomicI64; N] = [Z; N];
++    static PEAK: [AtomicI64; N] = [Z; N];
++    /// Four classes for every doubling.
++    fn class(size: usize) -> usize {
++        if size <= 16 {
++            return 0;
 +        }
-         *worth > asking.unwrap_or(0.0)
++        let top = usize::BITS as usize - 1 - (size - 1).leading_zeros() as usize;
++        let quarter = ((size - 1) >> (top - 2)) & 3;
++        ((top - 4) * 4 + quarter + 1).min(N - 1)
++    }
++    fn took(size: usize) {
++        let c = class(size);
++        ASKED[c].fetch_add(1, Relaxed);
++        let live = LIVE[c].fetch_add(1, Relaxed) + 1;
++        PEAK[c].fetch_max(live, Relaxed);
++    }
++    fn gave(size: usize) {
++        LIVE[class(size)].fetch_sub(1, Relaxed);
++    }
++    pub fn print(what: &str) {
++        for c in 0..N {
++            if ASKED[c].load(Relaxed) > 0 {
++                let upto = if c == 0 { 16 } else { (4 + (c - 1) % 4 + 1) << ((c - 1) / 4 + 2) };
++                eprintln!(
++                    "SIZE {what} upto {upto} asked {} grown {} live {} peak {}",
++                    ASKED[c].load(Relaxed), GROWN[c].load(Relaxed),
++                    LIVE[c].load(Relaxed), PEAK[c].load(Relaxed),
++                );
++            }
++        }
++    }
++    unsafe impl GlobalAlloc for Counting {
++        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
++            took(layout.size());
++            mimalloc::MiMalloc.alloc(layout)
++        }
++        unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
++            gave(layout.size());
++            mimalloc::MiMalloc.dealloc(block, layout)
++        }
++        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
++            took(layout.size());
++            mimalloc::MiMalloc.alloc_zeroed(layout)
++        }
++        unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
++            gave(layout.size());
++            took(size);
++            GROWN[class(size)].fetch_add(1, Relaxed);
++            mimalloc::MiMalloc.realloc(block, layout, size)
++        }
++    }
++}
++
+ // The browser build has no mimalloc to use. Its small blocks come from
+ // per-size pools laid over the target's own allocator (`pools.rs`), which is
+ // sound for exactly the build it is switched on for: one thread.
+--- a/src/server/site_bench.rs	2026-12-30 22:54:33
++++ b/src/server/site_bench.rs	2026-12-30 22:54:33
+@@ -225,6 +225,9 @@
      }
- }
+     while session.game.turn <= turns && !session.game.is_finished() {
+         let turn = session.game.turn;
++        if turn == 110 {
++            crate::sizes::print("t110");
++        }
+         let band = bands
+             .iter_mut()
+             .find(|band| band.first <= turn && turn <= band.last)
+@@ -264,6 +267,7 @@
+         checkpoints.push(checkpoint(&session));
+     }
+     bands.retain(|band| band.frames > 0);
++    crate::sizes::print("end");
+     Report {
+         bands,
+         checkpoints,
