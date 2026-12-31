@@ -168,8 +168,13 @@ fn drums_imports_are_flat_and_wait_for_each_reveal() {
         let (mut g, _) = board(rules, "online");
         g.players[0].techs.insert(crate::name!("animal_husbandry"));
         dedicate(&mut g, "heroic", RELIGIOUS);
-        let two = if rules.uses_bbg() { 2.0 } else { 0.0 };
-        for expected in [[two, 0.0, 0.0, 0.0], [two, two, two, 0.0]] {
+        // The league gives every player one Niter and one Coal beside the drums.
+        let (two, one) = if rules.uses_bbg() {
+            (2.0, 1.0)
+        } else {
+            (0.0, 0.0)
+        };
+        for expected in [[two, 0.0, 0.0, 0.0], [two, two, two + one, one]] {
             let rates = g.modeled_strategic_resource_rates_batch(0, &resources);
             let before = resources.map(|r| g.strategic_stockpile(0, r));
             for (i, r) in resources.iter().enumerate() {

@@ -110,10 +110,11 @@ fn two_separate_delegations_affect_counts_yields_and_suzerainty_until_recall() {
     let mut resources = g.clone();
     resources.players[2].civ = "Hattusa".into();
     resources.players[0].techs = resources.rules.techs.keys().copied().collect();
-    assert_eq!(resources.strategic_resource_rate(0, "niter"), 2.0);
+    // Two from Hattusa and the one the league gives every player.
+    assert_eq!(resources.strategic_resource_rate(0, "niter"), 3.0);
     let batch = resources
         .modeled_strategic_resource_rates_batch(0, &[crate::name!("niter"), crate::name!("iron")]);
-    assert_eq!(batch[0].1, 2.0);
+    assert_eq!(batch[0].1, 3.0);
     g.turn += 5;
     g.land_envoys(0, 3, 1);
     assert_eq!(g.suzerain_of(3), Some(0));
