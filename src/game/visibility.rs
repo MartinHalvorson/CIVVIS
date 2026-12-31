@@ -3986,7 +3986,6 @@ impl Game {
         under.stamp = 0;
         under.city_world_stamp = 0;
         under.city_owners_mask = 0;
-        under.turn_vis_flags = 0;
         if let Some(slot) = self.remembered_under.get_mut(pid) {
             *Arc::make_mut(slot) = under;
         }
@@ -4031,7 +4030,6 @@ impl Game {
         cur_chain: u64,
         same_world_turn: bool,
         fallback_stamp: Option<u64>,
-        turn_vis_memo: Option<(u64, u64, u64, u32, u8, bool)>,
     ) {
         // Take the slot out before mutating so `covered` and `sight` reuse
         // their backing `Vec<u64>` allocations instead of cloning and dropping
@@ -4215,21 +4213,6 @@ impl Game {
         under.explored_state_id = 0;
         under.chain = self.map.tiles.write_chain();
         under.turn = self.turn;
-        if let Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags, used_incremental)) =
-            turn_vis_memo
-        {
-            if preserved_wider_sight && !used_incremental {
-                under.turn_vis_flags = 0;
-            } else {
-                under.turn_vis_unit_epoch = unit_epoch;
-                under.turn_vis_seat_epoch = seat_epoch;
-                under.turn_vis_extra_stamp = extra_stamp;
-                under.turn_vis_map_len = map_len;
-                under.turn_vis_flags = flags;
-            }
-        } else if pid != self.current {
-            under.turn_vis_flags = 0;
-        }
         if let Some(slot) = self.remembered_under.get_mut(pid) {
             *Arc::make_mut(slot) = under;
         }
@@ -4257,8 +4240,7 @@ impl Game {
         // last-known snapshot's early-out. A unit can walk back across ground
         // whose tile memory is already current; the browser still needs to
         // know that it was in sight earlier in this player turn.
-        let (turn_vis_memo, known_subset_of_under_sight) =
-            self.record_turn_visibility(pid, visible, span);
+        self.record_turn_visibility(pid, visible, span);
         if self.remembered_under.len() < self.players.len() {
             self.remembered_under
                 .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
@@ -4288,10 +4270,7 @@ impl Game {
             // Map tile writes outside `visible` (e.g. a distant builder's
             // improvement or border expansion) do not invalidate any tile or
             // city currently in `visible`.
-            if same_world_turn
-                && (known_subset_of_under_sight
-                    || visible.is_subset_of_span(&under.sight, span.0, span.1))
-            {
+            if same_world_turn && visible.is_subset_of_span(&under.sight, span.0, span.1) {
                 let no_visible_tile_writes = if !tracks_tile_memory {
                     true
                 } else if under.tiles != tile_stamp {
@@ -4314,32 +4293,6 @@ impl Game {
                     if Self::memory_audit_enabled() {
                         self.audit_remembered_cities_early_out(pid, visible);
                     }
-                    if let Some((
-                        unit_epoch,
-                        seat_epoch,
-                        extra_stamp,
-                        map_len,
-                        flags,
-                        used_incremental,
-                    )) = turn_vis_memo
-                    {
-                        if (under.sight.is_subset_of(visible) || used_incremental)
-                            && (under.turn_vis_flags != flags
-                                || under.turn_vis_unit_epoch != unit_epoch
-                                || under.turn_vis_seat_epoch != seat_epoch
-                                || under.turn_vis_extra_stamp != extra_stamp
-                                || under.turn_vis_map_len != map_len)
-                        {
-                            if let Some(slot) = self.remembered_under.get_mut(pid) {
-                                let slot = Arc::make_mut(slot);
-                                slot.turn_vis_unit_epoch = unit_epoch;
-                                slot.turn_vis_seat_epoch = seat_epoch;
-                                slot.turn_vis_extra_stamp = extra_stamp;
-                                slot.turn_vis_map_len = map_len;
-                                slot.turn_vis_flags = flags;
-                            }
-                        }
-                    }
                     return;
                 }
             }
@@ -4354,7 +4307,6 @@ impl Game {
             cur_chain,
             same_world_turn,
             fallback_stamp,
-            turn_vis_memo,
         );
     }
 
@@ -4385,16 +4337,10 @@ impl Game {
     /// Other seats continue to expose only their exact current sight: their
     /// previous player turn has ended, even if the world turn has not.
     ///
-    /// Returns `Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags))`
-    /// when a full scan ran so `refresh_visibility_snapshot_with_world` can
-    /// stamp `MemoryUnder` in place without allocating an extra `TileBits`.
+    /// What it recorded is stamped on the seat's [`MemoryUnder`], so that the
+    /// next pass looks only at ground this one did not.
     #[inline(never)]
-    fn record_turn_visibility(
-        &mut self,
-        pid: usize,
-        visible: &TileBits,
-        span: (usize, usize),
-    ) -> (Option<TurnVisStamp>, bool) {
+    fn record_turn_visibility(&mut self, pid: usize, visible: &TileBits, span: (usize, usize)) {
         const TV_VALID: u8 = 1;
         const TV_STEALTH: u8 = 2;
         const TV_HAS_AIR_PATROL: u8 = 4;
@@ -4403,7 +4349,7 @@ impl Game {
             || pid >= self.players.len()
             || !self.players[pid].is_major()
         {
-            return (None, false);
+            return;
         }
         // On a disposable seat planning view (`PlanningRole::Seat`), no AI
         // pass or game rule ever reads `turn_units` (only spectator
@@ -4437,7 +4383,7 @@ impl Game {
                 known.bits.union_with_span(visible, span.0, span.1);
                 known.len = union.len();
             }
-            return (None, false);
+            return;
         }
         let unit_epoch = self.units.foreign_epoch_for(pid);
         let seat_epoch = self.players.seat_epoch(pid).unwrap_or(0);
@@ -4454,13 +4400,13 @@ impl Game {
         let audit = Self::turn_vis_audit_enabled();
         let can_skip = self.remembered_under.get(pid).is_some_and(|under| {
             (under.turn_vis_flags & TV_VALID) != 0
-                && under.turn == self.turn
+                && under.turn_vis_turn == self.turn
                 && under.turn_vis_unit_epoch == unit_epoch
                 && under.turn_vis_seat_epoch == seat_epoch
                 && under.turn_vis_map_len == map_len
                 && ((under.turn_vis_flags & TV_STEALTH) == 0
                     || under.turn_vis_extra_stamp == extra_stamp_of(self))
-                && visible.is_subset_of_span(&under.sight, span.0, span.1)
+                && visible.is_subset_of_span(&under.turn_vis_sight, span.0, span.1)
                 && {
                     let seat = &self.players[pid];
                     seat.turn_visible_bits.len == seat.turn_visible.len()
@@ -4468,19 +4414,19 @@ impl Game {
                 }
         });
         if can_skip && !audit {
-            return (None, true);
+            return;
         }
         // Incremental fast path on the same turn when no foreign unit changed
         // and no foreign air patrols exist: even if `visible` does not include
-        // all of `prev_under.sight` (e.g. a moving unit's `reveal` ray or a
+        // all of `turn_vis_sight` (e.g. a moving unit's `reveal` ray or a
         // step that drops tiles behind it), `turn_units` retains units that
-        // fell into fog and every tile in `visible ∩ prev_under.sight` was
+        // fell into fog and every tile in `visible ∩ turn_vis_sight` was
         // already reconciled under the exact same `unit_epoch`. Only check
-        // newly visible hexes (`visible \ prev_under.sight`).
+        // newly visible hexes (`visible \ turn_vis_sight`).
         let incremental_res = self.remembered_under.get(pid).and_then(|prev_under| {
             let eligible = (prev_under.turn_vis_flags & TV_VALID) != 0
                 && (prev_under.turn_vis_flags & TV_HAS_AIR_PATROL) == 0
-                && prev_under.turn == self.turn
+                && prev_under.turn_vis_turn == self.turn
                 && prev_under.turn_vis_unit_epoch == unit_epoch
                 && prev_under.turn_vis_seat_epoch == seat_epoch
                 && prev_under.turn_vis_map_len == map_len
@@ -4498,7 +4444,7 @@ impl Game {
                 && height > 0
                 && slot_slice.len() == (width * height) as usize;
             let vis_words = visible.words();
-            let prev_words = prev_under.sight.words();
+            let prev_words = prev_under.turn_vis_sight.words();
             let pos_in_diff = |pos: Pos| -> bool {
                 let idx = if dense_flat {
                     let col = pos.0 + (pos.1 >> 1);
@@ -4520,10 +4466,11 @@ impl Game {
                 in_vis && !in_prev
             };
             let recorded = &self.players[pid].turn_units;
-            let ghost_reentered = recorded.values().any(|rec_unit| {
-                let rpos = rec_unit.air_patrol_pos.unwrap_or(rec_unit.pos);
-                pos_in_diff(rpos)
-            });
+            let ghost_reentered = !visible.is_subset_of(&prev_under.turn_vis_sight)
+                && recorded.values().any(|rec_unit| {
+                    let rpos = rec_unit.air_patrol_pos.unwrap_or(rec_unit.pos);
+                    pos_in_diff(rpos)
+                });
             if ghost_reentered {
                 return None;
             }
@@ -4532,7 +4479,6 @@ impl Game {
             let mut extra_viewers: Option<BTreeSet<usize>> = None;
             let mut checked_stealth = (prev_under.turn_vis_flags & TV_STEALTH) != 0;
             let mut changed: Vec<Unit> = Vec::new();
-            let mut any_diff = false;
             let start = span.0.min(vis_words.len());
             let end = span.1.min(vis_words.len());
             for (offset, &w) in vis_words[start..end].iter().enumerate() {
@@ -4541,7 +4487,6 @@ impl Game {
                 if bits == 0 {
                     continue;
                 }
-                any_diff = true;
                 let base = word_idx << 6;
                 while bits != 0 {
                     let idx = base + bits.trailing_zeros() as usize;
@@ -4587,14 +4532,12 @@ impl Game {
                 0
             };
             let flags = TV_VALID | if checked_stealth { TV_STEALTH } else { 0 };
-            Some((changed, needs_visible_update, extra_stamp, flags, !any_diff))
+            Some((changed, needs_visible_update, extra_stamp, flags))
         });
         let audit_incremental = if audit {
             incremental_res
         } else {
-            if let Some((changed, needs_visible_update, extra_stamp, flags, was_subset)) =
-                incremental_res
-            {
+            if let Some((changed, needs_visible_update, extra_stamp, flags)) = incremental_res {
                 if !changed.is_empty() || needs_visible_update {
                     let tiles = &self.map.tiles;
                     let player = self.players.sight_mut(pid).memory();
@@ -4626,10 +4569,9 @@ impl Game {
                         known.len = union.len();
                     }
                 }
-                return (
-                    Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags, true)),
-                    was_subset,
-                );
+                let stamp = (unit_epoch, seat_epoch, extra_stamp, map_len, flags, true);
+                self.stamp_turn_visibility(pid, visible, span, stamp);
+                return;
             }
             None
         };
@@ -4747,7 +4689,10 @@ impl Game {
                 self.turn
             );
         }
-        if let Some((mut inc_changed, inc_vis_upd, _, _, _)) = audit_incremental {
+        // An audited pass leaves the stamp that play would have left.
+        let audited_stamp = (audit_incremental.as_ref())
+            .map(|&(_, _, extra, flags)| (unit_epoch, seat_epoch, extra, map_len, flags, true));
+        if let Some((mut inc_changed, inc_vis_upd, _, _)) = audit_incremental {
             inc_changed.sort_by_key_shared(|u| u.id);
             assert!(
                 !needs_retain && inc_changed == changed && inc_vis_upd == needs_visible_update,
@@ -4765,6 +4710,8 @@ impl Game {
         let flags = TV_VALID
             | if checked_stealth { TV_STEALTH } else { 0 }
             | if has_air_patrol { TV_HAS_AIR_PATROL } else { 0 };
+        let stamp =
+            audited_stamp.unwrap_or((unit_epoch, seat_epoch, extra_stamp, map_len, flags, false));
         if !needs_retain && changed.is_empty() && !needs_visible_update {
             in_sight.clear();
             IN_SIGHT_SCRATCH.with(|cell| {
@@ -4773,10 +4720,8 @@ impl Game {
                     *slot = in_sight;
                 }
             });
-            return (
-                Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags, false)),
-                can_skip,
-            );
+            self.stamp_turn_visibility(pid, visible, span, stamp);
+            return;
         }
         let player = self.players.sight_mut(pid).memory();
         if needs_retain {
@@ -4826,10 +4771,40 @@ impl Game {
             known.bits.union_with_span(visible, span.0, span.1);
             known.len = union.len();
         }
-        (
-            Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags, false)),
-            can_skip,
-        )
+        self.stamp_turn_visibility(pid, visible, span, stamp);
+    }
+
+    /// Every foreign unit on `visible` is recorded under `stamp`. A pass that
+    /// looked at new ground alone adds it to what the last ones covered.
+    fn stamp_turn_visibility(
+        &mut self,
+        pid: usize,
+        visible: &TileBits,
+        span: (usize, usize),
+        (unit_epoch, seat_epoch, extra_stamp, map_len, flags, adds_to_the_last): TurnVisStamp,
+    ) {
+        if self.remembered_under.len() < self.players.len() {
+            self.remembered_under
+                .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
+        }
+        let turn = self.turn;
+        let Some(slot) = self.remembered_under.get_mut(pid) else {
+            return;
+        };
+        let under = Arc::make_mut(slot);
+        if adds_to_the_last {
+            under
+                .turn_vis_sight
+                .union_with_span(visible, span.0, span.1);
+        } else {
+            under.turn_vis_sight.clone_from(visible);
+        }
+        under.turn_vis_turn = turn;
+        under.turn_vis_unit_epoch = unit_epoch;
+        under.turn_vis_seat_epoch = seat_epoch;
+        under.turn_vis_extra_stamp = extra_stamp;
+        under.turn_vis_map_len = map_len;
+        under.turn_vis_flags = flags;
     }
 
     /// `visible` is everything the seat can see; `fresh` is the part of it

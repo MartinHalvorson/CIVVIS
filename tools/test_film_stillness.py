@@ -61,10 +61,12 @@ class FrozenScreenTest(unittest.TestCase):
         for latest in ['{"moved":"back","at":108}', '{"moved":"away","at":105}', '{"display":12}', '{"moved":"away"}']:
             self.screen.write_text('{"moved":"away","at":100}\n' + latest + "\n")
             self.assertFalse(self.frozen())
+        self.screen.write_text('{"moved":"away","at":100}\n{"active":"game","at":108}\n')
+        self.assertTrue(self.frozen())
         self.screen.unlink()
         self.assertFalse(self.frozen())
 
-    def test_only_the_display_helper_is_retired_once(self):
+    def test_the_game_is_sent_home_once_and_the_helper_stays(self):
         with mock.patch.object(film_table.subprocess, "Popen") as run, mock.patch.object(film_table.time, "time", return_value=110):
             helper = run.return_value
             helper.poll.return_value = None
@@ -76,10 +78,11 @@ class FrozenScreenTest(unittest.TestCase):
             helper.terminate.assert_not_called()
             screen.look(self.log)
             screen.look(self.log)
+            self.assertEqual(helper.stdin.write.mock_calls, [mock.call(b"follow\n"), mock.call(b"home\n")])
+            helper.terminate.assert_not_called()
             screen.close()
             helper.terminate.assert_called_once()
             helper.kill.assert_not_called()
-            self.assertIsNone(screen.on)
 
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swift"), "requires macOS")

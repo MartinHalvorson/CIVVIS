@@ -17,9 +17,9 @@ once the game is being played and its desktop is out of sight, the window moves 
 that exists only in memory (`film_display.m`) and is filmed there. It returns to its place
 when the person is back on its desktop. `--stay` leaves it there in any case.
 
-Behind another app Civ VI waits twice as long between pictures, and macOS stretches that wait
-(App Nap): Game 11 was filmed at 5 to 8 pictures a second like that and at 29 in front. So
-both are off while a table is filmed, and the owner's settings are put back after it.
+Civ VI draws only 5 to 8 pictures a second while another app is active, on any screen, and 29
+when it is active itself (Games 11 and 12). So once nobody has touched the Mac for two minutes
+the game becomes the active app, and the app before it is active again when somebody does.
 
 If the picture freezes on the film's screen while the table keeps ordering moves,
 the game returns to its desktop and filming continues there for the rest of the table.
@@ -47,16 +47,11 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import civ6_env  # noqa: E402
-
 SOURCE = Path(__file__).resolve().parent / "match_recorder.swift"
 SCREEN = SOURCE.with_name("film_display.m")
 HOME = Path.home() / "civvis-civ6-runs"
 SWIFTC, CLANG = "/usr/bin/swiftc", "/usr/bin/clang"
 GAME = "Civ6_Exe_Child"
-#: Civ VI's own settings and its macOS preference for how it runs behind another app.
-BUNDLE, NAP, TICK, IDLE_TICK = "com.aspyr.civ6.steam", "NSAppSleepDisabled", "TickIntervalInMS", "InactiveTickIntervalInMS"
 FPS, BITRATE = 30, 24_000_000
 #: A 250-turn game of ten players filmed for 4 h 18 min took 46 GB (2026-12-29).
 ROOM_GB = 80
@@ -109,7 +104,7 @@ def tail(path: Path, size: int = 4096) -> list[str]:
 def frozen_away(screen: Path, recorder: Path, events: Path, now: float) -> bool:
     """Two recent move orders after both the transfer and the last change of picture."""
     try:
-        move = next(json.loads(line) for line in reversed(tail(screen)) if line.startswith("{"))
+        move = next(json.loads(line) for line in reversed(tail(screen)) if line.startswith("{") and '"active"' not in line)
         if move.get("moved") != "away":
             return False
         note = next(line for line in reversed(tail(recorder)) if "picture " in line or "recording started" in line)
@@ -159,15 +154,16 @@ class Screen:
         elif self.told:
             if self.events and recorder and frozen_away(self.log, recorder, self.events, time.time()):
                 say("picture frozen during move orders, returning the game to its desktop and continuing the film")
-                self.close()
-                self.on = None
+                self.events = None                               # once is enough: it stays there
+                self.tell(b"home\n")
         elif self.begun():
             self.told = True
-            try:
-                self.on.stdin.write(b"follow\n")
-                self.on.stdin.flush()
-            except OSError:
-                pass
+            self.tell(b"follow\n")
+
+    def tell(self, what: bytes) -> None:
+        with contextlib.suppress(OSError):
+            self.on.stdin.write(what)
+            self.on.stdin.flush()
 
     def close(self) -> None:
         if self.on is not None:
@@ -177,37 +173,6 @@ class Screen:
             except subprocess.TimeoutExpired:
                 self.on.kill()
                 self.on.wait()
-
-
-def _defaults(*words: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["/usr/bin/defaults", *words], capture_output=True, text=True)
-
-
-@contextlib.contextmanager
-def wide_awake(options: Path | None = None, defaults=_defaults):
-    """While its table is filmed, Civ VI draws as fast behind another app as in front.
-
-    The game reads both settings when it starts, so this comes before the table. `civ6_lab.py`
-    starts its games the same way.
-    """
-    before = defaults("read", BUNDLE, NAP)
-    tick = None
-    try:
-        options = options or civ6_env.app_options_path()
-        tick = civ6_env.set_options(options, {IDLE_TICK: civ6_env.read_option(options, TICK) or 16}).get(IDLE_TICK, (None,))[0]
-        defaults("write", BUNDLE, NAP, "-bool", "YES")
-    except (OSError, SystemExit) as why:
-        say("the film may be slow while another app is in front:", why)
-    try:
-        yield
-    finally:
-        if before.returncode:
-            defaults("delete", BUNDLE, NAP)
-        else:
-            defaults("write", BUNDLE, NAP, "-bool", "YES" if before.stdout.strip() == "1" else "NO")
-        if tick is not None:
-            with contextlib.suppress(OSError, SystemExit):
-                civ6_env.set_options(options, {IDLE_TICK: tick})
 
 
 def in_play(run: Path) -> bool:
@@ -353,8 +318,7 @@ def main(argv=None) -> int:
     screen = display and Screen([str(display), *map(str, SCREEN_SIZE), GAME], args.films / args.tag / "screen.log",
                                 lambda: in_play(run), run / "events.jsonl")
     try:
-        with wide_awake():
-            return play(command, program, args.films / args.tag, sound=args.sound, screen=screen)
+        return play(command, program, args.films / args.tag, sound=args.sound, screen=screen)
     finally:
         try:
             say(f"{keep_logs(run, began)} of the game's own logs kept with the run")

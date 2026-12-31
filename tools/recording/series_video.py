@@ -184,6 +184,21 @@ def camera(runs, films, spans):
     return gaps, frozen, changes, brief
 
 
+def opening_panels(start: float, ready: float, board: dict, captions: dict[float, dict]):
+    """Keep the first complete board on screen, with each caption at its own time."""
+    if ready <= start:
+        return
+    # The mixer uses the first panel all the way back to the cut. An order
+    # that starts later needs a clear frame before it, even on turn one.
+    visible = {start: {"orders": None, "notices": None, "mind": None}}
+    for when, fields in sorted(captions.items()):
+        if when >= ready:
+            break
+        visible[max(start, when)] = fields
+    for when, fields in visible.items():
+        yield when, {**board, **fields}
+
+
 def pieces(spans, films, panels, gaps=()):
     """Spans of wall time as pieces of the films, each with the panels that show in it."""
     out = []
@@ -1458,7 +1473,7 @@ def draw_cards(folder: Path, cards: list[dict]) -> tuple[list, list]:
     return card_pieces(folder, cards)
 
 
-def draw_recaps(folder: Path, recaps: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
+def draw_recaps(folder: Path, recaps: list[tuple[float, dict]], reports: dict[int, dict] | None = None) -> list[tuple[float, dict]]:
     """Each recap card as a piece, with the moment it goes before."""
     if not recaps:
         return []
@@ -1468,7 +1483,8 @@ def draw_recaps(folder: Path, recaps: list[tuple[float, dict]]) -> list[tuple[fl
             # A victory on a recap turn needs both pictures, at different times.
             prefix = "recap-final" if card.get("over") else "recap"
             picture = folder / f"{prefix}-{card['turn']}.jpg"
-            page.draw(card, picture)
+            total = (reports or {}).get(card["turn"] - 1, {}).get("cityTotal")
+            page.draw({**card, "cityTotal": total}, picture)
             out.append((at, {"still": str(picture), "from": 0, "to": CARD_SECONDS["recap"], "panels": []}))
     finally:
         page.close()
@@ -1682,6 +1698,7 @@ def main() -> int:
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
         waiting = set(table.seats)                                   # the first picture has every CIVVIS seat's board
+        early_captions = {}
         orders = notices = mind = None
         for at in moments:
             # Even a short preview needs the same first complete board as the film.
@@ -1702,10 +1719,15 @@ def main() -> int:
                 if event["kind"] == "state":
                     waiting.discard(seat)
             if waiting:
+                if at in changes or at in brief or at in turns or at in rounds:
+                    early_captions[at] = {"orders": orders, "notices": notices, "mind": mind}
                 continue
             new = board.turn not in first_at
             first_at.setdefault(board.turn, at)
             shot = board.shot()
+            if not panels:
+                for when, panel in opening_panels(spans[0][0], at, shot, early_captions):
+                    put(when, panel)
             story.note(shot)
             if new and board.turn % RECAPS == 0:
                 recaps.append((at, {**about, **story.recap(board.turn, board.turn - RECAPS, board.news)}))
@@ -1726,7 +1748,7 @@ def main() -> int:
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
-    recaps = draw_recaps(work, recaps)
+    recaps = draw_recaps(work, recaps, reports)
     whole = [card for at, card in recaps if at == float("inf")]           # how the game went, before the closing record
     recaps = [(at, card) for at, card in recaps if at != float("inf")]
     first_at[min(first_at)] = spans[0][0]
