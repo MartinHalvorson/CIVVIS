@@ -1346,6 +1346,7 @@ impl Game {
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,
+            route_menu: self.route_menu.clone(),
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             memory_follows: false,
@@ -5839,6 +5840,7 @@ use rival_seats::{CachedRedactedRival, CachedRivalPublicStats, RivalReader};
 mod treaty_terms;
 pub(in crate::game) use treaty_terms::TreatyTerms;
 mod route_quotes;
+pub(in crate::game) use route_quotes::RouteMenu;
 mod shared_memory;
 use shared_memory::{SharedMemory, Sighting};
 

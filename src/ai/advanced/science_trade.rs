@@ -236,9 +236,7 @@ impl AdvancedAi {
                 let (value, destination) =
                     self.best_trade_route_destination(g, pid, cid, strategy)?;
                 let yields = g
-                    .observed_route_options
-                    .get(&(cid, destination))
-                    .copied()
+                    .route_offer(cid, destination)
                     .unwrap_or_else(|| g.trade_route_yields_from(pid, cid, destination));
                 (self.trade_production_to_launch_premium(g, pid, Some(cid), yields) > 0.0
                     && value.is_finite()
