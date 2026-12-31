@@ -9177,6 +9177,8 @@ pub struct Counters {
     rules: Arc<Tallies>,
     notes: Arc<Tallies>,
     rule_hot_mask: u32,
+    /// [`Counters::trading_posts`], once asked for since one was written.
+    posts: std::sync::OnceLock<Arc<[u32]>>,
 }
 
 /// Numbers by name. A board and the view taken of it share one map, so the first
@@ -9238,6 +9240,7 @@ impl Counters {
     pub fn insert(&mut self, key: String, value: i64) -> Option<i64> {
         if !is_agent_note(&key) {
             self.rule_hot_mask |= rule_hot_bit(&key);
+            self.read_posts_again(&key);
             Arc::make_mut(&mut self.rules).insert(key.into(), value)
         } else {
             Arc::make_mut(&mut self.notes).insert(key.into(), value)
@@ -9245,7 +9248,15 @@ impl Counters {
     }
 
     pub fn remove(&mut self, key: &str) -> Option<i64> {
+        self.read_posts_again(key);
         self.side_mut(key).remove(key)
+    }
+
+    /// `key` comes or goes: if it is a Trading Post, the list of them is old.
+    fn read_posts_again(&mut self, key: &str) {
+        if rule_hot_bit(key) == RULE_HOT_TRADING_POST {
+            self.posts.take();
+        }
     }
 
     pub fn entry(&mut self, key: String) -> std::collections::btree_map::Entry<'_, Arc<str>, i64> {
@@ -9253,6 +9264,7 @@ impl Counters {
             Arc::make_mut(&mut self.notes).entry(key.into())
         } else {
             self.rule_hot_mask |= rule_hot_bit(&key);
+            self.read_posts_again(&key);
             Arc::make_mut(&mut self.rules).entry(key.into())
         }
     }
@@ -9344,6 +9356,22 @@ impl Counters {
     #[inline]
     pub(crate) fn has_trading_post_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_TRADING_POST) != 0
+    }
+
+    /// The cities of the `trading_post_city:*` counters, in order.
+    pub(crate) fn trading_posts(&self) -> &[u32] {
+        const KEY: &str = "trading_post_city:";
+        if !self.has_trading_post_rules() {
+            return &[];
+        }
+        self.posts.get_or_init(|| {
+            let mut posts: Vec<u32> = Vec::new();
+            self.for_each_rule_in_range(KEY, "trading_post_city;", |key, _| {
+                posts.extend(key[KEY.len()..].parse::<u32>());
+            });
+            posts.sort_unstable();
+            posts.into()
+        })
     }
 
     #[inline]
@@ -17830,6 +17858,16 @@ mod rule_counters_hot_mask_tests {
         assert_eq!(fork.get("great_person:library_science"), Some(&2));
         assert_eq!(fork.get("great_person:university_science"), None);
 
+        // The list of them follows each write, on the copy alone.
+        assert_eq!(base.trading_posts(), [10, 30]);
+        assert_eq!(fork.trading_posts(), [10, 20]);
+        fork.entry("trading_post_city:9".into()).or_insert(1);
+        assert_eq!(fork.trading_posts(), [9, 10, 20]);
+        assert_eq!(fork.clone().trading_posts(), [9, 10, 20]);
+        fork.remove("trading_post_city:9");
+        assert_eq!(fork.trading_posts(), [10, 20]);
+        assert_eq!(base.trading_posts(), [10, 30]);
+
         let mut tp = Vec::new();
         fork.for_each_rule_in_range("trading_post_city:", "trading_post_city;", |k, v| {
             tp.push((k.to_string(), v));
@@ -17861,6 +17899,7 @@ mod rule_counters_hot_mask_tests {
         assert!(roundtrip.has_gp_building_yield_rules());
         assert!(roundtrip.has_great_work_rules());
         assert!(roundtrip.has_trading_post_rules());
+        assert_eq!(roundtrip.trading_posts(), [10, 20]);
         assert_eq!(roundtrip.get("great_person:library_science"), Some(&2));
     }
 }
