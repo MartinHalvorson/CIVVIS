@@ -7,9 +7,10 @@
 //! or a deal can touch.
 //!
 //! **An order to a city** reaches no other seat's. `do_produce` writes the city's queue and banked
-//! progress, the seat's strategic resource commitments, and for a district a foundation, which the
+//! progress, the seat's strategic resource commitments, and for a district or wonder a foundation, which the
 //! tile grid's epoch reports by itself. A city's own yields do read its queue: the citizen plan, a
-//! running project, the envoy bonus.
+//! running project, the envoy bonus. Starting or stopping Industrial Zone Logistics can power a
+//! Factory serving other cities. Carnival changes local amenities and thus which cities get luxuries.
 //!
 //! **An ordinary step** keeps everything, unless it did one of the few things a step can do to a
 //! city. A seat moves units far more often than it does anything else: of 35,303 major actions in
@@ -80,7 +81,7 @@ impl Watch {
     fn meanwhile(&self) -> ActionReach {
         match self {
             Watch::Reaches(reach) => *reach,
-            Watch::Order { city, .. } => ActionReach::OwnCity(*city),
+            Watch::Order { city, .. } => ActionReach::Production(*city),
             Watch::Land { .. } => ActionReach::OwnCities,
             Watch::Card | Watch::Step { .. } | Watch::Blow { .. } | Watch::Close { .. } => {
                 ActionReach::UnitOnly
@@ -261,9 +262,22 @@ impl Game {
     }
 
     fn watch_order(&self, pid: usize, city: u32, item: &Item) -> Watch {
+        // Check both ends of the change. A project that only converts production
+        // or pays on completion has no effect on other cities while it runs.
+        let wider_project = |item: &Item| {
+            let Item::Project { project } = item else {
+                return false;
+            };
+            self.rules.projects.get(project).is_none_or(|spec| {
+                spec.full_power_while_active
+                    || !spec.effects.is_empty()
+                    || spec.requires_resource.is_some()
+            })
+        };
         let building = self.cities.get(&city).and_then(|held| held.queue.first());
-        if matches!(item, Item::District { .. } | Item::Project { .. })
-            || matches!(building, Some(Item::Project { .. }))
+        if matches!(item, Item::District { .. } | Item::Wonder { .. })
+            || wider_project(item)
+            || building.is_some_and(wider_project)
         {
             return Watch::Reaches(ActionReach::OwnCities);
         }
@@ -338,7 +352,7 @@ impl Game {
                 }
             }
             Watch::Order { city, stock } if self.stock_stamp(pid) == stock => {
-                ActionReach::OwnCity(city)
+                ActionReach::Production(city)
             }
             Watch::Order { .. } => ActionReach::OwnCities,
             Watch::Blow { others, own } if done => match self.blow_stamps(pid) {
