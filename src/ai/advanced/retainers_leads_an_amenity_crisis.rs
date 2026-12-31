@@ -92,7 +92,11 @@ impl AdvancedAi {
         at_major_war: bool,
         desired: &mut Vec<&str>,
     ) {
-        let repairs = self.retainers_repairs(g, pid, at_major_war);
+        let mut repairs = self.retainers_repairs(g, pid, at_major_war);
+        // EXPERIMENT: the card leads by coin. See `game/exp_gifts.rs`.
+        if g.players[pid].counters.contains_key("exp_retain") {
+            repairs = repairs.max(RETAINERS_REPAIR_CITIES);
+        }
         if repairs < RETAINERS_REPAIR_CITIES {
             return;
         }

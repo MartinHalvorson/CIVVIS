@@ -435,6 +435,38 @@ impl AdvancedAi {
         }
     }
 
+    /// EXPERIMENT: swaps every spare luxury for one the seat lacks, this turn. See
+    /// `game/exp_gifts.rs`.
+    fn exp_swap_the_spares(&self, g: &mut Game, pid: usize, excluded_partner: Option<usize>) {
+        let culture_threats = self.culture_trade_threats(g, pid);
+        let science_threats = self.science_threat_seats(g, pid);
+        let mut tried: BTreeSet<(usize, String)> = BTreeSet::new();
+        for _ in 0..12 {
+            let best = g
+                .quick_deals(pid)
+                .into_iter()
+                .filter(|deal| deal.direction == "swap" && deal.category == "luxury")
+                .filter(|deal| Some(deal.partner) != excluded_partner)
+                .filter(|deal| !tried.contains(&(deal.partner, deal.item.clone())))
+                .filter(|deal| {
+                    self.culture_deal_allowed(deal, &culture_threats)
+                        && self.science_denial_deal_allowed(deal, &science_threats)
+                })
+                .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+                .max_by(|left, right| {
+                    left.my_value
+                        .total_cmp(&right.my_value)
+                        .then_with(|| right.partner.cmp(&left.partner))
+                        .then_with(|| right.item.cmp(&left.item))
+                });
+            let Some(deal) = best else {
+                break;
+            };
+            tried.insert((deal.partner, deal.item.clone()));
+            self.base.close_quick_deal(g, pid, deal);
+        }
+    }
+
     pub(super) fn strategic_bilateral_trade(
         &self,
         g: &mut Game,
@@ -442,6 +474,9 @@ impl AdvancedAi {
         excluded_partner: Option<usize>,
         strategy: GrandStrategy,
     ) {
+        if g.players[pid].counters.contains_key("exp_swaps") {
+            self.exp_swap_the_spares(g, pid, excluded_partner);
+        }
         let objective = self
             .victory_target
             .map(VictoryTarget::strategy)

@@ -16,6 +16,11 @@
 //! - bit 10, Spread: no gift. Its titles seat a Governor in every city it can before
 //!   they promote one a second time.
 //!
+//! - bit 11, Swaps: no gift. Every turn it swaps each spare luxury for one it lacks,
+//!   where a seat otherwise makes one such deal every six turns.
+//! - bit 12, Retainers: no gift. Retainers leads its cards once known, and an idle
+//!   soldier garrisons each city below five Amenities.
+//!
 //! This version deals only the last two.
 use super::*;
 
@@ -35,8 +40,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only the hall and the spread Governors are dealt in this version.
-        (x ^ (x >> 31)) & (512 | 1024)
+        // Only the swaps and the garrisons are dealt in this version.
+        (x ^ (x >> 31)) & (2048 | 4096)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -109,6 +114,21 @@ impl Game {
                 *told.entry(name.to_string()).or_insert(0.0) += f64::from(u8::from(holds));
             }
         }
+        // Luxuries it could swap away today, and the kinds it could get for them.
+        let own = self.exportable_luxuries(pid);
+        let spare = self
+            .luxuries_of_their_own(pid)
+            .into_iter()
+            .map(|kind| f64::from(own.of(kind) - 1))
+            .sum::<f64>();
+        told.insert("spare".to_string(), spare);
+        let open: BTreeSet<String> = self
+            .quick_deals(pid)
+            .into_iter()
+            .filter(|deal| deal.direction == "swap")
+            .map(|deal| deal.item)
+            .collect();
+        told.insert("swaps_open".to_string(), open.len() as f64);
         for card in self.players[pid].policies.iter() {
             told.insert(format!("card:{card}"), 1.0);
         }
@@ -120,7 +140,12 @@ impl Game {
         if bits == 0 {
             return;
         }
-        for (bit, name) in [(9, "exp_hall"), (10, "exp_spread")] {
+        for (bit, name) in [
+            (9, "exp_hall"),
+            (10, "exp_spread"),
+            (11, "exp_swaps"),
+            (12, "exp_retain"),
+        ] {
             if bits >> bit & 1 == 1 && !self.players[pid].counters.contains_key(name) {
                 self.players[pid].counters.insert(name.to_string(), 1);
             }

@@ -44,9 +44,12 @@ impl BasicAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.retainers_garrison_the_short_cities || self.minor || self.barb {
+        // EXPERIMENT: garrisons below five Amenities by coin. See `game/exp_gifts.rs`.
+        let by_coin = g.players[pid].counters.contains_key("exp_retain");
+        if (!self.retainers_garrison_the_short_cities && !by_coin) || self.minor || self.barb {
             return None;
         }
+        let bar = if by_coin { 5 } else { 0 };
         if g.policy_effect(pid, "garrison_amenity") <= 0.0 {
             self.retainers_garrison_claims.clear();
             return None;
@@ -54,7 +57,7 @@ impl BasicAi {
         self.retainers_garrison_claims.retain(|cid, claimant| {
             g.cities
                 .get(cid)
-                .is_some_and(|city| city.owner == pid && g.city_amenity_surplus(city) <= 0)
+                .is_some_and(|city| city.owner == pid && g.city_amenity_surplus(city) <= bar)
                 && g.units.get(claimant).is_some_and(|unit| unit.owner == pid)
         });
         if !Self::retainers_garrison_soldier(g, &g.units[&uid]) {
@@ -79,7 +82,7 @@ impl BasicAi {
                             return None;
                         }
                         let dist = g.wdist(upos, city.pos);
-                        (dist <= RETAINERS_GARRISON_RANGE && g.city_amenity_surplus(city) < 0)
+                        (dist <= RETAINERS_GARRISON_RANGE && g.city_amenity_surplus(city) < bar)
                             .then_some((dist, cid))
                     })
                     .min()?;
