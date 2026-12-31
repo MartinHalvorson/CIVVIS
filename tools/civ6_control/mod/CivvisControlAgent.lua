@@ -11012,7 +11012,10 @@ end;
 -- called between two pairs and never inside a pcall, which no yield can cross.
 -- The cities are listed first: no host iterator stays open from draw to draw.
 -- Nothing in here may raise, or the seat would lose its whole turn.
-function CivvisK.routeSurvey(player, pid, pause)
+--
+-- With `at` (`departures`) the cities on those plots are asked first. If they
+-- offer a route, the others are not asked at all.
+function CivvisK.routeSurvey(player, pid, pause, at)
 	local trade, manager;
 	local names = { food = "FOOD", production = "PRODUCTION", gold = "GOLD", science = "SCIENCE", culture = "CULTURE", faith = "FAITH" };
 	local origins, owners = {}, {};
@@ -11067,8 +11070,19 @@ function CivvisK.routeSurvey(player, pid, pause)
 			yields = yields, total = total,
 		};
 	end
-	local allClean = true;
+	local allClean, first = true, 0;
+	if at then
+		local there, elsewhere = {}, {};
+		for _, from in ipairs(origins) do
+			local into = at[from.x .. "," .. from.y] and there or elsewhere;
+			into[#into + 1] = from;
+		end
+		first = #there;
+		for _, from in ipairs(elsewhere) do there[#there + 1] = from; end
+		origins = there;
+	end
 	for i = 1, #origins do
+		if i == first + 1 and #survey.options > 0 then break; end
 		-- The shortlist can omit a real route, including when a yield read
 		-- fails. Only explicit denials throughout the survey prove an empty menu.
 		origin, options, denied, complete = origins[i], {}, false, true;
@@ -11091,6 +11105,25 @@ function CivvisK.routeSurvey(player, pid, pause)
 		end
 	end
 	return survey, allClean;
+end
+
+-- The plots where this seat's Traders stand, while one of them can leave (`active`
+-- of them are on a route), or nil. A route starts in the city its Trader is in. In
+-- turns 120-149 of Series 6 Game 1, asking all 9 to 14 cities took half a second a
+-- look. In 14 recorded games one answer of 5,327 is another without the rest: a
+-- Trader leaves from where it is instead of moving to another city first.
+function CivvisK.departures(player, active)
+	local at, count = {}, 0;
+	local ok = pcall(function()
+		for _, unit in player:GetUnits():Members() do
+			local row = GameInfo.Units[unit:GetType()];
+			if row.MakeTradeRoute == true or row.MakeTradeRoute == 1 then
+				count = count + 1;
+				at[unit:GetX() .. "," .. unit:GetY()] = true;
+			end
+		end
+	end);
+	return ok and count > active and at or nil;
 end
 
 function CivvisK.routeOptions(player, pid, cities, tradeRoutes)
@@ -11373,11 +11406,18 @@ function CivvisK.readAhead(player)
 		asked = 0;
 	end
 	if try(function() return player:GetTrade():GetOutgoingRouteCapacity() > active; end, false) then
+		local at = CivvisK.departures(player, active);
 		local rStamp = cache and CivvisK.routeStamp(player, open.seat, active, routeBase) or nil;
+		if rStamp ~= nil and at then
+			local plots = {};
+			for plot in pairs(at) do plots[#plots + 1] = plot; end
+			table.sort(plots);
+			rStamp = rStamp .. "|T" .. table.concat(plots, " ");
+		end
 		if cache and rStamp ~= nil and cache.routeStamp == rStamp and cache.routes ~= nil then
 			read.routes = cache.routes;
 		else
-			local survey, clean = CivvisK.routeSurvey(player, read.open.seat, pause);
+			local survey, clean = CivvisK.routeSurvey(player, read.open.seat, pause, at);
 			read.routes = survey;
 			asked = 0;
 			if cache and rStamp ~= nil and clean and survey ~= nil then
