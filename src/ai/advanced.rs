@@ -10108,6 +10108,7 @@ mod culture_pingala_first;
 mod culture_work_purchase;
 
 /// A stronger rival that leads the Culture race is fought before it wins.
+mod a_person_nears_space;
 mod culture_leader_war;
 /// A Culture seat behind in a duel leaves it for the World Congress: see
 /// `advanced/culture_leaves_for_congress.rs`.
