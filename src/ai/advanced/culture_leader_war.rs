@@ -143,6 +143,7 @@ impl AdvancedAi {
             && g.players[rival].alive
             && g.players[rival].is_major()
             && g.has_met(pid, rival)
+            && !self.converts_a_person(g, pid, rival)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && (!self.plays_as_a_live_seat(g, pid) || self.a_person_runs_away(g, pid, rival))
             && ((!self.large_no_barbarians_planning_game(g)
@@ -152,6 +153,18 @@ impl AdvancedAi {
                     && (self.answers_an_ordinary_leader(g, pid, rival)
                         || self.science_seat_among_three(g, pid)
                         || Self::knows_most(g, rival)))
+    }
+
+    /// TRIAL, not for merging: whether we play for Religion with a faith of our own and
+    /// `rival` is a person. At war they may condemn every Missionary we send.
+    pub(super) fn converts_a_person(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.plays_planning_rules()
+            && self.victory_target == Some(VictoryTarget::Religion)
+            && g.victory_conditions.religious
+            && g.players[pid].religion.is_some()
+            && g.is_human_seat(rival)
+            && !g.is_human_seat(pid)
+            && !self.plays_as_a_live_seat(g, pid)
     }
 
     /// Whether we play for Science among three, where the leader of the Culture
