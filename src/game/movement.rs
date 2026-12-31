@@ -4791,6 +4791,48 @@ mod helicopter_native_movement_tests {
     }
 
     #[test]
+    fn moving_spotter_keeps_only_ground_still_seen_by_the_team() {
+        let (from, to, target, outside) = ((12, 10), (11, 10), (14, 10), (20, 10));
+        for (owner, teammate) in [(0, false), (1, true), (1, false)] {
+            for city in [true, false] {
+                let mut game = open_ground();
+                if teammate {
+                    game.players[0].team = Some(7);
+                    game.players[1].team = Some(7);
+                }
+                if city {
+                    game.place_city(owner, (15, 10), None);
+                } else {
+                    game.spawn_test_unit("warrior", owner, (15, 10));
+                }
+                let moving = game.spawn_test_unit("warrior", 0, from);
+                game.mark_observed_by(0);
+                let before = game.unit_visible_tiles(moving);
+                assert!(before.contains(&target));
+                // A host observation outside this unit's sweep must survive.
+                let mut observed = before.clone();
+                observed.insert(outside);
+                game.host_observed = std::sync::Arc::new(observed.clone());
+                game.apply(0, &Action::MoveTo { unit: moving, to }).unwrap();
+                let after = game.unit_visible_tiles(moving);
+                assert!(!after.contains(&target));
+                // Reference: take every viewer's full sight even at home.
+                let full = game.with_tls_height_field(None, |heights| {
+                    let mut all = TileBits::with_capacity(game.map.tiles.len());
+                    for viewer in game.visibility_viewers(0) {
+                        game.union_base_player_visibility(&mut all, heights, viewer);
+                    }
+                    all
+                });
+                observed
+                    .retain(|p| !before.contains(p) || after.contains(p) || game.sees(&full, *p));
+                assert_eq!(*game.host_observed, observed);
+                assert_eq!(observed.contains(&target), owner == 0 || teammate);
+            }
+        }
+    }
+
+    #[test]
     fn moving_sole_spotter_trims_stale_host_observed_ranged_target() {
         // Live Phoenicia t146: a Battleship (`BaseSightRange = 2`, `Range = 3`,
         // `Base/Assets/Gameplay/Data/Units.xml`) starts at distance 1 from an
