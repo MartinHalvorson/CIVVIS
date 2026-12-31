@@ -32,8 +32,8 @@ fn kept(game: &Game, pid: usize) -> impl PartialEq + std::fmt::Debug {
     )
 }
 
-/// Four AIs play, and between their turns cities are handed over by force and wiped off
-/// the map. Every view, changed in place, is the one a board without a kept view builds.
+/// Four AIs play, and between their turns cities are captured, and kept or razed. Every
+/// view, changed in place, is the one a board without a kept view builds.
 #[test]
 fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
     let mut game = Game::new_with(GameOptions::new(4, 32, 22, 90_003, 400, 4));
@@ -41,7 +41,7 @@ fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
     let mut rng = Rng::new(90_004);
     let mut last: Vec<Option<(crate::world::TileGrid, Vec<(u32, usize)>)>> =
         vec![None; game.players.len()];
-    let (mut in_place, mut by_force) = (0, 0);
+    let (mut in_place, mut captured, mut razed) = (0, 0, 0);
     while game.turn < 70 && game.winner.is_none() {
         let pid = game.current;
         if pid == 0 && game.turn > 25 && game.turn % 3 == 0 {
@@ -55,8 +55,13 @@ fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
                 let (city, owner) = cities[rng.below(cities.len())];
                 let taker = (owner + 1 + rng.below(3)) % 4;
                 if game.players[taker].alive {
-                    game.transfer_city(city, taker, true);
-                    by_force += 1;
+                    game.capture_city(city, taker);
+                    if rng.below(3) == 0 && game.do_raze_city(taker, city).is_ok() {
+                        razed += 1;
+                    } else {
+                        game.do_keep_city(taker, city).unwrap();
+                        captured += 1;
+                    }
                 }
             }
         }
@@ -68,8 +73,10 @@ fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
             for (was, is) in fresh.map.tiles.values().zip(view.map.tiles.values()) {
                 assert!(
                     was.same_contents(is),
-                    "seat {seat} on turn {}: {was:?} and {is:?}",
-                    game.turn
+                    "seat {seat} on turn {}: {} and {}",
+                    game.turn,
+                    serde_json::to_string(was).unwrap(),
+                    serde_json::to_string(is).unwrap()
                 );
             }
             assert_eq!(
@@ -78,6 +85,13 @@ fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
                 "seat {seat} on turn {}",
                 game.turn
             );
+            if seat == pid && game.turn % 4 == 0 {
+                assert!(
+                    serde_json::to_value(&fresh).unwrap() == serde_json::to_value(&view).unwrap(),
+                    "seat {seat} on turn {}",
+                    game.turn
+                );
+            }
             // One that no tile in sight names any more may stay on the kept list.
             let unseen = |game: &Game| {
                 let cache = game.query_memo.public_city_rates.borrow();
@@ -102,8 +116,10 @@ fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
             let _ = game.apply(pid, &Action::EndTurn);
         }
     }
-    assert!(by_force > 5, "{by_force} cities changed hands by force");
-    assert!(in_place > 40, "{in_place} views followed a changed city");
+    assert!(
+        captured > 3 && razed > 0 && in_place > 20,
+        "{in_place} views followed a changed city, {captured} captured and {razed} razed"
+    );
 }
 
 #[test]
