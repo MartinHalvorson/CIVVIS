@@ -67,7 +67,13 @@ pub(super) fn read_requested(
 ) -> Option<super::StateSnapshot> {
     let line = &raw[range.0..range.1];
     #[cfg(any(test, feature = "embedded-orders"))]
-    let pair = super::json_tape::read_pair::<super::StateSnapshot, Record>(line);
+    let pair = if line.len() < 32 * 1024 {
+        // On small opening boards learning a second set of fields costs
+        // more checkpoints than it saves. Leave the receipt for the ledger.
+        super::json_tape::read(line).map(|state| (state, None))
+    } else {
+        super::json_tape::read_pair::<super::StateSnapshot, Record>(line)
+    };
     #[cfg(not(any(test, feature = "embedded-orders")))]
     let pair = None;
     let (state, record) = match pair {

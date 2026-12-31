@@ -145,7 +145,7 @@ fn retain_era_climate_and_era_spelling_and_read_the_rest_once() {
 fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift() {
     let path = Path::new("/seat/events.jsonl");
     let journal = include_str!("../../../tests/fixtures/differential/live_mirror_events.jsonl");
-    let boards: Vec<_> = journal
+    let mut boards: Vec<_> = journal
         .lines()
         .filter_map(|line| {
             let mut event = serde_json::from_str::<Value>(line).ok()?;
@@ -158,6 +158,9 @@ fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift(
         })
         .take(3)
         .collect();
+    // Read a long row between two opening boards. Only the long row
+    // supplies its receipt straight away. All three must survive the cut.
+    boards[1]["padding"] = Value::String("x".repeat(32 * 1024));
     let lines: String = boards.iter().map(|state| format!("{state}\n")).collect();
     append_embedded_events(path, &lines, true);
     let raw = log();
@@ -170,7 +173,7 @@ fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift(
         EVENTS_READ.with_borrow(|slot| {
             let newest = slot.as_ref().unwrap().history.decoded.back().unwrap();
             assert_eq!(newest.range, range);
-            assert!(newest.record.is_some());
+            assert_eq!(newest.record.is_some(), event.get("padding").is_some());
         });
         state.frame += 11;
         assert_ne!(
