@@ -2577,6 +2577,42 @@ before the war rule. Tables of three and eight were only probed, with a trial bu
 and 60 maps for each lobby: with the war rule the free seat won 39 of 240 and 20 of 120 games
 on Culture, 58 and 45 on Science.
 
+### Among three and four a person who leads the race to space is fought early (2026-12-30)
+
+A strong person's surest win is Science, and nothing we did against it worked. Pillaging the
+Spaceport by Spy changes nothing: in 100 four-player games the person won 71 without it, 69
+with it and 67 with every spy rule on, at the same turn 149.
+
+So our seats answer the race long before the launch (`a_person_nears_space.rs`). A person who
+knows the most technologies gets no new friendship or alliance from 30% of the tree on, and
+war from 50%. It is the war of the section above: no siege is sent, and it ends when somebody
+overtakes them. Nobody is announced in a person's game, so only the person is answered.
+
+The person's wins at Prince, the same maps, not used before. "Strong" plays with King's
+bonuses, "even" with none:
+
+| The person | Players | Victories closed | Maps | Before | Now |
+|---|---:|---|---:|---:|---:|
+| Strong, on Science | 4 | none | 300 | 200 | **163** |
+| Strong, on Science | 4 | Religion | 150 | 119 | **96** |
+| Strong, on Science | 4 | Diplomacy | 150 | 106 | **95** |
+| Strong, on Science | 4 | both | 150 | 123 | **126** |
+| Strong, on Science | 3 | none | 200 | 129 | **131** |
+| Strong, on Culture, Diplomacy, Religion or free | 4 | none | 400 | 214 | **220** |
+| Even, on Science or free | 4 | none | 300 | 36 | **29** |
+| Even, on Science, our seats with King's bonuses | 4 | none | 150 | 3 | **4** |
+
+The first two rows are beyond chance (p = 2e-5 and 7e-5), the others are not. It gains
+nothing among three or with both victories closed, and does no harm there. Games end 2 turns
+later.
+
+**Not with more players.** With six our Religion seat wins most games against that person,
+and the war is in its way: on 200 maps the person won 48 without it and 69 with it, and our
+Religion victories fell from 148 to 111. Five were not played.
+
+**Not against named players.** The same war on whoever led the technologies, from 65% of the
+tree on, cost the standard player 52 to 36 of 160 mixed games with Diplomacy closed.
+
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
 
 The seat that plays for Diplomacy is what most often beats a strong player to the

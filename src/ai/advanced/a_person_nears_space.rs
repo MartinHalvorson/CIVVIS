@@ -1,10 +1,9 @@
 //! A person who leads the race to space is fought long before the launch.
 //!
 //! The answers we had came too late or did nothing. A denial starts at the first
-//! project in space, and pillaging the Spaceport by Spy cost a person no win at all:
-//! with it, without it and with every rule for Spies on, the same games ended on the
-//! same turns (2026-12-30). What feeds the race is peace: Research Agreements,
-//! alliances, trade routes and an army nobody makes them keep.
+//! project in space, and pillaging the Spaceport by Spy cost a person no win: without
+//! it, with it and with every rule for Spies on, they won as often and as early
+//! (2026-12-30).
 //!
 //! So a person who knows the most technologies gets no new friendship or alliance
 //! from our seats once they know [`PACT_AT_PERCENT`] of the whole tree, and war from
