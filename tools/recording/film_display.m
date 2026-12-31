@@ -1,14 +1,17 @@
 // film-display WIDTH HEIGHT PROCESS: a screen that exists only in memory, for the game's window.
 //
 // macOS sends no pictures of a window on a desktop that nobody looks at, such as when another app is
-// full screen, and its film falls from 29 pictures a second to 4. A covered window films at full speed.
+// full screen, and its film falls from 29 pictures a second to 4. A window that is only covered can be
+// filmed at full speed, but Civ VI itself draws 5 to 8 pictures a second while another app is active.
 //
 // The screen is WIDTH x HEIGHT points at two pixels a point, below and to the right of the main one.
 // The first line printed is its id and frame as JSON. The game stays where the person has it. After
 // the line "follow" on standard input, when the largest window of PROCESS has been on another desktop
 // for three seconds, it moves to this screen, 1920 x 1108 points large (a title bar and a 3840 x 2160
 // picture). When the person has been back on its desktop for a second, it returns to its place there.
-// Each move prints {"moved": "away" or "back", "frame": ...}. The screen stays until SIGINT or
+// Each move prints {"moved": "away" or "back", "frame": ...}. When nobody has touched the Mac for two
+// minutes the game becomes the active app, and the app that was active is active again as soon as
+// somebody does. Each change prints {"active": "game" or "person"}. The screen stays until SIGINT or
 // SIGTERM, or until standard input closes, so it cannot outlive the film.
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -47,6 +50,7 @@ static Where listed(NSNumber *window) {
 }
 
 // Where the game's largest window is, and its frame.
+static pid_t game_pid = 0;
 static Where find(const char *process, CGRect *at) {
     NSNumber *game = nil;
     double most = 300 * 200;
@@ -58,6 +62,7 @@ static Where find(const char *process, CGRect *at) {
         CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)w[(id)kCGWindowBounds], &r);
         if (r.size.width * r.size.height <= most) continue;
         most = r.size.width * r.size.height; game = w[(id)kCGWindowNumber]; *at = r;
+        game_pid = [w[(id)kCGWindowOwnerPID] intValue];
     }
     return game ? listed(game) : NONE;
 }
@@ -90,6 +95,29 @@ static void keep(const char *process) {
         }
         if (windows) CFRelease(windows);
         CFRelease(app);
+    }
+}
+
+// Makes the game the active app while nobody is here. `person` is the app to give that back to.
+static pid_t person_pid = 0;
+static void activate(pid_t pid, const char *who) {
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    AXUIElementSetMessagingTimeout(app, 2);
+    AXError failed = AXUIElementSetAttributeValue(app, kAXFrontmostAttribute, kCFBooleanTrue);
+    CFRelease(app);
+    printf("{\"active\": \"%s\", \"at\": %.0f, \"error\": %d}\n", who, [NSDate date].timeIntervalSince1970, failed);
+    fflush(stdout);
+}
+static void take_turns(double idle) {
+    pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    static double tried = -1e9;
+    double now = CFAbsoluteTimeGetCurrent();
+    if (person_pid && idle < 2) {
+        if (front == game_pid) activate(person_pid, "person");
+        person_pid = 0;
+    } else if (idle >= 120 && front && front != game_pid && now - tried >= 60) {
+        person_pid = front; tried = now;
+        activate(game_pid, "game");
     }
 }
 
@@ -168,6 +196,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
             keep(process);
             if (person != IN_SIGHT) { [mark orderOut:nil]; [mark orderFrontRegardless]; }
         }
+        if (follow && now == IN_SIGHT) take_turns(CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType));
         last = at;
         out = now == AWAY ? out + 1 : 0;
         back = moved && here && person == IN_SIGHT ? back + 1 : 0;
@@ -186,6 +215,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
     for (NSNumber *sig in @[@(SIGINT), @(SIGTERM)]) {
         dispatch_source_t end = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, sig.intValue, 0, dispatch_get_main_queue());
         dispatch_source_set_event_handler(end, ^{
+            if (person_pid) activate(person_pid, "person");
             // If filming goes on without this display, restore only a window
             // this helper moved and that is still on its own display.
             CGRect at = CGRectZero;
