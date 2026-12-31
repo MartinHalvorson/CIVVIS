@@ -74,7 +74,7 @@ do
 				return { IsHidden = function() return detailsHidden end, SetHide = function(_, h) detailsHidden = h end }
 			elseif path:match("^/InGame/TopOptionsMenu/(.+)$") then
 				local btn = path:match("^/InGame/TopOptionsMenu/(.+)$")
-				return { SetDisabled = function(_, d) disabled[btn] = d end }
+				return { SetDisabled = function(_, d) disabled[btn] = d end, IsDisabled = function() return disabled[btn] == true end }
 			end
 			return nil
 		end,
@@ -261,6 +261,30 @@ do
 	check("Cultural_Identity_Lens restored after handoff", lensState[14], true)
 	check("Hex_Coloring_Water_Availablity stays off (was off before handoff)", lensState[13], false)
 	check("Power_Lens stays off (was off before handoff)", lensState[15], false)
+
+	-- UI-007: the pause menu stays open from one player's turn into another's. Civ VI sets these four itself
+	-- then (InGameTopOptionsMenu.lua:734 `Events.PlayerTurnActivated.Add( EventRefreshButtons )`, :336
+	-- `Controls.SaveGameButton:SetDisabled( not bCanSave )`): on for an active local player, a marked rival
+	-- too, and off while others play. Restart and Multiplayer Helper's button it never sets.
+	local GAMES, LEFT = { "QuickSaveButton", "SaveGameButton", "LoadGameButton", "RetireButton" }, { "RestartButton", "HelperButton" }
+	local function refresh(active) for _, name in ipairs(GAMES) do disabled[name] = not active end end
+	local function handoff(before, after, what)
+		for _, name in ipairs(LEFT) do disabled[name] = false end
+		refresh(before)
+		localPlayer = 1
+		X.CivvisSoloOpen = { seat = 1, person = 2, turn = 11, close = "agent", borrowed = false }
+		frameFn(0.6); frameFn(0.2); frameFn(0.05)
+		for _, name in ipairs(GAMES) do check(name .. " is off during the handoff", disabled[name], true) end
+		for _, name in ipairs(LEFT) do check(name .. " is off during the handoff", disabled[name], true) end
+		localPlayer = 2
+		refresh(after)
+		X.CivvisSoloOpen = nil
+		frameFn(0.05)
+		for _, name in ipairs(GAMES) do check(name .. what, disabled[name], not after) end
+		for _, name in ipairs(LEFT) do check(name .. " is back after the handoff", disabled[name], false) end
+	end
+	handoff(true, false, " stays off while the next opponent plays")
+	handoff(false, true, " stays on in the person's own turn")
 end
 
 -- 2. UI-005 / CMX-009: NotificationPanel_Civvis + CQUI in BOTH include orders
