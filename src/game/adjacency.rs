@@ -32,6 +32,7 @@ mod leaders;
 mod settlement;
 mod surroundings;
 mod tables;
+mod zone_layout;
 
 pub(crate) use settlement::PlotAdjacencies;
 pub(in crate::game) use surroundings::{Kinds, Look, Surroundings};

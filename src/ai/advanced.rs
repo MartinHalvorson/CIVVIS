@@ -9959,6 +9959,8 @@ mod league_autocracy;
 /// At a league table of ten a Science seat goes for the Colosseum early. See
 /// `advanced/league_colosseum.rs`.
 mod league_colosseum;
+/// And sends its Traders to Pingala's city. See `advanced/league_hub.rs`.
+mod league_hub;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
@@ -22592,7 +22594,13 @@ impl AdvancedAi {
                                 )
                             },
                         );
-                    if unit != "scout" && power + 5.0 < best_role_power {
+                    if unit != "scout"
+                        && power + 5.0 < best_role_power
+                        && !(under_fire
+                            && partition_land_roles
+                            && !spec.siege
+                            && self.sole_native_defender_due(g, pid, cid, item))
+                    {
                         return -2_000.0;
                     }
                     let combat_power = if partition_land_roles && spec.siege && !missing_siege {

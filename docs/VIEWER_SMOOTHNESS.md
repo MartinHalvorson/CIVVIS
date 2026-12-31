@@ -5877,6 +5877,102 @@ in the last row. Each number is the middle of the visits, from the press to a wo
 - Closed: a stretch left out for every 8 bytes rather than 12 (13 KB less in the first part, 15 KB more in
   all), and what a long game calls less often in the second part (12% larger, no quicker).
 
+### A visit back after an update (2026-12-31)
+
+A browser that holds the engine of the build before took the difference to this one, all of it, and then
+played: 2.03 MB between two builds of the front page six hours apart, where the first part a stranger plays on
+is 2.08 MB. A visit back waited as long as a first one.
+
+- It now takes the difference from the engine it holds to the first part, and plays; then the one from those two
+  to the rest, which is one engine on the memory of the first (`comesBack` in `beta/engine_halves.mjs`). The
+  splitter knows which of the engine's bytes each part has, and `make` where those lie in the older engine, so the
+  two are put together and nothing is searched for: 928 KB and 1,418 KB. Searched for they were 1,049 and 1,545.
+- When the world plays, by a real page over one line that everything shares, the older engine in its cache and
+  nothing else of the page (two visits each):
+
+  | line, processor | before | now |
+  |---|---|---|
+  | 5 Mbit/s | 6.0 s | 3.6 s |
+  | 10 Mbit/s | 3.3 s | 2.0 s |
+  | 5 Mbit/s, 1/7 | 5.8 s | 3.6 s |
+  | 50 Mbit/s, 1/7 | 2.1 s | 2.0 s |
+
+  Turn 30 comes no later than before (6.6 s after the visit began for 6.7, at 5 Mbit/s): until the rest is in the
+  turns are spread over the wait, as on a first visit.
+- The cost: 16% more to download from one front page to the next (2.35 MB for 2.03), and 547 KB for 351 where the
+  builds are one publish apart. The visit after the next finds the whole engine in the cache but no compiled code
+  beside it, since what ran was another module.
+- An engine of five days before is 3.9 MB away and gets no difference; its first part would be 1.68 MB for 2.08.
+
+### Ten turns' code, and then thirty's (2026-12-31)
+
+How much of the engine the openings run by a turn, in brotli: 1,611 KB by turn 5, 1,731 by turn 10, 1,977 by turn
+20 and 2,087 by turn 30. That is some 18 KB a turn, 0.03 s of 5 Mbit/s, where a watched turn takes 0.08 s. So
+the first part has ten turns' code, and a new second part brings what is wanted by turn 30 while those are
+played. (With the first cut to ten turns and nothing between, the world stood at 0.4 s a turn until all of the
+next was in.) There are five parts now:
+
+| | first | second | third | fourth | fifth | together |
+|---|---:|---:|---:|---:|---:|---:|
+| four parts | 2,087 KB | | 1,181 KB | 323 KB | 1,679 KB | 5,269 KB |
+| five parts | 1,736 KB | 442 KB | 1,203 KB | 323 KB | 1,680 KB | 5,384 KB |
+
+When the world plays, and turn 30, by a real page over one line that everything shares (two visits each):
+
+| line, processor | plays | turn 10 | turn 30 |
+|---|---|---|---|
+| 5 Mbit/s | 6.1 -> 5.3 s | 6.9 -> 6.2 s | 8.6 -> 8.9 s |
+| 10 Mbit/s | 3.3 -> 2.9 s | 3.7 -> 3.3 s | 4.5 -> 4.7 s |
+| 5 Mbit/s, 1/7 | 6.0 -> 5.2 s | 6.8 -> 6.0 s | 8.7 -> 8.4 s |
+| 100 Mbit/s | 0.8 -> 0.7 s | 1.1 -> 0.9 s | 1.5 -> 1.6 s |
+| 5 Mbit/s, an older engine held | 3.6 -> 3.1 s | 4.4 -> 4.1 s | 6.6 -> 7.0 s |
+| 10 Mbit/s, an older engine held | 2.0 -> 1.7 s | 2.4 -> 2.2 s | 3.5 -> 3.8 s |
+
+- A part that has been over is compiled for little: with the second put in the game takes 4% more instructions to
+  turn 30 on a fast line, and 11% more where it plays long on it. So the second is only put in if the third is not
+  expected within 0.3 s (`SOON` in `beta/worker.js`), and never when all of them are in the browser's cache.
+- What stands in for a function that is not there is copied too, where the part before has the same around it: the
+  second part is 442 KB for 521.
+- 384 openings in memories of another disorder, 96 on each number of parts: none stopped. Of the buttons a visitor
+  may press at turns 2 to 9 those that stop are the six that open a list or a page of numbers, as before. With a
+  press counted by the first ten turns only, another civilization's eyes stopped one world of eight at turn 8, so
+  what a press runs by turn 30 is in both (5 KB).
+
+### A visit back after days (2026-12-31)
+
+The front page has a new engine every six hours and carried differences from two or three: with its gaps, by which
+the next build wrote the old engine back out, one from the front page before was 3.7 MB of the 8 there are. So a
+visitor who came back after more than half a day waited as long as a stranger.
+
+- The difference from an older engine to the first part grows slowly with its age. The first part is 1,723 KB in
+  brotli; from the engines of that day's main branch it was
+
+  | the engine held is from | to the first part | all of this engine |
+  |---|---:|---:|
+  | 17 hours before | 890 KB | 2,553 KB |
+  | 24 hours | 901 KB | 2,591 KB |
+  | 48 hours | 1,046 KB | 3,049 KB |
+  | 72 hours | 1,095 KB | 3,265 KB |
+
+  So an engine past the budget now has the difference to the first part alone, and the visit goes on with the second
+  to the fifth part as a first visit does. That is one file in place of four, and as soon under way.
+- The older engines lie in the lane themselves in place of the gaps, twelve of the front page's and four of the test
+  lane's. They are 6 MB each and no page asks for them. A file that is the same as before is not uploaded again, and
+  the gaps were new with every build.
+- When the world plays, by a real page over one line that everything shares, the older engine in its cache and nothing
+  else of the page (two visits each, three on the last line):
+
+  | line, processor | engine held | before | now |
+  |---|---|---|---|
+  | 5 Mbit/s | 48 hours old | 5.3 s | 3.8 s |
+  | 10 Mbit/s | 72 hours old | 2.8 s | 2.2 s |
+  | 5 Mbit/s, 1/7 | 48 hours old | 5.2 s | 3.8 s |
+  | 100 Mbit/s | 48 hours old | 0.70 s | 0.64 s |
+  | 100 Mbit/s, 1/7 | 48 hours old | 2.0 s | 2.0 s |
+
+- Afterwards the browser has every part but the first, so that one is fetched for the next visit, 1.7 MB, where after
+  a whole difference it is the whole engine, 4.6 MB.
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second

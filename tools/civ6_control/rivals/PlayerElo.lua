@@ -20,6 +20,8 @@ local model = (function() return {
     -- score, military, cities, techs, production, gold, science, culture, diplomacy; then the way to a Culture and to a Science win
     floors = {25, 40, 0.75, 5, 8, 10, 5, 5, 1}, halfWay = 80,
     winGain = 220, placeGain = 160, placeScale = 0.4, ramp = 10, newcomer = 350,
+    -- An expedition under way: how sure one arriving now is of the win, by how many turns that wanes, and the margin between two.
+    arrival = {0.99, 10, 1},
     -- The rating, those figures without production, playing to win, and that by the number of rivals.
     -- In the opening, then at the end.
     win = {{0.063, 2.289, 1.115, 1.351, 0.378, 0.298, 0.665, 0.625, 0, 0, 0.621, 1.053, 2.385},
@@ -77,7 +79,10 @@ function figures(player, own)
         if row and read(stats, "GetNumProjectsAdvanced", 0, row.Index) > 0 then launched = launched + 1 end
     end
     seat[#seat+1] = math.min(2, math.max(read(read(player, "GetCulture"), "GetTouristsTo", 0), 0) / (home + 1))
-    seat[#seat+1] = math.min(2, launched / 4 + points / math.max(read(stats, "GetScienceVictoryPointsTotalNeeded", 0), 1))
+    local needed, speed = read(stats, "GetScienceVictoryPointsTotalNeeded", 0), read(stats, "GetScienceVictoryPointsPerTurn", 0)
+    seat[#seat+1] = math.min(2, launched / 4 + points / math.max(needed, 1))
+    -- Turns until its expedition arrives, if one is under way.
+    if needed > 0 and speed > 0 then seat.arrives = math.ceil(math.max(needed - points, 0) / speed) end
     return seat
 end
 
@@ -103,7 +108,7 @@ function playsLike(seat, turn)
 end
 
 -- What each living player's rating and figures are worth against the others'.
--- `bare` leaves out the ratings and who is a person: the board alone.
+-- `bare` leaves out the ratings and who plays to win: the board alone.
 local function worth(seats, weights, turn, bare)
     local phase, count, rows, mean = turn / (turn + model.halfWay), 0, {}, {}
     for n, seat in ipairs(seats) do
@@ -123,7 +128,7 @@ local function worth(seats, weights, turn, bare)
             for i, value in ipairs(row) do
                 sum = sum + (value - mean[i] / count) * ((1 - phase) * weights[1][i] + phase * weights[2][i])
             end
-            if seat.person and not bare then
+            if seat.plays and not bare then
                 for i, value in ipairs({1, math.log(#seats - 1)}) do
                     sum = sum + value * ((1 - phase) * weights[1][#row+i] + phase * weights[2][#row+i])
                 end
@@ -134,20 +139,42 @@ local function worth(seats, weights, turn, bare)
     return out
 end
 
-local function chances(worths)
+-- `due` is how sure each is to win by an expedition, and what is left over
+-- goes by the board.
+local function chances(worths, due)
     local top, sum, out = math.max(unpack(worths)), 0, {}
     for i, value in ipairs(worths) do
         out[i] = math.exp(math.max(value - top, -700))
         sum = sum + out[i]
     end
-    return out[1] / sum
+    local open = 1
+    for _, sure in ipairs(due or {}) do open = open - sure end
+    return (due and due[1] or 0) + open * out[1] / sum
 end
 
 -- The share of the others the first player is ahead of.
-local function ahead(worths)
+local function ahead(worths, due)
     local sum = 0
-    for i = 2, #worths do sum = sum + 1 / (1 + math.exp(math.max(-60, math.min(60, worths[i] - worths[1])))) end
+    for i = 2, #worths do
+        local mine, theirs = due and due[1] or 0, due and due[i] or 0
+        sum = sum + mine + (1 - mine - theirs) / (1 + math.exp(math.max(-60, math.min(60, worths[i] - worths[1]))))
+    end
     return sum / (#worths - 1)
+end
+
+-- Nothing short of another victory stops an expedition under way, so the first
+-- due wins nearly always. The figures say how far it is, not how fast.
+local function arriving(seats, factor)
+    local first, sum, due = math.huge, 0, {}
+    local function turns(seat) return seat.alive and seat.told and seat.told.arrives and seat.told.arrives / factor end
+    for _, seat in ipairs(seats) do first = math.min(first, turns(seat) or first) end
+    if first == math.huge then return end
+    for i, seat in ipairs(seats) do
+        due[i] = turns(seat) and math.exp((first - turns(seat)) / model.arrival[3]) or 0
+        sum = sum + due[i]
+    end
+    for i in ipairs(due) do due[i] = model.arrival[1] * math.exp(-first / model.arrival[2]) * due[i] / sum end
+    return due
 end
 
 -- What this game says of a rating. The table before it opens says how much
@@ -164,8 +191,9 @@ end
 
 -- `seats` has the player first. `result` is nil while the game goes on, else
 -- true for a win. A board nobody can be compared on leaves the rating the
--- player's own empire suggests.
-function reading(seats, turn, result)
+-- player's own empire suggests. `factor` is how much longer than an Online
+-- game this one is.
+function reading(seats, turn, result, factor)
     local me, level, faced, best = seats[1], 0, 0, 0
     for i = 2, #seats do
         best = math.max(best, seats[i].elo)
@@ -179,7 +207,7 @@ function reading(seats, turn, result)
         own = trust * playsLike(me.told, turn) + (1 - trust) * level
     end
     local ramp = me.told and faced > 0 and math.max(0, math.min(1, (turn - 1) / model.ramp)) or 0
-    local sum = {0, 0, 0, 0}
+    local sum, due = {0, 0, 0, 0}, arriving(seats, factor or 1)
     -- The rating could as well be some way above or below: three points of a normal spread.
     for _, at in ipairs({{-1, 1/6}, {0, 2/3}, {1, 1/6}}) do
         me.elo = own + at[1] * math.sqrt(3 * trust) * error
@@ -188,8 +216,8 @@ function reading(seats, turn, result)
         local chance0, stands0 = chances(flat), ahead(scaled)
         local chance, stands = chance0, stands0
         if ramp > 0 then
-            chance = chance + ramp * (chances(worth(seats, model.win, turn)) - chance)
-            stands = stands + ramp * (ahead(worth(seats, model.order, turn)) - stands)
+            chance = chance + ramp * (chances(worth(seats, model.win, turn), due) - chance)
+            stands = stands + ramp * (ahead(worth(seats, model.order, turn), due) - stands)
         end
         for i, value in ipairs({chance0, stands0, chance, stands}) do sum[i] = sum[i] + at[2] * value end
     end
@@ -313,7 +341,7 @@ end
 -- team game, for other people or for a difficulty nobody confirmed.
 local function seated(player, winner, told)
     local mine, diplo = side(player), read(player, "GetDiplomacy")
-    local seats = {{alive=player:IsAlive(), person=true, told=told, won=winner == mine}}
+    local seats = {{alive=player:IsAlive(), plays=true, told=told, won=winner == mine}}
     local teams, met, low, high = {[mine]=true}, 0, 8, 4
     for _, other in ipairs(originalMajors()) do
         local id, team = other:GetID(), side(other)
@@ -324,7 +352,8 @@ local function seated(player, winner, told)
             if not bonusNames[level] then return end
             level = math.max(4, math.min(8, level))
             low, high = math.min(low, level), math.max(high, level)
-            local seat = {alive=other:IsAlive(), elo=ladder[level], won=winner == team}
+            -- CIVVIS plays to win as a person does. Civ VI's own AI does not.
+            local seat = {alive=other:IsAlive(), elo=ladder[level], won=winner == team, plays=civvisSeat(id) or appSeat(id)}
             seat.met = seat.alive and read(diplo, "HasMet", false, id) == true
             if told and seat.met then
                 seat.told = figures(other)
@@ -384,7 +413,7 @@ function elo.page(id, winner, defeated)
         page.tip = "Opponent difficulty uses the Firaxis scale. Levels outside Prince to Deity use the nearest benchmark.[NEWLINE]Stays offline and is never uploaded."
         if seats then
             local count = #seats - 1
-            page.final = rounded((reading(seats, age, won)))
+            page.final = rounded((reading(seats, age, won, factor)))
             page[1] = "Your Elo    " .. page.final
             page[2] = (won and "Victory" or "Defeat") .. "    /    Turn " .. turn .. "    /    This game only"
             page[3] = comparison(page.final) .. (told and " " or " Result only. ") .. count .. (count == 1 and " AI opponent" or " AI opponents")
@@ -407,7 +436,7 @@ function elo.page(id, winner, defeated)
         return page
     end
     local now, win, loss
-    if seats then now, win, loss = reading(seats, age) else now = playsLike(told, age) end
+    if seats then now, win, loss = reading(seats, age, nil, factor) else now = playsLike(told, age) end
     page.rating, page.early = rounded(now), age < resultAge
     page[1] = "Your Elo    " .. page.rating
     if page.early then page[2] = "Turn " .. turn .. "    /    Early estimate    /    Small sample" end

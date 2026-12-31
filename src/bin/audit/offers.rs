@@ -142,23 +142,32 @@ fn differences(one: &Value, other: &Value, path: &str, out: &mut Vec<(String, St
     }
 }
 
-/// Every player ends its turn, and does nothing else.
+/// Pass once per active seat. EndTurn skips eliminated players, so counting
+/// roster entries here could play several rounds on a late board.
 fn a_round(g: &mut Game) {
-    for _ in 0..g.players.len() {
+    let mut passed = vec![false; g.players.len()];
+    while g.winner.is_none() && !passed[g.current] {
         let pid = g.current;
-        if g.winner.is_some() || g.apply(pid, &Action::EndTurn).is_err() {
+        passed[pid] = true;
+        if g.apply(pid, &Action::EndTurn).is_err() {
             return;
         }
     }
 }
 
+/// Rotate the check among seats. When the chosen player is out, take the
+/// first remaining opportunity, once even if that player fell after its turn.
+pub(super) fn save_due(g: &Game, last_check: Option<u32>) -> bool {
+    let turn = g.turn as usize;
+    if !turn.is_multiple_of(SAVE_CHECK_TURNS) || last_check == Some(g.turn) {
+        return false;
+    }
+    let chosen = turn / SAVE_CHECK_TURNS % g.players.len();
+    g.current == chosen || !g.players[chosen].alive
+}
+
 /// Saves the game, loads it, and holds the two against each other.
 pub(super) fn audit_save(g: &Game, pid: usize, found: &mut Findings) {
-    if pid != g.turn as usize / SAVE_CHECK_TURNS % g.players.len()
-        || !(g.turn as usize).is_multiple_of(SAVE_CHECK_TURNS)
-    {
-        return;
-    }
     let Ok(saved) = serde_json::to_string(g) else {
         found.violation("a game that cannot be saved", format!("t{}", g.turn));
         return;
@@ -199,4 +208,38 @@ pub(super) fn audit_save(g: &Game, pid: usize, found: &mut Findings) {
         &value(&played),
         &value(&loaded),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_eliminated_player_does_not_cost_the_round_its_save_check() {
+        let mut g = Game::new_full(3, 32, 20, 75045, 250, 0, false);
+        g.turn = SAVE_CHECK_TURNS as u32;
+        g.current = 0;
+        assert!(!save_due(&g, None));
+        g.current = 1;
+        assert!(save_due(&g, None));
+        g.current = 0;
+        g.players[1].alive = false;
+        assert!(save_due(&g, None));
+        g.current = 2;
+        assert!(!save_due(&g, Some(g.turn)));
+        let previous = g.turn;
+        g.turn += 1;
+        assert!(!save_due(&g, Some(previous)));
+        g.turn = 2 * SAVE_CHECK_TURNS as u32;
+        assert!(save_due(&g, Some(previous)));
+    }
+
+    #[test]
+    fn a_save_probe_ends_before_any_survivor_plays_twice() {
+        let mut g = Game::new_full(3, 32, 20, 75051, 250, 0, false);
+        g.players[1].alive = false;
+        let start = (g.turn, g.current);
+        a_round(&mut g);
+        assert_eq!((g.turn, g.current), (start.0 + 1, start.1));
+    }
 }

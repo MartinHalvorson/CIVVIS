@@ -3,7 +3,7 @@
 //!
 //! Three readers: the city that sends a route (`add_trade_route_yields`), the
 //! AI choosing one (`trade_route_yields_from`), and the city a route reaches
-//! (`scan_city_routes_for_yields`). A live board's own routes carry the host's
+//! (`city_routes`). A live board's own routes carry the host's
 //! figure instead (`observed_route_yields`).
 //!
 //! The amounts are the shipped rows. Seven of these leaders are in the logged

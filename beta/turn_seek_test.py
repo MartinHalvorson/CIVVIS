@@ -23,7 +23,7 @@ SETUP = (ROOT / "web" / "assets" / "app_setup.js").read_text(encoding="utf-8").r
 
 def shipped() -> str:
     state = re.search(r"^const TURN_SEEK = \{.*?\};$", APP, re.M).group(0)
-    start = SETUP.index("const SEEK_STRETCH_MS")
+    start = SETUP.index("const SEEK_INTERVAL_MS")
     end = SETUP.index("\n}\n", SETUP.index("function forgetLaterTurns(")) + 3
     return state + "\n" + SETUP[start:end]
 
@@ -32,7 +32,21 @@ def shipped() -> str:
 STAGE = """
 const engine = {turn: 30, seed: 7, over: 60, eras: [[1, 0], [20, 1], [45, 2], [55, 3]], asked: [], played: 0};
 const drawn = [], loops = [], errors = [];
-const performance = {now: () => 100 * engine.played}; // a tenth of a second a turn
+let clock = 0, serial = 0;
+const performance = {now: () => clock}, timers = new Map(), frames = [];
+function setTimeout(fn, ms) { timers.set(++serial, {fn, at: clock + ms}); return serial; }
+function clearTimeout(id) { timers.delete(id); }
+function requestAnimationFrame(fn) { setTimeout(() => { frames.push(clock); fn(clock); }, 10); }
+async function advance(ms) {
+  const until = clock + ms;
+  for (;;) {
+    for (let i = 0; i < 100; i++) await null;
+    const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+    if (!next || next[1].at > until) break;
+    timers.delete(next[0]); clock = next[1].at; next[1].fn();
+  }
+  clock = until;
+}
 let onSeek = null;
 const stateNow = () => ({seed: engine.seed, turn: engine.turn, finished: engine.turn >= engine.over, map: {script: engine.script}, tactics: {fog: true},
   trail: {first: 1, eras: engine.eras.filter(([t]) => t <= engine.reached), last_era: engine.turn >= 55}});
@@ -57,28 +71,32 @@ async function fetchJSON(url, opts) {
   if (onSeek) onSeek(body);
   const era = body.to_era === undefined ? null : engine.eras.find(([, e]) => e === body.to_era)[0];
   const to = era ?? body.to;
-  if (to < engine.turn) engine.turn = Math.max(1, 5 * Math.floor(to / 5)); // the mark before it
+  if (to < engine.turn) {
+    const stride = engine.stride || 5;
+    engine.turn = Math.max(1, stride * Math.floor(to / stride)); // the mark before it
+  }
   for (let n = 0; n < body.most && engine.turn < to && engine.turn < engine.over; n++) { engine.turn++; engine.played++; }
   engine.reached = Math.max(engine.reached, engine.turn);
   return {error: null, seed: engine.seed, turn: engine.turn, finished: engine.turn >= engine.over,
           done: engine.turn >= to || engine.turn >= engine.over, ...(era === null ? {to} : {to_era: body.to_era})};
 }
-const settled = async () => { for (let i = 0; i < 400; i++) await null; };
+const settled = () => advance(20000);
 const press = label => buttons[["-era", "-10", "-1", "+1", "+10", "+era"].indexOf(label)].onclick();
 const off = () => buttons.map(b => b.disabled ? 1 : 0).join("");
 """
 
 # Run the board's key handler against the same turn buttons and engine.
 KEYBOARD = """
-let keydown, modal = false;
-const window = {}, cities = [], cycleCity = by => cities.push(by);
+let modal = false;
+const listeners = {}, cities = [], cycleCity = by => cities.push(by);
+const window = {addEventListener(type, listener) { listeners[type] = listener; }};
 const screenHoldsKeyboard = () => modal, debuggerView = () => false;
-document.addEventListener = (type, listener) => { if (type === "keydown") keydown = listener; };
+document.addEventListener = window.addEventListener;
 document.querySelector = selector => buttons.find(b => selector === `#seek-row button[data-seek="${b.dataset.seek}"]`);
-for (const button of buttons) button.click = () => button.onclick();
+const up = key => listeners.keyup({key});
 function key(name, options = {}) {
   let handled = false;
-  keydown({key: name, preventDefault() { handled = true; }, ...options});
+  listeners.keydown({key: name, preventDefault() { handled = true; }, ...options});
   return handled;
 }
 """ + APP[APP.index("const CIVVIS_SHORTCUTS = ["):APP.index("function anyScreenOpen()")]
@@ -94,12 +112,68 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
 
     def test_arrows_step_turns_while_watching_and_cities_while_playing(self):
         out = self.play("""
-            const right = key("ArrowRight"); key("ArrowRight", {repeat: true}); await settled();
-            const forward = state.turn, left = key("ArrowLeft"); await settled();
+            const right = key("ArrowRight"); key("ArrowRight", {repeat: true}); await advance(200);
+            up("ArrowRight"); await settled();
+            const forward = state.turn, left = key("ArrowLeft"); up("ArrowLeft"); await settled();
             SPEC = false; key("ArrowLeft"); key("ArrowRight");
             console.log(JSON.stringify([right, forward, left, state.turn, cities, errors]));
         """, KEYBOARD)
         self.assertEqual(out, [True, 31, True, 30, [-1, 1], []])
+
+    def test_holding_either_arrow_steps_until_release(self):
+        out = self.play("""
+            for (const dir of ["ArrowRight", "ArrowLeft"]) {
+              key(dir); await advance(290);
+              key(dir, {repeat:true}); await advance(220);
+              up(dir); await settled();
+            }
+            console.log(JSON.stringify([drawn.map(d => d[0]), loops, timers.size, errors]));
+        """, KEYBOARD)
+        self.assertEqual(out, [[31, 32, 33, 34, 33, 32, 31, 30], [34, 30], 0, []])
+
+    def test_a_slow_turn_never_queues_repeats(self):
+        out = self.play("""
+            const ask = fetchJSON;
+            fetchJSON = async (...args) => {
+              if (args[0] === "/seek") await new Promise(done => setTimeout(done, 400));
+              return ask(...args);
+            };
+            key("ArrowRight"); await advance(490);
+            const first = state.turn;
+            await advance(100); up("ArrowRight"); await settled();
+            console.log(JSON.stringify([first, frames, engine.asked.length, state.turn]));
+        """, KEYBOARD)
+        first, frames, requests, last = out
+        self.assertEqual((first, requests, last), (31, 2, 32))
+        self.assertGreater(frames[1] - frames[0], 410)  # some rest after the slow turn
+
+    def test_two_quick_taps_count_twice_even_while_the_first_is_drawing(self):
+        out = self.play("""
+            key("ArrowRight"); up("ArrowRight"); await advance(5);
+            key("ArrowRight"); up("ArrowRight"); await settled();
+            console.log(JSON.stringify([drawn, loops, errors]));
+        """, KEYBOARD)
+        self.assertEqual(out, [[[31, True], [32, True]], [32], []])
+
+    def test_a_hold_ends_on_lost_focus_pause_or_a_screen_taking_the_keys(self):
+        out = self.play("""
+            for (const cancel of [listeners.blur, listeners.visibilitychange, listeners.focusin,
+                 listeners.pointerdown, stopTurnSeek, () => { modal = true; }]) {
+              key("ArrowLeft"); await advance(100); cancel(); await settled(); modal = false;
+            }
+            console.log(JSON.stringify([state.turn, engine.asked.length, timers.size, errors]));
+        """, KEYBOARD)
+        self.assertEqual(out, [24, 6, 0, []])
+
+    def test_holds_and_long_steps_stop_at_the_ends_of_the_game(self):
+        out = self.play("""
+            engine.turn = 3; engine.over = 6; state = stateNow();
+            key("ArrowLeft"); await settled(); up("ArrowLeft");
+            key("ArrowRight"); await settled(); up("ArrowRight");
+            press("-10"); await settled(); press("+era"); await settled();
+            console.log(JSON.stringify([loops, engine.asked.length, timers.size, errors]));
+        """, KEYBOARD)
+        self.assertEqual(out, [[1, 6, 1, 6], 17, 0, []])
 
     def test_arrows_leave_controls_and_unavailable_turns_alone(self):
         out = self.play("""
@@ -131,15 +205,21 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
                         "press('-era'); await settled(); console.log(JSON.stringify([once, state.turn]));")
         self.assertEqual(out, [20, 1])
 
-    def test_the_way_on_is_drawn_and_the_way_back_only_where_it_ends(self):
-        out = self.play("press('+10'); await settled(); const on = drawn.splice(0);"
-                        "press('-10'); await settled(); console.log(JSON.stringify([on, drawn, engine.reads.at(-1), engine.reads[0]]));")
-        on, back, whole, changes = out
-        self.assertGreater(len(on), 1)
-        self.assertEqual([turn for turn, _ in on], sorted({turn for turn, _ in on}))
-        self.assertEqual(back, [[30, True]])
-        # An earlier turn is read whole, a later one as what changed.
-        self.assertEqual((whole, changes), ("/state?painted=&seek=1", "/state?have=x&seek=1"))
+    def test_tens_and_eras_show_every_turn_in_its_own_frame(self):
+        out = self.play("""
+            engine.stride = 20;
+            for (const button of ["+10", "-10", "+era", "-era", "+era"]) {
+              press(button); await settled();
+            }
+            console.log(JSON.stringify([drawn, frames, engine.reads, errors]));
+        """)
+        drawn, frames, reads, errors = out
+        self.assertEqual(errors, [])
+        turns = [*range(31, 41), *range(39, 29, -1), *range(31, 46), *range(44, 19, -1), *range(21, 46)]
+        self.assertEqual(drawn, [[turn, True] for turn in turns])
+        self.assertEqual(len(frames), len(turns))
+        self.assertTrue(all(b - a >= 100 for a, b in zip(frames, frames[1:])))
+        self.assertEqual(reads, ["/state?have=x&seek=1"] * len(turns))
 
     def test_presses_add_up(self):
         out = self.play("press('+1'); press('+1'); press('+10'); press('-1'); await settled(); const a = state.turn;"
@@ -149,8 +229,8 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
 
     def test_two_presses_that_cancel_out_after_an_era_ask_for_nothing_more(self):
         out = self.play("press('+era'); press('+1'); press('-1'); await settled();"
-                        "console.log(JSON.stringify([state.turn, engine.asked.every(a => a.to_era === 2)]));")
-        self.assertEqual(out, [45, True])
+                        "console.log(JSON.stringify([state.turn, engine.asked.length]));")
+        self.assertEqual(out, [45, 15])
 
     def test_pause_stops_it_where_it_has_got_to(self):
         out = self.play("let was; onSeek = () => { if (engine.asked.length === 3) was = stopTurnSeek(); };"
@@ -215,6 +295,10 @@ class TheDeckHoldsTheControlsInTheOrderAskedFor(unittest.TestCase):
         at = [deck.index(label) for label in labels]
         self.assertEqual(at, sorted(at))
         self.assertEqual(PAGE.count('id="specspeed"'), 1)
+
+    def test_each_one_turn_button_shows_its_key(self):
+        for step, key, arrow in [("-1", "ArrowLeft", "←"), ("1", "ArrowRight", "→")]:
+            self.assertRegex(PAGE, f'data-seek="{step}" aria-keyshortcuts="{key}"[^>]*>[^<]*<kbd aria-hidden="true">{arrow}</kbd>')
 
     def test_the_ceiling_is_the_thinner_line(self):
         def height(rule: str) -> int:

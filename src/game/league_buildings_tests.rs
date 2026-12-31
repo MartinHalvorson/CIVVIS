@@ -53,6 +53,38 @@ const FOOD: [f64; 6] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 const PRODUCTION: [f64; 6] = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
 
 #[test]
+fn the_league_drops_only_the_river_requirement_on_both_mills() {
+    for base in RULES {
+        for (civ, mill, tech) in [
+            ("Rome", "water_mill", "wheel"),
+            ("Babylon", "palgum", "irrigation"),
+        ] {
+            let (mut g, [city, ..], _) = board(base);
+            g.players[0].civ = civ.into();
+            let at = g.cities[&city].pos;
+            assert!(!g.map.tiles[&at].has_river());
+            let item = Item::Building {
+                building: Name::new(mill),
+            };
+            g.board_written();
+            assert!(!g.can_produce(0, city, &item));
+            g.players[0].techs.insert(Name::new(tech));
+            g.board_written();
+            assert_eq!(
+                g.can_produce(0, city, &item),
+                base.uses_bbg(),
+                "{base:?} {mill}"
+            );
+            g.map.tiles.get_mut(&at).unwrap().riverside = true;
+            g.board_written();
+            assert!(g.can_produce(0, city, &item), "{base:?} {mill}");
+            build(&mut g, city, mill);
+            assert!(!g.can_produce(0, city, &item));
+        }
+    }
+}
+
+#[test]
 fn a_water_mill_works_the_farms_of_its_city_in_the_league() {
     for base in RULES {
         let paid = if base.uses_bbg() { PRODUCTION } else { NOTHING };
