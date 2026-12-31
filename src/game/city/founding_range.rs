@@ -293,6 +293,14 @@ impl Game {
         Arc::clone(&self.land_areas().labels)
     }
 
+    /// By tile index, which piece of land a tile is on, and zero for water. Mountains and
+    /// unseen ground join what they touch, so no walk over land leads from one piece to
+    /// another. The walk between two tiles of one piece may still be shut.
+    pub(crate) fn pieces_of_land(&self) -> impl Fn(usize) -> u32 {
+        let areas = self.land_areas();
+        move |index| areas.areas[index]
+    }
+
     /// The spacing of a controller that keeps cities `min_dist` tiles apart.
     /// A deliberately wider or narrower spacing is a preference and applies
     /// everywhere. At the rule's own four the third ring opens across a
