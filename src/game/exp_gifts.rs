@@ -297,6 +297,29 @@ impl Game {
                 told.insert(format!("{whose}:{wonder}"), 1.0);
             }
         }
+        // The league's Water Mills with their Farms, and its Banks.
+        for id in self.player_city_ids(pid) {
+            let city = &self.cities[&id];
+            let has = |name: Name| {
+                (city.buildings.iter()).any(|held| self.building_is_family(*held, name))
+            };
+            let farms = (city.owned_tiles.iter())
+                .filter(|at| {
+                    (self.map.get(**at))
+                        .is_some_and(|it| it.improvement == Some(crate::name!("farm")))
+                })
+                .count() as f64;
+            *told.entry("mill:farms".to_string()).or_insert(0.0) += farms;
+            for (name, building) in [
+                ("mill:held", crate::name!("water_mill")),
+                ("mill:banks", crate::name!("bank")),
+                ("mill:exchanges", crate::name!("stock_exchange")),
+            ] {
+                if has(building) {
+                    *told.entry(name.to_string()).or_insert(0.0) += 1.0;
+                }
+            }
+        }
         // Each Industrial Zone's Aqueducts, Dams and Canals, and those it could still get.
         for id in self.player_city_ids(pid) {
             for (district, at) in self.cities[&id].districts.iter() {

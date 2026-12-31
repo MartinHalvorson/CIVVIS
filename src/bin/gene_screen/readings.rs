@@ -435,6 +435,7 @@ impl<'a> Readings<'a> {
             "exp_republic",
             "exp_setups_moved",
             "exp_setups_begun",
+            "exp_mills",
             "exp_chopped_exoplanet_expedition",
             "exp_chopped_lagrange_laser_station",
             "exp_chopped_terrestrial_laser_station",

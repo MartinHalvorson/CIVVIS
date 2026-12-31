@@ -10803,6 +10803,7 @@ mod last_chops;
 mod launcher_war;
 /// `launcher-war-serves-every-lane`: see `advanced/launcher_war_every_lane.rs`.
 mod launcher_war_every_lane;
+mod league_building_yields;
 /// `no-city-limit`: the empire settles every seat that pays, several
 /// Settlers at a time. See `advanced/no_city_limit.rs`.
 mod no_city_limit;
@@ -23084,7 +23085,11 @@ impl AdvancedAi {
                 let adjacency_yields = self.yield_value(
                     Self::building_adjacency_yields(g, city, spec),
                     plan.strategy,
-                ) * 42.0;
+                ) * 42.0
+                    + self.yield_value(
+                        league_building_yields::league_building_yields(g, city, spec),
+                        plan.strategy,
+                    ) * 42.0;
                 self.yield_value(spec.yields, plan.strategy) * 42.0
                     + adjacency_yields
                     + power_unlock

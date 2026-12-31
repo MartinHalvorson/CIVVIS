@@ -236,6 +236,7 @@ fn building_gain(g: &Game, pid: usize, cid: u32, building: Name, works: &Works) 
     } else if is(spec, building, "market") || is(spec, building, "lighthouse") {
         gain += ROUTE;
     }
+    yields.add(super::super::league_building_yields::league_building_yields(g, city, spec));
     gain += worth(yields, works.learning);
     if spec.amenity > 0.0 {
         gain += cheer(g, cid, spec.amenity, works.learning);

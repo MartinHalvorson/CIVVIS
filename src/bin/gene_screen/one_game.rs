@@ -148,6 +148,13 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
             "exp_republic",
         ];
         let dealt = if table.seed >= 1_020_000_000 { 4 } else { 5 };
+        // From seed 1,021,000,000 on the worth of the league's buildings alone.
+        let alone = ["exp_mills"];
+        let (rules, dealt) = if table.seed >= 1_021_000_000 {
+            (&alone[..], 1)
+        } else {
+            (&rules[..], dealt)
+        };
         for pid in racers {
             for rule in &rules[..dealt] {
                 if rng.below(2) == 0 {
