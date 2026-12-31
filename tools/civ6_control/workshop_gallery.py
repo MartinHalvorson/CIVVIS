@@ -399,7 +399,7 @@ def card_three_step_setup() -> str:
   </div>
   <div class="footer">
     <span><b>Optional:</b> Faster CIVVIS turns · Hide HUD between turns (Advanced Setup)</span>
-    <span class="url">Full setup guide &amp; FAQ → civvis.ai/battle-civvis-ai-in-civ-6</span>
+    <span class="url">Full setup guide &amp; FAQ → civvis.ai/steam-mod-civvis-ai-fix</span>
   </div>
 """
     return _wrap("CIVVIS AI fix — Start in 3 steps", css, body)
@@ -747,7 +747,7 @@ def card_in_game_tools() -> str:
   </div>
   <div class="footer">
     <span><b>100% Offline Inside Civ VI</b> · No telemetry, account, or API key required</span>
-    <span class="url">Full setup guide, playbooks &amp; FAQ → civvis.ai/battle-civvis-ai-in-civ-6</span>
+    <span class="url">Full setup guide, playbooks &amp; FAQ → civvis.ai/steam-mod-civvis-ai-fix</span>
   </div>
 """
     return _wrap("CIVVIS AI fix — Built-in tools, victory alerts, and Your Elo", css, body)

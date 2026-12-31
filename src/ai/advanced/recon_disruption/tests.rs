@@ -210,6 +210,61 @@ fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_w
     assert!(game.wdist(post.at, away) >= PICKET_MIN_FROM_CITY);
 }
 
+/// Every tile of the walk used to be tried in turn, with a search each. A walk around one
+/// now clears the others it passes by, and the post is the one that trying them all names.
+#[test]
+fn the_post_is_the_first_tile_that_cuts_the_walk() {
+    let mut rng = crate::rng::Rng::new(77_013);
+    let (mut passes, mut watches, mut later) = (0, 0, 0);
+    for seed in 0..60 {
+        let (mut game, _) = peace_field(36 + seed % 5);
+        let home = game.cities[&game.player_city_ids(0)[0]].pos;
+        let away = game.cities[&game.player_city_ids(1)[0]].pos;
+        for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
+            if rng.below(100) < 38 && game.city_at(pos).is_none() {
+                mountain(&mut game, pos);
+            }
+        }
+        let span = game.wdist(home, away);
+        let walkable = |pos: Pos| {
+            game.wdist(pos, home) + game.wdist(pos, away) <= span + PICKET_WINDOW_SLACK
+                && game
+                    .map
+                    .get(pos)
+                    .is_some_and(|tile| game.rules.is_passable(tile))
+        };
+        let post = AdvancedAi::read_picket_post(&game, 0, 1, home, away);
+        let Some(walk) = AdvancedAi::land_walk(&game, away, home, &walkable, None) else {
+            assert!(post.is_none());
+            continue;
+        };
+        let mut stands = walk;
+        stands.retain(|pos| {
+            let city = game.map.tiles[pos].owner_city;
+            game.wdist(*pos, away) >= PICKET_MIN_FROM_CITY
+                && AdvancedAi::post_stands(&game, 0, *pos)
+                && city.is_none_or(|city| game.cities[&city].owner != 1)
+        });
+        let cuts =
+            |pos: &Pos| AdvancedAi::land_walk(&game, away, home, &walkable, Some(*pos)).is_none();
+        let pass = stands.iter().position(cuts);
+        let named = post.map(|post| (post.at, post.pass));
+        let first = pass.or((!stands.is_empty()).then_some(0));
+        assert_eq!(
+            named,
+            first.map(|at| (stands[at], pass.is_some())),
+            "{seed}"
+        );
+        passes += usize::from(pass.is_some());
+        later += usize::from(pass.is_some_and(|at| at > 0));
+        watches += usize::from(pass.is_none() && named.is_some());
+    }
+    assert!(
+        later > 3 && watches > 3,
+        "{passes} passes, {later} of them past the first tile, and {watches} watches"
+    );
+}
+
 /// The claim is checked in a real game: on a small four-major board with
 /// both genes on for every seat, the plan draws screen stands and picket
 /// posts — including a pass — before the turn limit.

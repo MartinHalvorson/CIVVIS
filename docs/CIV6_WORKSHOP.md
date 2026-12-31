@@ -1074,6 +1074,8 @@ few or no tiles. Check a stationary map and repeat while dragging it.
 The target per draw is 16 ms, or 8 ms during a pan or zoom above 30 fps.
 After 0.8 seconds a slow read gets 32 ms per draw to catch up. These are
 targets checked between batches. A single host call can take longer.
+With a Trader ready to leave, a rival asks about routes only from the cities
+where its Traders stand, and from all of them if those offer none.
 Continue the same save with the original Firaxis AI for comparison: that
 stopped for 45 ms or more two or three times a round.
 

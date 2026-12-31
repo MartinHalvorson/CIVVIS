@@ -2,7 +2,7 @@
 
 > **Looking to play against CIVVIS AI in Civilization VI?** You do not need to
 > build or code anything here — subscribe to the free **CIVVIS AI fix** Steam
-> Workshop mod ([Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/),
+> Workshop mod ([Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/),
 > [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)): normal Civ VI rules (no modded units
 > or balance changes), fast deterministic AI (not an LLM) running 100% offline
 > inside Single Player ([CIV6_PLANNER.md](CIV6_PLANNER.md)), and proven beating

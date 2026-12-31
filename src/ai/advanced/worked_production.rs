@@ -46,7 +46,7 @@ pub(super) const WORKED_FOOD_SURPLUS_FLOOR: f64 = 1.0;
 /// The tiles each city works this turn, for a sweep that asks about every
 /// owned tile. A live mirror's observed assignment is read directly and never
 /// cached; this holds the simulator's citizen plan, which is costly to derive.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct WorkedTilesFrame {
     turn: Option<u32>,
     pid: usize,
@@ -80,6 +80,22 @@ impl AdvancedAi {
             .entry(cid)
             .or_insert_with(|| g.city_citizen_plan(cid).worked_tiles)
             .contains(&pos)
+    }
+
+    /// Ask which tiles `city` works where the premium of a job with this `production` would.
+    /// The first answer of a turn is kept, so leaving the question out changes a later one.
+    pub(super) fn note_the_worked_tiles(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        city: &crate::game::City,
+        production: f64,
+        tile_worked: &std::cell::OnceCell<bool>,
+    ) {
+        if self.builders_improve_the_worked_for_production && production > 0.0 {
+            tile_worked.get_or_init(|| self.city_works_the_tile(g, pid, city.id, pos));
+        }
     }
 
     /// `builders-improve-the-worked-for-production`: the premium `improvement`

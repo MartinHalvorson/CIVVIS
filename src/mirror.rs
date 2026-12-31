@@ -85,6 +85,8 @@ mod host_deaths;
 mod kept_ground;
 mod laser_power;
 mod league_board;
+mod military_retirements;
+pub(crate) use military_retirements::military_disbands_this_turn;
 mod native_builder_denials;
 mod native_city_rules;
 mod odd_rows;
@@ -493,6 +495,7 @@ pub struct Snapshot {
     revealed: plot_index::PlotIndex,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
+    retirements: military_retirements::Retirements,
     // Plot names temporarily missing from a captured city on this turn.
     transfers: Vec<captured_wonders::Transfer>,
 }
@@ -784,6 +787,7 @@ pub fn snapshot_from_events_at(
     // Avoid indexing concert callbacks until a board can use them.
     if let Some(((start, end), (board_turn, frame))) = selected {
         snapshot.confirm_transfers(&raw, start, board_turn, frame);
+        snapshot.retirements = military_retirements::read(&raw, start, end, board_turn);
         let board = &raw.as_bytes()[start..end];
         if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
@@ -8922,6 +8926,7 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     // `band_closed_hosts`.
     band_closed_hosts::apply(ctx.game, ctx.snapshot, ctx.state);
     band_concert_history::apply(ctx);
+    military_retirements::apply(ctx);
 }
 
 /// The derived net income, and the treasury reading the next call differences

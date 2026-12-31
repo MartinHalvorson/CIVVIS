@@ -9,16 +9,23 @@ use super::line_hits;
 
 type Range = (usize, usize);
 
-/// The newest append is indexed as it comes. The rows of the turn that stand
-/// before it are indexed when a reader asks for them, as those do that settle
-/// the turn's orders on the next one's first board.
+/// Index each board as it comes. Readers settling orders on the next board
+/// still want the one just indexed. Only index the rest if asked.
 #[derive(Default)]
 pub(super) struct Recent {
     /// Where the turn begins that is still played. The readers that come to
     /// what is before are few.
     open: usize,
-    earlier: Option<Frame>,
+    earlier: Option<Earlier>,
     newest: Frame,
+}
+
+struct Earlier {
+    /// The last append before `newest`, or the whole earlier stretch if a cut
+    /// erased the boundary. Ends exactly where `newest` starts.
+    last: Frame,
+    /// From `open` to `last.start`. Either stretch may contain many lines.
+    prefix: Option<Frame>,
 }
 
 impl Recent {
@@ -52,7 +59,16 @@ impl Recent {
 
     /// `ends` are the line ends of what was appended, counted from `from`.
     pub(super) fn append(&mut self, raw: &str, from: usize, ends: Vec<usize>) {
-        self.earlier = None;
+        let old = self.earlier.take();
+        if self.open <= self.newest.start && self.newest.start < from && self.newest.end == from {
+            // Appending can move the string, but the index holds only byte
+            // offsets. Give the new board the older one's buffers to refill.
+            let spare = old.map(|old| old.last).unwrap_or_default();
+            self.earlier = Some(Earlier {
+                last: std::mem::replace(&mut self.newest, spare),
+                prefix: None,
+            });
+        }
         self.newest.index(raw, from, ends);
     }
 
@@ -73,12 +89,21 @@ impl Recent {
         }
         if from < start {
             let open = self.open;
-            let earlier = self.earlier.get_or_insert_with(|| {
-                let mut frame = Frame::default();
-                frame.index(&raw[..start], open, line_ends(&raw[open..start]));
-                frame
+            let earlier = self.earlier.get_or_insert_with(|| Earlier {
+                last: Frame::between(raw, open, start),
+                prefix: None,
             });
-            earlier.hits(raw.as_bytes(), from, needle.as_bytes(), out);
+            let last = earlier.last.start;
+            if from < last {
+                let prefix = earlier
+                    .prefix
+                    .get_or_insert_with(|| Frame::between(raw, open, last));
+                prefix.hits(raw.as_bytes(), from, needle.as_bytes(), out);
+                from = last;
+            }
+            earlier
+                .last
+                .hits(raw.as_bytes(), from, needle.as_bytes(), out);
             from = start;
         }
         self.newest
@@ -142,6 +167,12 @@ pub(super) fn line_ends(text: &str) -> Vec<usize> {
 }
 
 impl Frame {
+    fn between(raw: &str, from: usize, to: usize) -> Self {
+        let mut frame = Self::default();
+        frame.index(&raw[..to], from, line_ends(&raw[from..to]));
+        frame
+    }
+
     fn index(&mut self, raw: &str, start: usize, newlines: Vec<usize>) {
         let bytes = &raw.as_bytes()[start..];
         self.start = start;
@@ -211,6 +242,38 @@ impl Frame {
         }
         out.truncate(unique);
     }
+}
+
+#[test]
+fn settling_the_last_board_keeps_its_index_without_reading_the_one_before() {
+    let mut index = Recent::default();
+    let mut log = String::new();
+    let add = |index: &mut Recent, log: &mut String, line: &str| {
+        let from = log.len();
+        log.push_str(line);
+        index.append(log, from, line_ends(line));
+        from
+    };
+    add(&mut index, &mut log, "éorder_refused\r\n");
+    let from = add(&mut index, &mut log, "order_refused\nother row\n");
+    let heads = index.newest.heads.as_ptr();
+    let links = index.newest.previous.as_ptr();
+    add(&mut index, &mut log, "last order_refused\n");
+    let mut got = Vec::new();
+    index.hits(&log, from, "order_refused", &mut got);
+    let earlier = index.earlier.as_ref().unwrap();
+    assert_eq!(earlier.last.heads.as_ptr(), heads);
+    assert_eq!(earlier.last.previous.as_ptr(), links);
+    assert!(earlier.prefix.is_none());
+    let mut fresh = Vec::new();
+    line_hits(&log, from, "order_refused", &mut fresh);
+    assert_eq!(got, fresh);
+    assert_eq!(got.len(), 2);
+    got.clear();
+    index.hits(&log, 0, "order_refused", &mut got);
+    assert!(index.earlier.as_ref().unwrap().prefix.is_some());
+    assert_eq!(&got[1..], &fresh);
+    assert_eq!(&log[got[0].0..got[0].1], "éorder_refused");
 }
 
 #[test]
