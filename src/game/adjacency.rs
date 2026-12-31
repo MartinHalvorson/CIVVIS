@@ -36,7 +36,7 @@ mod surroundings;
 mod tables;
 
 pub(crate) use settlement::PlotAdjacencies;
-pub(in crate::game) use surroundings::{Kinds, Look, Surroundings};
+pub(in crate::game) use surroundings::{Kinds, Surroundings};
 pub(in crate::game) use tables::{AdjacencyFamily, AdjacencyTables};
 
 /// Planning assumptions layered onto the live adjacency rules.  `None`
