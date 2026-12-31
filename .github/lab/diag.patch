@@ -103,10 +103,28 @@ index e73342170d..e01260545e 100644
          let abroad = self.felt_abroad(pid);
          let steps = matches!(watch, Watch::Step { .. });
 diff --git a/src/game/city.rs b/src/game/city.rs
-index 949711379a..b6a9a5be5c 100644
+index 949711379a..09a1907154 100644
 --- a/src/game/city.rs
 +++ b/src/game/city.rs
-@@ -3751,6 +3751,19 @@ impl Game {
+@@ -3734,7 +3734,9 @@ impl Game {
+         self.city_yields_inner(cid, None, false)
+     }
+ 
++    #[track_caller]
+     pub fn city_yields(&self, cid: u32) -> Yields {
++        let at = std::panic::Location::caller();
+         if let Some(yields) = self.memo.yields.get(&cid) {
+             return yields;
+         }
+@@ -3744,6 +3746,7 @@ impl Game {
+                 return yields;
+             }
+         }
++        let started = std::time::Instant::now();
+         let mut yields = self.city_yields_modeled(cid);
+         if !self.is_arena() && !self.observed_city_yield_adjustments.is_empty() {
+             if let Some(adjustment) = self.observed_city_yield_adjustments.get(&cid) {
+@@ -3751,6 +3754,23 @@ impl Game {
              }
          }
          self.memo.yields.keep(cid, yields);
@@ -121,12 +139,16 @@ index 949711379a..b6a9a5be5c 100644
 +                (false, true) => "unkept own",
 +                (false, false) => "unkept rival",
 +            };
-+            why::miss(kind, self.current, cid, yields);
++            let ns = started.elapsed().as_nanos() as u64;
++            let view = !self.observed_yield_adjustments.is_empty()
++                || !self.observed_city_yield_adjustments.is_empty()
++                || why::in_view();
++            why::miss(kind, self.current, cid, yields, ns, at, view);
 +        }
          if let Some(kept) = kept {
              kept.borrow_mut().yields.insert(cid, yields);
          }
-@@ -3848,7 +3861,12 @@ impl Game {
+@@ -3848,7 +3868,12 @@ impl Game {
  
      /// Something about the board was written without an action and without
      /// touching a tile. Drops what [`Game::keep_rival_yields`] holds.
@@ -139,7 +161,7 @@ index 949711379a..b6a9a5be5c 100644
          self.query_memo.rival_yields.borrow_mut().clear();
          self.query_memo.own_yields.borrow_mut().clear();
      }
-@@ -3973,6 +3991,7 @@ impl Game {
+@@ -3973,6 +3998,7 @@ impl Game {
          let epoch = self.map.tiles.epoch();
          if memo.rival_yields_epoch.get() != epoch {
              memo.rival_yields.borrow_mut().clear();
@@ -147,7 +169,7 @@ index 949711379a..b6a9a5be5c 100644
              memo.own_yields.borrow_mut().clear();
              memo.rival_yields_epoch.set(epoch);
          }
-@@ -3983,6 +4002,10 @@ impl Game {
+@@ -3983,6 +4009,10 @@ impl Game {
              // back rather than trusted to be reported.
              let stamp = self.own_settings_stamp(self.current);
              if memo.own_yields_stamp.get() != stamp {
@@ -159,10 +181,10 @@ index 949711379a..b6a9a5be5c 100644
                  memo.own_yields_stamp.set(stamp);
              }
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index eed45cf217..f09636e823 100644
+index eed45cf217..f8872a8f7a 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -661,6 +661,84 @@ fn public_rate_audit_enabled() -> bool {
+@@ -661,6 +661,108 @@ fn public_rate_audit_enabled() -> bool {
      }
  }
  
@@ -222,24 +244,48 @@ index eed45cf217..f09636e823 100644
 +        let name: String = debug.chars().take_while(|c| c.is_alphanumeric()).collect();
 +        ACTION.with(|a| *a.borrow_mut() = name);
 +    }
++    thread_local! {
++        static VIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    }
++    pub fn in_view() -> bool {
++        VIEW.with(|v| v.get())
++    }
++    pub fn view(on: bool) {
++        VIEW.with(|v| v.set(on));
++    }
 +    pub fn dropped(held: usize, why: &str) {
 +        if held > 0 {
 +            let after = ACTION.with(|a| a.borrow().clone());
 +            REASON.with(|r| *r.borrow_mut() = format!("{why} after {after}"));
 +        }
 +    }
-+    pub fn miss(kind: &str, seat: usize, cid: u32, y: crate::rules::Yields) {
++    pub fn miss(
++        kind: &str,
++        seat: usize,
++        cid: u32,
++        y: crate::rules::Yields,
++        ns: u64,
++        at: &std::panic::Location,
++        view: bool,
++    ) {
 +        let now = [y.food, y.production, y.gold, y.science, y.culture, y.faith].map(f64::to_bits);
-+        let before = LAST.with(|l| l.borrow_mut().insert((seat, cid), now));
++        let key = (seat * 2 + usize::from(view), cid);
++        let before = LAST.with(|l| l.borrow_mut().insert(key, now));
 +        let same = match before {
 +            Some(b) if b == now => "same",
 +            Some(_) => "other",
 +            None => "first",
 +        };
-+        count(&format!("miss {kind} {same}"), 1);
++        count(&format!("miss {kind} {same}"), ns);
++        let file = at.file().rsplit('/').next().unwrap_or("");
++        let board = if view { "view" } else { "board" };
++        count(
++            &format!("by {kind} {board} {file}:{} {same}", at.line()),
++            ns,
++        );
 +        if kind == "own" {
 +            let reason = REASON.with(|r| r.borrow().clone());
-+            count(&format!("own {same} {reason}"), 1);
++            count(&format!("own {same} {reason}"), ns);
 +        }
 +    }
 +}
@@ -247,7 +293,7 @@ index eed45cf217..f09636e823 100644
  #[derive(Clone, Copy)]
  struct StampMix(u64);
  
-@@ -1935,6 +2013,188 @@ impl Game {
+@@ -1935,6 +2037,188 @@ impl Game {
          }
      }
  
@@ -436,7 +482,7 @@ index eed45cf217..f09636e823 100644
      #[inline(never)]
      fn public_city_rates_player_stamp(&self, other: usize) -> (u64, u64) {
          let mut h = StampMix::new(0x7073_7461_6d70);
-@@ -2488,6 +2748,21 @@ impl Game {
+@@ -2488,6 +2772,21 @@ impl Game {
          h.u64(player_stamp);
          let mut shared_h = h;
          shared_h.u64(shared_cities_stamp);
@@ -458,7 +504,7 @@ index eed45cf217..f09636e823 100644
          // A deal reaches a city only by the Luxuries it is dealt, and those are compared
          // for each city.
          h.u64(ctx.deals_stamp[other].finish());
-@@ -2612,6 +2887,20 @@ impl Game {
+@@ -2612,6 +2911,20 @@ impl Game {
              cities_stamp,
          };
          let full_hit = prev.is_some_and(|p| p.stamp == stamp);
@@ -479,6 +525,36 @@ index eed45cf217..f09636e823 100644
          let shared_hit =
              !full_hit && prev.is_some_and(|p| p.shared_empire_stamp == shared_empire_stamp);
          if out_city_sigs.is_empty() {
+@@ -4986,6 +5299,9 @@ impl Game {
+                         rate
+                     })
+             };
++            why::count(if r_hit.is_some() { "vr hit" } else { "vr miss" }, {
++                view.cities.with_ids_for_owner(other, |ids| ids.len()) as u64
++            });
+             if let Some(rate) = r_hit {
+                 if public_rate_audit_enabled() {
+                     let mut check = view.clone();
+diff --git a/src/game/player_view/decision_view.rs b/src/game/player_view/decision_view.rs
+index 4ba2571063..31f3c9369c 100644
+--- a/src/game/player_view/decision_view.rs
++++ b/src/game/player_view/decision_view.rs
+@@ -205,6 +205,7 @@ impl Game {
+             view.keep_rival_yields(true);
+             view.keep_own_yields(true);
+         }
++        crate::game::player_view::why::view(true);
+         let (modeled_own, modeled_others) = self.compute_or_reuse_view_modeled(
+             &mut view,
+             pid,
+@@ -221,6 +222,7 @@ impl Game {
+             own.stamps,
+             tiles.view_tiles_delta.as_ref(),
+         );
++        crate::game::player_view::why::view(false);
+         let readings: Vec<((f64, f64), Option<String>)> = met_others
+             .iter()
+             .map(|&other| match rates.as_deref() {
 diff --git a/src/game/turn.rs b/src/game/turn.rs
 index 0f8b216413..edf74e8245 100644
 --- a/src/game/turn.rs
