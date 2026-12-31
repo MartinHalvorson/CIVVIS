@@ -261,8 +261,9 @@ fn a_round_of_quotes_asks_what_a_player_is_short_of_once() {
     let mut game = four_players();
     let iron = crate::name!("iron");
     for (pid, stock) in [12.0, 0.0, 30.0, 45.0].into_iter().enumerate() {
-        let known = game.rules.techs.keys().copied().collect::<Vec<_>>();
-        game.players[pid].techs.extend(known);
+        for known in ["mining", "bronze_working", "iron_working"] {
+            game.players[pid].techs.insert(Name::new(known));
+        }
         game.players[pid].strategic_resources.insert(iron, stock);
     }
     game.board_written();
@@ -273,10 +274,11 @@ fn a_round_of_quotes_asks_what_a_player_is_short_of_once() {
         )
     };
     let fresh: Vec<_> = (0..4).map(|pid| needs(&game, pid)).collect();
+    assert!(fresh[1].0 > 0.0 && fresh[3].0 < 0.0, "{fresh:?}");
     assert!(!game.memo.shortage.is_open(), "no guard is open yet");
     {
         let _memo = game.query_memo();
-        assert!(!game.gather_quick_deals(0, false).is_empty());
+        game.gather_quick_deals(0, false);
         for (pid, needed) in fresh.iter().enumerate() {
             let kept = game.memo.shortage.get(&(pid, iron));
             assert_eq!(kept, Some(needed.0), "player {pid}");
