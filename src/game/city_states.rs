@@ -380,17 +380,17 @@ impl Game {
         if !self.cities.player_has_any_wonder(pid) {
             return 0.0;
         }
-        let count = self.suzerain_type_count(pid, kind);
-        if count == 0 {
+        // Hardly any empire has Kilwa. Ask that before every city-state.
+        let local = self.kilwa_city_pct(city);
+        let empire = self.empire_wonder_effect(pid, crate::name!("suzerain_type_empire_bonus_pct"));
+        if local == 0.0 && empire == 0.0 {
             return 0.0;
         }
-        let local = self.kilwa_city_pct(city);
-        let empire = if count >= 2 {
-            self.empire_wonder_effect(pid, crate::name!("suzerain_type_empire_bonus_pct"))
-        } else {
-            0.0
-        };
-        local + empire
+        match self.suzerain_type_count(pid, kind) {
+            0 => 0.0,
+            1 => local,
+            _ => local + empire,
+        }
     }
 
     fn kilwa_city_pct(&self, city: &City) -> f64 {

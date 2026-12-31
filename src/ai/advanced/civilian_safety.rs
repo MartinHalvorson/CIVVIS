@@ -229,7 +229,7 @@ enum RaiderReach {
     /// Exact reach list (`threat_reach_arc` or fallback projection). Always
     /// sorted and deduplicated when longer than 16 entries.
     Exact(Arc<[Pos]>),
-    /// Geometric disk on a non-sphere map with canonical origin:
+    /// Geometric disk on a globe, or on a flat map with canonical origin:
     /// exact equivalent of `g.wdisk(pos, radius)` filtered by `is_water == sea`.
     Projected { radius: i32 },
 }
@@ -246,7 +246,7 @@ struct Raider {
     exact_naval_raid_rules: bool,
     newly_hidden: bool,
     reach: RaiderReach,
-    /// Optional geometric land-only capture floor on a non-sphere
+    /// Optional geometric land-only capture floor on a globe, or on a flat
     /// map with canonical origin: exact equivalent of unioning
     /// `g.wdisk(pos, radius)` filtered by `!is_water`.
     land_floor_radius: Option<i32>,
@@ -277,7 +277,7 @@ impl Raider {
                 }
             }
             RaiderReach::Projected { radius } => {
-                g.wdist(self.pos, pos) <= *radius
+                g.wdist_capped(self.pos, pos, *radius) <= *radius
                     && g.map
                         .get(pos)
                         .is_some_and(|tile| tables.is_water(tile) == self.sea)
@@ -287,7 +287,7 @@ impl Raider {
             return true;
         }
         self.land_floor_radius.is_some_and(|radius| {
-            g.wdist(self.pos, pos) <= radius
+            g.wdist_capped(self.pos, pos, radius) <= radius
                 && g.map.get(pos).is_some_and(|tile| !tables.is_water(tile))
         })
     }
@@ -605,8 +605,11 @@ impl AdvancedAi {
         }
         let ruler = g.map.ruler(around);
         let tables = g.movement_tables();
-        let can_use_geometric_base = g.map.sphere().is_none()
-            && matches!(
+        // On these maps a disk is every tile within its radius, so a distance
+        // answers what the listed tiles would. A globe's disk and distances
+        // read the same rings.
+        let can_use_geometric_base = g.map.sphere().is_some()
+            || matches!(
                 g.map.topology,
                 crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
             );
