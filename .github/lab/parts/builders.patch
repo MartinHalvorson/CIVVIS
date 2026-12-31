@@ -1,5 +1,5 @@
 diff --git a/src/ai/advanced/builders.rs b/src/ai/advanced/builders.rs
-index 257c50aa66..6d0d21e3da 100644
+index 257c50aa66..56a23c32a4 100644
 --- a/src/ai/advanced/builders.rs
 +++ b/src/ai/advanced/builders.rs
 @@ -429,17 +429,17 @@ impl AdvancedAi {
@@ -63,7 +63,7 @@ index 257c50aa66..6d0d21e3da 100644
              |improvement, raw, marginal, _| {
                  on_choice(improvement, raw, marginal);
                  ControlFlow::Continue(())
-@@ -726,6 +730,29 @@ impl AdvancedAi {
+@@ -726,6 +730,34 @@ impl AdvancedAi {
          );
      }
  
@@ -76,7 +76,9 @@ index 257c50aa66..6d0d21e3da 100644
 +            .and_then(|cid| g.cities.get(&cid))
 +            .filter(|c| c.owner == pid)
 +            .map(|c| BuilderCityCtx::new(c.id, c.pop));
-+        self.for_each_worthwhile_improvement_with_ctx(
++        // Every job is looked at: some of what they ask is kept for the turn from then on.
++        let mut named = false;
++        let _ = self.for_each_worthwhile_improvement_with_ctx(
 +            g,
 +            pid,
 +            pos,
@@ -85,15 +87,18 @@ index 257c50aa66..6d0d21e3da 100644
 +            &mut tree_cache,
 +            local_city_ctx.as_mut(),
 +            true,
-+            |_, _, _, _| ControlFlow::Break(()),
-+        )
-+        .is_break()
++            |_, _, _, _| {
++                named = true;
++                ControlFlow::Continue(())
++            },
++        );
++        named
 +    }
 +
      #[allow(clippy::too_many_arguments)]
      fn for_each_worthwhile_improvement_with_ctx(
          &self,
-@@ -736,6 +763,7 @@ impl AdvancedAi {
+@@ -736,6 +768,7 @@ impl AdvancedAi {
          active_victory: bool,
          tree_cache: &mut BuilderTreeYieldsCache,
          mut own_city_ctx: Option<&mut BuilderCityCtx>,
@@ -101,7 +106,7 @@ index 257c50aa66..6d0d21e3da 100644
          mut on_choice: impl FnMut(Name, f64, f64, Option<&mut BuilderCityCtx>) -> ControlFlow<()>,
      ) -> ControlFlow<()> {
          let tile = &g.map.tiles[&pos];
-@@ -764,7 +792,10 @@ impl AdvancedAi {
+@@ -764,7 +797,10 @@ impl AdvancedAi {
          // of a luxury, so the ranking below is the shipped one until it fires.
          // Priced on BOTH sides — a plantation already standing here is not an
          // upgrade to itself — see `advanced/first_luxury.rs`.
@@ -113,17 +118,21 @@ index 257c50aa66..6d0d21e3da 100644
              let imp_str = improvement.as_str();
              let spec = g
                  .rules
-@@ -804,6 +835,9 @@ impl AdvancedAi {
+@@ -804,6 +840,13 @@ impl AdvancedAi {
              } else {
                  0.0
              };
 +            if base + lux > enough {
++                if let Some(city) = own_city {
++                    let production = spec.yields.production + pid_tree_yields.production;
++                    self.note_the_worked_tiles(g, pid, pos, city, production, &tile_worked);
++                }
 +                return base + lux;
 +            }
              let worked = if let (Some(city), Some(ctx)) = (own_city, city_ctx.as_deref_mut()) {
                  self.worked_production_premium_with_ctx(
                      g,
-@@ -819,13 +853,14 @@ impl AdvancedAi {
+@@ -819,13 +862,14 @@ impl AdvancedAi {
              } else {
                  0.0
              };
@@ -139,7 +148,7 @@ index 257c50aa66..6d0d21e3da 100644
              .unwrap_or(0.0);
          if valid.is_empty() {
              return ControlFlow::Continue(());
-@@ -835,9 +870,15 @@ impl AdvancedAi {
+@@ -835,9 +879,15 @@ impl AdvancedAi {
          } else {
              0.0
          };
@@ -157,7 +166,7 @@ index 257c50aa66..6d0d21e3da 100644
                  let marginal = if active_victory { raw - existing } else { raw };
                  if on_choice(improvement, raw, marginal, own_city_ctx.as_deref_mut()).is_break() {
                      return ControlFlow::Break(());
-@@ -1228,24 +1269,7 @@ impl AdvancedAi {
+@@ -1228,24 +1278,7 @@ impl AdvancedAi {
                      if culture_resort_active && self.farm_blocks_seaside_resort(g, *pos).is_some() {
                          true
                      } else {
@@ -183,7 +192,7 @@ index 257c50aa66..6d0d21e3da 100644
                      }
                  }
              });
-@@ -1275,16 +1299,15 @@ impl AdvancedAi {
+@@ -1275,16 +1308,15 @@ impl AdvancedAi {
                                      active_victory,
                                      &mut tree_cache,
                                      Some(&mut city_ctx),
@@ -202,7 +211,7 @@ index 257c50aa66..6d0d21e3da 100644
                                              );
                                          let score = Self::builder_job_score(
                                              g,
-@@ -1537,15 +1560,15 @@ impl AdvancedAi {
+@@ -1537,15 +1569,15 @@ impl AdvancedAi {
                          active_victory,
                          &mut tree_cache,
                          Some(&mut city_ctx),
@@ -233,55 +242,39 @@ index 64b8547aa8..7d233964a2 100644
                      );
                      let value = self.production_foundation_improvement_value(
                          g,
-diff --git a/src/ai/advanced/builders/value_tests.rs b/src/ai/advanced/builders/value_tests.rs
-index 4cd509b6a6..02ce3ddbb4 100644
---- a/src/ai/advanced/builders/value_tests.rs
-+++ b/src/ai/advanced/builders/value_tests.rs
-@@ -366,3 +366,47 @@ fn planning_builder_prices_city_park_amenity_housing_and_adjacent_appeal() {
-         "BBG City Park on Culture also prices +2 adjacent Appeal on owned land neighbors: live={live_cul}, frozen={frozen_cul}"
-     );
- }
+diff --git a/src/ai/advanced/worked_production.rs b/src/ai/advanced/worked_production.rs
+index a8b7316122..d8bb191917 100644
+--- a/src/ai/advanced/worked_production.rs
++++ b/src/ai/advanced/worked_production.rs
+@@ -46,7 +46,7 @@ pub(super) const WORKED_FOOD_SURPLUS_FLOOR: f64 = 1.0;
+ /// The tiles each city works this turn, for a sweep that asks about every
+ /// owned tile. A live mirror's observed assignment is read directly and never
+ /// cached; this holds the simulator's citizen plan, which is costly to derive.
+-#[derive(Clone, Default)]
++#[derive(Clone, Debug, Default, PartialEq)]
+ pub(crate) struct WorkedTilesFrame {
+     turn: Option<u32>,
+     pid: usize,
+@@ -82,6 +82,22 @@ impl AdvancedAi {
+             .contains(&pos)
+     }
+ 
++    /// Ask which tiles `city` works where the premium of a job with this `production` would.
++    /// The first answer of a turn is kept, so leaving the question out changes a later one.
++    pub(super) fn note_the_worked_tiles(
++        &self,
++        g: &Game,
++        pid: usize,
++        pos: Pos,
++        city: &crate::game::City,
++        production: f64,
++        tile_worked: &std::cell::OnceCell<bool>,
++    ) {
++        if self.builders_improve_the_worked_for_production && production > 0.0 {
++            tile_worked.get_or_init(|| self.city_works_the_tile(g, pid, city.id, pos));
++        }
++    }
 +
-+/// Whether a tile holds a job is asked without the city's income where that cannot change the
-+/// answer. It is the answer the whole list of jobs gives, on every tile of a grown empire.
-+#[test]
-+fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
-+    let mut game = Game::new(2, 32, 20, 88_214, 70, 0);
-+    let seats = 0..game.players.len();
-+    let mut ais: Vec<AdvancedAi> = seats.map(|_| AdvancedAi::new()).collect();
-+    for ai in &mut ais {
-+        ai.enable_builders_improve_the_worked_for_production();
-+    }
-+    crate::ai::run_game(&mut game, &mut ais);
-+    // With all of its research and nothing built yet, an empire has jobs to give.
-+    for pid in 0..2 {
-+        game.players[pid].techs = game.rules.techs.keys().copied().collect();
-+        for cid in game.player_city_ids(pid) {
-+            for pos in game.cities[&cid].owned_tiles.clone() {
-+                if (pos.0 + pos.1) % 3 != 0 {
-+                    game.map.tiles.get_mut(&pos).unwrap().improvement = None;
-+                }
-+            }
-+        }
-+    }
-+    let (mut jobs, mut none) = (0, 0);
-+    for (pid, ai) in ais.iter().enumerate() {
-+        for cid in game.player_city_ids(pid) {
-+            for &pos in &game.cities[&cid].owned_tiles {
-+                for strategy in [GrandStrategy::Science, GrandStrategy::Expansion] {
-+                    let named = !ai
-+                        .worthwhile_improvements(&game, pid, pos, strategy)
-+                        .is_empty();
-+                    assert_eq!(
-+                        ai.is_worth_a_job(&game, pid, pos, strategy),
-+                        named,
-+                        "{pos:?}"
-+                    );
-+                    jobs += usize::from(named);
-+                    none += usize::from(!named);
-+                }
-+            }
-+        }
-+    }
-+    assert!(jobs > 5 && none > 5, "{jobs} with a job, {none} without");
-+}
+     /// `builders-improve-the-worked-for-production`: the premium `improvement`
+     /// earns on `pos` for the Production it adds under a citizen. Zero with the
+     /// gene off, for an improvement with no Production, on a tile no city of
