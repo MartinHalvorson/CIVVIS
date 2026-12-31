@@ -78,9 +78,31 @@ local function plays(pid)
 	return last ~= nil and last.turns == 1;
 end
 GameEvents.CivvisSoloPlays.Add(plays);
--- The same question the other way round, for what Civ VI's own AI is to do only
--- for the players it plays (CivvisSolo.sql).
-GameEvents.CivvisSoloSpares.Add(function(pid) return not plays(pid); end);
+-- Whose Spies Civ VI moves (CivvisSolo.sql). Never those of a rival of ours, not
+-- even while the engine rests: Civ VI holds the answer for twenty turns, and the
+-- engine is back after 1, 8 or 27.
+GameEvents.CivvisSoloSpares.Add(function(pid) return not ours(pid); end);
+-- A "Manage Spy" that Civ VI has begun lives on in its AI, and in the save: version 18
+-- and older could leave one behind for every turn they missed. Its "Do Operation" asks
+-- for the tile of each Spy it holds and stops the game on one that is off the map
+-- (GameCore_XP2.dll, arm64, 0xb04f58; four times in Playtest 12). So after a turn our engine did not play, and in a save that does not say our
+-- engine played the turn before, it gives a Spy no order until the Spy has stood idle
+-- through two turns (CivvisControlAgent.lua, CivvisSpyWatch): a step still alive would
+-- have moved it. By seat: what is known of its Spies so far (`on` = they are watched), or
+-- false once they are all free.
+local spies = {};
+X.CivvisSoloSpies = spies;
+local SPIES_OURS = "CivvisSoloSpies1"; -- the last turn with every Spy free
+local function guardSpies(pid, marked)
+	local player, turn = Players[pid], Game.GetCurrentGameTurn();
+	if not player.GetProperty or not player.SetProperty then return; end
+	if not marked then spies[pid] = { on = true }; return; end
+	if spies[pid] == nil then
+		local last = tonumber(player:GetProperty(SPIES_OURS));
+		spies[pid] = not (last and last <= turn and turn - last <= 1) and { on = true };
+	end
+	if spies[pid] == false then player:SetProperty(SPIES_OURS, turn); end
+end
 local person = nil;
 local function humanSeat()
 	if person ~= nil then return person; end
@@ -201,6 +223,7 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 		local last, turn = missed[pid], Game.GetCurrentGameTurn();
 		missed[pid] = not marked and { turn = turn,
 			turns = last and last.turn == turn - 1 and last.turns + 1 or 1 } or nil;
+		pcall(guardSpies, pid, marked);
 	end
 	local planner = X.CivvisSoloPlanner;
 	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then

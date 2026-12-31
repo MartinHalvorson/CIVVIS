@@ -3317,7 +3317,7 @@ for _, mode in ipairs({"mixed", "split"}) do
 	assert(h.slot[id+1] == (mode == "split" and 1 or 3))
 	-- The next turn is missed as well, then one turn later it is missed again.
 	h.turn = 8; h.open(id)
-	assert(X.CivvisAiFixRest == rest..id.."," and not plays(id) and spares(id) and not spares(1))
+	assert(X.CivvisAiFixRest == rest..id.."," and not plays(id) and not spares(id) and not spares(1))
 	h.turn = 10; h.open(id)
 	assert(plays(id) and not spares(id), "one missed turn, with a good one before it")
 	assert(spares(0) and (mode ~= "split" or spares(2)), "nobody of ours")
@@ -3326,6 +3326,49 @@ for _, mode in ipairs({"mixed", "split"}) do
 	assert(X.CivvisAiFixRest == rest and plays(id))
 	h.shutdown()
 	assert(not X.CivvisSoloApp)
+end
+
+-- A "Manage Spy" Civ VI began lives on in the save. Our engine leaves the Spies of a
+-- seat alone (`on`) after a turn it did not play, and in a save that does not say it
+-- played the turn before with all of them free: one of version 18, for example.
+do
+	local save = {}
+	local function session()
+		local h = game(0, {app=true, age=1, lineup="mixed"})
+		for id, player in pairs(h.shared.Players) do
+			function player:GetProperty(key) return save[id .. "/" .. key] end
+			function player:SetProperty(key, value) save[id .. "/" .. key] = value end
+		end
+		fire(h.hooks.loaded)
+		return h, h.X.CivvisSoloSpies, function(turn, marked)
+			h.turn, h.human[1] = turn, marked
+			fire(h.hooks.started, 1)
+		end
+	end
+	local h, spies, turn = session()
+	turn(40, true)
+	assert(spies[1].on and save["1/CivvisSoloSpies1"] == nil, "a save that says nothing")
+	turn(41, true); assert(spies[1].on)
+	spies[1] = false -- the agent saw them all idle (solo_spy_watch_test.lua)
+	turn(42, true); assert(spies[1] == false and save["1/CivvisSoloSpies1"] == 42)
+	-- The next load goes on where it was, the same turn or the one after.
+	h, spies, turn = session(); turn(43, true); assert(spies[1] == false)
+	h, spies, turn = session(); turn(43, true); assert(spies[1] == false and save["1/CivvisSoloSpies1"] == 43)
+	-- One turn of Civ VI's, and they are watched again, whatever was known of them.
+	turn(44, false); assert(spies[1].on)
+	spies[1][7] = true
+	turn(45, false); assert(spies[1].on and spies[1][7] == nil)
+	turn(46, true); assert(spies[1].on and save["1/CivvisSoloSpies1"] == 43)
+	-- Saved in the middle of that, it is not forgotten.
+	h, spies, turn = session(); turn(47, true); assert(spies[1].on)
+	-- Civ VI does not move them itself in any of these turns.
+	assert(not h.hooks.spares[1](1) and h.hooks.spares[1](0))
+	-- Nor in a rest of the engine, however long.
+	h.X.CivvisSoloPlanner = { rests = function() return true end, turn = function() h.X.CivvisAiFixRest = ",1," end }
+	for t = 48, 60 do
+		turn(t, false)
+		assert(not h.hooks.plays[1](1) and not h.hooks.spares[1](1) and spies[1].on)
+	end
 end
 
 -- An expired turn must still reach End Turn without reserving a
