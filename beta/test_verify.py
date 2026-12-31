@@ -629,6 +629,41 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(self.refused(verify.check_openings, left),
                          ("the lane carries baked openings its shim does not name",))
 
+    def test_a_start_from_an_older_engine_is_the_files_the_shim_names(self):
+        held, first = "5e" * 32, "ab" * 32
+        raw = {"": b"CVD1 whole", ".first": b"CVD1 first", ".second": b"CVD1 second"}
+        packed = {name: gzip.compress(sent, mtime=0) for name, sent in raw.items()}
+        at = {name: f"assets/engine-deltas/{held[:16]}{name}.bin.gz?v={hashlib.sha256(sent).hexdigest()[:16]}"
+              for name, sent in packed.items()}
+
+        def lane(starts, names=tuple(raw), deltas=None):
+            made = self.lane(files={"civvis.wasm": "engine"}, shim="const ENGINE_DELTAS = %s; const ENGINE_STARTS = %s; const ENGINE_HALVES = %s;" % (
+                json.dumps({held: at[""]} if deltas is None else deltas), json.dumps(starts), json.dumps({"first": f"a.wasm?v={first}"})))
+            folder = made.folder / "assets" / "engine-deltas"
+            folder.mkdir(parents=True)
+            for name in names:
+                (folder / f"{held[:16]}{name}.bin.gz").write_bytes(packed[name])
+            index = {"engine": hashlib.sha256(b"engine").hexdigest(), "deltas": {held: {}}}
+            (folder / "index.json").write_text(json.dumps(index), encoding="utf-8")
+            return made
+
+        start = {"parts": [at[".first"], at[".second"]], "bytes": [len(raw[".first"]), len(raw[".second"])]}
+        starts = {"turns": [30], "versions": [first, "cd" * 32], "from": {held: start}}
+        verify.check_engine_deltas(lane(starts))
+        verify.check_engine_deltas(lane(None, names=("",)))
+        for wrong, names, deltas, said in (
+                (starts, ("", ".first"), None, "the second part's difference from 5e5e5e5e5e5e5e5e is not where the shim says"),
+                (starts, (".first", ".second"), {}, "the first part's difference from 5e5e5e5e5e5e5e5e is not where the shim says"),
+                (None, tuple(raw), None, "the lane carries engine differences its shim does not name"),
+                ({**starts, "from": {held: {**start, "bytes": [1, 2]}}}, tuple(raw), None,
+                 "the first part's difference from 5e5e5e5e5e5e5e5e is not the file its address names"),
+                ({**starts, "from": {held: {**start, "bytes": [1]}}}, tuple(raw), None,
+                 "the start from 5e5e5e5e5e5e5e5e is not in two parts"),
+                ({**starts, "versions": ["ee" * 32, "cd" * 32]}, tuple(raw), None,
+                 "the engine's starts are not of the first part the shim names")):
+            with self.subTest(said=said):
+                self.assertEqual(self.refused(verify.check_engine_deltas, lane(wrong, names, deltas)), (said,))
+
     def test_an_engine_in_parts_is_the_files_the_shim_names(self):
         module = b"\0asm\1\0\0\0"
         parts = {name: (module if name == "first" else b"CVD1") + name.encode() for name in verify.ENGINE_PARTS}

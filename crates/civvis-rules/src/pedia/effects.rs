@@ -242,6 +242,18 @@ const PLACES: &[(&str, &str)] = &[
         "on each Floodplains tile in your empire",
     ),
     ("empire_route", "on each of your Trade Routes"),
+    ("origin_route", "on each Trade Route from this city"),
+    (
+        "destination_route",
+        "for whoever sends a Trade Route to this city",
+    ),
+    ("farm", "on each Farm in this city"),
+    ("terrace_farm", "on each Terrace Farm in this city"),
+    ("fishery", "on each Fishery in this city"),
+    (
+        "fresh_water_improved",
+        "on each tile with fresh water and an improvement other than a Farm in this city",
+    ),
     ("city_floodplain", "on each Floodplains tile in this city"),
     ("city_coast", "on each Coast tile in this city"),
     (

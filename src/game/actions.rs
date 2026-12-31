@@ -19,6 +19,9 @@ use std::rc::Rc;
 
 /// Taking an action. See `game/actions/apply.rs`.
 mod apply;
+/// What a Rock Band brings to every stage. See `game/actions/band_show.rs`.
+mod band_show;
+use band_show::{paid_at, BandShow};
 /// Combat actions: attack, ranged, air, WMD and city strikes, pillage. See
 /// `game/actions/combat.rs`.
 mod combat;
@@ -2193,12 +2196,21 @@ impl Game {
     pub(super) fn rock_concert_venue_details(
         &self,
         pid: usize,
-        band: Option<&Unit>,
+        band: &Unit,
         position: Pos,
     ) -> Option<(f64, i32, u32)> {
-        let native_plots = band
-            .and_then(|unit| self.host_unit_facts.get(&unit.id))
-            .and_then(|facts| facts.concert_plots.as_ref());
+        self.venue_for_show(&BandShow::at_a_glance(self, band), pid, position)
+    }
+
+    /// What `position` pays as a stage for this show: its Tourism, the levels it adds and
+    /// the city it belongs to.
+    fn venue_for_show(
+        &self,
+        show: &BandShow,
+        pid: usize,
+        position: Pos,
+    ) -> Option<(f64, i32, u32)> {
+        let native_plots = show.native_plots;
         if native_plots.is_some_and(|plots| !plots.contains(&position)) {
             return None;
         }
@@ -2210,21 +2222,6 @@ impl Game {
         if city.owner == pid || self.players[city.owner].is_minor {
             return None;
         }
-        let effect = |name: &str| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
-        // `effect` of `prefix` and `place` together. A band looks at every
-        // farm and mine abroad and has a handful of effects, so they are
-        // compared as they stand and no key is written out to look up.
-        let effect_on = |prefix: &str, place: &str| -> f64 {
-            band.map_or(0.0, |unit| {
-                unit.promotions
-                    .iter()
-                    .filter_map(|&held| self.rules.promotions.get_interned(held))
-                    .flat_map(|spec| spec.effects.iter())
-                    .filter(|(key, _)| key.strip_prefix(prefix) == Some(place))
-                    .map(|(_, &value)| value)
-                    .sum()
-            })
-        };
         // ★ A band plays a venue once. Resolve whether the tile is even a valid
         // venue before checking the seat's per-venue counter: most foreign city
         // tiles hold no wonder, resort, park, or concert district at all, so
@@ -2239,9 +2236,9 @@ impl Game {
         let mut levels = 0.0;
         if tile.wonder.is_some() {
             tourism += 1_000.0;
-            levels += effect_on(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX, "wonder");
+            levels += paid_at(&show.district_levels, "wonder");
         }
-        if effect("rock_nature_venue") > 0.0 {
+        if show.plays_in_nature {
             let natural_wonder = tile.feature.as_ref().is_some_and(|feature| {
                 self.rules
                     .features
@@ -2251,20 +2248,14 @@ impl Game {
             let park = tile.improvement.as_deref() == Some("national_park");
             for _ in [natural_wonder, park].into_iter().filter(|&here| here) {
                 tourism += 1_000.0;
-                levels += effect("rock_nature_levels");
+                levels += show.nature_levels;
             }
         }
         if let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) {
-            let bomb = effect_on(
-                crate::rules::TOURISM_BOMB_IMPROVEMENT_PREFIX,
-                improvement.as_str(),
-            );
+            let bomb = paid_at(&show.improvement_tourism, improvement.as_str());
             if bomb > 0.0 {
                 tourism += bomb;
-                levels += effect_on(
-                    crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX,
-                    improvement.as_str(),
-                );
+                levels += paid_at(&show.improvement_levels, improvement.as_str());
             }
         }
         if let Some(district) = tile.district.filter(|_| !tile.pillaged) {
@@ -2300,28 +2291,26 @@ impl Game {
             // (e.g. Entertainment Complex, Street Carnival, Hippodrome), so
             // read the exact district first and fall back to its family
             // only when the exact key is absent.
-            let district_bonus = |prefix: &str| {
-                let exact = effect_on(prefix, district.as_str());
+            let district_bonus = |places: &[(&str, f64)]| {
+                let exact = paid_at(places, district.as_str());
                 if exact != 0.0 || district == family {
                     exact
                 } else {
-                    effect_on(prefix, family.as_str())
+                    paid_at(places, family.as_str())
                 }
             };
-            let bomb = district_bonus(crate::rules::TOURISM_BOMB_DISTRICT_PREFIX);
+            let bomb = district_bonus(&show.district_tourism);
             if open || bomb > 0.0 {
                 tourism += buildings + bomb;
-                levels += district_bonus(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX);
+                levels += district_bonus(&show.district_levels);
             }
         }
         if tourism <= 0.0 {
             return None;
         }
         let venue = (tourism, levels as i32, city.id);
-        if let Some(unit) = band {
-            if self.band_already_played_at(pid, unit.id, position) {
-                return None;
-            }
+        if show.may_have_played && self.band_already_played_at(pid, show.band.id, position) {
+            return None;
         }
         Some(venue)
     }
@@ -2372,7 +2361,7 @@ impl Game {
         position: Pos,
     ) -> Option<i32> {
         let unit = self.units.get(&uid)?;
-        let (_, venue_levels, _) = self.rock_concert_venue_details(pid, Some(unit), position)?;
+        let (_, venue_levels, _) = self.rock_concert_venue_details(pid, unit, position)?;
         Some(self.rock_band_performance_level(unit, venue_levels))
     }
 
@@ -2383,7 +2372,7 @@ impl Game {
                 && unit.kind == "rock_band"
                 && !unit.promotions.is_empty()
                 && self
-                    .rock_concert_venue_details(pid, Some(unit), position)
+                    .rock_concert_venue_details(pid, unit, position)
                     .is_some()
         })
     }
@@ -2409,9 +2398,14 @@ impl Game {
 
     /// The band's concert reading at this venue: venue Tourism, the expected
     /// result and album multiplier, survival odds and the Goes To 11 audience.
-    fn rock_concert_read(&self, pid: usize, unit: &Unit, position: Pos) -> Option<RockConcertRead> {
-        let (base, venue_levels, host_city) =
-            self.rock_concert_venue_details(pid, Some(unit), position)?;
+    fn rock_concert_read(
+        &self,
+        show: &BandShow,
+        pid: usize,
+        position: Pos,
+    ) -> Option<RockConcertRead> {
+        let (base, venue_levels, host_city) = self.venue_for_show(show, pid, position)?;
+        let unit = show.band;
         let effective_level = self.rock_band_performance_level(unit, venue_levels);
         let bombs = [-25.0, 100.0, -25.0, 150.0, 0.0, 200.0];
         let weights = Self::rock_performance_weights(effective_level);
@@ -2427,8 +2421,7 @@ impl Game {
         // Goes to 11 adds Tourism to each distinct nearby civilization. Price
         // the known audience, as the concert below already does for its actual
         // recipients; unrevealed cities must not inform an AI's venue choice.
-        let nearby_pct =
-            self.promotion_effect(unit, crate::name!("rock_nearby_tourism_pct")) / 100.0;
+        let nearby_pct = show.nearby_pct / 100.0;
         let host = self.cities[&host_city].owner;
         let nearby = if nearby_pct > 0.0 {
             self.concert_audience(pid)
@@ -2451,58 +2444,41 @@ impl Game {
         })
     }
 
-    pub(crate) fn rock_concert_ai_value(&self, pid: usize, uid: u32, position: Pos) -> Option<f64> {
-        let unit = self.units.get(&uid)?;
-        if unit.owner != pid || unit.kind != "rock_band" || unit.promotions.is_empty() {
-            return None;
-        }
-        let read = self.rock_concert_read(pid, unit, position)?;
+    pub(crate) fn tour_ai_value(&self, show: &BandShow, pid: usize, position: Pos) -> Option<f64> {
+        let read = self.rock_concert_read(show, pid, position)?;
         Some(read.base * (read.expected_multiplier * read.nearby_factor + 2.0 * read.survival))
     }
 
     /// `band-plays-its-stage`: the concert's expected Tourism plus the rest of
     /// the band's career, which only the survivors get. See
     /// [`rock_band_stage_future`](Self::rock_band_stage_future).
-    pub(crate) fn rock_concert_stage_value(
+    pub(crate) fn tour_stage_value(
         &self,
+        show: &BandShow,
         pid: usize,
-        uid: u32,
         position: Pos,
     ) -> Option<f64> {
-        let unit = self.units.get(&uid)?;
-        if unit.owner != pid || unit.kind != "rock_band" || unit.promotions.is_empty() {
-            return None;
-        }
-        let read = self.rock_concert_read(pid, unit, position)?;
+        let read = self.rock_concert_read(show, pid, position)?;
         Some(
             (read.base * read.expected_multiplier * read.nearby_factor
-                + read.survival * self.rock_band_stage_future(unit))
-                * self.rock_concert_race_factor(pid, read.host),
+                + read.survival * show.career(self))
+                * show.race_factor(self, pid, read.host),
         )
     }
 
     /// `bands-draw-from-the-bar`: the concert and the rest of the band's
-    /// career, as `rock_concert_stage_value` prices them, weighted by
+    /// career, as `tour_stage_value` prices them, weighted by
     /// [`rock_concert_bar_factor`](Self::rock_concert_bar_factor) instead of
     /// the host's share of the bar. The career is weighted too because a band
     /// tours where it stands: live 20261109T190910Z played all ten of its
     /// concerts in the bar holder's land, 20261110T120557Z its first four in
     /// Canada's.
-    pub(crate) fn rock_concert_bar_value(
-        &self,
-        pid: usize,
-        uid: u32,
-        position: Pos,
-    ) -> Option<f64> {
-        let unit = self.units.get(&uid)?;
-        if unit.owner != pid || unit.kind != "rock_band" || unit.promotions.is_empty() {
-            return None;
-        }
-        let read = self.rock_concert_read(pid, unit, position)?;
+    pub(crate) fn tour_bar_value(&self, show: &BandShow, pid: usize, position: Pos) -> Option<f64> {
+        let read = self.rock_concert_read(show, pid, position)?;
         Some(
             (read.base * read.expected_multiplier * read.nearby_factor
-                + read.survival * self.rock_band_stage_future(unit))
-                * self.rock_concert_bar_factor(pid, read.host),
+                + read.survival * show.career(self))
+                * show.bar_factor(self, pid, read.host),
         )
     }
 
@@ -2632,7 +2608,7 @@ impl Game {
             .ok_or_else(|| "rock band cannot perform now".to_string())?;
         let position = band.pos;
         let (venue_tourism, venue_levels, host_city) = self
-            .rock_concert_venue_details(pid, Some(&band), position)
+            .rock_concert_venue_details(pid, &band, position)
             .ok_or_else(|| "rock band has no valid concert venue here".to_string())?;
         let host = self.cities[&host_city].owner;
         let effective_level = self.rock_band_performance_level(&band, venue_levels);

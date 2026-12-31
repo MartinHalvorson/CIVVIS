@@ -41,6 +41,9 @@ HOME = Path.home() / "civvis-civ6-runs"
 FPS, MBPS = 30, 8
 #: A wait longer than this many seconds is cut down to it.
 KEEP = 4.0
+#: "Please wait" covers the game from 0.2 s after a player's turn ends to 0.1 s after the next one's
+#: begins. What stays of it: up to this long after the end, and from this long before the begin.
+COVER = 0.4, 0.2
 #: Boards closer together than this many seconds are one picture.
 NEAR = 1.5
 #: Longest time to keep after a victory, and the default when the log does not say.
@@ -101,6 +104,29 @@ def lively(moments: list[float], keep: float = KEEP) -> list[tuple[float, float]
     return [(a, b) for a, b in spans if b > a]
 
 
+def handovers(run: Path, until: float) -> list[tuple[float, float]]:
+    """Where "Please wait" can be cut: between the end of one player's turn and the next one's begin."""
+    covers, ended = [], None
+    for e in rows(run / "events.jsonl", "watch_seat_turn", "watch_seat_begin"):
+        at = wall(e)
+        if at >= until:
+            break
+        if e["kind"] == "watch_seat_turn":
+            ended = at
+        elif ended is not None:
+            if at - ended > sum(COVER):
+                covers.append((ended + COVER[0], at - COVER[1]))
+            ended = None
+    return covers
+
+
+def without(spans: list[tuple[float, float]], covers: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The spans less the covers."""
+    for left, right in covers:
+        spans = [part for a, b in spans for part in ((a, min(b, left)), (max(a, right), b)) if part[1] > part[0]]
+    return spans
+
+
 def taken_over(begins: list[tuple[float, int]], first_turn: int) -> float:
     """When a run played a turn its successor plays again: that turn and the rest are the successor's."""
     return min((at for at, turn in begins if turn >= first_turn), default=float("inf"))
@@ -138,17 +164,25 @@ def camera_changes(gaps, actions):
     return changes
 
 
-def brief_holds(gaps, actions):
-    """Keep the full-size film during a short hold. Put affected orders in the news for four seconds."""
+def brief_holds(gaps, actions, camera_log=None):
+    """Show brief interruptions and the last hard-to-read orders in the news for four seconds."""
+    # The large order list ends as soon as the picture returns. Reuse its
+    # actual end times (including merged interruptions) without delaying play.
+    resume, carry = None, {}
+    for at, group in sorted((camera_log or {}).items(), reverse=True):
+        if group is None:
+            resume = at
+        elif group and resume is not None and resume - at < 2:
+            carry[at] = resume
     holds = iter(sorted((a, b) for a, b in gaps if b - a < 5))
     current = next(holds, None)
     recent, changes = [], {}
     for at, event in sorted(actions, key=lambda row: row[0]):
         while current and at >= current[1]:
             current = next(holds, None)
-        if current is None:
-            break
-        if at < current[0]:
+        if at in carry:
+            at = carry[at]
+        elif current is None or at < current[0]:
             continue
         if recent and at > last + 4:
             changes[last + 4] = None
@@ -179,8 +213,9 @@ def camera(runs, films, spans):
                 held.extend((start + a, start + b) for a, b in json.loads(stills))
         gaps.extend(missing)
         frozen.extend(held)
-        changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept))
-        brief.update(brief_holds(missing, kept))
+        log = camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept)
+        changes.update(log)
+        brief.update(brief_holds(missing, kept, log))
     return gaps, frozen, changes, brief
 
 
@@ -433,12 +468,15 @@ class Board:
 
     def look(self, seat: int, event: dict) -> None:
         self.turn = max(self.turn, event.get("turn") or 0)
+        previous = self.state.get(seat, {})
+        followed = (event.get("turn") == self.turn and previous.get("cities") is not None
+                    and previous.get("turn") in (self.turn - 1, self.turn))
         self.state[seat] = event
         own = {(c["x"], c["y"]) for c in event.get("cities") or []}
         for at in [at for at, town in self.towns.items() if town["o"] == seat and at not in own]:
             self.lost[at] = self.towns.pop(at)
         for city in event.get("cities") or []:
-            self.town(seat, city)
+            self.town(seat, city, followed=followed)
         for rival in event.get("rivals") or []:
             player = rival["player"]
             if player not in self.table.seats:
@@ -483,7 +521,7 @@ class Board:
                 self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}", a, b)
         self.wars = wars
 
-    def town(self, owner: int, city: dict) -> None:
+    def town(self, owner: int, city: dict, *, followed: bool = False) -> None:
         at = (city["x"], city["y"])
         had = self.towns.get(at) or self.lost.pop(at, None)
         self.towns[at] = {"x": at[0], "y": at[1], "o": owner, "name": city.get("name") or "", "pop": city.get("pop") or 0,
@@ -492,7 +530,11 @@ class Board:
         major = owner < self.table.count
         if had is None:
             if self.turn > 1 and major and not city.get("capital") and (city.get("pop") or 9) <= 2:
-                self.tell("city", f"{self.civ(owner)} founds {city.get('name')}", owner)
+                # Rival lists show only cities in view. Hamamatsu appeared on
+                # turn 123 in Series 5 Game 11 after producing since turn 96.
+                name, civ = city.get("name"), self.civ(owner)
+                founded = followed and city.get("original_owner") == owner
+                self.tell("city", f"{civ} founds {name}" if founded else f"{name} spotted ({civ})", owner)
         elif had["o"] != owner and not had.get("told"):
             name, loser = city.get("name"), self.civ(had["o"])
             if major:
@@ -653,7 +695,7 @@ def read(table: Table, tags: list[str], runs: list[Path]):
             if last > max(busy, default=0):
                 busy.append(last)
             busy.extend(effects)
-        spans += lively(busy)
+        spans += without(lively(busy), handovers(run, min(until, table.won["at"]) if ends_here else until))
         events += [(wall(e), -1, e) for e in rows(run / "events.jsonl", "defeat") if wall(e) < until]
     return sorted(events, key=lambda row: row[0]), spans
 

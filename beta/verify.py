@@ -1229,12 +1229,43 @@ def check_engine_deltas(lane: Lane) -> None:
         if hashlib.sha256(packed).hexdigest()[:16] != found.group(2) or gzip.decompress(packed)[:4] != b"CVD1":
             raise Refused(f"the engine difference from {held[:16]} is not the file its address names")
         named.add(file.name)
+    named |= check_engine_starts(lane, table, folder)
     if named != {path.name for path in folder.glob("*.bin.gz")}:
         raise Refused("the lane carries engine differences its shim does not name")
     if table:
         index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
         if index.get("engine") != lane.digest("civvis.wasm") or set(index.get("deltas", {})) != set(table):
             raise Refused("the engine differences' index is not this lane's")
+
+
+def check_engine_starts(lane: Lane, deltas: dict, folder: pathlib.Path) -> set[str]:
+    """The names of the differences to the engine's first part, and from there
+    to all of it, for a browser that holds an older engine: each is the file its
+    address names, for an engine there is a whole difference from, and the first
+    part is the one the lane has. A lane whose shim knows of none has none."""
+    if "ENGINE_STARTS" not in lane.shim:
+        return set()
+    starts = lane.shim_table("ENGINE_STARTS", "the published shim does not state its engine's starts once") or {}
+    named = set()
+    for held, start in starts.get("from", {}).items():
+        if not len(start["parts"]) == len(start["bytes"]) == 2:
+            raise Refused(f"the start from {held[:16]} is not in two parts")
+        for part, address, size in zip(("first", "second"), start["parts"], start["bytes"]):
+            name = f"{held[:16]}.{part}.bin.gz"
+            found = re.fullmatch(rf"assets/engine-deltas/{re.escape(name)}\?v=([0-9a-f]{{16}})", address)
+            file = folder / name
+            if held not in deltas or not found or not file.is_file():
+                raise Refused(f"the {part} part's difference from {held[:16]} is not where the shim says")
+            packed = file.read_bytes()
+            sent = gzip.decompress(packed)
+            if hashlib.sha256(packed).hexdigest()[:16] != found.group(1) or sent[:4] != b"CVD1" or len(sent) != size:
+                raise Refused(f"the {part} part's difference from {held[:16]} is not the file its address names")
+            named.add(name)
+    if starts:
+        halves = lane.shim_table("ENGINE_HALVES", "a start on an engine's first part, and no parts") or {}
+        if not str(halves.get("first")).endswith(f"?v={starts['versions'][0]}") or len(starts["versions"]) != 2:
+            raise Refused("the engine's starts are not of the first part the shim names")
+    return named
 
 
 #: What the shim calls the parts, in the order they are fetched.

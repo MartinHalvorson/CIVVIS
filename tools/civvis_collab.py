@@ -9,6 +9,7 @@ claims, and this script checks the contract at both boundaries.
 from __future__ import annotations
 
 import argparse
+import collections
 import concurrent.futures
 import datetime as dt
 import fnmatch
@@ -4395,7 +4396,7 @@ class Shipment:
         self.registry_turns: Dict[str, Any] = {}
         # Checks without a verdict: since when, and how often run again.
         self.retryable_since: Dict[Tuple[str, str], float] = {}
-        self.rerun_attempts: Dict[str, int] = {name: 0 for name in REQUIRED_CHECKS}
+        self.rerun_attempts: Dict[str, int] = collections.Counter()
         self.waiting_on: List[str] = []
         self.waiting_since = time.monotonic()
 

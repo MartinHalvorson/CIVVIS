@@ -5867,8 +5867,42 @@ in the last row. Each number is the middle of the visits, from the press to a wo
 - **Nothing is downloaded twice.** The later parts are sent as differences from the ones before, in the
   format of the engine's own (`beta/engine_delta.mjs`), lined up by the splitter, which knows where each
   piece is from. The generic tool's difference was 730 KB larger. Putting them together is 10 ms.
+- **Pause and speed answer at once.** Until all the parts were in, a press on the clock (pause, speed, whose
+  eyes) wanted code no opening runs: its answer is the whole world, which the page asks for at no other time.
+  So every one of them stopped the engine and waited for the last part, up to 5 s on 5 Mbit/s, and so it was
+  with whole functions. Each opening is now counted with the clock pressed all along, two turns of six
+  through one civilization's eyes, and a function a press runs more of than the openings do is not cut. Of 160
+  presses, five kinds in the eight openings at turns 4, 14, 22 and 29, none stopped on the first part. It is
+  8 KB. What is behind the panels (`/pedia`, `/reasoning`, `/stat-sources` and the like) is in the second.
 - Closed: a stretch left out for every 8 bytes rather than 12 (13 KB less in the first part, 15 KB more in
   all), and what a long game calls less often in the second part (12% larger, no quicker).
+
+### A visit back after an update (2026-12-31)
+
+A browser that holds the engine of the build before took the difference to this one, all of it, and then
+played: 2.03 MB between two builds of the front page six hours apart, where the first part a stranger plays on
+is 2.08 MB. A visit back waited as long as a first one.
+
+- It now takes the difference from the engine it holds to the first part, and plays; then the one from those two
+  to the rest, which is one engine on the memory of the first (`comesBack` in `beta/engine_halves.mjs`). The
+  splitter knows which of the engine's bytes each part has, and `make` where those lie in the older engine, so the
+  two are put together and nothing is searched for: 928 KB and 1,418 KB. Searched for they were 1,049 and 1,545.
+- When the world plays, by a real page over one line that everything shares, the older engine in its cache and
+  nothing else of the page (two visits each):
+
+  | line, processor | before | now |
+  |---|---|---|
+  | 5 Mbit/s | 6.0 s | 3.6 s |
+  | 10 Mbit/s | 3.3 s | 2.0 s |
+  | 5 Mbit/s, 1/7 | 5.8 s | 3.6 s |
+  | 50 Mbit/s, 1/7 | 2.1 s | 2.0 s |
+
+  Turn 30 comes no later than before (6.6 s after the visit began for 6.7, at 5 Mbit/s): until the rest is in the
+  turns are spread over the wait, as on a first visit.
+- The cost: 16% more to download from one front page to the next (2.35 MB for 2.03), and 547 KB for 351 where the
+  builds are one publish apart. The visit after the next finds the whole engine in the cache but no compiled code
+  beside it, since what ran was another module.
+- An engine of five days before is 3.9 MB away and gets no difference; its first part would be 1.68 MB for 2.08.
 
 ## The edge kept the larger copy (2026-12-25)
 

@@ -19,6 +19,8 @@ use crate::small_list::SmallList;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
+mod in_reach;
+
 struct CitizenNames {
     encampment: Name,
     farm: Name,
@@ -1462,12 +1464,14 @@ impl Game {
             let mut tiles_already_sorted = true;
             let mut prev_tile_pos: Option<Pos> = None;
             let work_range = self.city_work_range(cid);
-            for &pos in &city.owned_tiles {
-                // ★ Borders reach ring 5, citizens only ring 3 in stock rules
-                // (or wider under Workable 4th Ring mods when observed). A city's
-                // unworkable outer rings are its territory: their resources
-                // and improvements count, nobody works them.
-                if pos == city.pos || self.wdist_capped(city.pos, pos, work_range) > work_range {
+            // ★ Borders reach ring 5, citizens only ring 3 in stock rules
+            // (or wider under Workable 4th Ring mods when observed). A city's
+            // unworkable outer rings are its territory: their resources
+            // and improvements count, nobody works them.
+            let in_reach = self.tiles_in_reach(city, work_range);
+            for &pos in in_reach.as_deref().unwrap_or(&city.owned_tiles) {
+                if in_reach.is_none() && (pos == city.pos || self.wdist(city.pos, pos) > work_range)
+                {
                     continue;
                 }
                 let (tile_idx, tile) = if dense_flat && (pos.1 as u32) < (height as u32) {
