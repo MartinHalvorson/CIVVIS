@@ -344,14 +344,16 @@ fn a_deal_reaches_a_city_by_the_luxuries_it_is_dealt_and_by_nothing_else() {
         let pop = (2..20).find(|&pop| tells(&g, pop));
         g.cities.get_mut(&city).unwrap().pop = pop.expect("fixture: a city short of Amenities");
     }
+    let start = g;
     for (pid, city) in [(0, home), (1, away)] {
+        let mut g = start.clone();
         let own = |g: &Game| g.player_decision_view(pid).city_yields(city);
         let (_, kept) = told(&g, pid);
         let before = own(&g);
 
         give(&mut g, 1 - pid, pid, "silk");
         let now = fresh(&g, city);
-        assert_ne!(now, before);
+        assert_ne!(now, before, "player {pid}");
         let (_, dealt) = told(&g, pid);
         assert_eq!(own(&g), now);
         assert_ne!(dealt.stamp, kept.stamp);
