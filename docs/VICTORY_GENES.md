@@ -1488,6 +1488,34 @@ person won, and what else changed:
 
 With six players the same rule won nothing (19 and 21 of 100), so it stops at four.
 
+### And the seat on Religion keeps the peace with the person (2026-12-31)
+
+Every computer seat goes to war with a person who leads the Culture race or the race to
+space, and signs no pact with them. The seat that plays for Religion did so too, and at
+war the person may condemn every Missionary it sends. In 151 of 300 four-player games a
+strong person was the last one left to convert for five turns or more. Where our founder
+was at war with them when that began, our Religion won 8 games and the person 65;
+where it was not, 17 and 28.
+
+A seat with a religion of its own that plays for Religion now opens no such war on a
+person and may be their friend (`converts_a_person`). The other seats fight as before.
+It holds at any table with two rivals or more, not on a live board.
+
+The same maps as above, with the rule above in both columns:
+
+| The person | Players | Maps | Before | Now | Our Religion wins |
+|---|---:|---:|---:|---:|---:|
+| Strong, on Science | 4 | 150 | 64 | **41** | 78 to 101 |
+| Strong, on Culture | 4 | 150 | 69 | **56** | 47 to 73 |
+| Strong, on Diplomacy | 4 | 150 | 74 | **59** | 59 to 73 |
+| Strong, on Religion | 4 | 100 | 13 | **14** | 9 to 9 |
+| Strong, on conquest | 4 | 100 | 42 | **28** | 20 to 34 |
+| Strong, free | 4 | 200 | 101 | **86** | 81 to 95 |
+| Even, free, on Diplomacy or Culture | 4 | 300 | 0 | **0** | 235 to 234 |
+| Strong, on Science, Culture or Diplomacy | 3 | 300 | 199 | **173** | 87 to 115 |
+
+With six players a strong person on Science won 19 of 100 games before and 17 with it.
+
 ### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
 
 Our space race ends around turn 205 whatever the difficulty. In real six-player
