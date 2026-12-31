@@ -3075,7 +3075,10 @@ impl BasicAi {
             crate::ai::player::look_ahead::count_ground("idle: rests", g.turn);
             return false;
         }
-        if rests && previous.is_none_or(|post| post == current) && self.patrol_tile(g, pid, uid, current) {
+        if rests
+            && previous.is_none_or(|post| post == current)
+            && self.patrol_tile(g, pid, uid, current)
+        {
             self.patrol_targets.insert(uid, current);
             crate::ai::player::look_ahead::count_ground("idle: keeps its post", g.turn);
             return false;
@@ -3095,7 +3098,10 @@ impl BasicAi {
                     // sends the selection below after a post it has not
                     // already worn out.
                     if self.path_move(g, pid, uid, next) {
-                        crate::ai::player::look_ahead::count_ground("idle: walks its patrol", g.turn);
+                        crate::ai::player::look_ahead::count_ground(
+                            "idle: walks its patrol",
+                            g.turn,
+                        );
                         return true;
                     }
                 }
