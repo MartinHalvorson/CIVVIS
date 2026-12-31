@@ -50,6 +50,37 @@ def journal(folder, *rows):
 
 
 class Cut(unittest.TestCase):
+    def test_highlights_only_replay_the_map_changes_up_to_each_selected_picture(self):
+        store = video.Highlights()
+        town = {"x": 5, "y": 2, "owner": "Rome"}
+        seat = {"name": "Inca", "techs": 7}
+        store.add({"turn": 1, "width": 84, "plots": [town]}, Path("0"))
+        store.add({"turn": 2, "plots": [], "rows": [seat]}, Path("1"))
+        seat["techs"] = 10
+        town["owner"] = "Inca"
+        store.add({"turn": 3, "plots": [town, {"x": 7, "y": 5}]}, Path("2"))
+        store.add({"turn": 4, "plots": [], "rows": [seat], "orders": ["move"]}, Path("3"))
+        store.add({"turn": 5, "plots": [{"x": 8, "y": 2}]}, Path("4"))
+        # One picture can span a cut and an order can add a third field.
+        play = [{"panels": [[0, "1"]]}, {"panels": [[2, "1"], [3, "3", True]]}]
+        with patch.object(video, "Page") as page:
+            store.paint(play)
+        rendered = [call.args for call in page.return_value.draw.call_args_list]
+        self.assertEqual([str(p) for _, p in rendered], ["1", "3"])
+        first, last = [s for s, _ in rendered]
+        self.assertEqual(first["plots"], [{"x": 5, "y": 2, "owner": "Rome"}])
+        self.assertEqual(first["rows"][0]["techs"], 7)
+        self.assertEqual(last["rows"][0]["techs"], 10)
+        self.assertEqual(last["plots"], [town, {"x": 7, "y": 5}])
+        self.assertEqual(last["orders"], ["move"])
+        self.assertEqual(first["width"], 84)
+        page.return_value.close.assert_called_once()
+
+    def test_a_missing_highlight_picture_stops_before_encoding(self):
+        with patch.object(video, "Page") as page, self.assertRaisesRegex(ValueError, "panel"):
+            video.Highlights().paint([{"panels": [[0, "missing"]]}])
+        page.return_value.close.assert_called_once()
+
     def test_a_long_wait_is_cut_down_and_a_short_one_stays(self):
         self.assertEqual(video.lively([0, 3, 6, 100, 104], keep=4), [(0, 8), (98, 104)])
 
