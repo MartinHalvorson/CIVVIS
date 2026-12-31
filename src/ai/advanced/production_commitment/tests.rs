@@ -1,6 +1,168 @@
 use super::super::tests::{strategic_wonder_fixture, wonder_plan};
 use super::*;
 
+#[test]
+fn the_pad_tie_requires_a_visible_stop_and_no_investment_or_emergency() {
+    use std::sync::Arc;
+    let (base, ai, city, repair, _) = stopped_ship();
+    let mut stable = base.clone();
+    stable.cities.get_mut(&city).unwrap().queue = vec![Item::Building {
+        building: crate::name!("stable"),
+    }];
+    let menu = Arc::make_mut(&mut stable.host_buildable)
+        .get_mut(&city)
+        .unwrap();
+    menu.insert("building:stable".into(), menu["building:barracks"]);
+    assert_eq!(ai.stopped_ship_pad_repair(&stable, 0, city), Some(repair));
+
+    let stays = |mut g: Game| {
+        g.board_written();
+        assert_eq!(ai.stopped_ship_pad_repair(&g, 0, city), None);
+    };
+    for (traveled, goal, rate) in [
+        (Some(1.0), Some(25.0), Some(1.0)),
+        (Some(1.0), Some(25.0), None),
+        (Some(0.0), Some(25.0), Some(0.0)),
+        (Some(25.0), Some(25.0), Some(0.0)),
+        (Some(1.0), None, Some(0.0)),
+    ] {
+        let mut g = base.clone();
+        let facts = Arc::make_mut(&mut g.observed_public_empire_stats)
+            .get_mut(&0)
+            .unwrap();
+        facts.science_victory_points = traveled;
+        facts.science_victory_points_needed = goal;
+        facts.science_victory_points_per_turn = rate;
+        stays(g);
+    }
+    let mut g = base.clone();
+    g.players[0].science_projects.clear();
+    stays(g);
+    let mut g = base.clone();
+    g.cities.get_mut(&city).unwrap().production = 1.0;
+    stays(g);
+    let mut g = base.clone();
+    Arc::make_mut(&mut g.host_saved_work)
+        .entry(city)
+        .or_default()
+        .insert("building:barracks".into(), 1.0);
+    stays(g);
+    let mut g = base.clone();
+    g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("modern_armor"),
+    }];
+    stays(g);
+    let mut g = base.clone();
+    g.cities.get_mut(&city).unwrap().hp = CITY_MAX_HP / 2;
+    stays(g);
+    let mut g = base.clone();
+    g.cities.get_mut(&city).unwrap().last_attacked = g.turn;
+    stays(g);
+    for (key, turns) in [
+        ("district:spaceport", Some(2.0)),
+        ("district:spaceport", None),
+        ("building:barracks", None),
+    ] {
+        let mut g = base.clone();
+        let menu = Arc::make_mut(&mut g.host_buildable).get_mut(&city).unwrap();
+        menu.get_mut(key).unwrap().turns = turns;
+        stays(g);
+    }
+    let mut g = base.clone();
+    Arc::make_mut(&mut g.blocked_production)
+        .entry(city)
+        .or_default()
+        .insert("district:spaceport".into());
+    stays(g);
+    let mut g = base;
+    g.cities.get_mut(&city).unwrap().queue.push(Item::Unit {
+        unit: crate::name!("spy"),
+    });
+    stays(g);
+}
+
+/// At Stirling the host had a one-turn Spaceport repair, but a fresh Barracks
+/// looked just as close to completion and the governor later chose a Spy.
+fn stopped_ship() -> (Game, AdvancedAi, u32, Item, StrategicPlan) {
+    use std::sync::Arc;
+    let (mut g, city) = strategic_wonder_fixture(6_404, "great_library");
+    let center = g.cities[&city].pos;
+    let pos = g
+        .wdisk(center, 1)
+        .into_iter()
+        .find(|pos| {
+            *pos != center
+                && g.map.tiles.get(pos).is_some_and(|t| {
+                    t.owner_city == Some(city) && !g.rules.is_water(t) && t.district.is_none()
+                })
+        })
+        .unwrap();
+    let pad = crate::name!("spaceport");
+    let tile = g.map.tiles.get_mut(&pos).unwrap();
+    tile.district = Some(pad);
+    tile.pillaged = true;
+    let c = g.cities.get_mut(&city).unwrap();
+    c.districts.insert(pad, pos);
+    c.queue = vec![Item::Building {
+        building: crate::name!("barracks"),
+    }];
+    c.production = 0.0;
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    let facts = Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(0)
+        .or_default();
+    facts.science_victory_points = Some(1.0);
+    facts.science_victory_points_needed = Some(25.0);
+    facts.science_victory_points_per_turn = Some(0.0);
+    let menu = Arc::make_mut(&mut g.host_buildable)
+        .entry(city)
+        .or_default();
+    for (key, cost) in [("district:spaceport", 900.0), ("building:barracks", 45.0)] {
+        menu.insert(
+            key.into(),
+            crate::game::HostMenuEntry {
+                cost: Some(cost),
+                turns: Some(1.0),
+            },
+        );
+    }
+    Arc::make_mut(&mut g.observed_city_yield_adjustments)
+        .entry(city)
+        .or_default()
+        .production = 250.0;
+    g.turn = 157;
+    g.board_written();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_pillaged_districts_repair_first();
+    let plan = wonder_plan(GrandStrategy::Recovery, g.turn);
+    (
+        g,
+        ai,
+        city,
+        Item::Repair {
+            repair: crate::name!("district"),
+            pos,
+        },
+        plan,
+    )
+}
+
+#[test]
+fn a_one_turn_pad_repair_gets_a_stalled_ship_moving_before_new_construction() {
+    let (mut g, ai, city, repair, plan) = stopped_ship();
+    assert!(ai.science_endgame_vital_repair(&g, 0, city, &repair));
+    assert_eq!(ai.pillaged_repair_item(&g, 0, city), Some(repair.clone()));
+    ai.claim_pillaged_repairs(&mut g, 0);
+    ai.reconcile_production_commitments(&mut g, 0, &plan);
+    assert_eq!(g.cities[&city].queue.first(), Some(&repair));
+    let count = g.log.len();
+    ai.reconcile_production_commitments(&mut g, 0, &plan);
+    assert_eq!(g.log.len(), count);
+}
+
 fn paused_wonder() -> (Game, AdvancedAi, u32, Item, StrategicPlan) {
     let (mut g, city) = strategic_wonder_fixture(6_404, "great_library");
     let item = Item::Wonder {
