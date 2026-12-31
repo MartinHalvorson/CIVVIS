@@ -59,6 +59,7 @@ fn every_way_to_write_a_player_is_noticed() {
 fn a_legacy_card_is_found_the_moment_it_is_slotted() {
     let mut game = game();
     let card = legacy_card(&game);
+    game.players[0].government = Some("chiefdom".to_string());
     let kept = |game: &Game| serde_json::to_value(game.gov_effects(0)).unwrap();
     game.players[0].policies.insert(crate::name!("discipline"));
     let without = kept(&game);
