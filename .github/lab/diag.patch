@@ -1,85 +1,70 @@
-diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 41f0bbc041..3345b468c9 100644
---- a/src/game/player_view.rs
-+++ b/src/game/player_view.rs
-@@ -1552,6 +1552,33 @@ impl Game {
-     }
- 
-     #[inline]
-+    /// (city, its record holds, the empire's holds, the Luxuries it had, its yields)
-+    #[allow(clippy::type_complexity)]
-+    pub(super) fn diag_records(
-+        &self,
-+        pid: usize,
-+    ) -> Vec<(u32, bool, bool, Option<i64>, crate::rules::Yields)> {
-+        if !self.can_use_public_city_rates_cache() {
-+            return Vec::new();
-+        }
-+        let _memo = self.query_memo();
-+        let rates = LentRates::of(self);
-+        let mut sigs = Vec::new();
-+        let (_, full, shared) = self.resolve_owner_rates_stamp(pid, &rates, &mut sigs);
-+        let cache = self.query_memo.public_city_rates.borrow();
-+        let Some(Some(entry)) = cache.entries.get(pid) else {
-+            return Vec::new();
-+        };
-+        entry
-+            .per_city
-+            .iter()
-+            .map(|&(cid, sig, had, yields)| {
-+                let holds = full || sigs.iter().any(|&(id, now)| (id, now) == (cid, sig));
-+                (cid, holds, full || shared, had, yields)
-+            })
-+            .collect()
-+    }
-+
-     fn can_use_public_city_rates_cache(&self) -> bool {
-         !self.is_arena()
-             && !self.query_memo.policy_reads_on.get()
 diff --git a/src/game/turn.rs b/src/game/turn.rs
-index 7e750eb694..389d5c8e9b 100644
+index 7e750eb694..0c135b61ee 100644
 --- a/src/game/turn.rs
 +++ b/src/game/turn.rs
-@@ -369,9 +369,42 @@ impl Game {
-         } else {
-             None
-         };
-+        let late = self.turn >= 110 && self.players[pid].is_major();
-+        let records = if late {
-+            self.diag_records(pid)
-+        } else {
-+            Vec::new()
-+        };
-+        let mut broken = false;
-         for (slot, cid) in turn_city_ids.iter().copied().enumerate() {
-+            let dealt = late.then(|| {
-+                let _memo = self.query_memo();
-+                let split = self.luxury_amenity_allocations_uncached(pid);
-+                split.get(&cid).copied().unwrap_or(0)
-+            });
-+            let was_broken = broken;
-+            let pop = self.cities[&cid].pop;
-             let (ys, city_upkeep, upkeep_updates) =
-                 self.process_city_carrying(pid, cid, carried.as_mut());
-+            broken |= carried.as_ref().is_some_and(|saved| !saved.good);
-+            if late {
-+                let record = records.iter().find(|record| record.0 == cid);
-+                let said = record.map_or("none".to_string(), |&(_, sig, shared, had, yields)| {
-+                    format!(
-+                        "sig{} shared{} dealt{} same{}",
-+                        u8::from(sig),
-+                        u8::from(shared),
-+                        u8::from(had == dealt),
-+                        u8::from(yields == ys)
-+                    )
-+                });
+@@ -760,6 +760,15 @@ impl Game {
+             self.begin_wonder(cid, wonder, pos);
+         }
+         if let Some(memo) = carried.as_deref_mut() {
++            if self.turn >= 110 && self.players[pid].is_major() {
 +                eprintln!(
-+                    "TURN [{said} unbroken{} breaks{} grows{}]",
-+                    u8::from(!was_broken),
-+                    u8::from(broken && !was_broken),
-+                    u8::from(self.cities.get(&cid).is_some_and(|city| city.pop != pop))
++                    "BEFORE [good{} gen{} tiles{} players{}]",
++                    u8::from(memo.good),
++                    u8::from(self.cities.generation() != pre_cities_gen),
++                    u8::from(self.map.tiles.write_chain() != pre_wc),
++                    u8::from(self.players.epoch_beyond_sight() != pre_players_epoch)
 +                );
 +            }
-             // Beside the income and not off it: the rate a player is shown stays whole.
-             self.players[pid].gold -= self.gold_kept_from_its_owner(cid, ys.gold);
-             totals.science += ys.science;
+             if memo.good
+                 && (self.cities.generation() != pre_cities_gen
+                     || self.map.tiles.write_chain() != pre_wc
+@@ -841,6 +850,7 @@ impl Game {
+         let players_epoch_mid = self.players.epoch_beyond_sight();
+         let units_epoch_mid = self.units.sight_epoch();
+         let mut mutated_yield_inputs = false;
++        let mut grew_borders = false;
+         self.give_up_a_lost_wonder(cid);
+         self.stop_work_on_pillaged_ground(cid);
+         let (repair_project, paid_before, production_multiplier, queue_non_empty) = {
+@@ -949,6 +959,15 @@ impl Game {
+         // The build comes first and the growth after it (`33445c` in the library). A
+         // placed Settler has already taken its citizen: the smaller city works for its
+         // Food, even when it grows straight back.
++        let done = finished.as_ref().map_or("nothing", |item| match item {
++            Item::Unit { .. } | Item::Formation { .. } => "unit",
++            Item::Building { .. } => "building",
++            Item::District { .. } => "district",
++            Item::Wonder { .. } => "wonder",
++            Item::Project { .. } => "project",
++            Item::Repair { .. } => "repair",
++            _ => "other",
++        });
+         let surplus = if self.cities[&cid].pop < pop {
+             self.city_turn_yields(pid, cid).1
+         } else {
+@@ -984,6 +1003,7 @@ impl Game {
+             city.border_culture += ys.culture * border_mult;
+             if city.border_culture >= need_b {
+                 city.border_culture -= need_b;
++                grew_borders = true;
+                 if self.expand_borders(cid) {
+                     self.cities.get_mut(&cid).unwrap().border_tiles_grown += 1;
+                 }
+@@ -991,6 +1011,17 @@ impl Game {
+             }
+         }
+         if let Some(memo) = carried {
++            if self.turn >= 110 && self.players[pid].is_major() {
++                eprintln!(
++                    "AFTER [done {done} borders{} pop{} tiles{} len{} players{} units{}]",
++                    u8::from(grew_borders),
++                    u8::from(self.cities[&cid].pop != pop),
++                    u8::from(self.map.tiles.write_chain() != wc_mid),
++                    u8::from(self.cities.len() != cities_len_mid),
++                    u8::from(self.players.epoch_beyond_sight() != players_epoch_mid),
++                    u8::from(self.units.sight_epoch() != units_epoch_mid)
++                );
++            }
+             if memo.good
+                 && (mutated_yield_inputs
+                     || self.cities[&cid].pop != pop
