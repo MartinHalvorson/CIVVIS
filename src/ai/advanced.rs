@@ -4817,7 +4817,7 @@ pub struct AdvancedAi {
     /// so a fresh placement on one can be undone before the turn ends.
     /// Empty while the gene is off.
     /// By position.
-    bulldoze_snapshot: Vec<(Pos, (Option<Name>, Option<Name>, bool))>,
+    bulldoze_snapshot: Vec<(Pos, district_planning::Improved)>,
     /// `acropolis-before-the-deterrent`: a quick first Theater Square passes a
     /// deterrent unit at peace. See `advanced/acropolis_before_the_deterrent.rs`.
     acropolis_before_the_deterrent: bool,

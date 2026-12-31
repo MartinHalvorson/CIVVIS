@@ -46,6 +46,10 @@ use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::world::DistrictFoundation;
 use crate::Pos;
+
+/// What a District would clear off a tile: its improvement, its feature, and whether the
+/// improvement is pillaged.
+pub(super) type Improved = (Option<Name>, Option<Name>, bool);
 use std::collections::BTreeMap;
 
 /// A purchased site must carry at least this much raw adjacency — Gold buys
@@ -197,7 +201,7 @@ impl AdvancedAi {
     }
 
     /// What [`Self::snapshot_bulldoze_sites`] saw on the tile.
-    fn bulldoze_site(&self, pos: Pos) -> Option<(Option<Name>, Option<Name>, bool)> {
+    fn bulldoze_site(&self, pos: Pos) -> Option<Improved> {
         let sites = &self.bulldoze_snapshot;
         let at = sites.binary_search_by_key(&pos, |(site, _)| *site).ok()?;
         Some(sites[at].1)
