@@ -155,22 +155,26 @@ def brief_holds(gaps, actions):
 
 
 def camera(runs, films, spans):
-    """Check actual picture times. A static menu or quiet pause needs no commentary."""
-    gaps, changes, brief = [], {}, {}
+    """Both a missing picture and a frozen camera can hide orders. Only the first changes where we seek."""
+    gaps, frozen, changes, brief = [], [], {}, {}
     for run in runs:
-        missing = []
+        missing, held = [], []
+        actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
+        kept = [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]
         for start, end, path in films[run.name]:
             until = min(end, spans[-1][1]) - start
             if until >= 0.75:
                 times = json.loads(subprocess.check_output([mixer(), "--gaps", path, str(until)]))
                 missing.extend((start + a, start + b) for a, b in times)
-        if missing:
-            gaps.extend(missing)
-            actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
-            kept = [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]
-            changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5], kept))
-            brief.update(brief_holds(missing, kept))
-    return gaps, changes, brief
+            orders = [t - start for t, _ in kept if start <= t < start + until]
+            if orders and until >= 5:
+                stills = subprocess.check_output([mixer(), "--frozen", path, str(until)], input=json.dumps(orders).encode())
+                held.extend((start + a, start + b) for a, b in json.loads(stills))
+        gaps.extend(missing)
+        frozen.extend(held)
+        changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept))
+        brief.update(brief_holds(missing, kept))
+    return gaps, frozen, changes, brief
 
 
 def pieces(spans, films, panels, gaps=()):
@@ -1448,7 +1452,7 @@ def main() -> int:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
 
-    gaps, changes, brief = camera(runs, films, spans)
+    gaps, frozen, changes, brief = camera(runs, films, spans)
     interruptions = sorted({order["turn"] for group in (changes, brief) for at, log in group.items()
                             if log and at <= spans[-1][1] for order in log})
     if interruptions:
@@ -1563,7 +1567,7 @@ def main() -> int:
     saved = []
     intro = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
     for short, heading, video in jobs:
-        shown = highlights(begins, actions, board.news, spans, gaps) if short else spans
+        shown = highlights(begins, actions, board.news, spans, gaps + frozen) if short else spans
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)
