@@ -188,6 +188,27 @@ class News(unittest.TestCase):
         self.board.take(0, state(25, [], [rival(1)]))
         self.assertEqual(self.said(), ["War: Zulu and Germany", "Peace: Zulu and Germany"])
 
+    def test_two_ottomans_keep_their_letters_when_score_or_survival_changes(self):
+        # Series 5 Game 4 drew both Suleimans. Introduce the higher seat first.
+        board = video.Board(self.board.table)
+        other = rival(1, leader="LEADER_SULEIMAN_ALT", civ="CIVILIZATION_OTTOMAN", score=80)
+        board.introduce(state(1, [], [other]))
+        board.introduce({"kind": "seat", "local_player": 0, "leader": "LEADER_SULEIMAN", "civ": "CIVILIZATION_OTTOMAN"})
+        board.take(0, state(1, [], [other], score=60))
+        self.assertEqual([r["name"] for r in board.shot()["rows"]], ["Ottomans B", "Ottomans A", "?"])
+        board.take(0, state(2, [], [dict(other, at_war=True)], score=90))
+        panel = board.shot()
+        self.assertEqual([r["name"] for r in panel["rows"]], ["Ottomans A", "Ottomans B", "?"])
+        self.assertEqual(panel["wars"], [["Ottomans A", "Ottomans B"]])
+        self.assertEqual(panel["news"][0]["text"], "War: Ottomans A and Ottomans B")
+        board.take(-1, {"kind": "defeat", "player": 0})
+        self.assertEqual(board.civ(1), "Ottomans B")
+
+    def test_no_letter_for_unknown_players_or_city_states(self):
+        board = video.Board(self.board.table)
+        board.minors[3] = board.minors[4] = {"civ": "CIVILIZATION_GENEVA"}
+        self.assertEqual([board.civ(p) for p in range(5)], ["?", "?", "?", "Geneva", "Geneva"])
+
     def test_a_player_no_seat_has_met_has_a_name_and_no_numbers(self):
         self.board.take(0, state(1, [], score=5))
         unmet = next(row for row in self.board.shot()["rows"] if row["id"] == 1)
