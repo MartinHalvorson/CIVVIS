@@ -639,6 +639,75 @@ pub(super) fn withheld_deal_orders(
     held
 }
 
+/// A camera-paced upgrade can settle after a purchase sent in the same
+/// reply. Price simple luxury purchases against the Gold left by the
+/// upgrades in that reply. An offer can wait without being rejected.
+pub(super) fn hold_luxuries_for_upgrades(
+    state: &civvis::mirror::StateSnapshot,
+    orders: &mut Vec<super::Order>,
+) -> usize {
+    let acceptance =
+        |order: &super::Order| order.kind == "deal" && order.verb.as_deref() == Some("ACCEPT");
+    if state.seat.computer || state.frame != 0 || !orders.iter().any(acceptance) {
+        return 0;
+    }
+    let reserved = state
+        .units
+        .iter()
+        .filter(|unit| unit.upgrade_to.is_some() && unit.upgrade_blocked_reason.is_none())
+        .filter(|unit| {
+            orders.iter().any(|order| {
+                order.kind == "unit"
+                    && order.subject == Some(unit.id)
+                    && order.verb.as_deref() == Some("UPGRADE")
+            })
+        })
+        .filter_map(|unit| unit.upgrade_cost)
+        .filter(|cost| cost.is_finite() && *cost > 0.0)
+        .sum::<f64>();
+    if reserved == 0.0 || reserved > state.gold as f64 {
+        return 0;
+    }
+    let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
+        return 0;
+    };
+    let mut cash = state.gold - reserved.ceil() as i64;
+    let before = orders.len();
+    orders.retain(|order| {
+        if !acceptance(order) {
+            return true;
+        }
+        let Some((id, _)) = order.pos else {
+            return true;
+        };
+        let Some(deal) = board
+            .incoming
+            .iter()
+            .find(|deal| order.subject == Some(deal.from as i64) && deal.id == i64::from(id))
+        else {
+            return true;
+        };
+        let ([gold], [item]) = (deal.terms.give.as_slice(), deal.terms.get.as_slice()) else {
+            return true;
+        };
+        if !matches!(deal.from_kind.as_str(), "ai" | "civvis")
+            || board.is_person(deal.from)
+            || gold.gold_kind() != Some(false)
+            || gold.amount <= 0
+            || item.kind != "RESOURCE"
+            || item.class.as_deref() != Some("luxury")
+        {
+            return true;
+        }
+        if gold.amount > cash {
+            return false;
+        }
+        cash -= gold.amount;
+        true
+    });
+    before - orders.len()
+}
+
 /// Keep at most one hotseat-session `deal` order on this frame.
 ///
 /// `CivvisTrade.seatOrder` runs one `kind = "hotseat"` diplomacy session at a
@@ -1867,6 +1936,116 @@ mod tests {
             "COUNTER;give=GREATWORK#17;get=GOLD=200",
             "GREATWORK"
         ));
+    }
+
+    // Series 5 Game 9, Gran Colombia, turn 74. Honey cost 12 Gold and
+    // settled before Civ VI tried the Archer's 125 Gold upgrade.
+    fn honey_and_archer() -> (civvis::mirror::StateSnapshot, Vec<super::super::Order>) {
+        let mut state = canada_with_deals(0);
+        state.gold = 135;
+        state.units = vec![civvis::mirror::StateUnit {
+            id: 2424839,
+            kind: "UNIT_ARCHER".into(),
+            upgrade_to: Some("UNIT_CROSSBOWMAN".into()),
+            upgrade_cost: Some(125.0),
+            ..Default::default()
+        }];
+        state.deals = Some(serde_json::json!({
+            "v": 1,
+            "incoming": [
+                {"from":2,"from_kind":"ai","id":1843941528,
+                 "give":[{"type":"GOLD","amount":12,"duration":0}],
+                 "get":[{"type":"RESOURCE","name":"RESOURCE_HONEY","amount":1,"duration":30,"class":"luxury"}]},
+                {"from":3,"from_kind":"civvis","id":42,
+                 "give":[{"type":"GOLD","amount":9,"duration":0}],
+                 "get":[{"type":"RESOURCE","name":"RESOURCE_DYES","amount":1,"duration":30,"class":"luxury"}]}
+            ]
+        }));
+        let orders = vec![
+            super::super::Order {
+                kind: "unit",
+                subject: Some(2424839),
+                verb: Some("UPGRADE".into()),
+                pos: None,
+            },
+            super::super::Order {
+                kind: "deal",
+                subject: Some(2),
+                verb: Some("ACCEPT".into()),
+                pos: Some((1843941528, 0)),
+            },
+            super::super::Order {
+                kind: "deal",
+                subject: Some(3),
+                verb: Some("ACCEPT".into()),
+                pos: Some((42, 0)),
+            },
+        ];
+        (state, orders)
+    }
+
+    #[test]
+    fn the_archer_keeps_its_upgrade_and_can_afford_dyes_but_not_honey() {
+        let (state, mut orders) = honey_and_archer();
+        assert_eq!(hold_luxuries_for_upgrades(&state, &mut orders), 1);
+        assert_eq!(orders.len(), 2);
+        assert_eq!(orders[0].verb.as_deref(), Some("UPGRADE"));
+        assert_eq!(orders[1].subject, Some(3));
+        assert_eq!(orders[1].verb.as_deref(), Some("ACCEPT"));
+    }
+
+    #[test]
+    fn two_luxuries_share_the_gold_left_after_an_upgrade() {
+        let (mut state, mut orders) = honey_and_archer();
+        state.gold = 137;
+        assert_eq!(hold_luxuries_for_upgrades(&state, &mut orders), 1);
+        assert_eq!(orders[1].subject, Some(2));
+        let (mut state, mut orders) = honey_and_archer();
+        state.gold = 146;
+        assert_eq!(hold_luxuries_for_upgrades(&state, &mut orders), 0);
+        assert_eq!(orders.len(), 3);
+    }
+
+    #[test]
+    fn a_quote_needs_a_matching_order_and_only_a_simple_luxury_purchase_waits() {
+        let (mut state, mut orders) = honey_and_archer();
+        let unchanged = |state: &civvis::mirror::StateSnapshot,
+                         orders: &mut Vec<super::super::Order>| {
+            let before = rendered(orders);
+            assert_eq!(hold_luxuries_for_upgrades(state, orders), 0);
+            assert_eq!(rendered(orders), before);
+        };
+        state.seat.computer = true;
+        unchanged(&state, &mut orders);
+        state.seat.computer = false;
+        state.units[0].upgrade_cost = None;
+        unchanged(&state, &mut orders);
+        state.units[0].upgrade_cost = Some(125.0);
+        state.units[0].upgrade_blocked_reason = Some("Unavailable".into());
+        unchanged(&state, &mut orders);
+        state.units[0].upgrade_blocked_reason = None;
+        orders[0].subject = Some(123);
+        unchanged(&state, &mut orders);
+        orders[0].subject = Some(2424839);
+        orders[1].subject = Some(4);
+        unchanged(&state, &mut orders);
+        orders[1].subject = Some(2);
+        orders[1].pos = Some((52, 0));
+        unchanged(&state, &mut orders);
+        orders[1].pos = Some((1843941528, 0));
+        for (field, value) in [
+            ("/from_kind", serde_json::json!("person")),
+            ("/get/0/class", serde_json::json!("strategic")),
+            ("/give/0/duration", serde_json::json!(30)),
+        ] {
+            let offer = &mut state.deals.as_mut().unwrap()["incoming"][0];
+            let saved = offer.clone();
+            *offer.pointer_mut(field).unwrap() = value;
+            unchanged(&state, &mut orders);
+            state.deals.as_mut().unwrap()["incoming"][0] = saved;
+        }
+        orders.remove(0);
+        unchanged(&state, &mut orders);
     }
 
     #[test]

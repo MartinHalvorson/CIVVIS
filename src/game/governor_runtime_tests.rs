@@ -2842,6 +2842,82 @@ fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
     assert_eq!(read(&arrive(&game)), bare, "arrived, not established");
 }
 
+/// `GOV_TALL_*` reaches every city of the player that has a Governor. The city with the
+/// Plaza has no claim of its own, and one without a Governor gets nothing.
+#[test]
+fn the_audience_chamber_pays_each_governed_city_wherever_it_stands() {
+    use crate::setup::BaseRuleset;
+    for (base, housing, amenities, food) in [
+        (BaseRuleset::Civ6, 4.0, 2, 0.0),
+        (BaseRuleset::Bbg, 3.0, 1, 3.0),
+        (BaseRuleset::CplPractice, 3.0, 1, 3.0),
+    ] {
+        let mut game = Game::new_full(2, 24, 16, 91_780, 200, 0, false);
+        game.base_ruleset = base;
+        game.rules = crate::rules::Rules::base(base);
+        let plaza = found_capital(&mut game, 0);
+        let settler = (game.player_unit_ids(1).into_iter())
+            .find(|id| game.units[id].kind == "settler")
+            .unwrap();
+        let governed = game.place_city(0, game.units[&settler].pos, None);
+        game.remove_unit(settler);
+        crate::game::install_test_district(&mut game, plaza, "government_plaza");
+        appoint_established(&mut game, 0, "magnus", governed, &[]);
+        let built = {
+            let mut built = game.clone();
+            let chamber = crate::name!("audience_chamber");
+            built
+                .cities
+                .get_mut(&plaza)
+                .unwrap()
+                .buildings
+                .push(chamber);
+            built
+        };
+        let gain = |id: u32| {
+            let read = |game: &Game| {
+                let city = &game.cities[&id];
+                let (housing, amenities) = (game.city_housing(city), game.city_amenities(city));
+                (housing, amenities, game.city_yields(id).food)
+            };
+            let (before, after) = (read(&game), read(&built));
+            (after.0 - before.0, after.1 - before.1, after.2 - before.2)
+        };
+        let (more_housing, more_amenities, more_food) = gain(governed);
+        assert_eq!(
+            (more_housing, more_amenities),
+            (housing, amenities),
+            "{base:?}"
+        );
+        assert!(more_food >= food - 1e-9, "{base:?}: {more_food}");
+        assert_eq!(more_food > 1.0, food > 0.0, "{base:?}: {more_food}");
+        let (more_housing, more_amenities, _) = gain(plaza);
+        assert_eq!(
+            (more_housing, more_amenities),
+            (0.0, 0),
+            "{base:?}: no Governor"
+        );
+    }
+}
+
+/// The league's Foreign Ministry: two Envoys once, and two Influence Points a turn.
+#[test]
+fn the_leagues_foreign_ministry_sends_two_envoys_when_it_is_built() {
+    use crate::setup::BaseRuleset;
+    for (base, envoys) in [(BaseRuleset::Civ6, 0), (BaseRuleset::Bbg, 2)] {
+        let mut game = Game::new_full(1, 24, 16, 91_780, 200, 0, false);
+        game.base_ruleset = base;
+        game.rules = crate::rules::Rules::base(base);
+        let city = found_capital(&mut game, 0);
+        crate::game::install_test_district(&mut game, city, "government_plaza");
+        let had = game.players[0].envoys_free;
+        let ministry = crate::name!("foreign_ministry");
+        game.complete_item(0, city, &Item::Building { building: ministry });
+        assert!(game.cities[&city].buildings.contains(&ministry));
+        assert_eq!(game.players[0].envoys_free - had, envoys, "{base:?}");
+    }
+}
+
 /// Live: a Governor who comes to a city of an owner with the Audience Chamber
 /// brings 8 Loyalty a turn on arrival, and lifts its 2 only when established.
 #[test]

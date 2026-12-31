@@ -264,14 +264,23 @@ fn kept_and_right(ai: &AdvancedAi, game: &Game) -> usize {
 /// board. No site is worth another figure for that, so all are kept.
 #[test]
 fn sites_are_kept_when_the_rivals_cities_are_renumbered() {
-    let (game, _) = played(3_770_005, SettlementAtlasTest::default());
-    let mut game = game.player_decision_view(0);
-    game.players[0].explored = game.map.tiles.keys().copied().collect();
-    let ai = keeper(&game);
-    let mut again = renumbered(&game, 0);
+    // How much of the rivals' ground seat 0 has seen depends on how a game
+    // goes, and that on the default genome: the first game that shows enough.
     let held = |game: &Game, at: &Pos| game.map.tiles[at].owner_city;
-    let moved = (game.map.tiles.keys()).filter(|at| held(&game, at) != held(&again, at));
-    assert!(moved.count() > 100, "the rivals hold too little ground");
+    let (game, mut again) = (0..8)
+        .map(|nth| {
+            let (game, _) = played(3_770_005 + 100 * nth, SettlementAtlasTest::default());
+            let mut game = game.player_decision_view(0);
+            game.players[0].explored = game.map.tiles.keys().copied().collect();
+            let again = renumbered(&game, 0);
+            (game, again)
+        })
+        .find(|(game, again)| {
+            let moved = (game.map.tiles.keys()).filter(|at| held(game, at) != held(again, at));
+            moved.count() > 100
+        })
+        .expect("the rivals hold too little ground in every game");
+    let ai = keeper(&game);
     assert_eq!(kept_and_right(&ai, &again), again.map.tiles.len() - 1);
 
     // One of them falls as they are renumbered once more: only the sites

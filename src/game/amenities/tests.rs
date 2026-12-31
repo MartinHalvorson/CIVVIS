@@ -785,7 +785,6 @@ fn a_mods_buildings_have_rows_for_what_they_pay() {
     let buildings = files.get_mut("buildings").unwrap();
     buildings["market"]["effects"]["powered_amenity"] = serde_json::json!(1);
     buildings["library"]["effects"]["coastal_city_housing"] = serde_json::json!(1);
-    buildings["bank"]["effects"]["governor_city_housing"] = serde_json::json!(2);
     buildings["stadium"]["regional_range"] = serde_json::json!(0);
     buildings["stadium"]["amenity"] = serde_json::json!(0);
     buildings["stadium"]["effects"] = serde_json::json!({});
@@ -793,7 +792,6 @@ fn a_mods_buildings_have_rows_for_what_they_pay() {
     let modded = amenity_rule_tables(&modded);
     assert_eq!(modded.buildings["market"].powered, 1.0);
     assert_eq!(modded.building_housing["library"].coastal, 1.0);
-    assert_eq!(modded.building_housing["bank"].governor, 2.0);
     // A card pays more for a Stadium, so one that pays nothing itself has a row.
     assert!(modded.buildings["stadium"].stadium);
     assert!(!modded.regional_buildings.contains_key("stadium"));

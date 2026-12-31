@@ -265,6 +265,9 @@ impl AdvancedAi {
                 .any(|pos| self.settle_site_exists(g, pid, *pos, REACH));
         }
         let mut shared = SettlementScanShared::default();
+        // What a site is worth does not depend on the city the Settler would leave. Late in a
+        // game no site is left, and every city looks at the same ones to find that out.
+        let mut scores = SettlementScores::default();
         let mut site_within = |from: Pos, reach: i32| {
             !self
                 .settle_sites_scanning_shared(
@@ -273,7 +276,7 @@ impl AdvancedAi {
                     from,
                     reach,
                     None,
-                    None,
+                    Some(&mut scores),
                     true,
                     false,
                     Some(&mut shared),
