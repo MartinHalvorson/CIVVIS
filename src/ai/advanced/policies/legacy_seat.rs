@@ -34,22 +34,29 @@ const LEGACY: &str = "gov_classical_republic";
 
 impl AdvancedAi {
     /// Measures Republican Legacy, every seated card and every card that asks for a seat.
-    pub(super) fn measure_the_legacy(&self, g: &mut Game, now: &Outlook, deck: &mut Deck) {
+    /// Returns what was measured, before the cards that need not compare are set apart.
+    pub(super) fn measure_the_legacy(
+        &self,
+        g: &mut Game,
+        now: &Outlook,
+        deck: &mut Deck,
+    ) -> BTreeMap<Name, f64> {
         if !self.republican_legacy_claims_its_seat {
-            return;
+            return BTreeMap::new();
         }
         let legacy = Name::new(LEGACY);
         let available = g.available_policies(now.pid);
         let mut cards: Vec<Name> = g.players[now.pid].policies.iter().copied().collect();
         if !cards.contains(&legacy) && !available.contains(&legacy) {
-            return;
+            return BTreeMap::new();
         }
         let asking = deck.cards.iter().map(|card| Name::new(card));
         cards.extend(asking.filter(|card| available.contains(card)));
         cards.push(legacy);
         cards.sort();
         cards.dedup();
-        let mut beside = self.worth_beside_the_deck(g, now, &cards);
+        let measured = self.worth_beside_the_deck(g, now, &cards);
+        let mut beside = measured.clone();
         let planning = self.plays_planning_rules();
         for (card, worth) in &mut beside {
             if self.drives_the_victory(g, now, card, planning)
@@ -59,6 +66,7 @@ impl AdvancedAi {
             }
         }
         deck.beside_the_legacy = beside;
+        measured
     }
 
     /// Whether `card` is an active timed production, Builder-charge, or combat

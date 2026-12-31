@@ -27,8 +27,15 @@ const FAITH: f64 = 0.4;
 const INFLUENCE: f64 = 1.5;
 
 impl AdvancedAi {
-    /// Measures the cards that `outearns_the_claim` compares.
-    pub(super) fn measure_the_league_deck(&self, g: &mut Game, now: &Outlook, deck: &mut Deck) {
+    /// Measures the cards that `outearns_the_claim` compares. `beside` is what the review
+    /// has measured beside the same deck already: all of these cards, or none.
+    pub(super) fn measure_the_league_deck(
+        &self,
+        g: &mut Game,
+        now: &Outlook,
+        deck: &mut Deck,
+        beside: &BTreeMap<Name, f64>,
+    ) {
         if !g.base_ruleset.uses_bbg() {
             return;
         }
@@ -44,7 +51,14 @@ impl AdvancedAi {
         let available = g.available_policies(now.pid);
         let asking = deck.cards.iter().map(|card| Name::new(card));
         cards.extend(asking.filter(|card| available.contains(card)));
-        deck.measured = self.worth_beside_the_deck(g, now, &cards);
+        deck.measured = if beside.is_empty() {
+            self.worth_beside_the_deck(g, now, &cards)
+        } else {
+            cards
+                .into_iter()
+                .map(|card| (card, beside[&card]))
+                .collect()
+        };
     }
 
     /// What each of `cards` is worth beside the deck held now, the plan's own yield counted

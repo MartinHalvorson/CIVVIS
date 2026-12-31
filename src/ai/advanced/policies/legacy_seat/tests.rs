@@ -91,6 +91,26 @@ fn a_card_that_answers_an_emergency_or_is_worth_more_keeps_its_seat() {
     assert!(!takes(&deck, "strategos"));
 }
 
+/// The league's comparison reads the legacy's measure where there is one: it is what the
+/// league would have measured alone.
+#[test]
+fn a_league_review_measures_its_seated_cards_once() {
+    let mut g = one_amenity_short("craftsmen");
+    g.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let ai = science_seat(true);
+    let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
+    let mut deck = ai.wanted_cards(&g, &now);
+    let beside = ai.measure_the_legacy(&mut g, &now, &mut deck);
+    let mut shared = |beside| {
+        ai.measure_the_league_deck(&mut g, &now, &mut deck, beside);
+        std::mem::take(&mut deck.measured)
+    };
+    let (once, alone) = (shared(&beside), shared(&BTreeMap::new()));
+    assert_eq!(once, alone);
+    assert!(once.values().any(|worth| *worth > 0.0), "{once:?}");
+    assert!(once.len() < beside.len(), "{once:?} of {beside:?}");
+}
+
 #[test]
 fn one_of_the_plans_cards_must_be_worth_more_to_take_the_legacys_seat() {
     let mut g = one_amenity_short("strategos");

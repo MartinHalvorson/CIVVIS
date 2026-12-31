@@ -58,7 +58,7 @@ fn a_card_that_answers_a_danger_does_not_have_to_compare() {
     let (mut g, ai) = workshop(BaseRuleset::Bbg);
     let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
     let mut deck = ai.wanted_cards(&g, &now);
-    ai.measure_the_league_deck(&mut g, &now, &mut deck);
+    ai.measure_the_league_deck(&mut g, &now, &mut deck, &BTreeMap::new());
     let craftsmen = crate::name!("craftsmen");
     let keeps = |deck: &Deck, card| AdvancedAi::outearns_the_claim(&now, deck, card, craftsmen);
     assert!(deck.measured[&craftsmen] > 0.0, "{:?}", deck.measured);

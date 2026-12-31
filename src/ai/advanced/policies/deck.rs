@@ -310,8 +310,8 @@ impl AdvancedAi {
         self.retire_replaced_cards(g, pid);
         let now = self.policy_outlook(g, pid, strategy);
         let mut deck = self.wanted_cards(g, &now);
-        self.measure_the_league_deck(g, &now, &mut deck);
-        self.measure_the_legacy(g, &now, &mut deck);
+        let beside = self.measure_the_legacy(g, &now, &mut deck);
+        self.measure_the_league_deck(g, &now, &mut deck, &beside);
         self.drop_cards_that_no_longer_suit(g, &now, &deck);
         self.seat_the_wanted(g, &now, &mut deck);
     }
