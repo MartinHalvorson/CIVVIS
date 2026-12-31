@@ -108,8 +108,8 @@ fn the_plan_waits_for_a_game_only_the_count_can_end() {
 #[test]
 fn the_points_turn_on_an_open_victory() {
     let cases: [(&[&str], Option<VictoryTarget>); 5] = [
-        (&["science", "diplomatic"], Some(VictoryTarget::Diplomacy)),
-        (&["culture", "science"], Some(VictoryTarget::Science)),
+        (&["science", "diplomatic"], Some(VictoryTarget::Science)),
+        (&["culture", "diplomatic"], Some(VictoryTarget::Diplomacy)),
         (&["culture"], Some(VictoryTarget::Culture)),
         (&["religious", "domination"], None),
         (&[], None),

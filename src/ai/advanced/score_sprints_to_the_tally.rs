@@ -572,7 +572,9 @@ impl AdvancedAi {
     /// fewest coins a point. Exact no-op off and outside the window.
     pub(super) fn score_sprint_purchases(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let Some(left) = native.or_else(|| self.points_sprint_left(g)) else {
+        let sprint = native.or_else(|| self.points_sprint_left(g));
+        let shopping = self.points_shopping(g).then_some(POINTS_SHOP_TURNS);
+        let Some(left) = sprint.or(shopping) else {
             return;
         };
         let tag = if native.is_some() {

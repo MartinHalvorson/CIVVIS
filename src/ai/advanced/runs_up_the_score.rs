@@ -7,8 +7,11 @@
 //! merely assigned Score, plays exactly as before.
 //!
 //! The first part is the same whatever can win. From [`POINTS_SHOP_STANDARD`]
-//! standard turns the queues shop for the cheapest points
-//! ([`AdvancedAi::points_shopping`]), and never set aside what grows the economy.
+//! standard turns the queues, Gold and Faith go to the cheapest points
+//! ([`AdvancedAi::points_shopping`]), mostly wonders and districts. At six seats
+//! that put it 70 points ahead of the four other strategies at turn 75 of 250,
+//! where it was level with them without it, and in duels 76 (1,120 and 1,008
+//! games; standard errors 7 and 5). It cost no games that could be told from chance.
 //!
 //! What follows depends on the victories open:
 //!
@@ -18,7 +21,7 @@
 //!   war was never paid back: 2 games won against 11 for the same seat without it.
 //! - **Any other**: at [`POINTS_TURN_SHARE`] of the clock the seat turns to a
 //!   victory ([`AdvancedAi::turn_to_a_victory`]). A seat that never turned won 3
-//!   to 5 of 100 six-player games.
+//!   to 5 of 100 six-player games and 20 to 26 of 100 duels.
 //!
 //! ## Why
 //!
@@ -57,7 +60,7 @@ use super::*;
 /// of 250. Opened at turn 90 or 120 it scored less (80 maps, and 80 and 120).
 pub(crate) const POINTS_WAR_SHARE: f64 = 0.42;
 
-/// The standard turn from which the queues shop for points: turn 60 of 250.
+/// The standard turn from which the seat shops for points: turn 60 of 250.
 const POINTS_SHOP_STANDARD: u32 = 90;
 
 /// How far ahead that shopping looks, in turns.
@@ -85,7 +88,7 @@ impl AdvancedAi {
         self.enable_score_seat_fills_its_district_slots();
     }
 
-    /// Whether the queues shop for the cheapest points: from
+    /// Whether the seat shops for the cheapest points: from
     /// [`POINTS_SHOP_STANDARD`] until the seat turns to a victory or goes to war.
     pub(super) fn points_shopping(&self, g: &Game) -> bool {
         self.plays_for_points
@@ -94,39 +97,26 @@ impl AdvancedAi {
             && g.turn >= g.standard_duration(POINTS_SHOP_STANDARD)
     }
 
-    /// A queue that shopping leaves alone: a Campus, Industrial Zone, Commercial
-    /// Hub or Harbor or a building of theirs, a civilian, or a soldier while the
-    /// empire has fewer of them than cities.
+    /// A queue that shopping leaves alone: a civilian at its head, or a soldier
+    /// while the empire has fewer of them than cities. A Campus or a Workshop is
+    /// not spared: at 640 tables that seated both, sparing them won no more games.
     pub(super) fn points_shopping_leaves(g: &Game, pid: usize, cid: u32) -> bool {
-        let home = match g.cities[&cid].queue.first() {
-            Some(Item::Unit { unit } | Item::Formation { unit, .. }) => {
-                let soldier = |kind: &Name| {
-                    g.rules
-                        .units
-                        .get(kind)
-                        .is_some_and(|spec| spec.class == "military")
-                };
-                return !soldier(unit)
-                    || g.units
-                        .values()
-                        .filter(|other| other.owner == pid && soldier(&other.kind))
-                        .count()
-                        < g.player_city_ids(pid).len();
-            }
-            Some(Item::District { district, .. }) => Some(*district),
-            Some(Item::Building { building }) => g
-                .rules
-                .buildings
-                .get(building)
-                .and_then(|spec| spec.district),
-            _ => None,
+        let Some(Item::Unit { unit } | Item::Formation { unit, .. }) = g.cities[&cid].queue.first()
+        else {
+            return false;
         };
-        home.is_some_and(|home| {
-            matches!(
-                g.district_family(home).as_str(),
-                "campus" | "industrial_zone" | "commercial_hub" | "harbor"
-            )
-        })
+        let soldier = |kind: &Name| {
+            g.rules
+                .units
+                .get(kind)
+                .is_some_and(|spec| spec.class == "military")
+        };
+        !soldier(unit)
+            || g.units
+                .values()
+                .filter(|other| other.owner == pid && soldier(&other.kind))
+                .count()
+                < g.player_city_ids(pid).len()
     }
 
     /// Whether Score is the one victory open, so the game runs to its limit.
@@ -174,12 +164,18 @@ impl AdvancedAi {
 
     /// The victory the seat turns to. In a duel the one a stalled conquest takes
     /// there ([`Self::stalled_duel_lane`]), else the first of these that is open.
+    ///
+    /// Science named at turn 75 won 22 of 100 six-player games with every victory
+    /// open, 32 with Diplomacy closed and 36 with Religion closed too; the victory
+    /// that looked nearest 12, 16 and 27, and Culture 8, 3 and 0 (160, 120 and 120
+    /// seats). Diplomacy, where it is open, was level with Science in games won and
+    /// kept less of the lead.
     fn points_victory(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         let open = |victory: &VictoryTarget| g.victory_conditions.is_enabled(victory.as_str());
         self.stalled_duel_lane(g, pid).filter(open).or_else(|| {
             [
-                VictoryTarget::Diplomacy,
                 VictoryTarget::Science,
+                VictoryTarget::Diplomacy,
                 VictoryTarget::Culture,
             ]
             .into_iter()

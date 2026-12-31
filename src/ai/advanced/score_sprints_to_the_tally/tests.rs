@@ -328,11 +328,15 @@ fn the_reserve_stays_in_the_bank() {
 
 // ---- `score-seat-sprints-to-the-tally-2` ----
 
-/// RunUpTheScore's queues shop for points in the middle of the game while it plays
-/// for Score, and leave a Builder alone.
+/// RunUpTheScore shops for points in the middle of the game while it plays for
+/// Score, with its queues and its bank, and leaves a Builder alone.
 #[test]
-fn the_mid_game_queues_shop_for_points() {
-    let (game, city) = late_city();
+fn the_mid_game_shopping_buys_points() {
+    let (mut game, city) = late_city();
+    // Turn 60 is turn 90 at Standard speed.
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.turn = 60;
+    let (cheapest, price) = cheapest_gold_building(&mut game);
     let builder = Item::Unit {
         unit: Name::new("builder"),
     };
@@ -344,8 +348,6 @@ fn the_mid_game_queues_shop_for_points() {
         (false, score, 60, false),
     ] {
         let mut game = game.clone();
-        // Turn 90 at Standard speed.
-        game.game_speed = crate::setup::GameSpeed::Online;
         game.turn = turn;
         let mut ai = AdvancedAi::targeting(target);
         if plays {
@@ -359,17 +361,17 @@ fn the_mid_game_queues_shop_for_points() {
         head(&mut game, city, builder.clone());
         ai.claim_score_sprint_queues(&mut game, 0, &plan);
         assert_eq!(game.cities[&city].queue, vec![builder.clone()]);
+        game.players[0].gold = TALLY_SPRINT_GOLD_RESERVE + price + 1.0;
+        ai.score_sprint_purchases(&mut game, 0, &plan);
+        let bought = game.cities[&city].buildings.contains(&cheapest);
+        assert_eq!(bought, shops, "{plays} {target:?} {turn}: the bank");
     }
 }
 
-/// That shopping never sets aside what grows the economy, a civilian, or a
-/// soldier the empire is short of.
+/// That shopping never sets aside a civilian or a soldier the empire is short of.
 #[test]
-fn the_mid_game_shopping_leaves_the_economy_alone() {
+fn the_mid_game_shopping_leaves_the_units_it_needs() {
     let (mut game, city) = late_city();
-    let building = |name: &str| Item::Building {
-        building: Name::new(name),
-    };
     let unit = |name: &str| Item::Unit {
         unit: Name::new(name),
     };
@@ -377,10 +379,7 @@ fn the_mid_game_shopping_leaves_the_economy_alone() {
         head(game, city, item);
         AdvancedAi::points_shopping_leaves(game, 0, city)
     };
-    assert!(leaves(&mut game, building("library")), "a Campus building");
-    assert!(leaves(&mut game, building("workshop")));
     assert!(leaves(&mut game, unit("builder")));
-    assert!(!leaves(&mut game, building("monument")));
     assert!(!leaves(&mut game, project()));
     assert!(leaves(&mut game, unit("warrior")), "no soldier yet");
     let home = game.cities[&city].pos;
