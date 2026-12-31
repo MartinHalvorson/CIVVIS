@@ -43,6 +43,10 @@ runs=$HOME/civvis-civ6-runs/hotseat
 film_room=${FILM_ROOM_GB:-50}
 overlay=${OVERLAY:-}
 export CARGO_TARGET_DIR=$root/target
+# The checkout's own list of live rules, never a list left on this computer
+# (`~/.civvis-live-force-on` comes first otherwise): an old one names rules the
+# newest engine no longer has, and the engine then plays none of the list.
+export CIVVIS_WITH_FILE=$runtime/deploy/live-force-on.txt
 mkdir -p "$root"
 
 say() { echo "$(date -u +%FT%TZ) game $game: $*"; }

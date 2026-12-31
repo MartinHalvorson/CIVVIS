@@ -60,6 +60,9 @@ level.
 3. **Mods.** Take the exact releases below.
 4. **Lobby.** Set the values of the [first lobby](#the-lobby-of-series-1-to-3) or
    the [league lobby](#the-lobby-of-series-4-and-5).
+   Civ VI's interface size has to let the staging room show ten rows where the
+   launcher reads them: `UIUpscale 0.5` in `AppOptions.txt` on a 3456 × 2234 screen
+   (at 1 only seven rows fit, at 0 the rows lie outside the band it reads).
 5. **Seeds.** The last two fields of the setup screen are *Game Random Seed* and
    *Map Random Seed*. The tables give the map seed. The game seed is always one
    lower.
