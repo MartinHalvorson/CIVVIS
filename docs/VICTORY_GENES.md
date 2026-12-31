@@ -1472,7 +1472,7 @@ Now up to four leave it alone as larger tables do (`is_our_tables_faith`), if th
 founder is a free seat. The person's faith and a named player's are answered as before.
 Nothing changes with five players or more, among computers, in teams or on a live board.
 
-A person's chair at Prince, every victory open, 1,550 maps nobody had used. Games the
+A person's chair at Prince, every victory open, 1,450 maps nobody had used. Games the
 person won, and what else changed:
 
 | The person | Players | Maps | Before | Now | Our Religion wins | Games end |
@@ -1482,7 +1482,7 @@ person won, and what else changed:
 | Strong, on Diplomacy | 4 | 150 | 97 | **74** | 29 to 59 | 164 to 152 |
 | Strong, on Religion | 4 | 100 | 18 | **13** | 4 to 9 | 160 to 160 |
 | Strong, on conquest | 4 | 100 | 48 | **42** | 10 to 20 | 163 to 159 |
-| Strong, free | 4 | 200 | 135 | **101** | 47 to 81 | 157 to 146 |
+| Strong, free | 4 | 200 | 135 | **101** | 47 to 81 | 157 to 145 |
 | Even, free, on Diplomacy or Culture | 4 | 300 | 9 | **0** | 152 to 235 | 149 to 129 |
 | Strong, on Science, Culture or Diplomacy | 3 | 300 | 247 | **199** | 44 to 87 | 147 to 141 |
 
