@@ -1,4 +1,5 @@
-//! A regional building changes what is kept of the cities it reaches, and of no other.
+//! A regional building changes what is kept of the cities it reaches, and of no other. What
+//! still holds at the start of a turn is not worked out again.
 
 use super::*;
 
@@ -96,4 +97,39 @@ fn a_pillaged_regional_building_changes_only_the_cities_it_reaches() {
         g.cities.get_mut(&cities[1]).unwrap().pop = pop.expect("fixture: a city it helps");
         reaches_the_second_alone(&mut g, cities, pillage);
     }
+}
+
+/// The cities whose kept yields the start of seat 1's turn would take over.
+fn taken_over(g: &Game) -> Vec<u32> {
+    let _memo = g.query_memo();
+    let kept = g.kept_yields_that_hold(1);
+    let mut clean = g.clone();
+    clean.board_written();
+    for &(cid, yields) in &kept {
+        assert_eq!(yields, clean.city_yields(cid), "city {cid}");
+    }
+    kept.into_iter().map(|(cid, _)| cid).collect()
+}
+
+#[test]
+fn a_turn_starts_with_what_still_holds() {
+    let (mut g, cities) = board();
+    assert!(taken_over(&g).is_empty(), "nobody has asked yet");
+    stamps(&g);
+    assert_eq!(taken_over(&g), cities);
+    g.players[1].city_power.insert(cities[0], 20.0);
+    assert_eq!(taken_over(&g), [cities[2]]);
+
+    // The turn is the one of a board that kept nothing.
+    let mut clean = g.clone();
+    clean.board_written();
+    let cities_of = |g: &mut Game| {
+        let paid = g.process_player_cities_for_turn(1, &cities);
+        let cities = cities.map(|cid| {
+            let city = &g.cities[&cid];
+            (city.pop, city.food, city.production, city.border_culture)
+        });
+        (paid, cities)
+    };
+    assert_eq!(cities_of(&mut g), cities_of(&mut clean));
 }

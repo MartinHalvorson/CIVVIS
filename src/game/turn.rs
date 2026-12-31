@@ -60,12 +60,15 @@ fn with_turn_unit_land_military<R>(rules: &Rules, f: impl FnOnce(&TurnUnitLandMi
 struct CarriedAnswers {
     good: bool,
     tables: QueryTables,
+    /// What cities make by the numbers kept from the last view of their empire.
+    yields: Vec<(u32, Yields)>,
 }
 
 impl CarriedAnswers {
     fn forget(&mut self) {
         if std::mem::take(&mut self.good) {
             self.tables.forget(NEXT_CITY);
+            self.yields.clear();
         }
     }
 }
@@ -348,7 +351,7 @@ impl Game {
     }
 
     #[inline(never)]
-    fn process_player_cities_for_turn(
+    pub(super) fn process_player_cities_for_turn(
         &mut self,
         pid: usize,
         turn_city_ids: &[u32],
@@ -365,6 +368,10 @@ impl Game {
         let mut carried = if city_count >= 2 {
             let mut m = CARRIED_ANSWERS.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
             m.forget();
+            let _memo = self.query_memo();
+            m.yields = self.kept_yields_that_hold(pid);
+            self.memo.swap(&m.tables, NEXT_CITY);
+            m.good = true;
             Some(m)
         } else {
             None
@@ -799,6 +806,8 @@ impl Game {
                 let _memo = self.city_yields_query_memo();
                 if reused {
                     self.memo.swap(&saved.tables, NEXT_CITY);
+                    let kept = saved.yields.iter().filter(|(city, _)| *city == cid);
+                    self.memo.yields.keep_all(kept.copied());
                 }
                 let result = self.city_turn_yields(pid, cid);
                 self.memo.swap(&saved.tables, NEXT_CITY);

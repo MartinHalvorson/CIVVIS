@@ -2921,6 +2921,29 @@ impl Game {
         (science, culture)
     }
 
+    /// Puts what is kept of `pid`'s cities and still holds into the open tables, and
+    /// returns what those cities make.
+    pub(super) fn kept_yields_that_hold(&self, pid: usize) -> Vec<(u32, crate::rules::Yields)> {
+        let is_kept = {
+            let cache = self.query_memo.public_city_rates.borrow();
+            cache.entries.get(pid).is_some_and(Option::is_some)
+        };
+        if !is_kept || !self.can_use_public_city_rates_cache() {
+            return Vec::new();
+        }
+        let mut city_sigs = Vec::new();
+        let (stamps, all_hold, some_may) =
+            self.resolve_owner_rates_stamp(pid, &LentRates::of(self), &mut city_sigs);
+        if all_hold {
+            self.preseed_own_city_cache(pid, stamps.stamp);
+        } else if some_may {
+            self.preseed_city_cache_partial(pid, stamps.shared_empire_stamp, &city_sigs);
+        }
+        let holds = |cid: &u32| Some((*cid, self.memo.yields.get(cid)?));
+        self.cities
+            .with_ids_for_owner(pid, |cids| cids.iter().filter_map(holds).collect())
+    }
+
     pub(super) fn begin_turn_rate_audit_enabled() -> bool {
         public_rate_audit_enabled()
     }
