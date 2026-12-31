@@ -500,6 +500,7 @@ impl AdvancedAi {
             .values()
             .filter(|soldier| {
                 soldier.owner != pid
+                    && !g.human_seats.contains(&soldier.owner)
                     && at_war(soldier.owner)
                     && soldier.hp > 0
                     && g.wdist(origin, soldier.pos) <= CONDEMNER_RADIUS

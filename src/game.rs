@@ -14725,6 +14725,10 @@ impl Game {
     /// Whether a soldier of `pid`'s on its tile may condemn `target`: an enemy's
     /// religious unit, or anybody's of a Religion the World Congress outlawed.
     pub(in crate::game) fn is_heretic_to(&self, pid: usize, target: &Unit) -> bool {
+        // TRIAL, not for merging.
+        if self.human_seats.contains(&pid) {
+            return false;
+        }
         let outlawed =
             |religion: &str| self.congress_effect_active("world_religion", "B", religion);
         target.owner != pid

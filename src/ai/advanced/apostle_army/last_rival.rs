@@ -123,8 +123,6 @@ impl AdvancedAi {
         } else {
             wave >= BREAKTHROUGH_WAVE_MIN && wave as u32 >= PRESS_COVER * asked
         };
-        // TRIAL, not for merging: the last rival's soldiers never hold the corps up.
-        let ready = ready || wave > 0;
         ready.then_some(rival)
     }
 }
