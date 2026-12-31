@@ -11,6 +11,9 @@
 //! - posts her to its largest city that has room for a Park and none yet, and moves her on
 //!   as soon as the Park stands;
 //! - sends the nearest Builder ahead, so that it waits on the tile when she is settled.
+//!   Where all the flat ground is farmed it takes the Farm away first. The first look (40
+//!   maps) left that out: 3.4 Parks on turn 120 in 11 cities, as she waited for good in a
+//!   city whose only flat ground had a Farm.
 
 use super::*;
 
@@ -160,6 +163,17 @@ impl AdvancedAi {
                 .then_some(true);
         }
         self.builder_targets.remove(&uid);
+        // A Builder lays nothing over a Farm: it takes the Farm away first, which costs it
+        // the turn and no charge, one turn before she is settled or later.
+        if g.map.tiles[&ground].improvement.is_some() {
+            if wait > 1 {
+                return Some(false);
+            }
+            return Some(
+                g.apply(pid, &Action::RemoveImprovement { unit: uid })
+                    .is_ok(),
+            );
+        }
         let improvement = crate::name!("city_park");
         let lay = Action::Improve {
             unit: uid,

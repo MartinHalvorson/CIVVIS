@@ -88,3 +88,34 @@ fn a_seat_without_the_coin_or_on_culture_leaves_her_out() {
     let science = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(!science.park_title(&mut g, 0));
 }
+
+/// A Builder lays nothing over a Farm, so the Farm goes first and the Park follows on the
+/// Builder's next turn, for one charge.
+#[test]
+fn a_farm_on_the_only_flat_ground_makes_way_for_the_park() {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let (mut g, _, large) = table();
+    magnus_has_his_titles(&mut g);
+    (g.players[0].counters).insert("district_governor_titles".to_string(), 6);
+    for _ in 0..3 {
+        assert!(ai.park_title(&mut g, 0));
+    }
+    for pos in g.cities[&large].owned_tiles.clone() {
+        if pos != g.cities[&large].pos {
+            g.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("farm"));
+        }
+    }
+    let ground = AdvancedAi::park_ground(&g, large).unwrap();
+    let builder = g.spawn_unit("builder", 0, ground);
+    let charges = g.units[&builder].charges;
+    g.turn += 6;
+    assert_eq!(ai.park_builder_step(&mut g, 0, builder), Some(true));
+    assert_eq!(g.map.tiles[&ground].improvement, None);
+    let unit = g.units.get_mut(&builder).unwrap();
+    (unit.moves_left, unit.acted) = (2.0, false);
+    assert_eq!(ai.park_builder_step(&mut g, 0, builder), Some(true));
+    let laid = g.map.tiles[&ground].improvement;
+    assert_eq!(laid, Some(crate::name!("city_park")));
+    let left = g.units.get(&builder).map_or(0, |unit| unit.charges);
+    assert_eq!(charges - left, 1);
+}
