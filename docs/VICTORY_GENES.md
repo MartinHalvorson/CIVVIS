@@ -2103,6 +2103,34 @@ and were left out. Stock rules, smaller tables, other goals, teams and levels ab
 Prince were not played and keep what they had. A live league game with ten players on
 level terms plays the rule too, though all of this was measured in simulated ones.
 
+### And sends its Traders to Pingala's city (2026-12-31)
+
+In the league every domestic route that ends in the city Pingala sits in pays 3 Science and
+1 Food more once he has the title for it. The league's best players take that title second
+and point every Trader there. Ours took it last, and 1.8 of a seat's routes ended in any one
+city on turn 80: a city sends one route to each destination and its Trader comes home to it,
+so a city's second Trader finds the hub served.
+
+So a seat on Science takes the title right after Researcher, and from Rocketry on the Space
+Initiative right after that. An idle Trader moves to the city of ours whose best route is
+worth 15% more (`advanced/league_hub.rs`). 3.8 routes then ended in one city on turn 80.
+Each Science or free seat of 1,000 league maps (`gene_screen --table-mix cpl:100`) had the
+rule by a coin of its own and was compared with the others at its table:
+
+| | Without | More with the rule | z |
+|---|---:|---:|---:|
+| Wins of 100 | 15.5 | **+4.7** | 3.2 |
+| Science on turn 80 | 114 | +12 | 8.6 |
+| Science on turn 125 | 497 | +37 | 5.8 |
+| Production on turn 100 | 527 | +27 | 5.4 |
+
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 4.7
+more again (error 2.0, z 2.3), with 33 more Science on turn 125.
+
+A rule for routes to allies, dealt in the same games, won 1.0 (z 0.7) and was left out. The
+rule answers where it was measured: the league's rules, ten players or more, level terms, a
+seat on Science.
+
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
 The rules above and below this section kept an assigned Science or Diplomacy seat on its

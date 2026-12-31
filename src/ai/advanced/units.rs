@@ -85,6 +85,9 @@ impl AdvancedAi {
                     self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
                 })
                 .or_else(|| self.trader_transfers_for_culture_market(g, pid, uid, from, strategy))
+                // At a league table of ten, to the city whose best route is worth more. See
+                // `advanced/league_hub.rs`.
+                .or_else(|| self.trader_transfers_to_a_better_start(g, pid, uid, from, strategy))
         }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
                 .is_ok()
