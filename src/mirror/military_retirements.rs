@@ -1,7 +1,7 @@
 //! A single Civ VI turn can ask the planner for several fresh boards. The
 //! control agent confirms DELETE with the same event for a retired Great
 //! Person and a disbanded soldier. Count only the latter, once per host id.
-use super::{lines_through, resolved_civvis_unit_name, HostStepCtx};
+use super::{line_ranges_containing_rc, resolved_civvis_unit_name, HostStepCtx};
 use crate::game::{Game, MIRRORED_SEAT};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -34,7 +34,15 @@ struct Board<'a> {
 pub(super) fn read(raw: &str, start: usize, end: usize, turn: u32) -> Retirements {
     let mut units = BTreeMap::new();
     let mut board = None;
-    for line in lines_through(raw, "\"retired_by_civvis\"", start) {
+    // Both logs retain the complete gp event. Ask the embedded index for
+    // that event kind, then distinguish DELETE from ordinary activations.
+    let events = line_ranges_containing_rc(raw, "\"gp\"");
+    let prior = events.partition_point(|&(at, _)| at < start);
+    for &(from, to) in &events[..prior] {
+        let line = &raw[from..to];
+        if !line.contains("\"retired_by_civvis\"") {
+            continue;
+        }
         let Ok(order) = serde_json::from_str::<Order>(line) else {
             continue;
         };
