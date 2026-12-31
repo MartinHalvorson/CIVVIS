@@ -3339,7 +3339,9 @@ const X_FACTORS: &[&[&str]] = &[
     &[],
     &[],
     // Early builds chosen by playing them forward: `advanced/x_look_ahead.rs`.
-    &["look", "look_later"],
+    &[],
+    // The Government Plaza as soon as it may be built: `x_plaza_soon`.
+    &["plaza_capital"],
 ];
 pub(crate) const X_WONDERS: &[&str] = &[
     "alhambra",

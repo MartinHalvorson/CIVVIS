@@ -182,6 +182,7 @@ impl AdvancedAi {
     /// EXPERIMENT: the drawn wonder goes first in the city that finishes it soonest.
     pub(super) fn x_claim_wonder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         self.x_fill_land(g, pid, plan);
+        self.x_plaza_soon(g, pid, plan);
         for name in crate::ai::X_WONDERS {
             if self.base.x_set(name) && g.turn <= 135 {
                 self.x_claim_one_wonder(g, pid, plan, name);
@@ -195,6 +196,73 @@ impl AdvancedAi {
                 }
             }
         }
+    }
+
+    /// EXPERIMENT: the Government Plaza takes a queue as soon as it may.
+    fn x_plaza_soon(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let capital_only = self.base.x_set("plaza_capital");
+        if !capital_only && !self.base.x_set("plaza_fastest") || g.turn > 80 || self.base.minor {
+            return;
+        }
+        let is_plaza = |item: &Item| matches!(item, Item::District { district, .. } if g.district_family(*district).as_str() == "government_plaza");
+        let cities = g.player_city_ids(pid);
+        if cities.len() < 3
+            || cities.iter().any(|cid| {
+                g.cities[cid].queue.first().is_some_and(is_plaza)
+                    || g.city_has_district_family(&g.cities[cid], crate::name!("government_plaza"))
+            })
+        {
+            return;
+        }
+        let mut best: Option<(f64, u32, Item)> = None;
+        for cid in cities {
+            let city = &g.cities[&cid];
+            if capital_only && !city.is_capital
+                || plan.threatened_city == Some(cid)
+                || city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4
+                || Self::early_settler_raider_near(g, pid, city.pos)
+            {
+                continue;
+            }
+            let made = g.city_yields(cid).production.max(0.5);
+            if let Some(head) = city.queue.first() {
+                let left =
+                    g.item_cost_for_city(pid, cid, head) - g.item_invested_production(cid, head);
+                if left <= 2.0 * made || matches!(head, Item::Unit { unit } if *unit == "settler") {
+                    continue;
+                }
+            }
+            let plots: Vec<Item> = g
+                .producible_items(pid, cid)
+                .into_iter()
+                .filter(is_plaza)
+                .collect();
+            if plots.is_empty() {
+                continue;
+            }
+            let counts = self.counts_without_city_queue(g, pid, cid);
+            let worths = self.production_values(g, pid, cid, &plots, plan, counts);
+            let Some((plot, _)) =
+                plots
+                    .into_iter()
+                    .zip(worths)
+                    .reduce(|a, b| if b.1 > a.1 { b } else { a })
+            else {
+                continue;
+            };
+            let turns = g.item_remaining_cost_for_city(pid, cid, &plot)
+                / (made * g.item_prod_mult(pid, cid, Some(&plot)).max(0.1));
+            if turns <= 14.0 && best.as_ref().is_none_or(|(least, ..)| turns < *least) {
+                best = Some((turns, cid, plot));
+            }
+        }
+        let Some((turns, city, item)) = best else {
+            return;
+        };
+        if std::env::var_os("X_LOG").is_some() {
+            eprintln!("XPLA {pid} {} {turns:.1}", g.turn);
+        }
+        let _ = g.apply(pid, &Action::Produce { city, item });
     }
 
     /// EXPERIMENT: from turn 40 to 110 train Settlers while a free site is worth one.

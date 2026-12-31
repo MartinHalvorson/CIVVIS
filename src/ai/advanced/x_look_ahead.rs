@@ -97,6 +97,29 @@ fn position_worth(g: &Game, pid: usize, later: bool) -> f64 {
     of(&low.1) * (1.0 - share) + of(&high.1) * share
 }
 
+/// Up to `force` turns' worth of Food and Production more or less in every city,
+/// and of Science and Gold in the empire.
+fn shake(g: &mut Game, pid: usize, dice: &mut crate::rng::Rng, force: f64) {
+    if force <= 0.0 {
+        return;
+    }
+    let mut science = 0.0;
+    for cid in g.player_city_ids(pid) {
+        let made = g.city_yields(cid);
+        science += made.science;
+        if let Some(city) = g.cities.get_mut(&cid) {
+            let food = force * (made.food - 2.0 * f64::from(city.pop)).max(1.0);
+            city.food = (city.food + dice.uniform(-food, food)).max(0.0);
+            let work = force * made.production.max(1.0);
+            city.production = (city.production + dice.uniform(-work, work)).max(0.0);
+        }
+    }
+    let player = &mut g.players[pid];
+    player.gold = (player.gold + dice.uniform(-20.0, 20.0) * force).max(0.0);
+    player.research_progress =
+        (player.research_progress + dice.uniform(-science, science) * force).max(0.0);
+}
+
 fn quiet(g: &Game, item: &Item, settlers: bool) -> bool {
     match item {
         Item::Unit { unit } => {
@@ -212,19 +235,39 @@ impl AdvancedAi {
             }
             let clock = std::time::Instant::now();
             let far = number("X_H", 30.0) as u32;
-            let repeats = number("X_REP", 2.0) as u32;
-            let tries: Vec<Vec<f64>> = (0..repeats)
-                .map(|again| {
-                    picked
-                        .iter()
-                        .map(|item| self.x_roll(g, pid, cid, item, far, again))
-                        .collect()
-                })
-                .collect();
-            let worths: Vec<f64> = (0..picked.len())
-                .map(|at| tries.iter().map(|row| row[at]).sum::<f64>() / tries.len() as f64)
-                .collect();
-            if repeats > 1 && std::env::var_os("X_LOG").is_some() {
+            let repeats = number("X_REP", 8.0) as u32;
+            // Our rule's own choice is not held: it may change its mind there too. An
+            // option clearly behind after two tries is tried no more.
+            let mut tries: Vec<Vec<f64>> = Vec::new();
+            let mut running = vec![true; picked.len()];
+            let mean_of = |tries: &[Vec<f64>], at: usize| {
+                tries.iter().map(|row| row[at]).sum::<f64>() / tries.len() as f64
+            };
+            for again in 0..repeats {
+                let row = (0..picked.len())
+                    .map(|at| {
+                        if !running[at] {
+                            return f64::NEG_INFINITY;
+                        }
+                        let held = (at > 0).then(|| &picked[at]);
+                        self.x_roll(g, pid, cid, held, far, again)
+                    })
+                    .collect();
+                tries.push(row);
+                if again >= 1 {
+                    let best = (0..picked.len())
+                        .map(|at| mean_of(&tries, at))
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    for at in 1..picked.len() {
+                        running[at] = running[at] && mean_of(&tries, at) > best - 0.25;
+                    }
+                    if running[1..].iter().all(|on| !on) {
+                        break;
+                    }
+                }
+            }
+            let worths: Vec<f64> = (0..picked.len()).map(|at| mean_of(&tries, at)).collect();
+            if std::env::var_os("X_HALF").is_some() && std::env::var_os("X_LOG").is_some() {
                 // Choose on the first half of the tries, score on the second.
                 let half = tries.len() / 2;
                 let mean = |rows: &[Vec<f64>], at: usize| {
@@ -337,20 +380,31 @@ impl AdvancedAi {
         }
     }
 
-    fn x_roll(&self, g: &Game, pid: usize, cid: u32, item: &Item, far: u32, again: u32) -> f64 {
+    fn x_roll(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        held: Option<&Item>,
+        far: u32,
+        again: u32,
+    ) -> f64 {
         let mut world = g.clone();
         world.set_planning_role(PlanningRole::Off);
         world.keep_own_yields(false);
         world.keep_rival_yields(false);
-        for _ in 0..again {
-            world.rng.next_u64();
-        }
-        // No dice fall while the rivals stand still: a few coins move the plan instead.
-        world.players[pid].gold += 2.0 * f64::from(again);
+        // No dice fall while the rivals stand still, so every try is shaken by its own
+        // small losses and gains: the same ones for each option of a decision.
+        let seed = u64::from(g.turn) << 32 ^ u64::from(cid) << 12 ^ u64::from(again);
+        let mut dice = crate::rng::Rng::new(seed);
+        let force = number("X_SHAKE", 1.0);
+        shake(&mut world, pid, &mut dice, force);
         let mut ai = self.clone();
         ai.x_rolling = true;
         ai.observed_player = false;
-        ai.x_pins.insert(cid, (g.turn, item.clone()));
+        if let Some(item) = held {
+            ai.x_pins.insert(cid, (g.turn, item.clone()));
+        }
         ai.base.journal = Default::default();
         ai.x_hold_the_pins(&mut world, pid, &[]);
         let _ = world.apply(pid, &Action::EndTurn);
@@ -365,6 +419,9 @@ impl AdvancedAi {
             if seat == pid && world.turn != last {
                 last = world.turn;
                 let left = until - world.turn;
+                if left % 3 == 0 {
+                    shake(&mut world, pid, &mut dice, force);
+                }
                 if left > 0 && left % 5 == 0 && left / 5 < looks {
                     sum += position_worth(&world, pid, self.base.x_set("look_later"));
                     seen += 1;
