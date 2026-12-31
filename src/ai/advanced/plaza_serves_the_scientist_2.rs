@@ -259,7 +259,7 @@ impl AdvancedAi {
         let Some((turns, city, item)) = best else {
             return;
         };
-        if std::env::var_os("X_LOG").is_some() {
+        if !self.x_rolling && std::env::var_os("X_LOG").is_some() {
             eprintln!("XPLA {pid} {} {turns:.1}", g.turn);
         }
         let _ = g.apply(pid, &Action::Produce { city, item });

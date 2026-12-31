@@ -142,6 +142,7 @@ impl AdvancedAi {
     /// Keep each pinned build at the head of its city's queue until it stands.
     pub(super) fn x_hold_the_pins(&mut self, g: &mut Game, pid: usize, idle: &[u32]) {
         let turn = g.turn;
+        let plaza_first = self.base.x_set("plaza_capital");
         self.x_pins.retain(|cid, (since, item)| {
             // The seat wants Walls or a soldier there: its defence goes first.
             let defends = g
@@ -152,6 +153,10 @@ impl AdvancedAi {
                         !matches!(unit.as_str(), "builder" | "trader" | "settler" | "scout")
                     }
                     Some(Item::Building { building }) => building.as_str().contains("wall"),
+                    // `x_plaza_soon` took the capital's queue.
+                    Some(Item::District { district, .. }) => {
+                        plaza_first && g.district_family(*district).as_str() == "government_plaza"
+                    }
                     _ => false,
                 });
             !defends
