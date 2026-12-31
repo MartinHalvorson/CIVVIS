@@ -289,7 +289,7 @@ const SOON = 300, NOW = 80;
 // first waits for the whole of the first part, which is made for that as well,
 // and everything asked after it waits behind it.
 const OPENS = new RegExp("^GET /(runtime|machine-metrics|gene-program|live-pause" +
-  "|state\\?(have=\\d+:\\d+:0:\\d+(&sight=tiles)?|painted=&viewer=[^&]*&think=0&planet=1&baked=[\\d:]+)) $" +
+  "|state\\?(have=\\d+:\\d+:0:\\d+(&sight=tiles)?(&paths=[01])?|painted=&viewer=[^&]*&think=0&planet=1&baked=[\\d:]+)) $" +
   "|^POST /(pace \\{.*\"state\":false\\}|spectator-status \\{\"paused\":false\\})$");
 // While parts are still to come: `asked`, every request so far; `rest`, the
 // arrival of the last of them; `next`, of the next; `turns`, how far a watched
@@ -408,13 +408,15 @@ async function inHalves(wasmUrl, { parts: [first, ...later], bytes, opens, turns
 // How many ms a watched world that is asked to go on from a turn
 // (`/state?have=SEED:TURN:`) is held for the next part's sake: until it is in,
 // if the parts that are in were not made for the turn, and else its share of
-// the time until then. And whatever a stage is not made for, until there is one
-// that is.
+// the time until then. (Their parts are made for a page that has the engine play
+// a turn ahead of each, `paths=1`, and one that has more of them played is that
+// much further on.) And whatever a stage is not made for, until there is one that
+// is.
 function heldFor(method, path, body) {
   if (behind && behind.staged && !(behind.opens &&= OPENS.test(`${method} ${path} ${body || ""}`))) return Infinity;
   const from = behind && method === "GET" && /^\/state\?have=\d+:(\d+):/.exec(path);
   if (!from) return 0;
-  const left = behind.turns[0] - from[1];
+  const left = behind.turns[0] - from[1] - Math.max(0, (/&paths=([2-5])\b/.exec(path)?.[1] ?? 1) - 1);
   if (left <= 0) return Infinity;
   const share = behind.due() / left - (performance.now() - behind.gone);
   if (share > 0) return share;

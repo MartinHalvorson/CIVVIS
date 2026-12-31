@@ -6014,6 +6014,29 @@ On a slow computer that is half a second, and all the while the line had been bu
   behind a flag and the section did nothing; compiled ahead, the wait from the last byte to the first move was half.
 - Closed: a fourth stage to turn 4 (30 KB more by turn 10, and one more engine to compile for).
 
+### What is counted has to be what is asked (2026-12-31)
+
+From 12:05 PT the page asks with every turn for where the units go in the next (`&paths=1`, #13451), and the engine
+plays that turn on a copy of the world. The parts were counted without it. So on `/test` a first visit's first turn
+wanted code the first part had not got: the engine stopped, waited for all five parts and began again. No check saw it,
+for each of them asks as the count does, and it was found by timing the live page against civvis.ai (turn 2 at 1,427 ms
+for 877).
+
+- The openings are counted with the request (`aheadOf`, `beta/engine_halves.mjs`), which puts 21 KB more in the first
+  part. A page of an older revision is counted as it asks.
+- The marks of a map drawn from its file are asked for without it (`withoutPaths`, `beta/shim.js`). Nobody reads that
+  answer, and the engine played a turn for it before the world could move.
+- `OPENS` lets the request through on the first stages. A visitor who has two to five turns shown is that much further
+  on in each part (`heldFor`).
+- `beta/engine_halves_test.mjs` makes the page's requests by the page's own code (`paintedQuery`) and holds the count
+  and `OPENS` against them.
+- When a first visit's world is at turn 2, medians of three over one line that everything shares:
+
+  | line | civvis.ai (`b8e54ff98`) | `/test` (`dd5aa8b62`) | with this |
+  |---|---:|---:|---:|
+  | 10 Mbit/s | 3,140 ms | not in 7 s | 2,446 ms |
+  | 100 Mbit/s | 706 ms | 1,425 ms | 669 ms |
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second

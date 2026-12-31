@@ -611,7 +611,7 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
         except Exception:
             pass
         time.sleep(0.1)
-    opening = dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json())")
+    opening = dev.evaluate("fetch('/state?painted=&viewer=x&think=0&paths=1&planet=1').then(r => r.json())")
     assert opening.get("baked") == "opening", opening
     # Its globe is whole again: twelve cells of five corners, twenty corners,
     # and nothing of how the file says them.
