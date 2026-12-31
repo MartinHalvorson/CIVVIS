@@ -76,6 +76,7 @@ local function world(set)
 	local shared = {
 		ExposedMembers = X, Players = Players,
 		Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return g.turn end,
+			GetEmergencyManager = function() return { GetEmergencyInfoTable = function(_, id) return g.crises and g.crises[id] or {} end } end,
 			GetWorldCongress = function() return { GetMeetingStatus = function() return { TurnsLeft = g.congress or 30 } end } end },
 		GameConfiguration = { IsAnyMultiplayer = function() return false end, GetStartTurn = function() return (set.start or 0) + 1 end,
 			GetValue = function() end },
@@ -559,6 +560,28 @@ check("a World Congress in between", #g.asked, n)
 g.congress, g.turn, g.active = 30, g.turn + 1, 0
 g.draws_(100)
 check("has met by then", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
+-- A special session starts an emergency between two turns: seat 1 has a new one, seat 2 the
+-- one it had, and one that the Congress still has to vote on.
+g.play(1); g.close(1); g.play(2)
+g.crises = { [2] = { { EmergencyType = 3, TargetID = 5, TurnsLeft = 9, HasBegun = true } } }
+n = #g.asked
+g.close(2)
+minors()
+check("both have a plan", heads(g, n + 1), "1@" .. g.turn + 1 .. " ahead, 2@" .. g.turn + 1 .. " ahead")
+g.crises = { [1] = { { EmergencyType = 3, TargetID = 5, TurnsLeft = 9, HasBegun = true } },
+	[2] = { { EmergencyType = 3, TargetID = 5, TurnsLeft = 8, HasBegun = true }, { EmergencyType = 4, TargetID = 5, TurnsLeft = 9, HasBegun = false } } }
+g.turn, g.active = g.turn + 1, 0
+rows = g.play(1)
+check("a new emergency breaks one", heads(g, n + 3), "1@" .. g.turn .. " undo")
+check("and is answered", rows and rows[1].verb, "NR_" .. n + 3)
+check("in the log as well", table.concat(g.log):find("emergency", 1, true) ~= nil, true)
+g.close(1); g.play(2)
+check("an old one does not", #g.asked, n + 3)
+n = #g.asked
+g.congress = 1
+g.close(2)
+g.congress, g.turn, g.active, g.crises = 30, g.turn + 1, 0, nil
+g.draws_(100)
 -- An engine that has to grow does so there: the person waits anyway.
 g.play(1); g.close(1); g.play(2)
 n = #g.asked

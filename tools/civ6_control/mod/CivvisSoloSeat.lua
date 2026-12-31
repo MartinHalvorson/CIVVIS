@@ -729,7 +729,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end
 		-- What a plan rests on, as this seat sees it. An error here means no plan.
 		local function ground(player, pid)
-			local g = { own = {}, cities = {}, wars = {}, foes = {} };
+			local g = { own = {}, cities = {}, wars = {}, foes = {}, crises = {} };
 			each(player, "GetUnits", function(unit)
 				local row = GameInfo.Units[unit:GetUnitType()];
 				local kind = row and row.UnitType or "?";
@@ -755,6 +755,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					end);
 				end
 			end
+			-- A special session of the World Congress starts one between two turns.
+			pcall(function()
+				for _, crisis in ipairs(CivvisSolo.shipped.Game.GetEmergencyManager():GetEmergencyInfoTable(pid) or {}) do
+					if crisis.HasBegun ~= false and (tonumber(crisis.TurnsLeft) or 0) >= 0 then
+						g.crises[tostring(crisis.EmergencyType) .. ":" .. tostring(crisis.TargetID)] = true;
+					end
+				end
+			end);
 			return g;
 		end
 		-- Whether one of `foes` is within `far` tiles of a unit or a city of this seat.
@@ -772,6 +780,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		local function broken(was, now)
 			for id in pairs(was.wars) do if not now.wars[id] then return "peace"; end end
 			for id in pairs(now.wars) do if not was.wars[id] then return "war"; end end
+			for id in pairs(now.crises) do if not was.crises[id] then return "emergency"; end end
 			for id, unit in pairs(was.own) do
 				local is = now.own[id];
 				if not unit.errand then
