@@ -1070,13 +1070,8 @@ impl<'a> Menu<'a> {
             self.standing().specialties + scan.foundation_specialty_count
                 >= game.city_specialty_district_capacity(city)
         });
-        // An ordinary placement offer can only narrow the city's sites.
-        // Keep the separate walk for a policy trace, which also needs the
-        // record of what was read in finding those sites.
-        let scan_has_sites = |scan: &&CitySiteScan| {
-            !scan.has_offgrid
-                && (game.host_district_plots.is_empty() || !game.query_memo.policy_reads_on.get())
-        };
+        let scan_has_sites =
+            |scan: &&CitySiteScan| game.host_district_plots.is_empty() && !scan.has_offgrid;
         let barrier = crate::name!("flood_barrier");
         let has_barrier =
             city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier);
@@ -1105,7 +1100,6 @@ impl<'a> Menu<'a> {
                     spec,
                     may_begin,
                     wants_dry_pad,
-                    self.host.plots.and_then(|plots| plots.get(&name)),
                     items,
                 );
             } else {
