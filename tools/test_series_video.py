@@ -178,6 +178,66 @@ class Cut(unittest.TestCase):
         self.assertEqual([video.video_time(made, at) for at in (4.0, 50.0, 101.0)], [4.0, 10.0, 11.0])
 
 
+class FieldReports(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.board = video.Board(table(Path(tmp.name)))
+        self.board.who = dict(enumerate(LEADERS))
+        self.board.table.won = {"turn": 9}
+        self.run = Path(tmp.name) / "game"
+        self.header = "Game Turn, Player, Land Units, corps, Armies, Naval Units, Production\n"
+
+    def write(self, run, turns):
+        logs = run / "game-logs"
+        logs.mkdir(exist_ok=True)
+        stats = logs / "Player_Stats.csv"
+        stats.write_text(self.header + "".join(
+            f"{t}, {civ}, {i + 1}, 2, 1, 4, {10 * t + i}\n"
+            for t in turns for i, (_, civ) in enumerate(LEADERS)))
+        return stats
+
+    def test_both_sides_use_the_same_completed_round_and_no_copies_of_corps(self):
+        self.write(self.run, [1, 2, 3])
+        reports = video.field_reports(self.board, [self.run])
+        self.assertEqual(reports[2], {0: (20, 5), 1: (21, 6), 2: (22, 7)})
+        self.assertFalse(self.board.row(1)["met"])
+        self.assertIsNone(self.board.row(1)["prod"])
+        self.board.table.won = None
+        self.assertEqual(video.field_reports(self.board, [self.run]), {})
+
+    def test_missing_bad_or_ambiguous_data_never_borrows_another_seats_numbers(self):
+        self.assertEqual(video.field_reports(self.board, [self.run]), {})
+        stats = self.write(self.run, [1, 2, 3])
+        valid = stats.read_text()
+        line = valid.splitlines()[4]
+        for bad in ("", line.replace(", 20", ", -1"), line.replace(", 20", ", "), line + "\n" + line):
+            stats.write_text(valid.replace(line + "\n", (bad + "\n") if bad else ""))
+            reports = video.field_reports(self.board, [self.run])
+            self.assertNotIn(0, reports.get(2, {}))
+            self.assertEqual(reports[3][0], (30, 5))
+        stats.write_text(valid.replace("Naval Units", "Other Units"))
+        self.assertEqual(video.field_reports(self.board, [self.run]), {})
+        stats.write_text(valid)
+        self.board.who[2] = self.board.who[1]
+        self.assertEqual(video.field_reports(self.board, [self.run]), {})
+
+    def test_saved_game_uses_only_the_played_turns_of_each_recording(self):
+        self.write(self.run, [1, 2, 3, 4, 5])
+        later = self.run.parent / "later"
+        later.mkdir()
+        event = '{"kind":"watch_seat_begin","turn":3,"relay_utc":"2026-12-31T10:00:00Z"}'
+        (later / "events.jsonl").write_text(event + "\n")
+        stats = self.write(later, [2, 3, 4])
+        stats.write_text(stats.read_text().replace(", 20\n", ", 77\n").replace(", 30\n", ", 99\n"))
+        reports = video.field_reports(self.board, [self.run, later])
+        self.assertEqual(reports[2][0], (20, 5))
+        self.assertEqual(reports[3][0], (99, 5))
+        self.assertNotIn(5, reports)
+        (later / "events.jsonl").write_text("")
+        self.assertFalse(video.field_reports(self.board, [self.run, later]))
+
+
 class Names(unittest.TestCase):
     def test_unmet_opponent_on_the_setup_card_from_the_checked_native_draw(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -755,6 +815,21 @@ for (const [series, game] of [[1, 17], [5, 9], [5, 10], [12, 103]]) {
     assert.equal(fields.tally.innerHTML, `CIVVIS 3<u>–</u><b>${over ? 6 : 5} RHAI</b>`);
   }
 }
+""")
+
+    def test_the_comparison_never_mixes_total_units_with_land_and_naval_counts(self):
+        self.check_map("""
+const rows = [{...civ(1, 'Japan'), units: null}, {...civ(0, 'Mali'), units: 40, prod: 701}];
+for (const r of rows) r.colors = ['#224466', '#ffffff'];
+const s = {rows, turn: 60};
+const sample = {0: [600, 12], 1: [350, 19]};
+const current = standings(s);
+assert(current.includes('UNITS') && !current.includes('L+S'));
+assert.equal(standings({...s, field: {0: [600, 12]}}), current);
+const complete = standings({...s, field: sample});
+for (const text of ['T59', 'L+S', '600', '350', '>19<', '>12<']) assert(complete.includes(text), text);
+assert(!complete.includes('701') && !complete.includes('>40<') && !complete.includes('UNITS</span><span>MIL'));
+assert.equal(standings(s), current);
 """)
 
     def test_civs_follow_known_homes_and_exit_on_defeat(self):

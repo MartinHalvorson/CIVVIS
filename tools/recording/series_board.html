@@ -54,6 +54,7 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
 #table{position:absolute;left:0;top:722px;width:1280px;height:358px;padding:4px 8px}
 .row{display:grid;grid-template-columns:44px 136px 80px 318px repeat(14,minmax(0,1fr));align-items:center;height:31px;font-size:16.5px;font-weight:700;border-radius:4px;margin-bottom:2px;text-align:center}
 .row.h{height:21px;font-size:12px;letter-spacing:.8px;color:#dfe7ea;margin:0}
+.row.h .source{float:right;margin-right:11px;color:#b9d7ea;font-weight:600;letter-spacing:0}
 .row>:nth-child(-n+4){text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:7px}
 .row.p{background:linear-gradient(90deg,var(--k) 0 578px,#0a1120 578px);box-shadow:inset 0 0 0 1px var(--k)}.row.p>:nth-child(-n+4){color:var(--i)}
 .row.gone{opacity:.55}.row .s{font-size:12.5px}.row .s b{background:#c0241d;color:#fff;border-radius:3px;padding:1px 5px}.row .who{font-size:13.5px;letter-spacing:-.1px;padding-right:6px}
@@ -529,6 +530,24 @@ function drawTurn(s) {
   $('era').textContent = s.era;
 }
 
+// The private journals count every unit. The native table counts land and naval
+// units. Switch the entire field together, or keep the normal columns.
+function standings(s) {
+  const supplied = s.field && s.rows.every(r => r.gone || s.field[r.id]);
+  const columns = supplied ? COLS.map(([label, k, color]) =>
+    [k === 'units' ? 'L+S*' : k === 'prod' ? 'PROD*' : label, k, color]) : COLS;
+  const rows = supplied ? s.rows.map(r => {
+    const [prod, units] = s.field[r.id] || [null, null];
+    return {...r, prod, units};
+  }) : s.rows;
+  const note = supplied ? '<span class="source">* T' + (s.turn - 1) + ' · L+S = land and naval units</span>' : '';
+  const best = Object.fromEntries(columns.map(([, k]) => [k, Math.max(...rows.map(r => r[k] ?? -1e9))]));
+  return '<div class="row h"><span>#</span><span>CIV</span><span>STATUS</span><span>PLAYER' + note + '</span>' + columns.map(c => `<span>${c[0]}</span>`).join('') + '</div>' +
+    rows.map((r, i) => `<div class="row p ${r.gone ? 'gone' : ''}" style="--k:${r.colors[0]};--i:${labelInk(r.colors[0])}"><span>#${i + 1}</span><span>${esc(r.name)}</span>` +
+      `<span class="s">${r.won ? '<b style="background:#c79a2b">WINNER</b>' : r.gone ? 'eliminated' : !r.met ? 'not met' : r.war ? '<b>AT WAR</b>' : 'at peace'}</span><span class="who">${esc(r.player)}</span>` +
+      columns.map(([, k, c]) => `<span style="color:${c}" class="${best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
+}
+
 function draw(s) {
   for (const p of s.plots) plots.set(p.x + ',' + p.y, p);
   W = s.width || W;
@@ -545,11 +564,7 @@ function draw(s) {
   $('diplo').textContent = s.diplomatic ? 'Diplomacy on' : 'Diplomacy off';
   $('diplo').style.color = s.diplomatic ? '#80eabe' : '';
   $('grid').innerHTML = tracker(s);
-  const best = Object.fromEntries(COLS.map(([, k]) => [k, Math.max(...s.rows.map(r => r[k] ?? -1e9))]));
-  $('table').innerHTML = '<div class="row h"><span>#</span><span>CIV</span><span>STATUS</span><span>PLAYER</span>' + COLS.map(c => `<span>${c[0]}</span>`).join('') + '</div>' +
-    s.rows.map((r, i) => `<div class="row p ${r.gone ? 'gone' : ''}" style="--k:${r.colors[0]};--i:${ink(r.colors)}"><span>#${i + 1}</span><span>${esc(r.name)}</span>` +
-      `<span class="s">${r.won ? '<b style="background:#c79a2b">WINNER</b>' : r.gone ? 'eliminated' : !r.met ? 'not met' : r.war ? '<b>AT WAR</b>' : 'at peace'}</span><span class="who">${esc(r.player)}</span>` +
-      COLS.map(([, k, c]) => `<span style="color:${c}" class="${best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
+  $('table').innerHTML = standings(s);
   for (const who of document.querySelectorAll('#table .who')) fit(who, 13.5, 11);
   drawMap(s);
   return document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(plots.size)))));
