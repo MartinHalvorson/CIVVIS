@@ -22,8 +22,7 @@
 //               game goes over to it when it comes, and never goes back. It is
 //               early for that: a browser makes its best code of what has run
 //               for a while, and does it again for another module.
-//   the third   the functions an opening calls after that, and those behind the
-//               buttons.
+//   the third   the functions an opening calls after that.
 //   the fourth  the functions that are left.
 //
 // They are fetched one after the other. `worker.js` ("an engine in parts")
@@ -55,9 +54,10 @@
 // eighteen the first part was not made for, sixteen wanted something of the
 // second before turn 11 (2026-12-25). Nor in another order: two of the eight
 // then wanted something by turns 3 and 9 (`short`). So each is played again
-// with the engine's memory in disorder, and one with the buttons pressed that
-// a visitor may press. One game well on its way is played beside them, so that
-// what a long game leans on lies together.
+// with the engine's memory in disorder, and again with the clock pressed all
+// along, which is what a visitor presses first; some with everything else that
+// may be pressed. One game well on its way is played beside them, so that what
+// a long game leans on lies together.
 //
 // Which code runs depends on the world, which is the same for every visitor,
 // and on the memory, which is not: a list of free blocks is empty here and has
@@ -316,27 +316,37 @@ export function placeNotes(wasm, first) {
 const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 
 /// By which of the limits each stretch is wanted, one more where by none, from
-/// what the worlds that were counted had run at each. What the buttons want is
-/// for the last of the limits. Of the functions, which a long game leans on
-/// (`busy`), and which had run otherwise by the first of the limits in one
-/// memory than in another, the world being the same (`restless`).
+/// what the worlds that were counted had run at each. What only the panels want
+/// is not for the first part. Of the functions, which a long game leans on
+/// (`busy`), and which are not to be cut (`restless`): those that had run
+/// otherwise by the first of the limits in one memory than in another, the world
+/// being the same, and those that a press on the clock runs more of than the
+/// openings do, since the next world, or turn, may run more of them yet.
 export function sorted(told, { first, begins }) {
   const functions = first.length - 1, level = new Uint8Array(begins.length).fill(LIMITS.length);
   const busy = new Uint8Array(functions), restless = new Uint8Array(functions), once = new Map();
+  const presses = [], unpressed = new Uint8Array(begins.length);
   for (const { long, pressed, again, marks } of told) {
     if (long) {
       marks.at(-1).calls.forEach((calls, which) => { if (calls >= BUSY) busy[which] = 1; });
       continue;
     }
     marks.forEach(({ ran }, limit) => {
-      const by = pressed ? LIMITS.length - 1 : limit;
+      const by = pressed === "panels" ? Math.max(1, limit) : limit;
       ran.forEach((yes, at) => { if (yes && level[at] > by) level[at] = by; });
     });
+    if (pressed === "clock") presses.push(marks[0].ran);
+    else if (!pressed) marks[0].ran.forEach((yes, at) => { if (yes) unpressed[at] = 1; });
     if (again === null) continue;
     const { ran } = marks[0], other = once.get(again);
     if (!other) { once.set(again, ran); continue; }
     for (let which = 0; which < functions; which++) {
       for (let at = first[which]; at < first[which + 1] && !restless[which]; at++) if (ran[at] !== other[at]) restless[which] = 1;
+    }
+  }
+  for (const ran of presses) {
+    for (let which = 0; which < functions; which++) {
+      for (let at = first[which]; at < first[which + 1] && !restless[which]; at++) if (ran[at] && !unpressed[at]) restless[which] = 1;
     }
   }
   return { level, busy, restless };
@@ -800,23 +810,27 @@ export function openingsOf(shim) {
   return worlds;
 }
 
-/// What a visitor may press in the first seconds of a world that is watched,
-/// or have pointed at, as the page asks it (web/assets/app.js, app_setup.js and
-/// app_standings.js).
-const PRESSED = [
-  ["GET", "/live-pause"], ["GET", "/runtime"], ["GET", "/machine-metrics"],
-  ["POST", "/pace", { paused: true }], ["POST", "/pace", { paused: false }],
-  ["POST", "/pace", { ms: 500 }], ["POST", "/pace", { ms: 0 }], ["POST", "/pace", { always_play_on: true }],
+/// What a visitor presses first in a world that is watched, as the page asks it
+/// (`setPace` in web/assets/app.js, `setViewPlayer` in app_setup.js): the clock,
+/// and through whose eyes. The answer is the whole world, as it is then.
+const CLOCK = [["POST", "/pace", { paused: true }], ["POST", "/pace", { paused: false }], ["POST", "/pace", { ms: 500 }], ["POST", "/pace", { ms: 0 }],
+  ["POST", "/pace", { always_play_on: true }]];
+const EYES = [["POST", "/view", { player: 1 }], ["GET", "/state?planet=1"]], EVERYONES = [["POST", "/view", { player: null }]];
+/// And what else may be pressed or pointed at (app.js, app_standings.js).
+const PANELS = [["GET", "/live-pause"], ["GET", "/runtime"], ["GET", "/machine-metrics"],
   ["GET", "/stat-sources?player=0"], ["GET", "/stat-sources?player=1&city=0"], ["GET", "/reasoning?think=0"],
-  ["GET", "/map-search-buildings"], ["GET", "/policy-effects"], ["GET", "/pedia"], ["GET", "/rules"], ["GET", "/state?planet=1"],
-  ["POST", "/view", { player: 1 }], ["POST", "/view", { player: null }]];
+  ["GET", "/map-search-buildings"], ["GET", "/policy-effects"], ["GET", "/pedia"], ["GET", "/rules"], ["GET", "/state?planet=1"]];
+/// What is asked at a turn of a world where they are pressed all along: two
+/// turns of every six are watched through one civilization's eyes.
+const pressedAt = (pressed, turn) => pressed === "panels" ? (turn % 6 === 3 ? PANELS : [])
+  : turn % 6 === 3 ? [...CLOCK, ...EYES] : turn % 6 === 5 ? EVERYONES : [];
 
-/// The openings, the front page's in three memories (one of them only as far as
-/// the first part goes) and one of them with the buttons pressed, and the world
+/// The openings, the front page's in three memories and with the clock pressed,
+/// some of them with everything else pressed, and the world
 /// tools/engine_hints.mjs counts.
 const worldsOf = (shim) => [...openingsOf(shim).flatMap((world) => world.again === undefined ? [world]
-  : [world, { ...world, stirred: 1 }, { ...world, stirred: 2, turns: LIMITS[0] }]),
-  ...openingsOf(shim).slice(0, 1).map((world) => ({ ...world, again: undefined, stirred: 1, pressed: true })), { long: true, seed: LONG.seed, turns: LONG.turns, play(ask) {
+  : [world, { ...world, stirred: 1, turns: LIMITS[0] }, { ...world, stirred: 2, turns: LIMITS[0] }, { ...world, again: undefined, stirred: 1, pressed: "clock" }]),
+  ...openingsOf(shim).filter((world) => world.again !== undefined).slice(0, 3).map((world) => ({ ...world, again: undefined, stirred: 1, pressed: "panels" })), { long: true, seed: LONG.seed, turns: LONG.turns, play(ask) {
   ask("POST", "/new", { seed: LONG.seed, num_players: 6, num_city_states: 9, width: 74, height: 46, map_script: "continents",
     map_topology: "planet", game_speed: "online", max_turns: 250, spectate: true, paused: false, force: true });
   ask("POST", "/pace", { ms: 0, paused: false });
@@ -839,10 +853,10 @@ async function playedOne({ seed, play, turns = 0, long, again = null, stirred = 
   for (let blocks = stirred ? 20 : 0; blocks; blocks--) stir();
   const mark = () => marks.push({ heard: heard.copy().digest("hex"), ...(notes && !long ? { ran: notes().ran } : {}) });
   const drawn = play(ask);
-  let turn = 0, left = pressed ? [...PRESSED] : [];
+  let turn = 0;
   if (turns) {
     turn = watched(ask, Math.min(turns, most), "&sight=tiles", drawn, (now) => {
-      for (const asked of now > 2 ? left.splice(0) : []) {
+      for (const asked of pressed ? pressedAt(pressed, now) : []) {
         // That there is no such city yet is an answer too.
         try { ask(...asked); } catch (error) { if (error instanceof WebAssembly.RuntimeError) throw error; }
       }
