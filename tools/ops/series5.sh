@@ -21,6 +21,9 @@
 # mod, `deploy/` lists and harness all come from one checkout of it. OVERLAY
 # names a branch merged on top until main has it.
 #
+# Civ VI's top bar names the game: S6 G2 is Series 6 Game 2, where RHAI writes its
+# own name (`civ6_hotseat.py --series 6 --game 2`).
+#
 # Every game is filmed (docs/SERIES.md) while the disk has FILM_ROOM_GB free. A
 # filmed game shows each CIVVIS turn and takes about twice as long. Without the
 # room the game is played all the same, and the log says so.
@@ -144,7 +147,8 @@ play() {  # the harness on the game TAG, with whatever the caller adds
     fi
     (cd "$runtime" && caffeinate -dims ${film[@]+"${film[@]}"} python3 -u tools/civ6_hotseat.py \
         --orders-bin "$CARGO_TARGET_DIR/games/civvis_orders" --genome live \
-        --fast-turns --no-notify ${watch[@]+"${watch[@]}"} --tag "$tag" "$@") >> "$root/game-$game.log" 2>&1
+        --fast-turns --no-notify ${watch[@]+"${watch[@]}"} --tag "$tag" \
+        --series "$series" --game "$game" "$@") >> "$root/game-$game.log" 2>&1
 }
 
 failures=0

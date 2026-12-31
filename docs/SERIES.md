@@ -25,6 +25,13 @@ afterwards, so start the table through `tools/recording/film_table.py`
 ([how](../tools/recording/README.md#a-series-game)). `tools/recording/series_video.py`
 turns the film and the run's folder into the finished video on the same computer.
 
+**Civ VI's top bar names the game** (operator, 2026-12-30): **S6 G2** is Series 6
+Game 2, at the right end where RHAI writes "RHAI V5". Start every series game with
+`tools/civ6_hotseat.py --series 6 --game 2`; `tools/ops/series5.sh` does it by itself,
+and `--resume` keeps it. RHAI's files are not changed: CIVVIS Control loads a later row
+for the same text. A press of the button still shows RHAI's name and release. Games
+before this have "RHAI V5" there.
+
 **Each new game plays RHAI's newest release** (operator, 2026-12-29: "we should use
 the latest version always"). Name it in the game's row and in the video's title. A
 game under way keeps the release it started with.
