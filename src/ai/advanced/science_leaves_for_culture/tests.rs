@@ -37,25 +37,19 @@ fn after(g: &Game) -> VictoryTarget {
 
 #[test]
 fn with_three_players_or_more_it_stays_whatever_is_closed() {
-    for players in [3, 4, 5, 6, 8, 10] {
-        for closed in [
-            &[][..],
-            &["religious"],
-            &["diplomatic"],
-            &["religious", "diplomatic"],
-        ] {
-            let mut g = trailing(players, "prince");
-            g.victory_conditions.religious = !closed.contains(&"religious");
-            g.victory_conditions.diplomatic = !closed.contains(&"diplomatic");
+    let lobbies = [3, 4, 5, 6, 8, 10].map(|players| (players, "prince"));
+    for (players, rung) in lobbies.into_iter().chain([(3, "king"), (6, "deity")]) {
+        for (religious, diplomatic) in [(true, true), (false, true), (true, false), (false, false)]
+        {
+            let mut g = trailing(players, rung);
+            g.victory_conditions.religious = religious;
+            g.victory_conditions.diplomatic = diplomatic;
             // Behind in technologies too, at both ends of the duel's window.
             g.players[1].techs.insert(crate::name!("mining"));
             for turn in [75, 125] {
                 g.turn = turn;
-                assert_eq!(
-                    after(&g),
-                    VictoryTarget::Science,
-                    "{players} players, {closed:?} closed, turn {turn}"
-                );
+                let lobby = format!("{players} players at {rung}, turn {turn}, Religion {religious}, Diplomacy {diplomatic}");
+                assert_eq!(after(&g), VictoryTarget::Science, "{lobby}");
             }
         }
     }
