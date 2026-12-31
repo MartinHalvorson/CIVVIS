@@ -15277,7 +15277,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 		research_tree = CivvisK.breathe(CivvisMenus.research_tree(ptechs, techVisible)),
 		civic = civic,
 		civic_progress = civic_progress,
-		civic_due = CivvisTiles.reading and CivvisTiles.reading.civic,
 		civic_tree = CivvisK.breathe(CivvisMenus.civic_tree(pculture, civicVisible)),
 		government = government,
 		used_governments = used_governments,

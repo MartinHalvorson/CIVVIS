@@ -136,12 +136,11 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
 1. The rival's agent reads its own board (`CivvisSolo.look`). It sees only what the
    rival may see, and orders nothing. The planner fills in rested units and the
    income of the turn, takes a build with one turn to go for finished and a
-   technology or civic that the turn completes for known (`foresee` in
+   technology that the turn's science completes for known (`foresee` in
    `session/ahead.rs`), and thinks. A city's next build is so chosen before any unit
    moves, as in a turn of its own; chosen afterwards, rivals trained too many
-   Builders and soldiers. With a civic it also chooses the policy cards, which the
-   game lets a rival change at no cost on that turn. Orders that rest on something
-   not finished after all are dropped (`premature`).
+   Builders and soldiers. Orders that rest on something not finished after all are
+   dropped (`premature`). A civic is not foreseen: it cost rivals 1.5% of their score.
 2. When the rival's turn opens, the agent compares what the plan rests on
    (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
    and every enemy within four tiles of them.

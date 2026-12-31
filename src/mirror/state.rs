@@ -2144,9 +2144,6 @@ pub struct StateSnapshot {
     pub civic: Option<String>,
     #[serde(default)]
     pub civic_progress: f64,
-    /// Only on a board read ahead of its turn: that turn's culture completes the civic.
-    #[serde(default)]
-    pub civic_due: bool,
     /// Complete revealed prerequisite lists from the host's active civic graph.
     /// Missing on older exporters; hidden future/shuffled nodes are never inferred.
     #[serde(default)]

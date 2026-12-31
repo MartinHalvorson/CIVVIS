@@ -113,33 +113,12 @@ fn foresee_research(board: &mut LiveMirror, state: &mut StateSnapshot) -> Option
     Some(studied)
 }
 
-/// The same for the civic that this turn's culture completes: the control mod says so
-/// (`civic_due`), since no board carries what a civic costs. The seat chooses the next one
-/// and its policy cards now. The host opens the deck on that turn only, and refuses it as
-/// long as the civic is not done.
-fn foresee_civic(board: &mut LiveMirror, state: &mut StateSnapshot) -> Option<String> {
-    let studied = state.civic.clone().filter(|_| state.civic_due)?;
-    let civic = civvis::name::Name::new(board.game.players[0].civic.as_deref()?);
-    if !board.game.foresee_finished_civic(0, civic) {
-        return None;
-    }
-    state.civic = None;
-    state.civic_progress = 0.0;
-    state.boosted_civics.retain(|boosted| *boosted != studied);
-    state.civics.push(studied.clone());
-    if let Some(window) = &mut state.policy_change {
-        (window.unlock_cost, window.made) = (Some(0.0), Some(false));
-    }
-    Some(studied)
-}
-
 /// What the early look of `turn` took for done.
 #[derive(Clone)]
 pub(super) struct Foreseen {
     turn: u32,
     builds: Vec<Build>,
     learned: Option<String>,
-    civic: Option<String>,
 }
 
 /// A city whose `build` was taken for finished, and what its queue was last `asked` for.
@@ -191,9 +170,8 @@ impl Session {
         went
     }
 
-    /// Take what the turn finishes for done ([`foresee`], [`foresee_research`],
-    /// [`foresee_civic`]), and keep what those queues were asked for before the early look
-    /// chooses anew.
+    /// Take what the turn finishes for done ([`foresee`], [`foresee_research`]), and keep
+    /// what those queues were asked for before the early look chooses anew.
     pub(super) fn foresee(&mut self, board: &mut LiveMirror, state: &mut StateSnapshot) {
         let done = foresee(board, state);
         let asked = |(city, build)| Build {
@@ -205,14 +183,13 @@ impl Session {
             turn: state.turn,
             builds: done.into_iter().map(asked).collect(),
             learned: foresee_research(board, state),
-            civic: foresee_civic(board, state),
         });
     }
 
     /// The first board after the early look: where a build taken for finished is still
     /// under way, the control mod sent no order. Forget that one was given, or the city
     /// would be taken off a build with a turn to go and the host blamed for a refusal.
-    /// The same goes for a technology or a civic that is still under study.
+    /// The same goes for a technology that is still under study.
     ///
     /// That board can be the early one of the next turn, so an early look that is taken
     /// back leaves this to the one that follows it.
@@ -233,12 +210,6 @@ impl Session {
         };
         if foreseen.learned.is_some() && foreseen.learned == state.research {
             unsent("research", None);
-        }
-        if foreseen.civic.is_some() && foreseen.civic == state.civic {
-            // As `premature` in CivvisSoloSeat.lua.
-            for kind in ["civic", "policy_deck", "policy", "government"] {
-                unsent(kind, None);
-            }
         }
         for Build { city, build, asked } in foreseen.builds {
             let goes_on = (state.cities.iter())

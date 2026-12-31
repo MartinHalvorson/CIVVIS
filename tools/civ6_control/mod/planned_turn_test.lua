@@ -133,11 +133,6 @@ do
 	F.foreseen = true
 	check("the next technology is not asked for", held({ kind = "research", verb = "TECH_WRITING" }) == true, true)
 	check("the next civic is", held({ kind = "civic", verb = "CIVIC_CRAFTSMANSHIP" }) == true, false)
-	CivvisSolo.unfinished = { civic = true }
-	for _, kind in ipairs({ "civic", "policy_deck", "policy", "government" }) do
-		check(kind .. " waits for the civic", held({ kind = kind, verb = "X" }) == true, true)
-	end
-	check("a technology does not", held({ kind = "research", verb = "X" }) == true, false)
 	CivvisSolo.unfinished = {}
 	check("one that is learned", held({ kind = "research" }) == true, false)
 	CivvisSolo.unfinished, F.current = { research = true }, 1

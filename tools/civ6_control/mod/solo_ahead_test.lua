@@ -65,9 +65,7 @@ local function world(set)
 			GetUnits = function() return members(g.units[id]) end, GetCities = function() return members(g.cities[id]) end,
 			GetTechs = function() return { GetResearchingTech = function() return g.research[id] end, GetResearchCost = function() return 100 end,
 				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end } end,
-			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end,
-				GetCultureCost = function() return 100 end, GetCulturalProgress = function() return g.cultured or 0 end,
-				GetCultureYield = function() return 10 end } end,
+			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end } end,
 			GetInfluence = function() return { GetTokensToGive = function() return g.envoys or 0 end } end,
 			GetGovernors = function() return { GetGovernorPoints = function() return g.titles or 0 end } end,
 			GetDiplomacy = function() return {
@@ -346,15 +344,6 @@ do
 	stands("late, one more tech", function() g.research[1], g.studied = 7, 90 end)
 	stands("late, a tech that is not done after all", function() g.studied = 80 end)
 	check("no order for the next one", seat.CivvisSolo.unfinished.research, true)
-	-- The same for a civic.
-	stands("late, a civic with a turn to go", function() g.cultured = 90 end)
-	stands("late, it is done and brings a title", function() g.civic, g.titles = -1, 2 end)
-	check("the order for the next civic goes out", seat.CivvisSolo.unfinished.civic, nil)
-	stands("late, the next one", function() g.civic, g.cultured = 5, 90 end)
-	stands("late, it is not done after all", function() g.cultured = 0 end)
-	check("no order for its successor", seat.CivvisSolo.unfinished.civic, true)
-	stands("late, nothing of it left", function() g.civic = 4 end)
-	check("nothing to hold back", seat.CivvisSolo.unfinished.civic, nil)
 	stands("late, an offer", function() g.offer = 2 end, "offers")
 	g.offer = 1
 	stands("late, nothing", function() end, "offers")
