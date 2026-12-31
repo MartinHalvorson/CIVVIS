@@ -213,7 +213,8 @@ class RecordTest(unittest.TestCase):
         def won(name):
             return {"by_player": {"players": [{"kind": "civvis", "name": name}], "winner": name}}
 
-        for old, current in (("HolyRoller", "LeapOfFaith"), ("TouristTrap", "CultureShock")):
+        for old, current in (("HolyRoller", "LeapOfFaith"), ("TouristTrap", "CultureShock"),
+                             ("MoonshotMaven", "MoonshotFactory")):
             self.assertEqual(t13.tally([won(old), won(current)]),
                              [{"name": current, "kind": "civvis", "games": 2, "seats": 2, "wins": 2}])
 

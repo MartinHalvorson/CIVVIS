@@ -48,6 +48,7 @@ ENGINES = {"RULESET_STANDARD": "b", "RULESET_EXPANSION_1": "r", "RULESET_EXPANSI
 # What the scripts and the stand-in read. One that a ruleset lacks stays nil, as in the game.
 TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Government_SlotCounts GovernmentSlots
     Policies ObsoletePolicies Buildings BuildingReplaces BuildingPrereqs MutuallyExclusiveBuildings
+    Building_GreatWorks GreatWork_ValidSubTypes
     Building_YieldChanges Districts DistrictReplaces Projects ProjectPrereqs Units Improvements
     Improvement_ValidTerrains Improvement_ValidFeatures Terrains Features Yields Religions Victories Modifiers
     GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses

@@ -7067,6 +7067,61 @@ fn bbg_governor_promotions_and_league_trade_switches_translate_cleanly() {
         .is_none(),
         "strategic trade must be skipped under no_trading_strategics"
     );
+    state.seat.no_trading_strategics = None;
+    state.seat.no_trading_luxuries = Some(true);
+    let mut lux_offer = civvis::game::DealItems::default();
+    lux_offer.resources.insert("wine".into(), 1);
+    assert!(
+        translate(
+            &Action::Trade {
+                player: 1,
+                offer: Box::new(lux_offer),
+                request: Box::new(civvis::game::DealItems {
+                    gold: 50.0,
+                    ..Default::default()
+                }),
+            },
+            &mirror,
+            &state,
+        )
+        .is_none(),
+        "luxury trade must be skipped under no_trading_luxuries"
+    );
+    state.seat.no_trading_luxuries = None;
+    state.seat.no_trading_agreements = Some(true);
+    assert!(
+        translate(
+            &Action::Trade {
+                player: 1,
+                offer: Box::new(civvis::game::DealItems {
+                    gold: 20.0,
+                    ..Default::default()
+                }),
+                request: Box::new(civvis::game::DealItems {
+                    open_borders: true,
+                    ..Default::default()
+                }),
+            },
+            &mirror,
+            &state,
+        )
+        .is_none(),
+        "open borders trade must be skipped under no_trading_agreements"
+    );
+    state.seat.no_trading_agreements = None;
+    state.seat.no_trading_all = Some(true);
+    assert_eq!(
+        append_aid_gift_order(&state, &mut Vec::new()),
+        Some("aid_gift_hold:trade_banned")
+    );
+    assert_eq!(
+        append_luxury_buy_order(&state, &mut Vec::new()),
+        Some("luxury_buy_hold:trade_banned")
+    );
+    assert_eq!(
+        append_captive_ransom_at_budget(&state, &mut Vec::new(), None, 500),
+        Some("ransom_hold:trade_banned")
+    );
 }
 
 #[test]

@@ -315,6 +315,20 @@ One thing the ribbon did that the masthead had better keep doing: it was how a
 watcher took a seat. It still is — the standings table's own **Watch as**
 button on each row, which is the action the discs were posting.
 
+The transport is three rows. **New game** and **Pause** come first. The **Speed
+Ceiling** is under them: *None* plays as fast as the computer can, and every
+other choice is a cap. The last row takes the simulation to another turn:
+**−era**, **−10**, **−1**, **+1**, **+10** and **+era**. Going back puts the
+world as it was on the table and plays the same turns again from there, to the
+same result. −era goes to the first turn of the era and, from that turn, to the
+era before; +era plays until the next era begins. Whether the simulation is
+playing or paused stays as it was, and **Pause** stops a skip that is under way.
+The engine keeps the world as it stood on a few recent turns, on every
+twentieth turn and at the start of every era (`src/server/watched.rs`), so a
+long game's far past takes a moment to play up to. The buttons are not on a
+page that mirrors a live Civilization VI game, whose turns are not CIVVIS's to
+take back.
+
 ## The Empire panel
 
 Civ 6 keeps its standing decisions on a launch bar. So does this: a rail of
@@ -683,7 +697,7 @@ are, from the left:
   army goes on to their cities and to any Free City. A survivor that has run out
   of Gold sets cities to earning it first, and a Giant Death Robot is built for a
   city that mountains and cliffs keep soldiers out of, and jumps in.
-  A team left together counts as one civilization. **Restart sim** still ends
+  A team left together counts as one civilization. **New game** still ends
   it early. The button is not offered when one civilization already owns every
   city.
 - **Always on**, to the right of **Play On**, does the same after every
@@ -698,7 +712,7 @@ are, from the left:
 - **Next Game** starts the next world at once.
 
 Leaving the screen alone starts the next world when the count reaches zero;
-**Next Game** and **Restart sim** start one at once.
+**Next Game** and **New game** start one at once.
 
 A human finale retains three ways to keep the same map, seed, and empires from
 the turn on which victory was declared:

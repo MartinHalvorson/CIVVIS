@@ -29,22 +29,22 @@ turns the film and the run's folder into the finished video on the same computer
 the latest version always"). Name it in the game's row and in the video's title. A
 game under way keeps the release it started with.
 
-| | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) |
-|---|---|---|---|---|---|
-| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 |
-| Players | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI |
-| Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself |
-| CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
-| RHAI level | 4, Prince | 4, Prince | 6, Emperor | 7, Immortal | 6, Emperor |
-| RHAI release | v5.222 Beta | v5.222 Beta | v5.222 Beta | v5.224 Beta | v5.224 Beta (Games 1 to 6), v5.227 Beta (from Game 7) |
-| Map | Small Continents | Small Continents | Small Continents | Large Pangaea | Large Pangaea |
-| Speed, last turn | Online, 250 | Online, 250 | Quick, 330 | Online, 250 | Online, 250 |
-| City-states | 9 | 9 | 9 | 15 | 15 |
-| Barbarians | yes | yes | yes | no | no |
-| Victories off | none | none | none | Diplomatic | Diplomatic |
-| League mods | none | none | none | BBG, BBM, MPH | BBG, BBM, MPH |
-| Seats | CIVVIS first | CIVVIS first | drawn | drawn | drawn |
-| Result, CIVVIS first | 13 to 4 | 11 to 0 | 9 to 1 | 0 to 3 | see below |
+| | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) | [Series 6](#series-6) |
+|---|---|---|---|---|---|---|
+| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 | from Dec 30 |
+| Players | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI |
+| Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself | each for itself |
+| CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
+| RHAI level | 4, Prince | 4, Prince | 6, Emperor | 7, Immortal | 6, Emperor | 4, Prince |
+| RHAI release | v5.222 Beta | v5.222 Beta | v5.222 Beta | v5.224 Beta | v5.224 Beta (Games 1 to 6), v5.227 Beta (from Game 7) | v5.227 Beta |
+| Map | Small Continents | Small Continents | Small Continents | Large Pangaea | Large Pangaea | Large Pangaea |
+| Speed, last turn | Online, 250 | Online, 250 | Quick, 330 | Online, 250 | Online, 250 | Online, 250 |
+| City-states | 9 | 9 | 9 | 15 | 15 | 15 |
+| Barbarians | yes | yes | yes | no | no | no |
+| Victories off | none | none | none | Diplomatic | Diplomatic | Diplomatic |
+| League mods | none | none | none | BBG, BBM, MPH | BBG, BBM, MPH | BBG, BBM, MPH |
+| Seats | CIVVIS first | CIVVIS first | drawn | drawn | drawn | drawn |
+| Result, CIVVIS first | 13 to 4 | 11 to 0 | 9 to 1 | 0 to 3 | see below | see below |
 
 Prince gives neither side a difficulty bonus. Above it, RHAI's seats get the
 computer's usual ones. RHAI also gives its seats discounts of its own at every
@@ -147,7 +147,7 @@ set.
 **The draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
 seat, and each seat plays one of its five at random. The five CIVVIS seats and who
 sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
-HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven and SiegeTheDay. SwingVote sits out, because
+HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven (now MoonshotFactory) and SiegeTheDay. SwingVote sits out, because
 the Diplomatic Victory is off.
 
 **From Series 5 Game 7 on**, `tools/civ6_hotseat.py --league ffa` installs
@@ -173,7 +173,7 @@ the viewer.
 
 Leaders are the game's own names without `LEADER_`. A bold word marks a CIVVIS seat
 and its strategy: **Jack** is JackOfAllTrades, **Holy** HolyRoller (now LeapOfFaith), **Tourist**
-TouristTrap (now CultureShock), **Moonshot** MoonshotMaven, **Siege** SiegeTheDay, **Swing** SwingVote.
+TouristTrap (now CultureShock), **Moonshot** MoonshotMaven (now MoonshotFactory), **Siege** SiegeTheDay, **Swing** SwingVote.
 
 ### Series 1
 
@@ -272,3 +272,15 @@ including any the game declined.
 | 7 | `11ccfb71e` | -1967619967 | 0 KUBLAI_KHAN_CHINA **Holy** · 1 LADY_TRIEU **Tourist** · 2 BARBAROSSA · 3 ROBERT_THE_BRUCE · 4 SEONDEOK · 5 AMANITORE **Jack** · 6 POUNDMAKER · 7 MANSA_MUSA **Siege** · 8 JOAO_III · 9 GILGAMESH **Moonshot** | RHAI v5.227, Korea, Science, turn 165 (no film) |
 | 8 | `d91735927` | 1303034113 | 0 QIN_ALT **Moonshot** · 1 AMBIORIX · 2 GILGAMESH **Holy** · 3 CHANDRAGUPTA · 4 TAMAR · 5 ELEANOR_ENGLAND · 6 SALADIN **Jack** · 7 HARALD_ALT **Tourist** · 8 JAYAVARMAN **Siege** · 9 HOJO | RHAI v5.227, Georgia, Culture, turn 157 |
 | 9 | `867af36cc2` | -1809643903 | 0 ELEANOR_FRANCE **Moonshot** · 1 AMBIORIX **Tourist** · 2 JADWIGA · 3 SIMON_BOLIVAR **Holy** · 4 HAMMURABI · 5 MONTEZUMA · 6 T_ROOSEVELT · 7 MANSA_MUSA **Jack** · 8 KRISTINA · 9 PACHACUTI **Siege** | CIVVIS JackOfAllTrades, Science, turn 141 (vs RHAI v5.227) |
+
+### Series 6
+
+Three games, asked for by the operator on 2026-12-30: Series 5's table with RHAI at
+level 4, Prince, the same as CIVVIS. So neither side has a difficulty bonus, and RHAI
+keeps the discounts it gives its own seats at every level. Everything else is Series 5
+as it is from Game 7 on, its [lobby](#the-lobby-of-series-4-and-5) included:
+`SERIES=6 LAST_GAME=3 tools/ops/series5.sh 1`. Each game plays the newest `main` at
+its start. The games run on `mbp-m5-max-128`.
+
+| Game | Build | Map seed | Seats (0 first) | Winner |
+|---:|---|---:|---|---|

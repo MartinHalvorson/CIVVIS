@@ -95,6 +95,28 @@ pub(super) fn anti_air_item(g: &Game, item: &Item) -> bool {
 }
 
 impl AdvancedAi {
+    /// Whether any war enemy of `pid` currently fields a Bomber detected by `pid`.
+    fn hostile_enemy_fields_bombers(g: &Game, pid: usize) -> bool {
+        if g.war_mask_cached(pid) == Some(0) {
+            return false;
+        }
+        g.units.values().any(|unit| {
+            unit.owner != pid
+                && unit.hp > 0
+                && g.is_at_war(pid, unit.owner)
+                && g.rules.units[unit.kind].promotion_class == "air_bomber"
+                && g.unit_detected_by(unit, pid)
+        })
+    }
+
+    /// Whether `city` stands an unpillaged Spaceport district.
+    fn city_has_active_spaceport(g: &Game, city: &crate::game::City) -> bool {
+        city.districts.iter().any(|(district, pos)| {
+            g.district_family(*district) == "spaceport"
+                && g.map.get(*pos).is_some_and(|tile| !tile.pillaged)
+        })
+    }
+
     /// Whether a hostile bomber we can see reaches `pos` from its air base.
     pub(super) fn hostile_bomber_reaches(g: &Game, pid: usize, pos: Pos) -> bool {
         if g.war_mask_cached(pid) == Some(0) {
@@ -163,17 +185,20 @@ impl AdvancedAi {
             return None;
         }
         let reached = Self::hostile_bomber_reaches(g, pid, city.pos);
+        let capital = city.is_capital && city.original_owner == pid;
+        let air_war_pad_or_capital = self.plays_planning_rules()
+            && Self::hostile_enemy_fields_bombers(g, pid)
+            && (Self::city_has_active_spaceport(g, city) || (auto_armed && capital));
         if auto_armed {
             // Auto-arming the blind wartime-capital clause without a hostile
-            // bomber in range diverted Spaceport capitals into preventive
-            // Anti-Air Guns during non-air wars, delaying Space launches 1-4
-            // turns across Default and Live Series 4 benchmarks. Auto-arm only
-            // when a visible hostile bomber actually reaches the city; explicit
-            // opt-in preserves the full wartime-capital rule.
-            return reached.then_some(true);
+            // bomber on the board diverted Spaceport capitals into preventive
+            // Anti-Air Guns during non-air wars. Cover reached cities, plus
+            // active Spaceports and our original capital once a war enemy is
+            // actually detected fielding bombers.
+            return (reached || air_war_pad_or_capital).then_some(reached);
         }
-        let capital = city.is_capital && city.original_owner == pid;
-        (reached || (capital && g.at_war_with_a_major(pid))).then_some(reached)
+        (reached || air_war_pad_or_capital || (capital && g.at_war_with_a_major(pid)))
+            .then_some(reached)
     }
 
     /// The anti-air unit `cid` would start and its build turns: the
@@ -345,6 +370,10 @@ impl AdvancedAi {
         {
             let why = if reached {
                 "a hostile bomber we can see reaches it"
+            } else if Self::city_has_active_spaceport(g, &g.cities[&cid])
+                && !(g.cities[&cid].is_capital && g.cities[&cid].original_owner == pid)
+            {
+                "our active Spaceport city, at war with a bomber power"
             } else {
                 "our original capital, at war with a major"
             };

@@ -624,6 +624,7 @@ const PAGE_ADDRESS =
 // (operator: "change random ai charts to unreviewed gen AI charts"), and its
 // address followed the name.
 const MOVED = {
+  "battle-civvis-ai-in-civ-6": "steam-mod-civvis-ai-fix",
   research: "charts/win-analytics",
   performance: "charts/civvis-performance",
   interpretability: "charts/ai-interpretability",

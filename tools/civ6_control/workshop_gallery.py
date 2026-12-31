@@ -29,7 +29,7 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
      "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost."),
     ("HammerTime", "Industry", "#f0b756",
      "Builds Mines, Workshops, and Factories first, then channels high Production into an open victory."),
-    ("MoonshotMaven", "Science", "#5fa8ff",
+    ("MoonshotFactory", "Science", "#5fa8ff",
      "Prioritizes Campuses, industry, and Spaceports to race straight through space projects."),
     ("CultureShock", "Culture", "#f28b50",
      "Builds a cultural core, Theater Squares, and Great Works to push Tourism."),
@@ -443,6 +443,7 @@ def card_eight_strategies() -> str:
         "HammerTime": "ProdMaxxer",
         "CultureShock": "TouristTrap",
         "LeapOfFaith": "HolyRoller",
+        "MoonshotFactory": "MoonshotMaven",
     }
     cards = []
     for name, role, color, desc in STRATEGIES:
@@ -690,7 +691,7 @@ def card_in_game_tools() -> str:
             </div>
             <div class="tooltip">
               <div class="tooltip-name">Trajan (Rome)</div>
-              <div class="tooltip-ai">Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven</div>
+              <div class="tooltip-ai">Lv 4 (Prince, no bonuses) CIVVIS MoonshotFactory</div>
               <div class="tooltip-meta">Hovered leader portrait · Top-right diplomacy ribbon</div>
             </div>
           </div>

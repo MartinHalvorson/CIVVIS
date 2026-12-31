@@ -92,3 +92,27 @@ fn earlier_steps_of_the_same_unit_are_not_read_twice() {
     assert_eq!(reader.steps_before(&more, 35, &first), vec![(1, 0)]);
     assert_eq!(reader.steps_before(&more, 35, &second), vec![(3, 0)]);
 }
+
+#[test]
+fn next_hop_origin_tracks_unconsumed_departure_hex_across_trails() {
+    let trails = [
+        trail(7, 35, &[(0, 0), (1, 0)]),
+        trail(7, 35, &[(2, 0), (1, 0)]),
+    ];
+    let mut reader = Reader::default();
+    assert_eq!(reader.next_hop_origin(&trails, 35, 7), Some((0, 0)));
+    let hop = Action::Move {
+        unit: 7,
+        to: (1, 0),
+    };
+    assert!(reader.steps_before(&trails, 35, &hop).is_empty());
+    // After an intervening melee capture moved unit 7 onto (2, 0), the next
+    // walked trail departs from (2, 0).
+    assert_eq!(reader.next_hop_origin(&trails, 35, 7), Some((2, 0)));
+    let back = Action::Move {
+        unit: 7,
+        to: (1, 0),
+    };
+    assert!(reader.steps_before(&trails, 35, &back).is_empty());
+    assert_eq!(reader.next_hop_origin(&trails, 35, 7), None);
+}

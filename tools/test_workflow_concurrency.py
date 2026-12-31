@@ -74,12 +74,6 @@ ENDS_AT_THE_NEXT_PUSH = ("true", "${{ github.event_name == 'pull_request' }}")
 #: read holds one of the runners every gate shares: on 2026-12-26 `wasm-qualify`
 #: was here in all but name, at 172 runs of twelve minutes in six hours.
 LEFT_TO_FINISH = {
-    "cloudflare-usage-auto-3h.yml":
-        "On a pull request only when the check itself changes: 4 runs in a day, 76 s the longest.",
-    "live-decisions.yml":
-        "On a pull request only when the check itself changes: 1 run in a day.",
-    "wasm-paired-cost.yml":
-        "On a pull request only when the comparison itself changes: no run in a day.",
     "site-rehearsal.yml":
         "Its jobs are the publish workflow's, and the group there ends a rehearsal at the next push.",
 }

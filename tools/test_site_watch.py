@@ -54,6 +54,18 @@ class TheLook(Site):
             with self.subTest(path=path), mock.patch.dict(self.pages, {path: 503}):
                 self.assertIn("503", watch.look("o/r")[name])
 
+    def test_the_original_setup_link_can_move_to_the_steam_mod_page(self):
+        for location in ("/" + watch.STEAM_MOD, watch.SITE + watch.STEAM_MOD):
+            with mock.patch.object(watch, "get", side_effect=[
+                (301, b"", location), (200, PAGES[watch.DOWNLOADS], "")
+            ]) as get:
+                watch.download_page("o/r")
+                get.assert_called_with(watch.STEAM_MOD)
+        for answer in [(301, b"", "/home/"), (200, b"no files", ""), (404, b"", "")]:
+            with mock.patch.object(watch, "get", side_effect=[(301, b"", "/" + watch.STEAM_MOD), answer]):
+                with self.assertRaises(ValueError):
+                    watch.download_page("o/r")
+
     def test_a_page_in_place_of_the_engine_is_seen(self):
         self.pages["civvis.wasm?v=2c3d"] = b"<!DOCTYPE html>"
         self.assertEqual(list(watch.look("o/r")), ["The game's engine"])

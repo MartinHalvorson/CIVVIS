@@ -629,6 +629,17 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             out
         }),
 
+        // The page reads the world it has got to with its next `/state`, which
+        // names the frame it holds: the marks of that frame's tiles say
+        // which ones the turns in between have changed.
+        ("POST", "/seek") => with_session(|session| {
+            let (out, moved) = crate::routes::seek(session, &parsed);
+            if moved {
+                FRAME_SEQUENCE.with(|sequence| sequence.set(sequence.get().wrapping_add(1)));
+            }
+            out
+        }),
+
         ("POST", "/debug") => with_session(|session| {
             // Closing a split: the half that is kept becomes this session.
             if let Some(pane) = super::panes::adopts(&parsed) {

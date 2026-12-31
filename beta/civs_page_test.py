@@ -2123,7 +2123,7 @@ class Drawn(unittest.TestCase):
                              "Lv 8 Deity games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. See how CIVVIS tests this in self-play.")
             levers_note = self.dev.evaluate("document.querySelector('#civ-levers details.fine').innerHTML")
             self.assertIn("zero-bonus CIVVIS", levers_note)
-            self.assertIn("../../battle-civvis-ai-in-civ-6/#bonus-levels", levers_note)
+            self.assertIn("../../steam-mod-civvis-ai-fix/#bonus-levels", levers_note)
             self.assertIn("../elo-rankings/", levers_note)
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(

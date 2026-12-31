@@ -889,9 +889,9 @@ class TurnLookups(unittest.TestCase):
     let state = world;
     let tileSightCalls = 0;
     function tileSight() { tileSightCalls++; return {visible: new Set(state.visible.map(key))}; }
-    const focused = {matches: s => s === "[data-hud-pace], [data-hud-fog]" && focused.isPace};
+    const focused = {matches: s => s === "[data-hud-fog]" && focused.isFog};
     const document = {activeElement: null};
-    let hudPaceHeldOpen = function () { return null; };
+    let hudFogHeldOpen = function () { return null; };
     """
 
     def run_lookups(self, steps: str):
@@ -912,9 +912,9 @@ class TurnLookups(unittest.TestCase):
 
     def test_a_pace_menu_is_open_only_when_it_has_the_focus(self):
         out = self.run_lookups(
-            "const seen = [hudPaceHeldOpen()];"
-            " document.activeElement = focused; focused.isPace = false; seen.push(hudPaceHeldOpen());"
-            " focused.isPace = true; seen.push(hudPaceHeldOpen());"
+            "const seen = [hudFogHeldOpen()];"
+            " document.activeElement = focused; focused.isFog = false; seen.push(hudFogHeldOpen());"
+            " focused.isFog = true; seen.push(hudFogHeldOpen());"
             " console.log(JSON.stringify(seen));")
         self.assertEqual(out, [False, False, True])
 
@@ -2706,7 +2706,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const isBattlefieldMapScript = () => false, SPEC = false, autoplaying = false, debuggerView = () => false;\n"
             "const RULES = { techs: { pottery: { unlocks: [{id: 'granary'}] }, writing: { unlocks: [{id: 'campus'}] } } };\n"
             "const state = { players: [] };\n"
-            "const tipEl = { hidden: true, style: {}, offsetWidth: 100, offsetHeight: 40,\n"
+            "const tipEl = { hidden: true, style: { setProperty() {} }, offsetWidth: 100, offsetHeight: 40,\n"
             "  set innerHTML(v) { tipWrites++; } };\n"
             "const cursorEl = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };\n"
             "const sectionEl = { querySelector: () => tipEl, getBoundingClientRect: () => ({left:0, top:0, width:400, height:300}) };\n"
@@ -2725,10 +2725,10 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             # Hover when charts are closed -> 0 querySelector calls!
             "gameStatsHover({ target: { closest: () => null } });\n"
             "const qsWhenClosed = qsCalls;\n"
-            # Hover when charts are open -> binary search + dedupes identical (row.id, index) writes!
-            "gameStatsView = { turns: [1, 10, 20, 30, 40], rows: [{ id: 0, civ: 'Rome', science: [1,2,3,4,5], production: [1,2,3,4,5], culture: [1,2,3,4,5], gold: [1,2,3,4,5], faith: [1,2,3,4,5], cities: [1,1,2,2,3] }] };\n"
+            # Hover when charts are open -> binary search + dedupes identical (chart, index) writes!
+            "gameStatsView = { turns: [1, 10, 20, 30, 40], charts: GAME_STATS_CHARTS, rows: [{ id: 0, civ: 'Rome', science: [1,2,3,4,5], production: [1,2,3,4,5], culture: [1,2,3,4,5], gold: [1,2,3,4,5], faith: [1,2,3,4,5], cities: [1,1,2,2,3] }] };\n"
             "gameStatsFrame = { left: 0, right: 100 };\n"
-            "const chartEl = { closest: () => ({ dataset: { player: '0' } }), getBoundingClientRect: () => ({ left: 0, top: 0 }) };\n"
+            "const chartEl = { closest: () => ({ dataset: { chart: 'science' } }), getBoundingClientRect: () => ({ left: 0, top: 0 }) };\n"
             "gameStatsHover({ clientX: 50, clientY: 50, target: { closest: () => chartEl } });\n"
             "gameStatsHover({ clientX: 51, clientY: 55, target: { closest: () => chartEl } });\n"
             "const writesSameTurn = tipWrites;\n"

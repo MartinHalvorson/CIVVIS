@@ -435,6 +435,7 @@
 "turn_stats[*].player": "history",
 "turn_stats[*].production": "history",
 "turn_stats[*].science": "history",
+"turn_stats[*].score": "history",
 "turn_stats[*].turn": "history",
 "turn_structure": "setup",
 "unit_move_trails[*].owner": "history",

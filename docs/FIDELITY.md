@@ -4095,6 +4095,16 @@ order it froze them, and a gap the freezing left at the pole then opens outward.
 Here each rise takes as much ice from each pole as its layer had there, and
 takes it from the equator's side: whatever is nearer the equator goes first.
 
+And so is what the ice may cover (2026-12-30). The game's ice lies on the sea
+and nothing else. Here each pole of a generated world has an even chance of a
+landmass under its ice, from 30% to 70% of the cap in size. It is not on the
+map, in the page or in what an agent is told until the ice above it melts, and
+it keeps a tile of water from all other land, so no coast gives it away. Then it
+is bare tundra of no continent, with a coast round it, open to walk on and to
+settle. The Earth maps have none, for what is under their ice is known, nor do
+mirror worlds. The land is drawn last and from a copy of the random stream, so
+a seed makes the world it always made.
+
 Over 20 Small worlds at Standard World Age, as the script hands them over: land
 46% of the map (Continents 35%), Hills 27% of the land (24%), Mountains 6% (7%),
 Snow and Tundra 20% (13%). Volcanoes, lakes, rivers, cliffs, coastal lowlands and

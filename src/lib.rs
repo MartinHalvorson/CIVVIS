@@ -56,7 +56,7 @@ pub use civvis_rules::{
     city_states, civ6, great_person_words, historical_scenarios, leader_roster, leaders, mods,
     pedia, rules, setup, shown_names, validate,
 };
-pub use civvis_runtime::{parallel, valuenet};
+pub use civvis_runtime::{parallel, sha256, valuenet};
 pub use civvis_world::world;
 
 /// Whether every crate of the engine was compiled in `checkout`, the
@@ -139,7 +139,7 @@ pub mod host_tactics;
 pub mod mirror;
 pub mod obs;
 pub mod odds;
-mod per_rules;
+pub(crate) use civvis_rules::per_rules;
 pub mod protocol;
 /// Rival declaration pace, RHAI army scaling, and diplomatic mood harness
 /// shared by `gene_screen` and `decision_corpus`.
