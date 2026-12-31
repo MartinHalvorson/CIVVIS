@@ -441,7 +441,9 @@ do
 			if open then
 				-- Its agent reads its own board in these draws.
 				if open.reading then return; end
-				ahead(open.turn, 0.010, open.seat);
+				-- As long as a rival's own planning may take of a draw (`window`). A
+				-- person whose turns take ten seconds leaves most plans to this part.
+				ahead(open.turn, 0.018, open.seat);
 			else
 				local turn, me = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
 				if type(turn) ~= "number" or not me or me < 0 or workers[me] or not Players[me]:IsTurnActive() then
