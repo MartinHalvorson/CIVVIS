@@ -709,13 +709,15 @@
   #homelink:hover, #otherlink:hover, .home-menu > [href*="charts/"]:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }
   #watchlink { color: #17130c; border-color: #efd184; background: linear-gradient(145deg, #dec176, #aa7d30); }
   #watchlink:hover { color: #000; border-color: #fff3c9; background: linear-gradient(145deg, #f0d68e, #c0913c); }
-  /* Match the red Steam link on the setup and chart pages. */
+  /* The Steam link is Steam's button blue, the same as on the setup and
+     chart pages (operator, 2026-12-30: "make steam mod civvis ai fix button
+     on civvis.ai the blue steam color"; red until then). */
   #civ6betalink {
-    color: #fff3e8; border-color: #c9d1d8;
-    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;
-    box-shadow: 0 0 6px rgba(225, 50, 55, 0.5);
+    color: #fff; border-color: #66c0f4;
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0) border-box;
+    box-shadow: 0 0 6px rgba(71, 191, 255, 0.5);
   }
-  #civ6betalink:hover { color: #fff; border-color: #fff; background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }
+  #civ6betalink:hover { color: #fff; border-color: #fff; background: linear-gradient(90deg, #2352d6 35%, #2480de) border-box; }
   /* AI Debugger ends in a little green bug (operator, 2026-11-26: "maybe
      add a green little bug to the end of ai debugger if theres space"), the
      same bug as on the pages. It is drawn here rather than written in the
