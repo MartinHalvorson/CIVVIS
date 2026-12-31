@@ -20,6 +20,12 @@
 //! friendship with the person, soldiers at home against the Missionaries, and
 //! war at the first city that turns. With that it was 2.
 //!
+//! Up to four players the other seats still fought that crusade: a small table
+//! answered every founder, and the last of our own seats went to war with ours.
+//! Since 2026-12-31 they leave it alone there too, as larger tables did
+//! ([`AdvancedAi::is_our_tables_faith`]). A strong person won 187 of 300 games
+//! before and 128 with it.
+//!
 //! It holds beside two people too, where computers outnumber them: with six
 //! players two such seats won 94 of 120 games without the rule and 77 with it.
 //! With four they won 98 and 104, so there it is off.
@@ -30,6 +36,7 @@
 //! unless the seats are told that they are all ours (`a_race_each.rs`). A seat
 //! with a religion already keeps it.
 
+use super::adaptive_early_victory::CRUSADE_MAJORS;
 use super::*;
 
 impl AdvancedAi {
@@ -61,11 +68,15 @@ impl AdvancedAi {
     /// Whether a religion `rival` founded is the one our own table plays for: this
     /// seat was told its table, one at it plays for Religion, and every computer
     /// seat is of that table. Where Civilization VI plays some of the rivals itself
-    /// a founder may be one of those, so there it is nobody's.
+    /// a founder may be one of those, so there it is nobody's. Our own games tell
+    /// no seat its table; see [`Self::is_a_free_seat_beside_a_person`].
     pub(super) fn is_our_tables_faith(&self, g: &Game, rival: usize) -> bool {
-        let told = self.table_seats.len();
-        if !self.table_has_one_faith || told < 2 || g.is_human_seat(rival) {
+        if !self.table_has_one_faith || g.is_human_seat(rival) {
             return false;
+        }
+        let told = self.table_seats.len();
+        if told < 2 {
+            return self.is_a_free_seat_beside_a_person(g, rival);
         }
         let majors = || g.players.iter().filter(|p| p.is_major());
         let people = majors().filter(|p| g.is_human_seat(p.id)).count();
@@ -73,7 +84,20 @@ impl AdvancedAi {
         majors().count() - people.max(1) <= told
     }
 
-    /// The same, asked of a religion by its name.
+    /// Whether a person plays among four or fewer and `rival` is one of the free
+    /// computer seats beside them. The line-up says who is free; a game with a person
+    /// in it announces nobody, and every computer seat there is a free one. Larger
+    /// tables answer no founder of their own anyway (`table_guards_its_faith.rs`), and
+    /// with six the rest of it won nothing: a strong person had 19 of 100 games and 21.
+    fn is_a_free_seat_beside_a_person(&self, g: &Game, rival: usize) -> bool {
+        let is_free = |seat: usize| self.line_up.get(seat) == Some(&SeatPlan::Free);
+        self.plays_planning_rules()
+            && !g.human_seats.is_empty()
+            && g.players.iter().filter(|p| p.is_major()).count() <= CRUSADE_MAJORS
+            && (self.line_up.is_empty() || is_free(rival))
+    }
+
+    /// The same as [`Self::is_our_tables_faith`], asked of a religion by its name.
     pub(super) fn our_table_plays_for(&self, g: &Game, faith: &str) -> bool {
         let founded = |p: &&crate::game::Player| p.religion.as_deref() == Some(faith);
         self.table_has_one_faith
