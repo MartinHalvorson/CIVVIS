@@ -642,6 +642,35 @@ for _, moves in ipairs({ 0, 1 }) do
 	g.close(2); g.turn, g.active = g.turn + 1, 0
 end
 
+-- How much of a draw it takes: little while the core carries out orders, one a draw, and
+-- more when it rests or has only the next rival's turn to open.
+g.draws_(200)
+n = #g.asked
+second.x = second.x + 1
+g.play(1)
+g.work = 200000
+while #g.asked == n do g.draw() end
+local function took()
+	local from = g.now
+	g.draws_(5)
+	return (g.now - from) / 5 - 1 / 60
+end
+local rests = took()
+g.busy = true
+local works = took()
+X.CivvisSoloOpen.close = "agent"
+local ends = took()
+X.CivvisSoloOpen.quiet = "asked"
+local asks = took()
+X.CivvisSoloOpen.quiet = "closed"
+local opens = took()
+check("a core at rest leaves most of a draw", rests > 0.015 and rests < 0.022, true)
+check("orders want short draws", works > 0.002 and works < 0.007, true)
+check("the last ones too", ends < 0.007 and asks < 0.007, true)
+check("the next turn opens beside a long one", opens > 0.015 and opens < 0.022, true)
+g.busy, g.work = false, 0
+g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+
 -- The turn opens after the plan was found broken and before its new board was read.
 g.draws_(200)
 n = #g.asked

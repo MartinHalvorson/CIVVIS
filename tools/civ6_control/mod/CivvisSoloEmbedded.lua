@@ -480,7 +480,10 @@ do
 		-- every order of the rival whose turn it is wait: with 18 ms for the planner nine
 		-- rivals' orders took 2.5 s a round longer than with none (turns 146 to 149, this
 		-- Mac at 120 draws a second). A few milliseconds fit in what a draw has to spare.
-		local function gap()
+		-- Once its turn is given back no order waits, and the core opens the next one as
+		-- quickly beside 18 ms as beside 4 (475 and 505 ms).
+		local function gap(open)
+			if open and open.quiet == "closed" then return 0.018; end
 			local ok, busy = pcall(UI.IsGameCoreBusy);
 			return ok and busy and 0.004 or 0.018;
 		end
@@ -491,7 +494,7 @@ do
 				if open.reading then return; end
 				-- As long as a rival's own planning may take of a draw (`window`). A
 				-- person whose turns take ten seconds leaves most plans to this part.
-				ahead(open.turn, gap(), open.seat);
+				ahead(open.turn, gap(open), open.seat);
 			else
 				local turn, me = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
 				local known = type(turn) == "number" and me and me >= 0 and not workers[me];
