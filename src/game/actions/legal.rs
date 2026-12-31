@@ -709,6 +709,39 @@ impl Game {
         buildings
     }
 
+    /// The soldiers on [`Self::legal_purchase_actions`] that Faith buys, in the order it
+    /// lists them.
+    pub(crate) fn legal_faith_soldier_purchases(&self, pid: usize) -> Vec<Action> {
+        let mut soldiers = Vec::new();
+        let memo = self.query_memo();
+        let buyer = Buyer::of(self, pid);
+        for cid in self.purchase_action_city_ids(pid) {
+            if let Some(shop) = Shop::of(&buyer, cid) {
+                shop.add_faith_soldiers(!memo.is_outermost(), &mut soldiers);
+            }
+        }
+        soldiers
+    }
+
+    /// The nuclear strikes on [`Self::legal_actions`], in its order. Few empires hold a
+    /// device, and to find out nothing else on that list is worked out.
+    pub(crate) fn legal_nuclear_strikes(&self, pid: usize) -> Vec<Action> {
+        let mut strikes = Vec::new();
+        let p = &self.players[pid];
+        if self.is_finished()
+            || self.current != pid
+            || !p.alive
+            || p.is_minor
+            || self.is_arena()
+            || !self.pending_city_capture_actions(pid).is_empty()
+        {
+            return strikes;
+        }
+        let _memo = self.query_memo();
+        self.push_nuclear_strikes(pid, p, &mut strikes);
+        strikes
+    }
+
     /// Purchase-only projection of
     /// `legal_actions_within(PURCHASES | EMPIRE)`, in identical relative
     /// order and under one query-memo scope.
@@ -1388,6 +1421,84 @@ impl Game {
         }
     }
 
+    /// Every nuclear strike of the EMPIRE block, in its order.
+    fn push_nuclear_strikes(&self, pid: usize, p: &Player, acts: &mut Vec<Action>) {
+        // Nuclear strikes are enumerated against enemy city centers some
+        // platform can reach; arbitrary revealed tiles remain legal through
+        // apply.
+        for (device_key, thermonuclear, weapon) in [
+            ("project_effect:nuclear_devices", false, "nuclear_device"),
+            (
+                "project_effect:thermonuclear_devices",
+                true,
+                "thermonuclear_device",
+            ),
+        ] {
+            if p.counters.get(device_key).copied().unwrap_or(0) <= 0 {
+                continue;
+            }
+            let weapon = &self.rules.wmds[weapon];
+            let (range, blast_radius) = (weapon.icbm_strike_range, weapon.blast_radius);
+            // Hoisted once rather than rebuilt per candidate target: a
+            // carrier's reach does not depend on which city the order names,
+            // and rescanning every unit inside a doubly-nested city loop
+            // would put the whole roster in a hot enumeration path.
+            let carriers = self.wmd_carriers(pid, thermonuclear);
+            let launchers: Vec<(u32, Vec<Pos>)> = self
+                .cities
+                .values()
+                .filter(|city| city.owner == pid)
+                .map(|city| {
+                    let silos = city
+                        .owned_tiles
+                        .iter()
+                        .copied()
+                        .filter(|position| self.has_a_working_silo(*position))
+                        .collect();
+                    (city.id, silos)
+                })
+                .collect();
+            for enemy in self.cities.values() {
+                if !self.is_at_war(pid, enemy.owner)
+                    || !p.explored.contains(&enemy.pos)
+                    || !self.blast_spares_the_peaceful(pid, &self.wdisk(enemy.pos, blast_radius))
+                {
+                    continue;
+                }
+                let in_reach = |from: Pos, reach: i32| {
+                    let distance = self.wdist(from, enemy.pos);
+                    distance > blast_radius && distance <= reach
+                };
+                let mut offered = false;
+                for (launch, silos) in &launchers {
+                    if silos.iter().any(|position| in_reach(*position, range)) {
+                        offered = true;
+                        acts.push(Action::WmdStrike {
+                            city: *launch,
+                            target: enemy.pos,
+                            thermonuclear,
+                        });
+                    }
+                }
+                // A carrier in range makes the target reachable whichever city
+                // the order names, so offer the shot once rather than per city.
+                if !offered
+                    && carriers
+                        .iter()
+                        .any(|(_, from, reach)| in_reach(*from, *reach))
+                {
+                    if let Some((launch, _)) = launchers.first() {
+                        acts.push(Action::WmdStrike {
+                            city: *launch,
+                            target: enemy.pos,
+                            thermonuclear,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     /// Empire-wide choices: government and policies, trade routes, Envoys,
     /// nuclear strikes, the Moon, Great People, governors and the rest of
     /// `EMPIRE`.
@@ -1478,85 +1589,7 @@ impl Game {
                 }
             }
         }
-        // Nuclear strikes are enumerated against enemy city centers some
-        // platform can reach; arbitrary revealed tiles remain legal through
-        // apply.
-        for (device_key, thermonuclear, weapon) in [
-            ("project_effect:nuclear_devices", false, "nuclear_device"),
-            (
-                "project_effect:thermonuclear_devices",
-                true,
-                "thermonuclear_device",
-            ),
-        ] {
-            if p.counters.get(device_key).copied().unwrap_or(0) <= 0 {
-                continue;
-            }
-            let weapon = &self.rules.wmds[weapon];
-            let (range, blast_radius) = (weapon.icbm_strike_range, weapon.blast_radius);
-            // Hoisted once rather than rebuilt per candidate target: a
-            // carrier's reach does not depend on which city the order names,
-            // and rescanning every unit inside a doubly-nested city loop
-            // would put the whole roster in a hot enumeration path.
-            let carriers = self.wmd_carriers(pid, thermonuclear);
-            let launchers: Vec<(u32, Vec<Pos>)> = self
-                .cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .map(|city| {
-                    let silos = city
-                        .owned_tiles
-                        .iter()
-                        .copied()
-                        .filter(|position| {
-                            self.map.tiles.get(position).is_some_and(|tile| {
-                                tile.improvement.as_deref() == Some("missile_silo")
-                                    && !tile.pillaged
-                            })
-                        })
-                        .collect();
-                    (city.id, silos)
-                })
-                .collect();
-            for enemy in self.cities.values() {
-                if !self.is_at_war(pid, enemy.owner)
-                    || !p.explored.contains(&enemy.pos)
-                    || !self.blast_spares_the_peaceful(pid, &self.wdisk(enemy.pos, blast_radius))
-                {
-                    continue;
-                }
-                let in_reach = |from: Pos, reach: i32| {
-                    let distance = self.wdist(from, enemy.pos);
-                    distance > blast_radius && distance <= reach
-                };
-                let mut offered = false;
-                for (launch, silos) in &launchers {
-                    if silos.iter().any(|position| in_reach(*position, range)) {
-                        offered = true;
-                        acts.push(Action::WmdStrike {
-                            city: *launch,
-                            target: enemy.pos,
-                            thermonuclear,
-                        });
-                    }
-                }
-                // A carrier in range makes the target reachable whichever city
-                // the order names, so offer the shot once rather than per city.
-                if !offered
-                    && carriers
-                        .iter()
-                        .any(|(_, from, reach)| in_reach(*from, *reach))
-                {
-                    if let Some((launch, _)) = launchers.first() {
-                        acts.push(Action::WmdStrike {
-                            city: *launch,
-                            target: enemy.pos,
-                            thermonuclear,
-                        });
-                    }
-                }
-            }
-        }
+        self.push_nuclear_strikes(pid, p, acts);
         // The Moon, when the Modified Future Era put ore on it. Aiming is
         // offered as one order per ore per city center and a strike as one
         // per enemy city center: a driver can land on or hit any tile at
@@ -2030,7 +2063,7 @@ impl Game {
         {
             return None;
         }
-        self.rock_concert_venue_details(pid, Some(unit), unit.pos)
+        self.rock_concert_venue_details(pid, unit, unit.pos)
             .map(|(tourism, _, _)| tourism)
     }
 

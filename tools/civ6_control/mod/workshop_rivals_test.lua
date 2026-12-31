@@ -2778,6 +2778,25 @@ local function eloFollowsTheGame()
     row = table_(1, 1, nil, 160)
     row.players[3].stats.GetDiplomaticVictoryPoints = constant(18)
     assert(read(row) < base, "a rival's points in the Congress")
+    -- An expedition under way: how fast it goes says who wins, not only how far
+    -- it is. Playtest 12 (2026-12-30) was lost to one six light years and one
+    -- turn away, while the page gave its player 88%.
+    local function race(flights)
+        local row = table_(1.5, 1, nil, 156)
+        for i, flight in pairs(flights) do
+            local stats = row.players[i].stats
+            stats.GetScienceVictoryPoints, stats.GetScienceVictoryPointsPerTurn = constant(flight[1]), constant(flight[2])
+            stats.GetScienceVictoryPointsTotalNeeded = constant(25)
+        end
+        return read(row)
+    end
+    local near, _, lost = race({[3]={19, 9}})
+    assert(near - lost <= 40, "a rival a turn from arriving has as good as won: " .. near .. ", " .. lost)
+    assert(race({[3]={19, 1}}) > near + 60, "six turns are more than one")
+    local ours, won = race({[0]={19, 9}, [3]={19, 1}})
+    assert(won - ours <= 40, "and so has the player: " .. ours .. ", " .. won)
+    assert(race({[0]={19, 9}, [3]={19, 9}}) < ours, "two that arrive together")
+    assert(race({[3]={19, 0}}) == race({[3]={19, -1}}), "none under way")
     -- Rivals out of the game have no chance, and the others are no better off.
     row = table_(1, 1, nil, 160)
     for i=1,3 do

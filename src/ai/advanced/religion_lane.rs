@@ -904,7 +904,10 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) {
         let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
-        let park_reserve = if !g.national_park_sites(pid).is_empty() {
+        // Only a Culture plan saves for a park, and no other one looks for a site.
+        let has_park_sites =
+            strategy == GrandStrategy::Culture && !g.national_park_sites(pid).is_empty();
+        let park_reserve = if has_park_sites {
             g.naturalist_purchase_cost(pid)
         } else {
             0.0
@@ -920,7 +923,7 @@ impl AdvancedAi {
                     .unwrap_or(0.0);
                 700.0_f64.max(park_reserve).max(band_floor)
             }
-            GrandStrategy::Culture if !g.national_park_sites(pid).is_empty() => park_reserve,
+            GrandStrategy::Culture if has_park_sites => park_reserve,
             GrandStrategy::Culture if has_rock_bands => 700.0,
             _ => 80.0,
         };

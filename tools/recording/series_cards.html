@@ -212,11 +212,20 @@ function trend(d, key, title, x, y, w, h) {
   }
   ctx.lineWidth=1;
 }
+function recapSummary(d) {
+  // A new town can already be several turns old when a player first sees it.
+  // Use the same complete round as the tracker. Keep observed events separate.
+  const some=(n,one,many)=>n?[n+" "+(n===1?one:many)]:[];
+  const c=d.count, said=[...some(c.take,"city changed hands","cities changed hands"),...some(c.wonder,"wonder finished","wonders finished"),...some(c.war,"war began","wars began")];
+  const world=d.over?["TURN "+d.turn]:[];
+  if(d.cityTotal>0) world.push(d.cityTotal+(d.cityTotal===1?" city":" cities")+" worldwide on turn "+(d.turn-1));
+  if(said.length) said.unshift(d.over?"Reports":"Reports since turn "+Math.max(1,d.since));
+  return [world,said].filter(row=>row.length).map(row=>row.join("  ·  "));
+}
 function recap(d) {
   text(left,187,d.over?"How the game went":"Turn "+d.turn,65,white,800,"left");
-  const some=(n,one,many)=>n?[n+" "+(n===1?one:many)]:[];
-  const c=d.count, said=[...some(c.city,"city founded","cities founded"),...some(c.take,"city changed hands","cities changed hands"),...some(c.wonder,"wonder finished","wonders finished"),...some(c.war,"war began","wars began")];
-  text(right,192,[d.over?"TURN "+d.turn:"SINCE TURN "+Math.max(1,d.since),...said].join("  ·  "),27,muted,700,"right",d.over?1000:1170);
+  const summary=recapSummary(d);
+  summary.forEach((row,i)=>text(right,summary.length===1?190:168+41*i,row,i?26:29,i?muted:white,700,"right",d.over?1000:1170));
   line(left,240,right);
   trend(d,"score","SCORE",left,316,540,258);
   trend(d,"science","SCIENCE PER TURN",672,316,540,258);

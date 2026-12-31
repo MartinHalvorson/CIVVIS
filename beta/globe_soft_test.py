@@ -328,6 +328,23 @@ for (let face = 0; face < 6; face++) {
 }
 """)
 
+    def test_every_colour_channel_at_every_opacity(self):
+        self.check_js(r"""
+const gl = planetSoftGl(), texture = gl.createTexture(), square = canvas(256, 256);
+// Each row visits all values of each channel in a different order.
+for (let a = 0; a < 256; a++) for (let x = 0; x < 256; x++)
+  square.ink[256 * a + x] = a << 24 | (255 - x) << 16 | (x * 73 & 255) << 8 | x;
+gl.bindTexture(gl.TEXTURE_2D, texture);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, square);
+const actual = texture.faces[0].inks[0];
+for (let i = 0; i < square.ink.length; i++) {
+  const c = square.ink[i], a = c >>> 24;
+  assert.equal(actual[i] >>> 24, a);
+  for (const shift of [0, 8, 16])
+    assert.equal(actual[i] >>> shift & 255, Math.round((c >>> shift & 255) * a / 255));
+}
+""")
+
     def test_squares_are_kept_as_they_were_handed_over(self):
         self.check_js(r"""
 const gl = planetSoftGl(), size = 48, texture = gl.createTexture(), whole_ = new Uint32Array(size * size);

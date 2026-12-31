@@ -19,6 +19,9 @@ use crate::small_list::SmallList;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
+mod in_reach;
+mod kept_ground;
+
 struct CitizenNames {
     encampment: Name,
     farm: Name,
@@ -362,6 +365,8 @@ type CitizenPlanSelection = (Vec<Pos>, Vec<String>);
 
 thread_local! {
     static CITIZEN_CANDS: RefCell<Vec<CitizenJob>> = const { RefCell::new(Vec::new()) };
+    static CITIZEN_WORK_TILES: RefCell<Vec<kept_ground::WorkTile>> =
+        const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_TILE_IDX: RefCell<Vec<(Pos, u32)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_SPEC_IDX: RefCell<Vec<(Name, u32)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_SPEC_DISTRICTS: RefCell<Vec<(Name, Yields)>> = const { RefCell::new(Vec::new()) };
@@ -1393,19 +1398,6 @@ impl Game {
         let tables = super::worked_yield_tables(&self.rules);
         let has_tile_adj = !self.observed_tile_yield_adjustments.is_empty();
         let mut kept_yields = self.memo.tile_yields.entries();
-        if let Some(memo) = kept_yields.as_mut() {
-            let need = city.owned_tiles.len() + usize::from(precomputed_center.is_none());
-            if memo.capacity() - memo.len() < need {
-                let probe_pos = if precomputed_center.is_some() {
-                    city.owned_tiles.iter().copied().find(|&p| p != city.pos)
-                } else {
-                    Some(city.pos)
-                };
-                if probe_pos.is_some_and(|p| !memo.contains_key(&p)) {
-                    memo.reserve(need);
-                }
-            }
-        }
         let center = match precomputed_center {
             Some(c) => c,
             None => {
@@ -1448,100 +1440,39 @@ impl Game {
             if cands.capacity() < need {
                 cands.reserve(need);
             }
-            let map_tiles = self.map.tiles.values().as_slice();
-            let dense_flat = self.map.sphere().is_none()
-                && self.map.tiles.is_complete_dense()
-                && matches!(
-                    self.map.topology,
-                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                );
-            let width = self.map.width;
-            let height = self.map.height;
-            let wraps = self.map.topology == crate::world::Topology::Cylinder;
-            let slot_slice = self.map.tiles.slot_slice();
             let mut tiles_already_sorted = true;
             let mut prev_tile_pos: Option<Pos> = None;
-            let work_range = self.city_work_range(cid);
-            for &pos in &city.owned_tiles {
-                // ★ Borders reach ring 5, citizens only ring 3 in stock rules
-                // (or wider under Workable 4th Ring mods when observed). A city's
-                // unworkable outer rings are its territory: their resources
-                // and improvements count, nobody works them.
-                if pos == city.pos || self.wdist_capped(city.pos, pos, work_range) > work_range {
-                    continue;
-                }
-                let (tile_idx, tile) = if dense_flat && (pos.1 as u32) < (height as u32) {
-                    let mut col = pos.0 + (pos.1 >> 1);
-                    if (col as u32) < (width as u32) {
-                        let idx = slot_slice[(pos.1 * width + col) as usize] as usize;
-                        (Some(idx), &map_tiles[idx])
-                    } else if wraps {
-                        if col < 0 {
-                            col += width;
-                            if col < 0 {
-                                col = col.rem_euclid(width);
-                            }
-                        } else {
-                            col -= width;
-                            if col >= width {
-                                col = col.rem_euclid(width);
-                            }
-                        }
-                        let idx = slot_slice[(pos.1 * width + col) as usize] as usize;
-                        (Some(idx), &map_tiles[idx])
+            CITIZEN_WORK_TILES.with(|work| {
+                let mut work = work.borrow_mut();
+                let asked = kept_yields.as_deref_mut();
+                self.fill_work_tiles(city, tile_bonuses, cs_mask, asked, &mut work);
+                for tile in work.iter() {
+                    let pos = tile.pos;
+                    if tiles_already_sorted && prev_tile_pos.is_some_and(|prev| pos < prev) {
+                        tiles_already_sorted = false;
+                    }
+                    prev_tile_pos = Some(pos);
+                    let ys = if has_tile_adj {
+                        self.corrected_tile_yields(pos, tile.yields)
                     } else {
-                        (None, &self.map.tiles[&pos])
-                    }
-                } else {
-                    match self.map.tiles.index_of(pos) {
-                        Some(index) => (Some(index), &map_tiles[index]),
-                        None => (None, &self.map.tiles[&pos]),
-                    }
-                };
-                if tile.district.is_some() || tile.is_a_building_site() || tile.wonder.is_some() {
-                    continue;
+                        tile.yields
+                    };
+                    let fallback_tier = if growth_supported && ys.food > 0.0 {
+                        FOOD_TILE_TIER
+                    } else if ys.total() > 0.0 {
+                        USABLE_TILE_TIER
+                    } else {
+                        BARREN_TILE_TIER
+                    };
+                    cands.push(CitizenJob {
+                        yields: ys,
+                        value: Self::citizen_value(ys, weights),
+                        slot: CitizenSlot::Tile(pos),
+                        fallback_tier,
+                        flags: if tile.is_farm { JOB_ACTIVE_FARM } else { 0 },
+                    });
                 }
-                if tile
-                    .improvement
-                    .is_some_and(|improvement| tables.is_unworkable(improvement))
-                {
-                    continue;
-                }
-                if tiles_already_sorted && prev_tile_pos.is_some_and(|prev| pos < prev) {
-                    tiles_already_sorted = false;
-                }
-                prev_tile_pos = Some(pos);
-                let ys = self.workable_tile_yields_for_city_with_memo(
-                    city,
-                    pos,
-                    tile_idx,
-                    tile,
-                    tables,
-                    tile_bonuses,
-                    kept_yields.as_deref_mut(),
-                    has_tile_adj,
-                    cs_mask,
-                );
-                let fallback_tier = if growth_supported && ys.food > 0.0 {
-                    FOOD_TILE_TIER
-                } else if ys.total() > 0.0 {
-                    USABLE_TILE_TIER
-                } else {
-                    BARREN_TILE_TIER
-                };
-                let flags = if !tile.pillaged && tile.improvement == Some(farm_name) {
-                    JOB_ACTIVE_FARM
-                } else {
-                    0
-                };
-                cands.push(CitizenJob {
-                    yields: ys,
-                    value: Self::citizen_value(ys, weights),
-                    slot: CitizenSlot::Tile(pos),
-                    fallback_tier,
-                    flags,
-                });
-            }
+            });
             drop(kept_yields);
             let tile_cand_count = cands.len();
             if !city.districts.is_empty() && !city.buildings.is_empty() {

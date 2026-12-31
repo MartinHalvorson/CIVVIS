@@ -156,6 +156,40 @@ promoted.** Against scripted play the waiting one reads +0.012 (z 1.5) and +0.01
 than the heuristic does (AUC 0.599 against 0.586). A first try with one rollout
 a build and 56 maps never overrode anything.
 
+### Every repeat rolls its own dice (2026-12-31)
+
+`--rollout-repeats R` gave each repeat other dice for the rivals' declarations and their
+soldiers only. The board kept its own, so fights, villages and Barbarian camps fell out the
+same way in every repeat and the mean over them kept that luck. On Religion games at Deity
+the worth of a build against the scripted one agreed between two such repeats at a
+correlation of 0.43 (24 games). With other dice for the board too it is 0.09 (50 games):
+most of what looked like agreement was one roll of the dice counted twice. From repeat 1 on
+the board now rolls its own, the same for every candidate of the repeat. Payoff spreads and
+variance ratios measured before this date, those of Round 5 above among them, understate the noise.
+`--rollout-repeats 1` plays as before.
+
+### A better build each time, no more games won (2026-12-31)
+
+Asked again for the seat of the 100-game benchmark: Religion at Deity with only the Diplomatic
+victory off. `--profile deity-no-diplo-religion` cannot ask it. Religious Victory is off there too, and
+the payoff counts no Faith. A collector inside `gene_screen` played the benchmark's own table (at
+`3117e383da`) and read a build by the seat's chance of winning at turns 60, 80 and 100. That chance comes from a
+logistic over 15,000 whole games (AUC 0.79, 0.83 and 0.87 on games held out).
+
+- **The decisions can be improved.** 1,153 idle-city decisions of turns 1 to 60, 200 games, about seven
+  builds each, two rollouts a build with separate dice. The build that did best in one rollout was worth
+  1.14 ± 0.26 points of wins more than the scripted one in the other. In place of the
+  scripted build a Settler was worth +0.71 ± 0.28 and a Campus -2.09 ± 0.51; a Builder in place of a Settler, -1.46 ± 0.51.
+- **A linear model finds some of it:** +0.4 to +0.5 (± 0.23) a decision on games held out.
+- **The games do not follow.** On 300 maps the shipped queues won 111. The model, fitted before the last of
+  those decisions were in, won 102 overriding whenever it saw a gain, 107 asking for a gain of one point, and 108
+  asking for that and then waiting 30 turns. Its overrides are nearly all Settlers, and they pile up.
+
+This is Round 5's finding again, with a payoff that is the win itself, a separate roll of the dice for each
+rollout and the right table: **a gain measured with everything after it scripted does not add up when it is
+taken again and again.** More decisions or a better model of one step will not mend that. In one rollout the
+difference between two builds carries about 10 points of luck, so whatever comes next has to be judged on whole games. Nothing is switched on.
+
 ## 2. Reproducibility Commands (Round 5)
 
 ```bash

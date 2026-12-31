@@ -34,8 +34,9 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
 #news .notice b{margin-left:10px;color:#9fd8ff;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .war{color:#ff9d8f}.peace{color:#8fe6ad}.take{color:#ffc77d}.faith{color:#d9e2ff}.wonder{color:#ffe9a6}.launch{color:#9fd8ff}
 #race h2{height:22px;font-size:14px;font-weight:700;letter-spacing:2px;align-items:center;padding-bottom:2px}
-#clock{width:132px;color:#ffe07a;font-size:13px;letter-spacing:.5px;display:flex;gap:6px;align-items:center}
-#diplo{width:132px;text-align:right;font-size:13px;letter-spacing:.6px;color:#ff9585}
+#clock,#diplo{width:174px;white-space:nowrap}
+#clock{color:#ffe07a;font-size:13px;letter-spacing:.5px;display:flex;gap:6px;align-items:center}
+#diplo{text-align:right;font-size:13px;letter-spacing:.4px;color:#ff9585}
 #grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;row-gap:4px}
 .c{height:102px;--track:#243042}
 .c .t{font-size:14px;letter-spacing:1.3px;font-weight:700;height:18px;line-height:17px;border-bottom:1px solid #26364a;color:var(--tone)}
@@ -358,7 +359,8 @@ function tracker(s) {
       }).join('') + '</div>';
   }
 
-  const science = lane('Science', 'SCIENCE', '#69c8ff', 'TECHS · SPACE RACE', r => {
+  const tree = (name, total) => s.fullTrees && total > 0 ? name + ' /' + num(total) : name;
+  const science = lane('Science', 'SCIENCE', '#69c8ff', tree('TECHS', s.techTotal) + ' · SPACE RACE', r => {
     const flying = r.launched || r.distance > 0;
     if (r.techs == null && r.launches == null && !flying) return;
     const flight = ratio(r.distance, r.goal);
@@ -375,7 +377,7 @@ function tracker(s) {
     return [[flying ? 4 : r.launches, flight, r.techs, r.science], stat(r.techs) + text,
             meter(ratio(r.techs, s.techTotal)) + race, flight >= 1];
   });
-  const culture = lane('Culture', 'CULTURE', '#d59bff', 'CIVICS · TOURISTS', r => {
+  const culture = lane('Culture', 'CULTURE', '#d59bff', tree('CIVICS', s.civicTotal) + ' · TOURISTS', r => {
     if (r.civics == null && r.tourists == null) return;
     const progress = ratio(r.tourists, r.needed);
     return [[progress, r.tourists, r.civics, r.culture], stat(r.civics) + num(r.tourists) + '/' + num(r.needed) + pace(r.cultureTurns),
@@ -537,7 +539,7 @@ function fit(element, size, least) {
 
 function news(s) {
   if (s.notices?.length) {
-    return '<h3>RECORDED ORDERS · BRIEF CAMERA HOLD</h3>' + s.notices.slice().reverse().map(e => {
+    return '<h3>RECORDED ORDERS · CAMERA HOLD</h3>' + s.notices.slice().reverse().map(e => {
       const r = s.rows.find(row => row.id === e.pid && row.met);
       const who = esc(r ? r.name : 'Player ' + e.pid), where = orderTiles(e);
       return `<p class="notice"><i>T${esc(e.turn)}</i><span>${who} · ${esc(orderText(e.text))}</span>` +
@@ -590,6 +592,10 @@ function standings(s) {
       columns.map(([, k, c]) => `<span style="color:${c}" class="${best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
 }
 
+function victoryRule(s) {
+  return s.diplomatic ? 'Diplomatic victory on' : 'Diplomatic victory off';
+}
+
 function draw(s) {
   for (const p of s.plots) plots.set(p.x + ',' + p.y, p);
   W = s.width || W;
@@ -603,7 +609,7 @@ function draw(s) {
   mind(s);
   drawNews(s);
   $('clock').innerHTML = 'T' + s.turn + '/' + s.max + meter(s.max ? s.turn / s.max : null);
-  $('diplo').textContent = s.diplomatic ? 'Diplomacy on' : 'Diplomacy off';
+  $('diplo').textContent = victoryRule(s);
   $('diplo').style.color = s.diplomatic ? '#80eabe' : '';
   $('grid').innerHTML = tracker(s);
   $('table').innerHTML = standings(s);

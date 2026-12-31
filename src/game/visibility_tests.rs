@@ -1471,7 +1471,7 @@ fn whole_map_sight_marks_only_real_tiles_across_a_rewrite_and_new_turn() {
     let entire: BTreeSet<_> = game.map.tiles.keys().copied().collect();
     assert!(!entire.len().is_multiple_of(64));
     game.refresh_player_visibility(0);
-    assert_eq!(game.players[0].turn_visible, entire);
+    assert_eq!(*game.players[0].turn_visible, entire);
 
     game.map.tiles.get_mut(&center).unwrap().road = 1;
     game.turn += 1;
@@ -1479,7 +1479,7 @@ fn whole_map_sight_marks_only_real_tiles_across_a_rewrite_and_new_turn() {
     let memory = &game.players[0].remembered_tiles;
     assert_eq!(memory[&center].tile.road, 1);
     assert!(entire.iter().all(|pos| memory.seen_turn(pos) == game.turn));
-    assert_eq!(game.players[0].turn_visible, entire);
+    assert_eq!(*game.players[0].turn_visible, entire);
 }
 
 /// The turn's sight union adds only the hexes its bits say it lacks. It must
@@ -1501,7 +1501,7 @@ fn turn_sight_union_holds_every_sight_through_clears_and_edits() {
         game.refresh_player_visibility(0);
         every_sight.extend(game.player_visibility(0));
         assert_eq!(game.players[0].turn_visible, every_sight, "step {step}");
-        assert_eq!(bits_say(&game), every_sight, "step {step}");
+        assert_eq!(bits_say(&game), *every_sight, "step {step}");
     }
 
     let in_sight = game.player_visibility(0);
@@ -1512,12 +1512,12 @@ fn turn_sight_union_holds_every_sight_through_clears_and_edits() {
         game.players[0].turn_visible.contains(&taken),
         "a hex edited out of the union while in sight comes back"
     );
-    assert_eq!(bits_say(&game), game.players[0].turn_visible);
+    assert_eq!(bits_say(&game), *game.players[0].turn_visible);
 
     game.players[0].turn_visible.clear();
     game.refresh_player_visibility(0);
     assert_eq!(
-        game.players[0].turn_visible, in_sight,
+        *game.players[0].turn_visible, in_sight,
         "after a clear the union starts again from the current sight"
     );
     assert_eq!(bits_say(&game), in_sight);
@@ -2098,6 +2098,48 @@ fn a_contact_that_changes_in_sight_is_recorded_again() {
     assert_eq!(recorded(&game, wounded).map(|unit| unit.hp), Some(37));
     assert!(recorded(&game, steady).as_ref() == Some(&game.units[&steady]));
     assert_eq!(game.players[0].turn_units.len(), 2);
+}
+
+/// A pass that looks at every unit leaves a stamp, and the passes after it look
+/// at new ground alone. They used to do that until a contact changed after the
+/// walker had left some ground, and then no pass of the turn did.
+#[test]
+fn a_walk_records_its_contacts_from_new_ground_alone() {
+    let (mut game, origin) = controlled_game(91_005);
+    game.set_fog_memory(true);
+    game.current = 0;
+    let first = along(&game, origin, 1);
+    let behind = (game.nbrs(origin).into_iter())
+        .find(|&pos| pos != first && game.map.get(pos).is_some())
+        .unwrap();
+    let ahead = along(&game, origin, 6);
+    let walker = game.spawn_unit("warrior", 0, origin);
+    let near = game.spawn_unit("warrior", 1, behind);
+    let far = game.spawn_unit("warrior", 1, ahead);
+    game.refresh_player_visibility(0);
+    let (mut lost_the_near_one, mut met_the_far_one) = (false, false);
+    for (step, at) in [0, 1, 2, 3, 4, 3, 4, 2, 0, 1].into_iter().enumerate() {
+        game.relocate(walker, along(&game, origin, at));
+        if step == 5 {
+            game.units.update_in_place(&far, |unit| unit.hp = 60);
+        }
+        game.refresh_player_visibility(0);
+        let seen = game.player_visibility(0);
+        lost_the_near_one |= !seen.contains(&behind);
+        met_the_far_one |= seen.contains(&ahead);
+
+        let mut anew = game.clone();
+        anew.forget_last_snapshot_of(0);
+        anew.refresh_player_visibility(0);
+        let (kept, fresh) = (&game.players[0], &anew.players[0]);
+        assert!(kept.turn_units == fresh.turn_units, "step {step}");
+        assert_eq!(kept.turn_visible, fresh.turn_visible, "step {step}");
+        assert!(kept.turn_units.contains_key(&near), "step {step}");
+        let record = &game.remembered_under[0].turn_record;
+        assert_eq!(record.turn, Some(game.turn), "step {step} left no record");
+    }
+    assert!(lost_the_near_one && met_the_far_one);
+    assert_eq!(game.players[0].turn_units[&far].hp, 60);
 }
 
 /// The attacker that dies takes its sight with it. What it did to the unit it

@@ -6,23 +6,17 @@
 
 Everything after `--` is the table's own command. It starts only if the game can
 be filmed (macOS lets this terminal record the screen, the recorder builds, the
-disk has room), because a film cannot be made afterwards. A recorder that stops
-is started again and never stops the game. The exit code is the table's.
+disk has room), because a film cannot be made afterwards. If the recorder stops,
+it restarts when space allows. The game continues. The exit code is the table's.
 
 `--sound` records the game's own sound too, for a game a person plays.
 
-macOS sends no pictures of a window on a desktop that nobody looks at, and Series 5 Games 9
-and 10 were filmed at four pictures a second for hours while another app was full screen. So
-once the game is being played and its desktop is out of sight, the window moves to a screen
-that exists only in memory (`film_display.m`) and is filmed there. It returns to its place
-when the person is back on its desktop. `--stay` leaves it there in any case.
-
-Behind another app Civ VI waits twice as long between pictures, and macOS stretches that wait
-(App Nap): Game 11 was filmed at 5 to 8 pictures a second like that and at 29 in front. So
-both are off while a table is filmed, and the owner's settings are put back after it.
-
-If the picture freezes on the film's screen while the table keeps ordering moves,
-the game returns to its desktop and filming continues there for the rest of the table.
+macOS sends hardly any pictures of a window on a desktop that nobody looks at: hours of Series 5
+Games 9 and 10 were filmed at four a second while another app was full screen. So once the game
+is being played, its desktop is out of sight and nobody has touched the Mac for two minutes,
+`film_front.m` shows the game again. The app before it comes back on the first touch. The game's
+window never moves. Pass `--no-front` to keep watching another desktop while idle.
+On a screen of its own (Games 11 and 12) Civ VI drew 5 pictures a second.
 
 The game's own logs, which its next start overwrites, are copied into the run's `game-logs`.
 
@@ -34,8 +28,6 @@ it to the run's `events.jsonl`; `NN.log` is the recorder's own log. It takes abo
 from __future__ import annotations
 
 import argparse
-import contextlib
-import datetime as dt
 import hashlib
 import json
 import os
@@ -47,21 +39,17 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import civ6_env  # noqa: E402
-
 SOURCE = Path(__file__).resolve().parent / "match_recorder.swift"
-SCREEN = SOURCE.with_name("film_display.m")
+FRONT = SOURCE.with_name("film_front.m")
 HOME = Path.home() / "civvis-civ6-runs"
 SWIFTC, CLANG = "/usr/bin/swiftc", "/usr/bin/clang"
 GAME = "Civ6_Exe_Child"
-#: Civ VI's own settings and its macOS preference for how it runs behind another app.
-BUNDLE, NAP, TICK, IDLE_TICK = "com.aspyr.civ6.steam", "NSAppSleepDisabled", "TickIntervalInMS", "InactiveTickIntervalInMS"
 FPS, BITRATE = 30, 24_000_000
 #: A 250-turn game of ten players filmed for 4 h 18 min took 46 GB (2026-12-29).
 ROOM_GB = 80
-#: The film's screen in points: the game's 1920 x 1108 window under a menu bar.
-SCREEN_SIZE = (1920, 1150)
+# The Swift recorder checks for 20 GB free on / once a minute. Allow room
+# for the first minute of a fresh file (about 180 MB at 24 Mbps) and closing it.
+RESTART_BYTES = 20_500_000_000
 #: What the game's own logs tell that no journal does: every finished wonder, battle, great person and vote.
 GAME_LOGS = Path.home() / "Library/Application Support/Sid Meier's Civilization VI/Firaxis Games/Sid Meier's Civilization VI/Logs"
 LOGS = ("City_BuildQueue", "AI_CityBuild", "CombatLog", "Game_GreatPeople", "Game_Religion", "World_Congress", "Player_Stats", "Player_Stats_2",
@@ -95,79 +83,28 @@ def recorder(bin_dir: Path) -> Path:
     return built_from(SOURCE, "match-recorder", bin_dir, [SWIFTC, "-swift-version", "5", "-O"])
 
 
-def tail(path: Path, size: int = 4096) -> list[str]:
-    """Complete lines only. Any of the three writers may be between writes."""
-    try:
-        with path.open("rb") as f:
-            start = max(0, f.seek(0, os.SEEK_END) - size)
-            f.seek(start)
-            return f.read(size).decode(errors="replace").split("\n")[int(start > 0):-1]
-    except OSError:
-        return []
+class Front:
+    """Shows a game in play again while nobody is there. A table is filmed without it when it fails."""
 
+    def __init__(self, command: list[str], log: Path, begun=lambda: True):
+        self.command, self.log, self.begun = command, log, begun
+        self.on, self.over = None, False
 
-def frozen_away(screen: Path, recorder: Path, events: Path, now: float) -> bool:
-    """Two recent move orders after both the transfer and the last change of picture."""
-    try:
-        move = next(json.loads(line) for line in reversed(tail(screen)) if line.startswith("{"))
-        if move.get("moved") != "away":
-            return False
-        note = next(line for line in reversed(tail(recorder)) if "picture " in line or "recording started" in line)
-        if "picture still " not in note:
-            return False
-        since, through = map(float, note.split("picture still ")[-1].split())
-        start = max(since, float(move["at"]), through - 15)
-        if not (0 <= now - through <= 3 and through - start >= 6):
-            return False
-        orders = set()
-        for line in reversed(tail(events, 32768)):
-            if '"watch_action"' not in line:
-                continue
-            order = json.loads(line)
-            if order.get("kind") != "watch_action" or order.get("verb") != "MOVE_TO":
-                continue
-            at = dt.datetime.fromisoformat(order["relay_utc"].replace("Z", "+00:00")).timestamp()
-            if start < at <= through:
-                orders.add(at)
-                if len(orders) >= 2:
-                    return True
-    except (StopIteration, ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError):
-        pass
-    return False
-
-
-class Screen:
-    """The film's own screen. A game is filmed without it when macOS does not make one."""
-
-    def __init__(self, command: list[str], log: Path, begun=lambda: True, events: Path | None = None):
-        self.begun, self.told, self.on = begun, False, None
-        self.log, self.events = log, events
-        log.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with open(log, "a") as out:
-                self.on = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-        except OSError as why:
-            say("no screen of its own for the film:", why)
-
-    def look(self, recorder: Path | None = None) -> None:
-        """Setup clicks on the window where it is. Only a game in play may move."""
-        if self.on is None:
+    def look(self) -> None:
+        if self.over:
             return
-        if self.on.poll() is not None:
-            say(f"no screen of its own for the film (exit {self.on.returncode})")
-            self.on = None
-        elif self.told:
-            if self.events and recorder and frozen_away(self.log, recorder, self.events, time.time()):
-                say("picture frozen during move orders, returning the game to its desktop and continuing the film")
-                self.close()
-                self.on = None
-        elif self.begun():
-            self.told = True
+        if self.on is not None:
+            self.over = self.on.poll() is not None
+            if self.over:
+                say(f"nothing shows the game when its desktop is out of sight (exit {self.on.returncode})")
+        elif self.begun():                                       # setup clicks on what is in front
+            self.log.parent.mkdir(parents=True, exist_ok=True)
             try:
-                self.on.stdin.write(b"follow\n")
-                self.on.stdin.flush()
-            except OSError:
-                pass
+                with open(self.log, "a") as out:
+                    self.on = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+            except OSError as why:
+                self.over = True
+                say("nothing shows the game when its desktop is out of sight:", why)
 
     def close(self) -> None:
         if self.on is not None:
@@ -177,37 +114,17 @@ class Screen:
             except subprocess.TimeoutExpired:
                 self.on.kill()
                 self.on.wait()
+            self.on.stdin.close()
 
 
-def _defaults(*words: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["/usr/bin/defaults", *words], capture_output=True, text=True)
-
-
-@contextlib.contextmanager
-def wide_awake(options: Path | None = None, defaults=_defaults):
-    """While its table is filmed, Civ VI draws as fast behind another app as in front.
-
-    The game reads both settings when it starts, so this comes before the table. `civ6_lab.py`
-    starts its games the same way.
-    """
-    before = defaults("read", BUNDLE, NAP)
-    tick = None
+def front(run: Path, films: Path) -> Front | None:
     try:
-        options = options or civ6_env.app_options_path()
-        tick = civ6_env.set_options(options, {IDLE_TICK: civ6_env.read_option(options, TICK) or 16}).get(IDLE_TICK, (None,))[0]
-        defaults("write", BUNDLE, NAP, "-bool", "YES")
-    except (OSError, SystemExit) as why:
-        say("the film may be slow while another app is in front:", why)
-    try:
-        yield
-    finally:
-        if before.returncode:
-            defaults("delete", BUNDLE, NAP)
-        else:
-            defaults("write", BUNDLE, NAP, "-bool", "YES" if before.stdout.strip() == "1" else "NO")
-        if tick is not None:
-            with contextlib.suppress(OSError, SystemExit):
-                civ6_env.set_options(options, {IDLE_TICK: tick})
+        program = built_from(FRONT, "film-front", HOME / "bin",
+                             [CLANG, "-fobjc-arc", "-O2", "-framework", "AppKit", "-framework", "ApplicationServices"])
+    except CannotFilm as why:
+        say("nothing shows the game when its desktop is out of sight:", why)
+        return None
+    return Front([str(program), GAME], films / "front.log", lambda: in_play(run))
 
 
 def in_play(run: Path) -> bool:
@@ -249,9 +166,21 @@ def check(program: Path, out: Path, room_gb: float = ROOM_GB) -> None:
         raise CannotFilm("macOS does not let this terminal record the screen. Allow it in System Settings, "
                          "Privacy & Security, Screen & System Audio Recording, then open the terminal again")
     out.mkdir(parents=True, exist_ok=True)
-    free = shutil.disk_usage(out).free / 1e9
+    free = recording_room(out) / 1e9
     if free < room_gb:
         raise CannotFilm(f"{free:.0f} GB free, a game's film may need {room_gb:g}")
+
+
+def recording_room(out: Path) -> int:
+    """Return available bytes for the film if the recorder can start a file."""
+    try:
+        free = shutil.disk_usage(out).free
+        root = shutil.disk_usage("/").free
+    except OSError as error:
+        raise CannotFilm(f"cannot check space for the film ({error})") from error
+    if min(free, root) < RESTART_BYTES:
+        raise CannotFilm(f"recording needs {RESTART_BYTES / 1e9:g} GB free on both the startup disk and the film volume")
+    return free
 
 
 def game_pid():
@@ -271,10 +200,11 @@ def close(film) -> None:
 
 
 def play(command, program: Path, out: Path, *, find=None, pause: float = 1.0, after: float = AFTER_S,
-         sound: bool = False, screen: Screen | None = None) -> int:
+         sound: bool = False, front: Front | None = None) -> int:
     """Run the table's command and film every window its game opens."""
     out.mkdir(parents=True, exist_ok=True)
     table, film, base, over = subprocess.Popen(command), None, None, None
+    waiting = False
     try:
         while True:
             if table.poll() is not None:
@@ -282,6 +212,19 @@ def play(command, program: Path, out: Path, *, find=None, pause: float = 1.0, af
                 if film is None or time.monotonic() - over > after:
                     break
             if film is None:
+                # Relaunching immediately after low-disk would write another
+                # minute every minute, right through the recorder's reserve.
+                try:
+                    recording_room(out)
+                except CannotFilm as why:
+                    if not waiting:
+                        say(f"Recording paused because {why}. The game continues.")
+                    waiting = True
+                    time.sleep(pause)
+                    continue
+                if waiting:
+                    say("Room to film again. Looking for the game window.")
+                    waiting = False
                 pid = (find or game_pid)()
                 if pid is not None:
                     base = out / f"{len(list(out.glob('[0-9][0-9].mp4'))) + 1:02d}"
@@ -295,15 +238,15 @@ def play(command, program: Path, out: Path, *, find=None, pause: float = 1.0, af
                 if film.returncode != 3:
                     report(base, film.returncode)
                 film = None
-            if screen is not None:
-                screen.look(base.with_suffix(".log") if film is not None else None)
+            if front is not None:
+                front.look()
             time.sleep(pause)
     finally:
         if film is not None:
             close(film)
             report(base, film.returncode)
-        if screen is not None:
-            screen.close()
+        if front is not None:
+            front.close()
         code = table.wait()
     return code
 
@@ -326,7 +269,8 @@ def main(argv=None) -> int:
     ap.add_argument("tag", nargs="?", help="the table's --tag; names the film's folder")
     ap.add_argument("--check", action="store_true", help="only say whether a game could be filmed now")
     ap.add_argument("--sound", action="store_true", help="record the game's sound too")
-    ap.add_argument("--stay", action="store_true", help="never move the game's window to a screen of its own")
+    ap.add_argument("--stay", action="store_true", help=argparse.SUPPRESS)      # the window never moves now
+    ap.add_argument("--no-front", action="store_true", help="leave the current desktop and active app alone even when idle")
     ap.add_argument("--runs", type=Path, default=HOME / "hotseat", help="where the table keeps its run (default %(default)s)")
     ap.add_argument("--films", type=Path, default=HOME / "films", help="where the films go (default %(default)s)")
     ap.add_argument("--room-gb", type=float, default=ROOM_GB, help="free disk a game needs (default %(default)s)")
@@ -336,13 +280,9 @@ def main(argv=None) -> int:
             ap.error("give the table's tag, then -- and its command")
         if "--watch" not in command:
             ap.error("the table needs --watch 0.5: without it a cover hides the CIVVIS seats' turns from the film")
-    display = None
     try:
         program = recorder(HOME / "bin")
         check(program, args.films, args.room_gb)
-        if not args.stay:
-            display = built_from(SCREEN, "film-display", HOME / "bin",
-                                 [CLANG, "-fobjc-arc", "-O2", "-framework", "AppKit", "-framework", "ApplicationServices"])
     except CannotFilm as why:
         say("cannot film:", why)
         return 6
@@ -350,11 +290,9 @@ def main(argv=None) -> int:
         say("this computer can film a game")
         return 0
     run, began = args.runs / args.tag, time.time()
-    screen = display and Screen([str(display), *map(str, SCREEN_SIZE), GAME], args.films / args.tag / "screen.log",
-                                lambda: in_play(run), run / "events.jsonl")
+    films = args.films / args.tag
     try:
-        with wide_awake():
-            return play(command, program, args.films / args.tag, sound=args.sound, screen=screen)
+        return play(command, program, films, sound=args.sound, front=None if args.no_front else front(run, films))
     finally:
         try:
             say(f"{keep_logs(run, began)} of the game's own logs kept with the run")

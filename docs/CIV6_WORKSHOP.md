@@ -1337,6 +1337,15 @@ script. It starts no game.
   CIVVIS stands in for people here. It wins more often than an AI with the same
   board, and the difference grows with the number of rivals. A rival you have
   not met counts as the mean of those you have.
+* **An expedition under way.** The rankings show how far it is and how fast it
+  goes, and nothing short of another victory stops it. So the first one due takes
+  99% of the chances when it arrives this turn, 90% with one turn to go, 60% with
+  five and 36% with ten (in Online turns), and the board decides the rest. Two
+  that arrive within a turn or two of each other share them. In 118 recorded games
+  that ended late, 89 had one under way: the first due won 99% of the time with a
+  turn to go, 95% with two to five and 89% with six to twelve. On those boards the
+  log loss fell from 0.620 to 0.565 on games left out, and it fell at every
+  difficulty. `civ6.py fit` measures it again.
 * **The reading.** Your starting rating, plus 220 points for the change in your
   chance of a win since before the game, plus 160 for the change in the share of
   rivals you are ahead of. What your ratings promised beforehand is subtracted,

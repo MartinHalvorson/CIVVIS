@@ -12,6 +12,8 @@ What is checked:
     that fork is the page's engine from there on, with the old one let go;
   * reading the world leaves the fork standing, and an order drops it;
   * a turn ended with any other request is the engine's to play;
+  * an order during the copy saves making a worker nobody needs;
+  * an end while the copy loads drops the worker before it can play;
   * ended before the fork was made, it is the engine's as well;
   * what is asked while the fork answers is answered after the turn;
   * a fork that stops takes nothing with it: the engine plays on;
@@ -170,6 +172,58 @@ def check_the_turn(dev: Devtools) -> None:
     print("what is asked while the fork answers comes after the turn, on the same engine.")
 
 
+def check_an_order_during_copy(dev: Devtools) -> None:
+    # Post a real move behind "leave", in the same task, before the worker can reply.
+    got = dev.evaluate("""(async () => {
+      await said("/status");
+      const post = Worker.prototype.postMessage;
+      let moved;
+      Worker.prototype.postMessage = function(message, ...rest) {
+        post.call(this, message, ...rest);
+        if (message.fork === "leave") moved = said("/action", MOVE);
+      };
+      const before = told();
+      civvisTurnReady(END);
+      await until(() => moved);
+      const n = (await moved).n;
+      return {before, n, after: (await said("/status")).n, ...told()};
+    })()""")
+    assert got["after"] == (got["n"] + 1) % 10 and got["misses"] == 1, got
+    assert got["made"] == got["before"]["made"] and got["alive"] == 1, got
+    print("an order during the copy left no worker to start.")
+
+
+def check_an_end_during_adoption(dev: Devtools) -> None:
+    # Hold the reply from the new worker. Giving up this copy must not wait
+    # for adoption to finish. An extra read distinguishes the two engines.
+    got = dev.evaluate("""(async () => {
+      const here = (await said("/status")).n;
+      const post = Worker.prototype.postMessage;
+      let copied = false;
+      Worker.prototype.postMessage = function(message, ...rest) {
+        if (message.fork === "adopt") this.onmessage = (event) => {
+          if (event.data.id === message.id) copied = true;
+        };
+        post.call(this, message, ...rest);
+      };
+      const before = told();
+      civvisTurnReady(END);
+      await until(() => copied);
+      Worker.prototype.postMessage = post;
+      await said("/status");
+      const turn = (await said("/action", END)).n;
+      const cancelled = told();
+      await ready();
+      const next = (await said("/action", END)).n;
+      await until(() => told().alive === cancelled.alive);
+      return {here, turn, next, before, cancelled, ...told()};
+    })()""")
+    assert got["turn"] == (got["here"] + 2) % 10 and got["next"] == (got["turn"] + 1) % 10, got
+    assert got["cancelled"]["made"] == got["before"]["made"] + 1 and got["cancelled"]["alive"] == 1, got
+    assert (got["hits"], got["misses"], got["alive"]) == (1, 1, 1), got
+    print("ending a turn while its copy loaded let it go and the next fork played.")
+
+
 def check_a_fork_that_stops(dev: Devtools) -> None:
     got = dev.evaluate(f"""(async () => {{
       const here = (await said("/status")).n;
@@ -252,6 +306,8 @@ def main() -> int:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     pages = [
         ("", check_the_turn),
+        ("", check_an_order_during_copy),
+        ("", check_an_end_during_adoption),
         ("", check_a_fork_that_stops),
         ("", check_a_few_a_turn),
         ("", check_not_yet),

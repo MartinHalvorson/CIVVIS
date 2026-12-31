@@ -195,6 +195,13 @@ impl Game {
         let met_others: Vec<usize> = (0..view.players.len())
             .filter(|&other| other != pid && self.has_met(pid, other))
             .collect();
+        // No rule reads what a city-state makes, and there are more of them than of
+        // civilizations: only a civilization's public rates are worked out. A city-state
+        // keeps an empty correction, which says that the view holds not all of its cities
+        // (`Game::has_yield_correction`).
+        let rated: Vec<usize> = (met_others.iter().copied())
+            .filter(|&other| self.players[other].is_major())
+            .collect();
         // Before the calibration below: a correction taken without these
         // Luxuries would already hold the Amenity band they buy.
         view.client_luxuries = self.client_luxuries_for(pid, &view);
@@ -213,7 +220,7 @@ impl Game {
             own.kept.as_mut(),
             own.luxuries.as_ref(),
             hidden_unit_at_home,
-            &met_others,
+            &rated,
             &has_view_city,
             &met_minors,
             carry_yields,
@@ -221,18 +228,20 @@ impl Game {
             own.stamps,
             tiles.view_tiles_delta.as_ref(),
         );
-        let readings: Vec<((f64, f64), Option<String>)> = met_others
-            .iter()
+        let readings: Vec<(f64, f64)> = (rated.iter())
             .map(|&other| match rates.as_deref() {
                 Some(rates) => self.public_science_and_culture_cached(other, rates),
                 None => self.public_science_and_culture(other),
             })
-            .zip(
-                met_others
-                    .iter()
-                    .map(|&other| rivals.majority_religion(other)),
-            )
             .collect();
+        for &other in &met_others {
+            Arc::make_mut(&mut view.observed_yield_adjustments)
+                .entry(other)
+                .or_default();
+            if let Some(religion) = rivals.majority_religion(other) {
+                Arc::make_mut(&mut view.observed_majority_religion).insert(other, religion);
+            }
+        }
         drop(rates);
         drop(memo);
         view.correct_own_yields(modeled_own, own.yields, carry_yields);
@@ -854,23 +863,18 @@ impl Game {
         }
     }
 
-    /// On a view: corrects each met rival's Science and Culture, and tells the
-    /// religion most of its cities follow.
+    /// On a view: corrects the Science and Culture of each civilization it has met.
     fn correct_rival_yields(
         &mut self,
         modeled: Vec<(usize, (f64, f64))>,
-        readings: Vec<((f64, f64), Option<String>)>,
+        readings: Vec<(f64, f64)>,
     ) {
-        for ((other, modeled), ((science, culture), religion)) in modeled.into_iter().zip(readings)
-        {
+        for ((other, modeled), (science, culture)) in modeled.into_iter().zip(readings) {
             let correction = Arc::make_mut(&mut self.observed_yield_adjustments)
                 .entry(other)
                 .or_default();
             correction.science += science - modeled.0;
             correction.culture += culture - modeled.1;
-            if let Some(religion) = religion {
-                Arc::make_mut(&mut self.observed_majority_religion).insert(other, religion);
-            }
         }
     }
 }

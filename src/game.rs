@@ -1,6 +1,7 @@
 //! Core turn engine (mirrors civvis/game.py — same mechanics and action protocol).
 use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
+mod army_sums;
 mod duel_deals;
 #[cfg(test)]
 mod favor_migration_tests;
@@ -427,9 +428,13 @@ mod lake_shore_tests;
 #[cfg(test)]
 mod league_abilities_tests;
 #[cfg(test)]
+mod league_buildings_tests;
+#[cfg(test)]
 mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
+#[cfg(test)]
+mod league_wonders_tests;
 #[cfg(test)]
 mod older_rules_tests;
 #[cfg(test)]
@@ -4346,7 +4351,7 @@ impl<'a> PlayerSight<'a> {
 /// One seat's sight memory, written: see [`PlayerSight::memory`].
 pub(crate) struct SightMemory<'a> {
     pub(crate) explored: &'a mut crate::explored_set::ExploredSet,
-    pub(crate) turn_visible: &'a mut BTreeSet<Pos>,
+    pub(crate) turn_visible: &'a mut crate::explored_set::ExploredSet,
     pub(crate) turn_visible_bits: &'a mut TurnSightBits,
     pub(crate) turn_units: &'a mut BTreeMap<u32, Unit>,
     pub(crate) remembered_tiles: &'a mut TileMemory,
@@ -4980,13 +4985,9 @@ struct MemoryUnder {
     sight: TileBits,
     /// The turn the pass marked every covered tile seen on.
     turn: u32,
-    /// Fast-skip memo for `Game::record_turn_visibility` sharing `sight` so
-    /// no extra heap `TileBits` is allocated or cloned on `SharedVec` detach.
-    turn_vis_unit_epoch: u64,
-    turn_vis_seat_epoch: u64,
-    turn_vis_extra_stamp: u64,
-    turn_vis_map_len: u32,
-    turn_vis_flags: u8,
+    /// The other seats' units it wrote down this turn. Its ground is not `sight`, which may
+    /// stay wider than the last pass for the cities' sake.
+    turn_record: visibility::turn_record::TurnRecord,
     /// True when populated by the explored-only (`!keeps_memory`) fast path,
     /// where `covered` persists across turns while `explored_state_id` matches.
     explored_only: bool,
@@ -5236,6 +5237,7 @@ pub struct Units(
     u64,
     u64,
     [u32; OWNER_SIGHT_EPOCH_SLOTS],
+    army_sums::ArmySums,
 );
 
 impl Default for Units {
@@ -5255,6 +5257,7 @@ impl Default for Units {
             0,
             next_units_sight_gen(),
             [0; OWNER_SIGHT_EPOCH_SLOTS],
+            army_sums::ArmySums::default(),
         )
     }
 }
@@ -5278,6 +5281,7 @@ impl Clone for Units {
             self.11,
             self.12,
             self.13,
+            self.14.clone(),
         )
     }
 }
@@ -5300,6 +5304,7 @@ impl Units {
             0,
             next_units_sight_gen(),
             [0; OWNER_SIGHT_EPOCH_SLOTS],
+            army_sums::ArmySums::default(),
         )
     }
 
@@ -5332,6 +5337,12 @@ impl Units {
         self.11 = self.11.wrapping_add(1);
         self.10 = self.11;
         self.12 = next_units_sight_gen();
+        self.14.forget_all();
+    }
+
+    #[inline]
+    fn army_sums(&self) -> &army_sums::ArmySums {
+        &self.14
     }
 
     /// Epoch guaranteed unchanged as long as every unit mutation since it was
@@ -5398,6 +5409,7 @@ impl Units {
         self.2 = self.2.wrapping_add(1);
         let unit = Arc::make_mut(Arc::make_mut(&mut self.0).get_mut(id)?);
         let old_owner = unit.owner;
+        let old_strength = (unit.kind, unit.hp, unit.formation);
         let old_patrol = (unit.air_patrol, unit.air_patrol_pos);
         let old_sight = (unit.kind, unit.pos, unit.promotions.len());
         let old_promo_sum: u64 = if unit.promotions.is_empty() {
@@ -5424,6 +5436,10 @@ impl Units {
         if owner_changed || unit.kind != old_sight.0 {
             self.7.set(None);
             self.8.set(None);
+        }
+        if owner_changed || (unit.kind, unit.hp, unit.formation) != old_strength {
+            self.14.forget(old_owner);
+            self.14.forget(unit.owner);
         }
         let patrol_changed = (unit.air_patrol, unit.air_patrol_pos) != old_patrol;
         if patrol_changed {
@@ -5645,9 +5661,11 @@ impl Units {
             .insert(id, Arc::new(unit))
             .map(arc_into_unit);
         self.bump_owner_sight(new_owner);
+        self.14.forget(new_owner);
         if let Some(prev_unit) = prev.as_ref() {
             if prev_unit.owner != new_owner {
                 self.bump_owner_sight(prev_unit.owner);
+                self.14.forget(prev_unit.owner);
             }
         }
         if new_patrol || prev.as_ref().is_some_and(|u| u.air_patrol) {
@@ -5671,6 +5689,7 @@ impl Units {
         let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
         if let Some(prev_unit) = prev.as_ref() {
             self.bump_owner_sight(prev_unit.owner);
+            self.14.forget(prev_unit.owner);
         }
         if prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
@@ -5842,6 +5861,7 @@ impl FromIterator<(u32, Unit)> for Units {
             0,
             next_units_sight_gen(),
             [0; OWNER_SIGHT_EPOCH_SLOTS],
+            army_sums::ArmySums::default(),
         )
     }
 }
@@ -8801,7 +8821,7 @@ pub struct PlayerAside {
     /// short-lived union exists so the map can keep the just-seen frame lit
     /// until this player's End Turn, then fall back to ordinary fog memory.
     #[serde(default)]
-    pub turn_visible: BTreeSet<Pos>,
+    pub turn_visible: crate::explored_set::ExploredSet,
     /// `turn_visible` as map-grid bits, so a refresh adds only the hexes the
     /// union lacks; see `Game::record_turn_visibility`. Never saved: a set
     /// whose size has moved since they were taken has them rebuilt first.
@@ -11770,6 +11790,10 @@ pub struct HostMirror {
     /// without income to spare cannot promise. Set by the seat each turn;
     /// `None` changes nothing.
     pub lump_quote_viewer: Option<usize>,
+    /// The seat whose orders for an Industrial Zone, an Aqueduct or a Dam go to the plot
+    /// where they pay each other most. Set by the seat each turn on its planning copy;
+    /// `None` changes nothing. See `game/adjacency/zone_layout.rs`.
+    pub zone_layout_for: Option<usize>,
     /// The seats whose World Congress ballots the live host moves onto the
     /// side the other cast votes carry before the session resolves
     /// (`CivvisWcJoinCast` / `DvJoinCast` in `CivvisControlAgent.lua`, armed
@@ -15567,15 +15591,7 @@ impl Game {
     /// `DiplomacyRibbon.lua` rounds `GetMilitaryStrengthWithoutTreasury`.
     /// Round the sum once, including any units outside the observer's sight.
     fn military_power_reading(&self, pid: usize, ribbon: bool) -> f64 {
-        let power_table = UnitPowerTable::get(&self.rules);
-        let represented = self.units.with_owner_ids(pid, |uids| {
-            let mut sum = 0.0;
-            for &uid in uids {
-                let u = &self.units[&uid];
-                sum += self.unit_military_power(power_table, u);
-            }
-            sum
-        });
+        let represented = self.army_strength(pid);
         let represented = if ribbon {
             (represented + 0.5).floor()
         } else {

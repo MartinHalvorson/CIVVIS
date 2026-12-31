@@ -1029,6 +1029,11 @@ impl AdvancedAi {
         governor: &str,
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
+        // At a league table of ten Pingala's city is where the routes end. See
+        // `advanced/league_hub.rs`.
+        if let Some(title) = self.hub_title(g, pid, governor, &available) {
+            return Some(title);
+        }
         let strategy = self.pingala_title_strategy(g, strategy, governor);
         self.governor_promotion_priority(g, strategy, governor)
             .iter()
