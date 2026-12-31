@@ -18,6 +18,7 @@
 use super::*;
 use crate::effect_map::EffectRows;
 use crate::rules::EffectFamily;
+use std::borrow::Cow;
 use std::cell::Cell;
 
 /// What a player's cards and attachments add of `N` effects
@@ -149,12 +150,16 @@ impl SeatSight<'_> {
 }
 
 impl Game {
-    pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
-        let mut effects = self
-            .player_gov_spec(pid)
-            .map(|s| s.effects)
-            .unwrap_or_default();
-        self.add_government_legacies(pid, &mut effects);
+    /// What `pid`'s government pays, with the cards of those it has left. Few players
+    /// hold such a card, so for most this is the ruleset's own row and no copy of it.
+    pub fn gov_effects(&self, pid: usize) -> Cow<'_, crate::rules::GovEffects> {
+        let mut effects = match self.player_gov_spec(pid) {
+            Some(government) => Cow::Borrowed(&government.effects),
+            None => Cow::Owned(Default::default()),
+        };
+        for left in self.government_legacies(pid) {
+            effects.to_mut().add_legacy(left);
+        }
         effects
     }
 

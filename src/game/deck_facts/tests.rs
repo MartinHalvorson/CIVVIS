@@ -1,5 +1,6 @@
 use super::*;
 use crate::name::Name;
+use std::borrow::Cow;
 
 fn game() -> Game {
     let seed = crate::rng::fixture_seed("DECKFACTS", 9_908);
@@ -62,6 +63,7 @@ fn a_legacy_card_is_found_the_moment_it_is_slotted() {
     game.players[0].policies.insert(crate::name!("discipline"));
     let without = kept(&game);
     assert!(!game.deck_fact(0).holds_legacy);
+    assert!(matches!(game.gov_effects(0), Cow::Borrowed(_)));
 
     let with = game.with_toggled_policy(0, card, false, kept);
     assert_ne!(with, without);
@@ -71,6 +73,7 @@ fn a_legacy_card_is_found_the_moment_it_is_slotted() {
     assert!(game.deck_fact(0).holds_legacy);
     assert!(!game.deck_fact(1).holds_legacy);
     assert_eq!(kept(&game), with);
+    assert!(matches!(game.gov_effects(0), Cow::Owned(_)));
 
     // Another ruleset may leave no such cards.
     let rules = game.edit_rules();

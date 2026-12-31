@@ -13471,15 +13471,15 @@ impl AdvancedAi {
     }
 
     fn victory_focus(&self, g: &Game, pid: usize) -> VictoryFocus {
-        // The lane table and the preferences below read the same empires;
-        // one memo for all of it. See `Game::query_memo`.
-        let _memo = g.query_memo();
         if let Some(target) = self.active_victory_target(g) {
             return VictoryFocus {
                 strategy: target.strategy(),
                 progress: 100,
             };
         }
+        // The lane table and the preferences below read the same empires;
+        // one memo for all of it. See `Game::query_memo`.
+        let _memo = g.query_memo();
         if !self.victory_planning {
             let preferred = if g.players[pid].civ == "Greece" {
                 GrandStrategy::Culture
