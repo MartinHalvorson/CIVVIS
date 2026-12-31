@@ -68,6 +68,16 @@ export const PLAYED_TURNS = 3;
 /// The game that is counted beside them (tools/engine_hints.mjs, `GAME`).
 export const LONG = { seed: 7701, turns: 130 };
 
+/// Chrome counts the functions of a module that are shorter than this many
+/// bytes. Where they are half of it or more it takes the module for one whose
+/// compiler opened up no calls, and opens up ten times as much itself; at a
+/// quarter or less it leaves that be (`BudgetScaleFactor`, V8's
+/// src/wasm/inlining-tree.h). The engine has a quarter. With its empty
+/// functions two or three bytes long the first part had two thirds, and a game
+/// on it was 4% more work to play and 12% more to compile than on the engine
+/// (2026-12-31). So what stands in for a function is this long.
+export const TINY = 50;
+
 const CUSTOM = 0, TYPES = 1, IMPORTS = 2, FUNCTIONS = 3, TABLES = 4, MEMORY = 5, GLOBALS = 6, EXPORTS = 7, START = 8,
   ELEMENTS = 9, CODE = 10;
 const ENTERED = "__entered";
@@ -252,12 +262,17 @@ export function halved(engine, wanted) {
   const links = [...crossed].sort((a, b) => early[b] - early[a] || a - b), place = new Map(links.map((which, at) => [which, at]));
   const firsts = links.filter((which) => early[which]).length;
 
-  // A function that is in the other part: go there with what was given.
+  // A function that is in the other part: go there with what was given. Made
+  // up to `TINY` with instructions that do nothing, which pack small.
   const stub = (which) => {
-    if (!place.has(which)) return [3, 0, 0x00, 0x0b];          // nobody here calls it
     const body = [0];
-    for (let at = 0; at < takes[types[which]]; at++) body.push(0x20, ...leb(at));
-    body.push(0x41, ...signed(place.get(which)), 0x11, ...leb(types[which]), 1, 0x0b);
+    if (!place.has(which)) body.push(0x00);                    // nobody here calls it
+    else {
+      for (let at = 0; at < takes[types[which]]; at++) body.push(0x20, ...leb(at));
+      body.push(0x41, ...signed(place.get(which)), 0x11, ...leb(types[which]), 1);
+    }
+    while (body.length < TINY - 1) body.push(0x01);
+    body.push(0x0b);
     return [...leb(body.length), ...body];
   };
   const code = (mine) => [leb(bodies.length), ...bodies.map(({ from, end }, which) =>

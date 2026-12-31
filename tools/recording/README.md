@@ -50,6 +50,12 @@ When the person is back on that desktop it returns to its place. A window that i
 covered films at full speed and stays. `--stay` never moves it. Each move is a line in
 `films/TAG/screen.log`.
 
+A second cause is the game itself. Behind another app Civ VI waits 32 ms between pictures
+instead of 16, and macOS stretches such waits (App Nap). Game 11 was filmed at 5 to 8 pictures
+a second like that and at 29 once it was in front. Both are off while a table is filmed: the
+`NSAppSleepDisabled` preference of Civ VI and `InactiveTickIntervalInMS` in its
+`AppOptions.txt`. The owner's values are put back when the table ends.
+
 The game's own logs are copied to the run's `game-logs` when the table ends.
 
 It refuses to start a game it could not film: macOS has to let the terminal record
@@ -127,11 +133,18 @@ known city-state cities once all surviving majors have reported. A dash means
 the seats lack that number. When diplomatic victory is off, the last panel shows
 military strength.
 
+The strip below the map shows the CIVVIS player's handle and the last
+victory plan it recorded for that turn. When two consecutive turns have
+different goals, the strip shows the change (for example, Domination → Science)
+on the second turn. A missing report never establishes a switch.
+
 `series_mix.swift` combines full-screen cards (`series_cards.html`), the film and
 the labeled map, events, tracker and standings (`series_board.html`). The edit
 shortens waits longer than four seconds. During a camera hold with orders, the
-news shows those orders from 750 ms up to five seconds. Longer holds give the
-orders a larger panel beside the last image. A game that went on
+news shows those orders from 750 ms up to five seconds. The unit's tile
+and the requested destination distinguish otherwise identical orders. A
+single tile marks the unit's location. Longer holds give the orders a
+larger panel beside the last image. A game that went on
 from a save is found by its `-cont1`, `-cont2` runs; name other runs after the first,
 in order. Nothing is uploaded and the film is kept.
 

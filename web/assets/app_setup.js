@@ -95,6 +95,23 @@ function chooseTacticsFog(on) {
 // The engine keeps the setting (`/fog-honest`, `Session::set_fog_honest`) for
 // the tools and tests that compare the two.
 document.getElementById("specspeed").onchange = event => chooseWatchPace(event.currentTarget.value);
+// ---- A shut section has no body until the page has opened
+//
+// The stylesheet leaves the bodies of the deck's shut sections out for as long
+// as a section is not `findable`, so that what a browser asks of a page as it
+// loads does not lay them out (docs/VIEWER_SMOOTHNESS.md, 2026-12-31). Then,
+// or as soon as somebody goes looking for words, each is as it always was.
+const SECTIONS_FINDABLE_AFTER_MS = 15000;
+function makeSectionsFindable() {
+  window.removeEventListener("keydown", findableOnSearch, true);
+  for (const section of document.querySelectorAll(SIDEBAR_SECTIONS)) section.classList.add("findable");
+}
+function findableOnSearch(event) {
+  if (event.key === "F3" || ((event.ctrlKey || event.metaKey) && /^[fg]$/i.test(event.key))) makeSectionsFindable();
+}
+addEventListener("keydown", findableOnSearch, true);
+addEventListener("load", () => setTimeout(makeSectionsFindable, SECTIONS_FINDABLE_AFTER_MS), {once:true});
+
 // ---- The turn buttons: -era, -10, -1, +1, +10, +era
 //
 // Operator 2026-12-30: "buttons for moving forward and backward the
@@ -2198,9 +2215,12 @@ const VICTORY_ESTIMATE_HOLD_TURNS = 3;
 //
 // index.html holds the exhibition's stage unseen (`exhibition-boot`, PR
 // #6139) so that its first world does not arrive as a jump. `render` marks
-// the first world with `seat-known` before it draws it; the stage is shown two
-// frames later, once the standings, the tracker and the map area have taken
-// the sizes that world gives them (the map area's own refit waits a frame).
+// the first world with `seat-known` before it draws it; the stage is shown in
+// the frame after, once the standings, the tracker and the map area have taken
+// the sizes that world gives them. The next turn waits for that (`stageHeld`,
+// `specFrame`): until 2026-12-31 the stage took two frames, the turn was drawn
+// in them, and a slow computer kept its first world unseen for a quarter of a
+// second (docs/VIEWER_SMOOTHNESS.md).
 // A page whose world never comes shows its stage anyway after
 // `STAGE_REVEAL_FALLBACK_MS`, so nothing in it (an error, a notice) is
 // kept out of sight.
@@ -2209,12 +2229,14 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
   const page = document.documentElement;
   if (page.classList.contains("exhibition-boot") && !page.classList.contains("stage-settled")) {
     let watching = null, fallback = 0;
+    stageHeld = true;
     const settle = () => {
+      stageHeld = false;
       page.classList.add("stage-settled");
       watching?.disconnect();
       clearTimeout(fallback);
     };
-    const settleSoon = () => requestAnimationFrame(() => requestAnimationFrame(settle));
+    const settleSoon = () => requestAnimationFrame(settle);
     fallback = setTimeout(settle, STAGE_REVEAL_FALLBACK_MS);
     if (page.classList.contains("seat-known")) settleSoon();
     else if (typeof MutationObserver === "function") {
@@ -2349,6 +2371,9 @@ function clearResponsiveTextTargetsCache(root) {
     return fresh;
   };
 }
+// All that is not to be measured is known: the panels that wait are fitted.
+responsiveTypeReady = true;
+if (responsiveTypeRoots.size && !responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
 
 // Cache widestPlayerHudText span-probe widths per font-status, type size, and
 // computed face/text signature so repeated handles, ratings, and Elo deltas do

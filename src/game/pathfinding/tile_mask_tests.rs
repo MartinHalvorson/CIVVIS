@@ -1,5 +1,38 @@
-//! The packed mask of a tile and the rule it packs say the same.
+//! The packed masks and prices give the same roads as the individual checks.
 use super::*;
+
+#[test]
+fn reusing_the_queue_and_prices_finds_the_same_road_as_a_new_search() {
+    let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
+    g.clear_mirror_cities();
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    g.map.clear_rivers();
+    for (i, tile) in g.map.tiles.values_mut().enumerate() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.improvement = None;
+        tile.owner_city = None;
+        tile.hills = i % 3 == 1;
+        tile.road = if i % 5 < 2 { 3 } else { 0 };
+        tile.cliff_edges = [false; 6];
+    }
+    let start = (6, 8);
+    let uid = g.spawn_test_unit("warrior", 0, start);
+    let unit = &g.units[&uid];
+    let zones = vec![1; g.map.tiles.len()];
+    let access = vec![true; g.players.len()];
+    let ground = RoadGround::new(&g, unit, &zones, &access);
+    let at = g.map.tiles.index_of(start).unwrap();
+    let mut warm = Roads::default();
+    let goals = [(0, 8), (6, 2), (12, 2), (12, 8), (6, 14), (0, 14)];
+    for goal in goals.into_iter().chain(goals.into_iter().rev()) {
+        let route = |roads: &mut Roads| g.quickest_road(unit, at, goal, 0, &ground, roads);
+        let expected = route(&mut Roads::default()).unwrap();
+        assert_eq!(route(&mut warm).as_ref(), Some(&expected));
+    }
+}
 
 /// The flood asks `tile_mask`, everything else asks `can_traverse_indexed`.
 /// Sunk land that is still walked was in one and not in the other (#10085), so

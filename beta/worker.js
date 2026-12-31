@@ -645,6 +645,15 @@ function lastPanic() {
   }
 }
 
+// Where the engine stopped, for a crash that says nothing: an index past the
+// end of a list, an empty `Option` (tools/engine_checks.mjs). The browser gives
+// each function on the way there by its number and its place in the file, the
+// innermost first, and the build's `functions.map` has the names.
+function stoppedAt(error) {
+  const places = String((error && error.stack) || "").match(/wasm-function\[\d+\](?::0x[\da-f]+)?/g);
+  return places ? ` at ${places.slice(0, 5).join(", ")}` : "";
+}
+
 // An error in the engine ends it: what it was doing is half done, and it holds
 // on to what it had in hand, so nothing it is asked after that is answered.
 // The page is told so with the refusal (`stopped`) and asks for another engine
@@ -752,7 +761,7 @@ self.onmessage = async (event) => {
     self.postMessage({
       id,
       ok: false,
-      error: panic ? `${panic} (${reported})` : reported,
+      error: panic ? `${panic} (${reported})` : reported + stoppedAt(error),
       stopped,
     });
   }

@@ -38,13 +38,15 @@ impl Game {
         &self,
         pid: usize,
     ) -> GreatPersonBuildingYields {
-        let given = |counter| self.great_person_bonus(pid, counter) as i16;
+        let tallies = self.players[pid].counters.gp_building_yield_rules();
+        let [library_science, university_science, research_lab_science, workshop_culture, factory_production] =
+            tallies.map(|given| given as f64 as i16);
         GreatPersonBuildingYields {
-            library_science: given("great_person:library_science"),
-            university_science: given("great_person:university_science"),
-            research_lab_science: given("great_person:research_lab_science"),
-            workshop_culture: given("great_person:workshop_culture"),
-            factory_production: given("great_person:factory_production"),
+            library_science,
+            university_science,
+            research_lab_science,
+            workshop_culture,
+            factory_production,
         }
     }
 
@@ -315,7 +317,7 @@ impl Game {
             cities
                 .iter()
                 .map(|city| &self.cities[city].keepsakes)
-                .filter(|kept| !kept.is_empty())
+                .filter(|kept| kept.may_keep_luxuries())
                 .flat_map(CityKeepsakes::luxuries)
                 .collect()
         })

@@ -156,7 +156,7 @@ impl Game {
         let counters = &mut self.players[pid].counters;
         let left: Vec<String> = (counters.keys())
             .filter(|key| key.starts_with("spy_on_the_run:"))
-            .cloned()
+            .map(str::to_string)
             .collect();
         for key in left {
             counters.remove(&key);

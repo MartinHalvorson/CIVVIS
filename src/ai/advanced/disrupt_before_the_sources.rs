@@ -86,11 +86,12 @@ impl AdvancedAi {
     /// raised a green Spy's long odds before Mars. The common step was
     /// 25.4% to 49.6%. Once Mars lands the expedition can beat that delay.
     /// Check this before the seen-pad order as well as the training step.
+    /// A seat far behind on its own plan can still afford that preparation
+    /// at the satellite stage. Keep its immediate response from the Moon
+    /// landing on. In Series 5 Game 6 the rival launched four turns after
+    /// the second Spy arrived, too soon to prepare and then disrupt.
     pub(super) fn spy_prepares_before_mars(&self, g: &Game, spy: u32, legal: &[Action]) -> bool {
-        if !self.disrupt_before_the_sources_active(g)
-            || self.lane_lost
-            || !g.victory_conditions.science
-        {
+        if !self.disrupt_before_the_sources_active(g) || !g.victory_conditions.science {
             return false;
         }
         let (Some(sources), Some(disrupt)) = (
@@ -118,6 +119,9 @@ impl AdvancedAi {
             return false;
         };
         let completed = &g.players[city.owner].science_projects;
+        if self.lane_lost && completed.contains("launch_moon_landing") {
+            return false;
+        }
         let offered = |kind: &str, pos| {
             legal.iter().any(|action| {
                 matches!(action, Action::SpyMission { spy: id, mission, target }
@@ -435,6 +439,63 @@ mod tests {
         ai.disrupt_before_the_sources = false;
         ai.advanced_spies(&mut g, 0, &conquest_on(1));
         assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
+    }
+
+    #[test]
+    fn a_trailing_seat_can_still_prepare_before_the_moon() {
+        // Series 5 Game 6. At the same Spaceport on turns 131 and 137,
+        // two rookies each had a 25.4 percent chance. Only the first
+        // had time to prepare. The expedition took off on turn 141.
+        for seen in [false, true] {
+            for (behind, moon, expected) in [
+                (true, false, "gain_sources"),
+                (true, true, "disrupt_rocketry"),
+                (false, true, "gain_sources"),
+            ] {
+                let (mut g, spy, mut ai) = quoted_pad();
+                ai.seen_pad_starts_the_denial = seen;
+                ai.lane_lost = behind;
+                if moon {
+                    g.players[1]
+                        .science_projects
+                        .insert("launch_moon_landing".into());
+                }
+                ai.advanced_spies(&mut g, 0, &conquest_on(1));
+                assert_eq!(mission(&g, spy).as_deref(), Some(expected));
+            }
+        }
+    }
+
+    #[test]
+    fn falling_behind_never_delays_an_urgent_or_good_disruption() {
+        for case in [
+            "launch_mars_colony",
+            "exoplanet_expedition",
+            "clock",
+            "odds",
+        ] {
+            let (mut g, spy, mut ai) = quoted_pad();
+            ai.lane_lost = true;
+            match case {
+                "clock" => g.max_turns = g.turn + 7,
+                "odds" => {
+                    let facts = std::sync::Arc::make_mut(&mut g.host_unit_facts)
+                        .get_mut(&spy)
+                        .unwrap();
+                    let menu = facts.spy_targets.as_mut().unwrap();
+                    menu.get_mut("disrupt_rocketry").unwrap().success = Some(0.496094);
+                }
+                _ => {
+                    g.players[1].science_projects.insert(case.into());
+                }
+            }
+            ai.advanced_spies(&mut g, 0, &conquest_on(1));
+            assert_eq!(
+                mission(&g, spy).as_deref(),
+                Some("disrupt_rocketry"),
+                "{case}"
+            );
+        }
     }
 
     #[test]
