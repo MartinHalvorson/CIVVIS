@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_CI_DEBUG_ASSERTIONS: false
+      CARGO_PROFILE_CI_DEBUG_ASSERTIONS: true
     steps:
       - uses: actions/checkout@v4
         with:
