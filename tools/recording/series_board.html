@@ -377,7 +377,10 @@ function tracker(s) {
     const stage = r.spaceMilestone ? esc(r.spaceMilestone) + ' ' : '';
     const progress = r.launches == null ? '' : stage + num(r.launches) + '/4';
     const text = flying ? distance + speed + arrival : progress;
-    return [[flying ? 4 : r.launches, flight, r.techs, r.science], stat(r.techs) + text,
+    // At five launches a moving ship can otherwise disappear behind three stalled ones.
+    // As on the recap, keep an arrival first and use distance within each group.
+    const movement = flight >= 1 ? 2 : flying && r.speed > 0 ? 1 : 0;
+    return [[flying ? 4 : r.launches, movement, flight, r.techs, r.science], stat(r.techs) + text,
             meter(ratio(r.techs, s.techTotal)) + race, flight >= 1];
   });
   const culture = lane('Culture', 'CULTURE', '#d59bff', tree('CIVICS', s.civicTotal) + ' · TOURISTS', r => {
