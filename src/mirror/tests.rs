@@ -3157,8 +3157,8 @@ fn rival_economy_reaches_the_rival_seat_and_survives_sync() {
         for cid in game.player_city_ids(1) {
             total.add(game.city_yields(cid));
         }
-        if let Some(adjustment) = game.observed_yield_adjustments.get(&1) {
-            total.add(*adjustment);
+        if let Some(adjustment) = game.yield_correction(1) {
+            total.add(adjustment);
         }
         total
     };
@@ -3186,7 +3186,7 @@ fn rival_economy_reaches_the_rival_seat_and_survives_sync() {
     state.rivals[0].faith_per_turn = f64::NAN;
     state.rivals[0].gold = -1.0;
     mirror.sync(&snapshot, &state, 0);
-    assert!(mirror.game.observed_yield_adjustments.get(&1).is_none());
+    assert!(!mirror.game.has_yield_correction(1));
     assert_eq!(mirror.game.players[1].gold, 530.0);
 }
 
@@ -3220,7 +3220,7 @@ fn rival_yields_are_summed_again_after_the_host_reports_growth() {
         }
         sum.add(game.player_yield_extras(1));
         sum.add(game.arena_side_yields(1));
-        let correction = game.observed_yield_adjustments[&1];
+        let correction = game.yield_correction(1).unwrap();
         assert_eq!(correction.science, 41.5 - sum.science);
         assert_eq!(correction.culture, 23.25 - sum.culture);
         assert_eq!(correction.faith, 8.0 - sum.faith);
@@ -6082,8 +6082,8 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
         for cid in game.player_city_ids(seat) {
             total.add(game.city_yields(cid));
         }
-        if let Some(adjustment) = game.observed_yield_adjustments.get(&seat) {
-            total.add(*adjustment);
+        if let Some(adjustment) = game.yield_correction(seat) {
+            total.add(adjustment);
         }
         total.add(game.player_yield_extras(seat));
         total
@@ -9852,6 +9852,20 @@ fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
     assert_eq!(vampire.as_deref(), Some("warrior"));
     let (shooter, ..) = seen(r#""type":"UNIT_NOT_A_REAL_UNIT","combat":15,"ranged":38"#);
     assert_eq!(shooter.as_deref(), Some("crossbowman"));
+    // A shooter who reaches one tile stands here as one who does. Anansi as a Field
+    // Cannon was aimed from two tiles away, and Civ VI refused each of his shots.
+    for (kind, class, combat, ranged, range, stand_in) in [
+        ("HERO_ANANSI", "_RANGED", 18, 30, 1, "saka_horse_archer"),
+        ("HERO_ANANSI", "_RANGED", 28, 40, 1, "crouching_tiger"),
+        ("HERO_ANANSI", "_RANGED", 48, 60, 1, "crouching_tiger"),
+        ("HERO_MULAN", "_RANGED", 48, 60, 2, "field_cannon"),
+        ("NOT_A_REAL_UNIT", "_OWN", 15, 38, 1, "crouching_tiger"),
+    ] {
+        let (short, ..) = seen(&format!(
+            r#""type":"UNIT_{kind}","class":"PROMOTION_CLASS{class}","combat":{combat},"ranged":{ranged},"range":{range}"#
+        ));
+        assert_eq!(short.as_deref(), Some(stand_in), "{kind} {ranged}/{range}");
+    }
     // A class the rules know says more than a number, and the number says which of
     // that class: a Hero fights with the strength of the era.
     for (kind, class, combat, ranged, stand_in) in [
@@ -10369,8 +10383,9 @@ fn an_enemy_city_under_fog_stays_on_the_board() {
     );
 }
 
-/// The rebuilt board keeps what each seat explored, and what our own seat remembers of
-/// cities. What a rival would remember is worked out for nobody: only seat 0 plans here.
+/// The rebuilt board keeps what our own seat explored and what it remembers of cities. What
+/// a rival would have seen or remember is worked out for nobody: only seat 0 plans here, and
+/// the host never says what the others have explored. Whom they have met stays.
 #[test]
 fn only_the_seat_that_plans_remembers_cities_on_a_rebuilt_board() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -10403,7 +10418,8 @@ fn only_the_seat_that_plans_remembers_cities_on_a_rebuilt_board() {
     let theirs = game.cities.values().find(|city| city.owner == 1).unwrap();
     assert!(game.players[0].remembered_cities.contains_key(&theirs.id));
     assert!(game.players[1].remembered_cities.is_empty());
-    assert!(game.players[1].explored.contains(&theirs.pos));
+    assert!(game.players[0].explored.contains(&theirs.pos));
+    assert!(game.players[1].explored.is_empty());
     assert!(game.players[1].met.contains(&0) && game.players[0].met.contains(&1));
 }
 
@@ -11795,11 +11811,13 @@ fn a_city_offers_and_prices_only_what_the_hosts_menus_list() {
                 t: "BUILDING_GRANARY".to_string(),
                 g: Some(340.0),
                 f: None,
+                ..StatePurchaseItem::default()
             },
             StatePurchaseItem {
                 t: "UNIT_BUILDER".to_string(),
                 g: Some(210.0),
                 f: Some(105.0),
+                ..StatePurchaseItem::default()
             },
         ]),
         queue: Some(vec![StateQueueItem {
@@ -13952,6 +13970,114 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
         !recon.game.players[owner].is_free_city,
         "Free Cities is not the barbarian seat, however its flags read"
     );
+}
+
+// In Series 5 Game 5 the flag was set and the seat still saw a wounded
+// Spearman belonging to player 63 two tiles from Mbanza Kongo.
+fn visible_spearman_without_camps() -> StateSnapshot {
+    let mut state = StateSnapshot {
+        turn: 121,
+        ..StateSnapshot::default()
+    };
+    state.seat.no_barbarians = Some(true);
+    state.hostiles.push(StateUnit {
+        id: 131073,
+        kind: "UNIT_SPEARMAN".to_string(),
+        player: 63,
+        x: 3,
+        y: 3,
+        hp: 34.0,
+        ..StateUnit::default()
+    });
+    state
+}
+
+#[test]
+fn no_barbarians_still_treats_a_visible_raider_as_hostile_on_rebuild() {
+    let snapshot = open_grass_board(8);
+    let state = visible_spearman_without_camps();
+    let rebuilt = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    let game = &rebuilt.game;
+    let raider = game.units.values().find(|u| u.owner != 0).unwrap();
+    assert_eq!(raider.hp, 34);
+    let player = &game.players[raider.owner];
+    assert!(player.is_barbarian && !player.is_free_city);
+    assert!(player.alive && game.is_at_war(0, raider.owner));
+    assert!(game.barb_pid.is_none(), "the lobby still disables camps");
+    assert!(!game.at_war_with_a_major(0));
+}
+
+#[test]
+fn no_barbarians_losing_one_raider_does_not_open_the_rest_of_their_tiles() {
+    use crate::game::Action;
+    use crate::hex::offset_to_axial;
+
+    let snapshot = open_grass_board(8);
+    let mut state = visible_spearman_without_camps();
+    state.hostiles[0].hp = 1.0;
+    state.hostiles.push(StateUnit {
+        id: 65536,
+        kind: "UNIT_SPEARMAN".to_string(),
+        player: 63,
+        x: 5,
+        y: 3,
+        hp: 100.0,
+        ..StateUnit::default()
+    });
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let injured = mirror.foreign_uid_of[&131073];
+    let guard = mirror.foreign_uid_of[&65536];
+    let game = &mut mirror.game;
+    let owner = game.units[&guard].owner;
+    let unit = game.spawn_test_unit("crossbowman", 0, offset_to_axial(4, 3));
+    let target = game.units[&injured].pos;
+    game.apply(0, &Action::Ranged { unit, target }).unwrap();
+    assert!(!game.units.contains_key(&injured));
+    assert!(game.units.contains_key(&guard));
+    assert!(game.players[owner].alive && game.is_at_war(0, owner));
+    let settler = game.spawn_test_unit("settler", 0, offset_to_axial(5, 4));
+    let to = game.units[&guard].pos;
+    assert!(game.apply(0, &Action::Move { unit: settler, to }).is_err());
+}
+
+#[test]
+fn no_barbarians_sync_follows_the_observed_force_and_leaves_free_cities_alone() {
+    let snapshot = open_grass_board(8);
+    let mut state = visible_spearman_without_camps();
+    let mut raider = state.hostiles.pop().unwrap();
+    state.hostiles.push(StateUnit {
+        id: 502,
+        kind: "UNIT_WARRIOR".to_string(),
+        player: 62,
+        free: true,
+        x: 5,
+        y: 5,
+        hp: 100.0,
+        ..StateUnit::default()
+    });
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let free = mirror.game.units[&mirror.foreign_uid_of[&502]].owner;
+    assert!(mirror.game.players[free].is_free_city);
+    raider.hp = 28.0;
+    state.hostiles.push(raider);
+    state.turn += 1;
+    mirror.sync(&snapshot, &state, 0);
+    let uid = *mirror
+        .foreign_uid_of
+        .get(&131073)
+        .expect("the new hostile is visible");
+    let owner = mirror.game.units[&uid].owner;
+    assert_ne!(owner, free);
+    assert_eq!(mirror.game.units[&uid].hp, 28);
+    assert!(mirror.game.players[owner].alive && mirror.game.is_at_war(0, owner));
+    assert!(mirror.game.barb_pid.is_none());
+    state.hostiles.pop();
+    state.turn += 1;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(!mirror.foreign_uid_of.contains_key(&131073));
+    assert!(!mirror.game.players[owner].alive && !mirror.game.is_at_war(0, owner));
+    assert!(mirror.game.players[free].alive && mirror.game.is_at_war(0, free));
+    assert!(mirror.game.barb_pid.is_none());
 }
 
 /// ★★★★ A Free Cities unit is a Free Cities unit, with its wounds. `hostiles[]`

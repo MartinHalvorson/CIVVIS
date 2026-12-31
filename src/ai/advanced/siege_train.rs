@@ -1440,9 +1440,17 @@ pub(super) fn dry_march_step(g: &Game, uid: u32, to: Pos, range: i32) -> Option<
         .min(64);
     // A dry road no longer than the ordinary route means the ordinary route
     // keeps to land already: keep its step and its tie-breaking.
-    g.route_step_dry(uid, to, range, limit)
-        .filter(|(_, steps)| *steps > ordinary_len)
-        .map(|(step, _)| step)
+    let longer = || {
+        g.route_step_dry(uid, to, range, limit)
+            .filter(|(_, steps)| *steps > ordinary_len)
+            .map(|(step, _)| step)
+    };
+    // Where the ordinary route is itself a dry road, the shortest one is no longer.
+    if g.dry_steps_of_last_road(uid, to, range) == Some(ordinary_len) {
+        debug_assert_eq!(longer(), None);
+        return None;
+    }
+    longer()
 }
 
 fn siege_route_step(g: &Game, pid: usize, uid: u32, goal: Pos, city: Pos) -> Option<Pos> {
@@ -4534,7 +4542,7 @@ impl AdvancedAi {
         if !threat_near {
             return false;
         }
-        let reply = self.approach_danger(after, pid, tile, uid);
+        let reply = self.approach_danger_after(after, pid, tile, uid);
         let min_left = if taker {
             f64::from(ASSAULT_SURVIVOR_HP)
         } else {
@@ -4958,7 +4966,7 @@ impl AdvancedAi {
                 && !ring.contains(step)
                 && dry_stand(g, uid, *step)
                 && g.can_move(uid, *step)
-                && super::battle_planner::strike_danger(g, pid, *step, uid)
+                && self.danger_field(g, pid, true).danger(*step, uid)
                     < f64::from(g.units[&uid].hp) * QUEUE_DANGER_SHARE
         })
     }
@@ -4970,12 +4978,29 @@ impl AdvancedAi {
     /// defender to every gun. Live King civvis-20261001T022028Z: around
     /// walled Cairo, the guns of an 18-unit train stood three and four tiles
     /// out for the 22 turns of Invest, and the city was struck three times.
+    ///
+    /// `g` is the board this seat is acting on: its enemies' reaches come from
+    /// the kept table, see [`Self::danger_field`].
     fn approach_danger(&self, g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
-        if !self.shared_danger {
-            return super::battle_planner::strike_danger(g, pid, tile, uid);
+        self.reply_at(g, self.danger_field(g, pid, true), tile, uid)
+    }
+
+    /// [`Self::approach_danger`] on a copy of the board made to look ahead.
+    fn approach_danger_after(&self, after: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
+        let field = super::battle_planner::DangerField::on_strike_reach(after, pid);
+        self.reply_at(after, field, tile, uid)
+    }
+
+    fn reply_at(
+        &self,
+        g: &Game,
+        mut field: super::battle_planner::DangerField,
+        tile: Pos,
+        uid: u32,
+    ) -> f64 {
+        if self.shared_danger {
+            field.share(g);
         }
-        let mut field = super::battle_planner::DangerField::with_reach(g, pid, true);
-        field.share(g);
         field.rotation_danger(tile, uid)
     }
 

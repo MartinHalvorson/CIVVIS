@@ -546,6 +546,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
 
         ("GET", "/pedia") => with_session(|session| crate::routes::pedia(session)),
         ("GET", "/reasoning") => with_session(|session| crate::routes::reasoning(session, target)),
+        ("GET", "/stat-sources") => {
+            with_session(|session| crate::routes::stat_sources(session, target))
+        }
         ("GET", "/policy-effects") => {
             with_session(|session| crate::routes::policy_effects(session))
         }
@@ -623,6 +626,17 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             }
             let mut out = outcome.out;
             decorate_browser(&mut out);
+            out
+        }),
+
+        // The page reads the world it has got to with its next `/state`, which
+        // names the frame it holds: the marks of that frame's tiles say
+        // which ones the turns in between have changed.
+        ("POST", "/seek") => with_session(|session| {
+            let (out, moved) = crate::routes::seek(session, &parsed);
+            if moved {
+                FRAME_SEQUENCE.with(|sequence| sequence.set(sequence.get().wrapping_add(1)));
+            }
             out
         }),
 

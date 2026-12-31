@@ -1,7 +1,9 @@
 //! Exceptional routing around temporarily unavailable tiles.
 use super::Game;
+use crate::world::Ruler;
 use crate::Pos;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 
 impl Game {
     /// Shortest tile route excluding a known unavailable tile. Like ordinary
@@ -79,7 +81,55 @@ impl Game {
         if self.wdist(start, target) <= range || self.formation_movement_locked_by_zoc(uid) {
             return None;
         }
+        // An army on an island asks for a city overseas unit by unit, and each search went
+        // over the whole island: seven in ten of the tiles these searches looked at.
+        if !self.landmass_reaches(start, target, range) {
+            debug_assert_eq!(self.search_dry(uid, start, target, range, max_len), None);
+            return None;
+        }
+        self.search_dry(uid, start, target, range, max_len)
+    }
+
+    /// The steps of the road that the ordinary router last found for `uid` to `target`, if
+    /// [`Self::route_step_dry`] could walk that road too.
+    pub(crate) fn dry_steps_of_last_road(
+        &self,
+        uid: u32,
+        target: Pos,
+        range: i32,
+    ) -> Option<usize> {
+        let unit = self.units.get(&uid)?;
+        let routing = self.routing.borrow();
+        let kept = (routing.paths.iter())
+            .find(|road| (road.unit, road.target, road.range) == (uid, target, range))?;
+        let at = kept.path.iter().position(|tile| *tile == unit.pos)?;
+        let road = kept.path[at..].to_vec();
+        drop(routing);
         let access = self.unit_territory_access(unit);
+        let _memo = self.query_memo();
+        let walks = |step: &[Pos]| {
+            let (from, next) = (step[0], step[1]);
+            self.nbrs(from).contains(&next)
+                && (self.map.get(next)).is_some_and(|tile| !self.rules.is_water(tile))
+                && if from == unit.pos {
+                    self.can_enter_neighbor(uid, from, next)
+                } else {
+                    self.can_path_through_neighbor(uid, next, &access)
+                }
+        };
+        road.windows(2).all(walks).then(|| road.len() - 1)
+    }
+
+    /// The search of [`Self::route_step_dry`].
+    fn search_dry(
+        &self,
+        uid: u32,
+        start: Pos,
+        target: Pos,
+        range: i32,
+        max_len: usize,
+    ) -> Option<(Pos, usize)> {
+        let access = self.unit_territory_access(self.units.get(&uid)?);
         let _memo = self.query_memo();
         // Only ever asked and added to, never walked, so a hashed set visits
         // the same tiles in the same order. As a `BTreeSet` its descents were
@@ -411,7 +461,12 @@ const POCKET_TILES: usize = 48;
 
 /// One unit's answers to many [`Game::route_step_avoiding_when`] (or
 /// [`Game::route_step_avoiding_tiles`]) reachability questions, from one
-/// breadth-first search grown only as far as each question needs.
+/// search grown only as far as each question needs.
+///
+/// It grows from the tile nearest to the target of the question. Whether a tile
+/// can be reached does not depend on the order in which the others are looked at,
+/// and on open ground this looks at a strip of them, where rings around the unit
+/// take in all that is as near to it as the target.
 ///
 /// The questions must share a blocked predicate everywhere except, possibly,
 /// at each question's own target: the siege train asks "can this gun reach
@@ -434,11 +489,13 @@ pub(crate) struct RouteReach {
     uid: u32,
     start: Pos,
     locked: bool,
+    class: Option<super::TraversalClass>,
     access: std::sync::Arc<Vec<bool>>,
     seen: Vec<bool>,
     unindexed_seen: BTreeSet<Pos>,
-    queue: VecDeque<Pos>,
-    /// How many tiles have left `queue`.
+    /// The seen tiles whose neighbours have not been looked at.
+    edge: Vec<Pos>,
+    /// How many tiles have left `edge`.
     searched: usize,
 }
 
@@ -459,10 +516,11 @@ impl Game {
             uid,
             start,
             locked: self.formation_movement_locked_by_zoc(uid),
+            class: self.unit_traversal(uid),
             access: self.unit_territory_access(unit),
             seen,
             unindexed_seen,
-            queue: VecDeque::from([start]),
+            edge: vec![start],
             searched: 0,
         })
     }
@@ -474,6 +532,13 @@ impl RouteReach {
             || self.unindexed_seen.contains(&pos),
             |index| self.seen[index],
         )
+    }
+
+    /// `can_path_through_neighbor`, with the unit's class read once.
+    fn may_pass(&self, g: &Game, pos: Pos) -> bool {
+        self.class
+            .is_some_and(|class| g.class_can_enter(class, pos))
+            && g.can_path_through_known_traversable(self.uid, pos, &self.access)
     }
 
     /// Whether the per-target router would find a route to `target`.
@@ -491,7 +556,7 @@ impl RouteReach {
         if self.start == target || target_blocked || self.locked {
             return false;
         }
-        if !g.can_path_through_neighbor(self.uid, target, &self.access) {
+        if !self.may_pass(g, target) {
             return false;
         }
         let beside: Vec<Pos> = g
@@ -508,15 +573,37 @@ impl RouteReach {
             return true;
         }
         let _memo = g.query_memo();
+        let away = g.map.ruler(target);
+        let edge = std::mem::take(&mut self.edge);
+        let mut edge: BinaryHeap<_> = edge
+            .into_iter()
+            .map(|pos| Reverse((away.to(pos), pos)))
+            .collect();
+        let open = self.grow_to(g, &away, &beside, &blocked, &mut edge);
+        self.edge = edge.into_iter().map(|Reverse((_, pos))| pos).collect();
+        open
+    }
+
+    /// Grows the search from `edge`, its tiles by their distance to the target, until it
+    /// has seen a tile `beside` the target. Whether it has.
+    fn grow_to(
+        &mut self,
+        g: &Game,
+        away: &Ruler,
+        beside: &[Pos],
+        blocked: &impl Fn(Pos) -> bool,
+        edge: &mut BinaryHeap<Reverse<(i32, Pos)>>,
+    ) -> bool {
         let mut from_there = false;
-        while let Some(current) = self.queue.pop_front() {
+        while let Some(nearest) = edge.pop() {
             if self.searched >= NEAR_TILES && !from_there {
                 from_there = true;
-                if let Some(open) = self.seen_from_the_target(g, &beside, &blocked) {
-                    self.queue.push_front(current);
+                if let Some(open) = self.seen_from_the_target(g, beside, blocked) {
+                    edge.push(nearest);
                     return open;
                 }
             }
+            let Reverse((_, current)) = nearest;
             self.searched += 1;
             let mut found = false;
             // `target` is searched by the shared predicate like any tile. If
@@ -535,8 +622,7 @@ impl RouteReach {
                 let allowed = if current == self.start {
                     g.can_enter_neighbor(self.uid, current, next)
                 } else {
-                    g.can_path_through_neighbor(self.uid, next, &self.access)
-                        && g.unit_can_cross_cliff(self.uid, current, next)
+                    self.may_pass(g, next) && g.unit_can_cross_cliff(self.uid, current, next)
                 };
                 if !allowed {
                     continue;
@@ -547,7 +633,7 @@ impl RouteReach {
                     self.unindexed_seen.insert(next);
                 }
                 found |= beside.contains(&next);
-                self.queue.push_back(next);
+                edge.push(Reverse((away.to(next), next)));
             }
             if found {
                 return true;
@@ -585,7 +671,7 @@ impl RouteReach {
                 if arrives(pos) {
                     return Some(true);
                 }
-                if g.can_path_through_neighbor(self.uid, pos, &self.access) {
+                if self.may_pass(g, pos) {
                     if pocket.len() == POCKET_TILES {
                         return None;
                     }
@@ -609,3 +695,6 @@ impl RouteReach {
 mod native_dense_visit_tests;
 #[cfg(test)]
 mod route_reach_tests;
+
+#[cfg(test)]
+mod dry_tests;

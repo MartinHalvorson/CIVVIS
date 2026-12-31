@@ -315,6 +315,21 @@ impl Journal {
         level <= log.ceiling && log.within_budget()
     }
 
+    /// [`Self::wants`] for a thought that comes back many times a turn: false once `about`,
+    /// which has to settle every word of it, was asked about this turn. [`Self::note`] would
+    /// drop the repeat too, but only after it has been written out.
+    pub fn wants_first(&self, level: Level, about: impl std::hash::Hash) -> bool {
+        if !self.wants(level) {
+            return false;
+        }
+        let Some(log) = &self.0 else { return false };
+        let Ok(mut log) = log.lock() else {
+            return false;
+        };
+        let hash = log.said.hasher().hash_one(about);
+        log.said.insert(hash)
+    }
+
     /// Stop recording below this depth. The observer normally filters client
     /// side — it wants the whole record and its own controls — but an
     /// operator running a very long unattended exhibition can raise the floor
@@ -422,6 +437,16 @@ impl Journal {
         }
     }
 
+    /// Let go of every thought from `turn` on: the game has been taken back
+    /// to where that turn opens, and what was thought after is yet to come.
+    /// Ids go on from where they were, so a reader's cursor stays good.
+    pub fn forget_from(&self, turn: u32) {
+        let Some(log) = &self.0 else { return };
+        let Ok(mut log) = log.lock() else { return };
+        let kept = log.thoughts.partition_point(|thought| thought.turn < turn);
+        log.thoughts.truncate(kept);
+    }
+
     /// How many thoughts the log is currently holding.
     pub fn len(&self) -> usize {
         match &self.0 {
@@ -502,6 +527,25 @@ macro_rules! think {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thought_asked_about_first_is_kept_once_a_turn() {
+        let journal = Journal::recording();
+        let mut kept = Vec::new();
+        for turn in 1..=2 {
+            journal.begin_turn(turn, 0);
+            for (city, name) in [(1, "Rome"), (2, "Ostia"), (1, "Rome"), (3, "Rome")] {
+                if journal.wants_first(Level::Detail, ("needs", city)) {
+                    think!(journal, Faith, Detail, "{} needs nothing", name);
+                }
+            }
+            kept.push(journal.since(0).thoughts.len());
+        }
+        assert_eq!(kept, [2, 4]);
+        assert!(!Journal::default().wants_first(Level::Strategy, 1));
+        journal.set_ceiling(Level::Decision);
+        assert!(!journal.wants_first(Level::Detail, ("needs", 9)));
+    }
 
     #[test]
     fn a_journal_that_is_off_keeps_nothing() {

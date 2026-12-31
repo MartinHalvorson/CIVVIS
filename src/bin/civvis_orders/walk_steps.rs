@@ -68,6 +68,22 @@ impl Reader {
         *done += reached + 1;
         steps
     }
+
+    /// Departure hex of `unit`'s next unconsumed walked hop on `turn`, if any.
+    pub(super) fn next_hop_origin<'a>(
+        &self,
+        trails: impl IntoIterator<Item = &'a UnitMoveTrail>,
+        turn: u32,
+        unit: u32,
+    ) -> Option<Pos> {
+        let done = self.consumed.get(&unit).copied().unwrap_or(0);
+        trails
+            .into_iter()
+            .filter(|trail| trail.unit == unit && trail.turn == turn)
+            .flat_map(|trail| trail.path.windows(2).map(|pair| (pair[0], pair[1])))
+            .nth(done)
+            .map(|(from, _)| from)
+    }
 }
 
 #[cfg(test)]

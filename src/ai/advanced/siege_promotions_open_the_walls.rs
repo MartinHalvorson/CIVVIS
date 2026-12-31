@@ -32,7 +32,7 @@ impl AdvancedAi {
         }
         // Hidden live state cannot supply a wall pool. A remembered city is
         // usable only while its identity, position and observed owner agree.
-        let walls = if g.player_visibility(pid).contains(&city.pos) {
+        let walls = if g.sees(&g.player_vision_frame(pid), city.pos) {
             Some(city.wall_hp)
         } else {
             g.players[pid]

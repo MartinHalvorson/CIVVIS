@@ -51,15 +51,26 @@ impl<T> IdMap<T> {
     }
 
     fn reindex(&mut self) {
+        self.index_for(self.entries.len());
+    }
+
+    /// Room for `more` entries, in the list and in the index that finds them.
+    pub fn reserve(&mut self, more: usize) {
+        self.entries.reserve(more);
+        let entries = self.entries.len() + more;
+        if entries * 2 > self.index.len() {
+            self.index_for(entries);
+        }
+    }
+
+    /// Builds the index anew, large enough for `entries` of them.
+    fn index_for(&mut self, entries: usize) {
         self.index.clear();
-        if self.entries.is_empty() {
+        if entries == 0 {
             return;
         }
-        assert!(
-            self.entries.len() < EMPTY as usize,
-            "too many roster entries"
-        );
-        let capacity = (self.entries.len() * 2).next_power_of_two().max(8);
+        assert!(entries < EMPTY as usize, "too many roster entries");
+        let capacity = (entries * 2).next_power_of_two().max(8);
         self.index.resize(capacity, EMPTY);
         let mask = capacity - 1;
         for (position, (id, _)) in self.entries.iter().enumerate() {
@@ -610,6 +621,27 @@ mod tests {
             roster.values().copied().max().unwrap()
         };
         assert_eq!(best, 20);
+    }
+
+    #[test]
+    fn a_roster_with_room_made_for_it_answers_as_one_without() {
+        for (held, more) in [(0, 0), (0, 1), (0, 66), (3, 40), (40, 3), (64, 64)] {
+            let mut plain: IdMap<_> = (0..held).map(|id| (id * 3, id)).collect();
+            let mut roomy = plain.clone();
+            roomy.reserve(more as usize);
+            let index = roomy.index.len();
+            assert_eq!(roomy, plain);
+            for id in held..held + more {
+                assert_eq!(roomy.insert(id * 3, id), plain.insert(id * 3, id));
+            }
+            assert_eq!(roomy.index.len(), index, "the index had room for {more}");
+            assert_eq!(roomy, plain);
+            for id in 0..(held + more) * 3 + 3 {
+                assert_eq!(roomy.get(&id), plain.get(&id), "{id}");
+                assert_eq!(roomy.remove(&id), plain.remove(&id), "{id}");
+            }
+            assert!(roomy.is_empty() && roomy.get(&0).is_none());
+        }
     }
 
     #[test]

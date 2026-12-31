@@ -1,7 +1,8 @@
 # Play the FFA practice seat
 
 Use `ffa` in a [private simulator comparison](CPL_FFA.md). This controller
-starts from Moonshot. To isolate the added decisions, play the same seat
+opens with Moonshot's Science plan and can change its victory target as
+the game develops. To isolate the added decisions, play the same seat
 as `moonshot` on the other side. For a comparison against the general
 player, use `jack`. Rotate the measured seat as well as the map.
 
@@ -32,7 +33,7 @@ including two able to take the town, and at least five inputs remaining.
 An existing pact remains binding. The legal menu must permit the war.
 A single offensive front can postpone peace while support and sight
 last, until two military losses or six turns without progress.
-The opponent has no information about which seat we are measuring.
+The opponent has no information about which seat is being measured.
 It may target a different neighbor or never get the opportunity.
 
 ```sh
@@ -113,9 +114,70 @@ may need several clicks for one order.
 | An age transition | Price the next reachable threshold in the final two turns. Try a useful Envoy or earned Great Person first. Spend only when it crosses the line in the current view and leaves a reserve. Recompute the benefit of each remaining Heroic choice. |
 | A pact ending | Reassess nearby forces and victory progress. Cover an empty border city from a reserve. Renew a useful flank, or turn down a lock that would prevent a needed defense. A pause on a repeated swap does not block peace. |
 | Combat | Use critical shots and retreats first. Look for a recently lost home city that is visible and recoverable. Price reachable objectives against setbacks, time since progress and stronger outsiders. Offer a plain exit when it is available and the campaign has stalled. |
-| A change of victory plan | At turn 75, keep the industrial plan for Science if there are fewer than two Theater Squares and Culture is below 120% of Science. Leave the regular choice open during war, a counterattack, a promising finish of our own or a rival's imminent win. |
-| A closing race | Track the gap between foreign tourists and their moving target. Buy a cultural defense only within ten turns of the leading domestic pool at our present rate. Consider denying access, starting a serial launch and sending a Spy to a known Spaceport while there is time to act. Leave parallel lasers and Power to the regular planner. Preserve the regular response to a religious threat. |
+| A change of victory plan | Check the player's economy, public standings and visible routes to victory. Compare the first production, research and spending decisions after a change with the same opening under the previous player. |
+| A closing race | Track the gap between foreign tourists and their moving target. Buy a cultural defense only within ten turns of the leading domestic pool at CIVVIS's present rate. Consider denying access, starting a serial launch and sending a Spy to a known Spaceport while there is time to act. Leave parallel lasers and Power to the regular planner. Preserve the regular response to a religious threat. |
 | A crowded turn | Conserve inputs by joining steps only along an identical visible, unoccupied route. In peace, move founding, idle research, Builder jobs and empty city queues ahead of routine movement. Give priority to ready Traders and Great People completing a job. Keep transfers with their planned route. Replay the whole plan on the player's copy and use the original if the new order fails. |
+
+### Choose a victory
+
+The extra review runs every five turns from turn 40, and every turn
+near an imminent win or the turn limit. It leaves a counterattack
+against a particular rival alone. It uses the acting player's view.
+The postgame field records are for analysis only.
+
+* **Invest early.** Until turn 85, a peaceful player with enough
+  Production and at least three contacts can leave Science before
+  tourists or converts accumulate. Look for a rival who is at least
+  level on technologies and earns over 15% more Science. Strong Faith
+  needs a credible way to found or spread a religion.
+* **Look for room to win on Culture.** With public yields from at
+  least five opponents, a productive empire can spot an opportunity
+  from turn 50 and commit from turn 55. Allow time for early Campuses
+  to affect the standings. Through turn 65, look for at most one cultural
+  rivals and a faster researcher. Count a cultural rival when its
+  Culture matches or exceeds its Science and is at least half the
+  turn number. At turns 70 to 85, require two faster researchers
+  instead. In both cases our Culture must reach 80% of both our
+  Science and the highest reported Culture, and our domestic
+  tourists must reach 80% of the largest rival domestic pool at
+  both reviews. A jump in the public visitor target can cancel a
+  pending switch even when the strongest rival is still unseen.
+  From turn 55 a strong cultural economy near the domestic lead can
+  also justify Theater Squares with fewer contacts. With three or
+  more cultural rivals, still check the strongest reported rate.
+  A domestic leader earning at least 25% more Culture than Science
+  can invest even while competitive in research.
+* **Keep a productive fallback.** At turn 75 the industrial plan can
+  still protect a Science opening with fewer than two Theater Squares
+  and Culture below 120% of Science. Later reviews can change course.
+* **Compare finishes.** Consider the next 65 turns. Check research,
+  launch production and remaining flight against a shrinking tourist
+  gap. For Religion, check actual majorities, charges, purchases and
+  travel. For Domination, check captured capitals, known targets and
+  an army able to take them. Allow a third more time for these two
+  campaigns. Within six diplomatic points, budget two per regular
+  Congress session. In the final ten turns, consider Score only with
+  a strict lead over a fully met field.
+* **Avoid costly reversals.** Usually require a lead of more than six
+  turns over a credible current plan and confirmation five turns
+  later. Act sooner for a finish within ten turns or when time is
+  short and only the new route beats a visible rival's flight or
+  tourism projection.
+
+These are planning estimates. Count first places across all victory
+types on matched starts. Track changes in orders and the eventual
+victory type separately. A more varied set of wins alone does not
+establish stronger play.
+
+Check that the player can spend its inputs on the selected victory.
+On an overflowing peaceful turn, a player pursuing Religion moves a
+planned spread of its own religion ahead of routine walks. A player
+pursuing Culture does the same for a concert. Keep the unit's approach
+in order. Founding, idle research and civic choices, dedications and
+Congress votes still come first. The full plan must replay legally on
+the player's copy and fit the normal policy rules. Compare
+`planned_by_kind` with `committed_by_kind` in `planning` to see which
+orders survived the allowance and simultaneous resolution.
 
 ### Check a last-turn defense
 
@@ -130,7 +192,7 @@ Any of the four inputs left are available to the usual defense.
 
 Look for `intercept` in `reviews` to identify these shots. The other
 emergency orders use `defend`. Check each host outcome.
-Review which side acted first and whether the capital stayed in our
+Review which side acted first and whether the capital stayed in CIVVIS's
 hands. A planned interception can arrive too late. The simulator cannot
 establish who would win a simultaneous click in a human match.
 
@@ -210,7 +272,7 @@ Embassy fees are separate. The recorder cannot certify human consent.
 alliance and peace expiries at the start of a turn. An absent expiry
 means that agreement is inactive. Count a renewal once even if several
 approaches preceded it. A proposal in the final cycle may have no later
-observation. A recorded change alone cannot tell us which offer caused it.
+observation. A recorded change alone cannot show which offer caused it.
 
 In this setup the [BBG peace treaty](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame/blob/7.5.1/sql/XP1/Governors_XP1_or_XP2.sql#L420-L421)
 lasts one turn. It can expire before the next opening. Keep the army in

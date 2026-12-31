@@ -269,23 +269,32 @@ PRIORITIES["STAGES"] = {"Districts": ["THEATER"]}
 # to nobody. One opinion for each leader, so a rival fears the right one; the game
 # script hands it out (`fear` in Coalition.lua) and it fades by a point a turn.
 # Opinion decides who accepts a friendship, denounces and goes to war.
-FEARS = """INSERT INTO Requirements (RequirementId, RequirementType)
-SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES' FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
-INSERT INTO RequirementArguments (RequirementId, Name, Value)
-SELECT 'CIVVIS_IS_' || LeaderType, 'LeaderType', LeaderType FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
-INSERT INTO RequirementSets (RequirementSetId, RequirementSetType)
-SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENTSET_TEST_ALL' FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
-INSERT INTO RequirementSetRequirements (RequirementSetId, RequirementId)
-SELECT 'CIVVIS_IS_' || LeaderType, 'CIVVIS_IS_' || LeaderType FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
-INSERT INTO Modifiers (ModifierId, ModifierType, SubjectRequirementSetId)
+FEARS = """CREATE TEMP TABLE CivvisMajorLeaders AS
+SELECT DISTINCT LeaderType FROM Leaders
+WHERE InheritFrom = 'LEADER_DEFAULT'
+   OR (
+       (InheritFrom IS NULL OR InheritFrom NOT LIKE 'LEADER_MINOR_CIV%')
+       AND LeaderType NOT IN ('LEADER_DEFAULT', 'LEADER_BARBARIAN', 'LEADER_FREE_CITIES', 'LEADER_SPECTATOR')
+       AND LeaderType NOT LIKE 'LEADER_MINOR_CIV%'
+   );
+INSERT OR IGNORE INTO Requirements (RequirementId, RequirementType)
+SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES' FROM CivvisMajorLeaders;
+INSERT OR IGNORE INTO RequirementArguments (RequirementId, Name, Value)
+SELECT 'CIVVIS_IS_' || LeaderType, 'LeaderType', LeaderType FROM CivvisMajorLeaders;
+INSERT OR IGNORE INTO RequirementSets (RequirementSetId, RequirementSetType)
+SELECT 'CIVVIS_IS_' || LeaderType, 'REQUIREMENTSET_TEST_ALL' FROM CivvisMajorLeaders;
+INSERT OR IGNORE INTO RequirementSetRequirements (RequirementSetId, RequirementId)
+SELECT 'CIVVIS_IS_' || LeaderType, 'CIVVIS_IS_' || LeaderType FROM CivvisMajorLeaders;
+INSERT OR IGNORE INTO Modifiers (ModifierId, ModifierType, SubjectRequirementSetId)
 SELECT 'CIVVIS_FEARS_' || LeaderType, 'MODIFIER_PLAYER_DIPLOMACY_SIMPLE_MODIFIER', 'CIVVIS_IS_' || LeaderType
-FROM Leaders WHERE InheritFrom = 'LEADER_DEFAULT';
+FROM CivvisMajorLeaders;
 CREATE TEMP TABLE CivvisFear (Argument TEXT, Amount TEXT);
 INSERT INTO CivvisFear VALUES ('InitialValue', '-30'), ('ReductionValue', '-1'), ('ReductionTurns', '1'),
 ('SimpleModifierDescription', 'LOC_DIPLO_MODIFIER_CLOSE_TO_VICTORY');
-INSERT INTO ModifierArguments (ModifierId, Name, Value)
-SELECT 'CIVVIS_FEARS_' || LeaderType, Argument, Amount FROM Leaders, CivvisFear WHERE InheritFrom = 'LEADER_DEFAULT';
-DROP TABLE CivvisFear;"""
+INSERT OR IGNORE INTO ModifierArguments (ModifierId, Name, Value)
+SELECT 'CIVVIS_FEARS_' || LeaderType, Argument, Amount FROM CivvisMajorLeaders, CivvisFear;
+DROP TABLE CivvisFear;
+DROP TABLE CivvisMajorLeaders;"""
 
 PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
@@ -370,14 +379,23 @@ INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Value)
 SELECT ListType, CivUniqueDistrictType, Value FROM CivvisItems
 JOIN DistrictReplaces ON System = 'Districts' AND Item = ReplacesDistrictType
 WHERE CivUniqueDistrictType IN (SELECT DistrictType FROM Districts)
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = CivvisItems.ListType
+                    AND existing.Item = CivUniqueDistrictType)
 UNION
 SELECT ListType, CivUniqueBuildingType, Value FROM CivvisItems
 JOIN BuildingReplaces ON System = 'Buildings' AND Item = ReplacesBuildingType
 WHERE CivUniqueBuildingType IN (SELECT BuildingType FROM Buildings)
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = CivvisItems.ListType
+                    AND existing.Item = CivUniqueBuildingType)
 UNION
 SELECT ListType, CivUniqueUnitType, Value FROM CivvisItems
 JOIN UnitReplaces ON System = 'Units' AND Item = ReplacesUnitType
-WHERE CivUniqueUnitType IN (SELECT UnitType FROM Units);
+WHERE CivUniqueUnitType IN (SELECT UnitType FROM Units)
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = CivvisItems.ListType
+                    AND existing.Item = CivUniqueUnitType);
 DROP TABLE CivvisItems;""")
     # Leave no playbook list behind whose every item the ruleset lacks.
     parts += [f"DELETE FROM {table} WHERE ListType GLOB 'CIVVIS_*' "
@@ -386,14 +404,22 @@ DROP TABLE CivvisItems;""")
               for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]
     # Sweep any AiOperationTypes / PerWarOperationTypes added by late-loading
     # mods (e.g. RomanHoliday's AI Rework) after CivvisSolo.sql ran at LoadOrder 950.
+    # Guard with NOT EXISTS because Civ VI's real AiFavoredItems PK includes
+    # nullable StringVal, where SQLite treats NULL != NULL under INSERT OR IGNORE.
     parts.append("""INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
 SELECT 'CIVVIS_ENGINE_SEAT_PLANS', OperationType, 1, -100 FROM AiOperationTypes
-WHERE EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_PLANS');
+WHERE EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_PLANS')
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = 'CIVVIS_ENGINE_SEAT_PLANS'
+                    AND existing.Item = AiOperationTypes.OperationType);
 INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
 SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_WARS', Item, 1, -100 FROM AiFavoredItems
 WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'PerWarOperationTypes')
   AND Item IN (SELECT OperationType FROM AiOperationTypes)
-  AND EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_WARS');""")
+  AND EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_WARS')
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = 'CIVVIS_ENGINE_SEAT_WARS'
+                    AND existing.Item = AiFavoredItems.Item);""")
     parts.append(FEARS)
     parts.append(NOTICES)
     return "\n\n".join(parts) + "\n"

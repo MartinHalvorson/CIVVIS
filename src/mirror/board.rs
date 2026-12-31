@@ -208,12 +208,16 @@ pub(super) fn write_plots(
     // across rebuilds so a different ruleset cannot inherit an old one.
     let improvement_specs = &game.rules.improvements;
     let mut improvement_names = crate::fast_map::FastMap::<&str, Option<Name>>::default();
+    let had_unmapped = !game.host_unmapped_improvements.is_empty();
+    let mut unmapped_add = Vec::new();
+    let mut unmapped_clear = Vec::new();
     for &(x, y) in places {
         let pos = crate::hex::offset_to_axial(x, y);
         let Some(tile) = game.map.tiles.get_mut(&pos) else {
             continue;
         };
         let Some(known) = snapshot.revealed.known(&(x, y)) else {
+            unmapped_clear.push(pos);
             // Keep `assumed_traversable`: `grow_frontier` owns that planning
             // prior and recalculates it after this pass. Everything else came
             // from the generated placeholder world and must be erased.
@@ -250,12 +254,11 @@ pub(super) fn write_plots(
         tile.assumed_traversable = false;
         tile.assumed_navigable = false;
         let (terrain, hills) = ground.terrain.unwrap_or((unknown, false));
-        tile.terrain =
-            if plot.w && plot.lk == Some(true) && matches!(terrain.as_str(), "coast" | "ocean") {
-                crate::name!("lake")
-            } else {
-                terrain
-            };
+        tile.terrain = if plot.w && plot.lk == Some(true) {
+            crate::name!("lake")
+        } else {
+            terrain
+        };
         tile.hills = hills;
         // Preserve impassability on Apocalypse Mode comet craters (`FEATURE_COMET_LAKE`)
         // and unknown/modded features (e.g. Terra Mirabilis impassable Natural Wonders)
@@ -286,6 +289,22 @@ pub(super) fn write_plots(
                     .map(|(name, _)| *name)
             })
         });
+        let is_unmapped_mod_improvement = plot.im.as_deref().is_some_and(|im| {
+            tile.improvement.is_none()
+                && !plot.np
+                && !matches!(
+                    im,
+                    "IMPROVEMENT_GOODY_HUT"
+                        | "IMPROVEMENT_BARBARIAN_CAMP"
+                        | "IMPROVEMENT_METEOR_GOODY"
+                        | "IMPROVEMENT_CITY_RUINS"
+                )
+        });
+        if is_unmapped_mod_improvement {
+            unmapped_add.push(pos);
+        } else if had_unmapped {
+            unmapped_clear.push(pos);
+        }
         // Ownership is assigned after the native-player map is known.
         // Never retain an owner from a previous improvement or export.
         tile.improvement_owner = None;
@@ -339,6 +358,16 @@ pub(super) fn write_plots(
         tile.disaster_production = 0.0;
         tile.disaster_science = 0;
         tile.disaster_culture = 0;
+    }
+    if !unmapped_clear.is_empty() && !game.host_unmapped_improvements.is_empty() {
+        let set = Arc::make_mut(&mut game.host_unmapped_improvements);
+        for pos in unmapped_clear {
+            set.remove(&pos);
+        }
+    }
+    if !unmapped_add.is_empty() {
+        let set = Arc::make_mut(&mut game.host_unmapped_improvements);
+        set.extend(unmapped_add);
     }
 }
 

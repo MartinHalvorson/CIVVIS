@@ -1173,6 +1173,7 @@ impl AdvancedAi {
     fn cheapest_emergency_garrison_price(&self, g: &Game, pid: usize) -> f64 {
         let player = &g.players[pid];
         let cities = g.player_city_ids(pid);
+        let menus: Vec<_> = cities.iter().map(|&cid| g.can_train(pid, cid)).collect();
         let mut cheapest: Option<f64> = None;
         for (name, spec) in &g.rules.units {
             if spec.class != "military"
@@ -1186,10 +1187,10 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let item = crate::game::Item::Unit { unit: *name };
-            if !cities.iter().any(|&cid| g.can_produce(pid, cid, &item)) {
+            if !menus.iter().any(|can_train| can_train(*name)) {
                 continue;
             }
+            let item = crate::game::Item::Unit { unit: *name };
             let price = g.item_cost_for(pid, &item) * 4.0;
             if cheapest.is_none_or(|old| price < old) {
                 cheapest = Some(price);
@@ -1373,10 +1374,6 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let floor = self.wartime_buyout_gold_floor(g, pid, plan, cid);
-            if bank + f64::EPSILON <= floor {
-                continue;
-            }
             let has_encampment_in_progress = city.queue.iter().any(|item| {
                 matches!(
                     item,
@@ -1409,6 +1406,12 @@ impl AdvancedAi {
                     && g.wdist(enemy.pos, city_pos) <= 3
             });
             if enemy_at_doorstep {
+                continue;
+            }
+            // Read what every city can train and the whole army's bills only for a city
+            // that passed the tests of its own surroundings.
+            let floor = self.wartime_buyout_gold_floor(g, pid, plan, cid);
+            if bank + f64::EPSILON <= floor {
                 continue;
             }
             let prod = g.city_yields(cid).production.max(1.0);

@@ -1404,39 +1404,44 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: the turn, bar, time; then which civilization, how, played by whom.
+// Three lines: the turn, bar, time; then which civilization, how, "won by"; then the player.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 | 9.86s Rome - Science played by Agent0", `the headline reads ${said}`);
+check(said === "Turn 187 | 9.86s Rome - Science won by Agent0", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
   "the turn, the bar and the time are the first line, each its own part");
-check(line.endsWith('<span class="winner-who">Rome -</span> <span class="winner-kind">Science</span> <span class="winner-by"><small>played by</small> Agent0</span></strong>'), "who won it and how are the line under it");
+check(line.endsWith('<span class="winner-who">Rome -</span> <span class="winner-kind">Science</span> <small class="winner-by">won by</small> <span class="winner-names" style="--name-length:6"><span class="winner-name">Agent0</span></span></strong>'),
+  "who won it and how are the line under it, ending in won by, and the player is the next");
 check(!line.includes("✦"), "with a dash and no star");
 took = null;
 check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
   "a game this page did not time says its turn, with no bar after it");
-check(watchedResultHeadline(st, [0, 1], "Science victory").replace(/<[^>]+>/g, "") === "Turn 187 Rome + Korea - Science played by Agent0 + Agent1", "a team is its civs, how, and its players in the same order");
+check(watchedResultHeadline(st, [0, 1], "Science victory").replace(/<[^>]+>/g, "") === "Turn 187 Rome + Korea - Science won by Agent0 + Agent1", "a team is its civs, how, and its players in the same order");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
 check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; - Mercy Rule - Science",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
-// The line under the title is the count alone; the menu under the table is what
-// can be done about it, in the operator's order.
-check(watchedResultCount() === '<span class="winner-countdown" id="respawn" role="timer"></span>', "the count stands alone");
+// The line under the title is the count, then Pause and the wait to its right;
+// the menu under the table is where to go from here, in the operator's order.
+const inOrder = (markup, parts) => parts.map(part => markup.indexOf(part)).every((at, i, all) => at > (i ? all[i - 1] : -1));
+const count = watchedResultCount();
+check(inOrder(count, ['<span class="winner-countdown" id="respawn" role="timer"></span>', 'class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"', ">Pause</button>", "[between games]"]),
+  `the line reads count, pause, wait: ${count}`);
 const won = {winner:0, last_civ_standing:null};
-const menu = watchedResultMenu(won, oneMoreTurnMarkup(won) + "[charts]");
-const parts = ['id="play-on-one-more-turn"', 'id="always-one-more-turn"', "[charts]", 'id="finale-new-game" onclick="startNewSimulation()"',
-  'id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => menu.indexOf(part));
-check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads last civ standing, charts, new game, pause, wait: ${parts}`);
-// Always on is in Last civ standing's box, and in no button.
-check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>Last civ standing<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
-// Gold: what happens next, and Pause.
+const menu = watchedResultMenu(won, "[charts]" + oneMoreTurnMarkup(won));
+check(inOrder(menu, ['id="finale-map" onclick="viewResultMap(true)"', ">View Map</button>", "[charts]", 'id="play-on-one-more-turn"', 'id="always-one-more-turn"',
+  'id="finale-new-game" onclick="startNewSimulation()"', ">Next Game</button></span>", 'id="finale-back" onclick="viewResultMap(false)"']),
+  `the menu reads view map, charts, play on, next game: ${menu}`);
+check(!menu.includes("finale-pause") && !menu.includes("[between games]"), "with no pause and no wait of its own");
+// Always on is in Play On's box, and in no button.
+check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>Play On:<small>Last Civ Standing<\/small><\/button><label class="winner-always"[^>]*><input [^>]*><span>Always on<\/span><\/label><\/span>/.test(menu), menu);
+// Gold: what happens next. Pause, over the table, is gold whichever that is.
 const golden = markup => [...markup.matchAll(/<(?:button|span) class="([^"]*)" id="([^"]*)"/g)].filter(([, names]) => names.split(" ").includes("primary")).map(([, , id]) => id).join();
-check(golden(menu) === "finale-new-game,finale-pause", `a new game is next: ${golden(menu)}`);
+check(golden(menu) === "finale-new-game" && golden(count) === "finale-pause", `the next game is next: ${golden(menu)}`);
 alwaysPlayOn = true;
-check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, last civ standing is next");
+check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box", "left Always on, playing on is next");
 for (const end of [{winner:0, last_civ_standing:0}, {winner:null}])
-  check(golden(watchedResultMenu(end)) === "finale-new-game,finale-pause", "a last civilization and a draw have no further turn, so a new game is next");
+  check(golden(watchedResultMenu(end)) === "finale-new-game", "a last civilization and a draw have no further turn, so the next game is next");
 alwaysPlayOn = false;
 
 // The table.
@@ -1502,8 +1507,8 @@ console.log("final standings checks passed");
 """
 
 
-class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
-    """A watched game's result card: two lines, the count and its Pause, the standings.
+class AWatchedResultReadsThreeLinesThenTheFinalStandings(unittest.TestCase):
+    """A watched game's result card: three lines, the count and its Pause, the standings.
 
     Operator 2026-11-26: "on the final civvis game screen, at top is turn.
     remove the word "victory". lets just go civ <star symbol> "Science" or
@@ -1525,8 +1530,14 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     more turn box", "make the table text a tad larger and more readable", and
     of the second line "victory type - Civ (small text: played by) Player".
     Operator 2026-12-26: "swap win screen order to civ - victory type (rather
-    than the reverse)". A played game's card keeps its Victory or Defeat, its
-    "wins" and its verdict.
+    than the reverse)". Operator 2026-12-30: "move the end game pause button up
+    to the right of the time countdown", the time select "to the right" of it,
+    "change new game to next game", "change last civ standing to: Play On: /n
+    Last Civ Standing", "shorten the width of the always on check box", "have
+    the bottom button be: View Map, Charts, Play On, Next Game", "have the
+    player name all on one line too. "played by" will be the last words of the
+    previous line", "can change wording to "won by" actually". A played game's
+    card keeps its Victory or Defeat, its "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1549,10 +1560,10 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
         self.assertEqual(final_standings_block().count('id="respawn"'), 1)
-        # Under the table the menu: Last civ standing, Charts, then what every
+        # Under the table the menu: Charts and Play On between what every
         # watched result has (watchedResultMenu, checked in node above).
-        self.assertIn("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)\n", self.app)
-        # The wait between games is in the watched card's menu, so only a
+        self.assertIn("? watchedResultMenu(st, `${gameStatsButton(st)}${oneMoreTurn}`)\n", self.app)
+        # The wait between games is beside the watched card's count, so only a
         # played card has it at the foot.
         self.assertIn('        ${SPEC ? "" : finaleCountdownChoiceMarkup()}\n', result)
         self.assertIn("        ${winnerActions}\n", result)
@@ -1592,14 +1603,14 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
 (async () => {
   let p = page();
   check(!p.on() && !p.playsOnByItself(won), "it starts off");
-  check(p.alwaysPlayOnMarkup().includes(">Always on</label>") && !p.alwaysPlayOnMarkup().includes(" checked"), "and its box is empty");
+  check(p.alwaysPlayOnMarkup().includes("><span>Always on</span></label>") && !p.alwaysPlayOnMarkup().includes(" checked"), "and its box is empty");
   p.syncAlwaysPlayOn(says(false));
   check(sent.length === 0, "a visitor who never ticked it says nothing");
   // Ticked: kept in this browser, told to the server, and the count's words change at once.
   let told; answer = () => new Promise(done => { told = done; });
   const telling = p.chooseAlwaysPlayOn(true);
   check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
-  check(next() === "play-on-box", "the gold is on Last civ standing at once");
+  check(next() === "play-on-box", "the gold is on Play On at once");
   check(held.has("nukes") && hudDrawn === 1, "and NUK is on the standings at once");
   check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
   p.syncAlwaysPlayOn(says(false));
@@ -1616,7 +1627,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   box = {checked: true}; await new Promise(done => setTimeout(done));
   p.syncAlwaysPlayOn(says(false));
   check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
-  check(next() === "finale-new-game", "and the gold goes back to New game");
+  check(next() === "finale-new-game", "and the gold goes back to Next Game");
   check(!held.has("nukes") && hudDrawn === 2, "and NUK gives way for room again");
   p.syncAlwaysPlayOn({server_instance: 1});
   check(!p.on(), "a state that does not say changes nothing");
@@ -1692,23 +1703,64 @@ console.log(JSON.stringify(out));
         band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertIn("  .winner-by small { color: #cbd3ce; font-size: .58em; white-space: nowrap; }\n", self.page)
-        # The count keeps its height when it reads Game paused, and Pause its
-        # width when it reads Unpause, so nothing moves under the pointer.
+        self.assertIn("  .winner-title .winner-by { color: #cbd3ce; font-size: .58em; white-space: nowrap; }\n", self.page)
+        # The player's name is a line of its own and never broken: a long one
+        # is set smaller, on the arena's card by that card's own width.
+        names = self.page[self.page.index("  .winner-title .winner-names {"):]
+        self.assertIn("display: block;", names[:names.index("}")])
+        self.assertIn("/ var(--name-length, 1) /", names[:names.index("}")])
+        self.assertIn("  .winner-name { white-space: nowrap; }\n", self.page)
+        self.assertIn("    --name-room: calc(var(--card-width) - 54px);\n    width: var(--card-width);\n", self.page)
+        # The count keeps its height when it reads Game paused, Pause its width
+        # when it reads Unpause, and its place whatever the count reads (the
+        # two sides share the rest evenly), so nothing moves under the pointer.
         # Gold is a colour alone: the words are one size with it or without.
-        for rule in ("  .winner-content > .winner-countdown { min-height: 30px; margin-top: 12px; }\n",
-                     "  .winner-actions-sim > #finale-pause { min-width: 112px; }\n",
+        for rule in ("  .winner-next > .winner-countdown { min-height: 30px; }\n",
+                     "  .winner-next > :is(.winner-countdown, .winner-countdown-choice) { flex: 1 0 0; min-width: max-content; }\n",
+                     "  .winner-next > .winner-again { min-width: 112px; min-height: 38px; padding-block: 5px; }\n",
+                     # A word to a line, so the tick box's end is narrow.
+                     "  .winner-always span { width: min-content; }\n",
                      "    font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;\n"):
             self.assertEqual(self.page.count(rule), 1, rule)
         # With the charts open the verdict folds into a band: the title and
-        # the count, the menu on a line of its own until there is room for all
-        # three on one; and the standings give way to the charts.
+        # the count, the menu on a line of its own until there is room for it
+        # under the count; and the standings give way to the charts.
         two = '      "title   count"\n      "actions actions"\n      "stats   stats";\n'
-        one = '        "title count actions"\n        "stats stats stats";\n'
+        one = '        "title count"\n        "title actions"\n        "stats stats";\n'
         self.assertLess(self.page.index(two), self.page.index(one))
-        self.assertIn("  @container winner-stats (min-width: 1500px) {\n", self.page)
+        self.assertIn("  @container winner-stats (min-width: 1300px) {\n", self.page)
         self.assertIn("  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }\n", self.page)
         self.assertNotIn('"kicker mark   title  verdict count actions"', self.page)
+
+    def test_view_map_puts_the_card_away_and_holds_the_result(self):
+        """Operator, 2026-12-30: "have the bottom button be: View Map, ...". The
+        count is held while the map is looked over, as it is for the charts, and
+        only a hold View Map made is let go on the way back."""
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        block = standings[standings.index("let resultMapHeld = false;"):standings.index("// Play On, with its Always on inside the same box.")]
+        script = r"""
+const names = new Set(), focused = [];
+let content = {classList: {contains: name => names.has(name), toggle: (name, on) => { on ? names.add(name) : names.delete(name); }}};
+const document = {querySelector: () => content, getElementById: id => ({focus: () => focused.push(id)})};
+let SPEC = true, specPaused = false, presses = 0;
+const toggleSpecPause = () => { specPaused = !specPaused; presses++; };
+""" + block + r"""
+const at = () => [names.has("viewing-map"), specPaused, presses];
+const out = [];
+viewResultMap(true); out.push(at()); viewResultMap(true); out.push(at());
+viewResultMap(false); out.push(at()); viewResultMap(false); out.push(at());
+specPaused = true; viewResultMap(true); viewResultMap(false); out.push(at());   // paused by hand
+content = null; viewResultMap(true); out.push(at());
+console.log(JSON.stringify([out, focused]));
+"""
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), [
+            [[True, True, 1], [True, True, 1], [False, False, 2], [False, False, 2], [False, True, 2], [False, True, 2]],
+            ["finale-back", "finale-map", "finale-back", "finale-map"]])
+        # All of the card gives way to the one button that brings it back.
+        self.assertIn("  #winner .viewing-map > :not(#finale-back) { display: none; }\n", self.page)
+        self.assertIn("  #finale-back { display: none; }\n", self.page)
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
@@ -1721,12 +1773,13 @@ console.log(JSON.stringify(out));
         # the map area, but not the victory tracker or player stats area".
         room = self.app[self.app.index("const RESULT_ROOM_MIN = 320;"):self.app.index("// Put the canvas where the map area says")]
         script = """
-const MAP_AREA = {auto:true}, area = {getBoundingClientRect:() => ({left:0, top:0})}, said = {};
+let from = {left:0, top:0}, view = {width:1181, height:900}; const windowSize = () => view;
+const MAP_AREA = {auto:true}, area = {getBoundingClientRect:() => from}, said = {};
 const card = {style:said}, document = {getElementById:id => id === "winner" ? card : null};
 const setCssProp = (style, name, value) => { style[name] = value; };
 let open = null; const uncoveredMapBox = () => open;
 """ + room + """
-const at = (insets, width, height) => { syncResultRoom(insets, width, height); return ["x", "y", "width", "height"].map(k => parseFloat(said["--result-" + k])); };
+const at = (insets, width, height) => { syncResultRoom(insets, width, height); return ["x", "y", "left", "top", "width", "height"].map(k => parseFloat(said["--result-" + k])); };
 const out = [at({left:0, top:216, right:225, bottom:0}, 1181, 900)];
 // Set by hand, the map may run under both; the card still may not.
 MAP_AREA.auto = false; open = {left:0, top:216, right:956, bottom:900};
@@ -1734,13 +1787,25 @@ out.push(at({left:0, top:0, right:0, bottom:0}, 1181, 900));
 // A narrower map set by hand is all the card gets.
 out.push(at({left:100, top:300, right:400, bottom:50}, 1181, 900));
 // What a short window leaves is no room to read a result in.
-MAP_AREA.auto = true; out.push(at({left:0, top:350, right:0, bottom:0}, 800, 600), at({left:0, top:0, right:0, bottom:0}, 300, 600));
+MAP_AREA.auto = true; view = {width:800, height:600}; out.push(at({left:0, top:350, right:0, bottom:0}, 800, 600));
+view = {width:300, height:600}; out.push(at({left:0, top:0, right:0, bottom:0}, 300, 600));
+// Beside an open side panel the window's middle is that much nearer the map's left edge.
+from = {left:259, top:0}; view = {width:1440, height:900}; out.push(at({left:0, top:216, right:225, bottom:0}, 1181, 900));
 console.log(JSON.stringify(out));
 """
         run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(json.loads(run.stdout), [[478, 558, 956, 684], [478, 558, 956, 684], [441, 575, 681, 550],
-                                                  [400, 300, 800, 600], [150, 300, 300, 600]])
+        self.assertEqual(json.loads(run.stdout), [[591, 450, 0, 216, 956, 684], [591, 450, 0, 216, 956, 684],
+                                                  [591, 450, 100, 300, 681, 550], [400, 300, 0, 0, 800, 600],
+                                                  [150, 300, 0, 0, 300, 600], [461, 450, 0, 216, 956, 684]])
+        # Operator, 2026-12-30: "more centered on the overall screen, not just
+        # centered vertically on the map area. still only covering the map
+        # area though". The middle asked for is the window's, and each way the
+        # card stops a panel's edge inside the ground it was given.
+        for side, start, size in (("x", "left", "width"), ("y", "top", "height")):
+            self.assertEqual(self.page.count(
+                f"clamp(var(--result-{start}) + var(--panel-edge), var(--result-{side}) - 50%, "
+                f"var(--result-{start}) + var(--result-{size}) - var(--panel-edge) - 100%)"), 1, side)
         # No rule sizes or places a result by the whole area again.
         rules = [block for block in re.findall(r"#winner[^{}]*\{[^{}]*\}", self.page) if "winner-content" not in block.split("{")[0].split("#winner", 1)[1].replace(":has(.winner-content > .final-standings)", "")]
         self.assertGreater(len(rules), 8)
@@ -2953,9 +3018,32 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
     def test_a_deal_says_what_its_numbers_are(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         deals = app[app.index("function drawQuickDeals()"):]
+        card = deals[deals.index("function quickDealCard("):]
+        card = card[:card.index("\n}\n")]
         deals = deals[:deals.index("\n}\n")]
-        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", deals)
+        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", card)
         self.assertEqual(deals.count("the best for you first"), 1)
+
+    def test_quick_deals_shows_all_the_rivals_would_sell(self):
+        """What both gain by, what is dearer than that, what is out of reach, and what has no price."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+
+        def function(source, name):
+            block = source[source.index(f"function {name}("):]
+            return block[:block.index("\n}\n") + 3]
+
+        parts = moments[moments.index("const DEAL_PARTS = ["):]
+        block = parts[:parts.index("\n];\n") + 4]
+        for name in ("workKindWords", "dealsByPart", "dealCityName", "askedGoods", "askingPriceCard",
+                     "pricelessLines", "listInWords"):
+            block += function(moments, name)
+        for name in ("tradeItemIcon", "dealTerms", "drawQuickDeals", "quickDealCard"):
+            block += function(app, name)
+        done = subprocess.run([NODE, "-e", QUICK_DEAL_SCENARIOS.replace("__BLOCK__", block)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("quick deals checks passed", done.stdout)
 
     def test_the_words(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
@@ -2973,6 +3061,63 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("play screen checks passed", done.stdout)
+
+
+QUICK_DEAL_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const RESOURCE_PICTOGRAM = {}, tradeBusy = false;
+let tradeFilter = "all", state = null;
+const titleCase = text => String(text).replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
+const compactStat = String, exactStat = value => Math.round(value).toLocaleString("en-US");
+const nodes = {};
+const document = {
+  getElementById: id => nodes[id] ||= {innerHTML: "", textContent: "", classList: {contains: () => true}},
+  querySelectorAll: () => [],
+};
+__BLOCK__
+const market = [
+  {partner: 1, category: "luxury", item: "silk", direction: "sell", my_value: 60, partner_value: 60,
+    offer: {resources: {silk: 1}}, request: {gold: 84}},
+  {partner: 1, category: "luxury", item: "wine", direction: "buy", my_value: 40, partner_value: 40,
+    offer: {gold: 90}, request: {resources: {wine: 1}}},
+];
+const ask = (category, item, asking, price, worth, request, more = {}) =>
+  ({partner: 1, category, item, asking, worth, request, ...(price ? {price, offer: {gold: price}} : {}), ...more});
+const prices = [
+  ask("luxury", "wine", "open", 25, 145, {resources: {wine: 1}}),
+  ask("strategic", "iron", "open", 201, 24, {resources: {iron: 10}}),
+  ask("city", "7", "short", 2345, 1900, {cities: [7]}, {short: 1845}),
+  ask("great_work", "music", "waits", 150, 170, {great_works: {music: 1}}, {why: "You have no free slot for it"}),
+  ask("city", "6", "never", 0, 3000, {cities: [6]}, {why: "A capital changes hands in no trade"}),
+];
+state = {quick_deals: market, asking_prices: prices, me: {gold: 500}, players: [{civ: "Rome"}, {civ: "France"}],
+  cities: [{id: 6, name: "Paris"}, {id: 7, name: "Lyon"}]};
+const items = part => part.map(row => row.deal.item);
+let parts = dealsByPart();
+// The market's own price for the Wine makes room for the lower one.
+assert.deepEqual(items(parts.fair), ["wine", "silk"]);
+assert.equal(parts.fair[0].list, "asking_prices");
+assert.deepEqual([items(parts.dear), items(parts.later), items(parts.never)], [["iron"], ["music", "7"], ["6"]]);
+assert.deepEqual(Object.values(dealsByPart("sell")).map(part => part.length), [1, 0, 0, 0]);
+assert.deepEqual(Object.values(dealsByPart("buy")).map(part => part.length), [1, 1, 2, 1]);
+assert.deepEqual(Object.values(dealsByPart("city")).map(part => part.length), [0, 0, 1, 1]);
+drawQuickDeals();
+const list = nodes.tradelist.innerHTML, at = words => { assert.ok(list.includes(words), words); return list.indexOf(words); };
+assert.ok(at("Buy Wine") < at("Sell Silk") && at("Sell Silk") < at("Also for sale") && at("Also for sale") < at("Buy 10 Iron"));
+assert.ok(at("Out of reach for now") < at("Buy Lyon") && at("Buy Lyon") < at("Not for sale at any price"));
+at("asks 2,345 Gold"); at("You are 1,845 Gold short"); at("You have no free slot for it"); at("🏙 Lyon");
+at("<b>Paris</b> · France · A capital changes hands in no trade");
+assert.equal(list.split("<button").length - 1, 3, "only what can be signed has a button");
+at("acceptQuickDeal(1, 'asking_prices')"); at("acceptQuickDeal(0)");
+assert.equal(nodes.tradecount.textContent, "2 good for both, the best for you first · 3 more at their price");
+// A server from before the prices, and a table where no Gold changes hands.
+state.asking_prices = undefined;
+assert.deepEqual(items(dealsByPart().fair), ["silk", "wine"]);
+state.asking_prices = []; state.quick_deals = [];
+drawQuickDeals();
+assert.match(nodes.tradelist.innerHTML, /No deal that both sides would gain by right now/);
+console.log("quick deals checks passed");
+"""
 
 
 EVENT_LOG_SCENARIOS = r"""
@@ -3457,6 +3602,33 @@ class CultureIsLedOnTouristsOverTheTouristsNeeded(unittest.TestCase):
         self.assertIn("culture rank checks passed", done.stdout)
 
 
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ScienceExpeditionSpeed(unittest.TestCase):
+    def test_each_row_shows_its_rate_from_the_launch_turn(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        figures = source[source.index("function victoryMeter("):
+                         source.index("const DEFAULT_VICTORY_LEADERS = 3;")]
+        compact = source[source.index("function compactStat("):]
+        script = figures + compact[:compact.index("\n}\n") + 3] + r"""
+const assert = require("node:assert/strict");
+const flight = {projects:4, project_target:4, distance:0, distance_target:30, speed:1};
+const row = changes => victoryTrackerStats("science", {...flight, ...changes}).replace(/<[^>]+>/g, "");
+assert.equal(row({projects:3}), "3/4");
+assert.equal(row({}), "1LYpT 0/30ly");
+assert.equal(row({distance:18, speed:3.5}), "3.5LYpT 18/30ly");
+assert.equal(row({speed:0}), "0LYpT 0/30ly");
+assert.match(victoryDescription("science", {...flight, speed:3.5}), /3\.5 light-years per turn/);
+for (const speed of [undefined, null, NaN, Infinity, -1])
+  assert.equal(row({speed}), "0/30ly");
+const mars = {...flight, projects:5, project_target:5, speed:0};
+assert.equal(row(mars), "5/5");
+assert.match(victoryMeter("science", mars), /victory-dots/);
+assert.doesNotMatch(victoryDescription("science", mars), /light-years/);
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+
 DOMINATION_ROW_SCENARIOS = r"""
 __FIGURES__
 __COMPACT__
@@ -3927,7 +4099,7 @@ class ANewGamesGoldBarStartsAtItsFirstTurn(unittest.TestCase):
         # world is on screen and before anything is redrawn for it. The bar
         # is settled there, in the script that is loaded ahead of the
         # renderer: app.js is at its ceiling and gains no line by this.
-        self.assertIn("  const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;", self.source)
+        self.assertIn("  const newWorld = !state || st.seed !== state.seed || (st.turn < state.turn && !rewound);", self.source)
         arrival = self.source[self.source.index("  const newWorld = !state ||"):]
         self.assertLess(arrival.index("\n  state = st;\n"), arrival.index("  syncLiveClock(st, newWorld);"))
         self.assertNotIn("drawPlayerHud(", arrival[:arrival.index("  syncLiveClock(st, newWorld);")])
@@ -4049,7 +4221,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
     def test_each_cap_is_named_for_its_budget_and_none_as_a_fraction(self):
         for ms, label in self.offered():
             if ms == 0:
-                wanted = "Max"
+                wanted = "None"
             elif ms <= 1000:
                 self.assertEqual(1000 % ms, 0, f"{ms} ms is not a whole number of turns a second")
                 rate = 1000 // ms
@@ -4062,7 +4234,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
     def test_the_caps_run_from_max_through_ten_turns_a_second_to_the_slowest(self):
         budgets = [ms for ms, _ in self.offered()]
         self.assertEqual(budgets, sorted(budgets), "the caps are not in order, fastest first")
-        self.assertEqual(budgets[:2], [0, 100], "Max is not followed by 10 turns/s")
+        self.assertEqual(budgets[:2], [0, 100], "None is not followed by 10 turns/s")
         self.assertEqual([ms // 1000 for ms in budgets if ms > 1000], [2, 5, 10])
 
     @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
@@ -6074,6 +6246,32 @@ for (const script of ["continents", "earth"]) {
 ''')
         self.run_node(self.sky() + scenarios)
 
+    def test_background_stars_fade_in_before_the_sky_scale(self):
+        paint = self.cut("const depth = skyDepth(", "\n\n")
+        sky = (self.sky() + self.line("const SKY_BUBBLE_LY") + self.line("let SKY_STAR_BUCKETS")
+               + self.fn("skyFade") + self.fn("drawSkyStars"))
+        self.run_node(sky + r'''
+const MAPW = 1600, MAPH = 1000, PLANET_GPU = null;
+let brightest;
+const cx = {save(){}, restore(){}, fillRect(){ brightest = Math.max(brightest, this.globalAlpha); }};
+function stars(radius, chart = false) {
+  const camera = {chart};
+  brightest = 0;
+  ''' + paint + r'''
+  return brightest;
+}
+for (const script of ["earth", "continents"]) {
+  state = world(script);
+  expect(stars(120) === 0 && stars(108) > 0, script + ": stars should appear before the scale");
+  expect(stars(108) < stars(96) && stars(96) < stars(skyOpenRadius()), script + ": stars should fade in gradually");
+  expect(skyDepth(96) === 0, script + ": the scale came up early");
+  expect(stars(108, true) === 0, script + ": stars appeared over a chart");
+}
+state = world("earth");
+const far = planetMinScale() * WW() / (2 * Math.PI);
+expect(stars(far) === 0, "background stars cover the named stars at the far stop");
+''')
+
     def test_a_world_alone_stops_at_the_world_and_is_always_what_a_drag_turns(self):
         scenarios = r'''
 const near = (a, b) => Math.abs(a - b) < 1e-9;
@@ -6231,7 +6429,10 @@ GAME_STATS_SCENARIOS = r"""
 const SPEC = true;
 const document = {querySelector: () => null};
 const isBattlefieldMapScript = script => script === "battlefield";
-const pcol = id => ["#111111", "#222222", "#333333", "#444444", "#555555", "#666666"][id % 6];
+// Two reds that are all but one colour, a black and a blue that are lost on
+// the card, the blue's other colour that is a later player's first, and one more.
+const JERSEYS = [["#ca1415", "#f0ead8"], ["#c81a18", "#3fa7d6"], ["#101418", "#e0c040"], ["#004fce", "#eae19d"], ["#eae19d", "#783d02"], ["#b57edc", "#222222"]];
+const pcol = id => JERSEYS[id % 6][0], pcol2 = id => JERSEYS[id % 6][1];
 const playerHudEloValue = player => player.ai_elo ?? null;
 const playerEloLabel = player => String(Math.round(player.ai_elo));
 const escapeAttr = text => String(text ?? "");
@@ -6240,18 +6441,7 @@ __BLOCK__
 const expect = (condition, note) => { if (!condition) throw new Error(note); };
 const eq = (actual, wanted, note) => expect(JSON.stringify(actual) === JSON.stringify(wanted),
   `${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
-
-// The arrangement the operator named, and the same rule for every other table.
-eq(gameStatsLayout(4), {cols: 2, rows: 2}, "four civilizations");
-eq(gameStatsLayout(6), {cols: 3, rows: 2}, "six civilizations");
-eq(gameStatsLayout(6, true), {cols: 2, rows: 3}, "six on a card taller than it is wide");
-for (let count = 1; count <= 24; count++) {
-  const {cols, rows} = gameStatsLayout(count), turned = gameStatsLayout(count, true);
-  expect(cols * rows >= count, `${count} civilizations do not fit ${cols} by ${rows}`);
-  expect(cols * (rows - 1) < count, `${count} civilizations leave a row of ${cols} by ${rows} empty`);
-  expect(cols >= rows, `${count} civilizations are stacked taller than wide`);
-  eq(turned, {cols: rows, rows: cols}, `${count} civilizations turned on their side`);
-}
+const KEYS = ["cities", "production", "science", "culture", "gold", "score"];
 
 // A world: `count` civilizations over `turns` turns, each a little richer
 // than the one before it, the second in deficit and the last one fallen.
@@ -6265,30 +6455,66 @@ const world = (count, turns, fallen = false) => {
     game_stats: {turns: axis, players: Array.from({length: count}, (_, id) => {
       const gone = fallen && id === count - 1;
       return {id, science: grow(0.5 + id, gone), production: grow(1 + id, gone), culture: grow(0.5 + id, gone),
-        gold: grow(id === 1 ? -0.1 : 0.4, gone), faith: grow(0.45, gone), cities: grow(0.05 + id * 0.01, gone)};
+        gold: grow(id === 1 ? -0.1 : 0.4, gone), faith: grow(0.45, gone), cities: grow(0.05 + id * 0.01, gone),
+        score: grow(1.5 + id * 0.2, gone)};
     })}};
 };
 
-// The markup: the arrangement, one chart each, the winner first, and on a
-// watched table the Civ AI Agent that played each civilization.
-for (const [count, cols, rows] of [[4, 2, 2], [6, 3, 2]]) {
+// The markup: one chart a measure, in the order the operator gave, 3 by 2, and
+// on a card taller than it is wide 2 by 3. Every civilization is on each.
+eq([gameStatsLayout(), gameStatsLayout(true)], [{cols: 3, rows: 2}, {cols: 2, rows: 3}], "the arrangement");
+for (const count of [2, 4, 6, 12]) {
   const markup = gameStatsMarkup(world(count, 120));
-  expect(markup.includes(`style="--gs-cols:${cols};--gs-rows:${rows}"`), `${count} civilizations are not ${cols} by ${rows}`);
-  eq(markup.split('<figure class="game-stats-civ"').length - 1, count, "a chart for each civilization");
-  eq(markup.split('<svg class="game-stats-chart"').length - 1, count, "a drawing in each chart");
+  expect(markup.includes('style="--gs-cols:3;--gs-rows:2"'), `${count} civilizations: not 3 by 2`);
+  eq([...markup.matchAll(/<figure class="game-stats-measure" data-chart="(\w+)"/g)].map(match => match[1]), KEYS, "a chart a measure");
+  for (const [i, svg] of markup.split('<svg class="game-stats-chart"').slice(1).entries()) {
+    const ids = [...svg.matchAll(/class="gs-line( gs-dashed)?" data-player="(\d+)" stroke="([^"]+)"/g)];
+    eq(ids.filter(match => !match[1]).map(match => +match[2]).sort((a, b) => a - b), gameStatsView.rows.map(row => row.id).sort((a, b) => a - b),
+      `${KEYS[i]}: every civilization`);
+    // Gold and Faith share a chart, so there each has two lines of one colour.
+    eq(ids.length, KEYS[i] === "gold" ? 2 * count : count, `${KEYS[i]}: lines`);
+    for (const [, , id, stroke] of ids)
+      eq(stroke, gameStatsView.rows.find(row => row.id === +id).color, `${KEYS[i]}: in the civilization's colour`);
+  }
   eq(gameStatsView.rows.map(row => row.id), [1, ...Array.from({length: count}, (_, i) => count - 1 - i).filter(id => id !== 1)],
     "the winner first, then by score");
-  expect(markup.includes('<span class="gs-by">Agent1 1101</span>'), "the agent and its rating are not named");
-  expect(markup.includes('<span class="gs-won">Winner</span>'), "the winner is not marked");
+  eq(markup.split('<span class="gs-key"').length - 1, count, "the key names each civilization once");
+  expect(markup.includes('<small class="gs-by">Agent1</small>') && markup.includes("Civ 1, played by Agent1, Elo 1101"), "the agent and its rating are not named");
+  eq(markup.split('<small class="gs-won">Winner</small>').length - 1, 1, "the winner is marked once");
 }
-expect(gameStatsMarkup(world(6, 120, true)).includes('<span class="gs-out">Out on turn 61</span>'), "a fallen civilization's last turn");
+expect(gameStatsMarkup(world(6, 120, true)).includes('<small class="gs-out">Out on turn 61</small>'), "a fallen civilization's last turn");
 eq(gameStatsMarkup({...world(4, 120), map: {script: "battlefield"}}), "", "a Tactics battle has no charts");
 eq(gameStatsMarkup({...world(4, 1)}), "", "one turn is not a history");
+// A game begun before the record kept the score has no such chart, not an empty one.
+{
+  const old = world(4, 120);
+  for (const row of old.game_stats.players) row.score = row.score.map(() => null);
+  expect(!gameStatsMarkup(old).includes('data-chart="score"') && gameStatsView.charts.length === 5, "an empty chart of the score");
+}
 // The card opens small; the charts are behind a Charts button, offered only
 // when there is a history to chart.
 expect(gameStatsButton(world(4, 120)).includes('id="finale-charts"'), "no Charts button on a finished game");
 eq(gameStatsButton({...world(4, 120), map: {script: "battlefield"}}), "", "a Tactics battle offers no charts");
 eq(gameStatsButton(world(4, 1)), "", "one turn offers no charts");
+
+// The charts open on a log scale; the switch is remembered either way.
+eq([gameStatsLogScale(), (kept = "0", gameStatsLogScale()), (kept = "1", gameStatsLogScale())], [true, false, true], "the scale they open on");
+kept = null;
+
+// A civilization's lines are its jersey's first colour wherever that shows and
+// is free. The black goes to its other colour. The blue is made lighter, so it
+// is still blue and leaves the cream to the civilization whose own it is.
+{
+  const inks = gameStatsInks([5, 3, 1, 0, 2, 4]);
+  eq([0, 2, 4, 5].map(id => inks.get(id)), ["#ca1415", "#e0c040", "#eae19d", "#b57edc"], "the colours");
+  const [red, green, blue] = rgbOf(inks.get(3));
+  expect(blue > 200 && blue > green + 60 && green > red, `the blue is ${inks.get(3)}`);
+  for (const count of [6, 12, 24]) {
+    const all = [...gameStatsInks(Array.from({length: count}, (_, id) => id)).values()];
+    expect(all.every(col => contrastRatio(col, GAME_STATS_GROUND) >= 3), "a line lost on the card");
+    if (count === 6) eq(new Set(all).size, 6, "a colour each");
+  }
+}
 
 // The drawing, at every size a chart is given from a phone to a large screen,
 // on both scales: everything drawn is inside the chart, every line is inside
@@ -6296,61 +6522,49 @@ eq(gameStatsButton(world(4, 1)), "", "one turn offers no charts");
 for (const [w, h] of [[150, 120], [194, 130], [233, 210], [337, 300], [519, 300], [706, 390], [1060, 400]])
   for (const log of [false, true])
     for (const [count, turns, fallen] of [[4, 120, false], [6, 250, true], [12, 500, false]]) {
-      const st = world(count, turns, fallen), where = `${w}x${h} ${log ? "log" : "linear"} ${count} civs`;
-      gameStatsMarkup(st);
-      const view = gameStatsView, scale = gameStatsScales(view, log, w, h), box = scale.box;
-      expect(box.left < box.right && box.top < box.bottom && box.bottom < box.stripTop && box.stripBottom < h,
-        `${where}: the parts are out of order`);
+      gameStatsMarkup(world(count, turns, fallen));
+      const view = gameStatsView, scales = gameStatsScales(view, log, w, h), box = scales[0].box;
+      expect(box.left < box.right && box.top < box.bottom && box.bottom < h, `${w}x${h}: the parts are out of order`);
       const charts = gameStatsCharts(view, log, w, h);
-      eq(charts.length, count, `${where}: a drawing each`);
-      for (const [index, chart] of charts.entries()) {
-        expect(chart.includes(`width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"`), `${where}: not drawn for its pixels`);
-        const lines = [...chart.matchAll(/class="gs-line"[^>]* d="([^"]*)"/g)].map(match => match[1]);
-        eq(lines.length, 5, `${where}: five yields`);
-        for (const path of lines) for (const [, x, y] of path.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g))
+      eq(charts.length, 6, `${w}x${h}: a drawing each`);
+      for (const [index, svg] of charts.entries()) {
+        const chart = view.charts[index], scale = scales[index], where = `${w}x${h} ${log ? "log" : "linear"} ${count} civs ${chart.key}`;
+        eq(scale.box, box, `${where}: one turn is not at one place in every chart`);
+        expect(svg.includes(`width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"`), `${where}: not drawn for its pixels`);
+        for (const [, path] of svg.matchAll(/class="gs-line[^>]* d="([^"]*)"/g)) for (const [, x, y] of path.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g))
           expect(+x >= box.left - 0.1 && +x <= box.right + 0.1 && +y >= box.top - 0.1 && +y <= box.bottom + 0.1,
             `${where}: a line leaves its plot at ${x},${y}`);
-        for (const [, x, y] of chart.matchAll(/<text[^>]* x="([\d.-]+)" y="([\d.-]+)"/g))
+        for (const [, x, y] of svg.matchAll(/<text[^>]* x="([\d.-]+)" y="([\d.-]+)"/g))
           expect(+x >= 0 && +x <= w && +y >= box.font * 0.6 && +y <= h, `${where}: a label is off the chart at ${x},${y}`);
-        const ends = gameStatsEnds(view.turns, view.rows[index], scale);
-        eq(ends.map(end => end.label).sort(), ["Cities", "Culture", "Faith", "Gold", "Production", "Science"], `${where}: a last figure each`);
-        const yields = ends.filter(end => end.label !== "Cities").map(end => end.y).sort((a, b) => a - b);
-        // Five figures need five lines of type; a plot shorter than that keeps them in order instead.
-        if (box.bottom - box.top >= 5 * (box.font + 1)) {
-          for (let i = 1; i < yields.length; i++)
-            expect(yields[i] - yields[i - 1] >= box.font + 1 - 0.01, `${where}: two last figures overprint`);
-          expect(yields[0] >= box.top - 0.01 && yields[4] <= box.bottom + 2.01, `${where}: a last figure left its plot`);
-        }
-        for (const end of ends) expect(end.x + 6 + end.text.length * box.font * 0.62 <= w + 0.5 || end.x < box.right - 1,
+        const ends = gameStatsEnds(view, chart, scale), written = ends.filter(end => end.y !== null);
+        eq(ends.length, count * chart.lines.length, `${where}: an end for each line`);
+        const stayed = (count - (fallen ? 1 : 0)) * chart.lines.length, fits = Math.floor((box.bottom + 2 - box.top) / (box.font + 1)) + 1;
+        eq(written.length, Math.min(stayed, fits), `${where}: as many last figures as there is room for`);
+        const at = written.map(end => end.y).sort((a, b) => a - b);
+        for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1] >= box.font + 1 - 0.01, `${where}: two last figures overprint`);
+        expect(at[0] >= box.top - 0.01 && at[at.length - 1] <= box.bottom + 2.01, `${where}: a last figure left its plot`);
+        for (const end of written) expect(box.right + GAME_STATS_LEAD - 2 + end.text.length * box.font * 0.62 <= w + 0.5,
           `${where}: the last figure ${end.text} runs off the chart`);
-      }
-      // One scale for every chart: the same amount is the same height in each.
-      const again = gameStatsScales(view, log, w, h);
-      eq([again.y(40), again.cy(2)], [scale.y(40), scale.cy(2)], `${where}: the scale moved`);
-      // Linear: the highest figure stands in the top half step, so no step is empty.
-      if (!log) {
-        const high = Math.max(...view.rows.flatMap(row => ["science", "production", "culture", "gold", "faith"]
-          .flatMap(key => row[key].filter(value => value !== null))));
         const steps = scale.ticks.filter(tick => tick > 0).sort((a, b) => a - b);
-        expect(scale.y(high) >= box.top && scale.y(high) - box.top <= (box.bottom - box.top) * 0.36,
-          `${where}: the lines do not take the plot's height`);
         expect(steps.length >= 2 || h < 200, `${where}: too few rules to read a height from`);
+        // Linear: the highest figure stands in the top half step, so no step is empty.
+        if (!log) {
+          const high = Math.max(...view.rows.flatMap(row => chart.lines.flatMap(line => row[line.key].filter(value => value !== null))));
+          expect(scale.y(high) >= box.top && scale.y(high) - box.top <= (box.bottom - box.top) * 0.36, `${where}: the lines do not take the plot's height`);
+        }
       }
     }
 // Five-character right-edge figures (such as "-1.5k" deficits or decimal
 // yields) widen the right margin so the last digit is never clipped.
 {
   const st = world(4, 120, false);
-  st.game_stats.players[0].gold[st.game_stats.players[0].gold.length - 1] = -1500;
-  st.game_stats.players[1].science[st.game_stats.players[1].science.length - 1] = 221.3;
+  st.game_stats.players[0].gold[119] = -1500;
+  st.game_stats.players[1].science[119] = 221.3;
   gameStatsMarkup(st);
-  for (const [w, h] of [[194, 130], [337, 300]]) {
-    const scale = gameStatsScales(gameStatsView, false, w, h), box = scale.box;
-    for (const row of gameStatsView.rows)
-      for (const end of gameStatsEnds(gameStatsView.turns, row, scale))
-        expect(end.x + 6 + end.text.length * box.font * 0.62 <= w + 0.5,
-          `5-char endpoint ${end.text} clipped at ${w}x${h}`);
-  }
+  for (const [w, h] of [[194, 130], [337, 300]]) for (const [index, scale] of gameStatsScales(gameStatsView, false, w, h).entries())
+    for (const end of gameStatsEnds(gameStatsView, gameStatsView.charts[index], scale))
+      expect(end.y === null || scale.box.right + GAME_STATS_LEAD - 2 + end.text.length * scale.box.font * 0.62 <= w + 0.5,
+        `5-char endpoint ${end.text} clipped at ${w}x${h}`);
 }
 console.log("game stats checks passed");
 """
@@ -6360,7 +6574,10 @@ console.log("game stats checks passed");
 class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
     """Operator, 2026-11-21: "4p game should have 2 x 2 enx screen of charts.
     6p game is 3 wide x 2 tall. all on screen. no screen. maximize information
-    conveyed cleanly" (read as: end screen, and no scrolling).
+    conveyed cleanly" (read as: end screen, and no scrolling). Since 2026-12-30
+    a chart is a measure and not a civilization: "cities, prod, science,
+    culture, gpt and fpt on the same chart, and score. then all civs on each
+    graph", "in the color of the civ", on a log scale to begin with.
 
     A finished game's card takes the map area. Its verdict is one band across
     the top and the charts share the rest in a fixed arrangement, each drawn
@@ -6369,11 +6586,16 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
     def test_the_arrangement_and_the_drawing(self):
         moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        block = moments[moments.index("const GAME_STATS_SERIES = ["):moments.index("// Hover: one turn cursor")]
+        block = moments[moments.index("const GAME_STATS_CHARTS = ["):moments.index("// Hover: one turn cursor")]
+        palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        colours = "let kept = null; const localStorage = {getItem: () => kept, setItem() {}};\n" + "".join(
+            palette[palette.index(head):palette.index("\n}\n", palette.index(head))] + "\n}\n"
+            for head in ("function rgbOf(", "function contrastRatio(")) + next(
+            line + "\n" for line in palette.splitlines() if line.startswith("const srgbLinear = "))
         start = app.index("function compactStat(")
         compact = app[start:app.index("\n}\n", start)] + "\n}\n"
         done = subprocess.run(
-            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", seat_player_name() + compact).replace("__BLOCK__", block)],
+            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", colours + seat_player_name() + compact).replace("__BLOCK__", block)],
             capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("game stats checks passed", done.stdout)
@@ -6492,11 +6714,17 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("train and test", page)
         watch = page.split('<details class="sim-guide watch">', 1)[1].split("</details>", 1)[0]
-        for phrase in ("build and test", "deterministic, no-cheat AI", "(not an LLM)", "<b>Watch as</b>", "fog of war", "<b>AI strategy</b>"):
+        for phrase in ("build and test", "deterministic, no-cheat AI", "(not an LLM)",
+                       "proven beating Lv 8 Deity with zero AI bonuses", "no rule or unit changes",
+                       "<b>Watch as</b>", "fog of war", "<b>Speed Ceiling</b>", "<b>AI strategy</b>"):
             self.assertIn(phrase, watch)
         play = page.split('<details class="sim-guide play">', 1)[1].split("</details>", 1)[0]
-        for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war", "<b>Civ AI</b>", "<b>Branch</b>"):
+        for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war",
+                       "exact same AI brain inside CIVVIS&#8217;s free Steam Workshop mod", "<b>Civ AI</b>", "<b>Branch</b>"):
             self.assertIn(phrase, play)
+        fd_menu = page.split('<section class="fd-menu" id="fd-menu">', 1)[1].split("</section>", 1)[0]
+        self.assertIn("without changing game rules", fd_menu)
+        self.assertIn("beats Lv 8 Deity with zero bonuses", fd_menu)
         self.assertRegex(page, r'<select id="viewplayer"[^>]+title="[^"]*fog-of-war[^"]*"')
 
     def test_strategy_playbook_tooltips_in_standings_debugger_and_moneyball(self):
@@ -6538,13 +6766,20 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             '  }',
             page,
         )
+        self.assertIn(
+            'html[data-guide="tomorrow"] #side.deck-stops '
+            '.side-scroll:has(> .sim-guide.tomorrow[open]) > .sidebar-section:not([open]) {\n'
+            '    position: static; box-shadow: none;\n'
+            '  }',
+            page,
+        )
         self.assertIn(".sim-guide summary { padding: 10px 4px; }", page)
         self.assertRegex(page, r'<button class="primary" id="specpause" title="[^"]+">')
         summaries = re.findall(r'<summary class="section-label"([^>]*)>', page)
         self.assertEqual(len(summaries), 9)
         for attrs in summaries:
             self.assertIn('title="', attrs)
-        for guide_cls in ("watch", "play"):
+        for guide_cls in ("watch", "play", "tomorrow"):
             block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
             self.assertRegex(block, r'<summary title="[^"]+">')
 
@@ -6709,11 +6944,13 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             self.assertIn(phrase, app)
         self.assertIn('<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}>', app)
         self.assertIn("typeof seatStrategyBlurb === \"function\" ? seatStrategyBlurb(player) : \"\"", moments)
-        self.assertIn("el.title = row?.byTitle || el.textContent;", moments)
-        self.assertIn('title="${escapeAttr(`${series.label} per turn over the course of the game`)}"', moments)
-        self.assertIn('title="Total cities owned over the course of the game"', moments)
+        self.assertIn('return `<span class="gs-key" data-player="${row.id}" title="${escapeAttr(about)}">', moments)
+        self.assertIn("row.blurb,", moments)
+        self.assertIn('<figcaption title="${escapeAttr(`${chart.about ?? `${chart.label} ${chart.unit}, for each civilization`}, '
+                      'over the course of the game`)}">', moments)
+        self.assertIn('about: "How many cities each civilization held"', moments)
         self.assertIn(
-            '<label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read">',
+            '<label class="game-stats-log" title="On a log scale equal steps up the side are equal multiples, so the early game is as easy to read as the late game">',
             moments,
         )
 
@@ -6752,7 +6989,7 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         self.assertRegex(page, r'<th scope="col" title="[^"]+">Civ — leader</th>')
         self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="forecast"')
         self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="performance"')
-        for guide_cls in ("watch", "play"):
+        for guide_cls in ("watch", "play", "tomorrow"):
             block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
             for link in re.findall(r"<a\b[^>]*>", block):
                 self.assertIn('title="', link)

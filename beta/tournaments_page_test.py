@@ -78,11 +78,11 @@ def elo_record() -> dict:
         return {"days": 30, "games": 120, "rated": 120, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
                 "levels": [{"level": 8, "name": "Deity", **rated(deity, 170, 90, 12, bound="")}, prince],
                 "agents": [{"id": "holy", "name": "LeapOfFaith", "tilt": "Religion", **rated(holy, 175, 70, 20, bound=""), "levels": [[8, 60, 10], [4, 10, 10]]},
-                           {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(moonshot, 240, 50, 11, bound=""), "levels": [[8, 50, 11]]}]}
+                           {"id": "moonshot", "name": "MoonshotFactory", "tilt": "Science", **rated(moonshot, 240, 50, 11, bound=""), "levels": [[8, 50, 11]]}]}
     none = {"days": 30, "games": 0, "rated": 0, "rivals": 5, "to": None, "baseline": 4, "levels": [], "agents": []}
     on["verified"] = {"continents6": verified(1570, 1590, 1470), "continents6_no_diplo": verified(1710, 1540, 1720),
                       "continents6_no_diplo_religion": none, "pangaea2_domination": dict(none, rivals=1)}
-    roster = {"jack": {"name": "JackOfAllTrades", "tilt": "Balanced"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"},
+    roster = {"jack": {"name": "JackOfAllTrades", "tilt": "Balanced"}, "moonshot": {"name": "MoonshotFactory", "tilt": "Science"},
               "holy": {"name": "LeapOfFaith", "tilt": "Religion"}}
     on["scoreboard"] = elo_page.scoreboard(on["verified"], roster, on["setups"])
     return on
@@ -596,7 +596,7 @@ class TournamentsPage(unittest.TestCase):
             'line.append(el("span", "tour-no", t.description || "Benchmark"));',
             # Whether it is being played is read off the ledger, like a
             # tournament's (`resting`).
-            '"Our official benchmark against the Firaxis AI"',
+            '"CIVVIS’s official benchmark against the Firaxis AI"',
             '(benchmark.resting ? ", paused" : ", played whenever no tournament is")',
             ': "Nothing is scheduled.";',
         ):
@@ -951,9 +951,9 @@ class TournamentsPage(unittest.TestCase):
         # then other").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
-            '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
+            '      <a class="site-link" href="../../steam-mod-civvis-ai-fix/" '
             'title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">'
-            'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
+            'Steam Mod:\nCIVVIS AI fix</a>\n'
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
             '      <a class="site-link" href="../../debugger" '
             'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
@@ -1007,7 +1007,7 @@ class TournamentsPage(unittest.TestCase):
         # (2026-12-25, above), each in its own markup, with the three games
         # last.
         for page, pattern in (
-            (LANDING, r'>Battle CIVVIS AI in Civ 6 ⚔️</a>'
+            (LANDING, r'>Steam Mod:\nCIVVIS AI fix</a>'
                       r'\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
                       r'\s*<a class="site-link" href="\./" aria-current="page">Home</a>'
@@ -1018,8 +1018,7 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
-            (VIEWER, r'id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
-                     r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
+            (VIEWER, r'id="civ6betalink" [^>]*>Steam Mod:\nCIVVIS AI fix</a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top"[^>]*>CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top"[^>]*>AI Debugger</a>\s*'
                      r'<a class="home-link" id="homelink" href="/home" target="_top"[^>]*>Home</a>\s*'
@@ -1725,12 +1724,12 @@ class Drawn(unittest.TestCase):
         # on the Scale of Cheating, and a margin over 200 marked.
         self.assertEqual((drawn["title"], drawn["scale"], drawn["sorted"]),
                          ("ELO Leaderboard: Civ 6 no-cheat AI", "Firaxis play · Scale of Cheating: no stars", ["continents6_no_diplo"]))
-        self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS LeapOfFaith Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
+        self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS LeapOfFaith Religion", "Lv 4 (Prince) CIVVIS MoonshotFactory Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
         self.assertEqual(drawn["more"], [
             ["Elo over time", "../elo-rankings/#elo-over-time"],
-            ["Play in Civ VI →", "../../battle-civvis-ai-in-civ-6/"],
+            ["Play in Civ VI →", "../../steam-mod-civvis-ai-fix/"],
         ])
         # One table: every row runs from the player and the scale through
         # the four kinds of game, a column each, and in this column's width
@@ -2028,13 +2027,28 @@ class Drawn(unittest.TestCase):
 
     def test_player_standings_and_self_play_lanes_have_playbook_and_bonus_tooltips(self):
         page = (ROOT / "beta" / "tournaments.html").read_text(encoding="utf-8")
-        for key in ("LeapOfFaith", "CultureShock", "MoonshotMaven", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime"):
+        for key in ("LeapOfFaith", "CultureShock", "MoonshotFactory", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime", "RunUpTheScore"):
             self.assertIn(f"{key}: ", page)
         self.assertIn("const playerTip = (p) =>", page)
         self.assertIn("if (tip) playerCell.title = tip;", page)
         self.assertIn("if (LANE_TIPS[lane]) th.title = LANE_TIPS[lane];", page)
+        self.assertIn("STANDINGS_HEADS", page)
+        self.assertIn("Civilization VI AI difficulty level tested against zero-bonus CIVVIS", page)
+        self.assertIn("Victory path or strategy goal assigned to each CIVVIS seat at the start of the game", page)
         self.assertIn("RomanHoliday\\u2019s AI Rework (RHAI) v3.2.8 gives its AI extra Amenities", page)
         self.assertIn("standard RomanHoliday\\u2019s AI Rework (RHAI) builds also add +1\\u2605 extra AI-only bonuses", page)
+        self.rows(1280)
+        standings_heads = self.dev.evaluate(
+            "[...document.querySelectorAll('.tour-bench thead th')].map((th) => [th.textContent, th.title])"
+        )
+        self.assertTrue(standings_heads)
+        for label, tip in standings_heads:
+            self.assertTrue(tip, f"missing tooltip on tournament table header {label!r}")
+        lane_heads = self.dev.evaluate(
+            "[...document.querySelectorAll('[data-lanes] thead th')].map((th) => [th.textContent, th.title])"
+        )
+        for label, tip in lane_heads:
+            self.assertTrue(tip, f"missing tooltip on lane header {label!r}")
         lane_tips = self.dev.evaluate(
             "[...document.querySelectorAll('[data-lanes] tbody th')].map((th) => [th.textContent, th.title])"
         )

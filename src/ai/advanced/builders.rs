@@ -262,10 +262,10 @@ impl AdvancedAi {
         // charge.
         let unworked_ring = tile
             .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .is_some_and(|city| {
-                g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
-                    > crate::game::CITY_WORK_RANGE
+            .and_then(|cid| g.cities.get(&cid).map(|city| (cid, city)))
+            .is_some_and(|(cid, city)| {
+                let work_range = g.city_work_range(cid);
+                g.wdist_capped(city.pos, pos, work_range) > work_range
             });
         let mut value = if unworked_ring {
             0.0
@@ -925,6 +925,9 @@ impl AdvancedAi {
             || !matches!(tile.terrain.as_str(), "grassland" | "plains" | "desert")
             || (!g.blocked_improvement_sites.is_empty()
                 && g.blocked_improvement_sites.contains(&pos))
+            || (!g.host_unmapped_improvements.is_empty()
+                && g.host_unmapped_improvements.contains(&pos))
+            || (!g.host_unmapped_districts.is_empty() && g.host_unmapped_districts.contains(&pos))
             || (!g.great_person_plots.is_empty() && g.great_person_plots.contains_key(&pos))
             || g.blocked_improvements
                 .get(&pos)
@@ -1212,7 +1215,7 @@ impl AdvancedAi {
         // `wanted-deposit-outruns-the-near-job`: the deposits whose work
         // keeps the untreated price. Empty with the gene off. See
         // `advanced/wanted_deposit_outruns_the_near_job.rs`.
-        let wanted = self.builder_wanted_deposits(g, pid);
+        let wanted = std::cell::LazyCell::new(|| self.builder_wanted_deposits(g, pid));
         let journal_recording = self.journal().is_recording();
         let mut untreated_pick: Option<(f64, Pos)> = None;
         // The pick the per-turn price alone would make, to say when the
@@ -1288,7 +1291,7 @@ impl AdvancedAi {
                                             *pos,
                                             &improvement,
                                             travel,
-                                            &wanted,
+                                            |resource| wanted.contains(resource),
                                             value,
                                             distance,
                                         );
@@ -1510,7 +1513,7 @@ impl AdvancedAi {
         // `builder-prices-travel-in-turns`; untreated while the gene is off.
         let travel = self.builder_travel(g, uid);
         // `wanted-deposit-outruns-the-near-job`; empty while the gene is off.
-        let wanted = self.builder_wanted_deposits(g, pid);
+        let wanted = std::cell::LazyCell::new(|| self.builder_wanted_deposits(g, pid));
         let _memo = g.query_memo();
         let active_victory = self.active_victory_target(g).is_some();
         let mut tree_cache = BuilderTreeYieldsCache::default();
@@ -1549,7 +1552,7 @@ impl AdvancedAi {
                                 *pos,
                                 &improvement,
                                 travel,
-                                &wanted,
+                                |resource| wanted.contains(resource),
                                 value,
                                 distance,
                             );

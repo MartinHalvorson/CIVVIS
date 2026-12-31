@@ -1,6 +1,12 @@
 # Architecture
 
-> **Just want to play against CIVVIS AI in Civilization VI?** Get the free Steam Workshop mod via [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/). This document describes the simulator and AI engine's internal Rust and browser architecture.
+> **Just want to play against CIVVIS AI in Civilization VI?** Subscribe to the
+> free **CIVVIS AI fix** Steam Workshop mod via
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) —
+> normal Civ VI rules (no modded units or balance changes), fast deterministic
+> AI (not an LLM) running 100% offline inside Single Player, and proven beating
+> Lv 8 Deity with zero AI bonuses. This document describes the simulator and AI
+> engine's internal Rust and browser architecture.
 
 ## Layers
 
@@ -81,7 +87,7 @@ CLI / HTTP server / browser / WASM / evaluation tools
   palette, the Arena Stats record between games, the turn plate's Live time
   stopwatch, and the player standings' per-city averages and heading
   explanations; all carved out of `app.js` and loaded ahead of it), `web/assets/app_launches.js` (rockets, nuclear strikes and the fallout they leave, each launch and strike played whole at the pace of the world), `web/assets/app_solid.js` (what a world with flat faces draws differently from a ball: where a direction lands on its face, which faces are in view, and the silhouette), `web/assets/app_mobius.js` (a Möbius strip world in three dimensions: an opaque band with its own ground on each side, upright at the front with its twist behind, and the Flip that rolls it over to the other side), `web/assets/app_moments.js` (sound and payoff banners, which only read
-  the turn's events, and the result card's per-civ game stats graphs drawn from
+  the turn's events, and the result card's game stats graphs, one per measure with every civ on it, drawn from
   `/state` `game_stats`), `web/assets/app_touch.js` (a finger that holds a button
   or taps a figure reads its hover; the site's other pages carry it too) and `web/assets/app_frontdoor.js`, the main menu, Create
   Game and game menu screens that only the published site shows. The site lands
@@ -143,6 +149,32 @@ accepts that envelope and the raw `Game` JSON written by older builds, making
 the migration one-way and explicit. Save files are written atomically, and
 the same decoder is used by named saves, autosaves, uploads, and the browser
 build so the two runtimes cannot silently develop different formats.
+
+## Where a figure of the standings comes from
+
+Pointing at a figure of Player stats opens what makes it: a civilization's
+Science by Campus, Library, city-state and wonder. `GET /stat-sources?player=ID`
+(`&city=ID` for one city) answers with every figure of that row at once, and the
+page asks when somebody points at one, so a turn nobody asks about costs nothing.
+
+The lines are not a second calculation. The rules that add up a city's yields,
+its Loyalty, its Amenities, its Tourism and the speed of its build hand each sum
+so far to a `Notes` or `Tally` (`src/game/notes.rs`), and what the sum grew by is
+what that source pays. Every other caller passes `NoNotes`, whose methods are
+empty. A new source of a yield therefore needs one line after it,
+`notes.flat(PaidBy::..., &ys)`. Without that line its pay goes to the next source noted, so
+the box still adds up but names the wrong one. `src/game/stat_sources.rs` gathers the notes and
+its tests hold every box to the figure beside it.
+
+**B PROD** is what the cities make with everything that stays as it is, and
+**E PROD** what goes into the builds at hand with what the player has set up for
+them (`Game::city_production_rates`): a city with 6 and a card for +100% toward
+ships makes 6 and puts 12 into a Galley. What Envoys, a wonder, a building, a
+belief or the civilization's own ability add toward the build is there to stay, so
+it is in both. Policy cards, the government, Governors, dedications, alliances and
+the World Congress are in the second alone (`stays` in `stat_sources.rs`). A seat
+sees its own civilization taken apart and a rival's figures alone, except for the
+score.
 
 ## Turn lifecycle
 

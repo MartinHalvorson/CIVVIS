@@ -2175,7 +2175,7 @@ local function strategyNames()
     fair.players[2].properties.CivvisHandicapLevel = 0
     local _, fairIcon, paidIcon = ribbon(fair, 0, 1, 2)
     local fairEvents = load(fair)
-    local fairExpected = "Leader 1 / Known empire 1[NEWLINE]Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven"..suffix
+    local fairExpected = "Leader 1 / Known empire 1[NEWLINE]Lv 4 (Prince, no bonuses) CIVVIS MoonshotFactory"..suffix
     local paidExpected = "Leader 2 / Known empire 2[NEWLINE]Lv 4 (Prince) CIVVIS LeapOfFaith"..suffix
     assert(fairIcon.tip == fairExpected, fairIcon.tip)
     assert(paidIcon.tip == paidExpected, paidIcon.tip)
@@ -2322,7 +2322,7 @@ local function checkWarnings()
     for _=1,12 do row:addCity() end
     local check=known(row)
     row.p.cities[1].GetReligion=constant({GetMajorityReligion=constant(2)})
-    local warning="one in six cities follows a rival religion"
+    local warning="one in six cities follows an opposing religion"
     check("DENY_FAITH",false,warning)
     row.p.cities[2].GetReligion=constant({GetMajorityReligion=constant(3)})
     check("DENY_FAITH",true,warning)
@@ -2441,13 +2441,14 @@ local function screen()
     assert(controls.Title.tip:find("formerly ProdMaxxer", 1, true) and controls.Title.tip:find("Choose AI", 1, true))
     -- The Mac report font draws a box for a right arrow. Use its existing divider.
     assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
-    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "CultureShock", "LeapOfFaith"}
+    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotFactory", "CultureShock", "LeapOfFaith"}
     for _, name in ipairs(expectedBooks) do
         buttons.Previous()
         assert(controls.Title.text == name and controls.HistoryLabel.text == "COUNTERPLAY" and #controls.History.text > 0, name)
         assert(controls.Title.tip:find(name, 1, true) and controls.Title.tip:find("Choose AI", 1, true), name)
         if name == "CultureShock" then assert(controls.Title.tip:find("formerly TouristTrap", 1, true)) end
         if name == "LeapOfFaith" then assert(controls.Title.tip:find("formerly HolyRoller", 1, true)) end
+        if name == "MoonshotFactory" then assert(controls.Title.tip:find("formerly MoonshotMaven", 1, true)) end
     end
     buttons.Close()
     row.open=true
@@ -2583,7 +2584,8 @@ local function appReport(mode, prefix)
     end
     shared.CivvisRivalsEngine = nil
     hooks.PartialScreenHooks_OpenReportsList()
-    assert(controls.RivalsButton.text == "CIVVIS AI fix" and controls.RivalsButton.tip == "")
+    assert(controls.RivalsButton.text == "CIVVIS AI fix"
+        and controls.RivalsButton.tip == "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
     shared.CivvisAiFixRest = rest
     hooks.PartialScreenHooks_OpenReportsList()
     assert(controls.RivalsButton.text == "CIVVIS app" and not controls.RivalsButton.tip:find("named strategies",1,true))
@@ -2618,7 +2620,8 @@ do
     row.env.ExposedMembers.CivvisRivalsTactics = {competition=true, quick=true}
     local buttons, controls, _, _, _, hooks = reportUI(row)
     hooks.PartialScreenHooks_OpenReportsList()
-    assert(controls.RivalsButton.text == "CIVVIS AI fix" and controls.RivalsButton.tip == "")
+    assert(controls.RivalsButton.text == "CIVVIS AI fix"
+        and controls.RivalsButton.tip == "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
     buttons.RivalsButton()
     assert(not controls.Connection.text:find("CIVVIS app") and not controls.Connection.text:find("CIVVIS active"))
 end

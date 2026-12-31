@@ -391,7 +391,8 @@ const PLAYER_HUD_HEAD_EXPLAIN = {
   food:"Average food left per city after feeding its citizens. More means faster growth.",
   p10_happiness:"Happiness near the bottom of its cities (10th percentile), so one unhappy city does not set it. Click a cell to go to the city there.",
   happiness:"Average amenities beyond what each city needs. 3 or more is happy; below 0 hurts.",
-  production:"Production per turn, all cities.", science:"Science per turn.",
+  production:"Production per turn, all cities, with what is there to stay: envoys, wonders, buildings and the civilization’s own bonuses.",
+  production_effective:"Base production plus what can be changed around for the builds at hand: policy cards, government, governors. A city with 6 and a +100% card toward ships puts 12 into a ship.", science:"Science per turn.",
   culture:"Culture per turn.", tourism:"Tourism per turn: its culture’s pull on other civs.",
   faith:"Faith per turn. * means it founded a religion.", gold:"Gold per turn after costs.",
   units:"Units it fields, of every kind.", military:"Strength of its fighting units.",
@@ -410,6 +411,8 @@ function hudExplainBox() {
 }
 function hideHudExplain() {
   clearTimeout(hudExplainTimer);
+  clearInterval(hudStatTimer);
+  hudStatCell = null;
   const box = document.getElementById("hudexplain");
   if (box) box.hidden = true;
 }
@@ -420,12 +423,154 @@ function showHudExplain(head) {
     : PLAYER_HUD_HEAD_EXPLAIN[key];
   if (!text || !head.isConnected) return hideHudExplain();
   const box = hudExplainBox();
+  box.className = "";
   box.innerHTML = `<b>${PLAYER_HUD_HEAD_LABELS[key][1]}</b>${text}<small>Click to sort · drag to move</small>`;
   box.hidden = false;
   const at = head.getBoundingClientRect(), width = box.offsetWidth;
   box.style.left = `${Math.max(6, Math.min(at.left, innerWidth - width - 6))}px`;
   box.style.top = `${at.bottom + 4}px`;
 }
+
+// ------------------------------------------------ what a figure is made of
+// Resting on a figure opens what makes it: Poland's Science, by Campus, Library
+// and city-state (operator, 2026-12-30: "if you hover over a given box (like
+// poland sci) you get a quick breakdown of how poland is getting all their
+// science ... lets do this for everything"). The engine takes the figure apart
+// (`GET /stat-sources`, src/game/stat_sources.rs) when a row is pointed at, all
+// its figures at once, so going along the row asks nothing more. A cell the
+// engine has no lines for, the odds or the age, tells what its tooltip did.
+//
+// PROD is two figures since then ("lets also split prod into base prod and
+// effective prod"): what the cities make with all that stays, Envoys among it,
+// and what goes into the builds at hand with the cards and Governors that can
+// be changed around ("envoys are typically there to stay"). Of a rival under fog only the public figure is known.
+function productionRow(key, player) {
+  const base = player.production_base ?? player.yields?.production, effective = player.production_effective ?? null;
+  return key === "production" ? [key, "B PROD", base, `Base production: ${exactStat(base)} per turn`]
+    : [key, "E PROD", effective, effective === null ? "Effective production: not shown to this view"
+      : `Effective production: ${exactStat(effective)} per turn toward what is being built`];
+}
+function playerHudCityYield(city, key) {
+  return playerHudCityFigure(key === "production" ? city.production_base ?? city.yields?.production
+    : key === "production_effective" ? city.production_effective : city.yields?.[key]);
+}
+const playerHudYieldName = key => key === "production" ? "base production"
+  : key === "production_effective" ? "effective production" : key;
+
+// The box stands in for the browser's own tooltip, which would open over it.
+function explainedCell(column, markup) {
+  return column.key === "lock" || column.key === "watch" ? markup : markup.replaceAll(' title="', ' data-tip="');
+}
+
+const hudStatAnswers = new Map();
+let hudStatCell = null, hudStatShown = "", hudStatAsking = false, hudStatTimer = 0;
+const hudStatRow = cell => {
+  const row = cell.closest(".diplomacy-card"), of = cell.dataset.hudCiv ?? row?.querySelector("[data-hud-civ]")?.dataset.hudCiv;
+  const city = cell.dataset.hudOfCity;
+  return {player:Number(of), city:city === undefined ? null : Number(city), key:`${of}:${city ?? ""}`};
+};
+// A figure's answer is good for the turn on the page. At full speed the engine
+// is a turn ahead of it, and a page looking back at an old turn has none.
+const hudStatFresh = held => held && held.turn === state?.turn && held.seed === state?.seed && held.view === state?.view_player;
+function hudStatAnswer(row) {
+  const held = hudStatAnswers.get(row.key);
+  if (!hudStatFresh(held) && !hudStatAsking) {
+    const asked = {turn:state.turn, seed:state.seed, view:state.view_player, answer:null};
+    hudStatAsking = true;
+    fetchJSON(`/stat-sources?player=${row.player}` + (row.city === null ? "" : `&city=${row.city}`)).catch(() => null).then(answer => {
+      hudStatAsking = false;
+      if (hudStatAnswers.size > 40) hudStatAnswers.clear();
+      const ahead = answer?.stats ? answer.turn - asked.turn : NaN;
+      hudStatAnswers.set(row.key, {...asked, answer:ahead >= 0 && ahead <= 2 ? answer : null});
+      if (hudStatCell) drawHudStat();
+    });
+  }
+  return held && held.seed === state?.seed && held.view === state?.view_player ? held : null;
+}
+
+// Tenths only where a line of the box has some, so the points line up.
+function hudStatNumber(value, tenths) {
+  const size = Math.abs(value).toLocaleString("en-US", {minimumFractionDigits:tenths ? 1 : 0, maximumFractionDigits:tenths ? 1 : 0});
+  return `${value < 0 ? "−" : ""}${size}`;
+}
+function hudStatLines(stat, key) {
+  const tenths = [stat.total, ...stat.lines.map(line => line.amount)].some(value => value % 1);
+  const pair = (name, said, tone = "") => `<span class="hud-stat-name">${name}</span><span class="hud-stat-said${tone}">${said}</span>`;
+  const total = `${PLAYER_HUD_AVERAGES.has(key) && stat.total > 0 ? "+" : ""}${hudStatNumber(stat.total, tenths)}`;
+  const facts = stat.facts.map(([name, said]) => pair(escapeAttr(name), escapeAttr(said))).join("");
+  const lines = stat.lines.map(line => pair(escapeAttr(line.label) + (line.count ? ` <i>×${line.count}</i>` : ""),
+    hudStatNumber(line.amount, tenths), line.amount < 0 ? " less" : " sum")).join("");
+  const list = !stat.list ? "" : `<em>${escapeAttr(stat.list.title)}</em>` +
+    stat.list.rows.map(([name, said]) => pair(escapeAttr(name), escapeAttr(said))).join("");
+  return {total, body:[facts, lines, list].filter(Boolean).map(part => `<div class="hud-stat-part">${part}</div>`).join("")};
+}
+// What a city's own figure is, where the column's name is about all of them.
+const HUD_CITY_FIGURES = {food:"Food per turn, before its citizens eat", population:"Population", plan:"Building now"};
+function drawHudStat() {
+  const cell = hudStatCell;
+  if (!cell?.isConnected || !state) return hideHudExplain();
+  const key = cell.dataset.hudCol, row = hudStatRow(cell), player = state.players?.[row.player];
+  const tip = cell.querySelector("[data-tip]")?.dataset.tip ?? cell.dataset.tip ?? "";
+  if (!player) return hideHudExplain();
+  const city = row.city === null ? null : state.cities?.find(one => one.id === row.city);
+  const counted = PLAYER_HUD_COLUMN_BY_KEY.get(key)?.block === "stats" && key !== "game_elo";
+  const held = counted ? hudStatAnswer(row) : null, stat = held?.answer?.stats?.[key];
+  let [first, ...rest] = tip.split(" · ").filter(Boolean);
+  let total = "", body = "";
+  // "Game ELO est · 1550 · 7 above its own": the heading has said the first.
+  if (key === "game_elo" && rest.length > 1) { first = ""; total = escapeAttr(rest.shift()); }
+  if (stat) ({total, body} = hudStatLines(stat, key));
+  else {
+    // What the page itself has to say: its own tooltip, a line each.
+    body = [first, ...rest].filter(Boolean).map(line => `<p>${escapeAttr(line)}</p>`).join("");
+    if (counted && held?.answer && !held.answer.known) body += `<p class="hud-stat-note">What makes it is hidden from this view.</p>`;
+  }
+  if (!body && !total) return hideHudExplain();
+  const does = stat && row.city === null ? rest.find(part => /^(Watch|Open|Close|Go to|List|Hide) /.test(part)) : "";
+  const html = `<b class="hud-stat-head"><span>${escapeAttr(city?.name ?? player.civ)} · ${escapeAttr((city && HUD_CITY_FIGURES[key]) || (PLAYER_HUD_HEAD_LABELS[key]?.[1] ?? ""))}</span>` +
+    `<span>${total}</span></b>${body}${does ? `<small>Click to ${escapeAttr(does[0].toLowerCase() + does.slice(1))}</small>` : ""}`;
+  const box = hudExplainBox();
+  if (html !== hudStatShown || box.hidden) {
+    box.className = "hud-stat-box";
+    box.innerHTML = hudStatShown = html;
+    box.hidden = false;
+  }
+  // Under its cell, or over it where the page ends first.
+  const at = cell.getBoundingClientRect(), {offsetWidth:width, offsetHeight:height} = box;
+  const under = at.bottom + 5, top = under + height <= innerHeight - 6 ? under : at.top - height - 5;
+  box.style.left = `${Math.max(6, Math.min(at.left, innerWidth - width - 6))}px`;
+  box.style.top = `${top >= 6 ? top : Math.max(6, innerHeight - height - 6)}px`;
+}
+function showHudStat(cell) {
+  hudStatCell = cell;
+  clearInterval(hudStatTimer);
+  // The turns go on under the pointer, and a row may change its civilization.
+  hudStatTimer = setInterval(drawHudStat, 250);
+  drawHudStat();
+}
+const hudStatCellAt = event => event.target?.closest?.("#playerhud .diplomacy-card [data-hud-col]:not(.hud-city-blank)");
+document.addEventListener("pointerover", event => {
+  // A finger opens it by holding a figure (app_touch.js), and it stays.
+  const cell = event.pointerType === "touch" ? null : hudStatCellAt(event);
+  if (!cell || cell.contains(event.relatedTarget)) return;
+  if (cell.dataset.hudCol === "lock" || cell.dataset.hudCol === "watch") return;
+  clearTimeout(hudExplainTimer);
+  // Once one is open the next opens at once, as a menu does.
+  hudExplainTimer = setTimeout(() => showHudStat(cell), hudStatLeft + 300 > performance.now() ? 0 : 160);
+});
+let hudStatLeft = -1e9;
+document.addEventListener("pointerout", event => {
+  const cell = event.pointerType === "touch" ? null : hudStatCellAt(event);
+  if (!cell || cell.contains(event.relatedTarget)) return;
+  if (hudStatCell) hudStatLeft = performance.now();
+  hideHudExplain();
+});
+document.addEventListener("focusin", event => {
+  const cell = hudStatCellAt(event);
+  if (cell && cell.matches(":focus-visible") && !/^(lock|watch)$/.test(cell.dataset.hudCol)) showHudStat(cell);
+});
+document.addEventListener("focusout", event => { if (hudStatCellAt(event)) hideHudExplain(); });
+
 const hudExplainHead = event => event.target?.closest?.("#playerhud .hud-head-cell[data-hud-col]");
 document.addEventListener("pointerover", event => {
   const head = hudExplainHead(event);
@@ -439,7 +584,7 @@ document.addEventListener("pointerout", event => {
 });
 document.addEventListener("focusin", event => {
   const head = hudExplainHead(event);
-  if (head) showHudExplain(head); else hideHudExplain();
+  if (head) showHudExplain(head); else if (!hudStatCellAt(event)) hideHudExplain();
 });
 document.addEventListener("focusout", event => { if (hudExplainHead(event)) hideHudExplain(); });
 document.addEventListener("pointerdown", hideHudExplain, true);
@@ -459,57 +604,90 @@ addEventListener("scroll", hideHudExplain, true);
 // top. then player (civ) victory type"): the turn and the live time the game
 // took, parted by a bar that stands on the card's centre line ("lets use |
 // instead of dot on the turn and time line and have the | centered"); under
-// them which civilization won, how and, after a small "played by", by whom
-// (operator, 2026-12-26: "swap win screen order to civ - victory type (rather
-// than the reverse)"). A table that names no players stops at how, and a game
-// this page did not time whole says its turn alone, with no bar.
+// them which civilization won and how (operator, 2026-12-26: "swap win screen
+// order to civ - victory type (rather than the reverse)"), ending in a small
+// "won by", and the player on a line of their own (operator, 2026-12-30: "lets
+// have the player name all on one line too. "played by" will be the last words
+// of the previous line", then "can change wording to "won by" actually"). A
+// name is never broken: `--name-length` lets the sheet set a long one smaller.
+// A table that names no players stops at how, and a game this page did not
+// time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
   const won = winnerIds.map(id => st.players[id]).filter(Boolean);
   const civs = won.map(player => escapeAttr(player.civ)).join(" + ");
-  const by = won.filter(player => player.player_username || player.ai_username)
-    .map(player => escapeAttr(seatPlayerName(player))).join(" + ");
+  const names = won.filter(player => player.player_username || player.ai_username).map(seatPlayerName);
+  const by = names.map(name => `<span class="winner-name">${escapeAttr(name)}</span>`).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
   return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
     `<span class="winner-who">${civs} -</span> ` +
     `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span>` +
-    `${by ? ` <span class="winner-by"><small>played by</small> ${by}</span>` : ""}</strong>`;
+    `${by ? ` <small class="winner-by">won by</small> <span class="winner-names" style="--name-length:${
+      Math.max(...names.map(name => name.length))}">${by}</span>` : ""}</strong>`;
 }
 
-// The line under it, over the table: the count to what happens next. Its words
+// The line under it, over the table: the count to what happens next, and to its
+// right what governs the count, Pause and then how long it is (operator,
+// 2026-12-30: "move the end game pause button up to the right of the time
+// countdown", "move the time select dropdown to the right"). The count's words
 // are painted by render() and paintExhibitionCountdown(), app.js.
-function watchedResultCount() {
-  return `<span class="winner-countdown" id="respawn" role="timer"></span>`;
-}
-
-// Everything a watched result can be told, in one row under the table (operator,
-// 2026-12-24: "reorder the end game menu to: one more turn, charts, new game,
-// pause, between game countdown dropdown"). `answers` is what this result has
-// before New game: Last civ standing and Charts after a win, nothing after a draw.
 //
-// Gold is what happens next if nobody chooses ("we should have the "next
-// action" be gold"): New game, or Last civ standing while it is left Always on.
-// Pause is gold beside it whichever that is ("pause can always be gold as that
-// is always an option for us"). It is the simulation's own pause: a paused
-// result stays up, and its count starts again on Unpause.
-function watchedResultMenu(st, answers = "") {
-  return `<span class="winner-actions winner-actions-sim">${answers}
-    <button class="winner-again${playsOnByItself(st) ? "" : " primary"}" id="finale-new-game" onclick="startNewSimulation()"
-      title="Start a new game now.">New game</button>
+// Pause is always gold ("pause can always be gold as that is always an option
+// for us", 2026-12-24). It is the simulation's own pause: a paused result stays
+// up, and its count starts again on Unpause.
+function watchedResultCount() {
+  return `<span class="winner-next"><span class="winner-countdown" id="respawn" role="timer"></span>
     <button class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"
       title="Keep this result on screen. Nothing happens next until you unpause.">Pause</button>
     ${finaleCountdownChoiceMarkup()}</span>`;
 }
-// Last civ standing, with its Always on inside the same box. The box is drawn
-// round the two, for a checkbox cannot stand inside a button. It was "One more
-// turn" until the operator asked for the name of what it does (2026-12-25:
-// "change the one more turn wording to last civ standing"); the ids and the
-// saved choice keep the old name, so nobody loses their tick.
+
+// Where a watched result can go, in one row under the table (operator,
+// 2026-12-30: "lets have the bottom buttons be: View Map, Charts, Play On, Next
+// Game"). `answers` is what this result has between the first and the last:
+// Charts and Play On after a win, nothing after a draw.
+//
+// Gold is what happens next if nobody chooses (2026-12-24: "we should have the
+// "next action" be gold"): Next Game, or Play On while it is left Always on.
+function watchedResultMenu(st, answers = "") {
+  resultMapHeld = false;
+  return `<span class="winner-actions winner-actions-sim">
+    <button class="winner-again winner-playon" id="finale-map" onclick="viewResultMap(true)"
+      title="Put this result away and look over the finished map. Nothing happens next until you come back.">View Map</button>
+    ${answers}
+    <button class="winner-again${playsOnByItself(st) ? "" : " primary"}" id="finale-new-game" onclick="startNewSimulation()"
+      title="Start the next game now.">Next Game</button></span>
+    <button class="winner-again" id="finale-back" onclick="viewResultMap(false)"
+      title="Show this game’s result again.">Show Result</button>`;
+}
+// View Map puts all of the card away but the button that brings it back, which
+// stands at the top of the map. A count of five seconds is no time to look over
+// a map, so it holds the result with the card's own Pause, as Charts does, and
+// coming back lets it go again if this was what held it. The class is on the
+// card's content, which the next result replaces, so no result opens put away.
+let resultMapHeld = false;
+function viewResultMap(on) {
+  const content = document.querySelector("#winner .winner-content");
+  if (!content || content.classList.contains("viewing-map") === on) return;
+  content.classList.toggle("viewing-map", on);
+  if (on && SPEC && !specPaused) { toggleSpecPause(); resultMapHeld = true; }
+  else if (!on) {
+    if (resultMapHeld && SPEC && specPaused) toggleSpecPause();
+    resultMapHeld = false;
+  }
+  document.getElementById(on ? "finale-back" : "finale-map")?.focus({preventScroll: true});
+}
+// Play On, with its Always on inside the same box. The box is drawn round the
+// two, for a checkbox cannot stand inside a button. It was "One more turn", then
+// "Last civ standing" (2026-12-25), and since 2026-12-30 it says both what it
+// does and until when (operator: "change last civ standing to: Play On: Last
+// Civ Standing", on two lines); the ids and the saved choice keep the first
+// name, so nobody loses their tick.
 function oneMoreTurnMarkup(st) {
-  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="Last civ standing">
+  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="Play On: Last Civ Standing">
     <button class="winner-again winner-playon" id="play-on-one-more-turn"
       onclick="playOnPastVictory('last_civ_standing', false)"
-      title="Keep this world playing until one civilization owns every city.">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+      title="Keep this world playing until one civilization owns every city.">Play On:<small>Last Civ Standing</small></button>${alwaysPlayOnMarkup()}</span>`;
 }
 // The gold moves with Always on, on a card already drawn.
 function markNextAction() {
@@ -518,9 +696,11 @@ function markNextAction() {
   document.getElementById("finale-new-game")?.classList.toggle("primary", !playsOn);
 }
 
-// Always on, inside Last civ standing's box (operator, 2026-12-24: "lets add a
-// "Always on" checkbox to the right of one more turn", "default off but can be
-// turned on", then "move always on cleanly inside the one more turn box").
+// Always on, inside Play On's box (operator, 2026-12-24: "lets add a "Always on"
+// checkbox to the right of one more turn", "default off but can be turned on",
+// then "move always on cleanly inside the one more turn box"), its words on two
+// lines so that it is narrow (2026-12-30: "shorten the width of the always on
+// check box").
 // With it on, the count under a result ends in Last civ standing
 // instead of a new game: the result is still shown for as long as Between
 // games says, so the box can be reached to turn it off again, and then the
@@ -561,7 +741,7 @@ function playsOnByItself(st) {
 }
 function alwaysPlayOnMarkup() {
   return `<label class="winner-always" title="Do this after every game: when the count ends, the same world plays on instead of a new game starting.">` +
-    `<input type="checkbox" id="always-one-more-turn" onchange="chooseAlwaysPlayOn(this.checked)"${alwaysPlayOn ? " checked" : ""}>Always on</label>`;
+    `<input type="checkbox" id="always-one-more-turn" onchange="chooseAlwaysPlayOn(this.checked)"${alwaysPlayOn ? " checked" : ""}><span>Always on</span></label>`;
 }
 function chooseAlwaysPlayOn(on) {
   alwaysPlayOn = on;

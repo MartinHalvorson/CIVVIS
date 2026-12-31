@@ -47,6 +47,8 @@ const MOV_U16_MOVES_AFTER_ATTACK: u16 = 1 << 11;
 /// The unit type itself ignores shore embark/disembark movement cost (`ADJUST_UNIT_IGNORE_SHORES`).
 const MOV_U16_IGNORE_SHORES: u16 = 1 << 12;
 const MOV_U16_NAVAL_RAIDER: u16 = 1 << 13;
+/// `ABILITY_RELIGIOUS_ENTER_FOREIGN_LANDS` in UnitAbilities.xml.
+const MOV_U16_RELIGIOUS_PASSAGE: u16 = 1 << 14;
 
 /// The shipped route ladder (`Base/Assets/Gameplay/Data/Routes.xml`), per tile
 /// by `Tile::road`: Ancient and Medieval roads cost 1 MP, Industrial 0.75,
@@ -271,6 +273,11 @@ impl MovementTables {
             }
             if spec.class == "religious" {
                 flags |= u16::from(MOV_U_RELIGIOUS);
+                // Units.xml gives CLASS_RELIGIOUS_ALL to all four, but only
+                // CLASS_RELIGIOUS grants passage. An Inquisitor lacks it.
+                if matches!(name.as_str(), "missionary" | "apostle" | "guru") {
+                    flags |= MOV_U16_RELIGIOUS_PASSAGE;
+                }
             }
             if spec.class == "military" {
                 flags |= u16::from(MOV_U_MILITARY);
@@ -1221,6 +1228,15 @@ pub(super) struct StepPosition<'a> {
     pub(super) embarked: bool,
 }
 
+/// Two units for which this is the same pay the same for every step on one board.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct StepPayer {
+    terms: StepTerms,
+    embarks: bool,
+    /// Where the host saw the unit aboard or ashore against what the ground there says.
+    seen_otherwise: Option<(Pos, bool)>,
+}
+
 #[derive(Clone, Copy)]
 enum AllowanceTerrain {
     Ordinary,
@@ -1921,6 +1937,22 @@ impl Game {
         StepPosition {
             tile,
             embarked: tables.is_embarked_on(unit, tile),
+        }
+    }
+
+    /// All that a step's price reads of `unit`, and whether the step leads across a shore.
+    pub(super) fn step_payer(&self, unit: &Unit) -> StepPayer {
+        let tables = movement_tables(&self.rules);
+        let embarks = (tables.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0;
+        let by_the_ground = |pos: Pos| {
+            let tile = self.map.get(pos)?;
+            Some(embarks && tables.is_water(tile) && !tables.is_walked_water(tile))
+        };
+        StepPayer {
+            terms: self.step_terms_with_tables(unit, tables),
+            embarks,
+            seen_otherwise: (unit.host_embarked)
+                .filter(|&(pos, embarked)| by_the_ground(pos) != Some(embarked)),
         }
     }
 
@@ -2643,6 +2675,15 @@ impl Game {
         &'a self,
         unit: &'a Unit,
     ) -> impl FnMut(StepPosition<'_>) -> f64 + 'a {
+        self.flood_allowance_and_reach(unit).0
+    }
+
+    /// [`Self::flood_allowance_for`], and whether it is one on all ground: the tile only tells
+    /// whether the unit is aboard there.
+    pub(super) fn flood_allowance_and_reach<'a>(
+        &'a self,
+        unit: &'a Unit,
+    ) -> (impl FnMut(StepPosition<'_>) -> f64 + 'a, bool) {
         let uid = unit.id;
         let cap = self.unit_moves_cap_for(unit);
         let tables = movement_tables(&self.rules);
@@ -2651,7 +2692,9 @@ impl Game {
         let has_emergencies = !self.active_emergencies.is_empty();
         let ground = self.favored_ground(unit, tables);
         let mut allowances = [[[None; 3]; 3]; 2];
-        move |at| {
+        let one_on_all_ground =
+            matches!(cap, MovesCap::Own) && !is_chariot && !has_emergencies && ground.is_none();
+        let allowance = move |at: StepPosition<'_>| {
             if !matches!(cap, MovesCap::Own) {
                 return self.capped_moves_at(uid, &cap, at.tile.pos);
             }
@@ -2683,7 +2726,8 @@ impl Game {
             };
             let slot = &mut allowances[emergency as usize][terrain as usize][usize::from(favored)];
             *slot.get_or_insert_with(|| self.unit_allowance(unit, conditions))
-        }
+        };
+        (allowance, one_on_all_ground)
     }
 
     #[cfg(test)]
@@ -3240,15 +3284,16 @@ impl Game {
     }
 
     /// Units which Gathering Storm lets cross an enforced border without a
-    /// diplomatic grant. Traders and religious units always ignore closed
-    /// borders; Rock Bands use Music Censorship instead; Terracotta Army gives
-    /// the same exception to Archaeologists.
+    /// diplomatic grant. Traders, Missionaries, Apostles and Gurus may cross.
+    /// Rock Bands answer to Music Censorship. Archaeologists need the
+    /// Terracotta Army. Inquisitors need ordinary access.
     #[inline]
     pub(super) fn unit_ignores_closed_borders(&self, unit: &Unit) -> bool {
         let names = movement_names();
         unit.kind == names.trader
             || unit.kind == names.rock_band
-            || (movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_RELIGIOUS) != 0
+            || (movement_tables(&self.rules).unit_flags_u16(unit.kind) & MOV_U16_RELIGIOUS_PASSAGE)
+                != 0
             || (unit.kind == names.archaeologist
                 && self.empire_wonder_effect(unit.owner, names.archaeologist_open_borders) > 0.0)
     }
@@ -4751,6 +4796,48 @@ mod helicopter_native_movement_tests {
         )
         .unwrap();
         assert_eq!(game.units[&horse_city].moves_left, 2.0);
+    }
+
+    #[test]
+    fn moving_spotter_keeps_only_ground_still_seen_by_the_team() {
+        let (from, to, target, outside) = ((12, 10), (11, 10), (14, 10), (20, 10));
+        for (owner, teammate) in [(0, false), (1, true), (1, false)] {
+            for city in [true, false] {
+                let mut game = open_ground();
+                if teammate {
+                    game.players[0].team = Some(7);
+                    game.players[1].team = Some(7);
+                }
+                if city {
+                    game.place_city(owner, (15, 10), None);
+                } else {
+                    game.spawn_test_unit("warrior", owner, (15, 10));
+                }
+                let moving = game.spawn_test_unit("warrior", 0, from);
+                game.mark_observed_by(0);
+                let before = game.unit_visible_tiles(moving);
+                assert!(before.contains(&target));
+                // A host observation outside this unit's sweep must survive.
+                let mut observed = before.clone();
+                observed.insert(outside);
+                game.host_observed = std::sync::Arc::new(observed.clone());
+                game.apply(0, &Action::MoveTo { unit: moving, to }).unwrap();
+                let after = game.unit_visible_tiles(moving);
+                assert!(!after.contains(&target));
+                // Reference: take every viewer's full sight even at home.
+                let full = game.with_tls_height_field(None, |heights| {
+                    let mut all = TileBits::with_capacity(game.map.tiles.len());
+                    for viewer in game.visibility_viewers(0) {
+                        game.union_base_player_visibility(&mut all, heights, viewer);
+                    }
+                    all
+                });
+                observed
+                    .retain(|p| !before.contains(p) || after.contains(p) || game.sees(&full, *p));
+                assert_eq!(*game.host_observed, observed);
+                assert_eq!(observed.contains(&target), owner == 0 || teammate);
+            }
+        }
     }
 
     #[test]

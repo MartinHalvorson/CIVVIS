@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::game::{
-    City, Game, Item, RememberedCity, Unit, UnitMoveTrail, DIPLOMATIC_VICTORY_POINTS,
-    EXOPLANET_TARGETS,
+    AskingPrice, City, DealItems, Game, Item, RememberedCity, Unit, UnitMoveTrail,
+    DIPLOMATIC_VICTORY_POINTS, EXOPLANET_TARGETS,
 };
 use crate::name::Name;
 use crate::world::Tile;
@@ -876,7 +876,7 @@ fn game_stats_json(g: &Game) -> Value {
     turns.sort_unstable();
     turns.dedup();
     let column = |turn: u32| turns.binary_search(&turn).ok();
-    let mut players: BTreeMap<u16, [Vec<Value>; 6]> = BTreeMap::new();
+    let mut players: BTreeMap<u16, [Vec<Value>; 7]> = BTreeMap::new();
     for row in rows {
         let Some(index) = column(row.turn) else {
             continue;
@@ -895,13 +895,15 @@ fn game_stats_json(g: &Game) -> Value {
         for (line, figure) in series.iter_mut().zip(figures) {
             line[index] = json!(figure.round() as i64);
         }
+        // `null` all the way for a game whose record was begun without it.
+        series[6][index] = json!(row.score);
     }
     json!({
         "turns": turns,
-        "players": players.into_iter().map(|(player, [science, culture, production, faith, gold, cities])| json!({
+        "players": players.into_iter().map(|(player, [science, culture, production, faith, gold, cities, score])| json!({
             "id": player,
             "science": science, "culture": culture, "production": production,
-            "faith": faith, "gold": gold, "cities": cities,
+            "faith": faith, "gold": gold, "cities": cities, "score": score,
         })).collect::<Vec<_>>(),
     })
 }
@@ -1861,6 +1863,9 @@ struct CityObsMetrics {
     housing_headroom: f64,
     loyalty_per_turn: f64,
     amenity_surplus: i64,
+    /// What it makes a turn, and that taken apart by what it is building.
+    made: f64,
+    production: crate::game::ProductionRates,
 }
 
 #[cfg(test)]
@@ -1956,6 +1961,9 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     out.put("wonders", &city.wonders);
     out.put("owned_tiles", &city.owned_tiles);
     out.put("yields", tenths(&yields));
+    let production = g.city_production_rates(city, yields.production);
+    out.put("production_base", round1(production.base));
+    out.put("production_effective", round1(production.effective));
     out.put("housing", housing);
     out.put("amenities", amenities);
     out.put("amenities_required", amenities_required);
@@ -2005,6 +2013,8 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
         housing_headroom: housing - city.pop as f64,
         loyalty_per_turn,
         amenity_surplus,
+        made: yields.production,
+        production,
     }
 }
 
@@ -2145,8 +2155,8 @@ pub(crate) fn empire_output(g: &Game, pid: usize) -> crate::rules::Yields {
     for cid in g.player_city_ids(pid) {
         output.add(g.city_yields(cid));
     }
-    if let Some(adjustment) = g.observed_yield_adjustments.get(&pid) {
-        output.add(*adjustment);
+    if let Some(adjustment) = g.yield_correction(pid) {
+        output.add(adjustment);
     }
     output.add(g.player_yield_extras(pid));
     // An arena grants Gold and Science to the side rather than to a
@@ -2222,7 +2232,7 @@ pub(crate) fn round1(v: f64) -> f64 {
 /// one unhappy outlier no longer sets the figure alone. The city is the one
 /// nearest that point, the unhappier one at an even split; equal readings
 /// keep the civ's order. `None` when there is no city to read.
-fn tenth_percentile(mut readings: Vec<(u32, i64)>) -> Option<(u32, f64)> {
+pub(crate) fn tenth_percentile(mut readings: Vec<(u32, i64)>) -> Option<(u32, f64)> {
     let last = readings.len().checked_sub(1)?;
     readings.sort_by_key_shared(|&(_, reading)| reading);
     let at = 0.1 * last as f64;

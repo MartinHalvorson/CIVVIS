@@ -181,6 +181,7 @@ impl Game {
     /// name, and nobody hears of it.
     pub(in crate::game) fn stand_city(&mut self, pid: usize, pos: Pos) -> u32 {
         let is_major = !self.players[pid].is_minor;
+        self.settle_yields_of(pid);
         let cid = self.next_id;
         self.next_id += 1;
         let mut city = City::new(cid, pid, pos);

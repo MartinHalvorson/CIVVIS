@@ -181,7 +181,11 @@ function peril(player, plot, guarded, wary)
     local id, x, y, turn = player:GetID(), plot:GetX(), plot:GetY(), Game.GetCurrentGameTurn()
     local own = watch[id] or {last = {}}
     if own.turn ~= turn then
-        for key, foe in pairs(own.last) do if turn - foe.turn > 1 then own.last[key] = nil end end
+        if own.turn and turn < own.turn then
+            own.last = {}
+        else
+            for key, foe in pairs(own.last) do if turn - foe.turn > 1 then own.last[key] = nil end end
+        end
         own.turn, own.tiles, own.checked, watch[id] = turn, {}, {}, own
     end
     -- Each tile is already examined at most once this turn. A second
@@ -202,14 +206,16 @@ function peril(player, plot, guarded, wary)
     local field, chance, watched = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0, false
     local home = plot:IsCity() and plot:GetOwner() == id
     guarded = guarded or not home and holds(player, plot)
+    -- Sum whole percentage points. In a different hash order 0.01 + 0.01
+    -- + 0.12 can fall just below the Settler's strict 0.14 cutoff.
     for _, foe in pairs(own.last) do
         local far = foe.field == field and Map.GetPlotDistance(x, y, foe.x, foe.y) or 9
         watched = watched or foe.calm and far <= 4
         if far <= 2 and not home and (wary or not foe.calm) then
-            chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5)
+            chance = chance + (far == 2 and (guarded and 1 or 14) or guarded and 12 or 50)
         end
     end
-    return math.min(chance, 0.9), watched
+    return math.min(chance, 90) / 100, watched
 end
 
 -- Where one of our people in danger goes this turn: the safest tile it reaches, of several the one nearest to `goal`. nil: it is
@@ -298,9 +304,11 @@ end
 -- `ready` are the Builders that still have moves this turn. Returns what each is to do: leave for a safer tile or walk toward
 -- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both. `denied` are the tiles that the game did not
 -- let them improve a turn ago (Work.lua): nobody goes there for ten turns.
-local refused, aims, sent = {}, {}, {}
+local refused, aims, sent, crewTurn = {}, {}, {}, nil
 function crewOrders(id, ready, denied)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
+    if crewTurn and turn < crewTurn then refused, aims, sent = {}, {}, {} end
+    crewTurn = turn
     if not eligible(player) then return orders end
     local closed, aimed, aim = refused[id] or {}, aims[id] or {}, {}
     local fled, flee = {}, behind(player)

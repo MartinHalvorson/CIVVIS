@@ -265,3 +265,95 @@ fn large_nobarb_planning_auto_arms_massing_on_the_leading_racer() {
         "frozen controllers stay unchanged"
     );
 }
+
+#[test]
+fn spy_rotates_off_leaders_pillaged_pad_and_recalls_from_bystander_after_mars() {
+    let (mut g, spy, pad_city, bystander_city, _) = board();
+    let leader_capital = g.player_city_ids(1)[0];
+    let cap_pos = g.cities[&leader_capital].pos;
+    let first_pad = g
+        .wdisk(cap_pos, 1)
+        .into_iter()
+        .find(|pos| {
+            *pos != cap_pos
+                && g.map
+                    .get(*pos)
+                    .is_some_and(|tile| tile.district.is_none() && !g.rules.is_water(tile))
+        })
+        .expect("free land tile beside leader capital");
+    {
+        let tile = g.map.tiles.get_mut(&first_pad).unwrap();
+        tile.owner_city = Some(leader_capital);
+        tile.district = Some(crate::name!("spaceport"));
+        tile.pillaged = true;
+        tile.improvement = None;
+    }
+    g.cities
+        .get_mut(&leader_capital)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), first_pad);
+    g.players[0].explored.insert(first_pad);
+    g.spies.get_mut(&spy).unwrap().city = Some(leader_capital);
+
+    let legal = [Action::AssignSpy {
+        spy,
+        city: pad_city,
+    }];
+    let ai = on();
+    assert_eq!(
+        post(&ai, &g, spy, leader_capital, &legal),
+        Some(pad_city),
+        "Spy on leader's already-pillaged Spaceport rotates to leader's active second pad"
+    );
+
+    let mut frozen = on();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        post(&frozen, &g, spy, leader_capital, &legal),
+        None,
+        "frozen controller preserves pre-rotation parity"
+    );
+
+    // Bystander recall once Mars lands (only seat 1 in racers, spy in seat 2's city).
+    g.spies.get_mut(&spy).unwrap().city = Some(bystander_city);
+    assert_eq!(
+        ai.spy_masses_on_the_leader(
+            &g,
+            spy,
+            Some(bystander_city),
+            Some(1),
+            &BTreeSet::from([1]),
+            &legal
+        ),
+        None,
+        "before Mars, bystander Spy stays put"
+    );
+    g.players[1]
+        .science_projects
+        .insert("launch_mars_colony".to_string());
+    assert_eq!(
+        ai.spy_masses_on_the_leader(
+            &g,
+            spy,
+            Some(bystander_city),
+            Some(1),
+            &BTreeSet::from([1]),
+            &legal
+        ),
+        Some(pad_city),
+        "once Mars lands, bystander Spy recalls onto leader's unpillaged Spaceport"
+    );
+    assert_eq!(
+        frozen.spy_masses_on_the_leader(
+            &g,
+            spy,
+            Some(bystander_city),
+            Some(1),
+            &BTreeSet::from([1]),
+            &legal
+        ),
+        None,
+        "frozen controller preserves bystander parity"
+    );
+}

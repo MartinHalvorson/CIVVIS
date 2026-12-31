@@ -2753,7 +2753,8 @@ fn a_general_leading_the_army_is_not_about_to_rush_production() {
 /// A Workshop rival looks at a turn up to three times. A later look keeps the queues and
 /// the hint of the look before, as a simulated seat does. A new turn, another city, an
 /// idle queue or one the rival did not choose has production planned again, and the
-/// ladder's seat plans it in every look.
+/// ladder's seat plans it in every look. A rival goes by a named plan or, in a new
+/// Single Player game, by a plain victory on a seat that the computer plays.
 #[test]
 fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
     let (snapshot, state) = production_board();
@@ -2765,10 +2766,10 @@ fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
     let look = |ai: &mut civvis::ai::AdvancedAi,
                 memory: &mut DecisionMemory,
                 state: &StateSnapshot,
-                rival: bool| {
+                roster_plan: bool| {
         let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, state, 2, 1, 500, 0);
         let arm = DecisionArm {
-            roster_plan: rival,
+            roster_plan,
             ..default_decision_arm()
         };
         let reply = decide(&mut mirror, ai, &snapshot, state, arm, memory);
@@ -2780,16 +2781,18 @@ fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
         let (made, hinted) = (ordered("produce"), ordered("produce_next"));
         (reply, made, hinted)
     };
-    for rival in [true, false] {
+    for (roster_plan, computer) in [(true, true), (false, true), (false, false)] {
+        let rival = roster_plan || computer;
         let mut ai = civvis::ai::AdvancedAi::new();
         ai.enable_live_bridge();
         let mut memory = DecisionMemory::default();
         let mut state = settled.clone();
+        state.seat.computer = computer;
         let mut hints = 0;
         // Looks at one turn until the queue, the research and the civic have settled.
         for frame in 0..4 {
             state.frame = frame;
-            let (reply, made, hinted) = look(&mut ai, &mut memory, &state, rival);
+            let (reply, made, hinted) = look(&mut ai, &mut memory, &state, roster_plan);
             carry_out(&reply, &mut state);
             hints += usize::from(hinted);
             assert!(frame > 0 || !ai.kept_its_production(), "the first look");
@@ -2833,10 +2836,10 @@ fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
                 last_look: memory.last_look.clone(),
                 ..DecisionMemory::default()
             };
-            look(&mut ai, &mut memory, &other, true);
+            look(&mut ai, &mut memory, &other, roster_plan);
             assert!(!ai.kept_its_production(), "{what}");
         }
-        look(&mut ai, &mut memory, &state, true);
+        look(&mut ai, &mut memory, &state, roster_plan);
         assert!(ai.kept_its_production(), "the same look once more");
     }
 }
@@ -6747,31 +6750,85 @@ fn without_the_capability_the_followups_still_wait() {
 
 #[test]
 fn governor_followups_wait_for_the_next_observed_firaxis_frame() {
-    let (orders, deferred) = defer_governor_followups(vec![
-        Order {
-            kind: "governor_appoint",
-            subject: Some(65_536),
-            verb: Some("GOVERNOR_THE_DEFENDER".to_string()),
-            pos: Some((0, -1)),
-        },
-        Order {
-            kind: "governor_promote",
-            subject: None,
-            verb: Some("GOVERNOR_THE_DEFENDER,GOVERNOR_PROMOTION_GARRISON_COMMANDER".to_string()),
-            pos: None,
-        },
-        Order {
-            kind: "research",
-            subject: None,
-            verb: Some("TECH_WRITING".to_string()),
-            pos: None,
-        },
-    ]);
+    let (orders, deferred) = defer_governor_followups(
+        vec![
+            Order {
+                kind: "governor_appoint",
+                subject: Some(65_536),
+                verb: Some("GOVERNOR_THE_DEFENDER".to_string()),
+                pos: Some((0, -1)),
+            },
+            Order {
+                kind: "governor_promote",
+                subject: None,
+                verb: Some(
+                    "GOVERNOR_THE_DEFENDER,GOVERNOR_PROMOTION_GARRISON_COMMANDER".to_string(),
+                ),
+                pos: None,
+            },
+            Order {
+                kind: "research",
+                subject: None,
+                verb: Some("TECH_WRITING".to_string()),
+                pos: None,
+            },
+        ],
+        false,
+    );
 
     assert_eq!(deferred, 1);
     assert_eq!(orders.len(), 2);
     assert_eq!(orders[0].kind, "governor_appoint");
     assert_eq!(orders[1].kind, "research");
+}
+
+/// A Single Player rival's mod waits for each title itself, so it gets them all at once.
+#[test]
+fn a_mod_that_lines_up_titles_gets_every_one_before_the_first_move() {
+    let order = |kind: &'static str, verb: &str| Order {
+        kind,
+        subject: None,
+        verb: Some(verb.to_string()),
+        pos: None,
+    };
+    let batch = || {
+        vec![
+            order("governor_appoint", "GOVERNOR_THE_EDUCATOR"),
+            order("research", "TECH_WRITING"),
+            order("governor_promote", "GOVERNOR_THE_EDUCATOR,A"),
+            order("governor_appoint", "GOVERNOR_THE_BUILDER"),
+            order("governor_assign", "GOVERNOR_THE_EDUCATOR"),
+            order("governor_promote", "GOVERNOR_THE_BUILDER,B"),
+        ]
+    };
+    let kinds = |orders: &[Order]| orders.iter().map(|order| order.kind).collect::<Vec<_>>();
+
+    let (orders, deferred) = defer_governor_followups(batch(), true);
+    assert_eq!(deferred, 1, "a title after a move waits for the next look");
+    assert_eq!(
+        kinds(&orders),
+        [
+            "governor_appoint",
+            "research",
+            "governor_promote",
+            "governor_appoint",
+            "governor_assign",
+        ]
+    );
+
+    let mut moves_first = batch();
+    moves_first.swap(0, 4);
+    let (orders, deferred) = defer_governor_followups(moves_first, true);
+    assert_eq!(
+        (kinds(&orders), deferred),
+        (vec!["governor_assign", "research"], 4)
+    );
+
+    let (orders, deferred) = defer_governor_followups(batch(), false);
+    assert_eq!(
+        (kinds(&orders), deferred),
+        (vec!["governor_appoint", "research"], 4)
+    );
 }
 
 #[test]
@@ -7009,6 +7066,61 @@ fn bbg_governor_promotions_and_league_trade_switches_translate_cleanly() {
         )
         .is_none(),
         "strategic trade must be skipped under no_trading_strategics"
+    );
+    state.seat.no_trading_strategics = None;
+    state.seat.no_trading_luxuries = Some(true);
+    let mut lux_offer = civvis::game::DealItems::default();
+    lux_offer.resources.insert("wine".into(), 1);
+    assert!(
+        translate(
+            &Action::Trade {
+                player: 1,
+                offer: Box::new(lux_offer),
+                request: Box::new(civvis::game::DealItems {
+                    gold: 50.0,
+                    ..Default::default()
+                }),
+            },
+            &mirror,
+            &state,
+        )
+        .is_none(),
+        "luxury trade must be skipped under no_trading_luxuries"
+    );
+    state.seat.no_trading_luxuries = None;
+    state.seat.no_trading_agreements = Some(true);
+    assert!(
+        translate(
+            &Action::Trade {
+                player: 1,
+                offer: Box::new(civvis::game::DealItems {
+                    gold: 20.0,
+                    ..Default::default()
+                }),
+                request: Box::new(civvis::game::DealItems {
+                    open_borders: true,
+                    ..Default::default()
+                }),
+            },
+            &mirror,
+            &state,
+        )
+        .is_none(),
+        "open borders trade must be skipped under no_trading_agreements"
+    );
+    state.seat.no_trading_agreements = None;
+    state.seat.no_trading_all = Some(true);
+    assert_eq!(
+        append_aid_gift_order(&state, &mut Vec::new()),
+        Some("aid_gift_hold:trade_banned")
+    );
+    assert_eq!(
+        append_luxury_buy_order(&state, &mut Vec::new()),
+        Some("luxury_buy_hold:trade_banned")
+    );
+    assert_eq!(
+        append_captive_ransom_at_budget(&state, &mut Vec::new(), None, 500),
+        Some("ransom_hold:trade_banned")
     );
 }
 
@@ -7700,7 +7812,9 @@ fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
         }],
         ..Default::default()
     };
-    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    // The seat sees some of the map, as in every live game.
+    std::sync::Arc::make_mut(&mut mirror.game.host_observed).insert((4, 4));
     let purchase = |s: &StateSnapshot, name: &str, amount: i32, price: f64| {
         translate(
             &Action::Trade {
@@ -7754,7 +7868,8 @@ fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
             "get":[{"type":"GOLD","amount":26,"duration":0}]}]
     }));
     let reply = |s: &StateSnapshot| {
-        let mirror = civvis::mirror::LiveMirror::new(&snapshot, s, 4, 1, 250, 0);
+        let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, s, 4, 1, 250, 0);
+        std::sync::Arc::make_mut(&mut mirror.game.host_observed).insert((4, 4));
         let mut orders = Vec::new();
         solo_passage::replies(&mirror, s, &mut orders);
         orders

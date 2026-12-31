@@ -116,7 +116,7 @@ impl AdvancedAi {
             if g.is_at_war(pid, rival.id) {
                 return Off;
             }
-            if g.has_met(pid, rival.id) && g.observed_yield_adjustments.contains_key(&rival.id) {
+            if g.has_met(pid, rival.id) && g.has_yield_correction(rival.id) {
                 rival_lead = rival_lead.max(Self::seat_science_per_turn(g, rival.id) / own_science);
             }
         }

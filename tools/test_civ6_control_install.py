@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import shutil
 import stat
@@ -67,6 +68,21 @@ class InstalledScriptSizeTest(unittest.TestCase):
         packed = install.installed_lua(words, compact=True)
         self.assertEqual([len(line) for line in packed.split("\n")], [106, 106, 53, 203, 6])
         self.assertEqual(packed.replace("\n", ""), words.replace("\n", ""))
+
+    def test_compact_script_drops_only_semicolons_that_end_a_statement(self) -> None:
+        for source, want in (
+            ("f(); end", "f()end"), ("a[1] = b[2]; local c", "a[1]=b[2]local c"), ("f();\nreturn", "f()return"),
+            # A space would have to take its place, or a name could follow in a table.
+            ("x = nil; end", "x=nil;end"), ("t = { f(); g() }", "t={f();g()}"), ("f(); endless = 1", "f();endless=1"),
+            # Before '(' it keeps two statements apart. In a string it is text.
+            ("f(); (g or h)()", "f();(g or h)()"), ('x = "f();end"', 'x="f();end"'), ("x = 'f();end'", "x='f();end'"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(install.installed_lua(source, compact=True), want)
+        # At the end of a line that takes no more.
+        long = "x = " + "y" * 116 + ";\n"
+        self.assertEqual(install.installed_lua(long + "return x", compact=True), "x=" + "y" * 116 + "\nreturn x")
+        self.assertEqual(install.installed_lua(long + "z = 1", compact=True), "x=" + "y" * 116 + ";\nz=1")
 
     def test_single_player_body_leaves_room_for_crlf(self) -> None:
         self.assertEqual(install.agent_body(), solo.body())
@@ -155,6 +171,11 @@ assert(out:close())
                 return (Path(folder) / "body.luac").read_bytes()
 
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
+        # The agent's own globals are the one difference in what Lua compiles.
+        ours = install.agent_globals(source)
+        own = {old: new for new, old in install.agent_names().items() if old in ours}
+        self.assertGreater(len(own), 100)
+        source = re.sub(r"(?<![.:\w])Civvis\w+", lambda found: own.get(found[0], found[0]), source)
         (whole, long), (packed, short) = (self._without_lines(compile_body(text))
                                           for text in (install.installed_lua(source), solo.body()))
         self.assertGreater(len(whole), 10_000)

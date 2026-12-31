@@ -20,10 +20,11 @@
 //! Settler takes the best site within [`CLOSE_TO_HOME_RADIUS`] tiles of a city
 //! of ours, each tile of the walk charged [`CLOSE_TO_HOME_WALK_PRICE`], keeps
 //! it, walks there with all its movement and founds on arrival. This comes
-//! before the flight, the shelter and the guard rules. One thing stops it: a
-//! hostile soldier we can see beside the next tile. It then tries another tile
-//! that is nearer to the site, and otherwise leaves the turn to the ordinary
-//! routine.
+//! before the flight, the shelter and the guard rules. A visible hostile
+//! soldier beside the next tile diverts the walk to another tile nearer to
+//! the site, or leaves the turn to the ordinary routine. A live Settler
+//! returning to a known route also checks its stop for the night when its
+//! war shelter and capture lessons are in effect.
 //!
 //! A site must be explored, legal, off the host's refused plots and another
 //! Settler's site, no nearer to a rival's city than to ours, and able to hold
@@ -63,12 +64,11 @@
 
 use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
-use super::{AdvancedAi, SiteForecast};
+use super::{AdvancedAi, SiteForecast, STACKED_GUARD_MIN_HP};
 use crate::game::{Action, Game};
 use crate::think;
 use crate::world::TileBits;
 use crate::Pos;
-use std::collections::BTreeSet;
 
 /// Standard turns after its first one before a Settler turns to the sites
 /// near home: three on Online speed.
@@ -132,9 +132,24 @@ impl AdvancedAi {
         visible: &TileBits,
     ) -> Option<(Pos, f64)> {
         let here = g.units[&uid].pos;
-        let mut plots = BTreeSet::new();
-        for cid in g.player_city_ids(pid) {
-            plots.extend(g.wdisk(g.cities[&cid].pos, CLOSE_TO_HOME_RADIUS));
+        let cities = g.player_city_ids(pid);
+        let homes = || cities.iter().map(|cid| g.cities[cid].pos);
+        // Most plots this near are too near one of our cities to found on.
+        // They count as seen, as a plot does once a city has named it.
+        let mut seen = TileBits::with_capacity(g.map.tiles.len());
+        let spacing = g.founding_spacing(self.base.w.min_city_dist);
+        for home in homes() {
+            g.for_each_excluded_site(&spacing, home, |index| seen.insert(index));
+        }
+        let mut plots = Vec::new();
+        for home in homes() {
+            for pos in g.wdisk(home, CLOSE_TO_HOME_RADIUS) {
+                let index = g.map.tiles.index_of(pos);
+                if let Some(index) = index.filter(|index| !seen.contains(*index)) {
+                    seen.insert(index);
+                    plots.push(pos);
+                }
+            }
         }
         plots
             .into_iter()
@@ -190,18 +205,23 @@ impl AdvancedAi {
         })
     }
 
-    /// A live Settler walked out from its guard and straight back toward
-    /// shelter five turns running. When the route spends only one step this
-    /// turn and leaves movement for that reversal, let the ordinary safety
-    /// routine consider shelter before committing the step.
-    fn home_walk_faces_a_return(&self, g: &Game, pid: usize, uid: u32, site: Pos) -> bool {
+    /// Let the ordinary shelter routine check the walk before a Settler
+    /// doubles back or spends its last movement in reach of an enemy.
+    pub(super) fn home_walk_needs_shelter(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        site: Pos,
+    ) -> bool {
         let unit = &g.units[&uid];
         let here = unit.pos;
-        if !self.settler_shelters_from_the_war_3
+        if !self.settler_founds_close_to_home
+            || !self.settler_shelters_from_the_war_3
             || !g.host_observed.contains(&here)
             || self.settler_home_sites.get(&uid) != Some(&site)
             || self.settler_targets.get(&uid) != Some(&site)
-            || g.wdist(here, site) <= 1
+            || here == site
             || !g.at_war_with_a_major(pid)
         {
             return false;
@@ -218,11 +238,57 @@ impl AdvancedAi {
         let exposed = g.city_at(here).is_none()
             && matches!(rest, [(_, later), ..] if *later > 0)
             && unit.moves_left > g.step_cost_for(uid, here, *step);
-        (undo || exposed)
-            && matches!(
-                self.war_soldier_reaching_the_walk(g, pid, uid, site),
-                Some(Some(_))
-            )
+        let reversal = g.wdist(here, site) > 1 && (undo || exposed);
+
+        // Series 5 Game 9, turn 86. One Settler spent both steps leaving
+        // Paris. Another reached its site but could not found that turn.
+        // Check the stop when leaving a city or reaching the site.
+        // A Settler already in the field can still make progress.
+        let mut stop = here;
+        let mut left = unit.moves_left;
+        for &(next, turn) in &walk {
+            if turn != 0 {
+                break;
+            }
+            left -= g.step_cost_for(uid, stop, next);
+            stop = next;
+        }
+        let risks_capture = self.live_settler_capture_lessons
+            && (stop == site || g.city_at(here).is_some_and(|id| g.cities[&id].owner == pid))
+            && (stop != site || left <= 1e-9)
+            && !self.civilian_safe_at(
+                g,
+                pid,
+                uid,
+                stop,
+                &self.barbarian_reach(g, pid, here, REACH_SCAN_RADIUS),
+            );
+        // A soldier who can only reach a later part of the route does
+        // not confirm a past sighting near today's stop.
+        let threatened = if reversal {
+            site
+        } else if risks_capture {
+            // A bound land escort can leave with the Settler. A soldier
+            // that has already spent its movement in town cannot.
+            if self.settler_guard_holds_on()
+                && self
+                    .settler_guards
+                    .get(&uid)
+                    .and_then(|id| g.units.get(id))
+                    .is_some_and(|guard| guard.pos == here && guard.hp >= STACKED_GUARD_MIN_HP)
+                && g.map.get(stop).is_some_and(|tile| !g.rules.is_water(tile))
+                && self.guard_can_follow(g, pid, uid, here, stop)
+            {
+                return false;
+            }
+            stop
+        } else {
+            return false;
+        };
+        matches!(
+            self.war_soldier_reaching_the_walk(g, pid, uid, threatened),
+            Some(Some(_))
+        )
     }
 
     /// `settler-founds-close-to-home`: `Some(true)` when the Settler founded or
@@ -257,10 +323,10 @@ impl AdvancedAi {
             .or(named.filter(|site| g.wdist(here, *site) <= CLOSE_TO_HOME_KEEPS_ITS_SITE))
             .filter(|site| self.close_to_home_site_stands(g, pid, uid, *site, &visible));
         let site = match kept {
-            Some(site) if self.home_walk_faces_a_return(g, pid, uid, site) => {
+            Some(site) if self.home_walk_needs_shelter(g, pid, uid, site) => {
                 think!(self.journal(), Expansion, Detail,
                        "Settler checks shelter before stepping toward {site:?}";
-                       "settler-founds-close-to-home: a visible soldier can reach the walk and the two orders risk cancelling"; here);
+                       "settler-founds-close-to-home: a visible soldier can reach the walk and the Settler risks capture or a return step"; here);
                 return None;
             }
             Some(site) => site,
@@ -312,6 +378,19 @@ impl AdvancedAi {
             };
             if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                 break;
+            }
+            // The regular search can reject this site on the very next pass and walk
+            // straight back (Series 5 Game 6, Georgia). Give its reversal check the
+            // step we took here. Leave other routes and wartime retreats open.
+            if g.host_observed.contains(&at)
+                && g.barb_pid.is_none()
+                && self
+                    .settler_dead_sites
+                    .get(&uid)
+                    .is_some_and(|sites| sites.contains_key(&site))
+                && !g.at_war_with_a_major(pid)
+            {
+                self.base.record_path_step(g, uid, at);
             }
             walked = true;
         }

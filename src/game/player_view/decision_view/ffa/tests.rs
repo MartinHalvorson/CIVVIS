@@ -213,6 +213,7 @@ fn river(joined: bool) -> (Game, Pos, Pos, Pos, Pos) {
     }
     g.forest_at_start = if joined { 176 } else { 197 };
     g.map.polar_thaw = Arc::new(vec![vec![if joined { (24, 1) } else { (25, 1) }]]);
+    g.map.polar_land = Arc::new(vec![(24, 1)]);
     g.spawn_unit("scout", 0, site);
     g.spawn_unit("scout", 0, far);
     g.board_written();
@@ -236,7 +237,7 @@ fn a_hidden_connection_does_not_join_two_explored_banks() {
             .flatten()
             .all(|p| v.map.tiles[p].terrain != "unknown"));
         assert!(v.map.floodplains_at((7, 3)).is_empty());
-        assert!(v.map.polar_thaw.is_empty());
+        assert!(v.map.polar_thaw.is_empty() && v.map.polar_land.is_empty());
         assert_eq!(v.forest_at_start, 0);
         assert_eq!(v.map.tiles[&far].district, dam);
         assert!(v.dam_has_available_river(site));
@@ -249,6 +250,8 @@ fn a_hidden_connection_does_not_join_two_explored_banks() {
         let v = board.player_decision_view(0);
         assert_eq!(v.map.floodplains(), g.map.floodplains());
         assert_eq!(v.map.polar_thaw, g.map.polar_thaw);
+        // No board an agent is handed says what is under the ice.
+        assert!(v.map.polar_land.is_empty());
         assert_eq!(v.forest_at_start, 176);
     }
     assert_eq!(g.map.floodplains()[0].len(), 9);

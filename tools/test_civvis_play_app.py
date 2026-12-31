@@ -157,15 +157,19 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual(screens["lobby"].steps, window.LOBBY_STEPS)
 
     def test_single_player_explains_the_default_override_and_saved_choice(self):
-        for phrase in ("Play", "Gathering Storm", "Steam Workshop", "without this app",
-                       "game difficulty", "CIVVIS bonuses", "Lv 4 with no bonuses", "zero AI cheats"):
+        for phrase in ("Play", "Gathering Storm", "normal Civ VI rules", "no modded units or balance changes",
+                       "Steam Workshop", "without this app", "game difficulty", "CIVVIS bonuses",
+                       "Lv 4 with no bonuses", "zero AI cheats"):
             self.assertIn(phrase, window.SINGLE_NOTE)
         steps = " ".join(window.SINGLE_STEPS)
         for phrase in ("Choose AI", "Ancient Era", "Advanced Setup", "CIVVIS bonuses",
                        "Match game difficulty", "Lv 4 with no bonuses", "Lv 10", "Saves keep",
-                       "Reports → Global", "CIVVIS app"):
+                       "Reports → Global", "top-right toolbar in Civ VI", "CIVVIS app"):
             self.assertIn(phrase, steps)
         self.assertNotIn("Version 10 adds", steps)
+        ready = window.derive(window.Snapshot(install="/civ6"), window.Want())
+        self.assertIn("normal rules, no modded units or balance changes", ready.body)
+        self.assertIn("zero hidden cheats", ready.body)
 
     def test_mine_note_and_opponent_preset_descriptions_are_plain_english(self):
         for phrase in ("Hot Seat", "Confirm Settings", "Start Game", "no AI cheats"):
@@ -177,7 +181,7 @@ class ScreensTest(unittest.TestCase):
         self.assertIn("Elo 1620", strongest)
         self.assertIn("zero AI cheats", strongest)
         mix = window.opponents_note("mix")
-        for handle in ("JackOfAllTrades", "LeapOfFaith", "CultureShock", "MoonshotMaven", "SiegeTheDay"):
+        for handle in ("JackOfAllTrades", "LeapOfFaith", "CultureShock", "MoonshotFactory", "SiegeTheDay"):
             self.assertIn(handle, mix)
         self.assertEqual(window.opponents_note(window.EACH), "")
 

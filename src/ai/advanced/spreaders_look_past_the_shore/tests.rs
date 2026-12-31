@@ -237,3 +237,161 @@ fn shore_counts_follow_the_seam_and_match_the_disk_at_both_poles() {
         }
     }
 }
+
+/// Compare the shared edge and its lazy counts with a fresh walk of the board.
+fn check_edge(g: &Game, class: TraversalClass, warm: bool) -> Vec<Pos> {
+    let mut visited = Vec::new();
+    visit_water_edge(g, class, |pos, score| {
+        assert_eq!(score.is_some(), warm, "{pos:?}");
+        let actual = *score.get_or_insert_with(|| unseen_around(g, pos));
+        let expected = g
+            .map
+            .disk(pos, REVEAL_RADIUS)
+            .into_iter()
+            .filter(|p| g.rules.is_unknown(&g.map.tiles[p]))
+            .count() as i32;
+        assert_eq!(actual, expected, "{pos:?}");
+        visited.push(pos);
+    });
+    assert_eq!(visited, water_edge(g, class).collect::<Vec<_>>());
+    visited
+}
+
+#[test]
+fn only_the_same_board_rules_and_crossing_share_the_edge() {
+    let (mut first, corps, _) = at_sea(2, true);
+    let ocean = first.unit_traversal(corps[0]).unwrap();
+    let second = first.unit_traversal(corps[1]).unwrap();
+    let goals = check_edge(&first, ocean, false);
+    assert!(goals.len() > ROUTE_TRIES);
+    assert_eq!(check_edge(&first, second, true), goals);
+
+    let (ashore, walkers, _) = at_sea(1, false);
+    let land = ashore.unit_traversal(walkers[0]).unwrap();
+    assert!(check_edge(&first, land, false).is_empty());
+    assert_eq!(check_edge(&first, ocean, false), goals);
+    first.edit_rules();
+    assert_eq!(check_edge(&first, ocean, false), goals);
+
+    let mut sibling = first.clone();
+    first
+        .map
+        .tiles
+        .get_mut(&goals[0])
+        .unwrap()
+        .assumed_navigable = false;
+    sibling.map.tiles.get_mut(&goals[1]).unwrap().terrain = crate::name!("coast");
+    assert_eq!(first.map.tiles.epoch(), sibling.map.tiles.epoch());
+    let left = check_edge(&first, ocean, false);
+    let right = check_edge(&sibling, ocean, false);
+    assert!(left.contains(&goals[1]) && !left.contains(&goals[0]));
+    assert!(right.contains(&goals[0]) && !right.contains(&goals[1]));
+    assert_eq!(check_edge(&first, ocean, false), left);
+}
+
+#[test]
+fn the_edge_follows_the_map_seam() {
+    use crate::world::Topology;
+    let (ocean, units, _) = at_sea(1, true);
+    let class = ocean.unit_traversal(units[0]).unwrap();
+    let mut g = known_board();
+    let at = crate::hex::offset_to_axial;
+    let fog = at(0, 7);
+    let tile = g.map.tiles.get_mut(&fog).unwrap();
+    tile.terrain = crate::name!("unknown");
+    tile.assumed_navigable = true;
+    g.map.tiles.get_mut(&at(23, 7)).unwrap().terrain = crate::name!("coast");
+    g.map.topology = Topology::Cylinder;
+    assert_eq!(check_edge(&g, class, false), [fog]);
+    g.map.topology = Topology::Rectangle;
+    assert!(check_edge(&g, class, false).is_empty());
+}
+
+#[test]
+fn a_globe_shares_the_edge_until_its_ground_changes() {
+    let (ocean, units, _) = at_sea(1, true);
+    let class = ocean.unit_traversal(units[0]).unwrap();
+    let mut g = known_board();
+    let mut boards = Vec::new();
+    for frequency in [5, 6] {
+        g.map = crate::world::WorldMap::globe(frequency);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+        }
+        let fog = *g.map.tiles.keys().nth(40).unwrap();
+        let tile = g.map.tiles.get_mut(&fog).unwrap();
+        tile.terrain = crate::name!("unknown");
+        tile.assumed_navigable = true;
+        assert!(check_edge(&g, class, false).is_empty());
+        let shore = *g.nbrs(fog).iter().next().unwrap();
+        g.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+        assert_eq!(check_edge(&g, class, false), [fog]);
+        assert_eq!(check_edge(&g, class, true), [fog]);
+        boards.push((g.clone(), fog));
+    }
+    for (board, fog) in &boards {
+        assert_eq!(check_edge(board, class, false), [*fog]);
+        assert_eq!(check_edge(board, class, true), [*fog]);
+    }
+}
+
+#[test]
+fn a_shared_edge_does_not_share_safe_or_occupied_goals() {
+    let (g, corps, _) = at_sea(2, true);
+    let ai = crusader();
+    let uid = corps[0];
+    let goal = ai.water_edge_goal(&g, 0, uid, &[]).unwrap();
+    let danger = BarbarianCaptureThreat {
+        capture_tiles: vec![goal],
+        sea: false,
+    };
+    let safer = ai.water_edge_goal(&g, 0, uid, &[danger]).unwrap();
+    assert_ne!(safer, goal);
+    assert_eq!(ai.water_edge_goal(&g, 0, uid, &[]), Some(goal));
+    ai.charting_goals.borrow_mut().insert(corps[1], goal);
+    let free = ai.water_edge_goal(&g, 0, uid, &[]).unwrap();
+    assert!(g.wdist(free, goal) >= FAN_OUT);
+    ai.charting_goals.borrow_mut().clear();
+    assert_eq!(ai.water_edge_goal(&g, 0, uid, &[]), Some(goal));
+}
+
+#[test]
+fn each_shortlist_matches_the_full_sort_including_crowding_and_ties() {
+    let (g, corps, _) = at_sea(3, true);
+    let class = g.unit_traversal(corps[0]).unwrap();
+    let goals: Vec<_> = water_edge(&g, class).collect();
+    assert!(goals.len() > ROUTE_TRIES + 1);
+    for uid in corps {
+        let origin = g.units[&uid].pos;
+        for occupied in [0, 1, 9, goals.len()] {
+            let taken = &goals[..occupied];
+            for safe in [
+                0,
+                1,
+                ROUTE_TRIES - 1,
+                ROUTE_TRIES,
+                ROUTE_TRIES + 1,
+                goals.len(),
+            ] {
+                let threats = [BarbarianCaptureThreat {
+                    capture_tiles: goals[safe..].to_vec(),
+                    sea: false,
+                }];
+                let mut expected: Vec<_> = goals[..safe]
+                    .iter()
+                    .map(|&goal| {
+                        let crowded = taken.iter().any(|other| g.wdist(*other, goal) < FAN_OUT);
+                        (
+                            crowded,
+                            g.wdist(origin, goal) - unseen_around(&g, goal),
+                            goal,
+                        )
+                    })
+                    .collect();
+                expected.sort();
+                expected.truncate(ROUTE_TRIES);
+                assert_eq!(ranked_edge(&g, 0, class, origin, taken, &threats), expected);
+            }
+        }
+    }
+}

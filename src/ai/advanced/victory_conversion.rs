@@ -335,8 +335,8 @@ impl AdvancedAi {
         {
             return None;
         }
-        let visible = g.player_visibility(pid);
-        if !visible.contains(&city.pos) && self.remembered_city(city.id).is_none() {
+        let visible = g.player_vision_frame(pid);
+        if !g.sees(&visible, city.pos) && self.remembered_city(city.id).is_none() {
             return None;
         }
         let mut units: Vec<_> = g
@@ -381,7 +381,7 @@ impl AdvancedAi {
                     && c.owner != pid
                     && g.players[c.original_owner].is_major()
                     && !g.same_team(pid, c.owner)
-                    && (visible.contains(&c.pos) || self.remembered_city(c.id).is_some())
+                    && (g.sees(&visible, c.pos) || self.remembered_city(c.id).is_some())
             })
             .map(|c| g.wdist(city.pos, c.pos))
             .min()
@@ -428,7 +428,7 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         // Do not read the hidden live city, and never postpone the last capital.
         if city.owner == pid
-            || !g.player_visibility(pid).contains(&city.pos)
+            || !g.sees(&g.player_vision_frame(pid), city.pos)
             || (city.is_capital
                 && g.cities
                     .values()
@@ -507,7 +507,7 @@ impl AdvancedAi {
         // here trapped the column in Stage and also disabled its siege-unit
         // production bonus. Use the last-seen health budget until a unit
         // closes to refresh it; unknown cities still have no estimate.
-        let (wall_hp, city_hp) = if g.player_visibility(pid).contains(&city.pos) {
+        let (wall_hp, city_hp) = if g.sees(&g.player_vision_frame(pid), city.pos) {
             (city.wall_hp, city.hp)
         } else {
             let memory = g.players[pid]

@@ -22,6 +22,8 @@ mod incoming_peace;
 mod plot_upkeep;
 #[path = "decision/production_focus.rs"]
 mod production_focus;
+#[path = "decision/walk_allowance.rs"]
+mod walk_allowance;
 
 /// The immutable live-arm identity. Keeping it as one value prevents a new
 /// experimental gene from growing the already busy turn-decider signature.
@@ -111,11 +113,14 @@ fn play_turn<'a>(
 
     // A Workshop rival looks at a turn up to three times. Like a simulated seat, it
     // keeps what the look before chose for the same cities, while none stands idle.
+    // Its plan can be a named one or, in a new Single Player game, a plain victory:
+    // what tells it from the ladder's seat is that the computer plays it.
     let look = Some((
         state.turn,
         state.cities.iter().map(|city| city.id).collect(),
     ));
-    ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
+    let rival = arm.roster_plan || state.seat.computer;
+    ai.expect_standing_production(rival && memory.last_look == look);
     memory.last_look = look;
 
     let mut turn = Turn::plan(
@@ -161,6 +166,14 @@ fn play_turn<'a>(
         &turn.memory.host_order_refusals,
     );
     turn.note("deferred_air_breach_steps", held);
+    let held = walk_allowance::hold(
+        &mut turn.orders,
+        &turn.memory.host_move_refusals,
+        turn.mirror,
+        turn.snapshot,
+        turn.state,
+    );
+    turn.note("walk_waits_for_full_allowance", held);
     turn.record_moves(&walks);
     let peace_waits = turn.limit_the_batch();
 
@@ -1305,7 +1318,8 @@ impl Turn<'_> {
     /// peace waits out its cooldown.
     fn limit_the_batch(&mut self) -> Vec<i64> {
         let (state, game) = (self.state, &self.mirror.game);
-        let (orders, waiting) = defer_governor_followups(std::mem::take(&mut self.orders));
+        let (orders, waiting) =
+            defer_governor_followups(std::mem::take(&mut self.orders), state.seat.lines_up_titles);
         self.note("deferred_governor_followups", waiting);
         let (orders, waiting) = bound_envoy_orders(orders);
         let sent = orders.iter().filter(|order| order.kind == "envoy").count();
@@ -1478,6 +1492,8 @@ impl Turn<'_> {
         self.note("alliances_deferred_for_upgrade_material", waiting);
         let held = hold_deals_beside_an_alliance(&mut self.orders);
         self.note("deals_held_beside_alliance", held);
+        let held = hotseat_deals::hold_luxuries_for_upgrades(self.state, &mut self.orders);
+        self.note("luxuries_held_for_upgrades", held);
     }
 
     /// The asks that take only what the batch leaves. They come last so that none can

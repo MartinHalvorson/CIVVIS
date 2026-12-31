@@ -36,7 +36,7 @@ pub(super) fn prefer_surviving_exit(
     // Count only visible major units against the old choice. A speculative
     // city shot or a hazard alone cannot send the garrison another way.
     let hp = f64::from(g.units[&uid].hp);
-    let mut field = DangerField::with_reach(g, pid, true);
+    let mut field = DangerField::on_strike_reach(g, pid);
     let incoming: f64 = field
         .contributions(first, uid)
         .iter()

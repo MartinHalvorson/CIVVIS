@@ -150,11 +150,11 @@ SINGLE_SETUP = "single"
 SINGLE_PLAYER_COMMAND = "single-player"
 SINGLE_STATUS = "single-player.json"
 SINGLE_NOTE = (
-    "Press Play, then start or load a Gathering Storm game in Civ VI. The native desktop "
-    "engine plays up to eleven CIVVIS opponents faster than the in-game script (for most "
-    "players, CIVVIS AI fix on Steam Workshop already runs offline without this app). "
-    "Opponents match the game difficulty unless you set separate CIVVIS bonuses "
-    "(try Lv 4 with no bonuses first for fair play with zero AI cheats)."
+    "Press Play, then start or load a Gathering Storm game in Civ VI (normal Civ VI rules, "
+    "no modded units or balance changes). The native desktop engine plays up to eleven CIVVIS "
+    "opponents faster than the in-game script (for most players, CIVVIS AI fix on Steam Workshop "
+    "already runs offline without this app). Opponents match the game difficulty unless you set "
+    "separate CIVVIS bonuses (try Lv 4 with no bonuses first for fair play with zero AI cheats)."
 )
 MINE_NOTE = (
     "Press Play to open Civ VI's Hot Seat setup screen with your CIVVIS opponent rows "
@@ -180,11 +180,11 @@ FIRAXIS_CROWDED_DIFFICULTIES = {
     FIRAXIS_PRINCE: "DIFFICULTY_PRINCE",
 }
 DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing")
-#: What a quick game is, said before Play: our single-player game, not Civ
+#: What a quick game is, said before Play: CIVVIS's single-player game, not Civ
 #: VI's own Hot Seat defaults (`civ6_hotseat.QUICK_TABLE`; its words,
 #: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
-QUICK_NOTE = ("A quick game has the settings of our single-player games: 6 players on a "
-              "Small Continents map at Online speed, Deity difficulty, no game modes, with a "
+QUICK_NOTE = ("A quick game has the settings of CIVVIS's single-player games: 6 players on "
+              "a Small Continents map at Online speed, Deity difficulty, no game modes, with a "
               "random leader for you. CIVVIS seats play fairly whatever the difficulty, with "
               "no AI cheats or difficulty bonuses.")
 #: How long after the game opened its setup page a quick game may take to say
@@ -264,7 +264,7 @@ SEATS = 5
 #: and `AGENT_LANES` have them (the test holds them together). Spelled here so
 #: the window can start without importing the harness.
 AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("LeapOfFaith", "religious"),
-          "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotMaven", "science"),
+          "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotFactory", "science"),
           "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
 SEAT_KEYS = tuple(AGENTS)
 #: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
@@ -767,7 +767,7 @@ def opponents_note(opponents: str, ratings: dict[str, float] | None = None) -> s
                 "in every CIVVIS row with zero AI cheats.")
     if opponents == "mix":
         return ("Seats JackOfAllTrades, LeapOfFaith (religion), CultureShock (culture), "
-                "MoonshotMaven (science), and SiegeTheDay (conquest) — zero AI cheats.")
+                "MoonshotFactory (science), and SiegeTheDay (conquest) — zero AI cheats.")
     return ""
 
 
@@ -1131,8 +1131,9 @@ SINGLE_STEPS = (
     "With CIVVIS AI fix, pick your lineup under Choose AI. In Advanced Setup → CIVVIS bonuses, "
     "keep Match game difficulty or pick a level (try Lv 4 with no bonuses first for zero AI "
     "cheats, or scale up to Lv 10, in the Ancient Era or later eras).",
-    "Press Start Game. After turn 1, check Reports → Global for CIVVIS app (or CIVVIS active). "
-    "To join a game already in progress, save it and load it again.",
+    "Press Start Game. After turn 1, open Reports → Global (top-right toolbar in Civ VI) and "
+    "check for CIVVIS app (or CIVVIS active). To join a game already in progress, save it and "
+    "load it again.",
 )
 
 VICTORY_LABELS = {
@@ -1579,9 +1580,10 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                                    snapshot.civ_running, want.single),
                         primary=("Play again", "play"), options=True)
         return View("ready", "Play Civilization VI against CIVVIS",
-                    "Press Play. CIVVIS adds itself to Civilization VI, starts the game, "
-                    "and plays every opponent you seat it in. Your own turns play like "
-                    "single player.", primary=("Play", "play"), options=True)
+                    "Press Play. CIVVIS adds itself to Civilization VI (normal rules, no modded "
+                    "units or balance changes), starts the game, and plays every opponent you "
+                    "seat it in with zero hidden cheats. Your own turns play like single player.",
+                    primary=("Play", "play"), options=True)
     # The player pressed Play.
     if want.stopping:
         return View("stopping", "Stopping CIVVIS",

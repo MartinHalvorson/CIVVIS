@@ -40,9 +40,12 @@ class Page(unittest.TestCase):
         self.assertIn("Single Player", intro)
         self.assertIn(f'href="{item}"', intro)
         self.assertIn("CIVVIS AI fix", intro)
-        self.assertIn('href="../battle-civvis-ai-in-civ-6/"', intro)
-        self.assertIn('href="../battle-civvis-ai-in-civ-6/#strategies"', intro)
-        self.assertIn('href="../battle-civvis-ai-in-civ-6/#bonus-levels"', intro)
+        self.assertIn("normal Civ VI rules (no modded units or balance changes)", intro)
+        self.assertIn("not an LLM", intro)
+        self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", intro)
+        self.assertIn('href="../steam-mod-civvis-ai-fix/"', intro)
+        self.assertIn('href="../steam-mod-civvis-ai-fix/#strategies"', intro)
+        self.assertIn('href="../steam-mod-civvis-ai-fix/#bonus-levels"', intro)
         self.assertIn('href="../charts/elo-rankings/"', intro)
         self.assertIn("Hot Seat", intro)
         self.assertIn("does not connect to Civilization VI", intro)
@@ -110,12 +113,14 @@ class Page(unittest.TestCase):
                     lines: [...document.querySelectorAll("a.get")].map((one) => Math.round(box(one).height)),
                     copy: Boolean(document.getElementById("build-copy")?.offsetHeight),
                     backRows: new Set([...document.querySelectorAll("nav.back a")].map((one) => Math.round(box(one).top))).size,
+                    backTips: [...document.querySelectorAll("nav.back a")].every((one) => one.title.trim().length > 0),
                     downloadTips: [...document.querySelectorAll(".downloads a.get")].every((one) => one.title.includes("Standalone offline CIVVIS simulator binary")),
                 };
             })()""")
             with self.subTest(width=width):
                 self.assertEqual(drawn["past"], [])
                 self.assertEqual(drawn["said"], drawn["commands"])
+                self.assertTrue(drawn["backTips"])
                 # Each download is one line, its arrow at the end of it.
                 self.assertLess(max(drawn["lines"]), 65, drawn["lines"])
                 self.assertTrue(drawn["copy"])

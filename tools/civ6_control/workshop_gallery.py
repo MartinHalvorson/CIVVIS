@@ -29,7 +29,7 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
      "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost."),
     ("HammerTime", "Industry", "#f0b756",
      "Builds Mines, Workshops, and Factories first, then channels high Production into an open victory."),
-    ("MoonshotMaven", "Science", "#5fa8ff",
+    ("MoonshotFactory", "Science", "#5fa8ff",
      "Prioritizes Campuses, industry, and Spaceports to race straight through space projects."),
     ("CultureShock", "Culture", "#f28b50",
      "Builds a cultural core, Theater Squares, and Great Works to push Tourism."),
@@ -191,7 +191,7 @@ def card_how_it_works() -> str:
       <div class="arrow">→</div>
       <div class="node is-mid">
         <b>2. CIVVIS engine plans offline</b>
-        <p>Built from our open-source simulator (civvis.ai) right into this Steam mod. Plans tech, cities, fair deals &amp; unit moves.</p>
+        <p>Built from CIVVIS's open-source simulator (civvis.ai) right into this Steam mod. Plans tech, cities, fair deals &amp; unit moves.</p>
       </div>
       <div class="arrow">→</div>
       <div class="node is-ok">
@@ -339,10 +339,10 @@ def card_three_step_setup() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Single Player Quick Start</div>
         <h1>Start Your First Game in 3 Steps</h1>
-        <p class="sub">Close Civ VI, click <b>Subscribe</b>, let Steam finish downloading, then launch — no external app or API key needed.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
+    <p class="sub">Close Civ VI, click <b>Subscribe</b>, let Steam finish downloading, then launch — normal Civ VI rules, 100% offline, no external app or API key.</p>
     <div class="steps">
       <div class="step">
         <div class="step-bar">
@@ -374,7 +374,7 @@ def card_three_step_setup() -> str:
       <div class="step">
         <div class="step-bar">
           <div class="step-bar-left"><span class="num">3</span><span class="step-title">Reports → Global</span></div>
-          <span class="step-tag">Turn 2+</span>
+          <span class="step-tag">Top-right · Turn 2+</span>
         </div>
         <div class="step-body">
           <div class="tabs">
@@ -443,6 +443,7 @@ def card_eight_strategies() -> str:
         "HammerTime": "ProdMaxxer",
         "CultureShock": "TouristTrap",
         "LeapOfFaith": "HolyRoller",
+        "MoonshotFactory": "MoonshotMaven",
     }
     cards = []
     for name, role, color, desc in STRATEGIES:
@@ -461,15 +462,15 @@ def card_eight_strategies() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · 8 Built-In AI Strategies</div>
         <h1>Every Opponent Follows a Real Victory Plan</h1>
-        <p class="sub">Ranked and verified across simulated &amp; real Civilization VI matches — each opponent keeps its strategy on reload.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
+    <p class="sub">Zero-cheat victory strategies tested in CIVVIS's simulator &amp; real Civ VI — pick a mix or one strategy under Choose AI (kept on reload).</p>
     <div class="grid">
       {''.join(cards)}
     </div>
     <div class="modes">
-      <div class="mode"><b>CIVVIS - civvis.ai lineup (default)</b>Mixes top-rated strategies from civvis.ai’s live Elo leaderboard.</div>
+      <div class="mode"><b>CIVVIS - civvis.ai lineup (default)</b>Mixes top-rated strategies proven beating Lv 8 Deity with zero AI bonuses.</div>
       <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Different victory goals: Science, Culture, Religion, Diplomacy, and Domination.</div>
       <div class="mode"><b>CIVVIS + Firaxis</b>Alternates CIVVIS and stock Firaxis AI on one map to compare head-to-head.</div>
     </div>
@@ -536,8 +537,8 @@ def card_real_and_simulator() -> str:
     <div class="top">
       <div>
         <div class="eyebrow">CIVVIS AI fix · Open-Source Simulator &amp; Live Benchmarks</div>
-        <h1>Tested in Our Simulator — Verified in Real Civ VI</h1>
-        <p class="sub">Millions of fast self-play games find winning strategies; real Civilization VI matches prove they work.</p>
+        <h1>Tested in the CIVVIS Simulator — Verified in Real Civ VI</h1>
+        <p class="sub">Millions of fast simulator games build the AI; real Civilization VI matches prove it beats Lv 8 Deity with zero AI bonuses.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -545,10 +546,10 @@ def card_real_and_simulator() -> str:
       <div class="panel">
         <div class="panel-head">
           <span class="panel-title">1. Verified in Real Civ VI</span>
-          <span class="panel-tag">No-Cheat Benchmarks</span>
+          <span class="panel-tag">Beats Lv 8 Deity (0% Bonuses)</span>
         </div>
         <div class="shot-wrap"><img src="{civ6_img}" alt="Civilization VI match"></div>
-        <div class="panel-cap"><b>Zero-bonus CIVVIS vs. Firaxis AI (Prince–Deity) &amp; AI mods</b> (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Live ratings at <b>civvis.ai/charts/elo-rankings</b>.</div>
+        <div class="panel-cap"><b>Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI</b> &amp; plays vs. AI mods (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Live ratings at <b>civvis.ai/charts/elo-rankings</b>.</div>
       </div>
       <div class="panel is-sim">
         <div class="panel-head">
@@ -556,7 +557,7 @@ def card_real_and_simulator() -> str:
           <span class="panel-tag">Nothing to Install</span>
         </div>
         <div class="shot-wrap"><img src="{sim_img}" alt="CIVVIS browser simulator"></div>
-        <div class="panel-cap"><b>Watch 6 AI civs battle in seconds</b>, inspect any strategy’s turn-by-turn decisions, or rewind &amp; branch timelines in the <b>AI Debugger</b> at <b>civvis.ai</b>.</div>
+        <div class="panel-cap"><b>Watch 6 AI civs battle in seconds</b> (nothing to install), inspect turn-by-turn decisions, or rewind &amp; branch timelines in the <b>AI Debugger</b> at <b>civvis.ai</b>.</div>
       </div>
     </div>
   </div>
@@ -672,7 +673,7 @@ def card_in_game_tools() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Built-In Tools &amp; Quality of Life</div>
         <h1>What You Get Inside Every Single Player Match</h1>
-        <p class="sub">Portrait strategy tooltips, early victory warnings, offline Your Elo ratings, and flicker-free between-turns.</p>
+        <p class="sub">Portrait strategy tooltips, early victory warnings, offline Your Elo, and smooth between-turns — normal Civ VI rules.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -690,7 +691,7 @@ def card_in_game_tools() -> str:
             </div>
             <div class="tooltip">
               <div class="tooltip-name">Trajan (Rome)</div>
-              <div class="tooltip-ai">Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven</div>
+              <div class="tooltip-ai">Lv 4 (Prince, no bonuses) CIVVIS MoonshotFactory</div>
               <div class="tooltip-meta">Hovered leader portrait · Top-right diplomacy ribbon</div>
             </div>
           </div>
@@ -714,7 +715,7 @@ def card_in_game_tools() -> str:
       <div class="panel">
         <div class="panel-head">
           <span class="panel-title">3. Offline Your Elo &amp; Victory Pace</span>
-          <span class="panel-tag">Reports → Global</span>
+          <span class="panel-tag">Top-right · Reports</span>
         </div>
         <div class="panel-body">
           <div class="elo-top"><span class="elo-score">Your Elo · 1580</span><span class="elo-pace">Closest to Emperor · Win 1720 / Loss 1390</span></div>
@@ -727,7 +728,7 @@ def card_in_game_tools() -> str:
             </tbody>
           </table>
         </div>
-        <div class="panel-cap">Also on <b>Escape pause &amp; Victory/Defeat screens</b> with live win/loss stakes — 100% offline. Plus <b>Victory pace</b> &amp; all 8 playbooks.</div>
+        <div class="panel-cap">Open <b>Reports → Global</b> (top-right toolbar); also on <b>Escape pause &amp; Victory/Defeat screens</b> with live win/loss stakes — 100% offline.</div>
       </div>
 
       <div class="panel">
@@ -737,10 +738,10 @@ def card_in_game_tools() -> str:
         </div>
         <div class="panel-body">
           <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deals &amp; diplomacy:</b> Quick Deals compatible; no exploitative free gifts; pushes back on runaway leaders.</span></div>
-          <div class="qol"><span class="qol-mark">✓</span><span><b>Flicker-free, silent between-turns:</b> Pan, zoom, or inspect cities while AI plans — no map flashes or unit sounds.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Smooth, quiet between-turns:</b> Pan, zoom, or inspect cities while AI plans — almost always without map flashes or unit sounds.</span></div>
           <div class="qol"><span class="qol-mark">✓</span><span><b>Advanced Setup options:</b> Faster CIVVIS turns · Hide HUD between turns · CIVVIS last sightings.</span></div>
         </div>
-        <div class="panel-cap">Full fog of war and normal Civ VI costs — <b>Civ VI validates every rule</b> and base game files stay untouched.</div>
+        <div class="panel-cap">Normal Civ VI rules, full fog of war, zero hidden cheats — <b>Civ VI validates every move</b> and base game files stay untouched.</div>
       </div>
     </div>
   </div>
@@ -778,7 +779,7 @@ def card_independent_bonuses() -> str:
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
   }
   th, td {
-    padding: 11px 13px; text-align: left; font-size: 14.5px; line-height: 1.25;
+    padding: 10.5px 13px; text-align: left; font-size: 14.5px; line-height: 1.24;
     border-bottom: 1px solid rgba(102, 192, 244, 0.13);
     font-variant-numeric: tabular-nums;
   }
@@ -817,6 +818,12 @@ def card_independent_bonuses() -> str:
   .tag.is-fair { border-color: rgba(110, 219, 159, 0.65); background: rgba(16, 58, 42, 0.9); color: #9cf0c0; }
   .tag.is-blue { border-color: rgba(102, 192, 244, 0.55); background: rgba(18, 46, 72, 0.9); color: #a9d9fb; }
   .tag.is-gold { border-color: rgba(232, 201, 122, 0.65); background: rgba(62, 48, 18, 0.9); color: #fce8b3; }
+  .why-bar {
+    margin-top: 14px; padding: 11px 16px; border-radius: 9px;
+    border: 1px solid rgba(110, 219, 159, 0.34); border-left: 4px solid #63d69b;
+    background: rgba(16, 46, 36, 0.78); color: #d5f5e5; font-size: 14.5px; line-height: 1.38;
+  }
+  .why-bar b { color: #ffffff; }
 """
     body = """
   <div>
@@ -824,13 +831,13 @@ def card_independent_bonuses() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Independent AI Handicaps</div>
         <h1>Control AI Bonuses Separately — Zero Cheats to Deity+2</h1>
-        <p class="sub"><b>Advanced Setup → CIVVIS bonuses</b> (default: <b>Match game difficulty</b>) picks AI bonuses separately from your game difficulty.</p>
+        <p class="sub"><b>Advanced Setup → CIVVIS bonuses</b> sets AI bonuses separately from your game difficulty (default: <b>Match game difficulty</b>).</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
     <div class="badges">
       <div class="badge is-green">✓ Best first-game pick · 0% fair play even on Deity</div>
-      <div class="badge">✓ Human, city-states &amp; stock Firaxis keep normal rules</div>
+      <div class="badge">✓ Normal Civ VI rules · Human, city-states &amp; stock AI untouched</div>
       <div class="badge is-gold">✓ Two extra tiers past Deity (Lv 9 &amp; Lv 10)</div>
     </div>
     <table>
@@ -911,6 +918,9 @@ def card_independent_bonuses() -> str:
         </tr>
       </tbody>
     </table>
+    <div class="why-bar">
+      <b>Why start at 0% bonuses?</b> Stock Deity relies on extra Settlers &amp; yield cheats — <b>CIVVIS wins on strategy alone</b>, proven beating Lv 8 Deity with 0% bonuses.
+    </div>
   </div>
   <div class="footer">
     <span><b>First time?</b> Try <b>Lv 4 (Prince) - No bonuses</b> first (even if you beat Deity), then step up · Lv 1–3 also 0%</span>

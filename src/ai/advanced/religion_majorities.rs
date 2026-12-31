@@ -287,7 +287,10 @@ impl AdvancedAi {
             return false;
         }
         let converted = Self::religion_campaign_has_converted_civ(g, city.owner, religion);
-        if converted {
+        // Every spreader asks this of every city.
+        let about = ("needs no foreign spread", city.id, city.owner, religion);
+        let detail = crate::reasoning::Level::Detail;
+        if converted && self.journal().wants_first(detail, about) {
             think!(self.journal(), Faith, Detail,
                 "{} needs no foreign spread", city.name;
                 "religion-finishes-majorities: civilization {} already follows {}",
@@ -327,19 +330,54 @@ impl AdvancedAi {
         owner: usize,
         religion: &str,
     ) -> bool {
-        if !g.is_at_war(pid, owner) {
-            return true;
+        self.religion_targets(g, pid, religion)(owner)
+    }
+
+    /// [`Self::religion_target_war_allowed`] for a caller that asks it of city after city.
+    /// Whether the wars are open to the corps is the same for every owner, and takes a look
+    /// at every city there is. Each owner is judged once.
+    pub(super) fn religion_targets<'a>(
+        &'a self,
+        g: &'a Game,
+        pid: usize,
+        religion: &'a str,
+    ) -> impl Fn(usize) -> bool + 'a {
+        let wars_are_open = std::cell::OnceCell::new();
+        let allowed = move |owner: usize| {
+            if !g.is_at_war(pid, owner) {
+                return true;
+            }
+            let target = &g.players[owner];
+            target.alive
+                && target.is_major()
+                && !g.same_team(pid, owner)
+                && *wars_are_open.get_or_init(|| self.religion_wars_are_open(g, pid, religion))
+        };
+        // A bit for each owner that was asked about, and one for each that is allowed.
+        let (asked, open) = (std::cell::Cell::new(0u64), std::cell::Cell::new(0u64));
+        move |owner| {
+            let Some(bit) = 1u64.checked_shl(owner as u32) else {
+                return allowed(owner);
+            };
+            if asked.get() & bit == 0 {
+                asked.set(asked.get() | bit);
+                if allowed(owner) {
+                    open.set(open.get() | bit);
+                }
+            }
+            open.get() & bit != 0
         }
+    }
+
+    /// Whether the corps may turn to the rivals it is at war with: no peaceful one is left
+    /// to convert.
+    fn religion_wars_are_open(&self, g: &Game, pid: usize, religion: &str) -> bool {
         if !self.corps_comes_home_alive
             || !self.religion_finishes_majorities
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || !g.victory_conditions.religious
             || g.players[pid].religion.as_deref() != Some(religion)
         {
-            return false;
-        }
-        let target = &g.players[owner];
-        if !target.alive || !target.is_major() || g.same_team(pid, owner) {
             return false;
         }
         !g.cities.values().any(|city| {

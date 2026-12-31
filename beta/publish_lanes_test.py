@@ -118,7 +118,7 @@ ADDRESSES = {
     "random": "charts/unreviewed-gen-ai-charts",
     "chronology": "charts/project-chronology",
     "general": "charts/general",
-    "battle": "battle-civvis-ai-in-civ-6",
+    "battle": "steam-mod-civvis-ai-fix",
     "download": "download",
 }
 
@@ -365,7 +365,7 @@ class Lanes(unittest.TestCase):
             # opens it, as Charts/ does in the list.
             ["home", "charts/general", "tournaments", "charts/ai-insights", "charts/civ-ai-interpretability", "charts/civ-analytics",
              "charts/win-analytics", "charts/elo-rankings", "charts/civvis-performance", "charts/unreviewed-gen-ai-charts",
-             "charts/project-chronology", "battle-civvis-ai-in-civ-6", "download"],
+             "charts/project-chronology", "steam-mod-civvis-ai-fix", "download"],
         )
         # And the publish check reads each list in the order it was written.
         # It asks a folder for the first page the list has in it, which is
@@ -453,12 +453,11 @@ class Lanes(unittest.TestCase):
         # were written for, with nothing of main's layout beside them.
         self.assertEqual(
             sorted(str(found.relative_to(self.test)) for found in self.test.glob("**/index.html")),
-            ["battle-civvis-ai-in-civ-6/index.html",
-             "charts/ai-insights/index.html", "charts/civ-ai-interpretability/index.html",
+            ["charts/ai-insights/index.html", "charts/civ-ai-interpretability/index.html",
              "charts/civ-analytics/index.html", "charts/civvis-performance/index.html",
              "charts/elo-rankings/index.html", "charts/general/index.html", "charts/project-chronology/index.html",
              "charts/unreviewed-gen-ai-charts/index.html", "charts/win-analytics/index.html",
-             "download/index.html", "home/index.html", "index.html", "tournaments/index.html"],
+             "download/index.html", "home/index.html", "index.html", "steam-mod-civvis-ai-fix/index.html", "tournaments/index.html"],
         )
         self.assertEqual(
             sorted(str(found.relative_to(self.stable)) for found in self.stable.glob("**/index.html")),

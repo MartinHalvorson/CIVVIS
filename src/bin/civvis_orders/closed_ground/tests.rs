@@ -367,3 +367,73 @@ fn preserve_shots_and_do_not_stop_on_occupied_water_or_in_reach_of_a_raider() {
     });
     same(&state, sail());
 }
+
+// Series 5 Game 9, Inca, turn 85. After the first refusal the next
+// walk still crosses the same hill and two unseen plots near the border.
+#[test]
+fn a_scout_can_look_from_the_first_hill_on_a_retry() {
+    let (ledger, _, mut state, mirror) = coast("scout_hill");
+    let scout = &mut state.units[0];
+    scout.kind = "UNIT_SCOUT".into();
+    scout.class = Some("PROMOTION_CLASS_RECON".into());
+    scout.embarked = Some(false);
+    scout.moves = 3.0;
+    state.rivals[0].enforces_borders = Some(true);
+
+    let patch = |turn, terrain, owner, visible| {
+        let (mut map, _) = board(82);
+        map.merge_sweep(&TilesChunk {
+            turn,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots: serde_json::from_value(serde_json::json!([
+                {"x":8,"y":5,"t":terrain,"o":owner,"vis":visible},
+                {"x":10,"y":6,"t":"TERRAIN_GRASS","o":5}
+            ]))
+            .unwrap(),
+        });
+        map
+    };
+    let hills = "TERRAIN_PLAINS_HILLS";
+    let map = patch(81, hills, -1, true);
+    let plan = |state: &StateSnapshot, map: &Snapshot| {
+        let mut walk = sail();
+        walk.truncate(3);
+        walk[2].pos = Some((10, 4));
+        ledger.charted_approaches(&mut walk, state, map, &mirror.game);
+        let (sent, _, _) = super::super::coalesce_unit_paths(walk, true);
+        assert_eq!(sent.len(), 1);
+        sent[0].pos.unwrap()
+    };
+    let full = (10, 4);
+    assert_eq!(plan(&state, &patch(80, hills, -1, true)), full);
+    assert_eq!(plan(&state, &patch(81, hills, 5, true)), full);
+    assert_eq!(plan(&state, &patch(81, hills, -1, false)), full);
+    assert_eq!(plan(&state, &patch(81, "TERRAIN_PLAINS", -1, true)), full);
+    state.frame = 0;
+    assert_eq!(plan(&state, &map), full);
+    state.frame = 1;
+    state.rivals[0].enforces_borders = None;
+    assert_eq!(plan(&state, &map), full);
+    state.rivals[0].enforces_borders = Some(true);
+    state.units[0].embarked = Some(true);
+    assert_eq!(plan(&state, &map), full);
+    state.units[0].embarked = Some(false);
+    state.units[0].kind = "UNIT_RANGER".into();
+    assert_eq!(plan(&state, &map), full);
+    state.units[0].kind = "UNIT_SCOUT".into();
+    state.units[0].formation_count = 2;
+    assert_eq!(plan(&state, &map), full);
+    state.units[0].formation_count = 1;
+    state.rivals[0].units.push(civvis::mirror::StateUnit {
+        id: 43,
+        x: 8,
+        y: 6,
+        combat: 46.0,
+        ..Default::default()
+    });
+    assert_eq!(plan(&state, &map), full);
+    state.rivals[0].units.clear();
+    assert_eq!(plan(&state, &map), (8, 5));
+}

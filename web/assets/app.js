@@ -1894,6 +1894,12 @@ function clampMapAreaInsets(insets, width, height) {
 // The ground a result card may stand on: the map, less the standings and the
 // tracker where a map area set by hand runs under them. A phone's, or a window
 // so short that they leave less than a card can be read in, is all of it.
+//
+// Within that ground the card stands as near the middle of the window as it
+// can (operator, 2026-12-30: "more centered on the overall screen, not just
+// centered vertically on the map area. still only covering the map area
+// though"). The page's own rule for `#winner` does the holding, for only it
+// knows how tall the card came out.
 const RESULT_ROOM_MIN = 320;
 function syncResultRoom(insets, width, height) {
   const card = document.getElementById("winner");
@@ -1904,8 +1910,11 @@ function syncResultRoom(insets, width, height) {
   let bottom = height - Math.max(insets.bottom, open ? height - open.bottom : 0);
   if (right - left < Math.min(RESULT_ROOM_MIN, width) || bottom - top < Math.min(RESULT_ROOM_MIN, height))
     [left, top, right, bottom] = [0, 0, width, height];
-  setCssProp(card.style, "--result-x", `${Math.round((left + right) / 2)}px`);
-  setCssProp(card.style, "--result-y", `${Math.round((top + bottom) / 2)}px`);
+  const from = area.getBoundingClientRect(), view = windowSize();
+  setCssProp(card.style, "--result-x", `${Math.round(view.width / 2 - from.left)}px`);
+  setCssProp(card.style, "--result-y", `${Math.round(view.height / 2 - from.top)}px`);
+  setCssProp(card.style, "--result-left", `${Math.ceil(left)}px`);
+  setCssProp(card.style, "--result-top", `${Math.ceil(top)}px`);
   setCssProp(card.style, "--result-width", `${Math.floor(right - left)}px`);
   setCssProp(card.style, "--result-height", `${Math.floor(bottom - top)}px`);
 }
@@ -2312,7 +2321,8 @@ const PLAYER_HUD_COLUMNS = [
   ...[["cities", "Cities"], ["loyalty", "Average loyalty per turn", worldStandingsInPlay], // app_standings.js
       ["population", "Population", worldStandingsInPlay], ["housing", "Average housing surplus", worldStandingsInPlay],
       ["food", "Average food surplus", worldStandingsInPlay], ["p10_happiness", "10th percentile happiness", worldStandingsInPlay],
-      ["happiness", "Average happiness", worldStandingsInPlay], ["production", "Production"],
+      ["happiness", "Average happiness", worldStandingsInPlay],
+      ["production", "Base production"], ["production_effective", "Effective production"], // app_standings.js
       ["science", "Science", worldStandingsInPlay],
       ["culture", "Culture", worldStandingsInPlay],
       // Tourism stands beside the Culture it is the export of: the pressure a
@@ -2420,6 +2430,12 @@ try {
       rest.splice(at < 0 ? rest.length : at + 1, 0, "tourism");
       merged = rest;
     }
+    // PROD became two columns, side by side, and hidden together if it was.
+    if (!known.includes("production_effective")) {
+      merged = merged.filter(key => key !== "production_effective");
+      merged.splice(merged.indexOf("production") + 1, 0, "production_effective");
+      if (Array.isArray(saved.hidden) && saved.hidden.includes("production")) saved.hidden.push("production_effective");
+    }
     // Units joined just before Military, which is where it goes in a layout
     // saved before it existed, wherever that viewer has put Military.
     if (!known.includes("units")) {
@@ -2522,7 +2538,7 @@ function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
 // Include the unrated controllers in a game you play and the mirror of a
-// Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
+// Civilization VI game ("Firaxis", "CIVVIS MoonshotFactory").
 function namedTableInPlay() {
   return Boolean(state?.players?.some(player => player.ai_username || player.ai_controller));
 }
@@ -2814,7 +2830,7 @@ function sortedPlayerHudPlayers(players, statsByPlayer, rankById) {
 // first: two open lists in a masthead a few rows tall is a scroll, not a
 // comparison, and the count that is lit says whose cities these are.
 let hudOpenCityList = null;
-const PLAYER_HUD_CITY_YIELD_KEYS = new Set(["food", "production", "science", "culture", "faith", "gold"]);
+const PLAYER_HUD_CITY_YIELD_KEYS = new Set(["food", "production", "production_effective", "science", "culture", "faith", "gold"]);
 // The seats always fit the masthead exactly as they did; the open list may
 // grow it further, but only to this share of the map area. Past that the
 // ribbon scrolls, so a twenty-city empire never swallows the world under it.
@@ -2844,7 +2860,7 @@ function playerHudCityProduction(city) {
 // no such fact, or where fog hides it.
 function playerHudCitySortValue(city, key) {
   if (key === "population") return playerHudCityFigure(city.pop);
-  if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) return playerHudCityFigure(city.yields?.[key]);
+  if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) return playerHudCityYield(city, key); // app_standings.js
   if (key === "military") return playerHudCityFigure(city.defense);
   if (key === "wonders") return playerHudCityWonderCount(city);
   if (key === "civ" || key === "leader" || key === "player") return city.name || null;
@@ -2940,7 +2956,8 @@ const PLAYER_HUD_HEAD_LABELS = {
   cities:["CITY", "Cities controlled"], loyalty:["LOY", "Average loyalty per turn"],
   population:["POP", "Total population"], housing:["HOUS", "Average housing surplus"],
   food:["FOOD", "Average food surplus"], p10_happiness:["P10 HAP", "10th percentile happiness"],
-  happiness:["HAP", "Average happiness"], production:["PROD", "Production per turn"],
+  happiness:["HAP", "Average happiness"], production:["B PROD", "Base production per turn"],
+  production_effective:["E PROD", "Effective production per turn"],
   science:["SCI", "Science per turn"], culture:["CUL", "Culture per turn"],
   tourism:["TOUR", "Tourism per turn"],
   faith:["FPT", "Faith per turn"], gold:["GPT", "Net Gold per turn"],
@@ -2998,7 +3015,7 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// MoonshotMaven needs 82px in Verdana at the 9px minimum, or 89px
+// MoonshotFactory needs 88px in Verdana at the 9px minimum, or 94px
 // with the star for a customized agent. Allow for the cell's insets and
 // rounding without changing saved widths or widening other games.
 function playerHudContentFloor(key) {
@@ -3006,7 +3023,7 @@ function playerHudContentFloor(key) {
   if (key !== "civ" || !playerHudShedColumns.has("player")) return floor;
   for (const player of state?.players || []) {
     const name = compactStrategyName(player);
-    if (name) floor = Math.max(floor, name.endsWith("*") ? 98 : 92);
+    if (name) floor = Math.max(floor, name.endsWith("*") ? 103 : 97);
   }
   return floor;
 }
@@ -3677,7 +3694,7 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:"#side .section-title > span:last-child", min:10, max:13, exact:true},
   {selector:"#side .event-scope", min:9, max:12},
   {selector:"#side .sec h2", min:10, max:12},
-  {selector:"#specpause", min:11, max:15},
+  {selector:"#specpause", min:11, max:15, exact:true, slack:10},
   {selector:"#restart-sim .lbl", min:10, max:14},
   {selector:"#restart-sim .sub", min:9, max:11},
   {selector:"#playerhud .hud-head-identity, #playerhud .hud-head-identity span", min:8.5, max:11},
@@ -3737,8 +3754,6 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:"#playerhud .turn-settings", min:8, max:12, slack:4},
   // A tourney's record, under its Mode, is fitted on its own across the block, so it never shrinks the block.
   {selector:"#playerhud .turn-mode-record", min:6, max:12, slack:2, parentWidth:true},
-  // Max Speed and the setup line under it are fitted apart: as a pair, the menu's width shrank both.
-  {selector:"#playerhud .turn-pace-line", min:8.5, max:12, slack:4},
   {selector:"#playerhud .turn-setup-line", min:8, max:12, slack:4},
   {selector:"#victoryhud .hud-section-heading > span", min:8.5, max:12, parentWidth:true},
   // "CIVVIS Arena Stats" is fitted at most widths, where a shorter heading
@@ -7636,26 +7651,28 @@ function updateSpecPauseButtons() {
   // the untouched opening position; a paused world there is started, not
   // resumed. Every later paused position resumes in the ordinary sense.
   const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
-  const action = specPaused ? (atStart ? "Start" : "Resume") : "Pause";
-  const icon = specPaused ? "▶" : "⏸\uFE0E";
+  // A paused world on its way to another turn is moving, and Pause stops it.
+  const held = specPaused && !TURN_SEEK.step;
+  const action = held ? (atStart ? "Start" : "Resume") : "Pause";
+  const icon = held ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
   // Asked on every turn, so a label that already reads so is left alone.
   if (main.textContent !== `${icon} ${action}`) main.textContent = `${icon} ${action}`;
-  main.setAttribute("aria-pressed", String(specPaused));
+  main.setAttribute("aria-pressed", String(held));
   if (collapsed.textContent !== icon) collapsed.textContent = icon;
   collapsed.title = `${action} simulation`;
   collapsed.setAttribute("aria-label", `${action} simulation`);
-  collapsed.setAttribute("aria-pressed", String(specPaused));
+  collapsed.setAttribute("aria-pressed", String(held));
   collapsed.hidden = !SPEC;
   // The result card's Pause is this same pause, and it reads Unpause
   // while it holds (operator 2026-12-23).
-  const held = document.getElementById("finale-pause");
-  if (held) held.textContent = specPaused ? "Unpause" : "Pause";
-  held?.setAttribute("aria-pressed", String(specPaused));
+  const finale = document.getElementById("finale-pause");
+  if (finale) finale.textContent = specPaused ? "Unpause" : "Pause";
+  finale?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
-  if (!SPEC) return;
+  if (!SPEC || (stopTurnSeek() && specPaused)) return;
   specPaused = !specPaused;
   syncLiveClockRun();
   paintLiveClock();
@@ -8296,8 +8313,11 @@ let specFetchGeneration = 0;
 // written on, and a `let` cannot be read before then.
 let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
+// The turn buttons' presses, and the one being carried out (app_setup.js). The
+// loop below asks for nothing while there is one: it would play on past it.
+const TURN_SEEK = {step: null, steps: [], pressed: null, stop: false, run: 0, drawing: false, turnMs: 100};
 function specFetch() {
-  if (!SPEC || specFetching || specPending || worldTransitionPending()) return;
+  if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   const generation = specFetchGeneration;
   const controller = new AbortController();
@@ -8534,10 +8554,11 @@ document.addEventListener("visibilitychange", () => {
   else keepUnitOrders(); // a phone may never come back to it
 });
 window.addEventListener("pagehide", keepUnitOrders);
-// Max Speed is a whole-turn budget shown as a cap: in turns/s down to one a
-// second and in s/turn below it, where a rate is a fraction nobody reads at a
-// glance (operator 12-22: Max default, then 10, 5, 2, 1 turns/s and 2, 5,
-// 10 s/turn; the list is `#specspeed`). Max is zero: no wait at all. A
+// The speed ceiling is a whole-turn budget shown as a cap: in turns/s down to
+// one a second and in s/turn below it, where a rate is a fraction nobody reads
+// at a glance (operator 12-22: 10, 5, 2, 1 turns/s and 2, 5, 10 s/turn; the
+// list is `#specspeed`). The default is zero, no wait at all, which the control
+// calls None and everything else here Max. A
 // pick has to outlive the server that received it: every game is a new
 // process on the server's default (Max since 11-15; it was half a second),
 // where a viewer's slower cap would quietly lapse at the next world. So a pace
@@ -8554,17 +8575,15 @@ let paceAsserted = null; // the server pace we have already answered with a push
 // what the next full game goes back to.
 let pacePreference = null;
 function paceHeldOpen() {
-  return [document.getElementById("specspeed"), document.querySelector("[data-hud-pace]")]
-    .some(select => select && document.activeElement === select);
+  const select = document.getElementById("specspeed");
+  return !!select && document.activeElement === select;
 }
-// Only the standings' own copies of these selects die when the standings
-// repaint, so only those copies need to hold the repaint while one is held
-// open — the turn plate's fog select is the same kind of hostage as its
-// pace select. The sidebar #specspeed lives outside #playerhud and never
+// The turn plate's fog select dies when the standings repaint, so it holds the
+// repaint while it is held open. #specspeed lives outside #playerhud and never
 // has this problem.
-function hudPaceHeldOpen() {
-  return [...document.querySelectorAll("[data-hud-pace], [data-hud-fog]")]
-    .some(select => document.activeElement === select);
+function hudFogHeldOpen() {
+  const select = document.querySelector("[data-hud-fog]");
+  return !!select && document.activeElement === select;
 }
 function paceOffered(select, ms) {
   return [...select.options].some(o => +o.value === ms);
@@ -8623,7 +8642,7 @@ function specPace() {
   const select = document.getElementById("specspeed");
   return select ? +select.value : 0;
 }
-// The interval is a browser preference like Max Speed rather than a world
+// The interval is a browser preference like the speed ceiling rather than a world
 // setting. A supervised successor is a fresh process, so remember it here and
 // reassert it if that process opens at the stock ten seconds.
 const BETWEEN_GAME_COUNTDOWN_KEY = "civvis-between-game-countdown";
@@ -8802,7 +8821,7 @@ function updateBetweenGameCountdownControl(st) {
              betweenGameCountdownOffered(select, betweenGameCountdownChoice) &&
              !betweenGameCountdownHeldOpen()) {
     // A newly spawned supervised process begins at its safe default. The
-    // viewer's saved choice wins, just as it does for Max Speed.
+    // viewer's saved choice wins, just as it does for the speed ceiling.
     select.value = String(betweenGameCountdownChoice);
     if (betweenGameCountdownAsserted !== serverMs) {
       betweenGameCountdownAsserted = serverMs;
@@ -9261,7 +9280,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
-  const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
+  // The turn buttons took this world back: an earlier turn of the same game,
+  // under the same camera and the same clock.
+  const rewound = TURN_SEEK.drawing && !!state && st.seed === state.seed && st.turn < state.turn;
+  const newWorld = !state || st.seed !== state.seed || (st.turn < state.turn && !rewound);
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   // Once requested, keep this game's averages while comparing the two
@@ -9272,7 +9294,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // already visible when staying in this view or opening the whole map.
     const keep = !newWorld && viewChanging && st.spectate &&
       st.turn === state.turn && (!viewChanged || st.view_player === null);
-    updatePerformanceElo(st, newWorld || st.game_speed !== state.game_speed ||
+    updatePerformanceElo(st, newWorld || rewound || st.game_speed !== state.game_speed ||
       (!keep && (viewChanged || st.spectate !== state.spectate)) ||
       (!st.spectate && st.player !== state.player));
   }
@@ -9283,15 +9305,16 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     watchedEmpireUnitUntil.clear();
     watchedEmpireSubjectsCache = {state:null, player:null, subjects:[]};
   }
-  if (recordChronicle && !viewChanged) chronicle(state, st);
+  if (rewound) forgetLaterTurns(st);
+  else if (recordChronicle && !viewChanged) chronicle(state, st);
   const sameWorld = state && state.seed === st.seed;
   // A new world inherits none of the last one's motion. Only a change of
   // observed seat used to clear this, so on the game AFTER a game — which is
   // every few minutes in an exhibition — the previous world's damage numbers,
   // spark bursts and territory pulses kept drawing over a brand new map, at
   // coordinates that meant nothing there, until they timed out.
-  if (newWorld) resetAnim();
-  if (newWorld) SKY_SETTLED_SITES.clear();
+  if (newWorld || rewound) resetAnim();
+  if (newWorld || rewound) SKY_SETTLED_SITES.clear();
   // A hand that held the last world still does not hold this one.
   if (newWorld) restoreWorldSpin();
   if (newWorld && mobiusMap(st) && localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === null)
@@ -9305,11 +9328,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // Movement, search and paint all need the incoming map. Only patch an
   // index known to describe the previous snapshot in this same view.
   mobiusSync(st);
-  const reuse = !newWorld && !viewChanged && st !== state && indexedTiles === state.map.tiles;
+  const reuse = !newWorld && !rewound && !viewChanged && st !== state && indexedTiles === state.map.tiles;
   TMAP = nextTileIndex(TMAP, reuse ? indexedTiles : null, st.map.tiles);
   indexedTiles = st.map.tiles;
   if (!viewChanged) {
-    animateDiff(sameWorld ? state : null, st);
+    animateDiff(sameWorld && !rewound ? state : null, st);
   } else {
     resetAnim();
     anim.moves.clear(); anim.floats.length = 0; anim.sparks.length = 0;
@@ -9348,6 +9371,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   syncLiveClock(st, newWorld);
   updateSpecPauseButtons();
   if (SPEC) updatePaceControl(st);
+  syncTurnSeek(st);
   updateBetweenGameCountdownControl(st);
   syncAlwaysPlayOn(st);
   // An observation has arrived, so the seat is no longer a guess and the
@@ -9395,7 +9419,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // Tactics world counts down in 3s unless the viewer has picked an
     // interval by hand.
     applyBetweenGameCountdownDefault(tactics);
-    // And Max Speed: a Tactics world opens at 2 turns/s, a full game at
+    // And the speed ceiling: a Tactics world opens at 2 turns/s, a full game at
     // whatever the viewer's own pace is.
     applyWorldPaceDefault(tactics);
     const majors = st.players.filter(p => !p.is_minor && !p.is_barbarian).length;
@@ -9597,7 +9621,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         ? oneMoreTurnMarkup(st) : ``;
       // A watched result's answers are one row under its table: watchedResultMenu(), app_standings.js.
       const winnerActions = SPEC
-        ? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)
+        ? watchedResultMenu(st, `${gameStatsButton(st)}${oneMoreTurn}`)
         : `<span class="winner-actions"><button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
@@ -9609,7 +9633,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}</span>`;
-      // A watched result is two lines (turn and time; how, which civ, played by whom), then the count,
+      // A watched result is three lines (turn and time; which civ and how; won by whom), then the count,
       // then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
       const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultCount()
         : `<span class="winner-kicker">${kicker}</span>
@@ -19736,8 +19760,8 @@ if (skyNavLadder) {
 
 // How much of the picture is space rather than surface: 0 while the globe still
 // fills the stage, 1 once it is a marble among others.
-function skyDepth(radius) {
-  return Math.max(0, Math.min(1, (SKY_SURFACE - radius) / (SKY_SURFACE - skyOpenRadius())));
+function skyDepth(radius, start = SKY_SURFACE) {
+  return Math.max(0, Math.min(1, (start - radius) / (start - skyOpenRadius())));
 }
 // Who has finished what. A project is permanent, so this is the standing state
 // of the sky rather than anything that happened this turn.
@@ -19839,9 +19863,10 @@ function skyLabelRank(body) {
 // span the neighbourhood fades in.
 let SKY_STAR_BUCKETS = null;
 function drawSkyStars(depth, radius) {
+  // Zooming out shrinks the projected neighbourhood. Fade the backdrop as
+  // its radius falls from twice the visible span to one span.
   const bubble = SKY_BUBBLE_LY * LIGHT_YEAR * radius;
-  const real = knowsNeighbourhood() ? skyFade(bubble, 22, 120) : 0;
-  const shown = depth * (1 - real);
+  const shown = knowsNeighbourhood() ? depth * skyFade(bubble / skyStageSpan(), 1, 2) : depth;
   if (shown <= .01) return;
   if (!SKY_STAR_BUCKETS) {
     SKY_STAR_BUCKETS = [.275, .425, .575, .725].map(alpha => ({alpha, stars: []}));
@@ -24718,7 +24743,8 @@ function drawPlanetMap() {
   // chart is a sheet, not a ball in space: nothing of the sky — stars here,
   // and the bodies, orbits, satellites and launches in `drawPlanetSky` — is
   // ever painted over or around it.
-  const depth = skyDepth(radius);
+  // Start the background stars a little before the scale appears at 96px.
+  const depth = skyDepth(radius, 120);
   if (depth > 0 && !camera.chart) drawSkyStars(depth, radius);
 
   // Everything that belongs to the Earth is painted through one camera. On a
@@ -26926,7 +26952,7 @@ function victoryMeter(victory, metric, progress) {
     // The launch dots are a useful checklist before the expedition leaves.
     // Once it has, leaving all four lit makes an active race look frozen. The
     // host's World Rankings points now give this half a real moving meter.
-    const race = done >= launches
+    const race = expeditionLaunched(metric)
       ? `<span class="victory-half">${bar(100 * (+metric.distance || 0) / distanceTarget)}</span>`
       : `<span class="victory-dots">${dots}</span>`;
     return `<div class="victory-meter split"><span class="victory-half">` +
@@ -26947,7 +26973,7 @@ function victoryValue(victory, metric) {
     // The launches are the dots beside this number, so the number itself is
     // the tree they all wait on — until the last ship is away and the only
     // thing left moving is the distance to the exoplanet.
-    return metric.projects >= metric.project_target
+    return expeditionLaunched(metric)
       ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
       : `${metric.techs || 0}/${metric.tech_total || 0}`;
   }
@@ -26974,12 +27000,23 @@ function victoryTrackerSubheading(victory) {
   return `Turns: ${reportedTurn()}/${turnCapLabel()}`;
 }
 
+// Only the four-launch race ends with an expedition. The five-launch race
+// ends on Mars. Distance can still be zero on the launch turn.
+function expeditionLaunched(metric) {
+  return (+metric.project_target || 4) === 4 && +metric.projects >= 4;
+}
+
+function expeditionRate(metric) {
+  return Number.isFinite(metric.speed) && metric.speed >= 0 ? compactStat(metric.speed) : "";
+}
+
 function victoryTrackerStats(victory, metric) {
   if (victory === "science") {
-    const target = +metric.project_target || 4;
-    return +metric.projects >= target
-      ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
-      : `${metric.projects || 0}/${target}`;
+    if (!expeditionLaunched(metric)) return `${metric.projects || 0}/${+metric.project_target || 4}`;
+    const rate = expeditionRate(metric);
+    if (!rate) return victoryValue(victory, metric);
+    return `<span class="victory-rate">${rate}LYpT</span> ` +
+      `${compactStat(metric.distance)}<span class="victory-target">/${compactStat(metric.distance_target)}</span>ly`;
   }
   const share = victory === "domination" ? victoryCityShare(metric)
     : victory === "religious" ? victoryReligionCityShare(metric) : "";
@@ -27025,12 +27062,10 @@ function victoryDescription(victory, metric, team = false) {
   if (victory === "science") {
     const tree = `${metric.techs || 0} of ${metric.tech_total || 0} technologies researched`;
     const launches = `${metric.projects || 0} of ${metric.project_target || 4} space-race missions launched`;
-    if (metric.projects >= metric.project_target) {
-      const speed = Number(metric.speed);
-      const rate = Number.isFinite(speed)
-        ? ` · ${compactStat(Math.max(0, speed))} light-years per turn`
-        : "";
-      return `${tree} · ${compactStat(metric.distance)} of ${compactStat(metric.distance_target)} light-years travelled${rate}`;
+    if (expeditionLaunched(metric)) {
+      const rate = expeditionRate(metric);
+      return `${tree} · ${compactStat(metric.distance)} of ${compactStat(metric.distance_target)} light-years travelled` +
+        (rate ? ` · ${rate} light-years per turn` : "");
     }
     return `${tree} · ${launches}`;
   }
@@ -27334,18 +27369,6 @@ function hudTurnPlate() {
   // is played at (operator 2026-10-14: "Difficulty/Speed: Lv 6 / Online"),
   // read off the host game's export like its speed.
   const liveLevel = livePause.available ? difficultyLevel(state.difficulty) : null;
-  const paceSelect = document.getElementById("specspeed");
-  const paceOption = paceSelect?.selectedOptions[0];
-  const watchPace = SPEC ? paceOption?.textContent.trim() || "Max" : "Manual";
-  const watchPaceOptions = SPEC && paceSelect
-    ? [...paceSelect.options].map(option =>
-        `<option value="${escapeAttr(option.value)}"${option.value === paceOption?.value ? " selected" : ""}>` +
-        `${escapeAttr(option.textContent.trim())}</option>`).join("")
-    : "";
-  const watchPaceValue = SPEC
-    ? `<span class="turn-pace-choice"><select data-hud-pace title="Change max speed" ` +
-      `aria-label="Max speed">${watchPaceOptions}</select><span class="turn-pace-caret" aria-hidden="true">⌄</span></span>`
-    : `<b>${watchPace}</b>`;
   // The map first, as the lobby names it: how many civilizations were dealt
   // and on which script ("4P Pangaea"). The dealt count includes the fallen.
   const dealtCivs = state.players.filter(p => !p.is_minor && !p.is_barbarian).length;
@@ -27426,7 +27449,6 @@ function hudTurnPlate() {
     : ``;
   const plateLabel = `${context}; ${ageLabel}; turn ${turn} of ${turnCap}; ` +
     (liveTime ? `live time ${liveTime.spoken}; ` : ``) +
-    `max speed ${watchPace}; ` +
     `map ${mapRowValue}; ` +
     (liveLevel ? `difficulty level ${liveLevel.level}, ${liveLevel.name}; ` : ``) +
     `game speed ${speedName}; ` +
@@ -27447,10 +27469,9 @@ function hudTurnPlate() {
     `<span>${label}</span><b>${escapeAttr(value)}</b></div>` +
     (record ? `<div class="turn-mode-record" title="${escapeAttr(title)}"><b>${escapeAttr(record)}</b></div>` : ``);
   // The stopwatch is the plate's own top section, above the age (operator
-  // 2026-10-14). Max Speed sits directly under it (2026-11-09, restored after
-  // a 2026-11-15 detour under the counter), then the map, level and speed,
-  // game settings too (2026-11-24: "should be more highly visible"). Mode and
-  // POV stay below the turn counter.
+  // 2026-10-14), then the map, level and speed, which are game settings
+  // (2026-11-24: "should be more highly visible"). Mode and POV stay below the
+  // turn counter. The speed ceiling stands in the deck (2026-12-30).
   return `<section class="victory-turn${liveTimeText !== null ? " has-live-time" : ""}" ` +
     `title="${escapeAttr(context)}" aria-label="${escapeAttr(plateLabel)}">` +
     hudFoldButton("turnplate", "turn box", "turn-plate-fold") +
@@ -27460,7 +27481,6 @@ function hudTurnPlate() {
         `<b><span data-live-time>${liveTimeText}</span>` +
         `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`
       : ``) +
-    `<div class="turn-setting turn-pace-line"><span>Max Speed:</span>${watchPaceValue}</div>` +
     `<div class="turn-setting turn-setup-line" title="${escapeAttr(setupTitle)}"><b>${escapeAttr(setupLine)}</b></div>` +
     `<span class="turn-era">${ageLabel}</span>` +
     `<div class="${turnCountClasses}"><span class="turn-label">Turn</span>` +
@@ -27832,7 +27852,7 @@ function playerHudStats(player, rank) {
     averageRow("food", "FOOD", player.avg_food_surplus, "Average food surplus", true, ` · ${exactStat(y.food)} Food per turn in all`),
     p10HappinessRow("p10_happiness", player),
     averageRow("happiness", "HAP", player.avg_amenity_surplus, "Average happiness"),
-    ["production", "PROD", y.production, `Production: ${exactStat(y.production)} per turn`],
+    productionRow("production", player), productionRow("production_effective", player), // app_standings.js
     ["science", "SCI", y.science, `Science: ${exactStat(y.science)} per turn`],
     ["culture", "CUL", y.culture, `Culture: ${exactStat(y.culture)} per turn`],
     ["tourism", "TOUR", player.tourism_per_turn,
@@ -28297,8 +28317,8 @@ function drawPlayerHud() {
       // Every cell the jersey plate runs under says so, so its type can take
       // the jersey's ink whichever column the viewer has stood there.
       const rowCell = (column, index) => jersey && index >= jersey.first && index <= jersey.last
-        ? cellMarkup(column).replace("data-hud-col=", "data-hud-jersey data-hud-col=")
-        : cellMarkup(column);
+        ? explainedCell(column, cellMarkup(column)).replace("data-hud-col=", "data-hud-jersey data-hud-col=")
+        : explainedCell(column, cellMarkup(column)); // app_standings.js
       // A grid line named `auto` is the row's own padding edge, which is how
       // a flush plate reaches the corner.
       const jerseyStyle = jersey
@@ -28332,7 +28352,7 @@ function drawPlayerHud() {
   // open snaps the menu shut before a pick can land. Hold the repaint while
   // that select is focused; the ribbon's focusout listener catches it up.
   if (html === hudHtml || hudLayoutGesture?.name === "players" || playerHudColumnGesture
-      || playerHudReorderGesture || hudPaceHeldOpen()) {
+      || playerHudReorderGesture || hudFogHeldOpen()) {
     reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
     return;
   }
@@ -28511,15 +28531,15 @@ function playerHudCityRows(player, cities, hidden, visibleColumns) {
         `<span class="diplomacy-civ">${name}${capital ? " ♛" : ""}</span></span></button>`;
     const cell = column => {
       if (column.key === "plan" && production)
-        return `<span class="diplomacy-identity hud-city-plan" data-hud-col="plan">` +
-          `<span class="diplomacy-identity-field diplomacy-strategy" title="${name} is building ${escapeAttr(production)}">` +
+        return `<span class="diplomacy-identity hud-city-plan" data-hud-col="plan" data-hud-of-city="${city.id}">` +
+          `<span class="diplomacy-identity-field diplomacy-strategy" data-tip="${name} is building ${escapeAttr(production)}">` +
           `<span class="ai-plan">${escapeAttr(production)}</span></span></span>`;
       if (column.block !== "stats") return blank(column);
       const stat = playerHudCityStat(city, column.key);
       if (!stat) return blank(column);
       const [figure, title] = stat;
       return `<span class="ribbon-stat ${column.key} hud-city-stat" data-hud-col="${column.key}" ` +
-        `title="${escapeAttr(title)}"><b>${figure}</b></span>`;
+        `data-hud-civ="${player.id}" data-hud-of-city="${city.id}" data-tip="${escapeAttr(title)}"><b>${figure}</b></span>`;
     };
     const cells = [];
     for (let index = 0; index < visibleColumns.length; index++) {
@@ -28554,8 +28574,7 @@ function playerHudCityStat(city, key) {
   if (key === "population")
     return [ribbonStat(city.pop), `${name} · population ${exactStat(city.pop)}`];
   if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) {
-    const value = playerHudCityFigure(city.yields?.[key]);
-    const label = titleCase(key);
+    const value = playerHudCityYield(city, key), label = titleCase(playerHudYieldName(key)); // app_standings.js
     return value === null ? fogged(label)
       : [ribbonStat(value), `${name} · ${label}: ${exactStat(value)} per turn`];
   }
@@ -28733,22 +28752,17 @@ hudRibbon.addEventListener("change", ev => {
   const fog = ev.target.closest?.("[data-hud-fog]");
   if (fog) {
     chooseTacticsFog(fog.value === "1");
+    // The pick has landed, so nothing is holding the menu open any more —
+    // release the focus hold so the standings resume repainting immediately
+    // rather than staying frozen until the viewer happens to click elsewhere.
     fog.blur();
-    return;
   }
-  const pace = ev.target.closest?.("[data-hud-pace]");
-  if (!pace) return;
-  chooseWatchPace(pace.value);
-  // The pick has landed, so nothing is holding the menu open any more —
-  // release the focus hold so the standings resume repainting immediately
-  // rather than staying frozen until the viewer happens to click elsewhere.
-  pace.blur();
 });
-// Focus on the watch-pace select holds the standings repaint (drawPlayerHud)
+// Focus on the fog select holds the standings repaint (drawPlayerHud)
 // so the open menu's anchor survives the next snapshot. The moment focus
 // leaves it, paint whatever those held snapshots changed.
 hudRibbon.addEventListener("focusout", ev => {
-  if (ev.target.closest?.("[data-hud-pace], [data-hud-fog]") && state) drawPlayerHud();
+  if (ev.target.closest?.("[data-hud-fog]") && state) drawPlayerHud();
 });
 hudRibbon.addEventListener("mousedown", ev => {
   if (ev.button !== 0) return;
@@ -29126,7 +29140,7 @@ function tradeItemIcon(item) {
 function dealTerms(items, kind) {
   if (!items) return [];
   const terms = [];
-  if (+items.gold > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold)} Gold</span>`);
+  if (+items.gold > 0) terms.push(`<span class="term ${kind}">🪙 ${exactStat(items.gold)} Gold</span>`);
   if (+items.gold_per_turn > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold_per_turn)} Gold a turn for 30 turns</span>`);
   if (+items.diplomatic_favor > 0) terms.push(`<span class="term ${kind}">⚜ ${compactStat(items.diplomatic_favor)} Favor</span>`);
   for (const [resource, amount] of Object.entries(items.resources || {})) {
@@ -29137,6 +29151,8 @@ function dealTerms(items, kind) {
   for (const [work, amount] of Object.entries(items.great_works || {})) {
     terms.push(`<span class="term ${kind}">${tradeItemIcon(work)} ${amount} ${workKindWords(work, amount)}</span>`);
   }
+  for (const city of items.cities || []) terms.push(`<span class="term ${kind}">🏙 ${dealCityName(city)}</span>`);
+  if (items.captured_spies?.length) terms.push(`<span class="term ${kind}">◈ ${items.captured_spies.length} captured Spy</span>`);
   if (items.open_borders) terms.push(`<span class="term ${kind}">🗺 Open Borders for 30 turns</span>`);
   return terms;
 }
@@ -29159,9 +29175,9 @@ function closeTrade() {
   if (panel) panel.classList.remove("open");
 }
 
-async function acceptQuickDeal(index) {
-  if (tradeBusy || !state || !Array.isArray(state.quick_deals)) return;
-  const deal = state.quick_deals[index];
+async function acceptQuickDeal(index, list = "quick_deals") {
+  if (tradeBusy || !state || !Array.isArray(state[list])) return;
+  const deal = state[list][index];
   if (!deal) return;
   tradeBusy = true;
   try {
@@ -29179,31 +29195,33 @@ function drawQuickDeals() {
   const list = document.getElementById("tradelist");
   const balance = document.getElementById("tradebalance");
   if (!list || !balance) return;
-  const all = Array.isArray(state.quick_deals) ? state.quick_deals : [];
-  const visible = all.map((deal, index) => ({deal, index})).filter(({deal}) =>
-    tradeFilter === "all" || deal.direction === tradeFilter || deal.category === tradeFilter);
+  const parts = dealsByPart(tradeFilter), fair = parts.fair.length, priced = parts.dear.length + parts.later.length;
   document.querySelectorAll(".trade-filter").forEach(button =>
     button.classList.toggle("active", button.dataset.filter === tradeFilter));
-  document.getElementById("tradecount").textContent = `${visible.length} ${visible.length === 1 ? "offer" : "offers, the best for you first"}`;
+  document.getElementById("tradecount").textContent =
+    `${fair} good for both${fair > 1 ? ", the best for you first" : ""}${priced ? ` · ${priced} more at their price` : ""}`;
   balance.innerHTML = `<span>🪙 ${compactStat(state.me.gold)} Gold</span> ` +
     `<span>⚜ ${compactStat(state.me.diplomatic_favor || 0)} Favor</span>`;
-  if (!visible.length) {
-    list.innerHTML = `<div class="trade-empty"><b>No ${tradeFilter === "all" ? "" : tradeFilter.replace("_", " ") + " "}deal that both sides would accept right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`;
-    return;
-  }
-  list.innerHTML = visible.map(({deal, index}) => {
-    const partner = state.players[deal.partner] || {civ:"Unknown civilization"};
-    const give = dealTerms(deal.offer, "give");
-    const get = dealTerms(deal.request, "get");
-    const direction = deal.direction === "sell" ? "Sell" : "Buy";
-    return `<article class="quick-deal">
+  const cards = {never: pricelessLines};
+  const card = row => row.list === "asking_prices" ? askingPriceCard(row, tradeBusy) : quickDealCard(row);
+  const html = DEAL_PARTS.filter(part => parts[part.id].length).map(part =>
+    (part.title ? `<div class="deal-part"><b>${part.title}</b> <span>${part.note}</span></div>` : "") +
+    (cards[part.id] || (rows => rows.map(card).join("")))(parts[part.id])).join("");
+  list.innerHTML = (fair ? "" : `<div class="trade-empty"><b>No ${tradeFilter === "all" ? "" : tradeFilter.replace("_", " ") + " "}deal that both sides would gain by right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`) + html;
+}
+
+function quickDealCard({deal, index}) {
+  const partner = state.players[deal.partner] || {civ:"Unknown civilization"};
+  const give = dealTerms(deal.offer, "give");
+  const get = dealTerms(deal.request, "get");
+  const direction = deal.direction === "sell" ? "Sell" : deal.direction === "swap" ? "Swap for" : "Buy";
+  return `<article class="quick-deal">
       <div class="deal-icon">${tradeItemIcon(deal.item)}</div>
       <div class="deal-main"><div class="deal-name">${direction} ${workKindWords(deal.item)}</div>
         <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · <span class="mutual-gain" title="How much more, in Gold, each side values what it gets than what it gives">gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}</span></div>
         <div class="deal-terms">${give.join(" ")} <span class="term-arrow">→</span> ${get.join(" ")}</div></div>
       <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button></div>
     </article>`;
-  }).join("");
 }
 
 // ------------------------------------------------------------ empire panel
@@ -29444,8 +29462,8 @@ function drawLaunchBar() {
   if (hooks && nextHooks !== launchHooksHtml) { launchHooksHtml = nextHooks; hooks.innerHTML = nextHooks; }
   setLaunchBadge("diplomacybtn", legalFor("accept_deal").length,
     "Diplomacy — leaders, agendas, war and peace");
-  setLaunchBadge("tradebtn", Array.isArray(state.quick_deals) ? state.quick_deals.length : 0,
-    "Quick Deals — every mutually acceptable offer");
+  setLaunchBadge("tradebtn", dealsByPart().fair.length,
+    "Quick Deals — what every rival would trade, and its price");
   const rankings = document.getElementById("rankingsbtn");
   const pressed = rankingsReportOpen ? "true" : "false";
   if (rankings && rankings.getAttribute("aria-pressed") !== pressed) rankings.setAttribute("aria-pressed", pressed);
@@ -32660,7 +32678,7 @@ function geneChipHtml(gene) {
       (typeof gene.p_helps === "number" ? ` · ${gene.p_helps}% likely to help` : "") +
       (typeof gene.rank === "number" ? ` · ranked #${gene.rank}` : ""));
   }
-  if (gene.armed) facts.push("off by default; we turned it on for games of the real Civilization VI");
+  if (gene.armed) facts.push("off by default; CIVVIS turns it on for games of the real Civilization VI");
   const helps = typeof gene.p_helps === "number" ? gene.p_helps >= 90 : gene.verdict === "helps";
   const cls = gene.armed ? " armed" : helps ? " helps" : gene.verdict === "hurts" ? " hurts" : "";
   const figure = effect === null ? "" : `<small>${signed(effect)}</small>`;
@@ -32717,7 +32735,7 @@ function drawGeneProgram() {
   sum.title = `${inForce.length} ${inForce.length === 1 ? "gene is" : "genes are"} steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
-      `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
+      `Prince self-play results. CIVVIS turns on ${armed.length} more for real Civ VI games.`
     : `Each gene is one named rule. ${base.length} are playing here, most chosen by Prince self-play results.`;
   const unit = `Win-rate points: how much more often players with the gene on won` +
     (seats ? `, over ${seats.toLocaleString("en-US")} players in self-play games at Prince (six CIVVIS players a game, no Firaxis AI)` : "") +
@@ -38937,8 +38955,8 @@ function cycleUnit(step) {
 // Civilization VI's own key map, for the seat a person is holding.
 //
 // The operator asked for a deliberately small fixed map, and that is what a
-// *spectator* still gets: the lenses, the map tack, the overlays and the
-// fullscreen chart, marked `spectator` below. Watching a simulation there is
+// *spectator* still gets: the turn arrows and the lenses, map tack, overlays
+// and fullscreen chart marked `spectator` below. Watching a simulation there is
 // nothing to fortify and no turn to end, so a long map there would be a list
 // of keys that do nothing.
 //
@@ -38991,11 +39009,9 @@ const CIVVIS_SHORTCUTS = [
   {id: "NextCity", key: "]", run: () => cycleCity(1)},
   {id: "PrevCity", key: "[", run: () => cycleCity(-1)},
   {id: "CapitalCity", key: "\\", run: () => goToCapital()},
-  // The arrows were this client's city pair before the rest of the map
-  // arrived, and `docs/CIV6_KEYBINDINGS.md` has published them for months.
-  // They stay beside the bracket pair rather than being taken away.
-  {id: "PreviousCity", key: "ArrowLeft", run: () => cycleCity(-1)},
-  {id: "NextCityArrow", key: "ArrowRight", run: () => cycleCity(1)},
+  // The arrows step through turns while watching and cities while playing.
+  {id: "PreviousCity", key: "ArrowLeft", seek: -1, run: () => cycleCity(-1)},
+  {id: "NextCityArrow", key: "ArrowRight", seek: 1, run: () => cycleCity(1)},
   // ---- the screens behind the launch bar --------------------------------
   {id: "ToggleTechTree", key: "t", run: () => openTree("techs")},
   {id: "ToggleCivicsTree", key: "c", run: () => openTree("civics")},
@@ -39082,6 +39098,14 @@ document.addEventListener("keydown", ev => {
 
   const binding = bindingFor(ev);
   if (binding) {
+    if (SPEC && binding.seek) {
+      if (!state?.trail || ev.defaultPrevented || ev.isComposing || document.activeElement?.isContentEditable) return;
+      const button = document.querySelector(`#seek-row button[data-seek="${binding.seek}"]`);
+      if (!button || button.disabled) return;
+      ev.preventDefault();
+      if (!ev.repeat) button.click();
+      return;
+    }
     if ((SPEC || debuggerView() || window.civvisSeatLookOnly) && !binding.spectator) return;
     // The arrows scroll a page by default; the board owns its selected keys.
     ev.preventDefault();

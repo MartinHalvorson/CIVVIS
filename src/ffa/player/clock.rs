@@ -3,6 +3,7 @@
 //! one normal move-to order. Never join turns, cross an undiscovered tile
 //! or request an endpoint that a single action cannot reach this turn.
 use super::{Action, AdvancedAi, Ai, Game};
+use civvis::ai::VictoryTarget;
 
 fn join(g: &Game, pid: usize, orders: &[Action]) -> Option<(Action, usize)> {
     let Action::Move { unit, .. } = *orders.first()? else {
@@ -43,7 +44,7 @@ fn join(g: &Game, pid: usize, orders: &[Action]) -> Option<(Action, usize)> {
 // On a peaceful turn, bring forward work we can complete. Keep the steps
 // leading to each job together, in the original order. Replaying the whole
 // turn below checks prerequisites, including other units vacating a tile.
-fn schedule(g: &Game, pid: usize, orders: &mut [Action]) {
+fn schedule(g: &Game, pid: usize, orders: &mut [Action], target: Option<VictoryTarget>) {
     use std::collections::{BTreeMap, BTreeSet};
 
     if g.at_war_with_a_major(pid)
@@ -68,6 +69,7 @@ fn schedule(g: &Game, pid: usize, orders: &mut [Action]) {
     enum Priority {
         Found,
         Decision,
+        Victory,
         Work,
         Project,
         Route,
@@ -80,6 +82,20 @@ fn schedule(g: &Game, pid: usize, orders: &mut [Action]) {
     for order in orders.iter() {
         let (unit, priority) = match *order {
             Action::FoundCity { unit } => (unit, Found),
+            // A charged unit at its destination can still miss every
+            // chance to act behind several dozen unrelated walks.
+            Action::Spread { unit }
+                if target == Some(VictoryTarget::Religion)
+                    && g.players[pid].religion.is_some()
+                    && g.units
+                        .get(&unit)
+                        .is_some_and(|u| u.religion == g.players[pid].religion) =>
+            {
+                (unit, Victory)
+            }
+            Action::PerformConcert { unit } if target == Some(VictoryTarget::Culture) => {
+                (unit, Victory)
+            }
             Action::Improve { unit, .. }
             | Action::ImproveBeside { unit, .. }
             | Action::RepairImprovement { unit } => (unit, Work),
@@ -135,6 +151,8 @@ fn schedule(g: &Game, pid: usize, orders: &mut [Action]) {
         }
         Action::Move { unit, .. }
         | Action::MoveTo { unit, .. }
+        | Action::Spread { unit }
+        | Action::PerformConcert { unit }
         | Action::FoundCity { unit }
         | Action::Fortify { unit }
         | Action::Improve { unit, .. }
@@ -189,7 +207,7 @@ pub(super) fn fit(g: &mut Game, pid: usize, ai: &mut AdvancedAi, limit: usize) {
         .map(|(_, a)| a.clone())
         .collect::<Vec<_>>();
     super::cards::reduce(&mut rest);
-    schedule(g, pid, &mut rest);
+    schedule(g, pid, &mut rest, ai.victory_target());
     // A civic noticed a turn late may have opened the planner's copy
     // for free. Fitting the same edits on this board must not pay Gold
     // and thereby invent a new civic turn for the final confirmation.
@@ -204,6 +222,77 @@ pub(super) fn fit(g: &mut Game, pid: usize, ai: &mut AdvancedAi, limit: usize) {
 mod tests {
     use super::super::tests::situation;
     use super::*;
+
+    #[test]
+    fn budget_includes_the_walk_and_the_spread_of_our_own_religion() {
+        let mut g = situation();
+        let scout = g.spawn_unit("scout", 0, (3, 10));
+        let unit = g.spawn_unit("missionary", 0, (12, 11));
+        g.players[0].religion = Some("buddhism".into());
+        g.units.get_mut(&unit).unwrap().religion = Some("buddhism".into());
+        let routine = Action::Move {
+            unit: scout,
+            to: (4, 10),
+        };
+        let approach = Action::Move { unit, to: (13, 11) };
+        let spread = Action::Spread { unit };
+        let original = [routine.clone(), approach.clone(), spread.clone()];
+        let mut v = g.player_decision_view(0);
+        let mut plan = original.clone();
+        schedule(&v, 0, &mut plan, Some(VictoryTarget::Science));
+        assert_eq!(plan, original);
+        schedule(&v, 0, &mut plan, Some(VictoryTarget::Religion));
+        assert_eq!(plan, [approach, spread.clone(), routine]);
+        let start = v.log.len();
+        assert!(replay(&mut v, 0, &plan, start + 2));
+        assert_eq!(v.log.since(start).nth(1).unwrap().1, spread);
+
+        let mut plan = original.clone();
+        g.units.get_mut(&unit).unwrap().religion = Some("islam".into());
+        schedule(&g, 0, &mut plan, Some(VictoryTarget::Religion));
+        assert_eq!(plan, original);
+    }
+
+    #[test]
+    fn a_ready_concert_can_use_the_last_input_but_never_overrides_a_battle() {
+        let mut g = situation();
+        let city = g.city_at((14, 11)).unwrap();
+        let pos = (14, 12);
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.owner_city = Some(city);
+        tile.district = Some(civvis::name!("campus"));
+        let campus = g.cities.get_mut(&city).unwrap();
+        campus.districts.insert(civvis::name!("campus"), pos);
+        campus.buildings.push(civvis::name!("university"));
+        let unit = g.spawn_unit("rock_band", 0, pos);
+        g.units
+            .get_mut(&unit)
+            .unwrap()
+            .promotions
+            .insert(civvis::name!("reggae_rock"));
+        let scout = g.spawn_unit("scout", 0, (3, 10));
+        let routine = Action::Move {
+            unit: scout,
+            to: (4, 10),
+        };
+        let show = Action::PerformConcert { unit };
+        let original = [routine.clone(), show.clone()];
+        let mut plan = original.clone();
+        let mut v = g.player_decision_view(0);
+        schedule(&v, 0, &mut plan, Some(VictoryTarget::Religion));
+        assert_eq!(plan, original);
+        schedule(&v, 0, &mut plan, Some(VictoryTarget::Culture));
+        assert_eq!(plan, [show.clone(), routine]);
+        let start = v.log.len();
+        assert!(replay(&mut v, 0, &plan, start + 1));
+        assert_eq!(v.log.since(start).next().unwrap().1, show);
+
+        g.at_war.insert((0, 1));
+        let mut plan = original.clone();
+        schedule(&g, 0, &mut plan, Some(VictoryTarget::Culture));
+        assert_eq!(plan, original);
+    }
+
     #[test]
     fn shortening_a_turn_cannot_invent_a_paid_policy_window() {
         use civvis::{game::PlanningRole, name, setup::GameSpeed, strategies};
@@ -320,11 +409,11 @@ mod tests {
             },
             next.clone(),
         ];
-        schedule(&g, 0, &mut orders);
+        schedule(&g, 0, &mut orders, None);
         assert_eq!(orders[0], next);
         orders.rotate_left(1);
         g.players[0].research = Some("mining".into());
-        schedule(&g, 0, &mut orders);
+        schedule(&g, 0, &mut orders, None);
         assert_eq!(orders[2], next);
     }
 
@@ -353,7 +442,7 @@ mod tests {
         ];
         assert!(join(&g, 0, &plan).is_none());
         let mut work = plan.clone();
-        schedule(&g, 0, &mut work);
+        schedule(&g, 0, &mut work, None);
         assert_eq!(work, plan);
     }
 
@@ -369,7 +458,7 @@ mod tests {
         };
         let route = Action::TradeRoute { unit, city };
         let mut ready = [walk.clone(), route.clone()];
-        schedule(&g, 0, &mut ready);
+        schedule(&g, 0, &mut ready, None);
         assert_eq!(ready, [route.clone(), walk.clone()]);
         for before in [
             Action::TransferTrader { unit, city: to },
@@ -381,12 +470,12 @@ mod tests {
         ] {
             let plan = [walk.clone(), before, route.clone()];
             let mut kept = plan.clone();
-            schedule(&g, 0, &mut kept);
+            schedule(&g, 0, &mut kept, None);
             assert_eq!(kept, plan);
         }
         g.units.get_mut(&unit).unwrap().moves_left = 0.;
         let mut idle = [walk.clone(), route.clone()];
-        schedule(&g, 0, &mut idle);
+        schedule(&g, 0, &mut idle, None);
         assert_eq!(idle, [walk, route]);
     }
 
@@ -410,11 +499,11 @@ mod tests {
             item: item.clone(),
         };
         let mut work = [walk.clone(), future.clone(), produce.clone()];
-        schedule(&g, 0, &mut work);
+        schedule(&g, 0, &mut work, None);
         assert_eq!(work, [produce.clone(), walk.clone(), future.clone()]);
         g.cities.get_mut(&city).unwrap().queue.push(item);
         let mut work = [walk.clone(), future.clone(), produce.clone()];
-        schedule(&g, 0, &mut work);
+        schedule(&g, 0, &mut work, None);
         assert_eq!(work, [walk, future, produce]);
     }
 
@@ -430,7 +519,7 @@ mod tests {
         let use_person = Action::RetireGreatPerson { unit };
         let plan = [walk.clone(), destination.clone(), use_person.clone()];
         let mut safe = plan.clone();
-        schedule(&g, 0, &mut safe);
+        schedule(&g, 0, &mut safe, None);
         assert_eq!(safe, [destination, use_person, walk]);
         for attack in [
             Action::DeclareWar { player: 1 },
@@ -442,12 +531,12 @@ mod tests {
             let mut fight = plan.to_vec();
             fight.push(attack);
             let original = fight.clone();
-            schedule(&g, 0, &mut fight);
+            schedule(&g, 0, &mut fight, None);
             assert_eq!(fight, original);
         }
         g.at_war.insert((0, 1));
         let mut busy = plan.clone();
-        schedule(&g, 0, &mut busy);
+        schedule(&g, 0, &mut busy, None);
         assert_eq!(busy, plan);
     }
 
@@ -478,7 +567,7 @@ mod tests {
             approach.clone(),
             plant.clone(),
         ];
-        schedule(&g, 0, &mut actions);
+        schedule(&g, 0, &mut actions, None);
         assert_eq!(actions, [approach, plant, improve, first, last]);
     }
 }

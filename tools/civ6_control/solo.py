@@ -51,14 +51,22 @@ BACKFILL = "CivvisSoloBackfill.sql"
 # Late-LoadOrder backfill for standalone CivvisSinglePlayer so custom
 # AiOperationTypes / PerWarOperationTypes added by late-loading AI mods
 # (e.g. RHAI v5 at LoadOrder 1092-1094) are suppressed on CIVVIS engine seats.
+# Guard with NOT EXISTS because Civ VI's real AiFavoredItems PK includes
+# nullable StringVal, where SQLite treats NULL != NULL under INSERT OR IGNORE.
 _BACKFILL = """INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
 SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_PLANS', OperationType, 1, -100 FROM AiOperationTypes
-WHERE EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_PLANS');
+WHERE EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_PLANS')
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = 'CIVVIS_ENGINE_SEAT_PLANS'
+                    AND existing.Item = AiOperationTypes.OperationType);
 INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
 SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_WARS', Item, 1, -100 FROM AiFavoredItems
 WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'PerWarOperationTypes')
   AND Item IN (SELECT OperationType FROM AiOperationTypes)
-  AND EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_WARS');
+  AND EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_WARS')
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = 'CIVVIS_ENGINE_SEAT_WARS'
+                    AND existing.Item = AiFavoredItems.Item);
 """
 
 # A Steam download can finish after the companion quits. Civ VI then

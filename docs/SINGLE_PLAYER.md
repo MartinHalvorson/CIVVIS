@@ -3,9 +3,12 @@
 > **Note:** This document describes playable Single Player mode inside the
 > **CIVVIS browser simulator** ([civvis.ai/debugger](https://civvis.ai/debugger)).
 > Looking to play Single Player against CIVVIS AI inside *Sid Meier's
-> Civilization VI*? Use the free **CIVVIS AI fix** Steam Workshop mod — see
+> Civilization VI*? Subscribe to the free **CIVVIS AI fix** Steam Workshop mod
+> — normal Civ VI rules (no modded units or balance changes), fast deterministic
+> AI (not an LLM) running 100% offline inside Civ VI, proven beating Lv 8 Deity
+> with zero AI bonuses (see
 > [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
-> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md).
+> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)).
 
 CIVVIS was built AI-simulator-first, and its browser client grew up around the
 spectator: agents playing themselves, watched. The supervised exhibition now
@@ -312,6 +315,20 @@ One thing the ribbon did that the masthead had better keep doing: it was how a
 watcher took a seat. It still is — the standings table's own **Watch as**
 button on each row, which is the action the discs were posting.
 
+The transport is three rows. **New game** and **Pause** come first. The **Speed
+Ceiling** is under them: *None* plays as fast as the computer can, and every
+other choice is a cap. The last row takes the simulation to another turn:
+**−era**, **−10**, **−1**, **+1**, **+10** and **+era**. Going back puts the
+world as it was on the table and plays the same turns again from there, to the
+same result. −era goes to the first turn of the era and, from that turn, to the
+era before; +era plays until the next era begins. Whether the simulation is
+playing or paused stays as it was, and **Pause** stops a skip that is under way.
+The engine keeps the world as it stood on a few recent turns, on every
+twentieth turn and at the start of every era (`src/server/watched.rs`), so a
+long game's far past takes a moment to play up to. The buttons are not on a
+page that mirrors a live Civilization VI game, whose turns are not CIVVIS's to
+take back.
+
 ## The Empire panel
 
 Civ 6 keeps its standing decisions on a launch bar. So does this: a rail of
@@ -495,7 +512,8 @@ Two boundaries worth knowing:
 
 ## Diplomacy
 
-Quick Deals compares every trade the rivals would accept at once. The
+Quick Deals compares every trade the rivals would accept at once, and lists all
+they would sell at the least they would take, however dear. The
 Diplomacy screen (`L`) is the other half: one card per leader with their
 agenda, directional relationship state, grievances in both directions,
 missions, visibility, and the allies who would fight you if you declared war.
@@ -637,11 +655,16 @@ Game.
 ### Continue after victory
 
 At the end of a simulation, the supervisor countdown remains in charge. The
-result screen shows it with **Pause**, which keeps the result up until
-**Unpause**, and with the wait between games. Under the final standings are
-**Charts** and:
+result screen shows it with **Pause** to its right, which keeps the result up
+until **Unpause**, and then the wait between games. Under the final standings
+are, from the left:
 
-- **Last civ standing** (called *One more turn* until December 2026) resumes
+- **View Map** puts the result away so the finished map can be looked over, and
+  holds the count meanwhile. **Show Result** brings it back.
+- **Charts** opens graphs of the whole game, and holds the count until they are
+  closed.
+- **Play On: Last Civ Standing** (called *One more turn*, then *Last civ
+  standing*, until the end of December 2026) resumes
   the same map, seed, and empires with no turn limit until one civilization
   owns every city on the map. Taking every capital is not enough, nor is
   outliving every rival: the cities of city-states and Free Cities count too.
@@ -674,21 +697,22 @@ result screen shows it with **Pause**, which keeps the result up until
   army goes on to their cities and to any Free City. A survivor that has run out
   of Gold sets cities to earning it first, and a Giant Death Robot is built for a
   city that mountains and cliffs keep soldiers out of, and jumps in.
-  A team left together counts as one civilization. **Restart sim** still ends
+  A team left together counts as one civilization. **New game** still ends
   it early. The button is not offered when one civilization already owns every
   city.
-- **Always on**, to the right of **Last civ standing**, does the same after every
+- **Always on**, to the right of **Play On**, does the same after every
   game. It is off until you tick it, and the browser remembers it. The result
   still shows for the time set in **Between games**, the count reads *Last civ
   standing in* instead of *Next game in*, and at zero the same world plays on. Once
   one civilization owns every city, or after a drawn battle, the next game
   starts as usual.
-- While **Last civ standing** is chosen, by the button or by **Always on**, the
+- While **Play On** is chosen, by the button or by **Always on**, the
   standings keep their **NUK** column, the nuclear devices each civilization
   holds. At other times it is one of the first columns a narrow table drops.
+- **Next Game** starts the next world at once.
 
 Leaving the screen alone starts the next world when the count reaches zero;
-**Restart sim** starts one at once.
+**Next Game** and **New game** start one at once.
 
 A human finale retains three ways to keep the same map, seed, and empires from
 the turn on which victory was declared:

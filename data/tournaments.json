@@ -167,13 +167,13 @@
       "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
       "Victory types": "All six: Science, Culture, Domination, Religious, Diplomatic, Score",
       "Civ": "Random each game",
-      "Strategy": "Probably random among our top ~5, as in Tournament 2 (unconfirmed)",
+      "Strategy": "Probably random among CIVVIS’s top ~5, as in Tournament 2 (unconfirmed)",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI single player",
-      "Game end": "Games 1-2 conceded early by restart rules (an early city lost; science out of reach), switched off from game 3; games 3-10 played out: a victory, our elimination or turn 250",
+      "Game end": "Games 1-2 conceded early by restart rules (an early city lost; science out of reach), switched off from game 3; games 3-10 played out: a victory, CIVVIS’s elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched: 4 builds over 10 games"
     },
     "2": {
@@ -182,13 +182,13 @@
       "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
       "Victory types": "All six: Science, Culture, Domination, Religious, Diplomatic, Score",
       "Civ": "Random each game",
-      "Strategy": "Random among our top ~5 (the reason it was scrapped)",
+      "Strategy": "Random among CIVVIS’s top ~5 (the reason it was scrapped)",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI single player",
-      "Game end": "Played out: a victory, our elimination or turn 250",
+      "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched: 2 builds over 11 games"
     },
     "3": {
@@ -197,13 +197,13 @@
       "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
       "Victory types": "All six: Science, Culture, Domination, Religious, Diplomatic, Score",
       "Civ": "Random each game",
-      "Strategy": "Our best strategy for the civ drawn",
+      "Strategy": "CIVVIS’s best strategy for the civ drawn",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI single player",
-      "Game end": "Played out: a victory, our elimination or turn 250",
+      "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched: 14 builds over 30 games"
     },
     "4": {
@@ -212,13 +212,13 @@
       "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
       "Victory types": "All six: Science, Culture, Domination, Religious, Diplomatic, Score",
       "Civ": "Random each game",
-      "Strategy": "Our best strategy for the civ drawn",
+      "Strategy": "CIVVIS’s best strategy for the civ drawn",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI single player",
-      "Game end": "Played out: a victory, our elimination or turn 250",
+      "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched: 15 builds over 50 games"
     },
     "5": {
@@ -227,13 +227,13 @@
       "Players": "6: 1 CIVVIS agent + 5 Firaxis AI (planned with 2, but each of the 49 games had one)",
       "Victory types": "Games 1-25: all six (Science, Culture, Domination, Religious, Diplomatic, Score). Games 26-49: all but Diplomatic",
       "Civ": "Random each game",
-      "Strategy": "Our best strategy for the civ drawn",
+      "Strategy": "CIVVIS’s best strategy for the civ drawn",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI single player",
-      "Game end": "Played out: a victory, our elimination or turn 250",
+      "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched: 20 builds over 49 games"
     },
     "6": {
@@ -242,13 +242,13 @@
       "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
       "Victory types": "All but Diplomatic: Science, Culture, Domination, Religious, Score",
       "Civ": "Random each game",
-      "Strategy": "Our best strategy for the civ drawn",
+      "Strategy": "CIVVIS’s best strategy for the civ drawn",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI Hot Seat for games 1-7, single player from game 8",
-      "Game end": "Played out: a victory, our elimination or turn 250",
+      "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched: 6 builds over games 8-25"
     },
     "7": {
@@ -263,7 +263,7 @@
       "Turn limit": "250",
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI single player",
-      "Game end": "Played out: a victory, our elimination or turn 250",
+      "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched; Claude Opus 5.5 reviews every game, and a mistake it finds in several games is fixed in code and switched on, so the agent improves during the tournament"
     },
     "8": {
@@ -272,13 +272,13 @@
       "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
       "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
       "Civ": "Random each game, every civ equally likely",
-      "Strategy": "Our best strategy for the civ drawn and the victories allowed",
+      "Strategy": "CIVVIS’s best strategy for the civ drawn and the victories allowed",
       "Map": "Continents, Small, 9 city-states (6P); Pangaea, Duel, 3 city-states (2P); a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI single player",
-      "Game end": "Played out: a victory, our elimination or turn 250",
+      "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched"
     },
     "9": {
@@ -294,7 +294,7 @@
       "Ruleset": "Gathering Storm",
       "Played in": "Civ VI Hot Seat, both CIVVIS seats unattended",
       "Game end": "Played out: a victory, or both CIVVIS agents eliminated (all four seats left are then the AI under test)",
-      "CIVVIS agent": "The newest build when each game launched, with the rules it plays our single-player games by; no AI bonuses"
+      "CIVVIS agent": "The newest build when each game launched, with the rules it plays Single Player games by; no AI bonuses"
     }
   },
   "videos": {
@@ -305,7 +305,7 @@
   "mod_test": {
   "name": "CIVVIS AI fix",
   "description": "CIVVIS AI fix",
-  "idea": "How hard is a table of rivals playing CIVVIS AI fix, our free Steam Workshop mod? One no-cheat CIVVIS agent plays five rivals running the mod (at Prince or Deity) — so when the agent loses, the Workshop mod won.",
+  "idea": "How hard is a table of opponents playing CIVVIS AI fix, the free Steam Workshop mod? One no-cheat CIVVIS agent plays five opponents running the mod (at Prince or Deity) — so when the agent loses, the Workshop mod won.",
   "conditions": "6P Continents Online, 1 CIVVIS + 5 AI on the mod, every victory",
   "since": "2026-12-22",
   "mods": [
@@ -332,7 +332,7 @@
       "series_size": 30,
       "match": {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"},
       "end": "civvis-20261119T223800Z",
-      "note": "Scrapped: civ and strategy were both picked at random (a strategy from roughly our top 5), not a random civ playing our best strategy for it."
+      "note": "Scrapped: civ and strategy were both picked at random (a strategy from roughly CIVVIS’s top 5), not a random civ playing CIVVIS’s best strategy for it."
     },
     {
       "name": "Lv 8 Deity 30-game series, best strategy per civ",
@@ -340,12 +340,12 @@
       "start": "civvis-20261119T223800Z",
       "series_size": 30,
       "match": {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"},
-      "note": "A random civ playing our best strategy for that civ (the fix for Tournament 2).",
+      "note": "A random civ playing CIVVIS’s best strategy for that civ (the fix for Tournament 2).",
       "end": "civvis-20261120T045254Z"
     },
     {
       "name": "Lv 8 Deity 50-game series, best strategy per civ",
-      "idea": "A random civ each game, playing our best strategy for that civ, over 50 games.",
+      "idea": "A random civ each game, playing CIVVIS’s best strategy for that civ, over 50 games.",
       "conditions": "Lv 8 6P Continents Online",
       "start": "civvis-20261120T045254Z",
       "series_size": 50,
@@ -366,7 +366,7 @@
       "name": "Lv 4 to Lv 8 against the Firaxis AI, 1 CIVVIS agent + 5 AI",
       "benchmark": true,
       "description": "Official Benchmark",
-      "idea": "How often do we beat each Firaxis level? One CIVVIS agent against five Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4 to Lv 7. Half of each level’s games allow the Diplomatic victory. Claude Opus 5.5 reviews every game, and a mistake that recurs is fixed in code.",
+      "idea": "How often does CIVVIS beat each Firaxis level? One CIVVIS agent against five Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4 to Lv 7. Half of each level’s games allow the Diplomatic victory. Claude Opus 5.5 reviews every game, and a mistake that recurs is fixed in code.",
       "conditions": "Lv 8 one game in two, Lv 4-7 one in eight each, Diplomatic victory on in half, Religious victory always on; 6P Continents Online, 1 CIVVIS + 5 AI",
       "note": "Until Nov 23, 2026 its games were Lv 6, Lv 7, Lv 8 and Lv 8 in turn, all with the Diplomatic victory off.",
       "start": "civvis-t7-",
@@ -380,13 +380,13 @@
         "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
         "Victory types": "Since Nov 23, 2026, 04:43 UTC: Diplomatic allowed in half of each level’s games and off in the other half; Science, Culture, Domination, Religious and Score always on (games with the Religious victory off too are counted apart). Before: all but Diplomatic",
         "Civ": "Random each game",
-        "Strategy": "Our best strategy for the civ drawn",
+        "Strategy": "CIVVIS’s best strategy for the civ drawn",
         "Map": "Continents, Small, 9 city-states, a new map each game",
         "Game speed": "Online",
         "Turn limit": "250",
         "Ruleset": "Gathering Storm",
         "Played in": "Civ VI single player",
-        "Game end": "Played out: a victory, our elimination or turn 250",
+        "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
         "CIVVIS agent": "The newest build when each game launched; Claude Opus 5.5 reviews every game, and a mistake it finds in several games is fixed in code and switched on, so the agent keeps changing as the benchmark runs"
       }
 ,
@@ -394,7 +394,7 @@
         {
           "name": "Lv 8 Deity against the Firaxis AI, 1 CIVVIS agent + 5 AI, Diplomatic and Religious victories off",
           "description": "Lv 8 Deity, Diplomatic and Religious off",
-          "idea": "Can we win at Deity without the Diplomatic or the Religious victory? Dealt in turn with the benchmark’s games and counted apart from them.",
+          "idea": "Can CIVVIS win at Deity without the Diplomatic or the Religious victory? Dealt in turn with the benchmark’s games and counted apart from them.",
           "conditions": "Lv 8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic or Religious victory",
           "start": "civvis-t7-20261127T063345Z",
           "end": "civvis-t8-",
@@ -413,14 +413,14 @@
             "Turn limit": "250",
             "Ruleset": "Gathering Storm",
             "Played in": "Civ VI single player",
-            "Game end": "Played out: a victory, our elimination or turn 250",
+            "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
             "CIVVIS agent": "The newest build when each game launched; Claude Opus 5.5 reviews every game, and a mistake it finds in several games is fixed in code and switched on"
           }
         },
         {
           "name": "2P Pangaea Online, only Domination, Score (T9)",
           "description": "2P Pangaea Online, only Domination, Score (T9)",
-          "idea": "Can we conquer one rival? One-on-one against the Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4 to Lv 7.",
+          "idea": "Can CIVVIS conquer one rival? One-on-one against the Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4 to Lv 7.",
           "conditions": "Lv 4–8, 2P Pangaea Online, only Domination and Score",
           "start": "civvis-t9-",
           "prefix": "civvis-t9-",
@@ -441,14 +441,14 @@
             "Turn limit": "250",
             "Ruleset": "Gathering Storm",
             "Played in": "Civ VI single player",
-            "Game end": "A native victory, our elimination or the score limit",
+            "Game end": "A native victory, CIVVIS’s elimination or the score limit",
             "CIVVIS agent": "The newest verification build at launch"
           }
         },
         {
           "name": "3P Pangaea Online, only Domination, Score (T10)",
           "description": "3P Pangaea Online, only Domination, Score (T10)",
-          "idea": "Can we conquer two rivals? One CIVVIS agent against two Lv 8 Deity AI on a Duel-size Pangaea, won by Domination or Score. The leaders rotated at first; the later games were all Gran Colombia.",
+          "idea": "Can CIVVIS conquer two rivals? One CIVVIS agent against two Lv 8 Deity AI on a Duel-size Pangaea, won by Domination or Score. The leaders rotated at first; the later games were all Gran Colombia.",
           "conditions": "Lv 8, 3P Pangaea (Duel map) Online, 1 CIVVIS + 2 AI, only Domination and Score",
           "start": "civvis-t9-20261203T214704Z",
           "prefix": "civvis-t9-",
@@ -468,7 +468,7 @@
             "Turn limit": "250",
             "Ruleset": "Gathering Storm",
             "Played in": "Civ VI single player",
-            "Game end": "A native victory, our elimination or the score limit",
+            "Game end": "A native victory, CIVVIS’s elimination or the score limit",
             "CIVVIS agent": "The newest verification build at launch"
           }
         }
@@ -476,7 +476,7 @@
     },
     {
       "name": "Lv 8 Deity, Diplomatic victory off, 100 games",
-      "idea": "Can we win more at Deity without the Diplomatic victory? Each game aims for the Religious, Science or Culture victory, with a civ suited to it. The one that has won most is picked most often (Thompson sampling).",
+      "idea": "Can CIVVIS win more at Deity without the Diplomatic victory? Each game aims for the Religious, Science or Culture victory, with a civ suited to it. The one that has won most is picked most often (Thompson sampling).",
       "conditions": "Lv 8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic victory",
       "start": "civvis-t8-",
       "end": "civvis-t9-",
@@ -486,7 +486,7 @@
     {
       "name": "Level, Victory Type & ELO Benchmarking",
       "description": "Level, Victory Type & ELO Benchmarking",
-      "idea": "How strong is each Firaxis level, and which victories can we win against it? Four kinds of game are dealt at 1:1:1:2: every victory, no Diplomatic, no Diplomatic or Religious, and one-on-one Domination. Lv 8, 7 and 6 are dealt at 8:1:1.",
+      "idea": "How strong is each Firaxis level, and which victories can CIVVIS win against it? Four kinds of game are dealt at 1:1:1:2: every victory, no Diplomatic, no Diplomatic or Religious, and one-on-one Domination. Lv 8, 7 and 6 are dealt at 8:1:1.",
       "conditions": "Lv 8 80%, Lv 7 10%, Lv 6 10%; 6P Continents (every victory, no Diplomatic, no Diplomatic or Religious) and 2P Pangaea Duel (Domination) at 1:1:1:2",
       "start": "civvis-t11-",
       "end": "civvis-t12-",
@@ -500,13 +500,13 @@
         "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
         "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
         "Civ": "Random each game, every civ equally likely",
-        "Strategy": "Our best strategy for the civ drawn and the victories allowed",
+        "Strategy": "CIVVIS’s best strategy for the civ drawn and the victories allowed",
         "Map": "Continents, Small, 9 city-states (6P); Pangaea, Duel, 3 city-states (2P); a new map each game",
         "Game speed": "Online",
         "Turn limit": "250",
         "Ruleset": "Gathering Storm",
         "Played in": "Civ VI single player",
-        "Game end": "Played out: a victory, our elimination or turn 250",
+        "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
         "CIVVIS agent": "The newest build when each game launched"
       },
       "categories": [
@@ -533,13 +533,13 @@
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "All: Science, Culture, Domination, Religious, Diplomatic and Score",
             "Civ": "Random each game, every civ equally likely",
-            "Strategy": "Our best strategy for the civ drawn",
+            "Strategy": "CIVVIS’s best strategy for the civ drawn",
             "Map": "Continents, Small, 9 city-states, a new map each game",
             "Game speed": "Online",
             "Turn limit": "250",
             "Ruleset": "Gathering Storm",
             "Played in": "Civ VI single player",
-            "Game end": "Played out: a victory, our elimination or turn 250",
+            "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
             "CIVVIS agent": "The newest build when each game launched"
           }
         },
@@ -566,13 +566,13 @@
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "Science, Culture, Domination, Religious and Score; Diplomatic off",
             "Civ": "Random each game, every civ equally likely",
-            "Strategy": "Our best strategy for the civ drawn, without the Statue/Congress hedge",
+            "Strategy": "CIVVIS’s best strategy for the civ drawn, without the Statue/Congress hedge",
             "Map": "Continents, Small, 9 city-states, a new map each game",
             "Game speed": "Online",
             "Turn limit": "250",
             "Ruleset": "Gathering Storm",
             "Played in": "Civ VI single player",
-            "Game end": "Played out: a victory, our elimination or turn 250",
+            "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
             "CIVVIS agent": "The newest build when each game launched"
           }
         },
@@ -605,7 +605,7 @@
             "Turn limit": "250",
             "Ruleset": "Gathering Storm",
             "Played in": "Civ VI single player",
-            "Game end": "Played out: a victory, our elimination or turn 250",
+            "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
             "CIVVIS agent": "The newest build when each game launched"
           }
         },
@@ -643,7 +643,7 @@
             "Turn limit": "250",
             "Ruleset": "Gathering Storm",
             "Played in": "Civ VI single player",
-            "Game end": "Played out: a victory, our elimination or turn 250",
+            "Game end": "Played out: a victory, CIVVIS’s elimination or turn 250",
             "CIVVIS agent": "The newest build when each game launched"
           }
         }
@@ -676,7 +676,7 @@
         "Ruleset": "Gathering Storm",
         "Played in": "Civ VI Hot Seat, both CIVVIS seats unattended",
         "Game end": "Played out: a victory, or both CIVVIS agents eliminated (all four seats left are then the AI under test)",
-        "CIVVIS agent": "The newest build when each game launched, with the rules it plays our single-player games by; no AI bonuses"
+        "CIVVIS agent": "The newest build when each game launched, with the rules it plays Single Player games by; no AI bonuses"
       }
     }
   ]

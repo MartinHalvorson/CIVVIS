@@ -212,6 +212,7 @@ fn ten_majors_keep_public_totals_and_no_private_trees_or_history() {
         production: 11.,
         faith: 4.,
         gold: 2.,
+        score: Some(40),
     });
     let seed = g.seed;
     let counts = play(&mut g, |v, pid| {

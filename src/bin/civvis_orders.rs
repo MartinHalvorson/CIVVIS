@@ -1290,8 +1290,12 @@ fn first_unknown_coalesced_steps(
 /// titles in one simulated planning pass, but each later appointment/promotion was
 /// chosen against the result of the prior one. Send only the first and re-plan from
 /// the next authoritative host frame.
-fn defer_governor_followups(orders: Vec<Order>) -> (Vec<Order>, usize) {
-    let mut sent = false;
+///
+/// A seat whose mod lines up the titles (`Seat::lines_up_titles`) gets every appointment
+/// and promotion up to the first move of a Governor. The mod waits for each to land, and
+/// what the host then refuses is dropped. A late start brings a rival ten titles at once.
+fn defer_governor_followups(orders: Vec<Order>, lines_up_titles: bool) -> (Vec<Order>, usize) {
+    let mut open = true;
     let mut deferred = 0;
     let orders = orders
         .into_iter()
@@ -1299,13 +1303,13 @@ fn defer_governor_followups(orders: Vec<Order>) -> (Vec<Order>, usize) {
             if !order.kind.starts_with("governor_") {
                 return true;
             }
-            if sent {
+            let title = matches!(order.kind, "governor_appoint" | "governor_promote");
+            let send = open;
+            open &= lines_up_titles && title;
+            if !send {
                 deferred += 1;
-                false
-            } else {
-                sent = true;
-                true
             }
+            send
         })
         .collect();
     (orders, deferred)
@@ -1859,6 +1863,13 @@ fn append_captive_ransom_inner(
     favor: Option<u32>,
     remaining_gold: i64,
 ) -> Option<&'static str> {
+    if state.seat.no_trading_all == Some(true)
+        || state.seat.no_trading_captives == Some(true)
+        || (favor.is_none() && state.seat.no_trading_gold == Some(true))
+        || (favor.is_some() && state.seat.no_trading_favor == Some(true))
+    {
+        return Some("ransom_hold:trade_banned");
+    }
     let held = |rival: &civvis::mirror::StateRival| rival.captives_of_ours.unwrap_or(0);
     let captor = state
         .rivals
@@ -2283,6 +2294,12 @@ fn append_luxury_buy_order(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<Order>,
 ) -> Option<&'static str> {
+    if state.seat.no_trading_all == Some(true)
+        || state.seat.no_trading_luxuries == Some(true)
+        || state.seat.no_trading_gold == Some(true)
+    {
+        return Some("luxury_buy_hold:trade_banned");
+    }
     let deficit = amenity_deficit(state);
     let content = deficit < LUXURY_BUY_MIN_DEFICIT;
     let copies = if content {
@@ -3514,6 +3531,12 @@ fn hold_planner_favor_sales(
 /// original target first (and as the single-target fallback without sessions).
 /// The bridge, not the simulated economy, asks each rival for its real price.
 fn prepare_favor_market(state: &mirror::StateSnapshot, orders: &mut [Order]) -> bool {
+    if state.seat.no_trading_all == Some(true)
+        || state.seat.no_trading_favor == Some(true)
+        || state.seat.no_trading_gold == Some(true)
+    {
+        return false;
+    }
     let mut diplomacy = orders.iter_mut().filter(|order| {
         matches!(
             order.kind,
@@ -4058,6 +4081,9 @@ fn append_aid_gift_order(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<Order>,
 ) -> Option<&'static str> {
+    if state.seat.no_trading_all == Some(true) || state.seat.no_trading_gold == Some(true) {
+        return Some("aid_gift_hold:trade_banned");
+    }
     let Some(emergencies) = state.emergencies.as_ref() else {
         return Some("aid_gift_hold:no_tracker");
     };

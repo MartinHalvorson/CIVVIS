@@ -140,12 +140,12 @@
   .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
   .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .foot-link.is-battle {
-    border-color: rgba(232, 69, 75, 0.55);
-    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
-    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+    border-color: #66c0f4;
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;
+    box-shadow: 0 2px 10px rgba(71, 191, 255, 0.28);
   }
   .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
-    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+    border-color: #b5e0fb; background: linear-gradient(90deg, #2352d6 35%, #2480de); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   .site-foot p a { color: var(--muted); }
@@ -304,7 +304,7 @@
      The row wraps onto a second line on a narrow screen, and every name
      stands on one line (operator, 2026-11-21: "make sure it fits on one
      line"). */
-  .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: stretch; gap: 5px; }
   .site-brand { display: flex; align-items: center; gap: 18px; min-width: 0; }
   .site-lockup { min-width: 0; }
   .site-tagline span { display: block; }
@@ -328,28 +328,16 @@
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* The way to play the agents in Civilization VI itself is the first name
-     in the row (operator, 2026-12-25: "first lets have battle civvis..."),
-     on one line like the others (operator, 2026-12-01: "fix the
-     positioning"). It keeps
-     its own capitals. It is a call to battle on every page (operator,
-     2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6
-     (swords emoji). Change the color on the button to whatever you think
-     best"), so it wears a battle red: crimson under the name running to
-     a brighter red, edged in the steel of the swords, with a red glow.
-     Home's lavender went with the old
-     name. It opens the setup page on this site, not the README on
-     GitHub (operator, 2026-12-03: "the online page should have
-     instruction on how to help setup visually... this will be our
-     canonical setup instructions"), so it is read by its address.
-     */
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"] {
+  /* The Steam link: Steam's button blue, and its label on two lines, as
+     in the simulator. */
+  .site-link[href$="/steam-mod-civvis-ai-fix/"] {
     text-transform: none; letter-spacing: normal;
-    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
-    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);
+    white-space: pre; text-align: center; line-height: 1.15; padding-block: 3px;
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;
+    box-shadow: inset 0 0 0 1px #66c0f4, 0 0 6px rgba(71, 191, 255, 0.5);
   }
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:hover,
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }
+  .site-link[href$="/steam-mod-civvis-ai-fix/"]:hover,
+  .site-link[href$="/steam-mod-civvis-ai-fix/"]:focus-visible { background: linear-gradient(90deg, #2352d6 35%, #2480de); color: #fff; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -582,9 +570,9 @@
   }
   .start-here svg { grid-row: span 2; width: 24px; height: 24px; color: var(--accent); }
   .start-here a:first-child svg { color: var(--gold); }
-  .start-here a:last-child { border-color: rgba(207, 47, 54, 0.55); background: linear-gradient(125deg, rgba(124, 13, 20, 0.24), var(--panel) 64%); }
-  .start-here a:last-child svg { color: #ff7c80; }
-  .start-here a:last-child:hover, .start-here a:last-child:focus-visible { border-color: #e8454b; background: linear-gradient(125deg, rgba(154, 18, 27, 0.34), var(--panel-raised) 64%); }
+  .start-here a:last-child { border-color: rgba(102, 192, 244, 0.55); background: linear-gradient(125deg, rgba(26, 68, 194, 0.38), var(--panel) 64%); }
+  .start-here a:last-child svg { color: #73cfff; }
+  .start-here a:last-child:hover, .start-here a:last-child:focus-visible { border-color: #66c0f4; background: linear-gradient(125deg, rgba(35, 82, 214, 0.48), var(--panel-raised) 64%); }
   .start-here span { font-size: 13px; color: #b6c6d9; }
   .start-here a:hover, .start-here a:focus-visible { border-color: var(--accent); background: var(--panel-raised); }
   .start-here a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -860,7 +848,8 @@
          Every link is lane-relative (this page lives at <lane>/home/), so
          the test lane's page opens the test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
-      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../steam-mod-civvis-ai-fix/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Steam Mod:
+CIVVIS AI fix</a>
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="./" aria-current="page">Home</a>
@@ -961,7 +950,7 @@
 
   <main class="shell">
     <p class="intro">
-      We’re building smarter, no-cheat AI opponents for <cite>Civilization VI</cite> — built and tested across millions of fast simulator games, verified in real Civ VI matches, and playable via Steam Workshop.
+      Smarter, no-cheat <cite>Civilization VI</cite> AI (no rule changes) — tested across millions of simulator games, proven beating Lv 8 Deity with zero bonuses, free on Steam Workshop.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -976,10 +965,10 @@
         <b>Try the AI Debugger</b>
         <span>Rewind turns, inspect AI decisions, and branch timelines.</span>
       </a>
-      <a href="../battle-civvis-ai-in-civ-6/" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">
+      <a href="../steam-mod-civvis-ai-fix/" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M9 10l2 2 4-4"/></svg>
         <b>Play against CIVVIS in Civ VI</b>
-        <span>Free 1-click Steam Workshop mod — no app needed for Single Player.</span>
+        <span>Free 1-click Steam Workshop mod — normal Civ VI rules, 100% offline, no app needed.</span>
       </a>
     </nav>
 
@@ -993,7 +982,7 @@
           <h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
           <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
         </div>
-        <p class="home-bench-more"><a href="../battle-civvis-ai-in-civ-6/#strategies" title="See playbooks and counterplay for all 8 CIVVIS AI strategies">Meet the 8 strategies</a> <span class="home-bench-sep" aria-hidden="true">·</span> <a href="../charts/elo-rankings/#elo-over-time" title="View historical Elo trend lines for CIVVIS strategies and Firaxis AI levels">Elo over time</a></p>
+        <p class="home-bench-more"><a href="../steam-mod-civvis-ai-fix/#strategies" title="See playbooks and counterplay for all 8 CIVVIS AI strategies">Meet the 8 strategies</a> <span class="home-bench-sep" aria-hidden="true">·</span> <a href="../charts/elo-rankings/#elo-over-time" title="View historical Elo trend lines for CIVVIS strategies and Firaxis AI levels">Elo over time</a></p>
       </header>
       <!-- scoreboard: markup -->
     </section>
@@ -1001,12 +990,12 @@
     <div class="games-visuals" role="group" aria-label="Where the games behind the Elo ratings are played">
       <figure class="games-visual is-firaxis-view" id="games-visual-firaxis">
         <div class="games-visual-name">Firaxis play</div>
-        <a class="games-visual-frame" href="../battle-civvis-ai-in-civ-6/" aria-label="Play against CIVVIS AI in Civilization VI">
+        <a class="games-visual-frame" href="../steam-mod-civvis-ai-fix/" aria-label="Play against CIVVIS AI in Civilization VI">
           <img src="assets/firaxis-civ6.webp" width="900" height="630" loading="lazy" decoding="async" alt="French cities and the Taj Mahal on the coast in Civilization VI">
         </a>
         <figcaption>
-          <span>We test no-cheat CIVVIS AI in real <cite>Civilization VI</cite> against Prince&#8211;Deity Firaxis AI and popular AI mods.</span>
-          <a class="games-visual-cta" href="../battle-civvis-ai-in-civ-6/">Play CIVVIS in Civ VI (free Steam mod) &#8594;</a>
+          <span>Zero-bonus CIVVIS AI is tested in real <cite>Civilization VI</cite> against Prince&#8211;Deity Firaxis AI and AI mods (RomanHoliday&#8217;s AI Rework / RHAI, Real Strategy) &#8212; proven beating Lv 8 Deity.</span>
+          <a class="games-visual-cta" href="../steam-mod-civvis-ai-fix/">Play CIVVIS in Civ VI (free Steam mod) &#8594;</a>
         </figcaption>
       </figure>
       <figure class="games-visual is-civvis-view" id="games-visual-civvis">
@@ -1015,7 +1004,7 @@
           <img src="assets/civvis-sim.webp" width="900" height="630" loading="lazy" decoding="async" alt="The CIVVIS simulator showing the world map and standings for six players">
         </a>
         <figcaption>
-          <span>CIVVIS AI is built and tested across millions of self-play games in our open-source simulator &#8212; each full match takes just seconds.</span>
+          <span>CIVVIS AI is built and tested across millions of self-play games in CIVVIS&#8217;s open-source simulator &#8212; each full match takes just seconds.</span>
           <a class="games-visual-cta" href="../">Watch live in your browser &#8594;</a>
         </figcaption>
       </figure>
@@ -1056,7 +1045,7 @@
       <a class="games-tile is-self-play" id="games-self-play" href="../charts/general/#self-play" title="Total CIVVIS self-play games in the simulator. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS self-play games</span>
-          <span class="games-tile-desc">CIVVIS AI agents against one another in the simulator: our fastest way to test a strategy.</span>
+          <span class="games-tile-desc">CIVVIS AI agents against one another in the simulator: the fastest way to test a strategy.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1076,7 +1065,7 @@
       <a class="games-tile is-firaxis" id="games-firaxis" href="../charts/general/#firaxis" title="Total finished Firaxis Single Player Benchmarking games in Civilization VI. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Single Player Benchmarking</span>
-          <span class="games-tile-desc">Our source of truth: CIVVIS AI against the original Firaxis AI and AI mods in standard Civilization VI. Elo ratings come mostly from these games.</span>
+          <span class="games-tile-desc">CIVVIS&#8217;s source of truth: CIVVIS AI against the original Firaxis AI and AI mods in standard Civilization VI. Elo ratings come mostly from these games.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
@@ -1245,11 +1234,11 @@
   <footer class="shell site-foot">
     <nav class="foot-cta" aria-label="Next steps">
       <span class="foot-cta-label">Ready to try CIVVIS?</span>
-      <a class="foot-link is-battle" href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
-      <a class="foot-link" href="../">Watch live simulator</a>
-      <a class="foot-link" href="../debugger">Open AI Debugger</a>
-      <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
-      <a class="foot-link" href="../download/">Download offline CLI</a>
+      <a class="foot-link is-battle" href="../steam-mod-civvis-ai-fix/" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">Steam Mod: CIVVIS AI fix</a>
+      <a class="foot-link" href="../" title="Open the live browser simulator and watch AI civilizations play in real time">Watch live simulator</a>
+      <a class="foot-link" href="../debugger" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">Open AI Debugger</a>
+      <a class="foot-link" href="../charts/elo-rankings/" title="Compare no-cheat CIVVIS strategies against Prince–Deity Firaxis AI and AI mods">ELO Rankings</a>
+      <a class="foot-link" href="../download/" title="Download standalone offline CIVVIS simulator binaries for Windows, macOS, and Linux">Download offline CLI</a>
     </nav>
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements">Thanks to the people whose reports improved CIVVIS.</a></p>
   </footer>

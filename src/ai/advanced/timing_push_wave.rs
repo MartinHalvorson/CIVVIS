@@ -83,6 +83,12 @@ impl AdvancedAi {
     /// Remaining turns on `pid`'s active technology research, and that
     /// technology's interned `Name`.
     fn active_research_horizon(g: &Game, pid: usize) -> Option<(Name, f64)> {
+        let (tech, remaining) = Self::research_left(g, pid)?;
+        Some((tech, Self::turns_of_own_science(g, pid, remaining)?))
+    }
+
+    /// The technology `pid` studies and the Science it still lacks.
+    fn research_left(g: &Game, pid: usize) -> Option<(Name, f64)> {
         let tech_str = g.players.get(pid)?.research.as_deref()?;
         if !g.rules.techs.contains_key(tech_str) {
             return None;
@@ -93,9 +99,14 @@ impl AdvancedAi {
         }
         let cost = g.tech_cost(tech_str);
         let done = g.players[pid].research_progress + g.players[pid].research_overflow;
-        let remaining = (cost - done).max(0.0);
+        Some((tech, (cost - done).max(0.0)))
+    }
+
+    /// The turns `remaining` Science takes `pid`, or `None` when it makes next to none. This
+    /// adds up every city, so a caller asks it after whatever is told without.
+    fn turns_of_own_science(g: &Game, pid: usize, remaining: f64) -> Option<f64> {
         if remaining <= 0.0 {
-            return Some((tech, 0.0));
+            return Some(0.0);
         }
         let _memo = g.query_memo();
         let city_sci: f64 = g
@@ -103,26 +114,38 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.city_yields(cid).science)
             .sum();
-        let adj_sci = g
-            .observed_yield_adjustments
-            .get(&pid)
-            .map_or(0.0, |adj| adj.science);
+        let adj_sci = g.yield_correction(pid).map_or(0.0, |adj| adj.science);
         let spt = (city_sci + g.player_yield_extras(pid).science + adj_sci).max(0.0);
         if spt <= 0.1 {
             return None;
         }
-        Some((tech, remaining / spt))
+        Some(remaining / spt)
     }
 
     /// Whether `pid` has a living major war enemy, a Conquest/Domination
-    /// posture, or a met legal campaign neighbour with a city within
-    /// [`CAMPAIGN_REACH`] of ours.
+    /// posture, or (on an unassigned/adaptive seat) a met legal campaign
+    /// neighbour with a city within [`CAMPAIGN_REACH`] of ours.
     pub(super) fn has_timing_push_front(&self, g: &Game, pid: usize) -> bool {
         if g.at_war_with_a_major(pid)
             || self.active_victory_target(g) == Some(VictoryTarget::Domination)
             || self.city_campaign_stands(g, pid)
+            || self
+                .plan
+                .as_ref()
+                .is_some_and(|p| p.strategy == GrandStrategy::Conquest)
         {
             return true;
+        }
+        if matches!(
+            self.active_victory_target(g),
+            Some(
+                VictoryTarget::Science
+                    | VictoryTarget::Culture
+                    | VictoryTarget::Religion
+                    | VictoryTarget::Diplomacy
+            )
+        ) {
+            return false;
         }
         let mine = g.player_city_ids(pid);
         if mine.is_empty() {
@@ -220,11 +243,15 @@ impl AdvancedAi {
         if gain < TIMING_PUSH_MIN_GAIN {
             return 0.0;
         }
-        let Some((active_tech, tech_turns_left)) = Self::active_research_horizon(g, pid) else {
+        let Some((_, remaining)) =
+            Self::research_left(g, pid).filter(|(active_tech, _)| *active_tech == unlock_tech)
+        else {
             return 0.0;
         };
-        if active_tech != unlock_tech
-            || !(0.5..=TIMING_PUSH_PREBUILD_HORIZON_TURNS).contains(&tech_turns_left)
+        let Some(tech_turns_left) = Self::turns_of_own_science(g, pid, remaining) else {
+            return 0.0;
+        };
+        if !(0.5..=TIMING_PUSH_PREBUILD_HORIZON_TURNS).contains(&tech_turns_left)
             || offer.build_turns > tech_turns_left + 1.0
         {
             return 0.0;
@@ -300,17 +327,13 @@ impl AdvancedAi {
         if !gold.is_finite() || !income.is_finite() || income < 0.0 {
             return 0.0;
         }
-        let Some((active_tech, tech_turns_left)) = Self::active_research_horizon(g, pid) else {
+        let Some((active_tech, remaining)) = Self::research_left(g, pid) else {
             return 0.0;
         };
-        if !(0.1..=TIMING_PUSH_RESERVE_HORIZON_TURNS).contains(&tech_turns_left)
-            || !self.has_timing_push_front(g, pid)
-        {
-            return 0.0;
-        }
 
-        let (extra_factor, force_mod_res) = Self::extra_unslotted_discount_factor(g, pid);
-        let mut bills: Vec<(f64, Option<(Name, f64)>)> = Vec::new();
+        // The hulls come first: mostly none waits for this technology, and then neither the
+        // front nor the Science of every city needs an answer.
+        let mut quotes: Vec<((f64, f64), Option<Name>)> = Vec::new();
         for uid in g.player_unit_ids(pid) {
             let unit = &g.units[&uid];
             let from = &g.rules.units[unit.kind];
@@ -343,14 +366,7 @@ impl AdvancedAi {
             let Some((raw_gold, raw_res)) = g.unit_upgrade_bill(unit, next_unit) else {
                 continue;
             };
-            let price = (raw_gold * extra_factor).max(5.0);
-            let res_cost = if force_mod_res {
-                (raw_res * 0.5).floor()
-            } else {
-                raw_res
-            };
-            let mat = next_spec.requires_resource.map(|r| (r, res_cost));
-            bills.push((price, mat));
+            quotes.push(((raw_gold, raw_res), next_spec.requires_resource));
         }
 
         let min_hulls = if g.at_war_with_a_major(pid)
@@ -360,9 +376,26 @@ impl AdvancedAi {
         } else {
             2
         };
-        if bills.len() < min_hulls {
+        if quotes.len() < min_hulls
+            || !self.has_timing_push_front(g, pid)
+            || !Self::turns_of_own_science(g, pid, remaining)
+                .is_some_and(|turns| (0.1..=TIMING_PUSH_RESERVE_HORIZON_TURNS).contains(&turns))
+        {
             return 0.0;
         }
+        let (extra_factor, force_mod_res) = Self::extra_unslotted_discount_factor(g, pid);
+        let mut bills: Vec<(f64, Option<(Name, f64)>)> = quotes
+            .into_iter()
+            .map(|((raw_gold, raw_res), resource)| {
+                let price = (raw_gold * extra_factor).max(5.0);
+                let res_cost = if force_mod_res {
+                    (raw_res * 0.5).floor()
+                } else {
+                    raw_res
+                };
+                (price, resource.map(|r| (r, res_cost)))
+            })
+            .collect();
         bills.sort_by_shared(|a, b| a.0.total_cmp(&b.0));
 
         let horizon_bank = gold + TIMING_PUSH_RESERVE_HORIZON_TURNS * income.max(0.0);

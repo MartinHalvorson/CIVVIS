@@ -384,21 +384,10 @@ impl AdvancedAi {
 
     /// The empire's science a turn: every city's, the player-level extras,
     /// and on the live bridge the mirror's correction to the observed figure
-    /// (`observed_yield_adjustments`), which is how the mirror itself derives
+    /// (`Game::yield_correction`), which is how the mirror itself derives
     /// the number it was shown.
     pub fn empire_science(g: &Game, pid: usize) -> f64 {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        let cities: f64 = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.city_yields(cid).science)
-            .sum();
-        cities
-            + g.player_yield_extras(pid).science
-            + g.observed_yield_adjustments
-                .get(&pid)
-                .map_or(0.0, |adjustment| adjustment.science)
+        Self::seat_science_per_turn(g, pid)
     }
 
     /// The seat's science against every living major's, as far as `g` shows it. A

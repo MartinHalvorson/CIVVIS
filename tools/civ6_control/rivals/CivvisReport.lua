@@ -174,9 +174,9 @@ local books = {
     {"CultureShock", "Culture", "Develop a four-city core, fill theaters, then race to Flight and Computers.",
         "Build up domestic tourists with Culture. Compete for Great Writers early and watch your open borders.",
         tip="CultureShock (formerly TouristTrap) - Culture and Tourism specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
-    {"MoonshotMaven", "Science", "Prioritize the first Campus and fund a manufacturing base for space projects.",
+    {"MoonshotFactory", "Science", "Prioritize the first Campus and fund a manufacturing base for space projects.",
         "Train spies before Rocketry. Watch the science rankings for a launch and disrupt the leading Spaceport.",
-        tip="MoonshotMaven - Science and Space Race specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
+        tip="MoonshotFactory (formerly MoonshotMaven) - Science and Space Race specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"SwingVote", "Diplomacy", "Court city-states, bank Favor and build a Harbor for the Statue of Liberty.",
         "Check the diplomatic standings before voting. The Statue of Liberty is worth four points in Gathering Storm.",
         tip="SwingVote - Diplomacy and World Congress specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
@@ -188,7 +188,7 @@ local books = {
         tip="JackOfAllTrades - Balanced adaptive playbook that pivots to the most open victory.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"ForwardSettle", "Expansion", "Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.",
         "Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.",
-        tip="ForwardSettle - Aggressive expansion playbook that settles early before pivoting.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
+        tip="ForwardSettle - Adaptive expansion playbook that founds new cities wherever they pay back their cost.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"HammerTime", "Industry", "Build an Industrial Zone core first, then use high Production to rush an open victory.",
         "Contest Great Engineers and keep your Production up. Pillage Industrial Zones if war breaks out.",
         tip="HammerTime (formerly ProdMaxxer) - Industry-first playbook that builds Production early to rush an open victory.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
@@ -234,7 +234,7 @@ local reasons = {
     TRADE = "An unused trade route can fund the main plan.",
     FLEET = "The empire is at war and at least half its cities are on the coast.",
     DENY_SPACE = "Another leader has reached the Moon or gone farther. Spies can slow the space race.",
-    DENY_FAITH = "At least one in six cities follows a rival religion.",
+    DENY_FAITH = "At least one in six cities follows an opposing religion.",
     DENY_VOTE = "A leader this empire has met is within eight points of diplomatic victory.",
     DENY_TOUR = "Another leader is drawing visitors close to the known tourism target. Culture raises the bar.",
 }
@@ -339,9 +339,9 @@ local function engineStatus()
                 .. " It will retry automatically on a later turn; other CIVVIS opponents keep the full engine." .. tacticsTip()
         end
         if state == "ready" then
-            return "CIVVIS ready", "The built-in CIVVIS engine is loaded and ready for the first CIVVIS opponent turn. Reopen after turn 1 to confirm CIVVIS active." .. tacticsTip()
+            return "CIVVIS ready", "The built-in CIVVIS engine is loaded and ready for the first CIVVIS opponent turn. Reopen after turn 1 to confirm CIVVIS active. Normal Civ VI rules; zero hidden cheats." .. tacticsTip()
         end
-        return "CIVVIS active", "The built-in CIVVIS engine is actively playing CIVVIS opponents (cities, units, research, and fair deals) under full fog of war." .. tacticsTip()
+        return "CIVVIS active", "The built-in CIVVIS engine is actively playing CIVVIS opponents (cities, units, research, and fair deals) under full fog of war. Normal Civ VI rules; zero hidden cheats." .. tacticsTip()
     end
     local reasons = {
         unavailable = "The built-in engine could not load.",
@@ -547,6 +547,7 @@ end
 
 local function open()
     LuaEvents.PartialScreenHooks_CloseReportsList()
+    if LuaEvents.TopPanel_CloseReportsScreen then pcall(LuaEvents.TopPanel_CloseReportsScreen) end
     connection()
     collect()
     index = 1
@@ -565,7 +566,7 @@ local function attach()
         if app and not computer then engine, tip = "CIVVIS app", appTip end
     end
     Controls.RivalsButton:SetText(engine or "CIVVIS AI fix")
-    Controls.RivalsButton:SetToolTipString(tip or "")
+    Controls.RivalsButton:SetToolTipString(tip or "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
     if not Controls.RivalsButton:IsHidden() then return end
     local stack = ContextPtr:LookUpControl("/InGame/ReportsList/GlobalReportsStack")
     if stack then
@@ -591,6 +592,29 @@ end, true)
 Events.LoadGameViewStateDone.Add(attach)
 Events.LocalPlayerChanged.Add(close)
 Events.LocalPlayerTurnEnd.Add(close)
+if Events.InputActionTriggered then
+    local toggleReports = Input and Input.GetActionId and Input.GetActionId("ToggleReports")
+    if toggleReports ~= nil then
+        Events.InputActionTriggered.Add(function(actionId)
+            if actionId == toggleReports and not Controls.Report:IsHidden() then close() end
+        end)
+    end
+end
 LuaEvents.PartialScreenHooks_OpenReportsList.Add(attach)
 LuaEvents.PartialScreenHooks_CloseAllExcept.Add(close)
+for _, evName in ipairs({
+    "TopPanel_OpenReportsScreen",
+    "GlobalReportsList_OpenResources",
+    "ReportsList_OpenYields",
+    "ReportsList_OpenResources",
+    "ReportsList_OpenCityStatus",
+    "ReportsList_OpenGossip",
+    "ReportsList_OpenDeals",
+    "ReportsList_OpenUnits",
+    "ReportsList_OpenPolicies",
+    "ReportsList_OpenMinors",
+    "ReportsList_OpenCities2",
+}) do
+    if LuaEvents[evName] then LuaEvents[evName].Add(close) end
+end
 attach()

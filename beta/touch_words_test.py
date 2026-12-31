@@ -31,8 +31,10 @@ PAGE = """<!doctype html><html><head><meta name="viewport" content="width=device
   <button id="sign" title="Technology tree">⌬</button><button id="named" aria-label="Turn the globe"></button>
   <span id="figure" title="Won 6 of 7">86%</span><span id="row" title="Click to pin" style="cursor:pointer">Rome</span>
   <a id="link" href="#there" title="Every rating">Ratings</a><input id="field" title="A seed"><p id="plain">Words</p>
+  <button id="press" data-tip="Culture: 103 per turn">103</button>
   <section title="The whole box"><button id="bare" style="height:30px">Go</button></section>
-  <script>window.pressed = []; document.addEventListener("click", event => window.pressed.push(event.target.id))</script></body></html>"""
+  <script>window.pressed = []; document.addEventListener("click", event => window.pressed.push(event.target.id));
+    document.getElementById("press").addEventListener("mousedown", () => window.pressed.push("on the press"))</script></body></html>"""
 
 
 class EveryPageHasTheScript(unittest.TestCase):
@@ -103,6 +105,10 @@ class AFinger(unittest.TestCase):
         self.assertEqual(self.touch("sign", held=1), ("Technology tree", []))
         self.assertEqual(self.touch("named", held=1), ("Turn the globe", []))
         self.assertEqual(self.touch("row", held=1), ("Click to pin", []))
+
+    def test_a_held_button_that_acts_on_the_press_is_only_read(self):
+        self.assertEqual(self.touch("press", held=1), ("Culture: 103 per turn", []))
+        self.assertEqual(self.touch("press"), (None, ["on the press", "press"]))
 
     def test_a_tap_presses_a_button_as_ever_and_takes_the_words_away(self):
         self.touch("sign", held=1)

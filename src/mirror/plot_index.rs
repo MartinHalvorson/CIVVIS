@@ -16,13 +16,16 @@ type Stamp = (u32, u32);
 #[derive(Clone, Debug, Default)]
 pub(super) struct PlotIndex {
     layout: Arc<Layout>,
-    plots: Arc<Vec<Known>>,
+    // A new board often changes only a handful of plots. When the first
+    // change detaches this list, copy one pointer per revealed plot. The
+    // stamp and the result of looking up the ground stay with the record.
+    plots: Arc<Vec<Arc<Known>>>,
 }
 
 /// A plot, and what every board built on this record asks of it again.
 #[derive(Clone, Debug)]
 pub(super) struct Known {
-    plot: Arc<Plot>,
+    plot: Plot,
     written: Stamp,
     ground: OnceLock<Ground>,
 }
@@ -71,7 +74,7 @@ impl Known {
 
     fn plot_mut(&mut self) -> &mut Plot {
         self.ground.take();
-        Arc::make_mut(&mut self.plot)
+        &mut self.plot
     }
 }
 
@@ -142,11 +145,11 @@ impl Layout {
 
 impl PlotIndex {
     pub(super) fn insert(&mut self, pos: Pos, plot: Plot, written: Stamp) {
-        let known = Known {
-            plot: Arc::new(plot),
+        let known = Arc::new(Known {
+            plot,
             written,
             ground: OnceLock::new(),
-        };
+        });
         let plots = Arc::make_mut(&mut self.plots);
         if let Some(i) = self.layout.index(pos) {
             plots[i] = known;
@@ -176,7 +179,8 @@ impl PlotIndex {
 
     fn known_mut(&mut self, pos: &Pos) -> Option<&mut Known> {
         let i = self.layout.index(*pos)?;
-        Some(&mut Arc::make_mut(&mut self.plots)[i])
+        let plots = Arc::make_mut(&mut self.plots);
+        Some(Arc::make_mut(&mut plots[i]))
     }
 
     pub(super) fn get(&self, pos: &Pos) -> Option<&Plot> {
@@ -208,7 +212,9 @@ impl PlotIndex {
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = (Pos, &Known)> {
-        self.ordered().iter().map(|&(pos, i)| (pos, &self.plots[i]))
+        self.ordered()
+            .iter()
+            .map(|&(pos, i)| (pos, self.plots[i].as_ref()))
     }
 
     /// The plots with another record than `before` holds, and the new ones, in order.
@@ -231,8 +237,12 @@ impl PlotIndex {
         }
         let rewritten = places.iter().filter_map(|&(place, i)| {
             let (now, before) = (&self.plots[i], before.plots.get(i));
-            let same = before.is_some_and(|before| Arc::ptr_eq(&before.plot, &now.plot));
-            (!same).then_some(Rewritten { place, now, before })
+            let same = before.is_some_and(|old| Arc::ptr_eq(old, now));
+            (!same).then_some(Rewritten {
+                place,
+                now,
+                before: before.map(Arc::as_ref),
+            })
         });
         Some(rewritten.collect())
     }
@@ -263,7 +273,7 @@ impl PlotIndex {
     pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut Plot> {
         Arc::make_mut(&mut self.plots)
             .iter_mut()
-            .map(Known::plot_mut)
+            .map(|record| Arc::make_mut(record).plot_mut())
     }
 }
 

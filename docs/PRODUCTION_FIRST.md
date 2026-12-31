@@ -23,7 +23,7 @@ about 14%. It won 14.4% of them; seats assigned Science won 14.7% and Domination
 10.8%.
 
 **Since 2026-12-24 the plan is HammerTime's own** (`AdvancedAi::play_industry_first`,
-`industry_first` on its roster row): it opens on no race, grows its industry, and
+`plan: OwnPlan::IndustryFirst` on its roster row): it opens on no race, grows its industry, and
 names its victory when the opening closes, Science if the lobby has it, else
 Culture, Diplomacy or Score. In a duel, and with three or four civilizations, it may name
 one on turn 75 and play for it beside its industry: see "In a duel" and "With three or

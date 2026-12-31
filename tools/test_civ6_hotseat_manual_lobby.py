@@ -273,7 +273,7 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertEqual([child.tag for child in front], ["ImportFiles"],
                          "one file import, and no UpdateDatabase of the setup screen")
         self.assertEqual([f.text for f in front.findall("./ImportFiles/File")], [install.FRONT_MENU])
-        self.assertEqual(front.findtext("./ImportFiles/Properties/LoadOrder"), "9999")
+        self.assertEqual(front.findtext("./ImportFiles/Properties/LoadOrder"), "10000")
         files = [f.text for f in tree.findall("./Files/File")]
         self.assertEqual(files.count(install.FRONT_MENU), 1)
         for action in tree.iter():

@@ -124,6 +124,37 @@ class RulesOfARuleset(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("lupa"), "needs Lua 5.1")
 class GameInfoTest(unittest.TestCase):
+    def test_the_deal_check_distinguishes_a_priced_swap_from_a_bid_to_the_original_ai(self) -> None:
+        from lupa.lua51 import LuaError, LuaRuntime
+
+        fixture = Path(play.__file__).with_suffix(".lua").read_text(encoding="utf-8")
+        start = fixture.index("local draft\n")
+        end = fixture.index("\nend\n", fixture.index("local function sendDeal(", start)) + len("\nend\n")
+        send = LuaRuntime().execute("""
+local playing, now = 1, {war = {}}
+local function count() end
+local function chance() return 1 end
+local function leftAlone(id) return id == 3 end
+local treasury = {GetGoldYield = function() return 42 end, GetTotalMaintenance = function() return 10 end}
+local players = {
+    {goods = {silk = 2}, GetTreasury = function() return treasury end},
+    {goods = {dyes = 2}}, {goods = {dyes = 2}},
+}
+""" + fixture[start:end] + """
+return function(other, payer, amount, swap)
+    draft = {from = 1, to = other, items = {
+        {kind = DEAL.RESOURCES, giver = other, value = "dyes", amount = 1, duration = 30},
+        {kind = DEAL.GOLD, giver = payer, amount = amount, duration = 30}}}
+    if swap then draft.items[3] = {kind = DEAL.RESOURCES, giver = 1, value = "silk", amount = 1, duration = 30} end
+    sendDeal(DEAL.PROPOSED, 1, other)
+end
+""")
+        send(2, 1, 12, True)
+        send(3, 1, 8, False)
+        for other, payer, price in [(2, 1, 13), (3, 1, 9), (2, 2, 2), (2, 1, 0), (2, 1, 2.5)]:
+            with self.subTest(other=other, payer=payer, price=price), self.assertRaisesRegex(LuaError, "Gold"):
+                send(other, payer, price, False)
+
     def test_games_share_only_the_database_rows(self) -> None:
         from lupa.lua51 import LuaRuntime
 
@@ -546,9 +577,10 @@ end)
             content = workshop.build_item(Path(stage) / "content")
             # Keep the full sample on the good build. For each deliberate fault
             # replay the game that exposes it and require the specific complaint.
-            # Seed 14 has a Prophet before founding, 26 a refused Settler move.
+            # Seeds 6 and 8 price a luxury at more than eight Gold. Seed 14
+            # has a Prophet before founding, 26 a refused Settler move.
             jobs = play.games(env.assets_dir(), content.resolve())
-            sample = [job for i, job in enumerate(jobs) if i % 25 == 0 or job["seed"] == 14]
+            sample = [job for i, job in enumerate(jobs) if i % 25 == 0 or job["seed"] in (6, 8, 14)]
             with patch.object(play, "games", return_value=sample):
                 self.assertGreater(play.play(content)["orders"]["build"], 1000)
             by_seed = {job["seed"]: job for job in sample}

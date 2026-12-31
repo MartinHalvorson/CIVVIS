@@ -45,7 +45,7 @@ def _sample_scoreboard(snapshot_utc: str | None = None) -> dict:
         "rows": [
             # CIVVIS agents (mix of heavily saturated and lightly tested)
             {
-                "kind": "agent", "id": "moonshot", "name": "MoonshotMaven", "note": "Science", "cheat": 0,
+                "kind": "agent", "id": "moonshot", "name": "MoonshotFactory", "note": "Science", "cheat": 0,
                 "elo": {
                     "continents6": _make_cell(1990.3, 353, 302, 185),
                     "continents6_no_diplo": _make_cell(1866.4, 348, 221, 60),
@@ -758,7 +758,7 @@ class HotseatBatchPlannerTest(unittest.TestCase):
         fi_rates = [s.fisher_info_per_hour for s in steps]
         self.assertEqual(fi_rates, sorted(fi_rates, reverse=True))
         # On the realistic sample board, continents6 Lv 9 (~1988 Elo vs 1990-Elo
-        # MoonshotMaven) has far higher Bayesian Fisher info/hr than a massive
+        # MoonshotFactory) has far higher Bayesian Fisher info/hr than a massive
         # ~787-Elo mismatch on pangaea2_domination Lv 10.
         self.assertEqual(steps[0].column, "continents6")
         self.assertEqual(steps[0].difficulty_level, 9)

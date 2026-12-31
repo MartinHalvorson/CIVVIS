@@ -3319,7 +3319,7 @@ fn modded_unit_names_avoid_unique_suffix_collisions_and_stand_ins_cover_all_comb
         ("PROMOTION_CLASS_AIR_BOMBER", 85.0, 0.0, "bomber"),
     ] {
         assert_eq!(
-            stand_ins::of_class(&rules, class, combat, ranged),
+            stand_ins::of_class(&rules, class, combat, ranged, None),
             Some(expected),
             "{class}"
         );
@@ -3662,4 +3662,517 @@ fn kept_ground_reapplies_impassable_change() {
         Some(crate::name!("ice")),
         "KeptGround must re-apply terrain when plot.i changes with plot.f unchanged"
     );
+}
+
+#[test]
+fn lake_victoria_grassland_with_lake_flag_mirrors_as_lake() {
+    let mut plot = host_grass(4, 4);
+    plot.w = true;
+    plot.lk = Some(true);
+    plot.f = Some("FEATURE_LAKE_VICTORIA".into());
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![plot],
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let pos = crate::hex::offset_to_axial(4, 4);
+    assert_eq!(built.game.map.tiles[&pos].terrain, crate::name!("lake"));
+}
+
+#[test]
+fn foreign_modded_district_and_improvement_block_builder_sites_but_goody_hut_stays_open() {
+    let mut borough = host_grass(2, 2);
+    borough.d = Some("DISTRICT_COREX_RURAL".into());
+    let mut custom_im = host_grass(3, 2);
+    custom_im.im = Some("IMPROVEMENT_CITY_LIGHTS_ESTATE".into());
+    let mut hut = host_grass(4, 2);
+    hut.im = Some("IMPROVEMENT_GOODY_HUT".into());
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![borough, custom_im, hut],
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    assert!(built
+        .game
+        .blocked_improvement_sites
+        .contains(&crate::hex::offset_to_axial(2, 2)));
+    assert!(built
+        .game
+        .blocked_improvement_sites
+        .contains(&crate::hex::offset_to_axial(3, 2)));
+    assert!(!built
+        .game
+        .blocked_improvement_sites
+        .contains(&crate::hex::offset_to_axial(4, 2)));
+}
+
+#[test]
+fn unmapped_religion_beliefs_count_toward_evangelize_cap() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        pantheon: Some("BELIEF_MOD_PANTHEON".into()),
+        founded_religion: Some("RELIGION_CATHOLICISM".into()),
+        religion_beliefs: vec![
+            "BELIEF_MOD_PANTHEON".into(),
+            "BELIEF_CHORAL_MUSIC".into(),
+            "BELIEF_TITHE".into(),
+            "BELIEF_MOD_ENHANCER_HD".into(),
+            "BELIEF_MOD_WORSHIP_HD".into(),
+        ],
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(built.game.players[0].host_unmapped_religion_beliefs, 2);
+    assert_eq!(built.game.religion_belief_count(0), 4);
+}
+
+#[test]
+fn host_offered_building_passes_when_modded_prereq_is_absent() {
+    let mut plots = Vec::new();
+    for y in 0..8 {
+        for x in 0..12 {
+            plots.push(host_grass(x, y));
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots,
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        techs: vec!["TECH_EDUCATION".into()],
+        cities: vec![StateCity {
+            id: 100,
+            name: "Rome".into(),
+            x: 4,
+            y: 4,
+            pop: 4,
+            capital: true,
+            buildable: Some(vec![StateMenuItem {
+                t: "BUILDING_UNIVERSITY".into(),
+                c: 250.0,
+                p: 10.0,
+                ..StateMenuItem::default()
+            }]),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let cid = *built.game.cities.keys().next().expect("capital city");
+    let items = built.game.producible_items(0, cid);
+    assert!(
+        items.contains(&crate::game::Item::Building {
+            building: crate::name!("university"),
+        }),
+        "host-offered building should stay buildable when modded prereq differs"
+    );
+}
+
+#[test]
+fn flat_map_national_park_does_not_wrap_across_east_west_wall() {
+    let mut plots = Vec::new();
+    for y in 0..8 {
+        for x in 0..12 {
+            plots.push(host_grass(x, y));
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots,
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        seat: Seat {
+            walled: true,
+            ..Seat::default()
+        },
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let west_edge = crate::hex::offset_to_axial(0, 2);
+    assert_eq!(
+        built.game.map.folded((west_edge.0 - 1, west_edge.1 + 1)),
+        (west_edge.0 - 1, west_edge.1 + 1)
+    );
+    assert!(
+        built.game.national_park_sites(0).is_empty(),
+        "flat-map west-border diamond must not wrap to x=width-1"
+    );
+}
+
+#[test]
+fn modded_policy_prefix_does_not_alias_stock_policy() {
+    let rules = crate::rules::Rules::shipped();
+    assert_eq!(
+        civvis_node_name(&rules.policies, "POLICY_DRILL", "POLICY_"),
+        None,
+        "Harmony in Diversity POLICY_DRILL must not alias stock drill_manuals"
+    );
+    assert_eq!(
+        civvis_node_name(&rules.policies, "POLICY_DRILL_MANUALS", "POLICY_").as_deref(),
+        Some("drill_manuals")
+    );
+}
+
+#[test]
+fn stand_ins_match_siege_bombard_ranged_cavalry_and_melee_with_shot() {
+    let rules = crate::rules::Rules::shipped();
+    assert_eq!(
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_SIEGE", 25.0, 35.0, None),
+        Some("catapult"),
+        "low-bombard siege unit must not collapse to rocket_artillery"
+    );
+    assert_eq!(
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_AIR_BOMBER", 0.0, 85.0, None),
+        Some("bomber")
+    );
+    assert_eq!(
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_RANGED_CAVALRY", 15.0, 25.0, None),
+        Some("saka_horse_archer")
+    );
+    assert_eq!(
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_MELEE", 35.0, 25.0, None),
+        Some("swordsman"),
+        "melee unit with modded ranged attack must compare combat strength, not 0.0"
+    );
+}
+
+#[test]
+fn host_menus_translate_modded_unique_items_via_replaced_base() {
+    let mut plots = Vec::new();
+    for y in 0..8 {
+        for x in 0..12 {
+            plots.push(host_grass(x, y));
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots,
+    }]);
+    let state = StateSnapshot {
+        turn: 10,
+        techs: vec!["TECH_IRON_WORKING".into()],
+        cities: vec![StateCity {
+            id: 100,
+            name: "Capital".into(),
+            x: 4,
+            y: 4,
+            pop: 4,
+            capital: true,
+            buildable: Some(vec![StateMenuItem {
+                t: "UNIT_MODDED_SUPER_SWORD".into(),
+                b: Some("UNIT_SWORDSMAN".into()),
+                c: 90.0,
+                p: 5.0,
+                ..StateMenuItem::default()
+            }]),
+            purchasable: Some(vec![StatePurchaseItem {
+                t: "UNIT_MODDED_SUPER_SWORD".into(),
+                b: Some("UNIT_SWORDSMAN".into()),
+                g: Some(360.0),
+                f: None,
+            }]),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let cid = *built.game.cities.keys().next().expect("capital city");
+    assert!(
+        built
+            .game
+            .host_buildable
+            .get(&cid)
+            .is_some_and(|m| m.contains_key("unit:swordsman")),
+        "modded unique replacement must land under its base buildable key"
+    );
+    assert!(
+        built
+            .game
+            .host_purchasable
+            .get(&cid)
+            .is_some_and(|m| m.contains_key("unit:swordsman")),
+        "modded unique replacement must land under its base purchasable key"
+    );
+}
+
+#[test]
+fn live_mirror_sync_reverts_modded_unit_kind_on_refused_upgrade() {
+    let mut plots = Vec::new();
+    for y in 0..8 {
+        for x in 0..12 {
+            plots.push(host_grass(x, y));
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots,
+    }]);
+    let unit = StateUnit {
+        id: 77,
+        kind: "UNIT_MODDED_SIEGE_TOWER".into(),
+        class: Some("PROMOTION_CLASS_SIEGE".into()),
+        combat: 25.0,
+        ranged: 35.0,
+        x: 4,
+        y: 4,
+        moves: 2.0,
+        ..StateUnit::default()
+    };
+    let state = StateSnapshot {
+        turn: 10,
+        units: vec![unit],
+        ..StateSnapshot::default()
+    };
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let uid = *mirror.uid_of.get(&77).expect("mirrored modded unit");
+    assert_eq!(mirror.game.units[&uid].kind, crate::name!("catapult"));
+    // Simulate a modeled upgrade that the host refused.
+    mirror.game.units.get_mut(&uid).unwrap().kind = crate::name!("trebuchet");
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(
+        mirror.game.units[&uid].kind,
+        crate::name!("catapult"),
+        "sync must re-resolve modded stand-in unit back to host truth"
+    );
+}
+
+#[test]
+fn workable_fourth_ring_plot_purchase_and_work_range_honor_host() {
+    let mut plots = Vec::new();
+    for y in 0..12 {
+        for x in 0..14 {
+            let mut plot = host_grass(x, y);
+            if x == 9 && y == 5 {
+                plot.o = -1;
+            }
+            plots.push(plot);
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 14,
+        height: 12,
+        chunk: 1,
+        plots,
+    }]);
+    let ring4 = crate::hex::offset_to_axial(9, 5);
+    let state = StateSnapshot {
+        turn: 40,
+        gold: 500,
+        cities: vec![StateCity {
+            id: 100,
+            name: "Capital".into(),
+            x: 5,
+            y: 5,
+            pop: 4,
+            capital: true,
+            plot_purchases: Some(vec![StatePlotPurchaseItem {
+                x: Some(9),
+                y: Some(5),
+                g: Some(80.0),
+                can_have_acropolis: None,
+            }]),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let cid = *built.game.cities.keys().next().expect("capital city");
+    assert_eq!(built.game.city_work_range(cid), 4);
+    let actions = built.game.legal_actions(0);
+    assert!(
+        actions.iter().any(|action| matches!(
+            action,
+            crate::game::Action::BuyPlot { city, pos, .. } if *city == cid && *pos == ring4
+        )),
+        "host-quoted ring-4 plot purchase must be enumerated"
+    );
+}
+
+#[test]
+fn offered_dedications_filter_available_dedications_and_record_unmapped() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let state = StateSnapshot {
+        turn: 40,
+        world_era: Some(1),
+        dedication_choices: Some(1),
+        dedications: Some(vec!["COMMEMORATION_MOD_CUSTOM".into()]),
+        offered_dedications: Some(vec![
+            "COMMEMORATION_INFRASTRUCTURE".into(),
+            "COMMEMORATION_MOD_OFFERED".into(),
+        ]),
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(
+        built.game.available_dedications(0),
+        vec![crate::name!("monumentality")],
+        "available_dedications must trust host offered_dedications"
+    );
+    assert!(built
+        .unmapped
+        .iter()
+        .any(|u| u == "COMMEMORATION_MOD_CUSTOM:dedication"));
+    assert!(built
+        .unmapped
+        .iter()
+        .any(|u| u == "COMMEMORATION_MOD_OFFERED:offered_dedication"));
+}
+
+#[test]
+fn modded_unmapped_improvements_and_districts_block_builder_demand_without_polluting_refusals() {
+    let mut plots = Vec::new();
+    for y in 0..8 {
+        for x in 0..12 {
+            let mut plot = host_grass(x, y);
+            plot.o = 0;
+            if x == 5 && y == 4 {
+                plot.im = Some("IMPROVEMENT_SAILOR_WATCHTOWER".into());
+            }
+            plots.push(plot);
+        }
+    }
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 20,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots,
+    }]);
+    let state = StateSnapshot {
+        turn: 20,
+        cities: vec![StateCity {
+            id: 100,
+            name: "Capital".into(),
+            x: 4,
+            y: 4,
+            pop: 4,
+            capital: true,
+            districts: vec![StateDistrict {
+                kind: "DISTRICT_MOD_SEAPORT".into(),
+                x: 3,
+                y: 4,
+                complete: true,
+                ..StateDistrict::default()
+            }],
+            worked: Some(vec![
+                StateWorkedPlot {
+                    x: 3,
+                    y: 4,
+                    ..StateWorkedPlot::default()
+                },
+                StateWorkedPlot {
+                    x: 5,
+                    y: 4,
+                    ..StateWorkedPlot::default()
+                },
+            ]),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let imp_pos = crate::hex::offset_to_axial(5, 4);
+    let dist_pos = crate::hex::offset_to_axial(3, 4);
+    assert!(built.game.host_unmapped_improvements.contains(&imp_pos));
+    assert!(built.game.host_unmapped_districts.contains(&dist_pos));
+    assert!(built.game.valid_improvements(0, imp_pos).is_empty());
+    assert!(built.game.valid_improvements(0, dist_pos).is_empty());
+    let cid = *built.game.cities.keys().next().expect("capital city");
+    if let Some(worked) = built.game.observed_city_worked_tiles.get(&cid) {
+        assert!(
+            !worked.contains(&dist_pos),
+            "specialist on modded district must not be double-counted as a worked bare tile"
+        );
+    }
+    // Clearing the modded improvement on a subsequent sync removes it from host_unmapped_improvements.
+    let mut cleared_plots = Vec::new();
+    for y in 0..8 {
+        for x in 0..12 {
+            let mut plot = host_grass(x, y);
+            plot.o = 0;
+            cleared_plots.push(plot);
+        }
+    }
+    let cleared_snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 21,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: cleared_plots,
+    }]);
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    assert!(mirror.game.host_unmapped_improvements.contains(&imp_pos));
+    let mut next_state = state;
+    next_state.turn = 21;
+    mirror.sync(&cleared_snapshot, &next_state, 0);
+    assert!(
+        !mirror.game.host_unmapped_improvements.contains(&imp_pos),
+        "per-turn host_unmapped_improvements must clear once the modded tile is bare again"
+    );
+}
+
+#[test]
+fn non_utf8_mod_bytes_in_lua_log_do_not_break_state_parsing() {
+    let path = std::env::temp_dir().join(format!(
+        "civvis_r4_non_utf8_{}_{}.log",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"ModNoise: \xff\xfe bad cp1252 bytes\n");
+    bytes.extend_from_slice(
+        br#"{"kind":"state","turn":12,"gold":150,"cities":[],"units":[],"rivals":[]}"#,
+    );
+    bytes.push(b'\n');
+    std::fs::write(&path, &bytes).unwrap();
+    let parsed = state_from_events(&path, None);
+    let _ = std::fs::remove_file(&path);
+    let state = parsed.expect("lossy UTF-8 read must still parse valid CIVVISJSON lines");
+    assert_eq!(state.turn, 12);
+    assert_eq!(state.gold, 150);
 }

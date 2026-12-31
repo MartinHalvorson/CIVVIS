@@ -82,7 +82,11 @@ fn a_line_up_without_such_a_player_changes_nothing() {
     split(&six, "jack,forward,jack,jack,forward,jack", "all free");
     split(&six, "jack,foundry,jack,person,jack,stock", "nobody named");
     let closed = lobby(6, "prince", "science,culture,religious,domination,score");
-    split(&closed, "jack,swing,holy,jack,jack,jack", "no Congress");
+    split(
+        &closed,
+        "jack,forward,jack,jack,forward,jack",
+        "no Congress",
+    );
 }
 
 #[test]
@@ -98,12 +102,23 @@ fn beside_a_named_player_no_free_seat_runs_for_culture() {
             );
         }
     }
-    // Without a World Congress it has nowhere better to go.
-    let closed = lobby(6, "prince", "science,culture,religious,domination,score");
-    assert_eq!(
-        opening(&closed, "jack,siege,jack,jack,jack,jack", 0),
-        Some(Culture)
-    );
+    // Without a World Congress it goes to space, and without that it stays.
+    for (victories, race) in [
+        (
+            "science,culture,religious,domination,score",
+            VictoryTarget::Science,
+        ),
+        ("science,culture,domination,score", VictoryTarget::Science),
+        ("culture,religious,domination,score", Culture),
+    ] {
+        for majors in [4, 6] {
+            let g = lobby(majors, "prince", victories);
+            let named = ["jack", "siege", "jack", "jack", "jack", "jack"][..majors].join(",");
+            assert_eq!(opening(&g, &named, 0), Some(race), "{victories}, {majors}");
+            let free = vec!["jack"; majors].join(",");
+            assert_eq!(opening(&g, &free, 0), Some(Culture), "all free, {majors}");
+        }
+    }
 }
 
 #[test]
@@ -162,5 +177,54 @@ impl Ai for Listener {
 
     fn strategy_label(&self) -> Option<&'static str> {
         self.0.then_some("told")
+    }
+}
+
+#[test]
+fn beside_a_person_the_seats_play_for_science_without_a_congress() {
+    let closed = "science,culture,domination,score";
+    // The site announces nobody in a person's game; the test tools announce the free
+    // seats and leave the person out.
+    let race = |victories: &str, majors: usize, pid: usize, told: Option<&str>| {
+        let mut g = lobby(majors, "prince", victories);
+        g.human_seats = [0].into();
+        let mut ai = AdvancedAi::new();
+        ai.enable_adaptive_early_victory();
+        if let Some(first) = told {
+            let mut line = vec!["jack"; majors];
+            line[0] = "person";
+            line[1] = first;
+            let rows: Vec<_> = line.into_iter().map(find).collect();
+            ai.read_the_line_up(&line_up(&rows));
+        }
+        ai.choose_early_victory(&g, pid);
+        (
+            ai.victory_target(),
+            AdvancedAi::split_opening(&g, pid, majors),
+        )
+    };
+    for told in [None, Some("jack")] {
+        for pid in 1..6 {
+            let (six, split) = race(closed, 6, pid, told);
+            assert_eq!(split, Some(Culture), "seat {pid}");
+            assert_eq!(six, Some(VictoryTarget::Science), "{told:?}, seat {pid}");
+            // With one of the two open, or without a space race, as before.
+            for open in [
+                EVERY,
+                "science,culture,religious,domination,score",
+                "science,culture,diplomatic,domination,score",
+                "culture,domination,score",
+            ] {
+                let (race, split) = race(open, 6, pid, told);
+                assert_eq!(race, split, "{told:?}, {open}, seat {pid}");
+            }
+        }
+        // And at the sizes next to it.
+        for majors in [4, 5, 7] {
+            for pid in 1..majors {
+                let (race, split) = race(closed, majors, pid, told);
+                assert_eq!(race, split, "{told:?}, {majors} players, seat {pid}");
+            }
+        }
     }
 }

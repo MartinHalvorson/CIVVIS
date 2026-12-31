@@ -11,6 +11,7 @@ mod ages;
 mod cards;
 mod clock;
 mod commerce;
+mod finish;
 mod growth;
 mod intercept;
 mod opening;
@@ -45,6 +46,7 @@ pub(super) fn build(
         raid,
         notes,
         inputs,
+        finish: Default::default(),
         trends: Default::default(),
         borders: Default::default(),
     }))
@@ -55,6 +57,7 @@ struct Player {
     raid: bool,
     inputs: Inputs,
     notes: Option<Notes>,
+    finish: finish::Choice,
     trends: races::Trends,
     borders: table::Borders,
 }
@@ -116,6 +119,7 @@ impl Player {
         let clocks = self.trends.read(v, pid);
         let (terms, mut orders) = self.borders.review(v, pid, &clocks, self.raid, budget);
         if !self.raid {
+            self.finish.review(v, pid, &clocks, &mut self.ai);
             if self.ai.victory_target() == Some(civvis::ai::VictoryTarget::Science)
                 && self.ai.forced_target_player().is_none()
                 && races::stay_with_industry(v, pid, &clocks)

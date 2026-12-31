@@ -438,11 +438,18 @@ pub(super) fn apply_player_religion(
     }
 
     let mut local = Vec::new();
+    let mut unmapped_religion_beliefs = 0usize;
+    let mut seen_unmapped_beliefs = std::collections::BTreeSet::new();
     for civ6 in &state.religion_beliefs {
         match civvis_belief_name(&game.rules, civ6) {
             Some(name) if !local.contains(&name) => local.push(name),
             Some(_) => {}
             None => {
+                if state.pantheon.as_deref() != Some(civ6.as_str())
+                    && seen_unmapped_beliefs.insert(civ6.as_str())
+                {
+                    unmapped_religion_beliefs += 1;
+                }
                 let gap = format!("{civ6}:belief");
                 if !unmapped.contains(&gap) {
                     unmapped.push(gap);
@@ -451,6 +458,7 @@ pub(super) fn apply_player_religion(
         }
     }
     game.players[0].religion_beliefs = local.iter().map(|belief| Name::new(belief)).collect();
+    game.players[0].host_unmapped_religion_beliefs = unmapped_religion_beliefs;
 
     // With the host's per-religion list, every religion's beliefs sit on its
     // founder's seat and nowhere else: a city following Catholicism then reads
@@ -647,6 +655,7 @@ pub(super) fn apply_observed_host_metrics(
 ) {
     Arc::make_mut(&mut game.observed_trade_capacity).clear();
     Arc::make_mut(&mut game.observed_yield_adjustments).clear();
+    Arc::make_mut(&mut game.observed_rival_yields).clear();
     Arc::make_mut(&mut game.observed_public_empire_stats).clear();
     Arc::make_mut(&mut game.observed_majority_religion).clear();
     Arc::make_mut(&mut game.observed_visiting_tourists).clear();
@@ -783,7 +792,8 @@ pub(super) fn apply_observed_host_metrics(
     // board read Nubia at 174 Science against the host's 141, 329 Food against
     // 229, every rival over by its own growth. Same reason the seat's own
     // Dedications are applied before this function runs (`apply_player_ages`
-    // in both callers). Rival owners come from the stable host-seat map, not
+    // in both callers). A rival's correction is now worked out on the finished
+    // board, and only for who asks (`Game::yield_correction`). Rival owners come from the stable host-seat map, not
     // from the met-gated export position.
     let seat_of_host = host_major_seat_map(state, modeled_major_player_count(game));
     for rival in &state.rivals {

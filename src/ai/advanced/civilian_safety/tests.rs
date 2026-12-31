@@ -119,6 +119,96 @@ fn settler_escapes_falling_city_only_with_a_plausible_capture_and_a_route() {
     assert_eq!(ai.civilian_flee_step(&mut disabled, 0, settler), None);
 }
 
+// In Series 5 Game 9 two Builders stayed with a Courser inside
+// Popayán after both layers of defense were gone. The city fell and
+// neither Builder appeared on the next board. Give this fixture an exit.
+#[test]
+fn live_builder_leaves_a_breached_city_with_a_guard_for_safe_ground() {
+    let (mut g, city, settler, _) = threatened_city_with_a_settler();
+    let from = g.cities[&city].pos;
+    g.remove_unit(settler);
+    let builder = g.spawn_test_unit("builder", 0, from);
+    let guard = g.spawn_test_unit("courser", 0, from);
+    // A live city with zero health stays on the mirror with one HP.
+    g.cities.get_mut(&city).unwrap().hp = 1;
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    ai.enable_builders_work_through_raiders();
+    ai.enable_builders_dodge_the_war_reach();
+    let reach = ai.barbarian_reach(&g, 0, from, REACH_SCAN_RADIUS);
+    assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
+    let to = g.units[&builder].pos;
+    assert_ne!(to, from);
+    assert!(!g.rules.is_water(&g.map.tiles[&to]) && !reach.covers(&g, to));
+    assert_eq!(g.units[&guard].pos, from);
+}
+
+// Series 5 Game 1, turn 130. Despite its Crossbowman, Buda lost a
+// Builder to a capture that turn. The walls were gone but the city
+// still had 84 HP when the Builder could have left by road.
+#[test]
+fn a_builder_can_leave_before_the_city_reaches_zero_health() {
+    let (mut g, city, settler, [taker, _]) = threatened_city_with_a_settler();
+    let from = g.cities[&city].pos;
+    g.remove_unit(settler);
+    let builder = g.spawn_test_unit("builder", 0, from);
+    let guard = g.spawn_test_unit("crossbowman", 0, from);
+    g.units.get_mut(&taker).unwrap().kind = crate::name!("line_infantry");
+    g.cities.get_mut(&city).unwrap().hp = 84;
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Science));
+    assert_ne!(g.units[&builder].pos, from);
+    assert_eq!(g.units[&guard].pos, from);
+}
+
+#[test]
+fn builder_needs_a_breach_a_visible_taker_and_a_safe_land_exit() {
+    let (mut g, city, settler, [taker, gun]) = threatened_city_with_a_settler();
+    let from = g.cities[&city].pos;
+    g.remove_unit(settler);
+    let builder = g.spawn_test_unit("builder", 0, from);
+    g.units.get_mut(&gun).unwrap().kind = crate::name!("bombard");
+    g.cities.get_mut(&city).unwrap().hp = 1;
+    let mut ai = AdvancedAi::new();
+    assert_eq!(ai.civilian_flee_step(&mut g, 0, builder), None);
+    ai.enable_live_settler_capture_lessons();
+    let stays = |mut board: Game| {
+        assert!(!ai.civilian_escapes_falling_city(&mut board, 0, builder));
+        assert_eq!(board.units[&builder].pos, from);
+    };
+
+    let mut strong = g.clone();
+    strong.cities.get_mut(&city).unwrap().hp = CITY_MAX_HP / 2 + 1;
+    stays(strong);
+
+    let mut walls = g.clone();
+    let c = walls.cities.get_mut(&city).unwrap();
+    c.buildings.push(crate::name!("walls"));
+    c.wall_hp = 1;
+    stays(walls);
+
+    let mut shots_only = g.clone();
+    shots_only.remove_unit(taker);
+    stays(shots_only);
+
+    let mut stranded = g.clone();
+    stranded.units.get_mut(&builder).unwrap().moves_left = 0.0;
+    stays(stranded);
+
+    // The same coastal crossing a Settler can use remains closed to a Builder.
+    let (mut coast, settler, city, _, _) = besieged_coast();
+    let pos = coast.units[&settler].pos;
+    coast.remove_unit(settler);
+    let builder = coast.spawn_test_unit("builder", 0, pos);
+    let c = coast.cities.get_mut(&city).unwrap();
+    c.wall_hp = 0;
+    c.hp = 1;
+    assert!(!ai.civilian_escapes_falling_city(&mut coast, 0, builder));
+    assert_eq!(coast.units[&builder].pos, pos);
+}
+
 #[test]
 fn settler_escapes_falling_city_above_half_health_if_a_coastal_taker_can_finish_it() {
     let (mut g, city, settler, [ship, battery]) = threatened_city_with_a_settler();
@@ -201,7 +291,7 @@ fn trapped_settler_stays_when_walls_hold_or_the_crossing_is_unsafe() {
     let mut ai = AdvancedAi::new();
     ai.enable_live_settler_capture_lessons();
     let stays = |mut board: Game| {
-        assert!(!ai.settler_escapes_falling_city(&mut board, 0, settler));
+        assert!(!ai.civilian_escapes_falling_city(&mut board, 0, settler));
         assert_eq!(board.units[&settler].pos, board.cities[&city].pos);
     };
     let mut intact = g.clone();

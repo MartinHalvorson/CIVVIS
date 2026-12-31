@@ -119,9 +119,18 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Vec<BarbarianCaptureThreat> {
-        let mut threats = self.religious_raider_threats(g, pid);
-        threats.extend(self.condemners_near(g, pid, uid));
-        threats
+        self.field_threats_from(g, pid, uid, self.religious_raider_threats(g, pid))
+    }
+
+    fn field_threats_from(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        mut raiders: Vec<BarbarianCaptureThreat>,
+    ) -> Vec<BarbarianCaptureThreat> {
+        raiders.extend(self.condemners_near(g, pid, uid));
+        raiders
     }
 
     /// Whether a religious unit standing on `pos` could be condemned before
@@ -301,6 +310,18 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> ReligiousMarchContext {
+        self.march_with_raiders(g, pid, uid, None)
+    }
+
+    /// A charting unit has just checked visible raiders on this same board.
+    /// Soldiers and Apostles are separate checks for the step it takes.
+    pub(super) fn march_with_raiders(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        raiders: Option<Vec<BarbarianCaptureThreat>>,
+    ) -> ReligiousMarchContext {
         let apostle = self.apostle_march_context(g, pid, uid);
         if apostle.active || (!self.missionary_evades_raiders && !self.corps_comes_home_alive) {
             return ReligiousMarchContext {
@@ -310,7 +331,8 @@ impl AdvancedAi {
                 field_threats: Vec::new(),
             };
         }
-        let threats = self.religious_field_threats(g, pid, uid);
+        let raiders = raiders.unwrap_or_else(|| self.religious_raider_threats(g, pid));
+        let threats = self.field_threats_from(g, pid, uid, raiders);
         // A unit pressing the last rival (`apostle_army/last_rival.rs`) walks
         // its route here too: the ordinary step prices soldiers as if they
         // could attack it, and turned the wave round.
@@ -370,11 +392,25 @@ impl AdvancedAi {
         step: Pos,
         safe: &mut SafeSteps,
     ) {
+        safe.refuse(step, self.path_refuses(g, pid, uid));
+    }
+
+    /// The steps that `path_move` refuses `uid`, none if it spreads before it goes anywhere.
+    fn path_refuses<'a>(&'a self, g: &'a Game, pid: usize, uid: u32) -> impl Fn(Pos) -> bool + 'a {
         let here = g.units[&uid].pos;
         let spreads = self.spread_worth_taking_here(g, pid, uid).is_some();
-        safe.refuse(step, |tile| {
-            !spreads && !(self.base).path_step_allowed(g, uid, here, tile, false)
-        });
+        move |tile| !spreads && !(self.base).path_step_allowed(g, uid, here, tile, false)
+    }
+
+    /// [`Self::religious_march_context`] for a march on one city after another, with the steps
+    /// it would refuse told from the start.
+    pub(super) fn march_on_cities(&self, g: &Game, pid: usize, uid: u32) -> ReligiousMarchContext {
+        let mut ctx = self.religious_march_context(g, pid, uid);
+        if !ctx.safe_steps().tiles.is_empty() {
+            ctx.safe_steps()
+                .refuse_those(self.path_refuses(g, pid, uid));
+        }
+        ctx
     }
 
     /// `missionary_evades_raiders`, the march: `BasicAi::step_toward_range`

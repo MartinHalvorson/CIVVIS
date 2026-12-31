@@ -6,7 +6,8 @@ use super::*;
 /// Find the first roster name for each policy in this lobby. The two
 /// supported duel formats differ in one available objective. A seat assigned
 /// Religion in the second format opens adaptively (release_disabled_target).
-/// Industry-first remains distinct even when its active genes match Jack's.
+/// An agent on a plan of its own (`strategies::OwnPlan`) remains distinct even
+/// when its active genes match Jack's.
 fn identity(one: &PlayerStrategy, religion: bool) -> Result<&'static str, String> {
     use strategies::Chassis;
     if matches!(one.chassis, Chassis::Basic | Chassis::Legacy) {
@@ -22,7 +23,7 @@ fn identity(one: &PlayerStrategy, religion: bool) -> Result<&'static str, String
     let active = genes(one)?;
     for row in strategies::ROSTER {
         if row.chassis == one.chassis
-            && row.industry_first == one.industry_first
+            && row.plan == one.plan
             && target(row) == target(one)
             && genes(row)? == active
         {

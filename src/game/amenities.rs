@@ -120,6 +120,20 @@ impl AmenityNames {
         })
     }
 
+    /// The effects by which a policy card pays Amenities.
+    fn paid_by_cards(&self) -> [Name; 8] {
+        [
+            self.city_amenities,
+            self.stadium_amenity,
+            self.large_city_amenity,
+            self.amenity_at_1_district,
+            self.garrison_amenity,
+            self.amenity_at_2_districts,
+            self.amenity_at_3_districts,
+            self.governor_amenity,
+        ]
+    }
+
     /// `Resources.Happiness` is 6 on these three rows and 4 on every other
     /// luxury.
     fn serves_six_cities(&self, luxury: Name) -> bool {
@@ -289,6 +303,31 @@ impl Game {
         }
         player.governor_roster.iter().find_map(|(&name, state)| {
             (state.city == Some(cid) && self.turn >= state.disabled_until).then_some(name)
+        })
+    }
+
+    /// What the empire's buildings pay `city` for the Governor established there.
+    ///
+    /// The Audience Chamber: `GOV_TALL_HOUSING_BUFF` and `GOV_TALL_AMENITY_BUFF` go to
+    /// all of the player's cities (`COLLECTION_PLAYER_CITIES`) that have a Governor
+    /// (`CITY_HAS_GOVERNOR_REQUIREMENTS`), not only to the one with the Plaza.
+    pub(super) fn paid_to_a_governed_city(&self, city: &City, effect: Name) -> f64 {
+        if self.city_governor_titles(city) == 0 {
+            return 0.0;
+        }
+        self.cities.with_ids_for_owner(city.owner, |ids| {
+            ids.iter()
+                // A projected city may hold a building the stored one does not.
+                .map(|id| {
+                    if *id == city.id {
+                        city
+                    } else {
+                        &self.cities[id]
+                    }
+                })
+                .filter(|source| !source.buildings.is_empty())
+                .map(|source| self.city_building_effect(source, effect))
+                .fold(0.0, |all, one| all + one)
         })
     }
 
@@ -493,16 +532,35 @@ impl Game {
     }
 
     pub(super) fn regional_building_effects_uncached(&self, city: &City) -> (Yields, f64) {
+        let mut yields = Yields::default();
+        let mut amenities = 0.0;
+        for &(_, _, group_yields, group_amenities) in self.regional_groups(city).iter() {
+            yields.add(group_yields);
+            amenities += group_amenities;
+        }
+        (yields, amenities)
+    }
+
+    /// The same yields by the building that pays them, one row for each kind.
+    pub(super) fn regional_building_sources(&self, city: &City) -> Vec<(Name, Yields)> {
+        let groups = self.regional_groups(city);
+        groups.iter().map(|group| (group.1, group.2)).collect()
+    }
+
+    /// What reaches `city` of each kind of regional building: the best of
+    /// each kind, for they do not stack.
+    fn regional_groups(&self, city: &City) -> SmallList<(usize, Name, Yields, f64), 8> {
+        let none = (0, crate::name!("factory"), Yields::default(), 0.0);
+        let mut groups = SmallList::<(usize, Name, Yields, f64), 8>::new(none);
         let slots = self.regional_slots(city.owner);
         if slots.is_empty() {
-            return (Yields::default(), 0.0);
+            return groups;
         }
         let names = AmenityNames::get();
         let tables = amenity_rule_tables(&self.rules);
         let flat_cylinder_width = (self.map.sphere().is_none()
             && self.map.topology == crate::world::Topology::Cylinder)
             .then_some(self.map.width);
-        let mut groups = SmallList::<(usize, Yields, f64), 8>::new((0, Yields::default(), 0.0));
         let mut integrate_industry: Option<bool> = None;
         let mut own_plant: Option<f64> = None;
         for slot in slots.iter() {
@@ -541,32 +599,26 @@ impl Game {
                 &mut own_plant,
             );
             let at = (groups.iter())
-                .position(|&(group, _, _)| group == reg.group)
+                .position(|&(group, ..)| group == reg.group)
                 .unwrap_or_else(|| {
-                    groups.push((reg.group, Yields::default(), 0.0));
+                    groups.push((reg.group, slot.building, Yields::default(), 0.0));
                     groups.len() - 1
                 });
-            let entry = &mut groups[at];
-            entry.1.food = entry.1.food.max(source_yields.food);
+            let (_, _, paid, amenity) = &mut groups[at];
+            paid.food = paid.food.max(source_yields.food);
             if integrate_this_group {
-                entry.1.production += source_yields.production;
+                paid.production += source_yields.production;
             } else {
-                entry.1.production = entry.1.production.max(source_yields.production);
+                paid.production = paid.production.max(source_yields.production);
             }
-            entry.1.gold = entry.1.gold.max(source_yields.gold);
-            entry.1.science = entry.1.science.max(source_yields.science);
-            entry.1.culture = entry.1.culture.max(source_yields.culture);
-            entry.1.faith = entry.1.faith.max(source_yields.faith);
-            entry.2 = entry.2.max(source_amenity);
+            paid.gold = paid.gold.max(source_yields.gold);
+            paid.science = paid.science.max(source_yields.science);
+            paid.culture = paid.culture.max(source_yields.culture);
+            paid.faith = paid.faith.max(source_yields.faith);
+            *amenity = amenity.max(source_amenity);
         }
-        groups.sort_by_key_shared(|&(group, _, _)| group);
-        let mut yields = Yields::default();
-        let mut amenities = 0.0;
-        for &(_, group_yields, group_amenities) in groups.iter() {
-            yields.add(group_yields);
-            amenities += group_amenities;
-        }
-        (yields, amenities)
+        groups.sort_by_key_shared(|&(group, ..)| group);
+        groups
     }
 
     /// Workshop of the World (`TRAIT_POWERED_BUILDINGS_MORE_*`): England's
@@ -698,6 +750,11 @@ impl Game {
         } else {
             4
         }
+    }
+
+    /// How many cities one more kind of luxury gives an Amenity to.
+    pub(super) fn cities_a_luxury_serves(&self, luxury: Name) -> usize {
+        self.cities_served(AmenityNames::get(), luxury)
     }
 
     /// What `kind` brings to the queue. Every copy counts while the World
@@ -1132,6 +1189,23 @@ impl Game {
         self.rules
             .parameters
             .happiness_at(self.city_amenity_surplus(city))
+    }
+
+    /// The policy effects that move a city's yields only through the count of
+    /// its Amenities.
+    pub(crate) fn effects_on_amenities_alone() -> [Name; 8] {
+        AmenityNames::get().paid_by_cards()
+    }
+
+    /// Whether a city's yields and its growth are the same at two surpluses of
+    /// Amenities: on one row of `Happinesses`, and on one side of each limit
+    /// that something asks about besides (growth in the citizens' plan, the
+    /// Euphoric cities of a government, Anacaona's Gold).
+    pub(crate) fn yields_alike_at(&self, one: i64, other: i64) -> bool {
+        const LIMITS: [i64; 4] = [-2, 3, 5, super::city::EUPHORIC_AMENITIES];
+        let row = |surplus| std::ptr::from_ref(self.rules.parameters.happiness_at(surplus));
+        let side = |limit: &i64| (one >= *limit) == (other >= *limit);
+        one == other || (row(one) == row(other) && LIMITS.iter().all(side))
     }
 
     pub(super) fn amenity_yield_mult(&self, city: &City) -> f64 {

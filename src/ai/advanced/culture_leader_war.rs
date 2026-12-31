@@ -223,6 +223,7 @@ impl AdvancedAi {
             && g.foreign_tourists(rival) >= LARGE_NOBARB_BBG_PACT_BAR_TOURISTS
             && self.is_culture_threat_at(g, pid, rival, LARGE_NOBARB_BBG_PACT_BAR_PRESSURE);
         self.a_person_runs_away(g, pid, rival)
+            || self.space_race_bars_pact(g, pid, rival)
             || (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
             || (g.base_ruleset.uses_bbg() && self.is_culture_open_borders_threat(g, pid, rival))
             || large_nobarb_bbg_bar
@@ -243,16 +244,22 @@ impl AdvancedAi {
     /// Declare the war, or denounce first where no war is legal yet. `true` when
     /// either was done: it is the turn's one declaration.
     pub(super) fn culture_leader_war_opening(&mut self, g: &mut Game, pid: usize) -> bool {
-        let mut leaders: Vec<(i64, usize)> = (0..g.players.len())
+        // A person on the way to space comes first (`a_person_nears_space.rs`).
+        let mut leaders: Vec<(bool, i64, usize)> = (0..g.players.len())
             .filter(|&rival| !g.is_at_war(pid, rival))
-            .filter_map(|rival| Some((self.culture_leader_race(g, pid, rival)?, rival)))
-            .filter(|&(_, rival)| self.campaign_target_legal(g, pid, rival))
+            .filter_map(|rival| {
+                let space = self.space_race_to_fight(g, pid, rival);
+                let percent = space.or_else(|| self.culture_leader_race(g, pid, rival))?;
+                Some((space.is_some(), percent, rival))
+            })
+            .filter(|&(_, _, rival)| self.campaign_target_legal(g, pid, rival))
             .collect();
-        leaders.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        for (percent, rival) in leaders {
+        leaders.sort_by_shared(|a, b| (b.0, b.1).cmp(&(a.0, a.1)).then(a.2.cmp(&b.2)));
+        for (space, percent, rival) in leaders {
+            let race = if space { "Science" } else { "Culture" };
             let Some(opening) = self.faith_war_opening(g, pid, rival) else {
-                let why = format!("its Culture race is {percent}% run; a Formal War follows");
-                if self.denounce_the_culture_leader(g, pid, rival, &why) {
+                let why = format!("its {race} race is {percent}% run; a Formal War follows");
+                if self.denounce_the_race_leader(g, pid, rival, race, &why) {
                     return true;
                 }
                 continue;
@@ -261,19 +268,27 @@ impl AdvancedAi {
                 continue;
             }
             self.culture_leader_war = Some(rival);
+            let why = if space {
+                "and nobody knows more technologies; the war ends its trade routes and pacts with us"
+            } else {
+                "and it has more bonuses than we do, knows more than anybody else or would finish \
+                 before our Science Victory; the war ends its Open Borders and its trade routes \
+                 with us, which bring it our tourists"
+            };
             think!(self.journal(), Military, Strategy,
-                   "Going to war with {} over its Culture race", g.players[rival].civ;
-                   "it is {percent}% run, and it has more bonuses than we do, knows more than anybody else or would finish before our Science Victory; the war ends its Open Borders and its trade routes with us, which bring it our tourists; no siege is sent");
+                   "Going to war with {} over its {race} race", g.players[rival].civ;
+                   "it is {percent}% run, {why}; no siege is sent");
             return true;
         }
         false
     }
 
-    fn denounce_the_culture_leader(
+    fn denounce_the_race_leader(
         &self,
         g: &mut Game,
         pid: usize,
         rival: usize,
+        race: &str,
         why: &str,
     ) -> bool {
         let denounced = g
@@ -283,7 +298,7 @@ impl AdvancedAi {
             .is_some_and(|denounce| g.apply(pid, &denounce).is_ok());
         if denounced {
             think!(self.journal(), Military, Strategy,
-                   "Denouncing {} before the war over its Culture race", g.players[rival].civ;
+                   "Denouncing {} before the war over its {race} race", g.players[rival].civ;
                    "{why}");
         }
         denounced
@@ -378,7 +393,8 @@ impl AdvancedAi {
     /// runaway Culture leader that is not actively sieging our cities.
     pub(super) fn culture_leader_war_is_kept(&self, g: &Game, pid: usize, rival: usize) -> bool {
         (self.culture_leader_at_war(g, pid) == Some(rival)
-            && Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT)
+            && (self.space_race_to_fight(g, pid, rival).is_some()
+                || Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT))
             || self.large_nobarb_culture_runaway_war_kept(g, pid, rival)
     }
 }

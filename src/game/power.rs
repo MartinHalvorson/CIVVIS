@@ -101,14 +101,23 @@ impl Game {
         if !self.players[city.owner].is_major() {
             return 0.0;
         }
-        city.buildings
-            .iter()
-            .filter(|building| {
-                !city.pillaged_buildings.contains(*building)
-                    && self.building_district_is_active(city, building)
-            })
-            .map(|building| self.rules.buildings[building].power)
-            .sum::<f64>()
+        // Most buildings ask for none, so what they ask is read before their state.
+        let asked = |building: &Name| {
+            let power = self
+                .rules
+                .buildings
+                .get(building)
+                .map_or(0.0, |it| it.power);
+            let stands = power != 0.0
+                && !city.pillaged_buildings.contains(building)
+                && self.building_district_is_active(city, building);
+            if stands {
+                power
+            } else {
+                0.0
+            }
+        };
+        city.buildings.iter().map(asked).sum::<f64>()
             + TERRESTRIAL_LASER_POWER * self.terrestrial_laser_stations_in(city) as f64
     }
 
@@ -168,6 +177,30 @@ impl Game {
                     .max(0.0)
                     * (power + bonus)
             })
+            .sum()
+    }
+
+    /// Units of `resource` a turn that `pid`'s plants would burn to light every
+    /// city they reach.
+    pub(super) fn plant_fuel_wanted(&self, pid: usize, resource: Name) -> f64 {
+        let fuels = self.fuel_specs();
+        let Some(fuel) = fuels.iter().position(|spec| spec.0 == resource.as_str()) else {
+            return 0.0;
+        };
+        let plants = self.fuel_plants(pid, &fuels);
+        let burns = |city: &City| {
+            plants
+                .iter()
+                .any(|plant| plant.fuel == fuel && self.wdist(plant.at, city.pos) <= plant.reach)
+        };
+        if plants.iter().all(|plant| plant.fuel != fuel) {
+            return 0.0;
+        }
+        self.player_city_ids(pid)
+            .into_iter()
+            .map(|city| &self.cities[&city])
+            .filter(|city| burns(city))
+            .map(|city| (self.city_plant_power_need(city) / fuels[fuel].2).ceil())
             .sum()
     }
 

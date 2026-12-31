@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from .emit import Output
+from .literals import local_numbers
 from .lower import I32, LIMIT, closing, lower, real
 from .templates import share_bodies, share_jumps
 from .wasm import Module
@@ -21,7 +22,7 @@ ROOT = "CivvisPlanner"
 MAX_SOURCE = 900_000
 BIND = """local D=CivvisPlannerImage
 local F,J,L,M,N,P,W,O=D.F,D.J,D.L,D.M,D.N,D.P,D.W,D.O
-local floor=math.floor
+local floor,hL=math.floor,N.by_high
 """
 # Keep the most frequent immutable helpers in page locals. Each translated
 # function closes over just the ones it uses. Leave room under Lua 5.1's 60
@@ -52,6 +53,9 @@ _SHORT = _CALLS | _REGISTERS | _POWERS
 _TOKEN = re.compile(r"\b([MN]\.\w+\(|[qstuvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 _WORD_SLOT = re.compile(r"m\[\(([qstuvw]\d+|r\[\d+\])\+(\d+)\)/4\]")
+# A pair of fields off one saved word address. On a miss the decoder reads
+# them again, so take only these cheap, side-effect-free operands.
+_DOUBLE = re.compile(r"\bN\.f64\((m\[(q\d+)(?:[+-]\d+)?\]),(m\[\2(?:[+-]\d+)?\])\)")
 # Three of four calls to the word OR have a zero. Answer those in place. AND
 # and XOR meet one less often: the same for them gained nothing.
 _EITHER_ZERO = re.compile(r"\bN\.bor\(([qstvw]\d+),([qstvw]\d+)\)")
@@ -230,6 +234,10 @@ def _function_names(tokens: list[str]) -> dict[str, str]:
 
 def _shorten(code: str) -> str:
     code = _WORD_SLOT.sub(_word_slot, code)
+    # Positive zero and small integers have a zero low word. Lua's zero
+    # is true, so it too wins the lookup. All other bit patterns go through
+    # the ordinary decoder, including negative zero and subnormals.
+    code = _DOUBLE.sub(r"(\1==0 and hL[\3] or \g<0>)", code)
     code = _EITHER_ZERO.sub(r"(\2==0 and \1 or \1==0 and \2 or N.bor(\1,\2))", code)
     # Split once for both counting and writing. The capturing group returns
     # the names, helper calls and powers in the odd slots.
@@ -366,6 +374,7 @@ def _compact(code: str) -> str:
     if "429496729" in code or "214748364" in code or "9007199254740992" in code:
         code = _LIMIT.sub(lambda m: m[1] + _LIMITS[m[2]], code)
     code = _ARITHMETIC.sub(_ungroup_term, code)
+    code = local_numbers(code)
     # These delimiters already separate tokens. Keep whitespace between names
     # and numerals (e.g. 0 then) and the final newline of each fragment so
     # that search_helpers can still recognize standalone native bindings.

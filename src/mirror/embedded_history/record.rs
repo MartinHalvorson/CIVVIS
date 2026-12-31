@@ -71,8 +71,9 @@ impl Record {
         if let Some(era) = self.world_era.as_ref().and_then(Value::as_u64) {
             let key = "\"world_era\":";
             let literal = format!("{key}{era}");
-            // It is one of the last members, and a board is long.
-            if line.rfind(&literal).is_none() {
+            // A board is long, and `memmem` has a form for Lua, which
+            // `str::rfind` has not.
+            if memchr::memmem::find(line.as_bytes(), literal.as_bytes()).is_none() {
                 if let Some(at) = text.rfind(&literal) {
                     text.insert(at + key.len(), ' ');
                 }

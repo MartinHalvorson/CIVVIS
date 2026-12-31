@@ -43,6 +43,9 @@
 //! **With three to six players it goes to Diplomacy** where every victory is
 //! open ([`AdvancedAi::a_race_given_up_goes_to_diplomacy`], 2026-12-27).
 //!
+//! **Among ten or more it goes to Science** on level terms too (2026-12-30,
+//! [`AdvancedAi::the_space_race_decides`]).
+//!
 //! **A duel is left from turn 75 too**, where a better race than Science is open
 //! ([`AdvancedAi::stalled_duel_lane`]).
 //! In teams and on a live board nothing changes, nor for a bench seat told to
@@ -108,6 +111,9 @@ const LIVE_EARLY_RIVALS: usize = 2;
 /// How many rivals a seat may have for a race given up to go to Diplomacy. A
 /// duel has a rule of its own, and larger tables were not measured.
 const CONGRESS_RIVALS: std::ops::RangeInclusive<usize> = 2..=5;
+
+/// How many rivals make a table at which a race given up for Culture is lost.
+const SPACE_RACE_RIVALS: usize = 9;
 
 /// Minimum total living majors on a large handicapped No-Barbarians table
 /// where an outgunned zero-capture Domination seat pivots early at turn 75.
@@ -177,6 +183,25 @@ impl AdvancedAi {
         g.victory_conditions.culture
             && Self::on_level_terms(g)
             && self.conquest_among_several(g, pid)
+            && !Self::the_space_race_decides(g, pid)
+    }
+
+    /// Whether so many play that Culture is no race to change to while Science is
+    /// open. Its leader has to out-draw the best of nine or more others, and has
+    /// all of them to answer it. Both hand-overs to Culture were measured with
+    /// three to eight players. At ten, Prince, every victory open, on the same 200
+    /// maps with and without this:
+    ///
+    /// | Table | Seat | Won before | Now | z |
+    /// |---|---|---:|---:|---:|
+    /// | League | assigned Science | 12.8% | 21.0% | 3.3 |
+    /// | League | assigned Domination | 2.4% | 10.0% | 4.0 |
+    /// | Standard | MoonshotMaxxer | 6.9% | 19.3% | 5.1 |
+    /// | Standard | SiegeTower | 0.0% | 11.5% | 6.3 |
+    pub(super) fn the_space_race_decides(g: &Game, pid: usize) -> bool {
+        g.victory_conditions.science
+            && Self::on_level_terms(g)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= SPACE_RACE_RIVALS)
     }
 
     /// Where a duel's stalled conquest goes. With Religion closed, Culture: it
@@ -497,7 +522,8 @@ impl AdvancedAi {
 
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
-        if !self.stalled_conquest_takes_science
+        if self.conquers_for_points()
+            || !self.stalled_conquest_takes_science
             || self.victory_target != Some(VictoryTarget::Domination)
             || self.on_a_neighbour_campaign()
         {

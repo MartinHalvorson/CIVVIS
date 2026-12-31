@@ -1494,18 +1494,21 @@ impl BasicAi {
 
     /// A seat's Culture a turn: what its cities make, plus the host's
     /// correction for that seat. On the live board a rival's cities are
-    /// rebuilt from what the seat has seen and its public Culture figure
-    /// lands in `observed_yield_adjustments`, so the cities alone would read
-    /// every rival at about zero. Empty on a native board.
+    /// rebuilt from what the seat has seen, so they alone would read every
+    /// rival at about zero: the public Culture figure is taken as the host
+    /// told it (`Game::told_yields`), less what no city makes. Empty on a
+    /// native board.
     pub(crate) fn seat_culture_per_turn(g: &Game, seat: usize) -> f64 {
+        if let Some(told) = g.told_yields(seat).and_then(|told| told.culture) {
+            return told - g.player_yield_extras(seat).culture;
+        }
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         g.player_city_ids(seat)
             .into_iter()
             .map(|city| g.city_yields(city).culture)
             .sum::<f64>()
-            + g.observed_yield_adjustments
-                .get(&seat)
+            + g.yield_correction(seat)
                 .map_or(0.0, |adjustment| adjustment.culture)
     }
 

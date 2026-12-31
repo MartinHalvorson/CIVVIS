@@ -849,6 +849,18 @@ fn atomic_censorship_slots_proactively_without_private_rival_civics() {
         ai.culture_defense_cards(&fog_no_isa, 0),
         vec!["future_counter_culture", "music_censorship"]
     );
+    // In Modern era (`world_era == 5`, typical BBG t125-t155 Culture race) once
+    // `space_race` is researched, >= 60% threat slots Music Censorship proactively.
+    world.world_era = 5;
+    Arc::make_mut(&mut world.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(65);
+    let fog_modern = world.player_decision_view(0);
+    assert_eq!(
+        ai.culture_defense_cards(&fog_modern, 0),
+        vec!["future_counter_culture", "music_censorship"]
+    );
     assert!(AdvancedAi::legacy()
         .culture_defense_cards(&fog_no_isa, 0)
         .is_empty());
@@ -1327,5 +1339,180 @@ fn large_no_barbarians_culture_defense_wakes_early_in_stock_and_bbg_with_parity(
     assert_eq!(
         frozen.culture_route_bonus(&allied, 0, 1, GrandStrategy::Science),
         0.0
+    );
+}
+
+#[test]
+fn base_and_rf_skip_missing_gs_environmentalism_and_refining() {
+    let mut g = board();
+    let mut rules = (*g.rules).clone();
+    rules.civics.remove("environmentalism");
+    rules.techs.remove("refining");
+    rules.techs.remove("buttress");
+    if let Some(oil) = rules.resources.get_mut("oil") {
+        oil.tech = Some("steel".into());
+    }
+    g.rules = std::sync::Arc::new(rules.into());
+    g.players[0].civics.insert(crate::name!("humanism"));
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    g.players[0].government = Some("democracy".into());
+
+    let mut cult = AdvancedAi::targeting(VictoryTarget::Culture);
+    cult.enable_culture_cold_war_window();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert_ne!(cult.culture_civic_goal(&g, 0), Some("environmentalism"));
+    assert_eq!(
+        cult.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None
+    );
+
+    // Naval goal must skip nonexistent `refining` and proceed to `electricity` once `steam_power` is known.
+    g.players[0]
+        .techs
+        .insert(crate::name!("celestial_navigation"));
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    g.players[0].techs.insert(crate::name!("cartography"));
+    g.players[0].techs.insert(crate::name!("square_rigging"));
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    g.players[0].techs.insert(crate::name!("rifling"));
+    g.players[0].techs.insert(crate::name!("steam_power"));
+    let naval_goal = crate::ai::BasicAi::water_research_goal(&g, 0);
+    assert_ne!(naval_goal, Some("refining"));
+}
+
+#[test]
+fn all_victories_disabled_falls_back_to_expansion_not_recovery() {
+    let mut g = board();
+    g.victory_conditions = crate::game::VictoryConditions {
+        science: false,
+        culture: false,
+        domination: false,
+        religious: false,
+        diplomatic: false,
+        score: false,
+    };
+    let ai = AdvancedAi::new();
+    assert_eq!(
+        ai.rival_victory_pressure(&g, 0).strategy,
+        GrandStrategy::Expansion
+    );
+    assert_ne!(ai.victory_focus(&g, 0).strategy, GrandStrategy::Recovery);
+}
+
+#[test]
+fn custom_turn_limit_above_speed_cap_does_not_slow_opening_expansion() {
+    let mut g = board();
+    g.game_speed = civvis_rules::setup::GameSpeed::Online;
+    g.max_turns = 250;
+    let stock_band = AdvancedAi::expansion_band_turn(&g);
+    g.max_turns = 1500;
+    let inflated_band = AdvancedAi::expansion_band_turn(&g);
+    assert_eq!(
+        inflated_band, stock_band,
+        "Turn Limit 1500 on Online speed must not stretch opening expansion beyond stock speed cap"
+    );
+}
+
+#[test]
+fn zero_city_states_deprioritizes_amani_for_diplomacy() {
+    let mut g = board();
+    for i in 0..g.players.len() {
+        if g.players[i].is_city_state() {
+            g.players[i].alive = false;
+        }
+    }
+    let order = AdvancedAi::governor_priority(&g, GrandStrategy::Diplomacy);
+    assert_eq!(order[0], "pingala");
+    assert_eq!(*order.last().unwrap(), "amani");
+}
+
+#[test]
+fn nzinga_mbande_kongo_is_not_blocked_as_mvemba() {
+    let mut g = board();
+    g.players[0].civ = "Kongo".into();
+    assert!(
+        g.seats_mvemba(0),
+        "default Kongo without leader identity stays Mvemba"
+    );
+    std::sync::Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_NZINGA_MBANDE".into());
+    assert!(
+        !g.seats_mvemba(0),
+        "Leader Pass Nzinga Mbande must not be treated as Mvemba"
+    );
+}
+
+#[test]
+fn cpl_practice_earliest_culture_prioritizes_opera_ballet_hegemony_and_early_defense() {
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: civvis_rules::setup::BaseRuleset::CplPractice,
+        barbarians: false,
+        ..crate::game::GameOptions::new(8, 56, 36, 42_101, 250, 0)
+    });
+    g.victory_conditions.culture = true;
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    let cid = g.found_city_for(0, g.units[&settler].pos, None);
+    g.remove_unit(settler);
+    crate::game::install_test_district(&mut g, cid, "theater_square");
+    g.cities.get_mut(&cid).unwrap().buildings.extend([
+        crate::name!("amphitheater"),
+        crate::name!("broadcast_center"),
+    ]);
+    g.grant_great_work(0, "writing", 2, "Writer A");
+    g.grant_great_work(0, "writing", 2, "Writer B");
+    g.players[0].civics.insert(crate::name!("humanism"));
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_culture_cold_war_window();
+
+    // With 2+ housed Great Works of Writing under CPL 150-Tourism rules,
+    // `opera_ballet` (+100% Writing Tourism) is prioritized right after Humanism.
+    assert_eq!(ai.culture_civic_goal(&g, 0), Some("opera_ballet"));
+
+    // Once earlier milestones are completed, `cultural_hegemony` (+25% empire
+    // Tourism) is prioritized ahead of Cold War / Professional Sports.
+    for civic in [
+        "opera_ballet",
+        "conservation",
+        "cultural_heritage",
+        "environmentalism",
+        "space_race",
+        "social_media",
+    ] {
+        g.players[0].civics.insert(Name::new(civic));
+    }
+    assert_eq!(ai.culture_civic_goal(&g, 0), Some("cultural_hegemony"));
+
+    // On an 8-player CPL Practice board (`tourism_tourism_to_move_citizen = 150`),
+    // trade-threat thresholds wake in Renaissance (`world_era >= 3`) at 38% / 15 tourists.
+    let defender = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(defender.culture_trade_threat_thresholds(&g), (3, 15, 38));
+    g.world_era = 3;
+    g.record_contact(0, 1);
+    let rival_stats = Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default();
+    rival_stats.foreign_tourists = Some(16);
+    let bar_stats = Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(2)
+        .or_default();
+    bar_stats.domestic_tourists = Some(40);
+    assert!(
+        defender.culture_trade_threats(&g, 0).contains(&1),
+        "8-player 150-Tourism CPL board must flag a 40% / 16-tourist Renaissance contender"
     );
 }

@@ -578,25 +578,32 @@ impl Game {
         if city.owner != pid {
             return;
         }
-        if !prefilter.host_plot_purchases_empty && self.host_plot_purchases.contains_key(&cid) {
-            let mut plots = self
-                .wdisk(city.pos, 3)
-                .into_iter()
-                .filter_map(|position| {
-                    self.plot_purchase_cost(pid, cid, position)
-                        .filter(|cost| gold + f64::EPSILON >= *cost)
-                        .map(|cost| (position, cost))
-                })
-                .collect::<Vec<_>>();
-            plots.sort_unstable_by_key_shared(|(position, _)| *position);
-            for (pos, cost) in plots {
-                purchases.push(Action::BuyPlot {
-                    city: cid,
-                    pos,
-                    cost,
-                });
+        if !prefilter.host_plot_purchases_empty {
+            if let Some(entries) = self.host_plot_purchases.get(&cid) {
+                let mut seen = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    seen.push(entry.pos);
+                }
+                seen.sort_unstable();
+                seen.dedup();
+                let mut plots = seen
+                    .into_iter()
+                    .filter_map(|position| {
+                        self.plot_purchase_cost(pid, cid, position)
+                            .filter(|cost| gold + f64::EPSILON >= *cost)
+                            .map(|cost| (position, cost))
+                    })
+                    .collect::<Vec<_>>();
+                plots.sort_unstable_by_key_shared(|(position, _)| *position);
+                for (pos, cost) in plots {
+                    purchases.push(Action::BuyPlot {
+                        city: cid,
+                        pos,
+                        cost,
+                    });
+                }
+                return;
             }
-            return;
         }
         let cold = crate::name!("tundra");
         let cheapest = |price: f64| {
@@ -2069,15 +2076,17 @@ impl Game {
         self.quoted_payment(payer, price)
     }
 
+    /// Gold of its treasury `payer` puts into one deal: it keeps a little back.
+    pub(in crate::game) fn gold_to_spend(&self, payer: usize) -> f64 {
+        let gold = self.players[payer].gold;
+        (gold - (gold * 0.30).min(40.0)).max(0.0)
+    }
+
     pub(in crate::game) fn quoted_payment(&self, payer: usize, price: f64) -> Option<DealItems> {
         if !price.is_finite() || price <= 0.0 {
             return None;
         }
-        let reserve = (self.players[payer].gold * 0.30).min(40.0);
-        let lump = (self.players[payer].gold - reserve)
-            .max(0.0)
-            .min(price)
-            .floor();
+        let lump = self.gold_to_spend(payer).min(price).floor();
         let remaining = (price - lump).max(0.0);
         let gpt = ((remaining / 25.0) * 10.0).ceil() / 10.0;
         if gpt > self.available_deal_gpt(payer) + 1e-9 {
@@ -2092,20 +2101,27 @@ impl Game {
 
     pub(in crate::game) fn quote_asset_trade(
         &self,
-        viewer: usize,
+        market: &crate::game::fair_trade::Market,
         partner: usize,
         category: &str,
         item: &str,
         direction: &str,
         asset: DealItems,
     ) -> Option<QuickDeal> {
+        let viewer = market.viewer;
+        let price = |minimum: f64, maximum: f64, seller, buyer| {
+            let gain = maximum - minimum;
+            let fair = minimum + gain * self.sellers_share(market, seller, buyer, &asset);
+            self.price_within_means(buyer, fair, minimum + LEAST_SHARE * gain)
+        };
         let (offer, request) = if direction == "sell" {
             let minimum = self.give_items_cost(viewer, partner, &asset);
             let maximum = self.receive_items_value(partner, viewer, &asset);
             if maximum <= minimum + 1.0 {
                 return None;
             }
-            let payment = self.viewer_quoted_payment(viewer, partner, (minimum + maximum) / 2.0)?;
+            let price = price(minimum, maximum, viewer, partner);
+            let payment = self.viewer_quoted_payment(viewer, partner, price)?;
             (asset, payment)
         } else {
             let minimum = self.give_items_cost(partner, viewer, &asset);
@@ -2113,7 +2129,8 @@ impl Game {
             if maximum <= minimum + 1.0 {
                 return None;
             }
-            let payment = self.viewer_quoted_payment(viewer, viewer, (minimum + maximum) / 2.0)?;
+            let price = price(minimum, maximum, partner, viewer);
+            let payment = self.viewer_quoted_payment(viewer, viewer, price)?;
             (payment, asset)
         };
         let (my_value, partner_value) = self
@@ -2196,6 +2213,7 @@ impl Game {
         // walks each city once for the whole round of offers rather than once
         // per resource per counterparty.
         let viewer_holdings = self.holdings(viewer);
+        let market = self.market(viewer, resources.iter().map(|&(resource, _)| resource));
         let viewer_holds: Vec<i32> = (resources.iter())
             .map(|&(resource, _)| viewer_holdings.available(resource))
             .collect();
@@ -2231,17 +2249,20 @@ impl Game {
                 }
                 let class = spec.class.as_str();
                 let quantity = if class == "strategic" { 10 } else { 1 };
+                // Its need decides who buys a strategic resource, not whether it
+                // has any (`Game::strategic_shortage`).
+                let by_need = class == "strategic" && self.settles_fair_prices();
                 let can_sell = held > quantity;
-                let can_buy = held == 0;
+                let can_buy = held == 0 || by_need;
                 if !can_sell && !can_buy {
                     continue;
                 }
                 let partner_holds = partner_holdings.available(resource);
-                if can_sell && partner_holds == 0 {
+                if can_sell && (partner_holds == 0 || by_need) {
                     let mut asset = DealItems::default();
                     asset.resources.insert(resource.to_string(), quantity);
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         class,
                         resource.as_str(),
@@ -2255,7 +2276,7 @@ impl Game {
                     let mut asset = DealItems::default();
                     asset.resources.insert(resource.to_string(), quantity);
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         class,
                         resource.as_str(),
@@ -2277,7 +2298,7 @@ impl Game {
                     let mut asset = DealItems::default();
                     asset.great_works.insert(kind.to_string(), 1);
                     if let Some(deal) =
-                        self.quote_asset_trade(viewer, partner, "great_work", kind, "sell", asset)
+                        self.quote_asset_trade(&market, partner, "great_work", kind, "sell", asset)
                     {
                         deals.push(deal);
                     }
@@ -2286,7 +2307,7 @@ impl Game {
                     let mut asset = DealItems::default();
                     asset.great_works.insert(kind.to_string(), 1);
                     if let Some(deal) =
-                        self.quote_asset_trade(viewer, partner, "great_work", kind, "buy", asset)
+                        self.quote_asset_trade(&market, partner, "great_work", kind, "buy", asset)
                     {
                         deals.push(deal);
                     }
@@ -2306,7 +2327,7 @@ impl Game {
                     let mut asset = DealItems::default();
                     asset.captured_spies.push(spy.id);
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         category,
                         &spy.id.to_string(),
@@ -2324,7 +2345,7 @@ impl Game {
                     ..DealItems::default()
                 };
                 if let Some(deal) = self.quote_asset_trade(
-                    viewer,
+                    &market,
                     partner,
                     "favor",
                     "diplomatic_favor",
@@ -2340,7 +2361,7 @@ impl Game {
                     ..DealItems::default()
                 };
                 if let Some(deal) = self.quote_asset_trade(
-                    viewer,
+                    &market,
                     partner,
                     "favor",
                     "diplomatic_favor",
@@ -2358,7 +2379,7 @@ impl Game {
                         ..DealItems::default()
                     };
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         "agreement",
                         "open_borders",
@@ -2374,7 +2395,7 @@ impl Game {
                         ..DealItems::default()
                     };
                     if let Some(deal) = self.quote_asset_trade(
-                        viewer,
+                        &market,
                         partner,
                         "agreement",
                         "open_borders",

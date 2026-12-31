@@ -122,6 +122,30 @@ fn instalments(points: f64, gold_per_point: f64, income: f64) -> Option<i64> {
     (per_turn <= income * INSTALMENT_SHARE).then_some(per_turn as i64)
 }
 
+/// Whether `rival` is an active Culture-victory contender whom granting our
+/// Open Borders (+25% rival Tourism multiplier for 30 turns) would accelerate.
+fn rival_is_culture_borders_threat(state: &StateSnapshot, rival: &StateRival) -> bool {
+    if rival.culture_turns_to_victory.is_finite()
+        && rival.culture_turns_to_victory > 0.0
+        && rival.culture_turns_to_victory <= 45.0
+    {
+        return true;
+    }
+    let (min_tourists, min_pressure) = if state.seat.bbg == Some(true) {
+        (12.0, 20.0)
+    } else {
+        (25.0, 35.0)
+    };
+    if rival.foreign_tourists.is_finite() && rival.foreign_tourists >= min_tourists {
+        if let Some(req) = rival.culture_tourists_required.filter(|&req| req > 0) {
+            if rival.foreign_tourists * 100.0 >= (req as f64) * min_pressure {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Whether `rival` is a Firaxis AI seat whose DiplomaticAI actually scores
 /// one-sided opinion gifts (`STANDARD_DIPLOMATIC_ONE_SIDED_TRADES`). Human
 /// players and fellow CIVVIS seats ignore Firaxis opinion thresholds.
@@ -139,6 +163,9 @@ pub(super) fn choose(
     grants_borders: bool,
     tried: impl Fn(usize) -> bool,
 ) -> Result<Gift, &'static str> {
+    if state.seat.no_trading_all == Some(true) || state.seat.no_trading_gold == Some(true) {
+        return Err("friend_gift_hold:trade_banned");
+    }
     let Some(rules) = state.attitude_rules.as_ref() else {
         return Err("friend_gift_hold:no_rules");
     };
@@ -151,6 +178,7 @@ pub(super) fn choose(
         return Err("friend_gift_hold:no_rules");
     };
     let grants_borders = grants_borders
+        && state.seat.no_trading_agreements != Some(true)
         && state
             .civics
             .iter()
@@ -180,7 +208,9 @@ pub(super) fn choose(
             return None;
         }
         let total: f64 = reasons.iter().map(|reason| reason.score).sum();
-        let borders = grants_borders && rival.open_borders_granted == Some(false);
+        let borders = grants_borders
+            && rival.open_borders_granted == Some(false)
+            && !rival_is_culture_borders_threat(state, rival);
         // Past the cooling line first; else the least that may still warm.
         let aims = if neutral {
             [Some(cools_to + 1.0), Some(warms_from)]
@@ -631,5 +661,56 @@ mod tests {
             choose(&state, false, |_| false),
             Err("friend_gift_hold:none_in_reach")
         );
+    }
+
+    #[test]
+    fn culture_threat_withholds_open_borders_from_friend_gift() {
+        let mut safe = rival(1, "NEUTRAL", -2.0);
+        safe.open_borders_granted = Some(false);
+        safe.foreign_tourists = 12.0;
+        safe.culture_tourists_required = Some(100);
+
+        let mut safe_state = rhai(200, vec![safe]);
+        safe_state.civics.push("CIVIC_EARLY_EMPIRE".into());
+        let safe_gift = choose(&safe_state, true, |_| false).expect("safe rival receives borders");
+        assert!(safe_gift.borders);
+        assert_eq!(safe_gift.gold, BORDERS_GOLD);
+
+        // Once the rival reaches >= 35% of the required visitors (with >= 25 tourists),
+        // we refuse to bundle our Open Borders (+25% rival Tourism) into the gift.
+        let mut threat = rival(1, "NEUTRAL", -2.0);
+        threat.open_borders_granted = Some(false);
+        threat.foreign_tourists = 40.0;
+        threat.culture_tourists_required = Some(100);
+        let mut threat_state = rhai(200, vec![threat]);
+        threat_state.civics.push("CIVIC_EARLY_EMPIRE".into());
+        let gold_only =
+            choose(&threat_state, true, |_| false).expect("falls back to Gold-only tribute");
+        assert!(
+            !gold_only.borders,
+            "must never grant Open Borders to a >= 35% Culture-victory contender"
+        );
+        assert!(gold_only.gold > BORDERS_GOLD);
+
+        // Likewise under BBG (20% threshold with >= 12 foreign tourists).
+        let mut bbg_threat = rival(1, "NEUTRAL", -2.0);
+        bbg_threat.open_borders_granted = Some(false);
+        bbg_threat.foreign_tourists = 22.0;
+        bbg_threat.culture_tourists_required = Some(100);
+        let mut bbg_state = rhai(200, vec![bbg_threat]);
+        bbg_state.seat.bbg = Some(true);
+        bbg_state.civics.push("CIVIC_EARLY_EMPIRE".into());
+        let bbg_gold_only =
+            choose(&bbg_state, true, |_| false).expect("BBG 22% contender gets Gold-only tribute");
+        assert!(!bbg_gold_only.borders);
+
+        // Likewise when the host reports <= 45 turns until Culture victory.
+        let mut eta_threat = rival(1, "NEUTRAL", -2.0);
+        eta_threat.open_borders_granted = Some(false);
+        eta_threat.culture_turns_to_victory = 28.0;
+        let mut eta_state = rhai(200, vec![eta_threat]);
+        eta_state.civics.push("CIVIC_EARLY_EMPIRE".into());
+        let eta_gift = choose(&eta_state, true, |_| false).expect("Gold-only tribute on short ETA");
+        assert!(!eta_gift.borders);
     }
 }

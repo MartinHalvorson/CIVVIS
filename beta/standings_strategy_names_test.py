@@ -31,8 +31,8 @@ const assert = require("node:assert/strict");
 const playerHudHiddenColumns = new Set(), playerHudShedColumns = new Set(), playerHudColumnMinPx = new Map();
 const civ = {key:"civ", min:"--hud-ident-min"};
 const style = {getPropertyValue: () => "68px"};
-const agent = {id:1, civ:"Maya", ai_agent:"moonshot", ai_username:"MoonshotMaven",
-  ai_player:"Lv 4 (Prince) CIVVIS MoonshotMaven 20261228", ai_strategy:"culture"};
+const agent = {id:1, civ:"Maya", ai_agent:"moonshot", ai_username:"MoonshotFactory",
+  ai_player:"Lv 4 (Prince) CIVVIS MoonshotFactory 20261228", ai_strategy:"culture"};
 const state = {players:[agent]};
 function render(p) {
   const acting = 0, highlightActing = true, capital = true, escapeAttr = s => s.replaceAll("<", "&lt;");
@@ -41,11 +41,11 @@ function render(p) {
   }
 }
 // A wide layout already shows the roster handle in Player.
-assert.doesNotMatch(render(agent), /MoonshotMaven/);
+assert.doesNotMatch(render(agent), /MoonshotFactory/);
 assert.equal(playerHudColumnFloor(civ, style), 68);
 playerHudShedColumns.add("player");
 const row = render(agent);
-assert.match(row, /class="civ-strategy-name">MoonshotMaven</);
+assert.match(row, /class="civ-strategy-name">MoonshotFactory</);
 assert.ok(row.includes(agent.ai_player));
 assert.ok(row.includes("★") && row.includes("Maya") && !row.includes("culture"));
 assert.match(render({ai_username:"CIVVIS LeapOfFaith"}), /class="civ-strategy-name">LeapOfFaith</);
@@ -65,7 +65,7 @@ playerHudColumnMinPx.set("civ", 110);
 assert.equal(playerHudColumnFloor(civ, style), 110);
 playerHudShedColumns.clear();
 assert.equal(playerHudColumnFloor(civ, style), 110);
-assert.doesNotMatch(render(agent), /MoonshotMaven/);
+assert.doesNotMatch(render(agent), /MoonshotFactory/);
 
 // Keep the nickname in the tooltip. The displayed name identifies the AI.
 const house = {id:2, civ:"Rome", ai_name:"HorizonBuilder", ai_controller:"CIVVIS default",

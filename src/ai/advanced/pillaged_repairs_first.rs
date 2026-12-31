@@ -350,18 +350,18 @@ impl AdvancedAi {
                 // health keeps its military defender rather than ping-ponging
                 // with `redirect_unsafe_city_queue_for_defense` over a
                 // non-center district repair.
+                let active_space_race_head = self.plays_planning_rules()
+                    && Self::production_commitment_is_legal(g, pid, cid, item)
+                    && (self.science_endgame_queue_authoritative(g, pid, cid, item)
+                        || (matches!(item, Item::District { district, .. } if *district == "spaceport")
+                            && self.every_pad_holds_city(g, pid, cid)));
                 let keeps = if Self::repairs_the_city_center(g, cid, &repair) {
                     finishes_now
+                } else if active_space_race_head {
+                    true
                 } else if self.science_endgame_vital_repair(g, pid, cid, &repair) {
-                    finishes_now
-                        || self.bombed_city_anti_air_holds(g, pid, cid, item)
-                        || (matches!(item, Item::District { district, .. } if *district == "spaceport")
-                            && self.every_pad_holds_city(g, pid, cid))
-                } else if (city_under_fire && defending)
-                    || (self.plays_planning_rules()
-                        && matches!(item, Item::District { district, .. } if *district == "spaceport")
-                        && self.every_pad_holds_city(g, pid, cid))
-                {
+                    finishes_now || self.bombed_city_anti_air_holds(g, pid, cid, item)
+                } else if city_under_fire && defending {
                     true
                 } else {
                     !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)

@@ -1008,6 +1008,13 @@ impl BasicAi {
         hash
     }
 
+    /// [`Game::attack_reach`], read once for all who ask about `uid` while the
+    /// board stands: the same answers the envelope table fills itself from.
+    pub(super) fn kept_attack_reach(g: &Game, uid: u32) -> std::sync::Arc<[Pos]> {
+        let key = (g.turn, Self::attack_envelope_fingerprint(g, None));
+        g.cached_attack_reach_from_flood(key, uid).shared_targets()
+    }
+
     /// The units' part of [`Self::attack_envelope_fingerprint`]: every unit
     /// but `skip_owner`'s, by what an enemy's reach reads of it.
     fn envelope_units_fold(g: &Game, skip_owner: Option<usize>) -> u64 {
