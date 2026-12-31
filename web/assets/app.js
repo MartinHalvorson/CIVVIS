@@ -7601,10 +7601,11 @@ let turnAdvancePending = false;
 // page already holds. It names the list it has by the number the engine gave it
 // under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
 // The desktop build gives no number and sends every tile, as it always did.
+const orderBody = order => JSON.stringify({...order, tiles_held: tileStore?.delivered});
 async function orderAnswer(url, order, timeoutMs) {
   const answer = await fetchJSON(url, { method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({...order, tiles_held: tileStore?.delivered}) }, timeoutMs);
+    body: orderBody(order) }, timeoutMs);
   try { return adoptTiles(answer); }
   catch (e) {
     // The tiles that came belong to another list than the one held here.
@@ -18259,10 +18260,13 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
     },
     center(tileKey) {
       const cell = PLANET?.cells.get(tileKey);
+      return this.standing(cell, cell && cell.frameStamp !== stamp && projectCenter ? TMAP.get(tileKey) : null);
+    },
+    // The same for a caller that holds the cell and its tile (`planetUnitGrounds`).
+    standing(cell, tile) {
       if (!cell) return undefined;
       if (cell.frameStamp === stamp) return cell.frameEntry ?? undefined;
-      const tile = projectCenter ? TMAP.get(tileKey) : null;
-      if (!tile) return undefined;
+      if (!projectCenter || !tile) return undefined;
       const center = this.centerOf(cell);
       if (!center) return undefined;
       const entry = cell.centerEntry || (cell.centerEntry = {cell, tile:null, center:null, inradius:undefined, _stamp:0, _calc:null});
@@ -18273,6 +18277,21 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
       return entry;
     },
   };
+}
+
+// The cell and the tile under each unit of a list, in the list's order. A turn's
+// units stand still under its pictures while the globe turns, and each was looked
+// up in two maps, by a string made for it, in every one of them.
+let planetUnitGroundsOf = {units: null, planet: null, tiles: null, cells: [], stands: []};
+function planetUnitGrounds(units) {
+  const held = planetUnitGroundsOf;
+  if (held.units === units && held.planet === PLANET && held.tiles === indexedTiles) return held;
+  const cells = new Array(units.length), stands = new Array(units.length);
+  for (let i = 0; i < units.length; i++) {
+    const tileKey = key(units[i].pos);
+    cells[i] = PLANET?.cells.get(tileKey); stands[i] = TMAP.get(tileKey);
+  }
+  return planetUnitGroundsOf = {units, planet: PLANET, tiles: indexedTiles, cells, stands};
 }
 
 // ------------------------------------------------------------- the sky beyond
@@ -24665,13 +24684,13 @@ function retirePlanetEffects(now) {
   if (anim.strike && now - anim.strike.t0 >= 220) anim.strike = null;
 }
 // The globe and its unfolded net share the flag, glyph and selection ink.
-function drawPlanetUnitFlag(unit, x, y, r, outline) {
-  const style = civ6UnitFlagStyle(unit);
+// `style` and `type` are the unit's own but on a flag too small to show them (`UNIT_FLAG_SPECK`).
+function drawPlanetUnitFlag(unit, x, y, r, outline, style = civ6UnitFlagStyle(unit), type = unit.type) {
   const tokenInk = unitTokenInk(unit.owner);
   drawStrategicUnitCounter(x, y, r, style, pcol(unit.owner),
                            sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
   const seat = strategicUnitGlyphSeat(x, y, r, style);
-  drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+  drawUnitPictogram(type, seat.x, seat.y, seat.size, tokenInk);
   return style;
 }
 function drawPlanetCityStamp() { return false; }
@@ -24980,14 +24999,15 @@ function drawPlanetMap() {
   const showEffects = planetEffectsShown();
   const planetUnitStacks = strategicUnitStackSlots(visibleUnits, showEffects ? now : null);
   const unitPad = Math.max(120, radius * (PLANET?.reach || .05) * 2.5);
-  for (const unit of visibleUnits) {
-    const tileKey = key(unit.pos);
-    const hit = cellByKey.center ? cellByKey.center(tileKey) : cellByKey.get(tileKey);
+  const grounds = cellByKey.standing ? planetUnitGrounds(visibleUnits) : null;
+  for (let i = 0; i < visibleUnits.length; i++) {
+    const unit = visibleUnits[i];
+    const hit = grounds ? cellByKey.standing(grounds.cells[i], grounds.stands[i]) : cellByKey.get(key(unit.pos));
     if (!hit || hit.center.z < (onSheet ?? .025)) continue;
     const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
     const wx = walking?.x ?? hit.center.x, wy = walking?.y ?? hit.center.y;
     if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;
-    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(tileKey);
+    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(key(unit.pos));
     if (!cell) continue;
     const outline = sel?.id === unit.id ? 2.3 : 1.2;
     const inradius = planetCellInradius(cell);
@@ -25004,7 +25024,7 @@ function drawPlanetMap() {
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
-    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
+    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(key(unit.pos))) : null;
     // What the page's canvas holds lies over all the overlay draws, so a unit on
     // a wonder, a name or a plate that may be there is painted there after it,
     // with all of its stack; so is a stack whose health bars carry figures.
@@ -38361,6 +38381,9 @@ function drawTurnButton() {
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
     : "Next turn";
   button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
+  // Nothing is left to order: the browser build plays the rivals' turn on a copy
+  // of its engine meanwhile (`beta/shim.js`, "the next turn, played ahead").
+  if (!next) window.civvisTurnReady?.(orderBody({action: {type: "end_turn"}}));
 }
 
 // ---------------------------------------------------------- action corner

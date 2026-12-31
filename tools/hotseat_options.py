@@ -147,6 +147,12 @@ def _game_options(ap: argparse.ArgumentParser) -> None:
                     help="civvis_orders to play with (default: the verification lane's "
                          "current build of main)")
     ap.add_argument("--tag", default=None, help="run name (default hotseat-<utc>)")
+    ap.add_argument("--series", type=int, default=None, metavar="N",
+                    help="this table is a game of series N (docs/SERIES.md): with --game M, the "
+                         "top bar of Civ VI reads SN GM where RHAI writes its own name. Kept by "
+                         "--resume")
+    ap.add_argument("--game", type=int, default=None, metavar="M",
+                    help="the game's number in its --series")
     ap.add_argument("--stall-seconds", type=float, default=180.0,
                     help="a jack seat silent this long gets the popup rescue")
     ap.add_argument("--no-notify", action="store_true", help="no macOS notifications")

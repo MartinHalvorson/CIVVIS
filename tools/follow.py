@@ -669,6 +669,43 @@ def stop_visible_server():
     return stopped
 
 
+def saved_game(port, lines):
+    """The board a mirror server holds, with the result its run has recorded."""
+    value = json.loads(http_get(port, "/save"))
+    # `/save` is a versioned envelope on current servers. Keep the historical
+    # return value—the raw game—while accepting old servers that returned the
+    # game directly.
+    if (
+        isinstance(value, dict)
+        and value.get("format") == "civvis.save"
+        and isinstance(value.get("game"), dict)
+    ):
+        value = value["game"]
+    outcomes = [json.loads(line) for line in lines if b'"victory"' in line]
+    return apply_game_result(value, outcomes)
+
+
+def name_the_first_picture(run_dir, lines):
+    """Send a fresh server its own board back with what only a frame carries.
+
+    The binary's startup mirror rebuilds the state snapshots. Who plays each
+    seat comes beside a published board, so until the next turn every other
+    seat read "Firaxis", CIVVIS ones too (Series 6 Game 2, 2026-12-30). So does
+    the result, for a follower restarted after the win. A failure here costs
+    one turn of names, never the page.
+    """
+    lane, rivals, seats = decider_lane(run_dir), rivals_mod(run_dir), table_seats(run_dir)
+    if not (lane or rivals or seats or any(b'"victory"' in line for line in lines)):
+        return
+    try:
+        answer = json.loads(http_post(PORT, "/load", mirror_frame_body(
+            saved_game(PORT, lines), lane, rivals, seats)))
+        if answer.get("error"):
+            log(f"server refused its own board: {answer['error']}")
+    except Exception as error:  # noqa: BLE001 - the next turn publishes again
+        log(f"could not name the first picture's players: {error}")
+
+
 def rebuild(run_dir, players):
     """Rebuild the live board and hand back its serialized Game.
 
@@ -705,18 +742,7 @@ def rebuild(run_dir, players):
             time.sleep(0.5)
         else:
             return None, summary
-        value = json.loads(http_get(port, "/save"))
-        # `/save` is a versioned envelope on current servers. Keep this
-        # diagnostic's historical return value—the raw game—while accepting
-        # old servers that returned the game directly.
-        if (
-            isinstance(value, dict)
-            and value.get("format") == "civvis.save"
-            and isinstance(value.get("game"), dict)
-        ):
-            value = value["game"]
-        outcomes = [json.loads(line) for line in lines if b'"victory"' in line]
-        return apply_game_result(value, outcomes), summary
+        return saved_game(port, lines or []), summary
     finally:
         try:
             process.send_signal(signal.SIGTERM)
@@ -819,14 +845,7 @@ def start_visible_server(run_dir, players, keep_reporting=None):
     )
     for _ in range(60):
         if server_alive(PORT):
-            # A follower restarted after the win must publish the result too;
-            # the binary's startup mirror only reconstructs state snapshots.
-            if any(b'"victory"' in line for line in lines or []):
-                game, _ = rebuild(run_dir, players)
-                if game is not None:
-                    http_post(PORT, "/load",
-                              mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir),
-                                                table_seats(run_dir)))
+            name_the_first_picture(run_dir, lines or [])
             hold_the_frame()
             refresh_mirror_page(process.pid)
             # Chrome reconnects after the server answers and may restore its

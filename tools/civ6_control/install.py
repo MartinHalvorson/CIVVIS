@@ -1471,6 +1471,49 @@ def _person_board_lua(source: str, config: dict) -> str:
     return installed_lua(source)
 
 
+#: The text RHAI writes at the right end of Civ VI's top bar, on the button that
+#: opens its panel ("RHAI V5"), and the languages it gives that text in
+#: (`core/Other/RH_AI_Loc_Text.xml`; any other language reads the English).
+RHAI_BAR_TEXT = "LOC_RH_AI_VERSION"
+RHAI_BAR_LANGUAGES = ("en_US", "de_DE")
+
+
+def series_title(config: dict) -> str | None:
+    """`S6 G2` for Series 6 Game 2 (`civ6_hotseat.py --series 6 --game 2`), or None."""
+    numbers = config.get("HotseatSeriesGame")
+    return "S{} G{}".format(*(int(number) for number in numbers)) if numbers else None
+
+
+def _series_title(target: Path, config: dict) -> None:
+    """Say which series game this is in Civ VI's top bar.
+
+    Operator, 2026-12-30: "for all series game lets have the title in the civ 6 game
+    rather than rhai vs instead be SN GM for series n and game m. this will identify
+    each game correctly." RHAI's own files stay as their author made them, which
+    `rival_mods` checks: this is a later row for the same text. Its panel, a press
+    of the button away, still names the mod and its release.
+    """
+    title = series_title(config)
+    if title is None:
+        return
+    name = "CivvisSeriesTitle"
+    manifest = target / "CivvisControl.modinfo"
+    text = manifest.read_text(encoding="utf-8")
+    if text.count("</InGameActions>") != 1 or text.count("</Files>") != 1:
+        raise ValueError("missing CivvisControl InGameActions or files")
+    # RHAI names no order for its text, so it loads at 0.
+    action = (f'<UpdateText id="{name}">\n'
+              '\t\t\t<Properties><LoadOrder>100000</LoadOrder></Properties>\n'
+              f'\t\t\t<File>{name}.xml</File>\n\t\t</UpdateText>\n\t')
+    text = text.replace("</InGameActions>", action + "</InGameActions>")
+    manifest.write_text(text.replace("</Files>", f"<File>{name}.xml</File>\n\t</Files>"), encoding="utf-8")
+    rows = "".join(f'\t\t<Replace Tag="{RHAI_BAR_TEXT}" Language="{language}">\n'
+                   f'\t\t\t<Text>{title}</Text>\n\t\t</Replace>\n' for language in RHAI_BAR_LANGUAGES)
+    (target / f"{name}.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n<GameData>\n\t<LocalizedText>\n'
+        f'{rows}\t</LocalizedText>\n</GameData>\n', encoding="utf-8")
+
+
 def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
@@ -1642,6 +1685,7 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
             for name, script in scripts.items():
                 (target / name).write_bytes(script)
         modinfo.write_text(text, encoding="utf-8")
+        _series_title(target, config)
         if config.get("League") and config.get("VictoriesOff"):
             _bench_database(target, "FrontEndActions", "CivvisLeagueVictories", 100000,
                             cpl.victories_off_sql(config["VictoriesOff"]))

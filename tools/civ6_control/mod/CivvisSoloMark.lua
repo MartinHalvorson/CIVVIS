@@ -1634,11 +1634,21 @@ local function governed(seat)
 end
 -- A rival whose turn the game kept ends its next 2 turns the old way, 4 after the second
 -- time, then 8, up to 32.
-local wary, strikes = {}, {};
+local wary, strikes, doubted = {}, {}, {};
 local function beware(open)
 	local seat = open.seat;
 	strikes[seat] = math.min((strikes[seat] or 0) + 1, 5);
 	wary[seat] = open.turn + 1 + 2 ^ strikes[seat];
+	doubted[seat] = open;
+end
+-- That was wrong if the turn then ended before End Turn was ever pressed: the game had
+-- only been slow to end it. On a PC short of memory six of six were, and each cost the
+-- rival its next 2 or 4 turns, at 4.1 s in place of 0.9 (three games on a 4 GB PC).
+local function pardon(open)
+	local seat, last = open.seat, doubted[open.seat];
+	if last == nil or last == open then return; end
+	doubted[seat] = nil;
+	if not last.presses then strikes[seat], wary[seat] = strikes[seat] - 1, nil; end
 end
 local function trusted(open)
 	local ok, fine = pcall(governed, open.seat);
@@ -1671,6 +1681,7 @@ local function quietly(open, dt)
 	-- nothing about the core, which has yet to be asked again after it.
 	dt = math.min(dt, 0.1);
 	if open.quiet == nil then
+		pardon(open);
 		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
 				or not Players[seat]:IsTurnActiveComplete() or open.turn < (wary[seat] or 0) then return false; end
 		-- A Governor appointed with the last orders gets its city only when the

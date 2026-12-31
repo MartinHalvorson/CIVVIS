@@ -3,6 +3,7 @@
 use super::*;
 use crate::game::modifiers::CardEffects;
 use crate::game::trade_routes::TradingPostRouteCtx;
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 /// What a policy card can add to a route its player sends. Each is one effect in
@@ -118,7 +119,7 @@ struct RouteSender<'a> {
     suzerain_of: u16,
     cards: CardEffects<'a, { RouteCard::COUNT }>,
     posts: OnceCell<TradingPostRouteCtx>,
-    government: OnceCell<crate::rules::GovEffects>,
+    government: OnceCell<Cow<'a, crate::rules::GovEffects>>,
     everywhere: OnceCell<Yields>,
     domestic_gold: OnceCell<f64>,
     abroad: OnceCell<Abroad>,

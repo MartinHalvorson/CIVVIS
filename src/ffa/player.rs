@@ -134,6 +134,12 @@ impl Player {
             orders.extend(races::respond(v, pid, &clocks));
             orders.extend(ages::window(v, pid));
             orders.extend(opening::civic(v, pid));
+            if self.ai.victory_target() == Some(civvis::ai::VictoryTarget::Religion)
+                && self.ai.forced_target_player().is_none()
+                && !clocks.values().any(|f| f.closing)
+            {
+                orders.extend(self.finish.prophet_order(v, pid, &orders));
+            }
             if !orders
                 .iter()
                 .any(|o| matches!(o.action, Action::Produce { .. }))

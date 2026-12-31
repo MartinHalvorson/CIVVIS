@@ -1476,8 +1476,12 @@ impl AdvancedAi {
         // Settlement feasibility is an empire/map question, not a unit
         // question. It used to rescan the known world and recompute empire
         // counts up to eight times for every military unit in the same turn.
-        let decline_settlers =
-            self.counts(g, pid).settlers > 0 || !self.base.has_practical_settle_site(g, pid);
+        // Only another player's Settler can be declined, so with none on the
+        // board nobody reads the answer.
+        let settler = crate::name!("settler");
+        let decline_settlers = self.counts(g, pid).settlers > 0
+            || !(g.units.values()).any(|unit| unit.owner != pid && unit.kind == settler)
+            || !self.base.has_practical_settle_site(g, pid);
         // The ordinary order gives Settlers priority. While the first city is
         // still unfounded, this opt-in deliberately gives one nearby Warrior a
         // full turn first, then makes the Settler choose from its fresh sight.

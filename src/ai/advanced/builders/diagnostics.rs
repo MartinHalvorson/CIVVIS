@@ -46,7 +46,7 @@ impl AdvancedAi {
                         pos,
                         &improvement,
                         strategy,
-                        shortfall,
+                        || shortfall,
                     );
                     let value = self.production_foundation_improvement_value(
                         g,
