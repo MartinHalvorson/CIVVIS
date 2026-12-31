@@ -4,7 +4,15 @@ use super::*;
 
 /// Two majors with a city each, in contact, and a city-state with one.
 fn board() -> (Game, u32, u32, usize) {
-    let mut g = Game::new_full(2, 40, 26, 379_302, 500, 1, false);
+    board_under(BaseRuleset::Civ6)
+}
+
+fn board_under(base_ruleset: BaseRuleset) -> (Game, u32, u32, usize) {
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 40, 26, 379_302, 500, 1)
+    });
     let minor = g.players.iter().find(|p| p.is_city_state()).unwrap().id;
     let found = |g: &mut Game, pid: usize| {
         let settler = g
@@ -623,4 +631,27 @@ fn a_route_pays_for_what_the_owner_of_its_city_abroad_learns_to_see() {
     assert!(now.gold > before.gold, "{} {}", now.gold, before.gold);
     told(&g, 0);
     assert_eq!(own(&g), now);
+}
+
+#[test]
+fn a_route_pays_for_the_bank_its_city_abroad_builds_in_the_league() {
+    for base in [BaseRuleset::Civ6, BaseRuleset::Bbg] {
+        let (mut g, home, away, _) = board_under(base);
+        let site = g.nbrs(g.cities[&away].pos)[0];
+        g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("commercial_hub"));
+        let abroad = g.cities.get_mut(&away).unwrap();
+        abroad
+            .districts
+            .insert(crate::name!("commercial_hub"), site);
+        send(&mut g, home, away);
+        let (_, kept) = told(&g, 0);
+        let before = fresh(&g, home).gold;
+
+        let abroad = g.cities.get_mut(&away).unwrap();
+        abroad.buildings.push(crate::name!("bank"));
+        let more = fresh(&g, home).gold - before;
+        let (_, now) = told(&g, 0);
+        assert_eq!(more > 0.5, base.uses_bbg(), "{base:?}: {more} Gold more");
+        assert_eq!(now.stamp != kept.stamp, base.uses_bbg(), "{base:?}");
+    }
 }

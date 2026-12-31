@@ -1092,6 +1092,11 @@ impl ViewRatesContext {
                         dh.pos(dc.pos);
                         dh.bool(dc.encampment_pillaged);
                         dh.u64(dc.great_person_foreign_route_gold.to_bits());
+                        // The league's Banks pay the sender too.
+                        if game.base_ruleset.uses_bbg() {
+                            let paid = crate::name!("destination_route_gold");
+                            dh.u64(game.city_building_effect(dc, paid).to_bits());
+                        }
                         dh.usize(dc.districts.len());
                         for (&d, &dpos) in &dc.districts {
                             dh.u64(u64::from(d.id()));
