@@ -1770,8 +1770,8 @@ const LIVE_PACE_GAME_TURN: u32 = 150;
 /// ⭐ THE TRACE MARKS (`--trace`, 2026-10-31), in raw game turns: the turns
 /// the live fidelity census reads a rival at (`events.jsonl` `kind: "state"`
 /// rows, first frame of the turn), plus the decades between them.
-const TRACE_TURNS: [u32; 15] = [
-    10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200, 225,
+const TRACE_TURNS: [u32; 17] = [
+    10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 125, 140, 150, 175, 200, 225,
 ];
 
 /// One major's economy at one [`TRACE_TURNS`] mark: what the live seat's
@@ -1840,6 +1840,14 @@ struct TraceSample {
     /// those over +4 food (11-04). Absent in older batches.
     /// EXPERIMENT: Universities, Research Labs, Chemistry known, and the cost of the
     /// known technologies that do not lead to it.
+    #[serde(default)]
+    race_techs: usize,
+    #[serde(default)]
+    launches: usize,
+    #[serde(default)]
+    light: f64,
+    #[serde(default)]
+    grants: usize,
     #[serde(default)]
     env_all: i64,
     #[serde(default)]
@@ -1994,6 +2002,19 @@ impl TraceSample {
                     .count()
             }),
             walled,
+            race_techs: ["rocketry", "satellites", "nanotechnology", "smart_materials", "offworld_mission"]
+                .iter()
+                .filter(|tech| g.players[pid].techs.contains(&civvis::name::Name::new(tech)))
+                .count(),
+            launches: g.players[pid].science_projects.len(),
+            light: g.science_victory_points(pid),
+            grants: cities
+                .iter()
+                .filter(|cid| {
+                    matches!(g.cities[cid].queue.first(), Some(civvis::game::Item::Project { project })
+                        if *project == "campus_research_grants")
+                })
+                .count(),
             env_all: x_envoys(g, pid, None),
             env_sci: x_envoys(g, pid, Some("scientific")),
             unis: x_count(g, &cities, "university"),
@@ -11644,6 +11665,10 @@ mod tests {
             cities_following: 0,
             majors_following: 0,
             walled: 0,
+            race_techs: 0,
+            launches: 0,
+            light: 0.0,
+            grants: 0,
             env_all: 0,
             env_sci: 0,
             unis: 0,

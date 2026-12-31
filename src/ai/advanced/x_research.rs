@@ -8,7 +8,7 @@
 
 use super::*;
 
-const X_FACTORS: &[&[&str]] = &[
+pub(crate) const X_FACTORS: &[&[&str]] = &[
     // The Research Lab's technology first, once Universities stand: at once unless a city
     // is threatened, after Industrialization, or at once whatever happens.
     &["labs_now", "labs_after_factories", "labs_always"],
@@ -21,6 +21,10 @@ const X_FACTORS: &[&[&str]] = &[
     &["env_future", "env_sci3", "env_sci_first"],
     // A ceiling, not a rule: the seat has met every city-state by turn 40.
     &["meet_all"],
+    // Until the last launch technology is known, cities with nothing vital to build run
+    // Campus Research Grants: from Rocketry in place of buildings, districts and other
+    // projects; the same and in place of units where no enemy is near; or from Chemistry.
+    &["sprint_rocketry", "sprint_units", "sprint_chemistry"],
 ];
 
 impl AdvancedAi {
@@ -33,16 +37,7 @@ impl AdvancedAi {
     }
 
     fn x_level(&self, factor: usize) -> Option<&'static str> {
-        let mut h = self.base.x_key? ^ 0x51_7C_C1_B7;
-        for byte in format!("fac{factor}").bytes() {
-            h = (h ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3);
-        }
-        h ^= h >> 31;
-        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        h ^= h >> 29;
-        let levels = X_FACTORS[factor];
-        let drawn = ((h >> 16) & 0xFFFF_FFFF) % (levels.len() as u64 + 1);
-        (drawn > 0).then(|| levels[drawn as usize - 1])
+        self.base.x_level(factor)
     }
 
     /// Chemistry, when this seat drew it and can use it.
@@ -136,10 +131,105 @@ impl AdvancedAi {
         score.max(best)
     }
 
+    /// The race to space waits for research, not for Production: in the two filmed games a
+    /// CIVVIS seat won this way every launch began as its technology came in, and the last
+    /// one (Offworld Mission) came four turns before the end. Meanwhile 70% of the seat's
+    /// Production went to soldiers, Stadiums, Theater Squares and Stock Exchanges.
+    pub(super) fn x_sprint(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let units = self.x_set("sprint_units");
+        let start = if units || self.x_set("sprint_rocketry") {
+            crate::name!("rocketry")
+        } else if self.x_set("sprint_chemistry") {
+            crate::name!("chemistry")
+        } else {
+            return;
+        };
+        let techs = &g.players[pid].techs;
+        if self.base.minor
+            || self.base.barb
+            || self.victory_target == Some(VictoryTarget::Religion)
+            || !g.victory_conditions.science
+            || plan.strategy == GrandStrategy::Recovery
+            || !techs.contains(&start)
+            || techs.contains(&crate::name!("offworld_mission"))
+        {
+            return;
+        }
+        let grants = Item::Project { project: crate::name!("campus_research_grants") };
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            if plan.threatened_city == Some(cid)
+                || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+                || !g.city_has_district_family(city, crate::name!("campus"))
+            {
+                continue;
+            }
+            let head = city.queue.first().cloned();
+            if let Some(head) = &head {
+                let serves = |district: Name| {
+                    let family = g.district_family(district);
+                    family == crate::name!("campus") || family == crate::name!("spaceport")
+                };
+                let gives_way = match head {
+                    Item::Building { building } => {
+                        !g.rules.is_wall(*building)
+                            && !building.as_str().contains("power_plant")
+                            && g.rules.buildings.get(building).is_none_or(|spec| {
+                                spec.district.is_none_or(|district| !serves(district))
+                            })
+                    }
+                    Item::District { district, .. } => !serves(*district),
+                    Item::Wonder { .. } => true,
+                    Item::Project { project } => {
+                        *head != grants
+                            && *project != "repair_outer_defenses"
+                            && g.rules.projects.get(*project).is_some_and(|spec| {
+                                spec.repeatable && spec.tech != Some(crate::name!("offworld_mission"))
+                            })
+                    }
+                    Item::Unit { unit } => {
+                        units && *unit != "settler" && !self.hint_city_in_reach_of_war(g, pid, cid)
+                    }
+                    _ => false,
+                };
+                // Work that is more than half paid is finished.
+                let paid = g.item_invested_production(cid, head);
+                if !gives_way || paid > 0.5 * g.item_cost_for_city(pid, cid, head) {
+                    continue;
+                }
+            }
+            let owed = Self::first_owed_campus_building(g, pid, cid)
+                .map(|building| Item::Building { building });
+            let item = owed
+                .filter(|item| g.can_produce(pid, cid, item))
+                .unwrap_or_else(|| grants.clone());
+            if g.can_produce(pid, cid, &item)
+                && g.apply(pid, &Action::Produce { city: cid, item }).is_ok()
+            {
+                *g.players[pid].counters.entry("x_sprint".to_string()).or_insert(0) += 1;
+            }
+        }
+    }
+
     /// Whether an upgrade this seat's army wants is too many technologies away.
     pub(super) fn x_upgrade_waits(&self, missing: usize) -> bool {
         missing > 1
             && self.x_set("short_upgrades")
             && self.victory_target != Some(VictoryTarget::Religion)
+    }
+}
+
+impl BasicAi {
+    pub(crate) fn x_level(&self, factor: usize) -> Option<&'static str> {
+        let mut h = self.x_key? ^ 0x51_7C_C1_B7;
+        for byte in format!("fac{factor}").bytes() {
+            h = (h ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        h ^= h >> 31;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 29;
+        let levels = X_FACTORS[factor];
+        let drawn = ((h >> 16) & 0xFFFF_FFFF) % (levels.len() as u64 + 1);
+        (drawn > 0).then(|| levels[drawn as usize - 1])
     }
 }
