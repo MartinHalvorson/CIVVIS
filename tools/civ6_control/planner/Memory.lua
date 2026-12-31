@@ -33,12 +33,34 @@ do
     -- stops at 8,000, then the seat has an ordinary table. The stack that held
     -- them goes with the coroutine.
     local page, first, refused, told = 16384, 0, false, false
-    function M.exact(words)
+    function M.exact(words,new_seat)
         local co = coroutine
         if refused or not co then return end
+        local attempted = false
         local ok, m = co.resume(co.create(function()
-            return {[0]=0, size=0, limit=0, fuel=0, yield=false, g0=0, room=words,
-                byte(string.rep("\0",words-1),1,words-1)}
+            local n = words-1
+            local zeros
+            if collectgarbage and pcall then
+                -- Lua 5.1 builds a long string.rep in pieces. Join eight
+                -- copies of a short run in a single concatenation.
+                local z = string.rep("\0",math.ceil(n/8))
+                -- Detect the 8,000-result limit before making the long
+                -- string. The first seat alone needs to ask.
+                if not told and #z>=8192 then byte(z,1,8192) end
+                attempted = true
+                zeros = z..z..z..z..z..z..z..z
+            else
+                -- Keep the old allocation pattern where a failed attempt
+                -- cannot be collected before the fallback.
+                zeros = string.rep("\0",n)
+            end
+            local t = {[0]=0, size=0, limit=0, fuel=0, yield=false, g0=0, room=words,
+                byte(zeros,1,n)}
+            -- On a move, extra global keys can make Lua resize the table
+            -- before the stack is collected. Reserve them inside the
+            -- coroutine. M.fit then restores the seat's current values.
+            if not new_seat and globals then globals(t) end
+            return t
         end))
         if ok and type(m)=="table" then
             -- Once a game, so that Lua.log shows it worked there.
@@ -47,6 +69,7 @@ do
             return m
         end
         refused = true
+        return nil,attempted
     end
     -- Making a table and moving to it leave more behind than the seat takes.
     -- Have that collected at once, in steps as short as the planner's own. A
@@ -96,8 +119,12 @@ do
     end
     function M.new(tick)
         first = math.max(first,initial+72)
-        local m = M.exact(first*page)
-        if m then M.sweep(tick) else m = {} end
+        local m,failed = M.exact(first*page,true)
+        -- Even a failed attempt can leave a large stack and string.
+        -- Collect those before growing the ordinary table, including
+        -- when the caller runs without a scheduler.
+        if m or failed then M.sweep(tick or function() end) end
+        m = m or {}
         m.size, m.limit, m.fuel, m.yield = initial, initial*65536, 1024, tick
         -- Zero gaps and any neighbors a partial write reads. Segments
         -- can overlap or go backwards.

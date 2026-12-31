@@ -1,0 +1,92 @@
+"""The planner uses a short repeat to fill its exact memory, including the tail."""
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+
+LUA = shutil.which("lua5.1")
+
+
+@unittest.skipUnless(LUA, "needs Lua 5.1")
+class PlannerZeros(unittest.TestCase):
+    memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+
+    def test_exact_capacity_with_a_short_repeat(self):
+        code = """
+        local M, initial, maximum = {}, 1, 512
+        local denied = false
+        local function globals(m)
+            if denied then error("no room for globals") end
+            m.g0, m.g1, m.g2 = 42, 1, 0
+        end
+        local repeat_bytes, limit = string.rep, 0
+        string.rep = function(text, count)
+            assert(#text * count <= limit, "oversized repeat")
+            return repeat_bytes(text, count)
+        end
+        """ + self.memory.read_text(encoding="utf-8") + """
+        -- Include every remainder, one word, and a size near the limit
+        -- on results in stock Lua. The spare bytes must stay out of m.
+        for _, n in ipairs({1,2,3,4,5,6,7,8,9,10,511,512,513,4096,4097}) do
+            limit = math.ceil((n-1)/8)
+            local m = M.exact(n)
+            assert(m and m.room == n and m.size == 0 and m.limit == 0)
+            for j=0,n-1 do assert(m[j] == 0) end
+            assert(m[n] == nil and #m == n-1)
+        end
+        -- Growing the hash part can fail after the array succeeded.
+        -- Report a failed allocation, leaving the caller its old table.
+        denied = true
+        assert(M.exact(512,true))  -- A new seat gets its globals after collection.
+        assert(M.exact(512) == nil)
+        denied = false
+        assert(M.exact(512) == nil)
+        """
+        subprocess.run([LUA, "-"], input=code, check=True, text=True)
+
+    def test_clean_up_a_failed_constructor_once(self):
+        code = """
+        local M, initial, maximum = {}, 1, 512
+        local calls = 0
+        string.byte = function(_, _, last)
+            calls = calls+1
+            if last>8192 then error("allocation refused") end
+        end
+        """ + self.memory.read_text(encoding="utf-8") + """
+        local attempts = 0
+        function M.sweep(tick)
+            attempts = attempts+1
+            tick()
+        end
+        function M.step() end
+        local ticks = 0
+        local function tick() ticks = ticks+1 end
+        local run = arg[1] == "scheduled" and tick or nil
+        local a = M.new(run)
+        assert(attempts == 1 and calls == 2 and not a.room and a[16383] == 0)
+        a[3] = 4
+        local b = M.new(run)
+        assert(attempts == 1 and calls == 2 and not b.room and b[3] == 0)
+        assert(ticks == (run and 1 or 0))
+        """
+        for mode in ("scheduled", "direct"):
+            with self.subTest(mode=mode):
+                subprocess.run([LUA, "-", mode], input=code, check=True, text=True)
+
+    def test_stock_limit_skips_the_large_allocation(self):
+        code = """
+        local M, initial, maximum = {}, 1, 512
+        local bytes, requested = string.byte, {}
+        string.byte = function(s, i, j)
+            requested[#requested+1] = j
+            if j >= 8192 then error("too many results") end
+            return bytes(s, i, j)
+        end
+        """ + self.memory.read_text(encoding="utf-8") + """
+        function M.sweep() error("nothing large to collect") end
+        assert(not M.new().room)
+        assert(not M.new().room)
+        assert(#requested == 1 and requested[1] == 8192)
+        """
+        subprocess.run([LUA, "-"], input=code, check=True, text=True)
