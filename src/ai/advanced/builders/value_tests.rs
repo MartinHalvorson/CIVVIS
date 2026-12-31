@@ -394,12 +394,18 @@ fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
         for cid in game.player_city_ids(pid) {
             for &pos in &game.cities[&cid].owned_tiles {
                 for strategy in [GrandStrategy::Science, GrandStrategy::Expansion] {
-                    let named = !ai
-                        .worthwhile_improvements(&game, pid, pos, strategy)
-                        .is_empty();
+                    // What either keeps for the turn is the same too.
+                    let (listed, asked) = (ai.clone(), ai.clone());
+                    let list = listed.worthwhile_improvements(&game, pid, pos, strategy);
+                    let named = !list.is_empty();
                     assert_eq!(
-                        ai.is_worth_a_job(&game, pid, pos, strategy),
+                        asked.is_worth_a_job(&game, pid, pos, strategy),
                         named,
+                        "{pos:?}"
+                    );
+                    assert_eq!(
+                        *asked.builder_worked_frame.borrow(),
+                        *listed.builder_worked_frame.borrow(),
                         "{pos:?}"
                     );
                     jobs += usize::from(named);

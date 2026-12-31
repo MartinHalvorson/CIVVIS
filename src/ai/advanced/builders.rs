@@ -739,7 +739,9 @@ impl AdvancedAi {
             .and_then(|cid| g.cities.get(&cid))
             .filter(|c| c.owner == pid)
             .map(|c| BuilderCityCtx::new(c.id, c.pop));
-        self.for_each_worthwhile_improvement_with_ctx(
+        // Every job is looked at: some of what they ask is kept for the turn from then on.
+        let mut named = false;
+        let _ = self.for_each_worthwhile_improvement_with_ctx(
             g,
             pid,
             pos,
@@ -748,9 +750,12 @@ impl AdvancedAi {
             &mut tree_cache,
             local_city_ctx.as_mut(),
             true,
-            |_, _, _, _| ControlFlow::Break(()),
-        )
-        .is_break()
+            |_, _, _, _| {
+                named = true;
+                ControlFlow::Continue(())
+            },
+        );
+        named
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -836,6 +841,10 @@ impl AdvancedAi {
                 0.0
             };
             if base + lux > enough {
+                if let Some(city) = own_city {
+                    let production = spec.yields.production + pid_tree_yields.production;
+                    self.note_the_worked_tiles(g, pid, pos, city, production, &tile_worked);
+                }
                 return base + lux;
             }
             let worked = if let (Some(city), Some(ctx)) = (own_city, city_ctx.as_deref_mut()) {
