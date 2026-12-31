@@ -4727,29 +4727,20 @@ impl Game {
                 *found |= bit;
             };
         if !has_alliances {
-            let amani_owner = if !player.governor_roster.is_empty() {
-                self.established_governor_city(pid, CityYieldNames::get().amani)
-                    .and_then(|cid| self.cities.get(&cid))
-                    .map(|c| c.owner)
-            } else {
-                None
-            };
-            for &(minor_id, raw) in &player.envoys {
-                if raw < 3 && amani_owner != Some(minor_id) {
-                    continue;
-                }
-                if let Some(minor) = self.players.get(minor_id) {
-                    check_minor(minor, &mut found, &mut economic_partner);
-                    if found == wanted_mask {
-                        break;
-                    }
-                }
-            }
-            if found != wanted_mask {
-                if let Some(minor_id) = amani_owner {
-                    if let Some(minor) = self.players.get(minor_id) {
-                        check_minor(minor, &mut found, &mut economic_partner);
-                    }
+            // Either Governor who serves abroad brings Envoys that were not sent by hand.
+            let amani = self.established_governor_city(pid, CityYieldNames::get().amani);
+            let posts = [
+                amani.and_then(|cid| self.cities.owner_of(cid)),
+                self.emissary_minor(pid),
+            ];
+            let led = (player.envoys.iter())
+                .filter(|(minor, raw)| *raw >= 3 || posts.contains(&Some(*minor)))
+                .map(|&(minor, _)| minor)
+                .chain(posts.into_iter().flatten());
+            for minor in led.filter_map(|minor| self.players.get(minor)) {
+                check_minor(minor, &mut found, &mut economic_partner);
+                if found == wanted_mask {
+                    break;
                 }
             }
             return found;
