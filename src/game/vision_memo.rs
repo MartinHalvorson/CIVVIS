@@ -16,6 +16,7 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::modifiers::SeatSight;
+use super::visibility::carried_sight::SightGround;
 use super::*;
 use crate::game::city_roster::CityVisionStamps;
 
@@ -495,6 +496,27 @@ impl Game {
     fn compose_vision_geometry_stamp(map: u64, rest: &[u64; 6]) -> u64 {
         let stamp = vision_key(&[map, rest[0], rest[1], rest[2], rest[3], rest[4]]);
         vision_key(&[stamp, rest[5]])
+    }
+
+    /// What `stamp` is made of, while the board is as it was when the stamp was taken.
+    pub(super) fn sight_ground(&self, stamp: u64) -> Option<SightGround> {
+        let map = self.map_vision_geometry_stamp();
+        let all = self.vision_geometry_rest();
+        if Self::compose_vision_geometry_stamp(map, &all) != stamp {
+            return None;
+        }
+        let [rest @ .., cities] = all;
+        let geometry = self.vision_frames.map_geometry.borrow();
+        let map = geometry.as_ref()?.sum;
+        Some(SightGround { map, rest, cities })
+    }
+
+    /// The tiles a sight ray reads otherwise than when their sum was `map`, unless that is
+    /// not known or they are many.
+    pub(super) fn ground_changed_since(&self, map: u64) -> Option<Vec<Pos>> {
+        let geometry = self.vision_frames.map_geometry.borrow();
+        let changed = geometry.as_ref()?.changed_since(map)?;
+        (changed.len() <= RAY_KEEP_MAX_CHANGED).then_some(changed)
     }
 
     /// Bring the ray cache to `stamp` before it is read under it.

@@ -13,9 +13,11 @@
 
 use std::sync::OnceLock;
 
+use self::carried_sight::{Carry, SightGround};
 use super::modifiers::{SeatSight, SightBundle};
 use super::*;
 
+pub(super) mod carried_sight;
 mod first_meeting;
 pub(super) mod strangers;
 pub(super) mod turn_record;
@@ -415,6 +417,16 @@ struct UnitVisionSig {
     promo_packed: u32,
 }
 
+impl UnitVisionSig {
+    /// How far it sees. None of a kind the rules do not know.
+    #[inline]
+    fn radius(self, unit_vis: &UnitVisionTable) -> Option<i32> {
+        let entry = unit_vis.entries.get(self.kind_id as usize)?;
+        let further = i32::from((self.promo_packed >> 1) as u16 as i16);
+        (entry.flags & UV_PRESENT != 0).then_some(entry.sight + further)
+    }
+}
+
 #[inline]
 fn hash_unit_vision_sig(acc: u64, sig: UnitVisionSig) -> u64 {
     if !LISTS_ARE_HASHED {
@@ -434,6 +446,9 @@ fn hash_unit_vision_sig(acc: u64, sig: UnitVisionSig) -> u64 {
 #[derive(Default)]
 struct UnitBucketSlot {
     stamp: u64,
+    /// What `stamp` was made of, and how high each unit stood: see `carried_sight`.
+    ground: Option<SightGround>,
+    heights: Option<u64>,
     tiles_len: usize,
     sig_hash: u64,
     sigs: Vec<UnitVisionSig>,
@@ -448,6 +463,8 @@ struct UnitBucketSlot {
 #[derive(Default)]
 struct UnitBucketSparseSlot {
     stamp: u64,
+    ground: Option<SightGround>,
+    heights: Option<u64>,
     tiles_len: usize,
     sig_hash: u64,
     sigs: Vec<UnitVisionSig>,
@@ -2429,8 +2446,7 @@ impl Game {
             return (0, 0);
         }
         let origin = sig.origin;
-        let sight_delta = ((sig.promo_packed >> 1) as u16 as i16) as i32;
-        let sight = entry.sight + sight_delta;
+        let sight = sig.radius(unit_vis).unwrap_or_default();
         let see_through_woods =
             (entry.flags & UV_SEE_THROUGH_WOODS != 0) || (sig.promo_packed & 1 != 0);
         let flying = entry.flags & UV_FLYING != 0;
@@ -2602,6 +2618,7 @@ impl Game {
                         slots,
                     ))
                 };
+                let mut carry: Option<Carry> = None;
                 if !use_buckets {
                     enum SmallProbe {
                         Hit(SharedSight),
@@ -2642,6 +2659,14 @@ impl Game {
                                 sight.add_to(into);
                                 return SmallProbe::Hit(sight.clone());
                             }
+                        }
+                        let carry =
+                            carry.get_or_insert_with(|| Carry::new(self, unit_vis, names, stamp));
+                        if let Some(sight) =
+                            seat_cache.carry_whole(carry, stamp, tiles_len, whole_hash, &whole_sigs)
+                        {
+                            sight.add_to(into);
+                            return SmallProbe::Hit(sight);
                         }
                         let way = usize::from(seat_cache.whole_next) % UNIT_VISION_WHOLE_WAYS;
                         seat_cache.whole_next = seat_cache.whole_next.wrapping_add(1);
@@ -2701,6 +2726,9 @@ impl Game {
                                     if let Some(seat_cache) = bcache.seats.get_mut(pid) {
                                         let slot = &mut seat_cache.whole[way];
                                         slot.stamp = stamp;
+                                        slot.ground = carry.as_ref().and_then(Carry::ground);
+                                        slot.heights =
+                                            carry.as_ref().and_then(|it| it.heights(&whole_sigs));
                                         slot.tiles_len = tiles_len;
                                         slot.sig_hash = whole_hash;
                                         std::mem::swap(&mut slot.sigs, &mut whole_sigs);
@@ -2764,6 +2792,14 @@ impl Game {
                             return BucketProbe::Hit(sight.clone());
                         }
                     }
+                    let carry =
+                        carry.get_or_insert_with(|| Carry::new(self, unit_vis, names, stamp));
+                    if let Some(sight) =
+                        seat_cache.carry_whole(carry, stamp, tiles_len, whole_hash, &whole_sigs)
+                    {
+                        sight.add_to(into);
+                        return BucketProbe::Hit(sight);
+                    }
                     let mut bucket_ways = [0u8; UNIT_VISION_BUCKET_COUNT];
                     let mut missed_mask = 0u16;
                     let evict_whole_way =
@@ -2793,13 +2829,15 @@ impl Game {
                             }
                             let pair = &mut seat_cache.buckets[b];
                             let bhash = bucket_hashes[b];
-                            if let Some(w) = pair.ways.iter().position(|slot| {
+                            let same = |slot: &UnitBucketSparseSlot| {
                                 slot.valid
-                                    && slot.stamp == stamp
                                     && slot.tiles_len == tiles_len
                                     && slot.sig_hash == bhash
                                     && slot.sigs.as_slice() == sigs.as_slice()
-                            }) {
+                            };
+                            let now = (pair.ways.iter())
+                                .position(|slot| slot.stamp == stamp && same(slot));
+                            if let Some(w) = now.or_else(|| pair.carry(carry, stamp, sigs, same)) {
                                 for &(wi, mask) in &pair.ways[w].words {
                                     whole_words[wi as usize] |= mask;
                                 }
@@ -2821,6 +2859,8 @@ impl Game {
                         shared.add_to(into);
                         let slot = &mut seat_cache.whole[evict_whole_way];
                         slot.stamp = stamp;
+                        slot.ground = carry.ground();
+                        slot.heights = None;
                         slot.tiles_len = tiles_len;
                         slot.sig_hash = whole_hash;
                         std::mem::swap(&mut slot.sigs, &mut whole_sigs);
@@ -2934,6 +2974,9 @@ impl Game {
                                     let slot = &mut seat_cache.buckets[b].ways
                                         [usize::from(bucket_ways[b])];
                                     slot.stamp = stamp;
+                                    slot.ground = carry.as_ref().and_then(Carry::ground);
+                                    slot.heights = (carry.as_ref())
+                                        .and_then(|it| it.heights(&miss.bucket_sigs[b]));
                                     slot.tiles_len = tiles_len;
                                     slot.sig_hash = bucket_hashes[b];
                                     std::mem::swap(&mut slot.sigs, &mut miss.bucket_sigs[b]);
@@ -2943,6 +2986,8 @@ impl Game {
                             });
                             let slot = &mut seat_cache.whole[whole_way];
                             slot.stamp = stamp;
+                            slot.ground = carry.as_ref().and_then(Carry::ground);
+                            slot.heights = None;
                             slot.tiles_len = tiles_len;
                             slot.sig_hash = whole_hash;
                             std::mem::swap(&mut slot.sigs, &mut whole_sigs);
