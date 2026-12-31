@@ -489,6 +489,51 @@ impl Game {
         self.apply_wonder_completion_effects(pid, city, &wonder, pos, &spec);
     }
 
+    /// A City Park on open flat ground of the largest city that has none and has room.
+    fn exp_give_park(&mut self, pid: usize) {
+        let park = crate::name!("city_park");
+        let grounds = &self.rules.improvements[park].terrain;
+        let mut best: Option<(i32, std::cmp::Reverse<u32>, Pos)> = None;
+        for cid in self.player_city_ids(pid) {
+            let city = &self.cities[&cid];
+            let tiles = || (city.owned_tiles.iter()).filter_map(|pos| self.map.get(*pos));
+            if tiles().any(|tile| tile.improvement == Some(park)) {
+                continue;
+            }
+            // Bare ground first, then a Farm's.
+            let farm = Some(crate::name!("farm"));
+            let place = tiles()
+                .filter(|tile| {
+                    !tile.hills
+                        && grounds.contains(&tile.terrain)
+                        && tile.feature.is_none()
+                        && tile.resource.is_none()
+                        && tile.district.is_none()
+                        && tile.district_foundation.is_none()
+                        && tile.wonder.is_none()
+                        && (tile.improvement.is_none() || tile.improvement == farm)
+                        && tile.pos != city.pos
+                        && self.wdist(tile.pos, city.pos) <= 3
+                })
+                .min_by_key(|tile| {
+                    let far = self.wdist(tile.pos, city.pos);
+                    (tile.improvement.is_some(), far, tile.pos)
+                });
+            let Some(place) = place else { continue };
+            let found = (city.pop, std::cmp::Reverse(cid), place.pos);
+            if best.is_none_or(|held| (held.0, held.1) < (found.0, found.1)) {
+                best = Some(found);
+            }
+        }
+        if let Some((.., pos)) = best {
+            let tile = self.map.tiles.get_mut(&pos).unwrap();
+            tile.improvement = Some(park);
+            tile.improvement_owner = Some(pid);
+            tile.pillaged = false;
+            self.exp_count(pid, "exp_parks_given", 1);
+        }
+    }
+
     /// Four things priced from seed 1,022,000,000 on, each by a coin of its own: 40
     /// Culture a turn from turn 75, the civic of the league's Communism on turn 100, the
     /// University of Sankore on turn 80 and the Forbidden City on turn 90.
@@ -522,6 +567,17 @@ impl Game {
                 self.cities.get_mut(&city).unwrap().food += food;
                 self.exp_count(pid, "exp_slot_food_given", 1);
             }
+        }
+        // From seed 1,028,000,000 on: Liang's City Park in one more city every fifth turn, as
+        // she would build them on her way round. From turn 70, when the seat's seventh to
+        // ninth titles are in, or from turn 50 with the second coin.
+        let start = if holds(self, "exp_parks_soon") {
+            50
+        } else {
+            70
+        };
+        if self.turn >= start && self.turn % 5 == 0 && holds(self, "exp_free_parks") {
+            self.exp_give_park(pid);
         }
         if self.turn >= 75 && holds(self, "exp_free_culture") && self.players[pid].civic.is_some() {
             self.players[pid].civic_progress += 40.0;
@@ -640,6 +696,32 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The free City Park brings its city two Housing and an Amenity, once.
+    #[test]
+    fn a_free_city_park_brings_housing_and_an_amenity_once() {
+        let mut g = Game::new_with(GameOptions {
+            base_ruleset: BaseRuleset::CplPractice,
+            barbarians: false,
+            ..GameOptions::new(1, 24, 16, 43_252_011, 150, 0)
+        });
+        let city = g.found_city_for(0, (9, 7), None);
+        for pos in g.nbrs((9, 7)) {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("plains");
+            (tile.hills, tile.feature, tile.resource) = (false, None, None);
+        }
+        let read = |g: &Game| {
+            let city = &g.cities[&city];
+            (g.city_housing(city), g.city_local_amenities(city))
+        };
+        let before = read(&g);
+        g.exp_give_park(0);
+        g.exp_give_park(0);
+        let after = read(&g);
+        assert_eq!((after.0 - before.0, after.1 - before.1), (2.0, 1));
+        assert_eq!(g.players[0].counters["exp_parks_given"], 1);
+    }
 
     /// By coin, a harvest's Food goes to the city at three citizens with its slot taken.
     #[test]
