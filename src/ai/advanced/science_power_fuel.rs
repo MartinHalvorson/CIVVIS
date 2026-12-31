@@ -91,7 +91,11 @@ impl AdvancedAi {
                     .values()
                     .filter(|city| city.owner == pid)
                     .any(|city| {
-                        if !active_district(g, city, crate::name!("industrial_zone")) {
+                        if city
+                            .pillaged_buildings
+                            .contains(&crate::name!("coal_power_plant"))
+                            || !active_district(g, city, crate::name!("industrial_zone"))
+                        {
                             return false;
                         }
                         // Another plant cannot use Coal. Never buy a conversion here.
@@ -158,7 +162,11 @@ impl AdvancedAi {
                 .values()
                 .filter(|city| city.owner == pid)
                 .any(|city| {
-                    if !active_district(g, city, crate::name!("industrial_zone")) {
+                    if city
+                        .pillaged_buildings
+                        .contains(&crate::name!("oil_power_plant"))
+                        || !active_district(g, city, crate::name!("industrial_zone"))
+                    {
                         return false;
                     }
                     let has_oil_plant = city.buildings.contains(&crate::name!("oil_power_plant"));
