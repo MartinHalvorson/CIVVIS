@@ -1648,6 +1648,7 @@ impl Game {
                 .city_at(target)
                 .is_none_or(|city| self.cities[&city].owner == unit.owner)
             && !foreign_defensible_district
+            && self.melee_target_territory_open(unit, target)
             && self.can_pay_melee_entry(uid, target)
     }
 
