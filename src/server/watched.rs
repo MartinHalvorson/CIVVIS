@@ -18,11 +18,13 @@
 //! again, so going on again takes them. They are let go of when something is
 //! changed that a mark does not know of ([`Session::trail_parts`]).
 
+use std::collections::{BTreeMap, VecDeque};
+
 use serde_json::{json, Value};
 
 use super::{debugger::memory_in_use, ChronicleState, Session};
 use crate::ai::Ai;
-use crate::game::Game;
+use crate::game::{Game, UnitMoveTrail};
 use crate::simultaneous::SimultaneousCensus;
 
 /// A mark is taken on every turn this divides, counted from the first.
@@ -61,6 +63,39 @@ pub(super) struct Trail {
     eras: Vec<(u32, usize)>,
     /// The turns whose results the game was played on past, oldest first.
     results: Vec<u32>,
+    preview: Option<Box<UnitPreview>>,
+}
+
+/// One rolling copy of the watched game. Only the newly requested seats at
+/// the far end need playing as the viewer advances. The copy has no marks
+/// or live reasoning journal, and never replaces the game on the table.
+struct UnitPreview {
+    game: Game,
+    seats: Vec<Box<dyn Ai + Send>>,
+    census: SimultaneousCensus,
+    // A step can cover the entire round in a simultaneous game.
+    paths: VecDeque<((u32, usize), UnitMoveTrail)>,
+}
+
+impl UnitPreview {
+    fn new(session: &Session) -> Option<Self> {
+        let mut game = session.game.clone();
+        game.chronicle.unit_move_trails = Default::default();
+        Some(Self {
+            game,
+            seats: session
+                .ais
+                .iter()
+                .map(|ai| ai.fork())
+                .collect::<Option<_>>()?,
+            census: session.simultaneous_census.clone(),
+            paths: VecDeque::new(),
+        })
+    }
+
+    fn cursor(&self) -> (u32, usize) {
+        (self.game.turn, self.game.current)
+    }
 }
 
 impl Trail {
@@ -122,6 +157,72 @@ impl Session {
         self.params.spectate && self.mirror.is_none()
     }
 
+    /// Each unit's next N turns begin at the seat now up, even when
+    /// playback pauses halfway through a round. Count only moves of units
+    /// already on the board, from their present positions. In a player's
+    /// view no other player's plans are disclosed.
+    pub(super) fn add_unit_paths(&mut self, target: &str, out: &mut Value) {
+        let Some(span) = super::query_value(target, "paths").and_then(|v| v.parse::<u32>().ok())
+        else {
+            return;
+        };
+        let span = span.min(5);
+        if span == 0 || !self.keeps_trail() || self.game.is_finished() {
+            self.trail.preview = None;
+            return;
+        }
+        let now = (self.game.turn, self.game.current);
+        let end = (now.0.saturating_add(span), now.1);
+        if self.trail.preview.as_ref().is_none_or(|p| p.cursor() < now) {
+            self.trail.preview = UnitPreview::new(self).map(Box::new);
+        }
+        let Some(preview) = &mut self.trail.preview else {
+            return;
+        };
+        while preview.paths.front().is_some_and(|(at, _)| *at < now) {
+            preview.paths.pop_front();
+        }
+        while preview.cursor() < end && !preview.game.is_finished() {
+            let at = preview.cursor();
+            Self::play_seat(
+                &mut preview.game,
+                &mut preview.seats,
+                self.simultaneous_jobs,
+                &mut preview.census,
+                self.keeps_rival_yields,
+                self.keeps_own_yields,
+            );
+            let trails = preview.game.chronicle.unit_move_trails_mut();
+            preview
+                .paths
+                .extend(trails.drain(..).map(|path| (at, path)));
+            if preview.cursor() <= at {
+                break;
+            }
+        }
+        let mut positions = BTreeMap::new();
+        let mut paths = Vec::new();
+        for &(at, ref trail) in &preview.paths {
+            if at >= end {
+                break;
+            }
+            if self.view_player.is_some_and(|pid| pid != trail.owner) {
+                continue;
+            }
+            let Some(unit) = self.game.units.get(&trail.unit) else {
+                continue;
+            };
+            let pos = positions.entry(trail.unit).or_insert(unit.pos);
+            if unit.owner != trail.owner || trail.path.first() != Some(pos) {
+                continue;
+            }
+            *pos = *trail.path.last().unwrap();
+            paths.push(trail);
+        }
+        out["unit_future_turns"] = json!(span);
+        out["unit_future_paths"] = json!(paths);
+    }
+
     /// The world is about to be played on. The first time, it is marked as it
     /// stands: that is where the trail begins, and a page that only draws the
     /// opening world pays nothing for it.
@@ -176,6 +277,7 @@ impl Session {
     /// Something was changed that the marks ahead of this turn were played
     /// without, so they are of another game now.
     pub(super) fn trail_parts(&mut self) {
+        self.trail.preview = None;
         let turn = self.game.turn;
         self.trail.marks.retain(|mark| mark.turn <= turn);
         self.trail.eras.retain(|(first, _)| *first <= turn);
@@ -183,11 +285,13 @@ impl Session {
 
     /// The game goes on past its result, as it would not have by itself.
     pub(super) fn trail_played_on(&mut self) {
+        self.trail.preview = None;
         self.trail.results.push(self.game.turn);
     }
 
     /// Put a mark on the table: its world, and its agents in their seats.
     fn trail_take(&mut self, at: usize) {
+        self.trail.preview = None;
         let mark = &self.trail.marks[at];
         self.game = mark.game.clone();
         self.simultaneous_census = mark.census.clone();
