@@ -326,6 +326,10 @@ impl Game {
             if self.players[city.owner].counters.contains_key(coin) {
                 earned.pay("gift", 1, family.earns(2.0), family.earns(2.0));
             }
+            let counted = self.exp_counted_points(city.owner, family);
+            if counted > 0.0 {
+                earned.pay("belief", 1, family.earns(counted), family.earns(counted));
+            }
         }
         if let Some(city) = city {
             // The row asks about the city: the Dockyard's own tile is water,
@@ -337,6 +341,25 @@ impl Game {
             self.earn_shares(city, district, &mut earned);
         }
         earned.total
+    }
+
+    /// EXPERIMENT: points a seat counts for a Campus, or for a Commercial Hub and a
+    /// Harbor, on its planning copy alone. The game itself pays none of them, so what they
+    /// win comes from building more of these districts, and sooner.
+    fn exp_counted_points(&self, pid: usize, family: AdjacencyFamily) -> f64 {
+        if self.zone_layout_for != Some(pid) {
+            return 0.0;
+        }
+        let held = |coin: &str| self.players[pid].counters.contains_key(coin);
+        match family {
+            AdjacencyFamily::Campus if held("exp_count_campus") => {
+                2.0 + 2.0 * f64::from(u8::from(held("exp_count_campus_more")))
+            }
+            AdjacencyFamily::CommercialHub | AdjacencyFamily::Harbor if held("exp_count_gold") => {
+                2.0
+            }
+            _ => 0.0,
+        }
     }
 
     /// What `district` earns before the cards and Governors that pay a share of

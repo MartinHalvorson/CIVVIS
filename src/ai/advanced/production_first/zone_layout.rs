@@ -41,6 +41,8 @@ impl AdvancedAi {
         let seat = (self.plays_the_league_space_race(g, pid)).then_some(pid);
         if g.zone_layout_for != seat {
             g.zone_layout_for = seat;
+            // EXPERIMENT: what the copy counts for a district may differ from the game.
+            g.board_written();
         }
     }
 

@@ -795,6 +795,35 @@ mod tests {
         assert_eq!(makes("exp_points_zone"), plain);
     }
 
+    /// A seat counts its points on the planning copy, and the game pays none.
+    #[test]
+    fn counted_points_stay_on_the_planning_copy() {
+        let makes = |coins: &[&str], planning: bool| {
+            let mut g = Game::new_full(1, 24, 16, 43_252_011, 150, 0, false);
+            let city = g.found_city_for(0, (9, 7), None);
+            install_test_district(&mut g, city, "campus");
+            install_test_district(&mut g, city, "commercial_hub");
+            for coin in coins {
+                (g.players[0].counters).insert(coin.to_string(), 1);
+            }
+            g.zone_layout_for = planning.then_some(0);
+            let yields = g.city_yields(city);
+            (yields.science, yields.gold)
+        };
+        let all = [
+            "exp_count_campus",
+            "exp_count_campus_more",
+            "exp_count_gold",
+        ];
+        let plain = makes(&[], true);
+        assert_eq!(makes(&all, false), plain, "the game pays nothing");
+        let (two, four) = (makes(&all[..1], true), makes(&all[..2], true));
+        assert!(two.0 >= plain.0 + 2.0 && two.1 == plain.1);
+        assert!(four.0 >= two.0 + 2.0);
+        assert_eq!(makes(&all[1..2], true), plain, "the second needs the first");
+        assert!(makes(&all[2..], true).1 >= plain.1 + 2.0);
+    }
+
     /// By coin, a harvest's Food goes to the city at three citizens with its slot taken.
     #[test]
     fn food_reaches_the_city_at_the_door_of_its_next_district_slot() {
