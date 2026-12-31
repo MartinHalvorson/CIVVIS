@@ -603,7 +603,8 @@ const VIEW_DELTA_OLD_ANY_RESOURCE: u8 = 2;
 
 struct ViewTilesDelta {
     prev_chain: u64,
-    /// `(pos, old_owner_city, old_flags)` for every tile whose redacted contents changed.
+    /// `(pos, old_owner_city, old_flags)` for every tile that pays something else now
+    /// (`Tile::paying_key`).
     entries: Vec<(Pos, Option<u32>, u8)>,
     force_global_reset: bool,
 }
@@ -3605,7 +3606,7 @@ impl Game {
                     let mut force_global = false;
                     let mut too_many = false;
                     for (old_t, new_t) in old_slice.iter().zip(new_slice.iter()) {
-                        if old_t.same_contents(new_t) {
+                        if old_t.same_contents(new_t) || old_t.paying_key() == new_t.paying_key() {
                             continue;
                         }
                         if entries.len() >= 512 {
@@ -4037,8 +4038,10 @@ impl Game {
                     {
                         delta_force_global = true;
                     }
-                    let old_flags = Self::tile_old_delta_flags(prev, tf_table);
-                    delta_entries.push((pos, prev.owner_city, old_flags));
+                    if prev.paying_key() != new_tile.paying_key() {
+                        let old_flags = Self::tile_old_delta_flags(prev, tf_table);
+                        delta_entries.push((pos, prev.owner_city, old_flags));
+                    }
                     let flipped_from_unknown = prev_unknown && !now_unknown;
                     let mut pflags = 0u8;
                     if flipped_from_unknown {
@@ -4276,7 +4279,7 @@ impl Game {
             foreign_defending_districts: cached.foreign_defending_districts.clone(),
             unseen_major_borders: cached.unseen_major_borders.clone(),
             closed_borders: cached.closed_borders.clone(),
-            view_tiles_delta: (!delta_entries.is_empty()).then_some(ViewTilesDelta {
+            view_tiles_delta: Some(ViewTilesDelta {
                 prev_chain: prev_view_chain,
                 entries: delta_entries,
                 force_global_reset: delta_force_global,
@@ -4614,15 +4617,13 @@ impl Game {
                         }
                     }
                 }
-                for (other, entry) in slot.rivals.iter_mut().enumerate() {
-                    if entry.is_none() {
-                        continue;
-                    }
-                    let nearby = view.cities.with_ids_for_owner(other, |cids| {
-                        cids.iter()
-                            .any(|cid| view.wdist_capped(view.cities[cid].pos, pos, 5) <= 5)
-                    });
-                    if nearby {
+                // What stands or grows beside a rival's land pays it too.
+                let beside = view.map.tiles.index_of(pos);
+                let beside = beside.map(|index| view.map.neighbor_indices(index));
+                for &at in beside.iter().flat_map(|beside| beside.as_slice()) {
+                    let city = view.map.tiles.values().as_slice()[at as usize].owner_city;
+                    let owner = city.and_then(|city| view.cities.owner_of(city));
+                    if let Some(entry) = owner.and_then(|owner| slot.rivals.get_mut(owner)) {
                         *entry = None;
                     }
                 }
