@@ -31,6 +31,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+import zlib
 from bisect import bisect_left
 from collections import Counter
 from datetime import datetime
@@ -1303,6 +1304,40 @@ class Page:
         self.chrome.close()
 
 
+class Highlights:
+    """Keep board states until the end of the game tells us which clips to draw."""
+
+    def __init__(self):
+        self.shots = []
+
+    def add(self, shot: dict, path: Path) -> None:
+        # Freeze this instant. A later turn can change a town or a player's stats in place.
+        self.shots.append((path, zlib.compress(json.dumps(shot).encode(), 1)))
+
+    def paint(self, play: list[dict]) -> None:
+        wanted = {picture for piece in play for _, picture, *_ in piece["panels"]}
+        page = Page()
+        try:
+            # series_board.html carries the map and its width between calls to draw.
+            # Replay the latest change to each tile, including those in skipped turns.
+            updates, width = {}, 0
+            for path, data in self.shots:
+                if not wanted:
+                    break
+                shot = json.loads(zlib.decompress(data))
+                width = shot.get("width") or width
+                for plot in shot["plots"]:
+                    updates[plot["x"], plot["y"]] = plot
+                if str(path) in wanted:
+                    page.draw({**shot, "plots": list(updates.values()), "width": width}, path)
+                    wanted.remove(str(path))
+                    updates.clear()
+            if wanted:
+                raise ValueError(f"missing highlight panel {min(wanted)}")
+        finally:
+            page.close()
+
+
 def films_of(folder: Path) -> list[tuple[float, float, Path]]:
     """(first frame, last frame, file) of each film that was closed properly, in wall time."""
     found = []
@@ -1805,12 +1840,17 @@ def main() -> int:
     steps, panels, first_at, began = dict(boards(events)), [], {}, time.time()
     hold_turns = {}
     moments = sorted(steps.keys() | changes.keys() | brief.keys() | turns.keys() | rounds)
-    page = Page()
+    selected = Highlights() if args.only == "highlights" else None
+    page = None if selected else Page()
     try:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
             # The current turn can include rows written after this picture.
-            page.draw({**common, "score": args.score, **shot, **reports.get(shot["turn"] - 1, {})}, path)
+            panel = {**common, "score": args.score, **shot, **reports.get(shot["turn"] - 1, {})}
+            if selected:
+                selected.add(panel, path)
+            else:
+                page.draw(panel, path)
             if shot.get("orders") or shot.get("notices"):
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
@@ -1861,7 +1901,8 @@ def main() -> int:
                 "over": f"{board.civ(w['who'])} wins a {w['how']} victory on turn {w['turn']}"})
             recaps.append((float("inf"), {**about, **story.recap(w["turn"], 0, board.news, result=w), "over": True}))
     finally:
-        page.close()
+        if page:
+            page.close()
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
@@ -1886,6 +1927,8 @@ def main() -> int:
     for short, heading, video in jobs:
         shown = highlights(begins, actions, board.news, spans, gaps + frozen) if short else spans
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
+        if selected:
+            selected.paint(play)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)
         done = mix(work, made, video, 2 * MBPS if short else MBPS, one_copy=args.one_copy,
