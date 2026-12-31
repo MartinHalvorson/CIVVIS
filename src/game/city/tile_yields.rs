@@ -284,12 +284,22 @@ struct GovernorTileYields {
     floodplain_volcanic_production: f64,
 }
 
+/// What the league's Chichen Itza, Mont St. Michel and Huey Teocalli add to the tiles
+/// of their owner's whole empire.
+#[derive(Clone, Copy, Default)]
+struct LeagueWonderLand {
+    rainforest: Yields,
+    floodplain: Yields,
+    lake_culture: f64,
+}
+
 /// What a city adds to its tiles, whichever of them it works.
 #[derive(Clone)]
 pub(in crate::game) struct CityTileBonuses {
     neighbors: Arc<AdjYieldNeighborMask>,
     /// With what a card pays for improved strategic resources.
     pantheon: Option<PantheonTileYields>,
+    league_wonders: LeagueWonderLand,
     /// Auckland's, on coast and lakes.
     pub(super) auckland_production: f64,
     governor: Option<GovernorTileYields>,
@@ -298,8 +308,6 @@ pub(in crate::game) struct CityTileBonuses {
     /// What Wonders anywhere in the empire add to its tiles.
     empire_marsh: Yields,
     empire_lake: Yields,
-    empire_rainforest: Yields,
-    empire_floodplain: Yields,
     empire_woods_rainforest_faith: f64,
     pub(super) mother_russia: bool,
     last_best_west: bool,
@@ -785,10 +793,13 @@ impl Game {
             yields.faith += bonuses.empire_woods_rainforest_faith;
         }
         if tile.feature == Some(crate::name!("jungle")) {
-            yields.add(bonuses.empire_rainforest);
+            yields.add(bonuses.league_wonders.rainforest);
+        }
+        if is_lake {
+            yields.culture += bonuses.league_wonders.lake_culture;
         }
         if feature & WYT_F_FLOODPLAIN != 0 {
-            yields.add(bonuses.empire_floodplain);
+            yields.add(bonuses.league_wonders.floodplain);
         }
         if let Some(wonders) = &bonuses.wonders {
             let is_floodplain = feature & WYT_F_FLOODPLAIN != 0;
@@ -957,6 +968,7 @@ impl Game {
             neighbors: self.adj_yield_neighbor_mask(tables),
             pantheon: self.pantheon_tile_yields(pid, tables, names),
             auckland_production,
+            league_wonders: self.league_wonder_land(pid),
             governor,
             buildings,
             wonders,
@@ -968,17 +980,6 @@ impl Game {
             empire_lake: Yields {
                 food: empire(crate::name!("empire_lake_food")),
                 production: empire(crate::name!("empire_lake_production")),
-                culture: empire(crate::name!("empire_lake_culture")),
-                ..Yields::default()
-            },
-            empire_rainforest: Yields {
-                production: empire(crate::name!("empire_rainforest_production")),
-                culture: empire(crate::name!("empire_rainforest_culture")),
-                ..Yields::default()
-            },
-            empire_floodplain: Yields {
-                food: empire(crate::name!("empire_floodplain_food")),
-                culture: empire(crate::name!("empire_floodplain_culture")),
                 ..Yields::default()
             },
             empire_woods_rainforest_faith: empire(crate::name!("empire_woods_rainforest_faith")),
@@ -986,6 +987,26 @@ impl Game {
             last_best_west: self.has_last_best_west(pid),
             great_mountains: self.has_great_mountains(pid),
             leader_land: self.leader_land(pid),
+        }
+    }
+
+    fn league_wonder_land(&self, pid: usize) -> LeagueWonderLand {
+        if !self.base_ruleset.uses_bbg() || !self.cities.player_has_any_wonder(pid) {
+            return LeagueWonderLand::default();
+        }
+        let empire = |effect: Name| self.empire_wonder_effect(pid, effect);
+        LeagueWonderLand {
+            rainforest: Yields {
+                production: empire(crate::name!("empire_rainforest_production")),
+                culture: empire(crate::name!("empire_rainforest_culture")),
+                ..Yields::default()
+            },
+            floodplain: Yields {
+                food: empire(crate::name!("empire_floodplain_food")),
+                culture: empire(crate::name!("empire_floodplain_culture")),
+                ..Yields::default()
+            },
+            lake_culture: empire(crate::name!("empire_lake_culture")),
         }
     }
 
