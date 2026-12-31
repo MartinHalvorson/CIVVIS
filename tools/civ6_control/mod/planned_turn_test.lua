@@ -92,26 +92,19 @@ begin({}, 3, 17, { Hotseat = true }, {})
 check("a game without the built-in engine", table.concat(said), "board 17")
 CivvisTiles.publish = publish
 
--- An order planned ahead that the game refuses. The part of `applyOrders` is run as it is.
+-- What the orders of a plan made ahead leave open. The part of `applyOrders` is run as it is.
 local piece = assert(source:match("\n(\t%-%- An order planned ahead that no longer fits asks for another look%.\n.-\n\tend\n)"))
-local function asks(count, foreseen, frame, news, found)
-	local env = { refused = count, rows = { "rows" }, player = "player", awaiting = { frame = frame },
-		CivvisFrames = { foreseen = foreseen, news = news },
-		CivvisSolo = { unstudied = function(player, rows) return found and player .. " " .. rows[1] or nil end } }
+local function news(foreseen, frame, already)
+	local env = { refused = 2, rows = { "rows" }, player = "player", turn = 9, awaiting = { frame = frame },
+		CivvisFrames = { foreseen = foreseen, news = already },
+		CivvisSolo = { leftOpen = function(player, rows, refused, turn) return table.concat({ player, rows[1], refused, turn }, " ") end } }
 	setfenv(assert(loadstring(piece)), env)()
 	return env.CivvisFrames.news
 end
-local function refused(count, foreseen, frame, news) return asks(count, foreseen, frame, news, false) end
-check("a refused order asks for a look", refused(1, true, 0), "refused")
-check("none refused, none asked", refused(0, true, 0), nil)
-check("an ordinary turn has its own rules", refused(1, nil, 0), nil)
-check("so has a later look", refused(1, true, 1), nil)
-check("what was new stays", refused(1, true, 0, "units"), "units")
-local function unstudied(frame, foreseen, news) return asks(0, foreseen, frame, news, true) end
-check("so does a plan without a technology", unstudied(0, true), "player rows")
-check("but not a later look", unstudied(1, true), nil)
-check("nor an ordinary turn", unstudied(0, nil), nil)
-check("and what was new stays", unstudied(0, true, "met"), "met")
+check("a planned turn asks what is open", news(true, 0), "player rows 2 9")
+check("an ordinary turn has its own rules", news(nil, 0), nil)
+check("so has a later look", news(true, 1), nil)
+check("what was new stays", news(true, 0, "units"), "units")
 
 -- The parts of CivvisSoloSeat.lua that these rules ask, as they stand there.
 local seat = assert(io.open(here .. "/CivvisSoloSeat.lua", "r"))
@@ -140,6 +133,11 @@ do
 	F.foreseen = true
 	check("the next technology is not asked for", held({ kind = "research", verb = "TECH_WRITING" }) == true, true)
 	check("the next civic is", held({ kind = "civic", verb = "CIVIC_CRAFTSMANSHIP" }) == true, false)
+	CivvisSolo.unfinished = { civic = true }
+	for _, kind in ipairs({ "civic", "policy_deck", "policy", "government" }) do
+		check(kind .. " waits for the civic", held({ kind = kind, verb = "X" }) == true, true)
+	end
+	check("a technology does not", held({ kind = "research", verb = "X" }) == true, false)
 	CivvisSolo.unfinished = {}
 	check("one that is learned", held({ kind = "research" }) == true, false)
 	CivvisSolo.unfinished, F.current = { research = true }, 1

@@ -136,10 +136,12 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
 1. The rival's agent reads its own board (`CivvisSolo.look`). It sees only what the
    rival may see, and orders nothing. The planner fills in rested units and the
    income of the turn, takes a build with one turn to go for finished and a
-   technology that the turn's science completes for known (`foresee` in
+   technology or civic that the turn completes for known (`foresee` in
    `session/ahead.rs`), and thinks. A city's next build is so chosen before any unit
    moves, as in a turn of its own; chosen afterwards, rivals trained too many
-   Builders and soldiers.
+   Builders and soldiers. With a civic it also chooses the policy cards, which the
+   game lets a rival change at no cost on that turn. Orders that rest on something
+   not finished after all are dropped (`premature`).
 2. When the rival's turn opens, the agent compares what the plan rests on
    (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
    and every enemy within four tiles of them.
@@ -149,11 +151,15 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
    made one. A plan that was not ready in time is dropped the same way.
 
 Every later look costs a board to read and a plan to wait for. From turn 75 on a
-rival that planned ahead looks again only for what cannot wait: a new civic, offer or
-belief, a city without a build, an order the game refused. A new unit, Envoy or
-Governor title has its orders a turn later. After an attack a rival looks again, in
-any late turn, only while a soldier that can still move has an enemy within five
-tiles, or while a choice is open (`waits` and `hopeful` in `CivvisSoloSeat.lua`).
+rival that planned ahead looks again only for what cannot wait: an offer, a belief, a
+Governor title, a city that stands idle, no technology or civic under way. All else
+has its orders a turn later. After an attack a rival looks again, in any late turn,
+only while a soldier that can still move has an enemy within five tiles, or while a
+choice is open (`waits`, `leftOpen` and `hopeful` in `CivvisSoloSeat.lua`).
+
+From that turn on a unit that stays where it is gets no order to skip its turn or
+stand guard either. The end of a rival's turn uses up all moves at once, and Civ VI
+carries out only 55 to 117 orders a second, on a fast computer as on a slow one.
 
 The work must not show in your own turn. The scheduler first measures how long a
 draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws

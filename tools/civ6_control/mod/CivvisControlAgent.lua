@@ -15277,6 +15277,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		research_tree = CivvisK.breathe(CivvisMenus.research_tree(ptechs, techVisible)),
 		civic = civic,
 		civic_progress = civic_progress,
+		civic_due = CivvisTiles.reading and CivvisTiles.reading.civic,
 		civic_tree = CivvisK.breathe(CivvisMenus.civic_tree(pculture, civicVisible)),
 		government = government,
 		used_governments = used_governments,
@@ -38805,9 +38806,16 @@ end;
 -- at every speed.
 CivvisFrames.GROUND_LOOKS_TO = 75;
 -- `asking`: no frame is due yet. Without one, a late turn needs no sweep: the
--- next turn's opening board reports the same plots.
+-- next turn's opening board reports the same plots. Nor does something new of our
+-- own open one there; it has its orders a turn later (`waits`, CivvisSoloSeat.lua).
 CivvisFrames.observe = function(player, pid, turn, asking)
 	if CivvisFrames.replanMax() <= 0 then return true; end
+	-- A tribal village can hand a rival a Governor Title after its last look. Unspent, it
+	-- ends the turn by the switch (CivvisSoloMark.lua, `governed`): Norway, turn 51 of a
+	-- Windows game of 2026-12-30, 3.5 s and once 16 s. So a title the last board did not
+	-- have earns one more look. One the planner has seen and kept does not.
+	CivvisFrames.titled = cfg.SoloSeat == true and type(CivvisFrames.titles) == "number"
+		and (tonumber(try(function() return player:GetGovernors():GetGovernorPoints(); end)) or 0) > CivvisFrames.titles;
 	-- Resume a long post-order scan through the same poll as the
 	-- opening board. On re-entry consume its count exactly once,
 	-- including zero, before deciding whether to ask for more orders.
@@ -38818,14 +38826,13 @@ CivvisFrames.observe = function(player, pid, turn, asking)
 		-- open none (`execute_past_refusals`). New ground does, and so does
 		-- something of our own that this turn's last board did not have.
 		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
-		if late and asking and CivvisFrames.delta == nil and not CivvisTiles.reading and not CivvisFrames.why()
-				and CivvisSolo.newcomers(player) == 0 then
+		if late and asking and CivvisFrames.delta == nil and not CivvisTiles.reading and not CivvisFrames.why() then
 			CivvisFrames.revealed, CivvisFrames.movers = 0, 0;
 			return true;
 		end
 		if CivvisFrames.delta == nil and not CivvisTiles.openBoard(function()
 			local changed, uncovered = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1);
-			CivvisFrames.delta = (late and 0 or uncovered or changed or 0) + CivvisSolo.newcomers(player);
+			CivvisFrames.delta = late and 0 or (uncovered or changed or 0) + CivvisSolo.newcomers(player);
 		end, player, pid, turn) then return false; end
 		CivvisFrames.revealed, CivvisFrames.delta = CivvisFrames.delta, nil;
 	else
@@ -38844,12 +38851,6 @@ CivvisFrames.observe = function(player, pid, turn, asking)
 	-- which with five rivals it is for about the first 40 turns.
 	CivvisFrames.costly = cfg.SoloEmbedded == true and CivvisFrames.current > 0
 		and CivvisSolo.channel.costly(turn);
-	-- A tribal village can hand a rival a Governor Title after its last look. Unspent, it
-	-- ends the turn by the switch (CivvisSoloMark.lua, `governed`): Norway, turn 51 of a
-	-- Windows game of 2026-12-30, 3.5 s and once 16 s. So a title the last board did not
-	-- have earns one more look. One the planner has seen and kept does not.
-	CivvisFrames.titled = cfg.SoloSeat == true and type(CivvisFrames.titles) == "number"
-		and (tonumber(try(function() return player:GetGovernors():GetGovernorPoints(); end)) or 0) > CivvisFrames.titles;
 	return true;
 end;
 
@@ -40134,7 +40135,7 @@ local function applyOrders(player, pid, turn, rows)
 	end
 	-- An order planned ahead that no longer fits asks for another look.
 	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
-		CivvisFrames.news = CivvisFrames.news or refused > 0 and "refused" or CivvisSolo.unstudied(player, rows);
+		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn);
 	end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),

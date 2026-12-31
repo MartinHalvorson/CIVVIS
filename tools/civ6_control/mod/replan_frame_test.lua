@@ -1188,14 +1188,23 @@ do
 	check("embedded: late, nothing is read for it", told.tiles_delta, nil)
 	host.units[3] = { id = 3, x = 0, y = 0, moves = 2, attacks = 1, kind = "UNIT_WARRIOR" }
 	frames.observe(player, PID, late, true)
-	check("embedded: late, a new unit still opens a look", frames.why(), "revealed")
-	check("embedded: late, with the ground on its board", told.tiles_delta, 1)
-	CivvisSolo.newcomers(player, true)
+	check("embedded: late, nor does a new unit", frames.why(), nil)
+	-- A Governor title from a tribal village would end the turn by the switch.
+	local governors, points = player.GetGovernors, 1
+	player.GetGovernors = function() return { GetGovernorPoints = function() return points end } end
+	frames.titles = 1
+	frames.observe(player, PID, late, true)
+	check("embedded: late, a title that its last board had waits", frames.why(), nil)
+	points = 2
+	frames.observe(player, PID, late, true)
+	check("embedded: late, one more opens a look", frames.why(), "title")
+	player.GetGovernors, frames.titles, frames.titled = governors, nil, nil
+	told.tiles_delta = nil
 	frames.revealed, frames.strikes = 0, 1
 	revealed[key(1, 1)] = true
 	frames.observe(player, PID, late, true)
 	check("embedded: late, a strike still opens a look", frames.why(), "strike")
-	check("embedded: late, and its board has the ground", told.tiles_delta, 1)
+	check("embedded: late, and its board has the ground", told.tiles_delta ~= nil, true)
 	frames.strikes = 0
 	revealed[key(2, 1)] = true
 	frames.observe(player, PID, late - 1, true)

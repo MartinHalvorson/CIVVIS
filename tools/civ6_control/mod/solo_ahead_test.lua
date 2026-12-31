@@ -65,7 +65,9 @@ local function world(set)
 			GetUnits = function() return members(g.units[id]) end, GetCities = function() return members(g.cities[id]) end,
 			GetTechs = function() return { GetResearchingTech = function() return g.research[id] end, GetResearchCost = function() return 100 end,
 				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end } end,
-			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end } end,
+			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end,
+				GetCultureCost = function() return 100 end, GetCulturalProgress = function() return g.cultured or 0 end,
+				GetCultureYield = function() return 10 end } end,
 			GetInfluence = function() return { GetTokensToGive = function() return g.envoys or 0 end } end,
 			GetGovernors = function() return { GetGovernorPoints = function() return g.titles or 0 end } end,
 			GetDiplomacy = function() return {
@@ -321,40 +323,45 @@ stands("an offer from the person", function() g.offer = 1 end, "offers")
 stands("an offer from a rival", function() g.X.CivvisSoloMail = { ["2:1"] = { turn = g.turn } } end, "offers")
 stands("nothing", function() end)
 
--- In a late turn only what cannot wait asks for another look. A new unit is then no
--- newcomer to the look after the orders either.
+-- In a late turn only what cannot wait asks for another look.
 do
 	local seat = g.seats[1].env
-	local noted
 	seat.CivvisFrames.GROUND_LOOKS_TO = g.turn - 20
-	seat.CivvisSolo.newcomers = function(player, note) noted = player:GetID() .. tostring(note) end
-	stands("late, a new unit", function() noted = nil; g.unit(1, 15, 1, 5, 5) end)
-	check("is written down", noted, "1true")
+	stands("late, a new unit", function() g.unit(1, 15, 1, 5, 5) end)
 	stands("late, an Envoy", function() g.envoys = 1 end)
 	-- Unspent, a title would end the turn by the switch.
 	stands("late, a Governor title", function() g.titles = 1 end, "titles")
-	stands("late, a civic", function() noted, g.civic = nil, -1 end, "civic")
-	check("nothing is written down for a look that comes", noted, nil)
-	stands("late, the civic after it", function() g.civic = 4 end, "civic")
+	stands("late, a civic", function() g.civic = -1 end)
+	stands("late, the civic after it", function() g.civic = 4 end)
 	stands("late, a build begun", function() city.builds, city.left = 7, 1 end)
 	stands("late, a build that ended in time", function() city.builds = 0 end)
 	stands("late, the next build", function() city.builds, city.left = 7, 5 end)
 	stands("late, a build that ended too soon", function() city.builds = 0 end, "production")
 	stands("late, that city's next build", function() city.builds = 7 end)
-	stands("late, a tech begun", function() g.research[1] = 5 end, "research")
-	stands("late, a tech too soon", function() g.research[1] = -1 end, "research")
-	stands("late, the tech after it", function() g.research[1], g.studied = 6, 90 end, "research")
+	stands("late, a tech begun", function() g.research[1] = 5 end)
+	stands("late, a tech too soon", function() g.research[1] = -1 end)
+	stands("late, the tech after it", function() g.research[1], g.studied = 6, 90 end)
 	stands("late, a tech in time", function() g.research[1] = -1 end)
 	check("the order for the next one goes out", seat.CivvisSolo.unfinished.research, nil)
-	stands("late, one more tech", function() g.research[1], g.studied = 7, 90 end, "research")
-	stands("late, a tech that is not done after all", function() g.studied = 80 end, "unfinished")
+	stands("late, one more tech", function() g.research[1], g.studied = 7, 90 end)
+	stands("late, a tech that is not done after all", function() g.studied = 80 end)
 	check("no order for the next one", seat.CivvisSolo.unfinished.research, true)
+	-- The same for a civic.
+	stands("late, a civic with a turn to go", function() g.cultured = 90 end)
+	stands("late, it is done and brings a title", function() g.civic, g.titles = -1, 2 end)
+	check("the order for the next civic goes out", seat.CivvisSolo.unfinished.civic, nil)
+	stands("late, the next one", function() g.civic, g.cultured = 5, 90 end)
+	stands("late, it is not done after all", function() g.cultured = 0 end)
+	check("no order for its successor", seat.CivvisSolo.unfinished.civic, true)
+	stands("late, nothing of it left", function() g.civic = 4 end)
+	check("nothing to hold back", seat.CivvisSolo.unfinished.civic, nil)
 	stands("late, an offer", function() g.offer = 2 end, "offers")
 	g.offer = 1
 	stands("late, nothing", function() end, "offers")
 
 	-- Orders that leave the seat without a technology or a civic.
-	local function left(name, want, ...) check(name, seat.CivvisSolo.unstudied(seat.Players[1], { ... }), want) end
+	local refused, at = 0, g.turn
+	local function left(name, want, ...) check(name, seat.CivvisSolo.leftOpen(seat.Players[1], { ... }, refused, at), want) end
 	left("both are under way", nil)
 	g.research[1] = -1
 	left("no technology", "research", { kind = "produce" })
@@ -362,7 +369,10 @@ do
 	g.research[1], g.civic = 5, -1
 	left("no civic", "civic", { kind = "research" })
 	left("one in the plan too", nil, { kind = "civic" })
-	g.civic = 4
+	g.civic, refused = 4, 1
+	left("late, an order that the game refused", nil)
+	at = seat.CivvisFrames.GROUND_LOOKS_TO - 1
+	left("early, it asks for a look", "refused")
 
 	-- After an attack: whether another look can still make something of it.
 	local late, me = g.turn + 100, seat.Players[1]

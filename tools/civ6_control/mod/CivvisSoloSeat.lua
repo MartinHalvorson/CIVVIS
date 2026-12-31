@@ -570,6 +570,25 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end
 	end
 -- BEGIN only for the built-in engine: the desktop app's scripts go without (install.py)
+	-- In a late turn a unit that stays where it is gets no request. The end of the turn
+	-- uses up what moves all of them have left at once (`settle` in CivvisSolo.lua),
+	-- whether they were told to skip it or not. From turn 110 on each of nine rivals sent
+	-- 17 such requests a turn, a quarter of all, not counting repeats (2026-12-30), and
+	-- the game takes 55 to 117 a second, on a slow computer too. FORTIFY still goes out:
+	-- it is worth Strength.
+	if CivvisControlConfig.SoloEmbedded == true then
+		local shipped, idle = UnitManager, {};
+		for _, name in ipairs({ "SKIP_TURN", "ALERT", "SLEEP" }) do
+			pcall(function() idle[GameInfo.UnitOperations["UNITOPERATION_" .. name].Hash] = true; end);
+		end
+		UnitManager = setmetatable({
+			RequestOperation = function(unit, operation, ...)
+				local late = CivvisFrames and CivvisFrames.GROUND_LOOKS_TO;
+				if late and idle[operation] and Game.GetCurrentGameTurn() >= late then return; end
+				return shipped.RequestOperation(unit, operation, ...);
+			end,
+		}, { __index = shipped });
+	end
 	-- What the agent's readers ask of a seat that the planner inside the game plays.
 	do
 		-- A board read ahead of its turn (`look`, below) can stop after every `rest` units or
@@ -815,10 +834,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			return at;
 		end
-		-- What each city is building with a turn or less to go, and as `research` the
-		-- technology that a turn's science completes. The planner takes all of it for
-		-- finished and chooses what comes next (`foresee` in session/ahead.rs). Below 0 the
-		-- game sees no end to a build (CityPanel.lua:388), and neither does the planner.
+		-- What each city is building with a turn or less to go, as `research` the technology
+		-- that a turn's science completes, and as `civic` the same for its culture. The
+		-- planner takes all of it for finished and chooses what comes next, policy cards
+		-- with a civic (`foresee` in session/ahead.rs). Below 0 the game sees no end to a
+		-- build (CityPanel.lua:388), and neither does the planner.
 		local function finishing(player)
 			local at = {};
 			each(player, "GetCities", function(city)
@@ -833,37 +853,50 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					at.research = studied;
 				end
 			end);
+			pcall(function()
+				local culture = player:GetCulture();
+				local studied = culture:GetProgressingCivic();
+				if studied >= 0 and culture:GetCultureCost(studied) - culture:GetCulturalProgress(studied) <= culture:GetCultureYield() then
+					at.civic = studied;
+				end
+			end);
 			return at;
 		end
 		-- From this turn on a later look has to be worth its time: a board to read and a plan
 		-- to wait for, in nine turns of ten that were planned ahead.
 		local function patient(turn) return turn >= (CivvisFrames.GROUND_LOOKS_TO or math.huge); end
-		-- What was new when the turn opened and can do without another look then: a build or
-		-- a technology that the plan had taken for finished, and a new unit or an Envoy,
-		-- which has its orders a turn later. A city without a build that nobody foresaw
-		-- cannot wait, nor can a Governor title: unspent, it ends the turn by the switch
-		-- (CivvisSoloMark.lua, `governed`), which costs more than the look.
-		local function waits(player, early, key)
-			if key == "units" or key == "envoys" then return true; end
-			if key == "research" then return early.finishing.research ~= nil; end
-			if key ~= "production" then return false; end
+		-- What was new when the turn opened and cannot do without another look then. A
+		-- Governor title: unspent, it ends the turn by the switch (CivvisSoloMark.lua,
+		-- `governed`), which costs more than the look. An offer: somebody waits for a word.
+		-- Beliefs and the like come a few times in a game. A city without a build that nobody
+		-- foresaw stands idle. All else has its orders a turn later, and a plan that leaves
+		-- the seat without a technology or a civic asks for itself (`leftOpen`). A title that
+		-- came with a foreseen civic is in the plan; one left over is seen after its orders
+		-- (`CivvisFrames.titled`).
+		local NOW = { titles = true, offers = true, beliefs = true, pantheon = true, dedication = true };
+		local function waits(player, early, key, now)
+			if key == "titles" and early.finishing.civic and now.civic ~= tostring(early.finishing.civic) then return true; end
+			if key ~= "production" then return not NOW[key]; end
 			local idle = false;
 			each(player, "GetCities", function(city)
 				if city:GetBuildQueue():GetCurrentProductionTypeHash() == 0 and not early.finishing[city:GetID()] then idle = true; end
 			end);
 			return not idle;
 		end
-		-- An order planned before the turn for a city, or for a next technology, on the
-		-- word that what is under way there would be done by now. It is not.
+		-- An order planned before the turn for a city, or for a next technology or civic, on
+		-- the word that what is under way there would be done by now. It is not. The game
+		-- lets a seat change its cards and its government only once a civic is done.
 		function CivvisSolo.premature(row)
-			local waiting = CivvisSolo.unfinished;
-			return waiting ~= nil and (row.kind == "produce" and waiting[tonumber(row.subject)]
-				or row.kind == "research" and waiting.research) or false;
+			local key = row.kind;
+			if key == "produce" then key = tonumber(row.subject); end
+			if key == "policy_deck" or key == "policy" or key == "government" then key = "civic"; end
+			return key ~= nil and CivvisSolo.unfinished ~= nil and CivvisSolo.unfinished[key] or false;
 		end
-		-- What a plan made ahead leaves without a subject: `research` or `civic` where none
-		-- is under way and none of its orders begins one. (A city without a build has a look
-		-- of its own, `CivvisFrames.repairProduction`.)
-		function CivvisSolo.unstudied(player, rows)
+		-- What the orders of a plan made ahead leave open: `research` or `civic` where none is
+		-- under way and none of them begins one, and in an early turn an order that the game
+		-- refused. (A city without a build has a look of its own, `CivvisFrames.repairProduction`.)
+		function CivvisSolo.leftOpen(player, rows, refused, turn)
+			if refused > 0 and not patient(turn) then return "refused"; end
 			for _, key in ipairs({ "research", "civic" }) do
 				local ok, current = pcall(ASKED[key], player);
 				local begun = not ok or type(current) ~= "number" or current >= 0;
@@ -959,6 +992,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				end;
 				read.thread = coroutine.create(function()
 					local early = { turn = turn, ground = ground(player, pid), asked = asked(player, pid), finishing = finishing(player) };
+					read.civic = early.finishing.civic ~= nil;
 					read.pause();
 					CivvisTiles.publish(player, pid, turn, read);
 					if not read.late then plan = early; end
@@ -998,21 +1032,22 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				local calm = patient(turn);
 				for key, value in pairs(now) do
 					if early.asked[key] ~= value then
-						local ok, later = pcall(waits, player, early, key);
+						local ok, later = pcall(waits, player, early, key, now);
 						if not (calm and ok and later) then CivvisSolo.news = key; end
 					end
 				end
-				-- What waits is no newcomer to the look that follows the orders either.
-				if calm and CivvisSolo.news == nil then pcall(CivvisSolo.newcomers, player, true); end
-				if early.finishing.research ~= nil and now.research == tostring(early.finishing.research) then
-					CivvisSolo.unfinished.research, CivvisSolo.news = true, "unfinished";
+				-- A technology, a civic or a city still at it after all keeps on: no order from this plan
+				-- (`premature`), and in a late turn that is all.
+				local function unfinished(key)
+					CivvisSolo.unfinished[key] = true;
+					if not calm then CivvisSolo.news = "unfinished"; end
 				end
-				-- A city still at it after all keeps on: no order from this plan (`applyOrders`).
+				for _, key in ipairs({ "research", "civic" }) do
+					if early.finishing[key] ~= nil and now[key] == tostring(early.finishing[key]) then unfinished(key); end
+				end
 				pcall(each, player, "GetCities", function(city)
 					local id = city:GetID();
-					if early.finishing[id] and city:GetBuildQueue():GetCurrentProductionTypeHash() == early.finishing[id] then
-						CivvisSolo.unfinished[id], CivvisSolo.news = true, "unfinished";
-					end
+					if early.finishing[id] and city:GetBuildQueue():GetCurrentProductionTypeHash() == early.finishing[id] then unfinished(id); end
 				end);
 				-- A surprise attack is told on the board of the turn itself.
 				if next(ExposedMembers.CivvisSoloOpen.surprises or {}) then CivvisSolo.news = "surprise"; end
