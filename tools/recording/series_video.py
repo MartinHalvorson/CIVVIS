@@ -7,6 +7,7 @@
 (`~/civvis-civ6-runs/films/TAG/`), the panels come from the run (`~/civvis-civ6-runs/hotseat/TAG/`).
 A game that went on from a save has more runs: `TAG-cont1` and so on are found, others are named
 after TAG in the order they were played. `--minutes 5` makes only the first minutes, to look at.
+Use `--one-copy` to put the MP4 index first without a second movie on the scratch volume.
 
 It opens with the series record, game settings and lineup. Around the recorded game are the map, what
 the CIVVIS player on camera is after and why, the latest events, the victory tracker and the standings,
@@ -1388,12 +1389,19 @@ def chaptered(marks: list[tuple[float, str]], first: list[tuple[float, str]]) ->
     return chapters
 
 
-def mix(work: Path, made: list[dict], video: Path, mbps: float) -> dict:
+def mix(work: Path, made: list[dict], video: Path, mbps: float, *, one_copy: bool = False) -> dict:
     """The pieces as one file at `video`."""
     length = sum(piece["to"] - piece["from"] for piece in made)
     partial = work / "video.mp4"
     plan = work / ("plan.json" if mbps == MBPS else "plan-highlights.json")
-    plan.write_text(json.dumps({"out": str(partial), "fps": FPS, "mbps": mbps, "pieces": made}))
+    spec = {"out": str(partial), "fps": FPS, "mbps": mbps, "pieces": made}
+    if one_copy:
+        if __package__:
+            from .series_faststart import finish
+        else:
+            from series_faststart import finish
+        spec["oneCopy"] = True
+    plan.write_text(json.dumps(spec))
     say(f"mixing {len(made)} pieces, {clock(length)} of video")
     mixed = subprocess.run(["nice", str(mixer()), str(plan)], stdout=subprocess.PIPE, text=True)
     if mixed.returncode:
@@ -1401,6 +1409,9 @@ def mix(work: Path, made: list[dict], video: Path, mbps: float) -> dict:
     done = json.loads(mixed.stdout.splitlines()[-1])
     if abs(done["seconds"] - length) > 1:
         raise SystemExit(f"the video is {done['seconds']} s long and should be {length:.1f} s")
+    if one_copy:
+        say("Moving the index and checking the encoded frames")
+        finish(work)
     video.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(partial), str(video))
     for left in work.glob("video.mp4.*"):                            # the writer's own copy, as large as the video
@@ -1494,6 +1505,7 @@ def main() -> int:
     ask.add_argument("--out", type=Path, help="the folder for the video (default: Desktop/Series N)")
     ask.add_argument("--minutes", type=float, help="only the first minutes, to look at")
     ask.add_argument("--keep", action="store_true", help="keep the panels' pictures")
+    ask.add_argument("--one-copy", action="store_true", help="finish the MP4 in place in the scratch folder")
     ask.add_argument("--only", choices=("full", "highlights"), help="make only one of the two videos")
     args = ask.parse_args()
 
@@ -1527,7 +1539,9 @@ def main() -> int:
     out = work if args.minutes else args.out or Path.home() / "Desktop" / f"Series {args.series}"
     jobs = editions(table, args, out)
     seconds = sum(b - a for a, b in spans)
-    need = 3e9 + 2 * seconds * MBPS * 1e6 / 8                        # the panels, and the video with room to spare
+    # The staging volume holds the panels, plus either the encoder and
+    # network copies together or one movie with a bitrate allowance.
+    need = 3e9 + (1.2 if args.one_copy else 2) * seconds * MBPS * 1e6 / 8
     if shutil.disk_usage(args.films).free < need:
         raise SystemExit(f"this video needs {need / 1e9:.0f} GB free")
     shutil.rmtree(work, ignore_errors=True)
@@ -1638,7 +1652,7 @@ def main() -> int:
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)
-        done = mix(work, made, video, 2 * MBPS if short else MBPS)
+        done = mix(work, made, video, 2 * MBPS if short else MBPS, one_copy=args.one_copy)
         holds = sorted({t for piece in play for _, picture, *_ in piece["panels"] for t in hold_turns.get(picture, ())})
         notes = describe(heading, args, table, board, chapters, after, holds if short else interruptions, short=short)
         video.with_suffix(".txt").write_text(notes, encoding="utf-8")
