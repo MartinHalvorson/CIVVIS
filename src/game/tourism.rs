@@ -780,8 +780,13 @@ impl Game {
     fn tourists_of(&self, pid: usize) -> TouristsOf {
         self.memo.tourists_of.remembered(pid, || {
             let divisor = self.tourism_per_visitor();
-            // With the host's own totals at hand nobody's share is cut.
-            let cut = divisor > 0.0 && self.observed_public_empire_stats.is_empty();
+            // Nobody draws from a city-state or the dead, and with the host's own totals
+            // at hand nobody's share is cut.
+            let player = &self.players[pid];
+            let cut = divisor > 0.0
+                && player.alive
+                && player.is_major()
+                && self.observed_public_empire_stats.is_empty();
             let drawn_by_all = if cut {
                 (self.players.iter())
                     .filter(|by| by.id != pid && by.alive && by.is_major())
