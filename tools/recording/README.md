@@ -128,8 +128,10 @@ captures, launches and conversions from every 25 turns, the recap cards and the 
 
 The victory tracker separates technology from launches and distance, and civics
 from visiting tourists. Science shows light-years and current speed after launch.
-Culture estimates come from the host. The city percentages use major counts and
-known city-state cities once all surviving majors have reported. A dash means
+Culture estimates come from the host. Religion and Domination use the current
+city counts and the previous round's world total, including city-states and
+Free Cities. The ≈ sign marks an estimate. Without a complete, unambiguous
+round in `Player_Stats.csv`, only the counts appear. A dash means
 the seats lack that number. When diplomatic victory is off, the last panel shows
 military strength.
 
