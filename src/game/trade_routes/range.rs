@@ -225,6 +225,15 @@ impl Game {
         self.way_gold(dest, self.route_share(origin, dest.id))
     }
 
+    /// The Gold of the way a route of `pid`'s on the road took. A board that does not know
+    /// the way, one that mirrors a host or an old save, looks for the one to take now.
+    pub(super) fn taken_way_gold(&self, pid: usize, origin: &City, dest: &City) -> f64 {
+        match self.kept_way(origin.id, dest.id) {
+            Some(way) => self.way_gold(dest, way.share),
+            None => self.offered_way_gold(pid, origin, dest),
+        }
+    }
+
     /// The share the way of that route has now.
     pub(in crate::game) fn route_share(&self, origin: u32, dest: u32) -> u16 {
         self.kept_way(origin, dest).map_or(0, |way| way.share)

@@ -372,12 +372,33 @@ impl Game {
     /// The same from a known origin, with what the origin's own land adds to
     /// a route abroad.
     pub(crate) fn trade_route_yields_from(&self, owner: usize, origin: u32, dest: u32) -> Yields {
+        let offered = |origin: &City, dest: &City| self.offered_way_gold(owner, origin, dest);
+        self.trade_route_yields_by_way(owner, origin, dest, offered)
+    }
+
+    /// What a route on the road pays, an alliance's part with it: as the offer of the same
+    /// route, but by the way its Trader took.
+    pub(crate) fn running_route_yields(&self, route: &TradeRoute) -> Yields {
+        let owner = route.owner;
+        let taken = |origin: &City, dest: &City| self.taken_way_gold(owner, origin, dest);
+        let yields = self.trade_route_yields_by_way(owner, route.origin, route.dest, taken);
+        self.with_alliance_route_yields(owner, route.dest, yields)
+    }
+
+    /// The yields of a route with `way_gold` for its way, asked for a route abroad alone.
+    fn trade_route_yields_by_way(
+        &self,
+        owner: usize,
+        origin: u32,
+        dest: u32,
+        way_gold: impl FnOnce(&City, &City) -> f64,
+    ) -> Yields {
         let mut yields = self.trade_route_yields(owner, dest);
         let dest = &self.cities[&dest];
         if let Some(origin) = self.cities.get(&origin) {
             if dest.owner != owner {
                 yields.gold += self.origin_land_route_gold(origin);
-                yields.gold += self.offered_way_gold(owner, origin, dest);
+                yields.gold += way_gold(origin, dest);
             }
             yields = self.with_leader_route_yields(origin, dest, yields);
             self.expanded_route_yields(origin, dest, &mut yields);
