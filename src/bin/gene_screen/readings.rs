@@ -306,7 +306,14 @@ impl<'a> Readings<'a> {
         row.project_turns = readings.project_turns;
         // EXPERIMENT: Great Scientists taken, and the Eurekas the Great Library
         // paid this seat for its rivals' ones, by its own Wonder and as a gift.
-        for name in ["exp_scientists", "exp_library_own", "exp_library_given"] {
+        for name in [
+            "exp_scientists",
+            "exp_library_own",
+            "exp_library_given",
+            "exp_colosseum",
+            "exp_oracle",
+            "exp_librule",
+        ] {
             let count = counter(world, seat, name) as u32;
             row.project_turns.insert(name.to_string(), count);
         }

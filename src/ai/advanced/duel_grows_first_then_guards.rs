@@ -79,6 +79,15 @@ impl AdvancedAi {
             && two_major_world(g, pid)
     }
 
+    /// EXPERIMENT: by coin the same three builds at a league table of ten, from the turn
+    /// their civic is known. See `deal_one_wonder_each` in `gene_screen`.
+    fn colosseum_by_coin(&self, g: &Game, pid: usize) -> bool {
+        g.players[pid].counters.contains_key("exp_colosseum")
+            && !self.base.minor
+            && !self.base.barb
+            && Self::the_space_race_decides(g, pid)
+    }
+
     /// Hold Walls out of every city's builds and purchases for this turn.
     pub(super) fn hold_the_early_walls(&self, g: &mut Game, pid: usize) -> Option<HeldWalls> {
         if !self.duel_grows_first(g, pid) || g.turn > at_this_speed(g, WALLS_HELD_TO) {
@@ -152,6 +161,11 @@ impl AdvancedAi {
         };
         let cities = g.player_city_ids(pid);
         let centers: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
+        let by_coin = self.colosseum_by_coin(g, pid);
+        let underway = |cid: &u32| matches!(g.cities[cid].queue.first(), Some(Item::Wonder { wonder, .. }) if *wonder == colosseum);
+        if by_coin && cities.iter().any(underway) {
+            return None;
+        }
         // A city that has begun goes on.
         let begun = cities
             .iter()
@@ -160,7 +174,13 @@ impl AdvancedAi {
                 let stands = g.city_district_family_position(city, complex);
                 let starts = matches!(city.queue.first(), Some(Item::District { district, .. })
                     if g.district_family(*district) == complex);
-                (stands.is_some() || starts).then(|| {
+                // By coin a Complex with no ground left beside it does not count.
+                let usable = !by_coin
+                    || starts
+                    || stands
+                        .is_some_and(|by| Self::colosseum_ground(g, *cid, by, &centers).is_some())
+                    || !g.wonder_sites(*cid, colosseum.as_str()).is_empty();
+                ((stands.is_some() || starts) && usable).then(|| {
                     let reach = stands
                         .and_then(|by| Self::colosseum_ground(g, *cid, by, &centers))
                         .map_or(0, |(reach, _)| reach);
@@ -188,7 +208,12 @@ impl AdvancedAi {
                 .find(|item| g.can_produce(pid, cid, item))
                 .map(|item| (cid, item));
         }
-        let most = f64::from(at_this_speed(g, COLOSSEUM_MAX));
+        let longest = if by_coin {
+            COLOSSEUM_MAX + 5
+        } else {
+            COLOSSEUM_MAX
+        };
+        let most = f64::from(at_this_speed(g, longest));
         cities
             .iter()
             .filter(|cid| self.duel_city_is_quiet(g, **cid))
@@ -228,8 +253,12 @@ impl AdvancedAi {
 
     /// See the module: the Entertainment Complex, the Arena, the Colosseum.
     pub(super) fn claim_the_colosseum(&self, g: &mut Game, pid: usize) {
-        if !self.duel_grows_first(g, pid)
-            || g.turn < at_this_speed(g, COLOSSEUM_FROM)
+        let by_coin = self.colosseum_by_coin(g, pid);
+        let in_a_duel = self.duel_grows_first(g, pid) && g.turn >= at_this_speed(g, COLOSSEUM_FROM);
+        // A seat is told of a Wonder finished in a city it has never seen.
+        let gone = by_coin && (g.host_unavailable_wonders).contains(&crate::name!("colosseum"));
+        if !(in_a_duel || by_coin)
+            || gone
             || g.map
                 .tiles
                 .values()

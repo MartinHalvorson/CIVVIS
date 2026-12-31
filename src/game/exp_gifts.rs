@@ -36,7 +36,9 @@
 //!   cities would stand below five Amenities without it.
 //! - bit 25, Science: twelve a turn from turn 40 to turn 80, to price it.
 //!
-//! This version deals only bits 24 and 25. The one before dealt bits 11, 13 and 15. A seat with bit 11 now has the league's
+//! This version deals none of them: `gene_screen` gives one seat a table the rule that
+//! claims the Colosseum, another the Oracle's and a third the Great Library's. The one
+//! before dealt bits 24 and 25, and the one before that bits 11, 13 and 15. A seat with bit 11 now has the league's
 //! swap offers on every turn, and does not repeat a swap that was refused within
 //! [`REFUSAL_LASTS`] turns; one with bit 15 takes Drama and Poetry right after its
 //! first government.
@@ -120,8 +122,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only Liberalism and the early Science are dealt in this version.
-        (x ^ (x >> 31)) & (3 << 24)
+        // Bit 40 gives nothing: the hash deals no gift in this version.
+        (x ^ (x >> 31)) & (1 << 40)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.

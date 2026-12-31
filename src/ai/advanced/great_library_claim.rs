@@ -29,10 +29,25 @@ impl AdvancedAi {
             && !(g.players[pid].civics).contains(&crate::name!("drama_poetry"))
     }
 
-    /// The city that finishes it soonest takes it, over a head that can wait.
+    /// The Great Library, and by its own coin the Oracle, which costs 145 Production here
+    /// and won 5 more of 100 games given away at turn 48 (error 2.0).
     pub(super) fn claim_the_great_library(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !g.players[pid].counters.contains_key("exp_librule")
-            || g.turn > LATEST_START
+        self.claim_a_wonder(g, pid, plan, "exp_librule", "great_library", LATEST_START);
+        self.claim_a_wonder(g, pid, plan, "exp_oracle", "oracle", 80);
+    }
+
+    /// The city that finishes it soonest takes it, over a head that can wait.
+    fn claim_a_wonder(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        coin: &str,
+        claimed: &str,
+        latest: u32,
+    ) {
+        if !g.players[pid].counters.contains_key(coin)
+            || g.turn > latest
             || self.active_victory_target(g) != Some(VictoryTarget::Science)
             || !Self::the_space_race_decides(g, pid)
             || plan.strategy == GrandStrategy::Recovery
@@ -40,8 +55,7 @@ impl AdvancedAi {
         {
             return;
         }
-        let library = crate::name!("great_library");
-        let is_it = |item: &Item| matches!(item, Item::Wonder { wonder, .. } if *wonder == library);
+        let is_it = |item: &Item| matches!(item, Item::Wonder { wonder, .. } if *wonder == claimed);
         let cities = g.player_city_ids(pid);
         if cities.len() < 3
             || cities
@@ -78,8 +92,8 @@ impl AdvancedAi {
         let name = g.cities[&city].name.clone();
         if g.apply(pid, &Action::Produce { city, item }).is_ok() {
             think!(self.journal(), Cities, Decision,
-                   "{name} starts the Great Library";
-                   "{turns:.0} turns; it pays a Eureka for each Great Scientist a rival recruits");
+                   "{name} starts {claimed}";
+                   "{turns:.0} turns; claimed ahead of a head that can wait");
         }
     }
 }

@@ -67,6 +67,7 @@ pub(super) fn play_game_with_target(
         }
     }
     let moods = rival_moods::Census::with_opinions(table.rhai_moods.then_some(seed));
+    deal_one_wonder_each(&mut world, &table, &seating);
     let mut readings = Readings::new(&world, profile, &seating, moods, journal);
     let mut rivals = table.run(&mut world, &mut ais, &seating, &mut readings);
     for ai in &ais {
@@ -109,6 +110,33 @@ pub(super) fn play_game_with_target(
         rows.push(row);
     }
     rows
+}
+
+/// EXPERIMENT: at a league table one Science or free seat gets the rule that claims
+/// the Colosseum, another the Oracle's and a third the Great Library's, drawn from the
+/// seed. One seat can own a Wonder, so seats that share a rule race each other for it.
+fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) {
+    if !table.profile.cpl {
+        return;
+    }
+    let mut racers: Vec<usize> = Vec::new();
+    for (index, &pid) in seating.majors.iter().enumerate() {
+        let plan = table.target(index);
+        if matches!(
+            plan,
+            SeatPlan::Open | SeatPlan::Lane(VictoryTarget::Science)
+        ) {
+            racers.push(pid);
+        }
+    }
+    let mut rng = Rng::new(table.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x3C6E_F372_FE94_F82B);
+    for last in (1..racers.len()).rev() {
+        racers.swap(last, rng.below(last + 1));
+    }
+    let rules = ["exp_colosseum", "exp_oracle", "exp_librule"];
+    for (rule, pid) in rules.into_iter().zip(racers) {
+        world.players[pid].counters.insert(rule.to_string(), 1);
+    }
 }
 
 /// What one game is played on and by whom. All of it follows from the profile,
