@@ -1,35 +1,50 @@
 diff --git a/src/ai/policy_deck.rs b/src/ai/policy_deck.rs
-index 2f4308cbac..8dbcd16b85 100644
+index 2f4308cbac..431e5aa3b0 100644
 --- a/src/ai/policy_deck.rs
 +++ b/src/ai/policy_deck.rs
-@@ -1506,6 +1506,25 @@ fn score_classified_candidate(
-     stages: &[CityStage],
- ) -> (f64, usize, String, Name) {
-     let (priority, slot, card) = candidate;
-+    {
-+        use crate::game::player_view::why;
-+        let full = stages.iter().filter(|s| **s == CityStage::Full).count();
-+        let some = stages
-+            .iter()
-+            .filter(|s| **s != CityStage::Unchanged)
-+            .count();
-+        if shared == SharedReach::Everything {
-+            why::count(
-+                &format!("card everything {card}"),
-+                parts.cities.len() as u64,
-+            );
-+        } else {
-+            let amenities = shared == SharedReach::Amenities;
-+            why::count(&format!("card full {card} {amenities}"), full as u64);
-+            why::count("card stages some", some as u64);
-+            why::count("card stages all", stages.len() as u64);
-+        }
-+    }
-     let incumbent = g.players[pid].policies.contains(card);
-     let (without, with) = if !any_city_affected
-         && !strength_affected
+@@ -610,6 +610,7 @@ struct CityReading {
+     price_reads: PolicyReadSet,
+     /// Its Amenities over its need.
+     surplus: i64,
++    headroom: f64,
+ }
+ 
+ /// What a card moves of the answers that the cities share.
+@@ -891,6 +892,7 @@ impl CityReading {
+             terms,
+             price_reads,
+             surplus: g.city_amenity_surplus(&g.cities[&cid]),
++            headroom: g.city_housing_headroom(&g.cities[&cid]),
+         }
+     }
+ 
+@@ -1236,6 +1238,24 @@ impl ReadingParts {
+                         stages[index]
+                     };
+                     let (made, worth) = city.with_stage(g, pid, w, stage);
++                    if stage == CityStage::Full {
++                        use crate::game::player_view::why;
++                        let grows = |room: f64| {
++                            if room > 1.0 {
++                                (0.75 + room * 0.25).min(2.0)
++                            } else {
++                                -1.0
++                            }
++                        };
++                        let now = g.city_housing_headroom(&g.cities[&city.cid]);
++                        let alike = !moved && grows(now) == grows(city.headroom);
++                        let same = made == city.yields;
++                        let amenity = shared == SharedReach::Amenities;
++                        why::count(
++                            &format!("full {amenity} moved {moved} alike {alike} same {same}"),
++                            1,
++                        );
++                    }
+                     debug_assert!(
+                         shared != SharedReach::Amenities
+                             || worth == city_reading(g, pid, w, city.cid),
 diff --git a/src/game.rs b/src/game.rs
-index 71f0d6b053..50545affc6 100644
+index 71f0d6b053..a72b378c71 100644
 --- a/src/game.rs
 +++ b/src/game.rs
 @@ -9,7 +9,7 @@ pub use duel_deals::DuelTrades;
@@ -41,11 +56,113 @@ index 71f0d6b053..50545affc6 100644
  pub use host_policy_windows::HostPolicyWindow;
  pub use native_settlement_loyalty::NativeSettlementPressure;
  use serde::{Deserialize, Serialize};
+@@ -3268,6 +3268,7 @@ impl QueryCache {
+     pub(in crate::game) fn kept_answer_for_epoch(&self, epoch: u64) {
+         if self.rival_yields_epoch.get() != epoch {
+             self.rival_yields.borrow_mut().clear();
++            player_view::why::dropped(self.own_yields.borrow().yields.len(), "epoch");
+             self.own_yields.borrow_mut().clear();
+             self.rival_yields_epoch.set(epoch);
+         }
+@@ -3293,10 +3294,17 @@ impl QueryCache {
+         }
+         if let ActionReach::Production(cid) = reach {
+             let mut own = self.own_yields.borrow_mut();
++            player_view::why::dropped(own.yields.len(), "production");
+             own.yields.remove(&cid);
+             own.plans.remove(&cid);
+             return;
+         }
++        let label = if reach == ActionReach::Board {
++            "board"
++        } else {
++            "own cities"
++        };
++        player_view::why::dropped(self.own_yields.borrow().yields.len(), label);
+         self.own_yields.borrow_mut().clear();
+         if reach == ActionReach::Board {
+             self.rival_yields.borrow_mut().clear();
+@@ -3318,6 +3326,7 @@ impl QueryCache {
+         if !self.keeps_rival_yields.get() {
+             return;
+         }
++        player_view::why::dropped(self.own_yields.borrow().yields.len(), "land");
+         self.own_yields.borrow_mut().clear();
+         if self.rival_yields_epoch.get() == epoch_before {
+             self.rival_yields_epoch.set(map_epoch);
+diff --git a/src/game/actions/reach.rs b/src/game/actions/reach.rs
+index e73342170d..e01260545e 100644
+--- a/src/game/actions/reach.rs
++++ b/src/game/actions/reach.rs
+@@ -132,6 +132,7 @@ fn fold_dealings(p: &Player, mut watch: u64) -> u64 {
+ 
+ impl Game {
+     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
++        crate::game::player_view::why::action(format!("{action:?}"));
+         let watch = self.watch(pid, action);
+         let abroad = self.felt_abroad(pid);
+         let steps = matches!(watch, Watch::Step { .. });
+diff --git a/src/game/city.rs b/src/game/city.rs
+index 949711379a..b6a9a5be5c 100644
+--- a/src/game/city.rs
++++ b/src/game/city.rs
+@@ -3751,6 +3751,19 @@ impl Game {
+             }
+         }
+         self.memo.yields.keep(cid, yields);
++        {
++            use crate::game::player_view::why;
++            let own = self.cities.get(&cid).map(|c| c.owner) == Some(self.current);
++            let kind = match (kept.is_some(), own) {
++                (true, true) => "own",
++                (true, false) => "rival",
++                (false, _) if self.query_memo.policy_reads_on.get() => "traced",
++                (false, _) if self.query_memo.acting.get() != 0 => "acting",
++                (false, true) => "unkept own",
++                (false, false) => "unkept rival",
++            };
++            why::miss(kind, self.current, cid, yields);
++        }
+         if let Some(kept) = kept {
+             kept.borrow_mut().yields.insert(cid, yields);
+         }
+@@ -3848,7 +3861,12 @@ impl Game {
+ 
+     /// Something about the board was written without an action and without
+     /// touching a tile. Drops what [`Game::keep_rival_yields`] holds.
++    #[track_caller]
+     pub fn board_written(&mut self) {
++        let at = std::panic::Location::caller();
++        let held = self.query_memo.own_yields.borrow().yields.len();
++        let file = at.file().rsplit('/').next().unwrap_or("");
++        crate::game::player_view::why::dropped(held, &format!("written {file}:{}", at.line()));
+         self.query_memo.rival_yields.borrow_mut().clear();
+         self.query_memo.own_yields.borrow_mut().clear();
+     }
+@@ -3973,6 +3991,7 @@ impl Game {
+         let epoch = self.map.tiles.epoch();
+         if memo.rival_yields_epoch.get() != epoch {
+             memo.rival_yields.borrow_mut().clear();
++            crate::game::player_view::why::dropped(memo.own_yields.borrow().yields.len(), "tiles");
+             memo.own_yields.borrow_mut().clear();
+             memo.rival_yields_epoch.set(epoch);
+         }
+@@ -3983,6 +4002,10 @@ impl Game {
+             // back rather than trusted to be reported.
+             let stamp = self.own_settings_stamp(self.current);
+             if memo.own_yields_stamp.get() != stamp {
++                crate::game::player_view::why::dropped(
++                    memo.own_yields.borrow().yields.len(),
++                    "settings",
++                );
+                 memo.own_yields.borrow_mut().clear();
+                 memo.own_yields_stamp.set(stamp);
+             }
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index eed45cf217..6a68897483 100644
+index eed45cf217..f09636e823 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -661,6 +661,54 @@ fn public_rate_audit_enabled() -> bool {
+@@ -661,6 +661,84 @@ fn public_rate_audit_enabled() -> bool {
      }
  }
  
@@ -95,74 +212,231 @@ index eed45cf217..6a68897483 100644
 +            }
 +        });
 +    }
++
++    thread_local! {
++        static ACTION: RefCell<String> = RefCell::default();
++        static REASON: RefCell<String> = RefCell::default();
++        static LAST: RefCell<HashMap<(usize, u32), [u64; 6]>> = RefCell::default();
++    }
++    pub fn action(debug: String) {
++        let name: String = debug.chars().take_while(|c| c.is_alphanumeric()).collect();
++        ACTION.with(|a| *a.borrow_mut() = name);
++    }
++    pub fn dropped(held: usize, why: &str) {
++        if held > 0 {
++            let after = ACTION.with(|a| a.borrow().clone());
++            REASON.with(|r| *r.borrow_mut() = format!("{why} after {after}"));
++        }
++    }
++    pub fn miss(kind: &str, seat: usize, cid: u32, y: crate::rules::Yields) {
++        let now = [y.food, y.production, y.gold, y.science, y.culture, y.faith].map(f64::to_bits);
++        let before = LAST.with(|l| l.borrow_mut().insert((seat, cid), now));
++        let same = match before {
++            Some(b) if b == now => "same",
++            Some(_) => "other",
++            None => "first",
++        };
++        count(&format!("miss {kind} {same}"), 1);
++        if kind == "own" {
++            let reason = REASON.with(|r| r.borrow().clone());
++            count(&format!("own {same} {reason}"), 1);
++        }
++    }
 +}
 +
  #[derive(Clone, Copy)]
  struct StampMix(u64);
  
-@@ -2163,6 +2211,7 @@ impl Game {
-     ) -> (u64, u64) {
-         let mut shared_h = StampMix::new(0x6369_7479_3031);
-         let mut full_fold = StampMix::new(0x6c6f_6361_3031);
-+        let mut parts = [StampMix::new(1); 4];
-         let settler_name = ViewNames::get().settler;
-         let tf_table = TerrainFlagsTable::get(&self.rules);
-         let pays_elsewhere = &tf_table.building_pays_elsewhere;
-@@ -2204,6 +2253,9 @@ impl Game {
-                 shared_h.bool(c.is_capital);
-                 shared_h.u64(c.palace_key());
-                 shared_h.usize(c.original_owner);
-+                parts[0].u64(u64::from(c.id));
-+                parts[0].u64(c.palace_key());
-+                parts[0].u64(u64::from(self.map.tiles[&c.pos].terrain.id()));
-                 let mut any_elsewhere = false;
-                 for &b in &c.buildings {
-                     if pays_elsewhere
-@@ -2213,6 +2265,8 @@ impl Game {
-                     {
-                         shared_h.u64(u64::from(b.id()));
-                         shared_h.bool(c.pillaged_buildings.contains(&b));
-+                        parts[1].u64(u64::from(b.id()));
-+                        parts[1].bool(c.pillaged_buildings.contains(&b));
-                         any_elsewhere = true;
-                     }
-                 }
-@@ -2225,6 +2279,8 @@ impl Game {
-                         for &dpos in positions {
-                             shared_h.u64(u64::from(d.id()));
-                             shared_h.pos(dpos);
-+                            parts[2].u64(u64::from(d.id()));
-+                            parts[2].pos(dpos);
-                         }
-                     }
-                 }
-@@ -2233,6 +2289,7 @@ impl Game {
-                     for (&w, &wpos) in &c.wonders {
-                         shared_h.u64(u64::from(w.id()));
-                         shared_h.pos(wpos);
-+                        parts[3].u64(u64::from(w.id()));
-                     }
-                 } else {
-                     shared_h.u64(0);
-@@ -2427,6 +2484,17 @@ impl Game {
-             }
-         });
-         let shared_cities_stamp = shared_h.finish();
-+        why::saw(
-+            2,
-+            other as u64,
-+            shared_cities_stamp,
-+            vec![
-+                ("base", parts[0].finish()),
-+                ("elsewhere", parts[1].finish()),
-+                ("districts", parts[2].finish()),
-+                ("wonders", parts[3].finish()),
-+            ],
-+        );
-         let mut full_h = StampMix::new(shared_cities_stamp);
-         full_h.u64(full_fold.finish());
-         (shared_cities_stamp, full_h.finish())
-@@ -2488,6 +2556,22 @@ impl Game {
+@@ -1935,6 +2013,188 @@ impl Game {
+         }
+     }
+ 
++    fn why_player_parts(&self, other: usize) -> Vec<(&'static str, u64)> {
++        let player = &self.players[other];
++        let of = |fill: &dyn Fn(&mut StampMix)| {
++            let mut h = StampMix::new(0x11);
++            fill(&mut h);
++            h.finish()
++        };
++        let tf_table = TerrainFlagsTable::get(&self.rules);
++        let counted = |keys: &[&str]| {
++            of(&|h| {
++                for key in keys {
++                    h.u64(player.counters.get(*key).copied().unwrap_or(-1) as u64);
++                }
++            })
++        };
++        vec![
++            ("era", self.player_era(other) as u64),
++            (
++                "techs",
++                of(&|h| {
++                    for t in &player.techs {
++                        if tf_table
++                            .tech_affects_yields
++                            .get(t.id() as usize)
++                            .copied()
++                            .unwrap_or(false)
++                        {
++                            h.u64(u64::from(t.id()));
++                        }
++                    }
++                }),
++            ),
++            (
++                "civics",
++                of(&|h| {
++                    for t in &player.civics {
++                        if tf_table
++                            .civic_affects_yields
++                            .get(t.id() as usize)
++                            .copied()
++                            .unwrap_or(false)
++                        {
++                            h.u64(u64::from(t.id()));
++                        }
++                    }
++                }),
++            ),
++            (
++                "government",
++                of(&|h| h.bytes(player.government.as_deref().unwrap_or("").as_bytes())),
++            ),
++            ("deck", of(&|h| self.hash_player_gov_and_policies(h, other))),
++            ("age", of(&|h| h.bytes(player.age.as_bytes()))),
++            (
++                "dedications",
++                of(&|h| {
++                    for d in &player.dedications {
++                        h.bytes(d.as_bytes());
++                    }
++                }),
++            ),
++            (
++                "envoys",
++                of(&|h| {
++                    for &(m, cnt) in &player.envoys {
++                        h.usize(m);
++                        h.u64(cnt as u64);
++                    }
++                }),
++            ),
++            (
++                "envoy thresholds",
++                of(&|h| {
++                    for &(m, cnt) in &player.envoys {
++                        h.usize(m);
++                        h.u64(u64::from(cnt >= 1) + u64::from(cnt >= 3) + u64::from(cnt >= 6));
++                    }
++                }),
++            ),
++            ("abroad", of(&|h| self.stamp_works_abroad(h, other))),
++            ("weariness", self.war_weariness_stamp(other)),
++            ("bankruptcy", player.bankruptcy_amenity_penalty as u64),
++            ("food bias", player.citizen_food_bias.to_bits()),
++            ("directives", player.city_directives.len() as u64),
++            ("great people", player.great_people.len().min(15) as u64),
++            (
++                "claimed",
++                of(&|h| {
++                    for (kind, &cnt) in &player.gp_claimed {
++                        h.bytes(kind.as_bytes());
++                        h.u64(cnt as u64);
++                    }
++                }),
++            ),
++            (
++                "pieces",
++                of(&|h| {
++                    h.usize(player.great_work_pieces.len());
++                    for piece in &player.great_work_pieces {
++                        h.bytes(piece.kind.as_bytes());
++                        h.bytes(piece.creator.as_bytes());
++                        h.usize(piece.kept_in.map_or(0, |hall| hall.id() as usize + 1));
++                        h.bool(piece.doubles_tourism);
++                        h.bool(self.great_work_may_move(piece));
++                    }
++                }),
++            ),
++            (
++                "works rules",
++                of(&|h| {
++                    player
++                        .counters
++                        .for_each_rule_in_range("great_work:", "great_work;", |k, v| {
++                            h.bytes(k.as_bytes());
++                            h.u64(v as u64);
++                        });
++                }),
++            ),
++            (
++                "posts",
++                of(&|h| {
++                    player.counters.for_each_rule_in_range(
++                        "trading_post_city:",
++                        "trading_post_city;",
++                        |k, v| {
++                            h.bytes(k.as_bytes());
++                            h.u64(v as u64);
++                        },
++                    );
++                }),
++            ),
++            (
++                "people rules",
++                counted(&[
++                    "great_person:library_science",
++                    "great_person:university_science",
++                    "great_person:research_lab_science",
++                    "great_person:workshop_culture",
++                    "great_person:strategic_destination_trade_gold",
++                    "emergency_city_state_route_gold",
++                    "great_person:factory_production",
++                    "great_person:domestic_route_gold_per_specialty_pct",
++                    "great_person:city_state_route_faith",
++                    "great_person:reveals_oil",
++                ]),
++            ),
++            (
++                "leader war",
++                of(&|h| {
++                    h.bool(self.macedon_conquest_active(other));
++                    h.bool(self.leader_war_turns(other).is_some());
++                }),
++            ),
++            (
++                "governors",
++                of(&|h| {
++                    for (&gname, state) in &player.governor_roster {
++                        h.u64(u64::from(gname.id()));
++                        h.u64(state.city.map_or(u64::MAX, u64::from));
++                        h.bool(self.turn >= state.disabled_until);
++                        h.u64(
++                            self.established_roster_governor(other, gname, state)
++                                .map_or(u64::MAX, u64::from),
++                        );
++                        h.usize(state.promotions.len());
++                    }
++                }),
++            ),
++            (
++                "alliances",
++                of(&|h| {
++                    for (&partner, alliance) in &player.alliances {
++                        h.usize(partner);
++                        h.bytes(alliance.kind.as_bytes());
++                        h.bool(alliance.ends > self.turn);
++                        h.u64(alliance.level as i64 as u64);
++                    }
++                }),
++            ),
++        ]
++    }
++
+     #[inline(never)]
+     fn public_city_rates_player_stamp(&self, other: usize) -> (u64, u64) {
+         let mut h = StampMix::new(0x7073_7461_6d70);
+@@ -2488,6 +2748,21 @@ impl Game {
          h.u64(player_stamp);
          let mut shared_h = h;
          shared_h.u64(shared_cities_stamp);
@@ -172,20 +446,19 @@ index eed45cf217..6a68897483 100644
 +            shared_h.finish(),
 +            vec![
 +                ("world", ctx.global_stamp),
-+                ("tiles_all", global_tile_epoch),
-+                ("tiles_shared", owner_shared_tile_epoch),
-+                ("handicap", handicap_hash),
-+                ("suzerain", suzerain.map_or(u64::MAX, |s| s as u64)),
++                ("tiles", owner_shared_tile_epoch),
++                ("tiles all", global_tile_epoch),
 +                ("war", ctx.at_war_stamp[other].finish()),
 +                ("clients", ctx.suzerained_stamp[other].finish()),
 +                ("player", player_stamp),
-+                ("cities_shared", shared_cities_stamp),
++                ("cities", shared_cities_stamp),
 +            ],
 +        );
++        why::saw(3, other as u64, player_stamp, self.why_player_parts(other));
          // A deal reaches a city only by the Luxuries it is dealt, and those are compared
          // for each city.
          h.u64(ctx.deals_stamp[other].finish());
-@@ -2612,6 +2696,27 @@ impl Game {
+@@ -2612,6 +2887,20 @@ impl Game {
              cities_stamp,
          };
          let full_hit = prev.is_some_and(|p| p.stamp == stamp);
@@ -199,63 +472,43 @@ index eed45cf217..6a68897483 100644
 +                shared_empire_stamp,
 +                n,
 +            );
-+            if p.shared_cities_stamp != shared_cities_stamp {
-+                why::missed(
-+                    "cshared",
-+                    2,
-+                    other as u64,
-+                    p.shared_cities_stamp,
-+                    shared_cities_stamp,
-+                    n,
-+                );
++            if p.player_stamp != player_stamp {
++                why::missed("player", 3, other as u64, p.player_stamp, player_stamp, n);
 +            }
 +        }
          let shared_hit =
              !full_hit && prev.is_some_and(|p| p.shared_empire_stamp == shared_empire_stamp);
          if out_city_sigs.is_empty() {
-@@ -2879,6 +2984,15 @@ impl Game {
-             self.preseed_city_cache_partial(other, stamps.shared_empire_stamp, &city_sigs);
-         }
-         let cids: Vec<u32> = self.cities.with_ids_for_owner(other, |ids| ids.to_vec());
-+        why::count("psc cities of a changed empire", cids.len() as u64);
-+        let known = cids
-+            .iter()
-+            .filter(|cid| self.memo.yields.get(cid).is_some())
-+            .count();
-+        why::count("psc of them known", known as u64);
-+        if !shared_hit {
-+            why::count("psc of them thrown out whole", cids.len() as u64);
-+        }
-         let yields_vec: Vec<crate::rules::Yields> =
-             cids.iter().map(|&cid| self.city_yields(cid)).collect();
-         let extras = self.player_income_yields(other, false);
 diff --git a/src/game/turn.rs b/src/game/turn.rs
-index 20e17ae63b..3fb8147911 100644
+index 0f8b216413..edf74e8245 100644
 --- a/src/game/turn.rs
 +++ b/src/game/turn.rs
-@@ -370,6 +370,8 @@ impl Game {
-             m.forget();
+@@ -373,6 +373,8 @@ impl Game {
              let _memo = self.query_memo();
              m.yields = self.kept_yields_that_hold(pid);
+             m.some_hold = !m.yields.is_empty();
 +            super::player_view::why::count("turn cities", city_count as u64);
 +            super::player_view::why::count("turn hold at the start", m.yields.len() as u64);
              self.memo.swap(&m.tables, NEXT_CITY);
              m.good = true;
              Some(m)
-@@ -806,6 +808,13 @@ impl Game {
+@@ -805,6 +807,7 @@ impl Game {
+         };
+         let (ys, surplus) = if let Some(saved) = carried.as_deref_mut() {
+             let reused = saved.good || saved.some_hold;
++            let state = (saved.good, saved.some_hold);
+             let (ys, surplus) = {
                  let _memo = self.city_yields_query_memo();
-                 if reused {
-                     self.memo.swap(&saved.tables, NEXT_CITY);
-+                    if saved.yields.iter().any(|(city, _)| *city == cid) {
-+                        super::player_view::why::count("turn taken over", 1);
-+                    } else if saved.yields.is_empty() {
-+                        super::player_view::why::count("turn carried, no yields", 1);
-+                    } else {
-+                        super::player_view::why::count("turn carried, not this one", 1);
-+                    }
-                     let kept = saved.yields.iter().filter(|(city, _)| *city == cid);
-                     self.memo.yields.keep_all(kept.copied());
+                 if saved.good {
+@@ -816,6 +819,8 @@ impl Game {
+                     saved.yields = self.kept_yields_that_hold(pid);
+                     saved.some_hold = !saved.yields.is_empty();
                  }
++                let known = self.memo.yields.get(&cid).is_some();
++                super::player_view::why::count(&format!("turn {state:?} known {known}"), 1);
+                 let result = self.city_turn_yields(pid, cid);
+                 self.memo.swap(&saved.tables, NEXT_CITY);
+                 saved.good = true;
 diff --git a/src/server/site_bench.rs b/src/server/site_bench.rs
 index 092ab2f035..2e5a78c43d 100644
 --- a/src/server/site_bench.rs
