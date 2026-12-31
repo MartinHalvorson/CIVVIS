@@ -82,13 +82,16 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { Bytes, written } from "./engine_delta.mjs";
+import { Bytes, STARTS, written } from "./engine_delta.mjs";
 import { Reader, SECTION as HINTS, leb, sections, step, text } from "../tools/engine_hints.mjs";
 
 export const FOLDER = "assets/engine-halves";
 export const PLACEHOLDER = "const ENGINE_HALVES = null;";
 /// What the page calls them, in the order they are fetched.
 export const PARTS = ["first", "second", "third", "fourth"];
+/// Which stretches the first part has, a byte each: left beside the parts for
+/// engine_delta.mjs, which takes it away (`comesBack`).
+export const STRETCHES = "stretches";
 /// The later parts' own section: how the engine is made of them all.
 export const NOTE = "civvis.whole";
 
@@ -108,6 +111,10 @@ export const LONG = { seed: 7701, turns: 130 };
 export const BUSY = 3000;
 /// How many bytes a stretch has to have to be worth leaving out, or copying.
 export const WORTH = 12;
+/// How many bytes of a stretch may be other in an older engine for it to be
+/// copied from there all the same, and not from the first part, where all are
+/// as they should be: another place to copy from takes about as many to say.
+const NEAR = 8;
 
 /// Chrome counts the functions of a module that are shorter than this many
 /// bytes. Where they are half of it or more it takes the module for one whose
@@ -602,7 +609,7 @@ export function halved(engine, when, has = null) {
   }
   const parts = modules.map(joined), count = (its) => bodies.filter((_, which) => its(which)).length;
   return {
-    parts, files: has ? sent(bytes, modules) : parts, used, links: links.length, shortened,
+    modules, parts, files: has ? sent(bytes, modules) : parts, used, links: links.length, shortened,
     functions: [...(has ? [count((which) => has[first[which]])] : []), ...used.map((_, mine) => count((which) => part[which] === mine))],
   };
 }
@@ -632,18 +639,40 @@ function hintsOf(bytes, found, has) {
 function sent(bytes, modules) {
   let known = [], held = 0;
   return modules.map((module, mine) => {
-    const file = mine ? difference(bytes, module, known, held) : joined(module), fresh = [];
-    for (const piece of module) {
-      if (piece.buffer === bytes.buffer) {
-        eachOf(known, piece.byteOffset - bytes.byteOffset, piece.length, (from, size, at) => {
-          if (at < 0) fresh.push([from, from + size, held + from - (piece.byteOffset - bytes.byteOffset)]);
-        });
-      }
-      held += piece.length;
-    }
-    known = [...known, ...fresh].sort((a, b) => a[0] - b[0]);
+    const file = mine ? difference(bytes, module, known, held) : joined(module);
+    known = knownWith(bytes, module, known, held);
+    held += lengthOf(module);
     return file;
   });
+}
+
+/// What is `known` of the engine's bytes (`eachOf`) once a module that begins
+/// at `held` is there too.
+function knownWith(bytes, module, known, held) {
+  const fresh = [];
+  for (const piece of module) {
+    if (piece.buffer === bytes.buffer) {
+      eachOf(known, piece.byteOffset - bytes.byteOffset, piece.length, (from, size, at) => {
+        if (at < 0) fresh.push([from, from + size, held + from - (piece.byteOffset - bytes.byteOffset)]);
+      });
+    }
+    held += piece.length;
+  }
+  return [...known, ...fresh].sort((a, b) => a[0] - b[0]);
+}
+
+/// For a browser that holds an older engine: the first part, and the engine on
+/// what that one has, all of it in one (`second`), and from an older engine
+/// what turns it into the first, and the two of them into the second. `lies`
+/// says where the new engine's bytes lie in the old (`stretches` in
+/// engine_delta.mjs), so nothing is searched for here either: with `make` the
+/// two were an eighth larger (2026-12-31).
+export function comesBack(engine, has) {
+  const { bytes } = engine, { modules, parts: [first, second] } = halved(engine, engine.bodies.map(() => 0), has);
+  return { first, second, from: (old, lies) => [
+    difference(bytes, modules[0], [], old.length, { old, lies }),
+    difference(bytes, modules[1], knownWith(bytes, modules[0], [], old.length), old.length + first.length, { old, lies }),
+  ] };
 }
 
 /// The engine's bytes from `from` on, in turn those that are `known` and those
@@ -663,14 +692,16 @@ function eachOf(known, from, size, take) {
   }
 }
 
-function difference(bytes, module, known, held) {
-  const ctrl = new Bytes(1 << 16), runs = new Bytes(16), extra = new Bytes(1 << 16), none = new Uint8Array(0);
-  let steps = 0, given = 0, from = 0, length = 0, end = 0, copied = 0;
+/// A module as the difference from the `held` bytes that are there before it:
+/// what is `known` of the engine's is copied as it is, and what is not may lie
+/// nearly so in an older engine, which those bytes then begin with.
+function difference(bytes, module, known, held, { old = null, lies = [] } = {}) {
+  const ctrl = new Bytes(1 << 16), runs = new Bytes(1 << 10), data = new Bytes(16), extra = new Bytes(1 << 16);
+  let steps = 0, given = 0, from = 0, length = 0, end = 0, zeros = 0, changed = 0;
   const step_ = () => {
     ctrl.varint(given);
     ctrl.varint(length);
     ctrl.varint(from < end ? (end - from) * 2 - 1 : (from - end) * 2);
-    copied += length;
     end = from + length;
     given = length = 0;
     from = end;
@@ -681,22 +712,43 @@ function difference(bytes, module, known, held) {
     extra.append(piece);
     given += piece.length;
   };
+  const alike = (count) => {
+    if (changed) { runs.varint(zeros); runs.varint(changed); zeros = changed = 0; }
+    zeros += count;
+  };
+  const goesOn = (at) => length && at === from + length;
+  const copy = (its, size, at, exact) => {
+    if (!goesOn(at)) {
+      if (at < 0 || size < WORTH) return give(bytes.subarray(its, its + size));
+      if (length) step_();
+      from = at;
+    }
+    length += size;
+    if (exact) return alike(size);
+    for (let along = 0; along < size; along++) {
+      const other = (bytes[its + along] - old[at + along]) & 255;
+      if (other) { changed++; data.push(other); } else alike(1);
+    }
+  };
+  // Whether a stretch lies in the older engine in one, all but `NEAR` bytes.
+  const near = (its, size) => {
+    let places = 0, others = 0;
+    eachOf(lies, its, size, (at, count, where) => {
+      places += where < 0 ? 2 : 1;
+      for (let along = 0; places < 2 && along < count; along++) if (bytes[at + along] !== old[where + along]) others++;
+    });
+    return places < 2 && others <= NEAR;
+  };
   for (const piece of module) {
     if (piece.buffer !== bytes.buffer) { give(piece); continue; }
     eachOf(known, piece.byteOffset - bytes.byteOffset, piece.length, (its, size, at) => {
-      if (length && at === from + length) length += size;
-      else if (at < 0 || size < WORTH) give(bytes.subarray(its, its + size));
-      else {
-        if (length) step_();
-        from = at;
-        length = size;
-      }
+      if (at >= 0 && !(old && near(its, size)) || !old) copy(its, size, at, true);
+      else eachOf(lies, its, size, (mine, count, where) => copy(mine, count, where, false));
     });
   }
   if (given || length) step_();
-  // Nothing that is copied is changed.
-  if (copied) { runs.varint(copied); runs.varint(0); }
-  return written(lengthOf(module), held, steps, [ctrl.done(), runs.done(), none, extra.done(), none]);
+  if (zeros || changed) { runs.varint(zeros); runs.varint(changed); }
+  return written(lengthOf(module), held, steps, [ctrl.done(), runs.done(), data.done(), extra.done(), new Uint8Array(0)]);
 }
 
 /// The parts, running as one engine: from the second on, where that is one by
@@ -968,7 +1020,8 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   // functions has what is wanted by each limit, and by none:
   const { level, busy, restless } = wanted, older = whole.length > 0, has = [[0, 0, 1, 2], [0, 1, 1, 2], [0, 0, 0, 1]][whole.length];
   const when = short(engine, engine.bodies.map((_, which) => busy[which] ? 0 : has[level[engine.first[which]]]));
-  const { parts, files, functions, shortened, links } = halved(engine, when, older ? null : early(engine, level, restless));
+  const stretches = older ? null : early(engine, level, restless);
+  const { parts, files, functions, shortened, links } = halved(engine, when, stretches);
   if (!older && listsOf(engine) === null) say("   ::warning::the allocator's lists were not found in the engine (src/pools.rs); an opening may wait for its second part");
   if (parts.length < 2 || !parts.every((part) => WebAssembly.validate(part))) throw new Error("a part of the engine is not a valid module");
   if (Buffer.compare(whole(...files), bytes) !== 0) throw new Error("worker.js does not make the engine of its parts");
@@ -1006,6 +1059,7 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
     fs.writeFileSync(path.join(folder, file), part);
     table[PARTS[at]] = `${FOLDER}/${file}?v=${version}`;
   });
+  if (stretches && shim.includes(STARTS)) fs.writeFileSync(path.join(folder, STRETCHES), stretches);
   table.bytes = files.map((part) => part.length);
   // How far a watched opening goes on the parts up to each but the last.
   if (whole.length < 2) table.turns = goes.map((limit) => LIMITS[limit]);

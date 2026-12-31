@@ -270,7 +270,7 @@ to be movable.
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
 | `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers of 8 worlds, and for the world each of the simulator's other pages opens on (the watched one's as its first civilization sees it), so a first visit draws one while the engine downloads, and writes each file's text again in brotli beside it, which the site sends in the file's place. It bakes where a world starts and none of its play: no turn is recorded. `publish.sh` runs it; `CIVVIS_OPENINGS` sizes the bank. |
 | `beta/bake_openings_test.py` | Holds that nothing in the bake or in `shim.js` records a turn or hands one over, the other pages' worlds to the requests `shim.js` posts for them, the watched page's to the eyes it is seen through, and the brotli copies to their files' text. Needs node; no browser, no network. |
-| `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
+| `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine, and what turns it into the engine's first part, on which the world plays sooner. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
 | `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in four parts: a first visit's world plays once the first is in, and the others are fetched behind it, each as the difference from those before. (A lane of an older revision gets three or two, of whole functions.) Which code goes first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
 | `beta/engine_halves_test.py` | Holds, on a small engine of its own, that the parts answer what the engine answers (before the others are in, while they are waited for, after, and when they cannot be had) and make the engine again byte for byte. Needs node; no browser, no network. |
@@ -512,6 +512,18 @@ to 2s before the sim starts"):
   good, so it is a warning on the run. `engine_delta_test.py` holds the format
   and the carrying from build to build; `engine_download_test.py` the
   browser's half; `verify.py` that the table, the files and the index agree.
+- **A visit back after an update plays on a difference to the first part.**
+  A whole difference is as much to wait for as the first part below: 2.0 MB
+  of either from one build of the front page to the next (2026-12-31). So
+  each older engine has two more differences beside its own: what turns it
+  into this build's first part (`<engine>.first.bin.gz`, 0.9 MB), and what
+  turns those two into an engine with all the rest that goes on from there
+  (`<engine>.second.bin.gz`, 1.4 MB). The shim's table of them is
+  `ENGINE_STARTS`, and the engine's thread is given them as `start` beside
+  the parts. It runs neither unless its SHA-256 is the one in the table; if
+  the old engine is gone from the cache or a difference is not there, the
+  visit goes on as a first one. The whole engine is fetched afterwards, as
+  above. A page that opens on no baked world takes the whole difference.
 - **A first visit plays on the first of the engine's four parts.** Its world
   was drawn in a second or two and then stood still until all of the engine
   was in, and of its code a world's first thirty turns run little more than a
