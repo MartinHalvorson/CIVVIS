@@ -120,10 +120,31 @@ impl Game {
             .remove(&Self::item_progress_key(item));
     }
 
+    /// The Terracotta Army's promotions, and the league's Torre de Belém's.
+    pub(in crate::game) fn promote_for_wonder(
+        &mut self,
+        pid: usize,
+        spec: &crate::rules::WonderSpec,
+    ) {
+        for (effect, domain) in [
+            ("promote_all_current_units", None),
+            ("promote_current_land_units", Some("land")),
+            ("promote_current_ships", Some("sea")),
+        ] {
+            if spec.effects.get(effect).copied().unwrap_or(0.0) > 0.0 {
+                self.promote_all_soldiers(pid, domain);
+            }
+        }
+    }
+
     /// Every soldier of `pid` has the experience for its next promotion.
-    fn promote_all_soldiers(&mut self, pid: usize) {
+    /// Those of one `domain`, where the Wonder names it.
+    fn promote_all_soldiers(&mut self, pid: usize, domain: Option<&str>) {
         for uid in self.player_unit_ids(pid) {
-            if self.rules.units[self.units[&uid].kind].class == "military" {
+            let spec = &self.rules.units[self.units[&uid].kind];
+            let of_the_domain =
+                domain.is_none_or(|domain| spec.domain.as_deref().unwrap_or("land") == domain);
+            if spec.class == "military" && of_the_domain {
                 let unit = self.units.get_mut(&uid).unwrap();
                 unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
             }
@@ -396,10 +417,7 @@ impl Game {
         let city = self.cities.get_mut(&cid).unwrap();
         city.wonders.insert(wonder, pos);
         self.add_historic_moment(pid, self.wonder_historic_moment(&wonder));
-        let promotes = spec.effects.get("promote_all_current_units");
-        if promotes.copied().unwrap_or(0.0) > 0.0 {
-            self.promote_all_soldiers(pid);
-        }
+        self.promote_for_wonder(pid, &spec);
         self.apply_wonder_completion_effects(pid, cid, &wonder, pos, &spec);
         self.wonder_teaches_china(pid, &wonder);
         for _ in 0..WONDER_FREE_TILES {

@@ -105,6 +105,7 @@ impl WonderTileYields {
         Some(match effect {
             "city_floodplain_science" => &mut self.floodplain.science,
             "city_floodplain_production" => &mut self.floodplain.production,
+            "city_floodplain_food" => &mut self.floodplain.food,
             "city_coast_science" => &mut self.coast.science,
             "city_coast_culture" => &mut self.coast.culture,
             "city_coast_faith" => &mut self.coast.faith,
@@ -297,6 +298,8 @@ pub(in crate::game) struct CityTileBonuses {
     /// What Wonders anywhere in the empire add to its tiles.
     empire_marsh: Yields,
     empire_lake: Yields,
+    empire_rainforest: Yields,
+    empire_floodplain: Yields,
     empire_woods_rainforest_faith: f64,
     pub(super) mother_russia: bool,
     last_best_west: bool,
@@ -781,6 +784,12 @@ impl Game {
         if matches!(tile.feature.as_deref(), Some("forest" | "jungle")) {
             yields.faith += bonuses.empire_woods_rainforest_faith;
         }
+        if tile.feature == Some(crate::name!("jungle")) {
+            yields.add(bonuses.empire_rainforest);
+        }
+        if feature & WYT_F_FLOODPLAIN != 0 {
+            yields.add(bonuses.empire_floodplain);
+        }
         if let Some(wonders) = &bonuses.wonders {
             let is_floodplain = feature & WYT_F_FLOODPLAIN != 0;
             if is_floodplain {
@@ -959,6 +968,17 @@ impl Game {
             empire_lake: Yields {
                 food: empire(crate::name!("empire_lake_food")),
                 production: empire(crate::name!("empire_lake_production")),
+                culture: empire(crate::name!("empire_lake_culture")),
+                ..Yields::default()
+            },
+            empire_rainforest: Yields {
+                production: empire(crate::name!("empire_rainforest_production")),
+                culture: empire(crate::name!("empire_rainforest_culture")),
+                ..Yields::default()
+            },
+            empire_floodplain: Yields {
+                food: empire(crate::name!("empire_floodplain_food")),
+                culture: empire(crate::name!("empire_floodplain_culture")),
                 ..Yields::default()
             },
             empire_woods_rainforest_faith: empire(crate::name!("empire_woods_rainforest_faith")),
