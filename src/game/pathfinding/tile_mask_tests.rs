@@ -1,6 +1,47 @@
 //! The packed mask of a tile and the rule it packs say the same.
 use super::*;
 
+#[test]
+fn a_blocked_tile_stays_in_its_word() {
+    for len in [0, 1, 31, 32, 33, 63, 64, 65, 65535, 65536, 65537] {
+        let mut mask = BlockedTiles::new(len);
+        assert!(mask.covers(len));
+        assert!(!mask.covers(len + 32));
+        assert!((0..len).all(|i| mask.allows(i)));
+        let blocked = |i: usize| matches!(i % 97, 0 | 31 | 32 | 33 | 63 | 64) || i + 1 == len;
+        for i in (0..len).filter(|&i| blocked(i)) {
+            mask.block(i);
+            mask.block(i);
+        }
+        for i in 0..len {
+            assert_eq!(mask.allows(i), !blocked(i), "tile {i} of {len}");
+        }
+    }
+}
+
+#[test]
+fn cached_route_bits_follow_borders_and_foreign_city_centres() {
+    let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
+    g.clear_mirror_cities();
+    let centre = (18, 3);
+    let city = g.found_city_for(1, centre, None);
+    for (i, tile) in g.map.tiles.values_mut().enumerate() {
+        tile.owner_city =
+            (tile.pos == centre || matches!(i % 97, 1 | 31 | 32 | 63 | 64)).then_some(city);
+    }
+    let slots = g.city_by_pos.slots();
+    for open in [false, true, false] {
+        let access: Vec<_> = (0..g.players.len()).map(|pid| pid != 1 || open).collect();
+        let (_, _, _, bits) = g.build_route_city_masks(0, &access, !open);
+        let bits = bits.unwrap();
+        for (i, tile) in g.map.tiles.values().enumerate() {
+            let allowed = tile.pos != centre && (open || tile.owner_city.is_none());
+            assert_eq!(g.can_path_through_index(0, i, &access, slots), allowed);
+            assert_eq!(bits.allows(i), allowed, "tile {i}, open borders {open}");
+        }
+    }
+}
+
 /// The flood asks `tile_mask`, everything else asks `can_traverse_indexed`.
 /// Sunk land that is still walked was in one and not in the other (#10085), so
 /// every kind of ground is put to both.

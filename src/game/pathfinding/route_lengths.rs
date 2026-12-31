@@ -119,12 +119,12 @@ impl Game {
             let any_denied = territory_access.iter().any(|&open| !open);
             let (fit, denied, foreign, blocked) =
                 self.unit_route_masks(unit, &territory_access, any_denied);
-            let blocked = blocked.filter(|bits| bits.len() * 64 >= map_tiles.len());
+            let blocked = blocked.filter(|bits| bits.covers(map_tiles.len()));
             let city_slots = self.city_by_pos.slots().as_slice();
             let passes = |index: usize| {
                 zones[index] != 0
                     && match &blocked {
-                        Some(bits) => (bits[index >> 6] >> (index & 63)) & 1 == 0,
+                        Some(bits) => bits.allows(index),
                         None => self.can_path_through_index_fast(
                             unit.owner,
                             index,

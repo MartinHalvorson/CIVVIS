@@ -239,9 +239,7 @@ impl<'a> RoadGround<'a> {
         let (fit, denied, foreign, blocked) = &self.masks;
         self.zones[index] != 0
             && match blocked.as_deref() {
-                Some(bits) if index >> 6 < bits.len() => {
-                    (bits[index >> 6] >> (index & 63)) & 1 == 0
-                }
+                Some(bits) if bits.covers(index + 1) => bits.allows(index),
                 _ => g.can_path_through_index_fast(
                     self.owner,
                     index,
@@ -358,9 +356,7 @@ impl Game {
         let ground_open = |index: usize| {
             zones[index] != 0
                 && match blocked_bits {
-                    Some(bits) if index >> 6 < bits.len() => {
-                        (bits[index >> 6] >> (index & 63)) & 1 == 0
-                    }
+                    Some(bits) if bits.covers(index + 1) => bits.allows(index),
                     _ => self.can_path_through_index_fast(
                         ground.owner,
                         index,

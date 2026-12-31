@@ -537,10 +537,38 @@ fn resolve_board_owner_city_gen_slow(
     resolved
 }
 
+/// Which tiles a route cannot cross. The Workshop planner stores each
+/// 32 bits in one Lua slot. Read just that slot for a neighbour and skip
+/// the variable shift altogether where the whole group is clear.
+#[derive(Clone, Default)]
+struct BlockedTiles(Vec<u32>);
+
+impl BlockedTiles {
+    fn new(tiles: usize) -> Self {
+        Self(vec![0; tiles.div_ceil(32)])
+    }
+
+    #[inline]
+    fn covers(&self, tiles: usize) -> bool {
+        self.0.len() * 32 >= tiles
+    }
+
+    #[inline]
+    fn block(&mut self, index: usize) {
+        self.0[index >> 5] |= 1 << (index & 31);
+    }
+
+    #[inline]
+    fn allows(&self, index: usize) -> bool {
+        let word = self.0[index >> 5];
+        word == 0 || (word >> (index & 31)) & 1 == 0
+    }
+}
+
 fn fill_denied_city_tiles(
     owner_city_gen: u64,
     denied_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-    blocked_tile_words: &mut [u64],
+    blocked_tile_words: &mut BlockedTiles,
 ) -> bool {
     BOARD_OWNER_CITY_TILES_CACHE.with(|cell| {
         let cache = cell.borrow();
@@ -551,7 +579,7 @@ fn fill_denied_city_tiles(
             let c = cid as usize;
             if c < ROUTE_CITY_MASK_LIMIT && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0 {
                 let idx = idx_u32 as usize;
-                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                blocked_tile_words.block(idx);
             }
         }
         true
@@ -562,7 +590,7 @@ type RouteCityMasks = (
     bool,
     [u64; ROUTE_CITY_MASK_WORDS],
     [u64; ROUTE_CITY_MASK_WORDS],
-    Option<Arc<Vec<u64>>>,
+    Option<Arc<BlockedTiles>>,
 );
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -585,7 +613,7 @@ struct RouteCityMaskEntry {
     fit: bool,
     denied: [u64; ROUTE_CITY_MASK_WORDS],
     foreign: [u64; ROUTE_CITY_MASK_WORDS],
-    blocked_tile_bits: Option<Arc<Vec<u64>>>,
+    blocked_tile_bits: Option<Arc<BlockedTiles>>,
     last_use: u32,
 }
 
@@ -1612,16 +1640,16 @@ impl Game {
                 // Oversized maps usually test each tile on demand.
                 // Preserve all their city and border restrictions.
                 let len = self.map.tiles.len();
-                let mut bits = vec![0; len.div_ceil(64)];
+                let mut bits = BlockedTiles::new(len);
                 let cities = self.city_by_pos.slots().as_slice();
                 for i in 0..len {
                     if !self.can_path_through_index(unit.owner, i, access, cities) {
-                        bits[i >> 6] |= 1u64 << (i & 63);
+                        bits.block(i);
                     }
                 }
                 Arc::new(bits)
             });
-            Arc::make_mut(words)[index >> 6] |= 1u64 << (index & 63);
+            Arc::make_mut(words).block(index);
         }
     }
 
@@ -1738,9 +1766,9 @@ impl Game {
         let mut any_denied_city = false;
         let build_tile_bits = tile_len <= usize::from(u16::MAX) + 1;
         let mut blocked_tile_words = if build_tile_bits {
-            vec![0u64; tile_len.div_ceil(64)]
+            BlockedTiles::new(tile_len)
         } else {
-            Vec::new()
+            BlockedTiles::default()
         };
         for city in self.cities.values() {
             let cid = city.id as usize;
@@ -1755,7 +1783,7 @@ impl Game {
                 }
                 if city.owner != owner && build_tile_bits {
                     if let Some(idx) = grid.index_of(city.pos) {
-                        blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                        blocked_tile_words.block(idx);
                     }
                 }
                 continue;
@@ -1772,7 +1800,7 @@ impl Game {
                 }
                 if build_tile_bits {
                     if let Some(idx) = grid.index_of(city.pos) {
-                        blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                        blocked_tile_words.block(idx);
                     }
                 }
             }
@@ -1812,7 +1840,7 @@ impl Game {
                             if c < ROUTE_CITY_MASK_LIMIT
                                 && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
                             {
-                                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                                blocked_tile_words.block(idx);
                             }
                         }
                     }
@@ -1829,7 +1857,7 @@ impl Game {
                                 None => self.cities.get(&cid).map(|city| city.owner),
                             };
                             if city_owner.is_some_and(|o| !territory_access[o]) {
-                                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                                blocked_tile_words.block(idx);
                             }
                         }
                     }
@@ -1892,7 +1920,7 @@ impl Game {
         owner_city_gen: u64,
         territory_access: &[bool],
         denied_owner_mask: Option<u64>,
-        blocked_tile_words: &mut [u64],
+        blocked_tile_words: &mut BlockedTiles,
     ) -> bool {
         let city_owners = self.cities.dense_owners();
         BOARD_OWNER_CITY_TILES_CACHE.with(|cell| {
@@ -1909,7 +1937,7 @@ impl Game {
                             let o = owners[c];
                             if o != u16::MAX && (mask & (1u64 << o)) != 0 {
                                 let idx = idx_u32 as usize;
-                                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                                blocked_tile_words.block(idx);
                             }
                         }
                     }
@@ -1931,7 +1959,7 @@ impl Game {
                             };
                             if denied {
                                 let idx = idx_u32 as usize;
-                                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                                blocked_tile_words.block(idx);
                             }
                         }
                     }
@@ -2291,10 +2319,9 @@ impl Game {
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
         let (city_bits_fit, denied_city_bits, foreign_city_bits, blocked_tile_bits) =
             self.unit_route_masks(unit, territory_access.as_slice(), any_territory_denied);
-        let blocked_tile_slice: Option<&[u64]> = blocked_tile_bits
+        let blocked_tiles = blocked_tile_bits
             .as_deref()
-            .filter(|bits| bits.len() * 64 >= map_tiles.len())
-            .map(Vec::as_slice);
+            .filter(|bits| bits.covers(map_tiles.len()));
 
         let mut legal = [0usize; crate::hex::DIRS.len()];
         let mut legal_len = 0usize;
@@ -2312,8 +2339,8 @@ impl Game {
                 }
                 continue;
             }
-            let allowed = if let Some(blocked) = blocked_tile_slice {
-                (blocked[index >> 6] & (1u64 << (index & 63))) == 0
+            let allowed = if let Some(blocked) = blocked_tiles {
+                blocked.allows(index)
             } else {
                 self.can_path_through_index_fast(
                     owner,
@@ -2398,8 +2425,8 @@ impl Game {
                         // reverse fields; fall back to `route_step_to_any`.
                         return None;
                     }
-                    let allowed = if let Some(blocked) = blocked_tile_slice {
-                        (blocked[index >> 6] & (1u64 << (index & 63))) == 0
+                    let allowed = if let Some(blocked) = blocked_tiles {
+                        blocked.allows(index)
                     } else {
                         self.can_path_through_index_fast(
                             owner,
@@ -5615,10 +5642,9 @@ impl Game {
             self.unit_route_masks(unit, territory_access, any_territory_denied);
         let distance = Arc::make_mut(&mut field.distance);
         let frontier = &mut field.frontier;
-        let blocked_tile_slice: Option<&[u64]> = blocked_tile_bits
+        let blocked_tiles = blocked_tile_bits
             .as_deref()
-            .filter(|bits| bits.len() * 64 >= map_tiles.len())
-            .map(Vec::as_slice);
+            .filter(|bits| bits.covers(map_tiles.len()));
         let adj = self.map.cached_neighbor_indices();
         while !frontier.is_empty() {
             let next_distance = distance[frontier[0]].saturating_add(1);
@@ -5630,7 +5656,7 @@ impl Game {
             });
             // Finish the layer even after discovering a legal first step.
             // A tied step earlier in map order may be discovered last.
-            if let Some(blocked) = blocked_tile_slice {
+            if let Some(blocked) = blocked_tiles {
                 for _ in 0..frontier.len() {
                     let current = frontier.pop_front().unwrap();
                     let cur_tile = &map_tiles[current];
@@ -5646,7 +5672,7 @@ impl Game {
                         {
                             continue;
                         }
-                        let allowed = (blocked[index >> 6] & (1u64 << (index & 63))) == 0;
+                        let allowed = blocked.allows(index);
                         debug_assert!(self.class_can_traverse(field.class, &map_tiles[index]));
                         debug_assert_eq!(
                             allowed,
