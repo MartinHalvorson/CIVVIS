@@ -1313,10 +1313,14 @@ class Drawn(unittest.TestCase):
         self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
         games = lambda read: re.search(r"Across ([\d,]+) simulated", read["sub"])[1]  # noqa: E731
         self.assertEqual(games(self.dev.evaluate(self.FAIR_READ)), "960")
+        self.assertNotIn("rate boosted CIVVIS strategies", self.dev.evaluate(self.FAIR_READ)["sub"])
         listed = self.toggle("cheat")
         self.assertEqual((listed["rows"][0][1:3], games(listed)), (["1", "Lv 6 (Emperor) CIVVIS LeapOfFaith Religion"], "2,160"))
+        self.assertIn("rate boosted CIVVIS strategies (matching Advanced Setup → CIVVIS bonuses in the Steam mod)", listed["sub"])
         # With Prince's level alone nothing on the table comes from them.
-        self.assertEqual(games(self.toggle("5", "6", "7", "8")), "960")
+        prince_only = self.toggle("5", "6", "7", "8")
+        self.assertEqual(games(prince_only), "960")
+        self.assertNotIn("rate boosted CIVVIS strategies", prince_only["sub"])
         self.assertEqual(self.dev.console, [])
 
     def test_a_level_past_deity_gets_a_check_once_a_player_there_is_rated(self):
