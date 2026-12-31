@@ -39,8 +39,8 @@
 //! - bit 26, Arenas: no gift. A city builds the Complex and its Arena once nothing else
 //!   pays for itself sooner (`ai/advanced/production_first/arenas.rs`).
 //!
-//! This version deals only bit 26: `gene_screen` gives one seat a table the rule that
-//! claims the Colosseum, another the Oracle's and a third the Great Library's. The one
+//! This version deals none of them: `gene_screen` gives one seat a table the rule that
+//! claims the Colosseum. The one
 //! before dealt bits 24 and 25, and the one before that bits 11, 13 and 15. A seat with bit 11 now has the league's
 //! swap offers on every turn, and does not repeat a swap that was refused within
 //! [`REFUSAL_LASTS`] turns; one with bit 15 takes Drama and Poetry right after its
@@ -125,8 +125,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only the Arenas are dealt by the hash in this version.
-        (x ^ (x >> 31)) & (1 << 26)
+        // Bit 40 gives nothing: the hash deals no gift in this version.
+        (x ^ (x >> 31)) & (1 << 40)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.

@@ -143,6 +143,9 @@ impl AdvancedAi {
             return Some("drama_poetry");
         }
         // EXPERIMENT: the Great Library's civic. See `advanced/great_library_claim.rs`.
+        if self.colosseum_wants_its_civic(g, pid) {
+            return Some("games_recreation");
+        }
         if self.library_claim_wants_drama(g, pid) {
             return Some("drama_poetry");
         }

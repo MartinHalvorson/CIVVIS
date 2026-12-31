@@ -81,11 +81,23 @@ impl AdvancedAi {
 
     /// EXPERIMENT: by coin the same three builds at a league table of ten, from the turn
     /// their civic is known. See `deal_one_wonder_each` in `gene_screen`.
-    fn colosseum_by_coin(&self, g: &Game, pid: usize) -> bool {
+    pub(super) fn colosseum_by_coin(&self, g: &Game, pid: usize) -> bool {
         g.players[pid].counters.contains_key("exp_colosseum")
             && !self.base.minor
             && !self.base.barb
             && Self::the_space_race_decides(g, pid)
+    }
+
+    /// By that coin its civic comes right after the first government.
+    pub(super) fn colosseum_wants_its_civic(&self, g: &Game, pid: usize) -> bool {
+        self.colosseum_by_coin(g, pid)
+            && !(g.players[pid].civics).contains(&crate::name!("games_recreation"))
+    }
+
+    /// And Builders clear Woods into it once it is started.
+    pub(super) fn chops_for_the_colosseum(&self, g: &Game, pid: usize, head: &Item) -> bool {
+        matches!(head, Item::Wonder { wonder, .. } if *wonder == crate::name!("colosseum"))
+            && self.colosseum_by_coin(g, pid)
     }
 
     /// Hold Walls out of every city's builds and purchases for this turn.

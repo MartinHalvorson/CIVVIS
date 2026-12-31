@@ -229,6 +229,15 @@ impl<'a> Readings<'a> {
                 if TRACE_TURNS.contains(&game.turn) {
                     readings.trace.push(TraceSample::observe(game, seat));
                 }
+                // EXPERIMENT: the turn each step to the Colosseum is done.
+                if counter(game, seat, "exp_colosseum") > 0 && game.turn < 120 {
+                    for (step, made) in steps_to_the_colosseum(game, seat) {
+                        readings
+                            .project_turns
+                            .entry(step.to_string())
+                            .or_insert(made);
+                    }
+                }
                 // EXPERIMENT: tenths, with 10,000 added so that a loss fits.
                 if [20, 40, 60, 80, 100, 120].contains(&game.turn) {
                     for (name, sum) in game.exp_amenity_report(seat) {
@@ -517,4 +526,33 @@ pub(super) fn drain_journal(
         ));
     }
     delta.cursor
+}
+
+/// EXPERIMENT: the steps `seat` has done, each with this turn, and with the Arena the
+/// Production of its city and whether a Settler held that city's queue.
+fn steps_to_the_colosseum(game: &Game, seat: usize) -> Vec<(&'static str, u32)> {
+    let mut done = Vec::new();
+    if (game.players[seat].civics).contains(&civvis::name!("games_recreation")) {
+        done.push(("col:civic", game.turn));
+    }
+    for cid in game.player_city_ids(seat) {
+        let city = &game.cities[&cid];
+        let complex = civvis::name!("entertainment_complex");
+        if (city.districts).contains_key(&complex) {
+            done.push(("col:complex", game.turn));
+        }
+        if city.buildings.contains(&civvis::name!("arena")) {
+            done.push(("col:arena", game.turn));
+            let made = game.city_yields(cid).production.round() as u32;
+            done.push(("col:arena_city_makes", made));
+        }
+        if (city.wonders).contains_key(&civvis::name!("colosseum")) {
+            done.push(("col:wonder", game.turn));
+        }
+        if matches!(city.queue.first(), Some(civvis::game::Item::Wonder { wonder, .. }) if *wonder == civvis::name!("colosseum"))
+        {
+            done.push(("col:wonder_begun", game.turn));
+        }
+    }
+    done
 }
