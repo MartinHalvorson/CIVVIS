@@ -433,12 +433,15 @@ class Board:
 
     def look(self, seat: int, event: dict) -> None:
         self.turn = max(self.turn, event.get("turn") or 0)
+        previous = self.state.get(seat, {})
+        followed = (event.get("turn") == self.turn and previous.get("cities") is not None
+                    and previous.get("turn") in (self.turn - 1, self.turn))
         self.state[seat] = event
         own = {(c["x"], c["y"]) for c in event.get("cities") or []}
         for at in [at for at, town in self.towns.items() if town["o"] == seat and at not in own]:
             self.lost[at] = self.towns.pop(at)
         for city in event.get("cities") or []:
-            self.town(seat, city)
+            self.town(seat, city, followed=followed)
         for rival in event.get("rivals") or []:
             player = rival["player"]
             if player not in self.table.seats:
@@ -483,7 +486,7 @@ class Board:
                 self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}", a, b)
         self.wars = wars
 
-    def town(self, owner: int, city: dict) -> None:
+    def town(self, owner: int, city: dict, *, followed: bool = False) -> None:
         at = (city["x"], city["y"])
         had = self.towns.get(at) or self.lost.pop(at, None)
         self.towns[at] = {"x": at[0], "y": at[1], "o": owner, "name": city.get("name") or "", "pop": city.get("pop") or 0,
@@ -492,7 +495,11 @@ class Board:
         major = owner < self.table.count
         if had is None:
             if self.turn > 1 and major and not city.get("capital") and (city.get("pop") or 9) <= 2:
-                self.tell("city", f"{self.civ(owner)} founds {city.get('name')}", owner)
+                # Rival lists show only cities in view. Hamamatsu appeared on
+                # turn 123 in Series 5 Game 11 after producing since turn 96.
+                name, civ = city.get("name"), self.civ(owner)
+                founded = followed and city.get("original_owner") == owner
+                self.tell("city", f"{civ} founds {name}" if founded else f"{name} spotted ({civ})", owner)
         elif had["o"] != owner and not had.get("told"):
             name, loser = city.get("name"), self.civ(had["o"])
             if major:
