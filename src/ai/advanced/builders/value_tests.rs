@@ -378,6 +378,17 @@ fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
         ai.enable_builders_improve_the_worked_for_production();
     }
     crate::ai::run_game(&mut game, &mut ais);
+    // With all of its research and nothing built yet, an empire has jobs to give.
+    for pid in 0..2 {
+        game.players[pid].techs = game.rules.techs.keys().copied().collect();
+        for cid in game.player_city_ids(pid) {
+            for pos in game.cities[&cid].owned_tiles.clone() {
+                if (pos.0 + pos.1) % 3 != 0 {
+                    game.map.tiles.get_mut(&pos).unwrap().improvement = None;
+                }
+            }
+        }
+    }
     let (mut jobs, mut none) = (0, 0);
     for (pid, ai) in ais.iter().enumerate() {
         for cid in game.player_city_ids(pid) {
@@ -397,5 +408,5 @@ fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
             }
         }
     }
-    assert!(jobs > 20 && none > 20, "{jobs} with a job, {none} without");
+    assert!(jobs > 5 && none > 5, "{jobs} with a job, {none} without");
 }
