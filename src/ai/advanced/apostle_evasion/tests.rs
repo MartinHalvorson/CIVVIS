@@ -1,6 +1,7 @@
 use super::*;
 use std::collections::HashSet;
 
+mod debaters;
 mod safety;
 
 /// A cleared two-player board with a rival Orthodox Apostle on a land tile
