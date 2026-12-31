@@ -127,12 +127,6 @@ impl<'a> OwnCityBridge<'a> {
                 || (route.origin == cid
                     && (self.walks_posts || view.cities.owner_of(route.dest) != Some(pid)))
         });
-        // Reyna is paid for the routes that only cross her city, and the view
-        // leaves out those the player does not see.
-        if foreign_route || board.foreign_routes_through(city) != view.foreign_routes_through(city)
-        {
-            return false;
-        }
         let tiles = board.map.tiles.values().as_slice();
         let seen = view.map.tiles.values().as_slice();
         let Some(beside) = board.map.cached_neighbor_indices() else {
