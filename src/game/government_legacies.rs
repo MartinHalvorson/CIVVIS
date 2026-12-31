@@ -83,31 +83,24 @@ impl Game {
         })
     }
 
-    /// Add what `pid`'s legacy cards keep to the government in power.
+    /// What each of `pid`'s legacy cards keeps of the government that left it.
     #[inline]
-    pub(super) fn add_government_legacies(&self, pid: usize, effects: &mut GovEffects) {
+    pub(super) fn government_legacies(&self, pid: usize) -> impl Iterator<Item = &GovEffects> {
         if self.query_memo.policy_reads_on.get() {
             self.note_government_legacy_reads();
         }
-        let Some(player) = self.players.get(pid) else {
-            return;
+        let holds_some = |player: &&Player| {
+            !player.policies.is_empty()
+                && player.anarchy_turns == 0
+                && self.deck_fact(pid).holds_legacy
         };
-        if player.policies.is_empty()
-            || player.anarchy_turns > 0
-            || !self.deck_fact(pid).holds_legacy
-        {
-            return;
-        }
-        for card in &player.policies {
-            if let Some(kept) = self
-                .rules
-                .policies
-                .get_interned(*card)
-                .and_then(|spec| spec.legacy_effects.as_deref())
-            {
-                effects.add_legacy(kept);
-            }
-        }
+        (self.players.get(pid).filter(holds_some))
+            .into_iter()
+            .flat_map(|player| player.policies.iter())
+            .filter_map(|&card| {
+                let card = self.rules.policies.get_interned(card)?;
+                card.legacy_effects.as_deref()
+            })
     }
 
     /// Whether `owner` holds this legacy card, outside Anarchy.
@@ -125,29 +118,7 @@ impl Game {
         let own = self
             .player_gov_spec(pid)
             .map_or(0.0, |spec| read(&spec.effects));
-        if self.query_memo.policy_reads_on.get() {
-            self.note_government_legacy_reads();
-        }
-        let player = &self.players[pid];
-        if player.policies.is_empty()
-            || player.anarchy_turns > 0
-            || !self.deck_fact(pid).holds_legacy
-        {
-            return own;
-        }
-        let left = |card: &Name| {
-            self.rules
-                .policies
-                .get_interned(*card)?
-                .legacy_effects
-                .as_deref()
-        };
-        own + player
-            .policies
-            .iter()
-            .filter_map(left)
-            .map(read)
-            .sum::<f64>()
+        own + self.government_legacies(pid).map(read).sum::<f64>()
     }
 
     /// The units of [`Reach::Card`], and those a government adds to them.
