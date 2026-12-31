@@ -8,7 +8,7 @@
 > Want to play against the resulting AI inside normal Civilization VI (no modded
 > units or balance changes, 100% offline, not an LLM)? Subscribe to
 > [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)).
 
 How many times faster than a person a game of Civilization VI gets played.
 CIVVIS Performance shows it at the top of the page, over the computer control
