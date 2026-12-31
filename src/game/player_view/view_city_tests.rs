@@ -1,0 +1,118 @@
+//! A view follows a city that is founded, found, captured or gone by changing that
+//! city's tiles in place.
+use super::*;
+use crate::rng::Rng;
+
+/// All that is kept of `pid`'s last view beside the view itself.
+fn kept(game: &Game, pid: usize) -> impl PartialEq + std::fmt::Debug {
+    let cache = game.query_memo.public_city_rates.borrow();
+    let kept = cache.view_tiles[pid]
+        .as_ref()
+        .expect("a view was asked for");
+    (
+        (kept.view_cities.clone(), kept.redacted.clone()),
+        kept.unseen_border_tiles.clone(),
+        (
+            kept.foreign_spaceports.clone(),
+            kept.foreign_defending_districts.clone(),
+        ),
+        (
+            kept.unseen_major_borders.clone(),
+            kept.unseen_major_border_indices.clone(),
+        ),
+        (
+            kept.closed_borders.clone(),
+            kept.closed_border_indices.clone(),
+        ),
+        (kept.unknown_indices.clone(), {
+            let mut known = kept.known_indices.clone();
+            known.sort_unstable();
+            known
+        }),
+    )
+}
+
+/// Four AIs play, and between their turns cities are handed over by force and wiped off
+/// the map. Every view, changed in place, is the one a board without a kept view builds.
+#[test]
+fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
+    let mut game = Game::new_with(GameOptions::new(4, 32, 22, 90_003, 400, 4));
+    let mut ais = crate::ai::AdvancedAi::fleet(&game);
+    let mut rng = Rng::new(90_004);
+    let mut last: Vec<Option<(crate::world::TileGrid, Vec<(u32, usize)>)>> =
+        vec![None; game.players.len()];
+    let (mut in_place, mut by_force) = (0, 0);
+    while game.turn < 70 && game.winner.is_none() {
+        let pid = game.current;
+        if pid == 0 && game.turn > 25 && game.turn % 3 == 0 {
+            let cities: Vec<(u32, usize)> = game
+                .cities
+                .values()
+                .filter(|city| game.players[city.owner].is_major() && !city.is_capital)
+                .map(|city| (city.id, city.owner))
+                .collect();
+            if !cities.is_empty() {
+                let (city, owner) = cities[rng.below(cities.len())];
+                let taker = (owner + 1 + rng.below(3)) % 4;
+                if game.players[taker].alive {
+                    game.transfer_city(city, taker, true);
+                    by_force += 1;
+                }
+            }
+        }
+        for seat in 0..4 {
+            let view = game.player_decision_view(seat);
+            // A copied board keeps no views.
+            let bare = game.clone();
+            let fresh = bare.player_decision_view(seat);
+            for (was, is) in fresh.map.tiles.values().zip(view.map.tiles.values()) {
+                assert!(
+                    was.same_contents(is),
+                    "seat {seat} on turn {}: {was:?} and {is:?}",
+                    game.turn
+                );
+            }
+            assert_eq!(
+                kept(&game, seat),
+                kept(&bare, seat),
+                "seat {seat} on turn {}",
+                game.turn
+            );
+            // One that no tile in sight names any more may stay on the kept list.
+            let unseen = |game: &Game| {
+                let cache = game.query_memo.public_city_rates.borrow();
+                let kept = cache.view_tiles[seat].as_ref();
+                kept.unwrap().unseen_border_cids.clone()
+            };
+            let listed = unseen(&game);
+            assert!(unseen(&bare).iter().all(|city| listed.contains(city)));
+            let cities: Vec<(u32, usize)> = view
+                .cities
+                .values()
+                .map(|city| (city.id, city.owner))
+                .collect();
+            let tiles = view.map.tiles.clone();
+            if let Some((before, had)) = last[seat].replace((tiles, cities.clone())) {
+                let followed = view.map.tiles.single_writes_since_state(before.state_id());
+                in_place += usize::from(followed.is_some() && had != cities);
+            }
+        }
+        crate::ai::Ai::take_turn(&mut ais[pid], &mut game, pid);
+        if game.winner.is_none() && game.current == pid {
+            let _ = game.apply(pid, &Action::EndTurn);
+        }
+    }
+    assert!(by_force > 5, "{by_force} cities changed hands by force");
+    assert!(in_place > 40, "{in_place} views followed a changed city");
+}
+
+#[test]
+fn the_changed_cities_are_those_in_one_list_or_held_by_another() {
+    let changed = |before: &[(u32, usize)], now: &[(u32, usize)]| changed_cities(before, now);
+    let before = [(2, 0), (4, 1), (7, 1), (9, 3)];
+    assert_eq!(changed(&before, &before), Vec::<u32>::new());
+    assert_eq!(changed(&before, &[]), [2, 4, 7, 9]);
+    assert_eq!(changed(&[], &before), [2, 4, 7, 9]);
+    let now = [(1, 0), (2, 0), (7, 0), (9, 3), (12, 2)];
+    assert_eq!(changed(&before, &now), [1, 4, 7, 12]);
+}
