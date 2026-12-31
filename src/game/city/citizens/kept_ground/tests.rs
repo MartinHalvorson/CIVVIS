@@ -49,7 +49,9 @@ fn a_list_is_used_again_while_nothing_changes() {
     work(&game, city);
     LISTS.with(|lists| {
         let mut lists = lists.borrow_mut();
-        lists.get_mut(&city).unwrap().tiles[0].yields.food += 1.0;
+        lists.get_mut(&(game.rules.id(), city)).unwrap().tiles[0]
+            .yields
+            .food += 1.0;
     });
     work(&game, city);
 }

@@ -33,7 +33,6 @@ pub(super) struct WorkTile {
 /// What else of the board and the city the list was read from.
 #[derive(PartialEq)]
 struct Asked {
-    rules: u64,
     base: BaseRuleset,
     owner: usize,
     knowledge: u64,
@@ -44,7 +43,6 @@ struct Asked {
 impl Asked {
     fn of(game: &Game, city: &City) -> Self {
         Self {
-            rules: game.rules.id(),
             base: game.base_ruleset,
             owner: city.owner,
             knowledge: game.knowledge_key(city.owner),
@@ -80,8 +78,9 @@ struct Kept {
 const KEPT: usize = 512;
 
 thread_local! {
-    /// By the city's number. The lists belong to no board, for each says what it was read from.
-    static LISTS: RefCell<FastMap<u32, Kept>> = RefCell::default();
+    /// By the rules and the city's number: a seat's view has rules of its own, and is asked in
+    /// turn with the board. The lists belong to no board, for each says what it was read from.
+    static LISTS: RefCell<FastMap<(u64, u32), Kept>> = RefCell::default();
     static INDICES: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -217,9 +216,10 @@ impl Game {
             return;
         };
         let key = Asked::of(self, city);
+        let place = (self.rules.id(), city.id);
         let holds = LISTS.with(|lists| {
             let mut lists = lists.borrow_mut();
-            let Some(kept) = lists.get_mut(&city.id) else {
+            let Some(kept) = lists.get_mut(&place) else {
                 return false;
             };
             let holds = kept.holds(self, city, &key, paid);
@@ -238,7 +238,7 @@ impl Game {
                     if lists.len() >= KEPT {
                         lists.clear();
                     }
-                    lists.insert(city.id, kept);
+                    lists.insert(place, kept);
                 });
             }
             return;
