@@ -52,7 +52,7 @@ impl AdvancedAi {
                 .cities
                 .iter()
                 .any(|cid| g.city_earns_republican_legacy(&g.cities[cid]));
-        if earns_legacy && !held {
+        if earns_legacy && !held && !deck.cards.contains(&legacy.as_str()) {
             deck.cards.push(legacy.as_str());
         }
         self.log_the_portfolio(g, now, deck);
@@ -230,7 +230,9 @@ impl AdvancedAi {
         // Liberalism and Insulae each give one half of the
         // legacy, in fewer cities. Both can still stack with it.
         // The slot check must have room for the wildcard.
-        if claim.card == "gov_classical_republic" {
+        if claim.card == "gov_classical_republic"
+            && !g.players[now.pid].counters.contains_key("exp_republic")
+        {
             return Self::legacy_takes_the_seat(deck, current)
                 .or(Some(matches!(current, "liberalism" | "insulae")));
         }

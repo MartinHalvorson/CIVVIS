@@ -9958,6 +9958,7 @@ mod league_autocracy;
 /// At a league table of ten a Science seat goes for the Colosseum early. See
 /// `advanced/league_colosseum.rs`.
 mod league_colosseum;
+mod league_republic;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;

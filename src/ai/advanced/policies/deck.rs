@@ -677,6 +677,10 @@ impl AdvancedAi {
                     core_power.push("resource_management");
                 }
             }
+            // EXPERIMENT: by coin the Republic's card. See `advanced/league_republic.rs`.
+            if offered("gov_classical_republic") && self.exp_wants_the_republican_card(g, now.pid) {
+                core_power.push("gov_classical_republic");
+            }
             // BBG `gov_autocracy` grants +1 to every yield on Gov Plaza /
             // Diplomatic Quarter & their buildings plus +1 Food & +1 Production
             // on every Monument in a city with a specialty district.
@@ -1897,6 +1901,20 @@ mod yield_protection_tests {
             deck.wants("military_command_center"),
             "BBG deck should include military_command_center while queueing an Aerodrome: {:?}",
             deck.cards
+        );
+
+        // EXPERIMENT: by coin the card the Republic leaves is wanted in its place.
+        g.players[0].tier_one_government = Some(Name::new("classical_republic"));
+        g.board_written();
+        let republic = ai.wanted_cards(&g, &now);
+        assert!(!republic.wants("gov_autocracy") && !republic.wants("gov_classical_republic"));
+        (g.players[0].counters).insert("exp_republic".to_string(), 1);
+        g.board_written();
+        let republic = ai.wanted_cards(&g, &now);
+        assert!(
+            republic.wants("gov_classical_republic"),
+            "{:?}",
+            republic.cards
         );
 
         let mut frozen = ai.clone();

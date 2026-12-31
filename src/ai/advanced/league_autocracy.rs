@@ -54,6 +54,10 @@ impl AdvancedAi {
         {
             return choice;
         }
+        // EXPERIMENT: by coin the Republic once the Plaza is begun, for its card.
+        if let Some(republic) = self.exp_republic_choice(g, pid) {
+            return Some(republic);
+        }
         let player = &g.players[pid];
         let runs_it = player.government.as_deref() == Some("autocracy");
         let religion = objective == GrandStrategy::Religion

@@ -67,3 +67,29 @@ fn a_religion_seat_keeps_the_republic_unless_it_already_changed() {
     g.players[0].government = Some("autocracy".into());
     assert_eq!(turned(&g).as_deref(), Some("autocracy"));
 }
+
+/// EXPERIMENT: see `advanced/league_republic.rs`.
+#[test]
+fn by_coin_the_republic_follows_once_the_plaza_is_begun() {
+    let mut g = board(BaseRuleset::Bbg, false);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let was = "classical_republic";
+    let settler = (g.player_unit_ids(0).into_iter())
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    let at = g.units[&settler].pos;
+    let city = g.found_city_for(0, at, None);
+    ai.strategic_government(&mut g, 0, GrandStrategy::Science);
+    assert_eq!(g.players[0].government.as_deref(), Some("autocracy"));
+    (g.players[0].counters).insert("exp_republic".to_string(), 1);
+    assert_eq!(choice(&g, &ai, was).as_deref(), Some("autocracy"));
+    let plaza = g.nbrs(at)[0];
+    let begun = crate::game::Item::District {
+        district: crate::name!("government_plaza"),
+        pos: plaza,
+    };
+    g.cities.get_mut(&city).unwrap().queue = vec![begun];
+    assert_eq!(choice(&g, &ai, was).as_deref(), Some("classical_republic"));
+    g.players[0].counters.remove("exp_republic");
+    assert_eq!(choice(&g, &ai, was).as_deref(), Some("autocracy"));
+}

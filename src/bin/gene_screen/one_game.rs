@@ -116,7 +116,9 @@ pub(super) fn play_game_with_target(
 /// the seed. One seat can own a Wonder, so seats that share a rule race each other for
 /// it. This version deals the route hub, the last chops and the allied routes, so that a
 /// fourth racer plays without a rule; from seed 1,014,000,000 on the route hub alone, and
-/// from seed 1,015,000,000 on the zones and Aqueducts laid out for each other alone.
+/// from seed 1,015,000,000 on the zones and Aqueducts laid out for each other alone. From
+/// seed 1,017,000,000 on it deals the Republic's card alone, and from seed 1,018,000,000 on
+/// that and the zones.
 fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) {
     if !table.profile.cpl {
         return;
@@ -136,7 +138,11 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
         racers.swap(last, rng.below(last + 1));
     }
     let mut rules = vec!["exp_hub", "exp_last_chops", "exp_allied"];
-    if table.seed >= 1_015_000_000 {
+    if table.seed >= 1_018_000_000 {
+        rules = vec!["exp_setups", "exp_republic"];
+    } else if table.seed >= 1_017_000_000 {
+        rules = vec!["exp_republic"];
+    } else if table.seed >= 1_015_000_000 {
         rules = vec!["exp_setups"];
     } else if table.seed >= 1_014_000_000 {
         rules = vec!["exp_hub"];

@@ -432,6 +432,7 @@ impl<'a> Readings<'a> {
             "exp_traders_moved",
             "exp_allied",
             "exp_setups",
+            "exp_republic",
             "exp_setups_moved",
             "exp_setups_begun",
             "exp_chopped_exoplanet_expedition",
