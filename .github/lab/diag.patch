@@ -12,7 +12,7 @@ index bd6d2fa3c1..c63084e940 100644
  pub use native_settlement_loyalty::NativeSettlementPressure;
  use serde::{Deserialize, Serialize};
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 62237084f7..3efe60e84e 100644
+index 62237084f7..631e07a8f8 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
 @@ -690,6 +690,55 @@ fn public_rate_audit_enabled() -> bool {
@@ -162,7 +162,67 @@ index 62237084f7..3efe60e84e 100644
          let resolved = OwnerRatesStamp {
              stamp,
              shared_empire_stamp,
-@@ -2897,8 +3023,21 @@ impl Game {
+@@ -2887,6 +3013,59 @@ impl Game {
+         });
+     }
+ 
++    /// Lab only: the yields kept for a city that takes its turn, and whether they are proven.
++    pub(super) fn why_guess(&self, pid: usize, cid: u32) -> Option<(crate::rules::Yields, bool)> {
++        if !self.can_use_public_city_rates_cache() || self.game_mode("monopolies") {
++            why::count("turn off", 1);
++            return None;
++        }
++        let rates = LentRates::of(self);
++        let kept = {
++            let cache = self.query_memo.public_city_rates.borrow();
++            let entry = cache.entries.get(pid).and_then(Option::as_ref);
++            entry.and_then(|entry| {
++                let one = entry.per_city.iter().find(|one| one.0 == cid)?;
++                Some((*one, entry.stamps.shared_empire_stamp))
++            })
++        };
++        let Some(((_, sig, lux, yields), old)) = kept else {
++            why::count("turn nothing_kept", 1);
++            return None;
++        };
++        let mut sigs = Vec::new();
++        let (stamps, full, shared) = self.resolve_owner_rates_stamp(pid, &rates, &mut sigs);
++        if full {
++            why::count("turn full", 1);
++            return Some((yields, true));
++        }
++        if !shared {
++            why::missed("turn", 0, pid as u64, old, stamps.shared_empire_stamp, 1);
++            return Some((yields, false));
++        }
++        let Some(&(_, now)) = sigs.iter().find(|one| one.0 == cid) else {
++            why::count("turn partial_unsigned", 1);
++            return Some((yields, false));
++        };
++        if now != sig {
++            why::missed("turncity", 1, u64::from(cid), sig, now, 1);
++            return Some((yields, false));
++        }
++        let share = self.luxury_amenity_allocations_uncached(pid).get(&cid).copied().unwrap_or(0);
++        if lux != Some(share) {
++            why::count("turn luxury", 1);
++            return Some((yields, false));
++        }
++        why::count("turn partial", 1);
++        Some((yields, true))
++    }
++
++    pub(super) fn why_was(&self, guess: Option<(crate::rules::Yields, bool)>, is: crate::rules::Yields) {
++        if let Some((kept, proven)) = guess {
++            let same = Self::hash_yields(kept) == Self::hash_yields(is);
++            why::count(&format!("turn proven {proven} same {same}"), 1);
++        }
++    }
++
+     fn public_science_and_culture_cached(
+         &self,
+         other: usize,
+@@ -2897,8 +3076,21 @@ impl Game {
              return self.with_empire_percent(other, extras.science, extras.culture);
          }
          let mut city_sigs: Vec<(u32, u64)> = Vec::new();
@@ -184,7 +244,7 @@ index 62237084f7..3efe60e84e 100644
          if full_hit {
              let cached = {
                  let cache = self.query_memo.public_city_rates.borrow();
-@@ -2991,6 +3130,11 @@ impl Game {
+@@ -2991,6 +3183,11 @@ impl Game {
                                          }
                                          (cid, csig, cur_lux, Some(prev.3))
                                      } else {
@@ -196,6 +256,151 @@ index 62237084f7..3efe60e84e 100644
                                          (cid, csig, cur_lux, None)
                                      }
                                  })
+@@ -3684,6 +3881,14 @@ impl Game {
+                             .unseen_border_cids
+                             .iter()
+                             .all(|&(cid, owner)| self.cities.owner_of(cid) == owner);
++                    if !base_matches {
++                        why::count(&format!(
++                            "view base rules {} locked {} borders {}",
++                            cached.rules_ptr == rules_ptr,
++                            *cached.locked_resources == *locked,
++                            cached.unseen_border_cids.iter().all(|&(cid, owner)| self.cities.owner_of(cid) == owner),
++                        ), 1);
++                    }
+                     if base_matches && cached.diplomacy_borders_stamp != diplomacy_borders_stamp {
+                         // Diplomacy changes only alter `closed_borders` for existing
+                         // foreign unseen-city border tiles, never `view_tiles`.
+@@ -3774,6 +3979,7 @@ impl Game {
+             }
+         }
+ 
++        why::count("view fresh", 1);
+         let FreshRedactedViewTiles {
+             mut res,
+             unseen_border_cids,
+@@ -3937,12 +4143,21 @@ impl Game {
+         let src_written = self
+             .map
+             .tiles
+-            .single_writes_since_chain(cached.src_write_chain)?;
++            .single_writes_since_chain(cached.src_write_chain);
++        let Some(src_written) = src_written else {
++            why::count("view log_gone", 1);
++            return None;
++        };
+         if src_written.len() > 1024 {
++            why::count("view many_writes", src_written.len() as u64);
+             return None;
+         }
+-        let mem_written = memory.writes_since(&cached.memories)?;
++        let Some(mem_written) = memory.writes_since(&cached.memories) else {
++            why::count("view memory_log_gone", 1);
++            return None;
++        };
+         if mem_written.len() > 256 {
++            why::count("view many_memories", mem_written.len() as u64);
+             return None;
+         }
+         let src_tiles = self.map.tiles.values().as_slice();
+@@ -3993,6 +4208,7 @@ impl Game {
+                         if idx < src_tiles.len() {
+                             dirty_indices.push(idx);
+                             if dirty_indices.len() > 512 {
++                                why::count("view false_1", 1);
+                                 return false;
+                             }
+                         }
+@@ -4010,6 +4226,7 @@ impl Game {
+                         if idx < src_tiles.len() {
+                             dirty_indices.push(idx);
+                             if dirty_indices.len() > 512 {
++                                why::count("view false_2", 1);
+                                 return false;
+                             }
+                         }
+@@ -4019,9 +4236,11 @@ impl Game {
+             let has_cached_wonders = !cached.tile_wonder_indices.is_empty();
+             for &(_, _, pos_opt) in src_written.iter() {
+                 let Some(pos) = pos_opt else {
++                    why::count("view false_3", 1);
+                     return false;
+                 };
+                 let Some(idx) = self.map.tiles.index_of(pos) else {
++                    why::count("view false_4", 1);
+                     return false;
+                 };
+                 if !wonders_dirty
+@@ -4036,6 +4255,7 @@ impl Game {
+             }
+             for &pos in mem_written.iter() {
+                 let Some(idx) = self.map.tiles.index_of(pos) else {
++                    why::count("view false_5", 1);
+                     return false;
+                 };
+                 dirty_indices.push(idx);
+@@ -4051,7 +4271,9 @@ impl Game {
+             }
+             dirty_indices.sort_unstable();
+             dirty_indices.dedup();
++            why::count(&format!("view dirty {}", dirty_indices.len().next_power_of_two()), dirty_indices.len() as u64);
+             if dirty_indices.len() > 512 {
++                why::count("view false_6", 1);
+                 return false;
+             }
+ 
+@@ -4086,6 +4308,7 @@ impl Game {
+                         (tile, false, remembered_owner)
+                     } else {
+                         if !prev_unknown {
++                            why::count("view false_7", 1);
+                             return false;
+                         }
+                         // An unexplored tile written under fog remains unknown with its
+@@ -4199,6 +4422,7 @@ impl Game {
+                     }
+                     let now_unknown = new_tile.terrain == unknown_terrain;
+                     if !prev_unknown && now_unknown {
++                        why::count("view false_8", 1);
+                         return false;
+                     }
+                     let foreign_involved = prev.owner_city.is_some_and(|cid| !was_own_city(cid))
+@@ -4243,6 +4467,7 @@ impl Game {
+                         continue;
+                     }
+                     if patches.len() >= 256 || cached.view_tiles.index_of(pos) != Some(idx) {
++                        why::count("view false_9", 1);
+                         return false;
+                     }
+                     if !delta_force_global
+@@ -4351,6 +4576,7 @@ impl Game {
+                     });
+                     if !patched {
+                         std::mem::swap(&mut view.map.tiles, &mut cached.view_tiles);
++                        why::count("view false_10", 1);
+                         return false;
+                     }
+                     cached.view_tiles = view.map.tiles.clone();
+diff --git a/src/game/turn.rs b/src/game/turn.rs
+index 7e750eb694..521609d6b0 100644
+--- a/src/game/turn.rs
++++ b/src/game/turn.rs
+@@ -793,6 +793,7 @@ impl Game {
+         } else {
+             self.cities[&cid].pop
+         };
++        let guess = self.why_guess(pid, cid);
+         let (ys, surplus) = if let Some(saved) = carried.as_deref_mut() {
+             let reused = saved.good;
+             let (ys, surplus) = {
+@@ -836,6 +837,7 @@ impl Game {
+             let _memo = self.city_yields_query_memo();
+             self.city_turn_yields(pid, cid)
+         };
++        self.why_was(guess, ys);
+         let wc_mid = self.map.tiles.write_chain();
+         let cities_len_mid = self.cities.len();
+         let players_epoch_mid = self.players.epoch_beyond_sight();
 diff --git a/src/server/site_bench.rs b/src/server/site_bench.rs
 index 092ab2f035..2e5a78c43d 100644
 --- a/src/server/site_bench.rs
