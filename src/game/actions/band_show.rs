@@ -83,8 +83,8 @@ impl<'a> BandShow<'a> {
     }
 
     /// Whether the band can have a concert on `tile` at all, by what stands there: `false`
-    /// only where [`Game::venue_for_show`] finds no stage. Four plots in five abroad are
-    /// farms, mines and woods, and this tells them apart without a look at their city.
+    /// only where [`Game::venue_for_show`] finds no stage. Some seven plots in ten
+    /// abroad are farms, mines and woods, told apart here without a look at their city.
     pub(crate) fn can_play_on(&self, tile: &Tile) -> bool {
         tile.wonder.is_some()
             || tile.district.is_some()
