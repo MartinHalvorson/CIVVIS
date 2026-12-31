@@ -282,6 +282,28 @@ class Package(unittest.TestCase):
             if not passed:
                 self.assertIn(b"three differs at byte 2", proc.stderr)
 
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_driver_fails_a_planner_that_works_too_long_without_a_break(self):
+        # The same work each time, five million turns of a loop. What counts is
+        # how often it stops, also after the last stop.
+        (self.folder / "CivvisPlanner.lua").write_text(
+            'function decide(self,req,tick)\n'
+            '    local every=tonumber(req)\n'
+            '    for i=1,5000000 do if i%every==0 and tick then tick() end end\n'
+            '    return "x"\nend\n'
+            'CivvisPlanner={new=function() return {decide=decide} end}\n')
+        cli = release.worker.lua_command()
+        for every, passed in ((b"100000", True), (b"4000000", False), (b"9000000", False)):
+            data = b"reset 0 0\njack/tsv/9/1 7 1\n" + every.rjust(7) + b"x"
+            proc = subprocess.run([cli, "-e", release.DRIVER], input=data, cwd=self.folder,
+                                  capture_output=True, timeout=60)
+            self.assertEqual(proc.returncode == 0, passed, proc.stderr)
+            if not passed:
+                self.assertRegex(proc.stderr, rb"jack/tsv/9/1: [\d.]+ million Lua instructions without a break")
+        # A measured run has no hook and no breaks, as before.
+        subprocess.run([cli, "-e", "local measure=true\n" + release.DRIVER], input=data, cwd=self.folder,
+                       capture_output=True, timeout=60, check=True)
+
 
 if __name__ == "__main__":
     unittest.main()
