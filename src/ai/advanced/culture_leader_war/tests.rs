@@ -694,7 +694,10 @@ fn a_crusader_opens_no_war_over_the_culture_race_of_a_person() {
     g.players[0].religion = Some("Islam".into());
     assert!(ai.converts_a_person(&g, 0, 1));
     assert_eq!(ai.culture_leader_race(&g, 0, 1), None);
-    assert!(!ai.culture_leader_bars_pact(&g, 0, 1), "they may be friends");
+    assert!(
+        !ai.culture_leader_bars_pact(&g, 0, 1),
+        "they may be friends"
+    );
     // The seats beside it fight, and it fights a computer.
     assert_eq!(seat().culture_leader_race(&g, 0, 1), Some(75));
     g.human_seats.clear();
