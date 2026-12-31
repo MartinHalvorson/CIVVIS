@@ -1,91 +1,63 @@
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 8e69a31215..e18ba2e524 100644
+index 8e69a31215..3cac115e99 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -4844,6 +4844,23 @@ impl Game {
- 
-         // 1. Own modeled yields on `view`
-         let mut known: Vec<Option<crate::rules::Yields>> = vec![None; own_cities.len()];
-+        let told_by_board: Vec<bool>;
-+        let parts: BTreeMap<u32, (bool, bool)> = self_kept_opt
-+            .as_ref()
-+            .map(|(kept, _)| {
-+                (kept.yields.keys())
-+                    .map(|&cid| {
-+                        (
-+                            cid,
-+                            (
-+                                kept.plans.contains_key(&cid),
-+                                kept.housing.contains_key(&cid),
-+                            ),
-+                        )
-+                    })
-+                    .collect()
-+            })
-+            .unwrap_or_default();
-         let modeled_own: Vec<(u32, crate::rules::Yields)> = {
-             let _memo = view.query_memo();
-             let bridge = OwnCityBridge::open(
-@@ -4864,11 +4881,62 @@ impl Game {
-                     &mut known,
-                 );
-             }
-+            told_by_board = known.iter().map(Option::is_some).collect();
-             (own_cities.iter().zip(known))
-                 .map(|(&cid, known)| (cid, known.unwrap_or_else(|| view.city_yields(cid))))
-                 .collect()
-         };
-         self.audit_own_yields(view, pid, &modeled_own, carry_yields);
-+        thread_local! {
-+            static BEFORE: RefCell<BTreeMap<(usize, u32), (u64, u64, crate::rules::Yields)>> = const { RefCell::new(BTreeMap::new()) };
-+        }
-+        if let Some(stamps) = own_resolved_stamps {
-+            let sigs: BTreeMap<u32, u64> = {
-+                let cache = self.query_memo.public_city_rates.borrow();
-+                let entry = cache.entries.get(pid).and_then(Option::as_ref);
-+                (entry.into_iter().flat_map(|entry| &entry.per_city))
-+                    .map(|&(cid, sig, _, _)| (cid, sig))
-+                    .collect()
-+            };
-+            BEFORE.with_borrow_mut(|before| {
-+                for (&(cid, modeled), told) in modeled_own.iter().zip(&told_by_board) {
-+                    let sig = sigs.get(&cid).copied().unwrap_or(0);
-+                    let was = before.insert((pid, cid), (sig, stamps.shared_empire_stamp, modeled));
-+                    if *told || self.turn < 110 {
-+                        continue;
-+                    }
-+                    let city = was.map_or("new".to_string(), |(s, e, y)| {
-+                        format!(
-+                            "sig{} shared{} model{}",
-+                            u8::from(s == sig),
-+                            u8::from(e == stamps.shared_empire_stamp),
-+                            u8::from(y == modeled)
-+                        )
-+                    });
-+                    let food = {
-+                        let of = |game: &Game| -> f64 {
-+                            let sent = game.routes.iter().filter(|route| route.origin == cid);
-+                            sent.filter_map(|route| {
-+                                Some((route.dest, game.cities.owner_of(route.dest)?))
-+                            })
-+                            .map(|(dest, owner)| game.route_yields(dest, owner == pid).food)
-+                            .sum()
-+                        };
-+                        of(self) == of(view)
-+                    };
-+                    let part = parts
-+                        .get(&cid)
-+                        .map_or("kept-".to_string(), |(plan, housing)| {
-+                            format!(
-+                                "kept+ plan{} housing{}",
-+                                u8::from(*plan),
-+                                u8::from(*housing)
-+                            )
-+                        });
-+                    eprintln!("OWN [{city} {part} food{}]", u8::from(food));
+@@ -3523,6 +3523,9 @@ impl Game {
+                 }
+             };
+             if let Some(res) = cached_hit {
++                if self.turn >= 110 {
++                    eprintln!("KEPTMAP [yes]");
 +                }
-+            });
-+        }
+                 if public_rate_audit_enabled() {
+                     let mut check_tiles = self.map.clone();
+                     let FreshRedactedViewTiles { res: fresh_res, .. } = self
+@@ -3562,6 +3565,48 @@ impl Game {
+             }
+         }
  
-         // 2. Rival modeled yields on `view`
-         let own_player_stamp = own_resolved_stamps.map(|s| s.player_stamp);
++        if visible_bits.is_some() && self.turn >= 110 {
++            let cache = self.query_memo.public_city_rates.borrow();
++            let cached = cache.view_tiles.get(pid).and_then(Option::as_ref);
++            let why = cached.map_or("first".to_string(), |cached| {
++                let src = self
++                    .map
++                    .tiles
++                    .single_writes_since_chain(cached.src_write_chain);
++                let mem = memory.writes_since(&cached.memories);
++                let bucket = |count: Option<usize>| match count {
++                    None => "none",
++                    Some(0..=32) => "to32",
++                    Some(33..=64) => "to64",
++                    Some(65..=256) => "to256",
++                    Some(257..=1024) => "to1024",
++                    Some(_) => "more",
++                };
++                let differ = {
++                    let old = cached.visible_bits.words();
++                    let new = visible_bits.unwrap().words();
++                    old.iter()
++                        .zip(new)
++                        .map(|(old, new)| (old ^ new).count_ones() as usize)
++                        .sum::<usize>()
++                };
++                format!(
++                    "rules{} locked{} borders{} seats{} src-{} mem-{} sight-{} current{}",
++                    u8::from(cached.rules_ptr == rules_ptr),
++                    u8::from(*cached.locked_resources == *locked),
++                    u8::from(
++                        (cached.unseen_border_cids.iter())
++                            .all(|&(cid, owner)| self.cities.owner_of(cid) == owner)
++                    ),
++                    memories.len().min(3),
++                    bucket(src.map(|src| src.len())),
++                    bucket(mem.map(|mem| mem.len())),
++                    bucket(Some(differ)),
++                    u8::from(self.current == pid),
++                )
++            });
++            eprintln!("FRESH [{why}]");
++        }
+         let FreshRedactedViewTiles {
+             mut res,
+             unseen_border_cids,
