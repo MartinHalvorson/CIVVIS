@@ -1437,6 +1437,9 @@ fn rival_seat_on(
     // ...and leaves the Fertility Rites pantheon, with its free Builder, to
     // us. See `AdvancedAi::set_rival_leaves_fertility_rites`.
     ai.set_rival_leaves_fertility_rites();
+    // ...and does not band together against a founder, as our own seats do. See
+    // `AdvancedAi::set_rival_guards_no_faith`.
+    ai.set_rival_guards_no_faith();
     // ...and sends out Scouts, which is how most live contacts happen. See
     // `AdvancedAi::set_rival_scouts`.
     ai.set_rival_scouts();
