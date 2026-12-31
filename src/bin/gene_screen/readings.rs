@@ -260,6 +260,8 @@ impl<'a> Readings<'a> {
                     for civic in [
                         civvis::name!("civil_service"),
                         civvis::name!("diplomatic_service"),
+                        civvis::name!("class_struggle"),
+                        civvis::name!("nuclear_program"),
                     ] {
                         if game.players[seat].civics.contains(&civic) {
                             let key = format!("spcivic:{}", civic.as_str());
@@ -436,6 +438,7 @@ impl<'a> Readings<'a> {
             "exp_setups_moved",
             "exp_setups_begun",
             "exp_mills",
+            "exp_labs",
             "exp_chopped_exoplanet_expedition",
             "exp_chopped_lagrange_laser_station",
             "exp_chopped_terrestrial_laser_station",

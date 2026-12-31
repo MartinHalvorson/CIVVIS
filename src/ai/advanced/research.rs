@@ -100,6 +100,7 @@ mod duel_land_tech;
 mod duel_ranged_defense;
 mod frontier_archers;
 mod host_offer;
+mod league_labs;
 mod native_three_seat_defender;
 mod technology;
 mod walls_interrupt;
