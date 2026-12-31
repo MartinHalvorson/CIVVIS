@@ -436,8 +436,13 @@ fn a_city_keeps_its_rates_until_its_land_pays_something_else() {
     let plots = g.cities[&away].owned_tiles.clone();
     let plot = plots.iter().copied().find(|&at| at != center).unwrap();
     let is_near = |g: &Game, at: Pos| plots.iter().any(|&own| g.wdist(own, at) <= 1);
-    let far = (g.wring(center, 4).into_iter()).find(|&at| !is_near(&g, at));
-    let far = far.expect("fixture: a plot off its land");
+    let at_home = g.cities[&home].pos;
+    let far: Vec<Pos> = (g.wring(center, 4).into_iter())
+        .filter(|&at| !is_near(&g, at) && g.wdist(at_home, at) > 3)
+        .collect();
+    let [far, dry, ..] = far[..] else {
+        panic!("fixture: two plots off its land")
+    };
     // The ground is taken with the second look.
     told(&g, 1);
     g.map.tiles.get_mut(&plot);
@@ -461,8 +466,8 @@ fn a_city_keeps_its_rates_until_its_land_pays_something_else() {
     send(&mut g, home, away);
     let (_, mut routed) = told(&g, 0);
     let grown = g.cities.get_mut(&away).unwrap();
-    grown.owned_tiles.push(far);
-    g.map.tiles.get_mut(&far).unwrap().owner_city = Some(away);
+    grown.owned_tiles.push(dry);
+    g.map.tiles.get_mut(&dry).unwrap().owner_city = Some(away);
     let (_, now) = told(&g, 0);
     assert_eq!(now.stamp, routed.stamp, "the land of a city abroad");
     routed = now;
