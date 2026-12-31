@@ -936,7 +936,7 @@ end
 -- change stops the game while it sends the whole known map again. The seat is let go
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
-	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle",
+	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "late", "words", "talking", "early", "title", "idle",
 		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
@@ -961,7 +961,7 @@ for _, embedded in ipairs({true, false}) do
 		end
 		shared.DiplomacyManager.CloseSession = function(id)
 			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
-			if mode == "refused" then
+			if mode == "refused" or (mode == "late" and not open.quietOver) then
 				h.closed[#h.closed + 1] = id
 				for k, v in pairs(h.sessions) do if v == id then h.sessions[k] = nil end end
 			else close(id) end
@@ -1053,6 +1053,8 @@ for _, embedded in ipairs({true, false}) do
 			local dt = .01
 			if slow and open.rest and slow < 2 then slow = slow + 1; dt = slow == 1 and 1.2 or .01 end
 			h.frame(dt); spent = spent + dt
+			-- The game ends the turn all the same, once it has been given up on.
+			if mode == "late" and open.quiet == "loud" and not open.quietOver then open.quietOver, h.over = true, true end
 			if mode == "quiet" and h.slot[2] == 3 then h.human[2] = true end
 			if h.over or open.prepared then break end
 		end
@@ -1075,7 +1077,11 @@ for _, embedded in ipairs({true, false}) do
 			h.close(1); h.open(2)
 			return now.presses == nil
 		end
-		if mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "societyString" or mode == "mission"
+		if mode == "late" then
+			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses and spent > 1, "it ended by itself")
+			h.close(1); h.open(2)
+			assert(again(6) and again(7) and #h.talks == 3, "a slow game costs the rival no switch")
+		elseif mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "societyString" or mode == "mission"
 				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" or mode == "placing" or mode == "placingLate" or mode == "hiccup" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch: " .. mode)
 			if mode == "placing" or mode == "placingLate" then assert(looks > 3, "asked again after the Governor arrived") end
