@@ -1051,6 +1051,11 @@ assert.deepEqual(recapSummary({turn: 25, since: 0, count: {}, cityTotal: 1}), ['
         self.assertEqual(leader({"launches": 2, "spaceMilestone": "Moon"}, {"techs": 70}), ("P0", "Moon  2/4"))
         self.assertEqual(leader({"launched": True}, {"launches": 3}), ("P0", "Expedition launched"))
         self.assertEqual(leader({"distance": 10, "speed": 2}, {}), ("P0", "10 ly  +2 ly/t"))
+        trip = {"distance": 2, "goal": 25, "speed": 0}
+        self.assertEqual(leader(trip, {}), ("P0", "2/25 ly  0 ly/t  Stalled"))
+        for update in ({"speed": None}, {"distance": 0, "launched": True}, {"distance": 25},
+                       {"goal": None}, {"speed": 1}):
+            self.assertNotIn("Stalled", leader(trip | update, {})[1])
         fast = {"launches": 4, "distance": 12, "goal": 25, "speed": 7}
         self.assertEqual(leader({"launches": 4, "distance": 6, "goal": 25}, fast), ("P1", "12/25 ly  +7 ly/t"))
         self.assertEqual(leader({"techs": 70}, {"distance": 8, "goal": 25}), ("P1", "8/25 ly"))
@@ -1293,6 +1298,13 @@ for (const diplomatic of [false, true]) {
 }
 const single = (data, over = null) => tracker({...s, rows: [{...rows[0], ...data}], over});
 assert.ok(single({distance: 0, speed: 1}).includes('~25t'));
+const paused = single({distance: 2, speed: 0});
+for (const word of ['2/25 ly', '0 ly/t', 'Stalled', 'width:8%']) assert.ok(paused.includes(word), word);
+for (const data of [{speed: null}, {distance: 0}, {goal: null}, {distance: null}, {distance: 25},
+                    {distance: 31}, {speed: 2}]) {
+  assert.ok(!single({speed: 0, ...data}).includes('Stalled'));
+}
+assert.ok(single({distance: 2, speed: 2}).includes('~12t'));
 for (const change of [{speed: 0}, {speed: null}, {goal: null}, {distance: null},
                        {distance: 25}, {distance: 31}, {launched: false, distance: 0, launches: 3}]) {
   assert.ok(!single(change).includes('~'));

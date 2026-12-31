@@ -1206,7 +1206,11 @@ class Story:
                 if r["distance"] is not None:
                     target = f"/{round(r['goal'])}" if r["flight"] is not None else ""
                     text = f"{round(r['distance'])}{target} ly"
-                if r["speed"] is not None:
+                if r["speed"] == 0:
+                    text += "  0 ly/t"
+                    if r["flight"] is not None and 0 < r["flight"] < 1:
+                        text += "  Stalled"
+                elif r["speed"] is not None:
                     text += f"  +{round(r['speed'])} ly/t"
             elif r["spaceMilestone"]:
                 text = f"{r['spaceMilestone']}  {r['launches']}/4"
