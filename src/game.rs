@@ -12110,8 +12110,9 @@ pub struct HostMirror {
     /// `CalculateOriginYield…` sum, exported while a route slot is open.
     /// Distinct from [`Game::observed_route_yields`], which is for ACTIVE
     /// routes and stands in for the model inside `city_yields`; this one is
-    /// read by the trader-destination chooser. A native game leaves it empty
-    /// and fills it on each seat's decision view (`player_view/route_quotes.rs`).
+    /// read by the trader-destination chooser, which asks [`Game::route_offer`].
+    /// A native game leaves it empty; there a seat's decision view answers
+    /// instead (`player_view/route_quotes.rs`).
     pub observed_route_options: Arc<BTreeMap<(u32, u32), crate::rules::Yields>>,
     /// Origin cities for which the host rejected every destination on the
     /// current board. An absent or partial quote list cannot establish this.
@@ -12372,6 +12373,10 @@ pub struct Game {
     /// The treaties each met rival could sign with the observing seat, on its
     /// planning view. `None` elsewhere. See `player_view/treaty_terms.rs`.
     treaty_terms: Option<(usize, BTreeMap<usize, player_view::TreatyTerms>)>,
+    /// The routes the observing seat may start and what each pays, looked for
+    /// once it asks, on its planning view while it has a route slot open.
+    /// `None` elsewhere. See `player_view/route_quotes.rs`.
+    route_menu: Option<player_view::RouteMenu>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.

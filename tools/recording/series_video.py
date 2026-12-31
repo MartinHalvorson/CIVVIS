@@ -7,6 +7,7 @@
 (`~/civvis-civ6-runs/films/TAG/`), the panels come from the run (`~/civvis-civ6-runs/hotseat/TAG/`).
 A game that went on from a save has more runs: `TAG-cont1` and so on are found, others are named
 after TAG in the order they were played. `--minutes 5` makes only the first minutes, to look at.
+Use `--one-copy` to put the MP4 index first without a second movie on the scratch volume.
 
 It opens with the series record, game settings and lineup. Around the recorded game are the map, what
 the CIVVIS player on camera is after and why, the latest events, the victory tracker and the standings,
@@ -146,7 +147,7 @@ def brief_holds(gaps, actions):
         if recent and at > last + 4:
             changes[last + 4] = None
             recent = []
-        recent.append({k: event.get(k) for k in ("pid", "turn", "text")})
+        recent.append({k: event.get(k) for k in ("pid", "turn", "text", "from", "to")})
         changes[at] = recent[-5:]
         last = at
     if recent:
@@ -796,11 +797,12 @@ def thoughts(folder: Path) -> dict[int, dict]:
     return turns
 
 
-AIMS = {"religious": "Religion", "domination": "Conquest", "diplomatic": "Diplomacy"}
+AIMS = {name.lower(): name for name in WINS.values()}
+AIMS.update(religious="Religion", diplomatic="Diplomacy")
 
 
 def goals(folder: Path) -> dict[int, str]:
-    """The victory a CIVVIS player pursues, by turn."""
+    """The last known victory plan from this player's decisions in each turn."""
     out = {}
     try:
         lines = (folder / "decisions.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -808,8 +810,13 @@ def goals(folder: Path) -> dict[int, str]:
         return out
     for line in lines:
         try:
-            decision = json.loads(line)["decision"]
-            out[decision["turn"]] = AIMS.get(decision["victory_portfolio"]["primary"], decision["victory_portfolio"]["primary"].title())
+            packet = json.loads(line)
+            if packet.get("run", folder.name) != folder.name:
+                continue
+            decision = packet["decision"]
+            turn = decision["turn"]
+            if type(turn) is int and turn > 0:
+                out[turn] = AIMS[decision["victory_portfolio"]["primary"]]
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
     return out
@@ -820,7 +827,14 @@ class Minds:
 
     def __init__(self, tags: list[str], runs: list[Path], seats: list[int]):
         self.said, self.goal = {}, {}
-        for tag, run in zip(tags, runs):                              # a continuation's turns replace the old copy's
+        for tag, run in zip(tags, runs):
+            # Discard the superseded plans even if the continuation has holes.
+            if self.goal and (run / "events.jsonl").exists():
+                first = next(rows(run / "events.jsonl", "watch_seat_begin"), None)
+                if first:
+                    for history in (self.said, self.goal):
+                        for seat in seats:
+                            history[seat] = {t: v for t, v in history[seat].items() if t < first["turn"]}
             for seat in seats:
                 self.said.setdefault(seat, {}).update(thoughts(run / f"{tag}-p{seat}"))
                 self.goal.setdefault(seat, {}).update(goals(run / f"{tag}-p{seat}"))
@@ -842,7 +856,10 @@ class Minds:
     def on(self, seat: int, turn: int, name: str, handle: str) -> dict:
         known = self.goal.get(seat, {})
         goal = known.get(turn) or next((known[t] for t in sorted(known, reverse=True) if t <= turn), None)
-        return {"seat": seat, "civ": name, "handle": handle, "goal": goal, "lines": self.lines(seat, turn)}
+        strip = {"seat": seat, "civ": name, "handle": handle, "goal": goal, "lines": self.lines(seat, turn)}
+        if turn in known and turn - 1 in known and known[turn - 1] != goal:
+            strip["previousGoal"] = known[turn - 1]
+        return strip
 
 
 # ---------------------------------------------------------------- wonders by name
@@ -1173,6 +1190,53 @@ def game_roster(board: Board, logs: Path) -> None:
     board.who.update(draw)
 
 
+def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[int, int]]]:
+    """Production and land plus naval units, for the finished film's standings only.
+
+    Player_Stats names a civilization, not a seat. Never attribute a row to one
+    of two identical civilizations. A later save replaces the earlier attempt
+    from the turn it begins, even when its statistics are incomplete.
+    """
+    if not board.table.won:
+        return {}
+    seats = {civ: p for p, (_, civ) in board.who.items() if civ and 0 <= p < board.table.count}
+    if len(seats) != board.table.count:
+        return {}
+    reports: dict[int, dict[int, tuple[int, int]]] = {}
+    for i, run in enumerate(runs):
+        start = 1
+        if i:
+            begin = next(rows(run / "events.jsonl", "watch_seat_begin"), None)
+            if not begin or not isinstance(begin.get("turn"), int):
+                return {}
+            start = begin["turn"]
+            reports = {t: values for t, values in reports.items() if t < start}
+        stats = run / "game-logs" / "Player_Stats.csv"
+        if not stats.is_file():
+            continue
+        seen = set()
+        with stats.open(encoding="utf-8-sig", errors="replace", newline="") as source:
+            records = csv.DictReader(source, skipinitialspace=True)
+            for row in records:
+                seat = seats.get(row.get("Player"))
+                if seat is None:
+                    continue
+                try:
+                    turn = int(row["Game Turn"])
+                    if turn < start:
+                        continue
+                    if (turn, seat) in seen:
+                        reports.get(turn, {}).pop(seat, None)
+                        continue
+                    seen.add((turn, seat))
+                    prod, land, sea = (int(row[k]) for k in ("Production", "Land Units", "Naval Units"))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if min(prod, land, sea) >= 0:
+                    reports.setdefault(turn, {})[seat] = (prod, land + sea)
+    return reports
+
+
 def record(results: list | None) -> dict | None:
     if results is None:
         return None
@@ -1325,12 +1389,19 @@ def chaptered(marks: list[tuple[float, str]], first: list[tuple[float, str]]) ->
     return chapters
 
 
-def mix(work: Path, made: list[dict], video: Path, mbps: float) -> dict:
+def mix(work: Path, made: list[dict], video: Path, mbps: float, *, one_copy: bool = False) -> dict:
     """The pieces as one file at `video`."""
     length = sum(piece["to"] - piece["from"] for piece in made)
     partial = work / "video.mp4"
     plan = work / ("plan.json" if mbps == MBPS else "plan-highlights.json")
-    plan.write_text(json.dumps({"out": str(partial), "fps": FPS, "mbps": mbps, "pieces": made}))
+    spec = {"out": str(partial), "fps": FPS, "mbps": mbps, "pieces": made}
+    if one_copy:
+        if __package__:
+            from .series_faststart import finish
+        else:
+            from series_faststart import finish
+        spec["oneCopy"] = True
+    plan.write_text(json.dumps(spec))
     say(f"mixing {len(made)} pieces, {clock(length)} of video")
     mixed = subprocess.run(["nice", str(mixer()), str(plan)], stdout=subprocess.PIPE, text=True)
     if mixed.returncode:
@@ -1338,6 +1409,9 @@ def mix(work: Path, made: list[dict], video: Path, mbps: float) -> dict:
     done = json.loads(mixed.stdout.splitlines()[-1])
     if abs(done["seconds"] - length) > 1:
         raise SystemExit(f"the video is {done['seconds']} s long and should be {length:.1f} s")
+    if one_copy:
+        say("Moving the index and checking the encoded frames")
+        finish(work)
     video.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(partial), str(video))
     for left in work.glob("video.mp4.*"):                            # the writer's own copy, as large as the video
@@ -1380,7 +1454,9 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              "All settings: https://civvis.ai/github/blob/main/docs/SERIES.md", "",
              "CIVVIS plays without bonuses. RHAI plays with the game's bonuses for its level and the mod's own.",
              *(["This is the short version. The full game is a separate video."] if short else []),
-             "The panels show what the CIVVIS players know between them. No player sees them.",
+             "The map combines what the CIVVIS players could see. No player sees these video panels.",
+             "Starred columns use the previous turn’s production and land plus naval unit counts (L+S) from the game log. "
+             "The editor adds them after play ends.",
              "Under the map are the goal, plan and reasons that the CIVVIS player on camera wrote down while it played.",
              "Every 25 turns a card shows the trends, the ranking and what has happened since the last one.",
              "City shares include the known city-states. Dashes mean a reading is unavailable. "
@@ -1429,6 +1505,7 @@ def main() -> int:
     ask.add_argument("--out", type=Path, help="the folder for the video (default: Desktop/Series N)")
     ask.add_argument("--minutes", type=float, help="only the first minutes, to look at")
     ask.add_argument("--keep", action="store_true", help="keep the panels' pictures")
+    ask.add_argument("--one-copy", action="store_true", help="finish the MP4 in place in the scratch folder")
     ask.add_argument("--only", choices=("full", "highlights"), help="make only one of the two videos")
     args = ask.parse_args()
 
@@ -1448,6 +1525,7 @@ def main() -> int:
     for _, _, event in events:
         board.introduce(event)
     game_roster(board, runs[0] / "game-logs")
+    reports = field_reports(board, runs)
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
@@ -1461,7 +1539,9 @@ def main() -> int:
     out = work if args.minutes else args.out or Path.home() / "Desktop" / f"Series {args.series}"
     jobs = editions(table, args, out)
     seconds = sum(b - a for a, b in spans)
-    need = 3e9 + 2 * seconds * MBPS * 1e6 / 8                        # the panels, and the video with room to spare
+    # The staging volume holds the panels, plus either the encoder and
+    # network copies together or one movie with a bitrate allowance.
+    need = 3e9 + (1.2 if args.one_copy else 2) * seconds * MBPS * 1e6 / 8
     if shutil.disk_usage(args.films).free < need:
         raise SystemExit(f"this video needs {need / 1e9:.0f} GB free")
     shutil.rmtree(work, ignore_errors=True)
@@ -1499,7 +1579,8 @@ def main() -> int:
     try:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
-            page.draw({**common, "score": args.score, **shot}, path)
+            # The current turn can include rows written after this picture.
+            page.draw({**common, "score": args.score, **shot, "field": reports.get(shot["turn"] - 1)}, path)
             if shot.get("orders") or shot.get("notices"):
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
@@ -1571,7 +1652,7 @@ def main() -> int:
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)
-        done = mix(work, made, video, 2 * MBPS if short else MBPS)
+        done = mix(work, made, video, 2 * MBPS if short else MBPS, one_copy=args.one_copy)
         holds = sorted({t for piece in play for _, picture, *_ in piece["panels"] for t in hold_turns.get(picture, ())})
         notes = describe(heading, args, table, board, chapters, after, holds if short else interruptions, short=short)
         video.with_suffix(".txt").write_text(notes, encoding="utf-8")

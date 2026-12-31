@@ -159,6 +159,15 @@ class Cut(unittest.TestCase):
         self.assertEqual([e["text"] for e in seen[18]], ["18"])
         self.assertEqual(video.brief_holds([(2.1, 3)], actions), {})
 
+    def test_short_hold_keeps_two_french_scouts_separate(self):
+        moves = [(1, [61, 29], [61, 28]), (3, [62, 23], [63, 24])]
+        actions = [(t, {"pid": 6, "turn": 76, "text": "Scout moves 1 tile", "from": start, "to": end})
+                   for t, start, end in moves]
+        seen = video.brief_holds([(0, 4.2)], actions)
+        self.assertEqual(seen[1], [actions[0][1]])
+        self.assertEqual(seen[3], [e for t, e in actions])
+        self.assertIsNone(seen[7])
+
     def test_cut_inside_a_camera_gap_uses_the_last_picture_and_then_returns_to_full_size(self):
         panels = [{"wall": 106., "picture": "journal", "orders": True}, {"wall": 165., "picture": "board"}]
         made = video.pieces([(140., 145.), (160., 170.), (180., 190.)], [(100., 200., Path("film.mp4"))], panels, [(105., 165.)])
@@ -176,6 +185,66 @@ class Cut(unittest.TestCase):
     def test_a_moment_that_was_cut_is_where_the_video_goes_on(self):
         made = [{"wall": 0.0, "from": 5.0, "to": 15.0}, {"wall": 100.0, "from": 105.0, "to": 125.0}]
         self.assertEqual([video.video_time(made, at) for at in (4.0, 50.0, 101.0)], [4.0, 10.0, 11.0])
+
+
+class FieldReports(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.board = video.Board(table(Path(tmp.name)))
+        self.board.who = dict(enumerate(LEADERS))
+        self.board.table.won = {"turn": 9}
+        self.run = Path(tmp.name) / "game"
+        self.header = "Game Turn, Player, Land Units, corps, Armies, Naval Units, Production\n"
+
+    def write(self, run, turns):
+        logs = run / "game-logs"
+        logs.mkdir(exist_ok=True)
+        stats = logs / "Player_Stats.csv"
+        stats.write_text(self.header + "".join(
+            f"{t}, {civ}, {i + 1}, 2, 1, 4, {10 * t + i}\n"
+            for t in turns for i, (_, civ) in enumerate(LEADERS)))
+        return stats
+
+    def test_both_sides_use_the_same_completed_round_and_no_copies_of_corps(self):
+        self.write(self.run, [1, 2, 3])
+        reports = video.field_reports(self.board, [self.run])
+        self.assertEqual(reports[2], {0: (20, 5), 1: (21, 6), 2: (22, 7)})
+        self.assertFalse(self.board.row(1)["met"])
+        self.assertIsNone(self.board.row(1)["prod"])
+        self.board.table.won = None
+        self.assertEqual(video.field_reports(self.board, [self.run]), {})
+
+    def test_missing_bad_or_ambiguous_data_never_borrows_another_seats_numbers(self):
+        self.assertEqual(video.field_reports(self.board, [self.run]), {})
+        stats = self.write(self.run, [1, 2, 3])
+        valid = stats.read_text()
+        line = valid.splitlines()[4]
+        for bad in ("", line.replace(", 20", ", -1"), line.replace(", 20", ", "), line + "\n" + line):
+            stats.write_text(valid.replace(line + "\n", (bad + "\n") if bad else ""))
+            reports = video.field_reports(self.board, [self.run])
+            self.assertNotIn(0, reports.get(2, {}))
+            self.assertEqual(reports[3][0], (30, 5))
+        stats.write_text(valid.replace("Naval Units", "Other Units"))
+        self.assertEqual(video.field_reports(self.board, [self.run]), {})
+        stats.write_text(valid)
+        self.board.who[2] = self.board.who[1]
+        self.assertEqual(video.field_reports(self.board, [self.run]), {})
+
+    def test_saved_game_uses_only_the_played_turns_of_each_recording(self):
+        self.write(self.run, [1, 2, 3, 4, 5])
+        later = self.run.parent / "later"
+        later.mkdir()
+        event = '{"kind":"watch_seat_begin","turn":3,"relay_utc":"2026-12-31T10:00:00Z"}'
+        (later / "events.jsonl").write_text(event + "\n")
+        stats = self.write(later, [2, 3, 4])
+        stats.write_text(stats.read_text().replace(", 20\n", ", 77\n").replace(", 30\n", ", 99\n"))
+        reports = video.field_reports(self.board, [self.run, later])
+        self.assertEqual(reports[2][0], (20, 5))
+        self.assertEqual(reports[3][0], (99, 5))
+        self.assertNotIn(5, reports)
+        (later / "events.jsonl").write_text("")
+        self.assertFalse(video.field_reports(self.board, [self.run, later]))
 
 
 class Names(unittest.TestCase):
@@ -442,6 +511,41 @@ class Reasons(unittest.TestCase):
                 ["TALKS", "Asks Poland for peace: army strength 791 against 2,006"],
                 ["TECH", "Horseback Riding, a step to Rocketry"]]})
 
+    def test_a_switch_needs_confirmed_goals_on_both_turns_for_this_player(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "game"
+            seat = run / "game-p0"
+            seat.mkdir(parents=True)
+
+            def decision(t, goal, owner=seat.name):
+                return json.dumps({"run": owner, "decision": {"turn": t, "victory_portfolio": {"primary": goal}}})
+
+            (seat / "decisions.jsonl").write_text("\n".join([
+                decision(74, "domination"), decision(75, "domination"), decision(75, "science"),
+                decision(75, "religious", "game-p1"), decision(76, "unknown"), decision(77, "culture")]))
+            minds = video.Minds(["game"], [run], [0])
+
+            def strip(t):
+                return minds.on(0, t, "Mongolia", "SiegeTheDay")
+
+            self.assertIsNone(strip(73)["goal"])
+            self.assertEqual(strip(75), {"seat": 0, "civ": "Mongolia", "handle": "SiegeTheDay",
+                                         "goal": "Science", "previousGoal": "Domination", "lines": []})
+            self.assertEqual(strip(76)["goal"], "Science")
+            self.assertEqual(strip(77)["goal"], "Culture")
+            for turn in (74, 76, 77):
+                self.assertNotIn("previousGoal", strip(turn))
+
+            # The second run takes over turn 75 without a report from this player.
+            resumed = Path(tmp) / "again"
+            (resumed / "again-p0").mkdir(parents=True)
+            (resumed / "events.jsonl").write_text('{"kind":"watch_seat_begin","turn":75,"relay_utc":"2026-12-31T00:00:00Z"}')
+            (resumed / "again-p0" / "decisions.jsonl").write_text(decision(76, "religious", "again-p0"))
+            minds = video.Minds(["game", "again"], [run, resumed], [0])
+            self.assertEqual(strip(75)["goal"], "Domination")
+            self.assertEqual(strip(76)["goal"], "Religion")
+            self.assertNotIn("previousGoal", strip(76))
+
     def test_the_weightiest_matter_of_the_turn_comes_first(self):
         minds = self.minds(
             "t9 Strategy/Strategy Campaign aimed at Aztec | already at war; first objective Chalco",
@@ -657,9 +761,33 @@ class MapLabels(unittest.TestCase):
 const assert = require('node:assert/strict');
 const g = {canvas: {width: 1280, height: 732}, measureText: text => ({width: text.length * 17})};
 const civ = (id, name) => ({id, name, met: true, gone: false});
-const labels = (rows, cities) => civLabels({rows, cities}, (x, y) => [x, y], g);
+const labels = (rows, cities) => civLabels(civSites({rows, cities}), (x, y) => [x, y], g, g.canvas.height);
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_notices_distinguish_the_tiles_and_omit_unknown_destinations(self):
+        self.check_map("""
+const move = {pid: 6, turn: 76, text: 'Scout moves 1 tile'};
+const list = news({rows: [civ(6, 'France')], notices: [
+  {...move, from: [61, 29], to: [61, 28]}, {...move, from: [62, 23], to: [63, 24]}
+]});
+assert.equal(list.split('France · Scout moves 1 tile').length, 3);
+assert.ok(list.includes('62, 23 → 63, 24'));
+assert.ok(list.indexOf('61, 29 → 61, 28') > list.indexOf('62, 23 → 63, 24'));
+assert.equal(orderTiles({from: [4, 0], to: [-1, -1]}), '4, 0');
+assert.equal(orderTiles({from: [4, 0], to: [4, 0]}), '4, 0');
+assert.equal(orderTiles({from: [-1, -1], to: [4, 0]}), '');
+assert.equal(orderTiles({from: [2, '<'], to: [4, 0]}), '');
+assert.equal(orderTiles({}), '');
+""")
+
+    def test_change_of_goal_keeps_the_new_plan_in_the_tracker_color(self):
+        self.check_map("""
+assert.equal(planLabel({}), '');
+assert.equal(planLabel({goal: 'Science'}), '<em>PLAYS FOR<i>Science</i></em>');
+assert.equal(planLabel({previousGoal: 'Domination', goal: 'Science'}), '<em>Domination →<i>Science</i></em>');
+assert.equal(GOALS.Domination, '#ff8880');
+""")
 
     def test_tracker_keeps_separate_progress_and_reports_only_observed_numbers(self):
         self.check_map("""
@@ -680,6 +808,31 @@ const end = tracker({...s, victory: 'Science', over: 'Won', rows: [{...row, won:
 assert.equal(end.match(/>WON</g).length, 1);
 assert.ok(!end.includes('12/25 ly') && !end.includes('~11t'));
 assert.ok(news({...s, notices: [{pid: 0, turn: 12, text: 'Move <east>'}]}).includes('Mali · Move &#60;east&#62;'));
+""")
+
+    def test_four_leaders_per_race_and_only_a_live_flight_has_an_arrival_estimate(self):
+        self.check_map("""
+const rows = Array.from({length: 5}, (_, i) => ({
+  ...civ(i, 'Player ' + i), colors: ['#2266aa'], score: 520 - i, mil: 2048 - i,
+  launches: 4, launched: true, techs: 76, distance: 12 - i, goal: 25, speed: 7,
+  civics: 48, tourists: 130 - i, needed: 190, converted: 5 - i, religionTarget: 10,
+  faiths: 42 - i, capitals: 5 - i, city: 15 - i, dvp: 14 - i
+}));
+const s = {rows: rows.slice().reverse(), max: 250, turn: 138, techTotal: 77, civicTotal: 57, cityTotal: 80};
+for (const diplomatic of [false, true]) {
+  const html = tracker({...s, diplomatic});
+  assert.equal((html.match(/class="r"/g) || []).length, 24);
+  for (let i = 0; i < 4; ++i) assert.equal(html.split('Player ' + i).length - 1, 6);
+  assert.ok(!html.includes('Player 4'));
+  assert.ok(html.includes('12/25 ly') && html.includes('+7 ly/t') && html.includes('~2t'));
+}
+const single = (data, over = null) => tracker({...s, rows: [{...rows[0], ...data}], over});
+assert.ok(single({distance: 0, speed: 1}).includes('~25t'));
+for (const change of [{speed: 0}, {speed: null}, {goal: null}, {distance: null},
+                       {distance: 25}, {distance: 31}, {launched: false, distance: 0, launches: 3}]) {
+  assert.ok(!single(change).includes('~'));
+}
+assert.ok(!single({}, 'Won').includes('~'));
 """)
 
     def test_winner_keeps_the_finishing_figures_only_if_the_board_already_shows_them(self):
@@ -732,6 +885,21 @@ for (const [series, game] of [[1, 17], [5, 9], [5, 10], [12, 103]]) {
 }
 """)
 
+    def test_the_comparison_never_mixes_total_units_with_land_and_naval_counts(self):
+        self.check_map("""
+const rows = [{...civ(1, 'Japan'), units: null}, {...civ(0, 'Mali'), units: 40, prod: 701}];
+for (const r of rows) r.colors = ['#224466', '#ffffff'];
+const s = {rows, turn: 60};
+const sample = {0: [600, 12], 1: [350, 19]};
+const current = standings(s);
+assert(current.includes('UNITS') && !current.includes('L+S'));
+assert.equal(standings({...s, field: {0: [600, 12]}}), current);
+const complete = standings({...s, field: sample});
+for (const text of ['T59', 'L+S', '600', '350', '>19<', '>12<']) assert(complete.includes(text), text);
+assert(!complete.includes('701') && !complete.includes('>40<') && !complete.includes('UNITS</span><span>MIL'));
+assert.equal(standings(s), current);
+""")
+
     def test_civs_follow_known_homes_and_exit_on_defeat(self):
         self.check_map("""
 const a = civ(0, 'Zulu'), b = civ(1, 'Germany');
@@ -746,6 +914,43 @@ plots.set('40,100', {o: 0, x: 40, y: 100});
 assert.deepEqual(sites([capital]), [['Germany', 260, 320], ['Zulu', 40, 100]]);
 a.gone = true; b.met = false;
 assert.deepEqual(sites([town, capital]), []);
+""")
+
+    def test_unlocated_names_move_from_the_map_key_to_a_real_pin(self):
+        self.check_map("""
+const japan = civ(5, 'Japan'), brazil = {...civ(2, 'Brazil'), met: false}, peru = civ(8, 'Inca');
+const rows = [japan, brazil, peru, {...civ(1, 'Zulu'), gone: true}, civ(6, '?')];
+const cities = [{x: 340, y: 200, o: peru.id, cap: true}];
+const key = () => mapKey(civSites({rows, cities}), g);
+const names = () => key().items.map(i => i.row.name);
+assert.deepEqual(names(), ['Brazil', 'Japan']);
+assert.deepEqual(labels(rows, cities).map(l => l.row.name), ['Inca']);
+const early = key();
+rows.reverse();
+assert.deepEqual(key(), early);
+plots.set('77,135', {x: 77, y: 135, o: japan.id});
+assert.deepEqual(names(), ['Brazil']);
+assert.deepEqual(labels(rows, cities).map(l => l.row.name).sort(), ['Inca', 'Japan']);
+brazil.gone = true;
+assert.equal(key().height, 0);
+assert.deepEqual(names(), []);
+""")
+
+    def test_the_map_key_keeps_long_names_clear_of_pins_and_captions(self):
+        self.check_map("""
+const rows = ['Gran Colombia', 'Ottoman Empire', 'Netherlands', 'Macedonia',
+              'Phoenicia', 'Kongo', 'Scythia', 'Byzantium', 'Mongolia', 'China A'].map((name, id) => civ(id, name));
+const cities = [{x: 1110, y: 540, o: 9}];
+const sites = civSites({rows, cities}), key = mapKey(sites, g);
+assert.equal(key.items.length, rows.length - 1);
+assert(key.items.at(-1).y > key.items[0].y);
+for (const {row, x, y} of key.items) {
+  assert(x >= 0 && x + g.measureText(row.name).width < g.canvas.width);
+  assert(y > 0 && y < key.height);
+}
+const h = g.canvas.height - key.height;
+const [pin] = civLabels(sites, (x, y) => [x, y], g, h);
+assert(pin.box[1] + pin.box[3] < h);
 """)
 
     def test_labels_fit_the_edges_and_stay_put_as_ranks_change(self):
