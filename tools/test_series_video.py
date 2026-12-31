@@ -374,6 +374,25 @@ class FieldReports(unittest.TestCase):
             for t in turns for i, (_, civ) in enumerate(LEADERS)))
         return stats
 
+    def test_diplomacy_requires_the_same_draw_and_a_complete_single_game(self):
+        log = self.write(self.run, [1, 9]).with_name("DiplomacySummary.csv")
+        header = "Game Turn, Initiator, Recipient, Action, Details\n"
+        start, war, end = "1, 63, 0, At War, Surprise\n", "5, 1, 0, At War, Formal\n", "9, 2, 0, Met, \n"
+        history = header + start + war + "6, 0, 1, Peace, \n6, 1, 0, At War, Surprise\n" + end
+        log.write_text(history)
+        self.assertEqual(video.war_log(self.board, [self.run]), {5: {(0, 1): [True]}, 6: {(0, 1): [False, True]}})
+        self.assertIsNone(video.war_log(self.board, [self.run, self.run]))
+        for rows in [start + war, war + end, start + war + war + end, start + war + start + end, start + war + "9, 1, 0",
+                     start + "x, 1, 0, Peace, \n" + end, start + "3, 1, 0, Peace, \n" + end]:
+            log.write_text(header + rows)
+            self.assertIsNone(video.war_log(self.board, [self.run]))
+        log.write_text(history)
+        self.board.who[1] = LEADERS[2]
+        self.assertIsNone(video.war_log(self.board, [self.run]))
+        self.board.who[1] = LEADERS[1]
+        self.board.table.won = None
+        self.assertIsNone(video.war_log(self.board, [self.run]))
+
     def test_both_sides_use_the_same_completed_round_and_no_copies_of_corps(self):
         self.write(self.run, [1, 2, 3])
         reports = video.field_reports(self.board, [self.run])
@@ -663,6 +682,31 @@ class News(unittest.TestCase):
         self.board.take(0, state(31, []))
         self.board.take(2, state(32, [], [rival(1, [city("Kawa", 5, 0)])]))
         self.assertEqual(self.said(), ["Zulu loses Kawa"])
+
+    def test_finished_log_waits_for_contact_or_a_completed_turn(self):
+        self.board.treaties = {5: {(0, 1): [True]}, 6: {(0, 1): [False, True]}}
+        self.board.take(0, state(5, [], [rival(1, at_war=False)]))
+        self.assertEqual(self.said(), [])
+        self.board.take(0, state(5, [], [rival(1, at_war=True)]))
+        self.assertEqual(self.said(), ["War: Zulu and Germany"])
+        self.board.take(2, state(6, [], [rival(1, at_war_with=[])]))
+        self.assertEqual(self.board.wars, {(0, 1)})
+        self.assertEqual(len(self.said()), 1)
+        self.board.take(0, state(7, [], [rival(1, at_war=True)]))
+        self.assertEqual([(r["turn"], r["kind"]) for r in self.board.news], [(5, "war"), (6, "peace"), (6, "war")])
+        self.assertEqual(self.board.wars, {(0, 1)})
+
+    def test_fresh_reports_can_see_both_changes_and_a_third_party(self):
+        self.board.treaties = {2: {(1, 2): [True, False], (0, 2): [True]}}
+        self.board.take(0, state(2, [], [rival(1, at_war_with=[2]), rival(2, at_war=False)]))
+        self.assertEqual(self.board.wars, {(1, 2)})
+        self.board.take(2, state(2, [], [rival(1, at_war=False)]))
+        self.assertEqual(self.board.wars, set())
+        self.board.settle_wars(2)
+        self.assertEqual(self.board.wars, {(0, 2)})
+        self.board.take(-1, {"kind": "defeat", "player": 2})
+        self.assertEqual(self.board.wars, set())
+        self.assertEqual([r["kind"] for r in self.board.news], ["war", "peace", "war", "war"])
 
     def test_war_and_peace(self):
         self.board.take(0, state(10, [], [rival(1)]))
@@ -1138,6 +1182,12 @@ const civ = (id, name) => ({id, name, met: true, gone: false});
 const labels = (rows, cities) => civLabels(civSites({rows, cities}), (x, y) => [x, y], g, g.canvas.height);
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_disabled_victory_still_allows_diplomacy(self):
+        self.check_map("""
+assert.equal(victoryRule({diplomatic: false}), 'Diplomatic victory off');
+assert.equal(victoryRule({diplomatic: true}), 'Diplomatic victory on');
+""")
 
     def test_notices_distinguish_the_tiles_and_omit_unknown_destinations(self):
         self.check_map("""
