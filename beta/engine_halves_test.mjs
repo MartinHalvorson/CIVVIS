@@ -107,20 +107,24 @@ assert.deepEqual([[...wanted.calls], of(2, wanted)], [[2, 2, 2, 2, 0, 0, 0, 0], 
   assert.deepEqual([...readB().calls, ...readB().ran], ids.flatMap(() => [0, 0]));
 }
 
-// By which of the limits a stretch is wanted: by any world, and for a button
-// not before the last. A long game says only what it calls all the time, and
-// the same world in two memories which functions go by the memory.
+// By which of the limits a stretch is wanted: by any world, and for a panel not
+// by the first. A long game says only what it calls all the time, the same
+// world in two memories which functions go by the memory, and a press on the
+// clock which it runs more of than the openings.
 {
   const world = (...limits) => ({ again: null, marks: limits.map((ran) => ({ ran: Uint8Array.from(ran) })) });
   const { level, busy, restless } = tool.sorted([
     world([1, 0, 0, 0, 0], [1, 1, 0, 0, 0], [1, 1, 1, 0, 0]), world([0, 0, 1, 0, 0], [0, 0, 1, 0, 0], [0, 0, 1, 0, 0]),
-    { ...world([0, 0, 0, 1, 0], [0, 0, 0, 1, 0], [0, 0, 0, 1, 0]), pressed: true },
+    { ...world([0, 0, 0, 1, 0], [0, 0, 0, 1, 0], [0, 0, 0, 1, 0]), pressed: "panels" },
     { again: null, long: true, marks: [{}, {}, { calls: Uint32Array.of(tool.BUSY - 1, tool.BUSY, 0) }] },
   ], { first: [0, 2, 4, 5], begins: Array(5) });
-  assert.deepEqual([[...level], [...busy], [...restless]], [[0, 1, 0, 2, 3], [0, 1, 0], [0, 0, 0]]);
+  assert.deepEqual([[...level], [...busy], [...restless]], [[0, 1, 0, 1, 3], [0, 1, 0], [0, 0, 0]]);
   const twice = tool.sorted([{ ...world([1, 0, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]), again: 7 }, { ...world([1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]), again: 8 },
     { ...world([1, 0, 1, 0], [1, 0, 1, 1], [1, 0, 1, 1]), again: 7 }], { first: [0, 2, 4], begins: Array(4) });
   assert.deepEqual([...twice.restless], [0, 1], "by the first of the limits, and the same world only");
+  const pressed = tool.sorted([{ ...world([1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 1, 0], [1, 1, 1, 0, 1, 0]), pressed: "clock" },
+    world([1, 1, 0, 0, 0, 0], [1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0])], { first: [0, 2, 4, 6], begins: Array(6) });
+  assert.deepEqual([[...pressed.level], [...pressed.restless]], [[0, 0, 0, 3, 1, 3], [0, 1, 0]]);
 }
 // A short function goes with the first part that calls it, and what that one
 // calls with it. What is called through the table is not seen.
