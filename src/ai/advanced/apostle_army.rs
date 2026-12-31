@@ -466,7 +466,8 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Vec<BarbarianCaptureThreat> {
-        self.condemners_of(g, pid, uid, true)
+        // TRIAL, not for merging: not even as a wave.
+        self.condemners_of(g, pid, uid, false)
     }
 
     /// [`Self::condemners_near`]; `press` leaves out the last rival's.
@@ -500,7 +501,6 @@ impl AdvancedAi {
             .values()
             .filter(|soldier| {
                 soldier.owner != pid
-                    && !g.human_seats.contains(&soldier.owner)
                     && at_war(soldier.owner)
                     && soldier.hp > 0
                     && g.wdist(origin, soldier.pos) <= CONDEMNER_RADIUS

@@ -65,7 +65,6 @@ impl AdvancedAi {
         let active_pursue = v2 || peace_hunt;
         let can_condemn_unit = |unit: &crate::game::Unit| {
             unit.owner != pid
-                && !g.human_seats.contains(&pid)
                 && g.rules.units[unit.kind].class == "religious"
                 && (g.is_at_war(pid, unit.owner)
                     || (active_pursue && self.world_religion_condemns(g, unit)))
