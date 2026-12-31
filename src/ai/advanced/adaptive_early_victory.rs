@@ -349,6 +349,11 @@ impl AdvancedAi {
             Some(Religion) if Self::may_found(g, pid, majors) => return taken,
             _ => {}
         }
+        // TRIAL, not for merging: the seat left over beside a person among four.
+        let beside_a_person = !g.human_seats.is_empty() && !g.is_human_seat(pid);
+        if beside_a_person && majors == CRUSADE_MAJORS && rules.diplomatic {
+            return Some(Science);
+        }
         if rules.culture {
             Some(Culture)
         } else if rules.science && rules.score && majors >= CRUSADE_MAJORS {
