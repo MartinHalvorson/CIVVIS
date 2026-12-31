@@ -1574,6 +1574,32 @@ impl AdvancedAi {
         value
     }
 
+    /// What each strike of `uid` in `legal` is worth, in that order. Every one is flown
+    /// on a copy of the board, so all who choose among them share this one reading.
+    pub(super) fn air_sorties<'a>(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        legal: &'a [Action],
+        plan: &StrategicPlan,
+    ) -> Vec<(f64, Pos, &'a Action)> {
+        let worth = |action: &'a Action| match *action {
+            Action::AirStrike { unit, target } if unit == uid => Some((
+                self.air_strike_value(g, pid, uid, target, plan),
+                target,
+                action,
+            )),
+            Action::PriorityTarget { unit, target } if unit == uid => Some((
+                self.priority_target_value(g, pid, uid, target),
+                target,
+                action,
+            )),
+            _ => None,
+        };
+        legal.iter().filter_map(worth).collect()
+    }
+
     pub(super) fn priority_target_value(&self, g: &Game, pid: usize, uid: u32, target: Pos) -> f64 {
         let Some(defender_id) = g.priority_support_target_at(pid, target) else {
             return f64::NEG_INFINITY;
@@ -1638,37 +1664,27 @@ impl AdvancedAi {
                 return post;
             }
         }
-        let best_strike = legal
-            .iter()
-            .filter_map(|action| match action {
-                Action::AirStrike { unit, target } if *unit == uid => Some((
-                    self.air_strike_value(g, pid, uid, *target, plan),
-                    *target,
-                    action.clone(),
-                )),
-                _ => None,
-            })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            });
+        let sorties = self.air_sorties(g, pid, uid, &legal, plan);
+        if doctrine == UnitDoctrine::AirStrike {
+            // `bombers-open-the-siege-walls`: see `siege_train::siege_wall_sortie`.
+            if let Some(action) = self.siege_wall_sortie(g, pid, &sorties) {
+                return Some(action);
+            }
+        }
+        let best_sortie = |strike: bool| {
+            sorties
+                .iter()
+                .filter(|(_, _, action)| matches!(action, Action::AirStrike { .. }) == strike)
+                .max_by(|left, right| {
+                    left.0
+                        .total_cmp(&right.0)
+                        .then_with(|| right.1.cmp(&left.1))
+                })
+                .map(|(value, target, action)| (*value, *target, (*action).clone()))
+        };
+        let best_strike = best_sortie(true);
+        let best_priority = best_sortie(false);
         let best_pillage = self.best_air_pillage(g, pid, uid, &legal);
-        let best_priority = legal
-            .iter()
-            .filter_map(|action| match action {
-                Action::PriorityTarget { unit, target } if *unit == uid => Some((
-                    self.priority_target_value(g, pid, uid, *target),
-                    *target,
-                    action.clone(),
-                )),
-                _ => None,
-            })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            });
         let best_attack = best_strike
             .clone()
             .into_iter()
@@ -1734,10 +1750,6 @@ impl AdvancedAi {
         });
 
         if doctrine == UnitDoctrine::AirStrike {
-            // `bombers-open-the-siege-walls`: see `siege_train::siege_wall_sortie`.
-            if let Some(action) = self.siege_wall_sortie(g, pid, uid, &legal, plan) {
-                return Some(action);
-            }
             if let (Some((mission_value, _, _)), Some((_, to, action))) =
                 (best_mission.as_ref(), best_rebase.as_ref())
             {

@@ -8039,16 +8039,21 @@ impl BasicAi {
         // Every stage asks each civilization's tourists again, and nothing
         // here changes the board.
         let _memo = g.query_memo();
+        let Some(show) = g.band_on_tour(pid, uid) else {
+            return Vec::new();
+        };
         if self.bands_draw_from_the_bar {
             Self::rock_band_career_ranking(g, uid, lengths, |position| {
-                g.rock_concert_bar_value(pid, uid, position)
+                g.tour_bar_value(&show, pid, position)
             })
         } else if self.band_plays_its_stage {
             Self::rock_band_career_ranking(g, uid, lengths, |position| {
-                g.rock_concert_stage_value(pid, uid, position)
+                g.tour_stage_value(&show, pid, position)
             })
         } else {
-            Self::rock_band_tour_ranking(g, pid, uid, lengths)
+            Self::rock_band_tour_ranking(g, pid, uid, lengths, |position| {
+                g.tour_ai_value(&show, pid, position)
+            })
         }
     }
 
@@ -8170,12 +8175,19 @@ impl BasicAi {
     /// full movement allowance; it is not a terrain-exact arrival prediction.
     #[cfg(test)]
     fn rock_band_tour_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_tour_ranking(g, pid, uid, &g.route_lengths(uid))
+        let value_at = |position| g.rock_concert_ai_value(pid, uid, position);
+        Self::rock_band_tour_ranking(g, pid, uid, &g.route_lengths(uid), value_at)
             .first()
             .copied()
     }
 
-    fn rock_band_tour_ranking(g: &Game, pid: usize, uid: u32, lengths: &RouteLengths) -> Vec<Pos> {
+    fn rock_band_tour_ranking(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        lengths: &RouteLengths,
+        value_at: impl Fn(Pos) -> Option<f64>,
+    ) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
         // Every legal Rock Band venue belongs to a foreign major city and
         // carries a wonder, district, improvement, or natural-wonder feature.
@@ -8217,7 +8229,7 @@ impl BasicAi {
                 continue;
             }
             let position = tile.pos;
-            let Some(value) = g.rock_concert_ai_value(pid, uid, position) else {
+            let Some(value) = value_at(position) else {
                 continue;
             };
             let Some(distance) = lengths.to(g, position) else {
@@ -8255,7 +8267,7 @@ impl BasicAi {
 
     /// `bands-draw-from-the-bar`: the same career-priced tour, weighted by how
     /// much of the Culture race a visitor from the host closes. See
-    /// [`Game::rock_concert_bar_value`].
+    /// [`Game::tour_bar_value`].
     #[cfg(test)]
     pub(crate) fn rock_band_bar_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
         Self::rock_band_career_ranking(g, uid, &g.route_lengths(uid), |position| {

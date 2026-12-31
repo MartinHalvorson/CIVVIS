@@ -307,10 +307,24 @@ struct GovernorTileYields {
     floodplain_volcanic_production: f64,
 }
 
+/// What an empire adds to the tiles of each of its cities alike. No policy card has a say
+/// in it.
+pub(in crate::game) struct EmpireTileBonuses {
+    neighbors: Arc<AdjYieldNeighborMask>,
+    /// What Wonders anywhere in the empire add to its tiles.
+    marsh: Yields,
+    lake: Yields,
+    woods_rainforest_faith: f64,
+    pub(super) mother_russia: bool,
+    last_best_west: bool,
+    great_mountains: bool,
+    leader_land: Option<leader_land::LeaderLand>,
+}
+
 /// What a city adds to its tiles, whichever of them it works.
 #[derive(Clone)]
 pub(in crate::game) struct CityTileBonuses {
-    neighbors: Arc<AdjYieldNeighborMask>,
+    pub(super) empire: Arc<EmpireTileBonuses>,
     /// With what a card pays for improved strategic resources.
     pantheon: Option<PantheonTileYields>,
     league_wonders: LeagueWonderLand,
@@ -319,14 +333,6 @@ pub(in crate::game) struct CityTileBonuses {
     governor: Option<GovernorTileYields>,
     pub(super) buildings: Option<BuildingTileYields>,
     pub(super) wonders: Option<WonderTileYields>,
-    /// What Wonders anywhere in the empire add to its tiles.
-    empire_marsh: Yields,
-    empire_lake: Yields,
-    empire_woods_rainforest_faith: f64,
-    pub(super) mother_russia: bool,
-    last_best_west: bool,
-    great_mountains: bool,
-    leader_land: Option<leader_land::LeaderLand>,
 }
 
 /// What a tile is paid for standing beside, counted in one walk over its neighbors.
@@ -447,7 +453,7 @@ impl Game {
             tile,
             city_center,
             wanted.any(),
-            bonuses.map(|bonuses| &*bonuses.neighbors),
+            bonuses.map(|bonuses| &*bonuses.empire.neighbors),
             |neighbor| self.count_beside(tables, pid, tile, neighbor, &wanted, &mut beside),
         );
         if let Some(kind) = kind {
@@ -485,7 +491,7 @@ impl Game {
     ) -> Wanted {
         let names = CityYieldNames::get();
         let on_the_map = |is_there: fn(&AdjYieldNeighborMask) -> bool| {
-            bonuses.is_none_or(|bonuses| is_there(&bonuses.neighbors))
+            bonuses.is_none_or(|bonuses| is_there(&bonuses.empire.neighbors))
         };
         let farms_pay = || {
             self.tree_effect(pid, names.farm_adjacency_food) > 0.0
@@ -514,7 +520,7 @@ impl Game {
                 && bonuses
                     .and_then(|bonuses| bonuses.buildings.as_ref())
                     .is_some_and(watered),
-            preserve: bonuses.is_some_and(|bonuses| bonuses.neighbors.has_any_preserve())
+            preserve: bonuses.is_some_and(|bonuses| bonuses.empire.neighbors.has_any_preserve())
                 && parks::is_unimproved(tile)
                 && tile.district.is_none()
                 && tile.wonder.is_none(),
@@ -800,13 +806,13 @@ impl Game {
             || (self.base_ruleset.uses_bbg()
                 && matches!(tile.feature.as_deref(), Some("pantanal" | "ubsunur_hollow")))
         {
-            yields.add(bonuses.empire_marsh);
+            yields.add(bonuses.empire.marsh);
         }
         if is_lake {
-            yields.add(bonuses.empire_lake);
+            yields.add(bonuses.empire.lake);
         }
         if matches!(tile.feature.as_deref(), Some("forest" | "jungle")) {
-            yields.faith += bonuses.empire_woods_rainforest_faith;
+            yields.faith += bonuses.empire.woods_rainforest_faith;
         }
         if tile.feature == Some(crate::name!("jungle")) {
             yields.add(bonuses.league_wonders.rainforest);
@@ -844,21 +850,21 @@ impl Game {
                 yields.production += wonders.mine_quarry_production;
             }
         }
-        if bonuses.mother_russia {
+        if bonuses.empire.mother_russia {
             self.add_mother_russia_plot(city, pos, tile.terrain, yields);
         }
         if let Some(improvement) = improvement {
-            if bonuses.last_best_west {
+            if bonuses.empire.last_best_west {
                 yields.add(self.last_best_west_plot(tile.terrain, improvement));
             }
-            if let Some(land) = bonuses.leader_land {
+            if let Some(land) = bonuses.empire.leader_land {
                 yields.add(self.leader_land_plot(land, pos, tile.resource, improvement));
             }
         }
-        if let Some(land) = bonuses.leader_land {
+        if let Some(land) = bonuses.empire.leader_land {
             yields.add(self.leader_ground_yields(land, pos, tile));
         }
-        if bonuses.great_mountains {
+        if bonuses.empire.great_mountains {
             self.add_great_mountains_plot(pos, tile, yields);
         }
     }
@@ -991,26 +997,33 @@ impl Game {
         });
         let buildings = self.building_tile_yields(tables, city, None);
         let wonders = Self::wonder_tile_yields_of(tables, city, None);
-        let empire = |effect: Name| self.empire_wonder_effect(pid, effect);
+        let of_the_empire = || Arc::new(self.empire_tile_bonuses(pid, tables));
         CityTileBonuses {
-            neighbors: self.adj_yield_neighbor_mask(tables),
+            empire: self.memo.empire_tiles.remembered(pid, of_the_empire),
             pantheon: self.pantheon_tile_yields(pid, tables, names),
             auckland_production,
             league_wonders: self.league_wonder_land(pid),
             governor,
             buildings,
             wonders,
-            empire_marsh: Yields {
-                science: empire(crate::name!("empire_marsh_science")),
-                production: empire(crate::name!("empire_marsh_production")),
+        }
+    }
+
+    fn empire_tile_bonuses(&self, pid: usize, tables: &WorkedYieldTables) -> EmpireTileBonuses {
+        let wonders = |effect: Name| self.empire_wonder_effect(pid, effect);
+        EmpireTileBonuses {
+            neighbors: self.adj_yield_neighbor_mask(tables),
+            marsh: Yields {
+                science: wonders(crate::name!("empire_marsh_science")),
+                production: wonders(crate::name!("empire_marsh_production")),
                 ..Yields::default()
             },
-            empire_lake: Yields {
-                food: empire(crate::name!("empire_lake_food")),
-                production: empire(crate::name!("empire_lake_production")),
+            lake: Yields {
+                food: wonders(crate::name!("empire_lake_food")),
+                production: wonders(crate::name!("empire_lake_production")),
                 ..Yields::default()
             },
-            empire_woods_rainforest_faith: empire(crate::name!("empire_woods_rainforest_faith")),
+            woods_rainforest_faith: wonders(crate::name!("empire_woods_rainforest_faith")),
             mother_russia: self.has_mother_russia(pid),
             last_best_west: self.has_last_best_west(pid),
             great_mountains: self.has_great_mountains(pid),

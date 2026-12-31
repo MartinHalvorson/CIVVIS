@@ -919,7 +919,7 @@ fn rock_band_district_and_improvement_selectors_drive_venues_and_levels() {
         .push(crate::name!("arena"));
     band.promotions = BTreeSet::from([crate::name!("arena_rock")]);
     let (tourism, levels, _) = game
-        .rock_concert_venue_details(0, Some(&band), hippo_pos)
+        .rock_concert_venue_details(0, &band, hippo_pos)
         .expect("hippodrome with arena is a venue");
     assert!(tourism > 0.0);
     assert_eq!(
@@ -935,7 +935,7 @@ fn rock_band_district_and_improvement_selectors_drive_venues_and_levels() {
     game.map.tiles.get_mut(&seowon_pos).unwrap().pillaged = false;
     band.promotions = BTreeSet::from([crate::name!("space_rock")]);
     let (tourism, levels, _) = game
-        .rock_concert_venue_details(0, Some(&band), seowon_pos)
+        .rock_concert_venue_details(0, &band, seowon_pos)
         .expect("space_rock unlocks seowon");
     assert_eq!(tourism, 500.0);
     assert_eq!(levels, 1);
@@ -948,7 +948,7 @@ fn rock_band_district_and_improvement_selectors_drive_venues_and_levels() {
     game.map.tiles.get_mut(&resort_pos).unwrap().pillaged = false;
     band.promotions = BTreeSet::from([crate::name!("surf_band")]);
     let (tourism, levels, _) = game
-        .rock_concert_venue_details(0, Some(&band), resort_pos)
+        .rock_concert_venue_details(0, &band, resort_pos)
         .expect("surf_band unlocks seaside_resort");
     assert_eq!(tourism, 500.0);
     assert_eq!(levels, 1);
@@ -958,7 +958,7 @@ fn rock_band_district_and_improvement_selectors_drive_venues_and_levels() {
     game.map.tiles.get_mut(&wonder_pos).unwrap().wonder = Some(crate::name!("pyramids"));
     band.promotions = BTreeSet::from([crate::name!("album_cover_art")]);
     let (tourism, levels, _) = game
-        .rock_concert_venue_details(0, Some(&band), wonder_pos)
+        .rock_concert_venue_details(0, &band, wonder_pos)
         .expect("world wonder is a venue");
     assert_eq!(tourism, 1_000.0);
     assert_eq!(levels, 1);
