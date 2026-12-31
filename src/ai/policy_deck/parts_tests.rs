@@ -119,6 +119,27 @@ fn a_percentage_on_the_empire_reads_the_same_by_parts() {
     every_card_reads_the_same_by_parts(game);
 }
 
+/// Where an empire's Great Works are is one answer for all its cities. A card
+/// that makes paintings worth more moves one to another city, and is weighed
+/// in every city although only the first one asked for the answer.
+#[test]
+fn a_card_that_moves_a_great_work_reads_the_same_by_parts() {
+    let mut game = empire();
+    let far = game.player_city_ids(0)[2];
+    let site = game.cities[&far].pos;
+    let wonders = &mut game.cities.get_mut(&far).unwrap().wonders;
+    wonders.insert(crate::name!("apadana"), site);
+    for work in ["great_work:art", "great_work:music"] {
+        game.players[0].counters.insert(work.to_string(), 1);
+    }
+    game.board_written();
+    let places = |game: &Game| game.housed_great_works(0);
+    let without = places(&game);
+    let with = game.with_toggled_policy(0, crate::name!("heritage_tourism"), false, places);
+    assert_ne!(without[&far], with[&far]);
+    every_card_reads_the_same_by_parts(game);
+}
+
 fn every_card_reads_the_same_by_parts(mut game: Game) {
     let weights = Weights {
         policy_deck: PolicyDeck::Live,

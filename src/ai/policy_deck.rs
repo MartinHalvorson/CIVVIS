@@ -1099,6 +1099,10 @@ impl ReadingParts {
                         let _ = probe.city_is_powered(city);
                     }
                 }
+                // Heritage Tourism may put a painting where a composition was,
+                // and so changes what two cities make. Only the first city to
+                // ask where the works are would have the card in its record.
+                let _ = probe.housed_great_works(pid);
                 (trace.finish(), probe.copy_deck_tables())
             };
             let cities = city_ids
