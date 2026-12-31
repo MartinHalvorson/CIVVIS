@@ -33,6 +33,17 @@ do
     -- stops at 8,000, then the seat has an ordinary table. The stack that held
     -- them goes with the coroutine.
     local page, first, refused, told = 16384, 0, false, false
+    -- The sandbox can expose collectgarbage but deny a particular
+    -- operation. A failed constructor must be able to free its stack
+    -- before the ordinary table grows.
+    local function can_sweep()
+        local collect = collectgarbage
+        if not (collect and pcall) then return false end
+        local ok,kb = pcall(collect,"count")
+        if not ok or type(kb)~="number" then return false end
+        local works,over = pcall(collect,"step",1)
+        return works and type(over)=="boolean"
+    end
     function M.exact(words,new_seat)
         local co = coroutine
         if refused or not co then return end
@@ -40,7 +51,7 @@ do
         local ok, m = co.resume(co.create(function()
             local n = words-1
             local zeros
-            if collectgarbage and pcall then
+            if can_sweep() then
                 -- Lua 5.1 builds a long string.rep in pieces. Join eight
                 -- copies of a short run in a single concatenation.
                 local z = string.rep("\0",math.ceil(n/8))

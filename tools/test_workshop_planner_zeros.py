@@ -90,3 +90,29 @@ class PlannerZeros(unittest.TestCase):
         assert(#requested == 1 and requested[1] == 8192)
         """
         subprocess.run([LUA, "-"], input=code, check=True, text=True)
+
+    def test_restricted_collector_keeps_the_original_allocation(self):
+        code = """
+        local M, initial, maximum = {}, 1, 512
+        local rep, asked = string.rep
+        string.rep = function(text, count)
+            asked = count
+            return rep(text, count)
+        end
+        """ + self.memory.read_text(encoding="utf-8") + """
+        for _, mode in ipairs({"missing", "denied", "count-only", "stub"}) do
+            if mode == "missing" then
+                collectgarbage = nil
+            else
+                collectgarbage = function(action)
+                    if mode == "stub" then return end
+                    if mode == "count-only" and action == "count" then return 1 end
+                    error("operation disabled")
+                end
+            end
+            asked = nil
+            local m = M.exact(512,true)
+            assert(m and asked == 511 and m[511] == 0 and m[512] == nil, mode)
+        end
+        """
+        subprocess.run([LUA, "-"], input=code, check=True, text=True)
