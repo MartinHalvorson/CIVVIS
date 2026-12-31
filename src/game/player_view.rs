@@ -1631,8 +1631,8 @@ impl Game {
                 bump_owner(owner, &mut touched_owner_mask, &mut land.owner_tile_epoch);
                 // On a view a rival's city has its center and its forts, and nothing it could
                 // share stands there.
-                let has_it =
-                    city.owned_tiles.len() > 1 || city.districts.values().any(|&at| at == tile.pos);
+                let has_it = city.owned_tiles.len() > 1
+                    || city.districts.iter().any(|(_, &at)| at == tile.pos);
                 let shares = is_shared_district || is_power_tile || tile.wonder.is_some();
                 if is_national_park || has_it && shares {
                     bump_owner(
