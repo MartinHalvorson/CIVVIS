@@ -6,8 +6,8 @@
 
 Everything after `--` is the table's own command. It starts only if the game can
 be filmed (macOS lets this terminal record the screen, the recorder builds, the
-disk has room), because a film cannot be made afterwards. A recorder that stops
-is started again and never stops the game. The exit code is the table's.
+disk has room), because a film cannot be made afterwards. If the recorder stops,
+it restarts when space allows. The game continues. The exit code is the table's.
 
 `--sound` records the game's own sound too, for a game a person plays.
 
@@ -15,7 +15,8 @@ macOS sends hardly any pictures of a window on a desktop that nobody looks at: h
 Games 9 and 10 were filmed at four a second while another app was full screen. So once the game
 is being played, its desktop is out of sight and nobody has touched the Mac for two minutes,
 `film_front.m` shows the game again. The app before it comes back on the first touch. The game's
-window never moves. On a screen of its own (Games 11 and 12) Civ VI drew 5 pictures a second.
+window never moves. Pass `--no-front` to keep watching another desktop while idle.
+On a screen of its own (Games 11 and 12) Civ VI drew 5 pictures a second.
 
 The game's own logs, which its next start overwrites, are copied into the run's `game-logs`.
 
@@ -46,6 +47,9 @@ GAME = "Civ6_Exe_Child"
 FPS, BITRATE = 30, 24_000_000
 #: A 250-turn game of ten players filmed for 4 h 18 min took 46 GB (2026-12-29).
 ROOM_GB = 80
+# The Swift recorder checks for 20 GB free on / once a minute. Allow room
+# for the first minute of a fresh file (about 180 MB at 24 Mbps) and closing it.
+RESTART_BYTES = 20_500_000_000
 #: What the game's own logs tell that no journal does: every finished wonder, battle, great person and vote.
 GAME_LOGS = Path.home() / "Library/Application Support/Sid Meier's Civilization VI/Firaxis Games/Sid Meier's Civilization VI/Logs"
 LOGS = ("City_BuildQueue", "AI_CityBuild", "CombatLog", "Game_GreatPeople", "Game_Religion", "World_Congress", "Player_Stats", "Player_Stats_2",
@@ -162,9 +166,21 @@ def check(program: Path, out: Path, room_gb: float = ROOM_GB) -> None:
         raise CannotFilm("macOS does not let this terminal record the screen. Allow it in System Settings, "
                          "Privacy & Security, Screen & System Audio Recording, then open the terminal again")
     out.mkdir(parents=True, exist_ok=True)
-    free = shutil.disk_usage(out).free / 1e9
+    free = recording_room(out) / 1e9
     if free < room_gb:
         raise CannotFilm(f"{free:.0f} GB free, a game's film may need {room_gb:g}")
+
+
+def recording_room(out: Path) -> int:
+    """Return available bytes for the film if the recorder can start a file."""
+    try:
+        free = shutil.disk_usage(out).free
+        root = shutil.disk_usage("/").free
+    except OSError as error:
+        raise CannotFilm(f"cannot check space for the film ({error})") from error
+    if min(free, root) < RESTART_BYTES:
+        raise CannotFilm(f"recording needs {RESTART_BYTES / 1e9:g} GB free on both the startup disk and the film volume")
+    return free
 
 
 def game_pid():
@@ -188,6 +204,7 @@ def play(command, program: Path, out: Path, *, find=None, pause: float = 1.0, af
     """Run the table's command and film every window its game opens."""
     out.mkdir(parents=True, exist_ok=True)
     table, film, base, over = subprocess.Popen(command), None, None, None
+    waiting = False
     try:
         while True:
             if table.poll() is not None:
@@ -195,6 +212,19 @@ def play(command, program: Path, out: Path, *, find=None, pause: float = 1.0, af
                 if film is None or time.monotonic() - over > after:
                     break
             if film is None:
+                # Relaunching immediately after low-disk would write another
+                # minute every minute, right through the recorder's reserve.
+                try:
+                    recording_room(out)
+                except CannotFilm as why:
+                    if not waiting:
+                        say(f"Recording paused because {why}. The game continues.")
+                    waiting = True
+                    time.sleep(pause)
+                    continue
+                if waiting:
+                    say("Room to film again. Looking for the game window.")
+                    waiting = False
                 pid = (find or game_pid)()
                 if pid is not None:
                     base = out / f"{len(list(out.glob('[0-9][0-9].mp4'))) + 1:02d}"
@@ -240,6 +270,7 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="only say whether a game could be filmed now")
     ap.add_argument("--sound", action="store_true", help="record the game's sound too")
     ap.add_argument("--stay", action="store_true", help=argparse.SUPPRESS)      # the window never moves now
+    ap.add_argument("--no-front", action="store_true", help="leave the current desktop and active app alone even when idle")
     ap.add_argument("--runs", type=Path, default=HOME / "hotseat", help="where the table keeps its run (default %(default)s)")
     ap.add_argument("--films", type=Path, default=HOME / "films", help="where the films go (default %(default)s)")
     ap.add_argument("--room-gb", type=float, default=ROOM_GB, help="free disk a game needs (default %(default)s)")
@@ -261,7 +292,7 @@ def main(argv=None) -> int:
     run, began = args.runs / args.tag, time.time()
     films = args.films / args.tag
     try:
-        return play(command, program, films, sound=args.sound, front=front(run, films))
+        return play(command, program, films, sound=args.sound, front=None if args.no_front else front(run, films))
     finally:
         try:
             say(f"{keep_logs(run, began)} of the game's own logs kept with the run")
