@@ -61,7 +61,7 @@ fn a_card_that_answers_a_danger_does_not_have_to_compare() {
     ai.measure_the_league_deck(&mut g, &now, &mut deck);
     let craftsmen = crate::name!("craftsmen");
     let keeps = |deck: &Deck, card| AdvancedAi::outearns_the_claim(&now, deck, card, craftsmen);
-    assert!(deck.measured[&craftsmen] > 0.0, "{:?}", deck.measured);
+    assert!(deck.measured.get(craftsmen) > Some(0.0));
     assert!(keeps(&deck, "levee_en_masse"));
     // Not one of the plan's, and one that wins the game.
     assert!(!keeps(&deck, "praetorium"));

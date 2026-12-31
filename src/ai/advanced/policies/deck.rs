@@ -9,6 +9,7 @@
 //! A new reason to want a card goes in the step it belongs to; if it may take a wanted
 //! card's seat, note it in [`Deck`] and give it a rule in `seats.rs`.
 
+use super::measured::Worths;
 use super::*;
 use crate::ai::advanced::policy_swap_keeps_the_army_paid::ArmyPay;
 
@@ -108,10 +109,10 @@ pub(super) struct Deck {
     pub(super) army_pay: Option<ArmyPay>,
     /// In a league game, what each seated card the plan does not name is worth, and
     /// each of the plan's own that asks for a seat. Empty in any other.
-    pub(super) measured: BTreeMap<Name, f64>,
+    pub(super) measured: Worths,
     /// `republican-legacy-claims-its-seat`: what Republican Legacy, each seated card and each
     /// card that asks for a seat is worth. Empty with the gene off.
-    pub(super) beside_the_legacy: BTreeMap<Name, f64>,
+    pub(super) beside_the_legacy: Worths,
     /// Cards kept because the army is paid with them, and the reason to log.
     pub(super) kept_for_the_army: BTreeMap<Name, String>,
 }
