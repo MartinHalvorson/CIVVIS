@@ -15841,7 +15841,8 @@ function clearPlanetGpuSurface(gpu, centerX, centerY, radius) {
 }
 
 function planetGpuColor(tile, visible, spectator) {
-  const base = rgbOf(tileGroundColor(tile, "#4b5960"));
+  // The simple globe has no separate ice layer over its ocean.
+  const base = rgbOf(tile.feature === "ice" ? "#e2f0f4" : tileGroundColor(tile, "#4b5960"));
   let color = spectator || visible.has(key(tile.pos))
     ? base : base.map(channel => channel * .30);
   if (tile.owner !== null && tile.owner !== undefined) {
@@ -16300,10 +16301,9 @@ function planetGpuMapFaceEntries(map, geometry, box = null) {
 // marks, in its order, through its own painters.
 function planetGpuMapPaintGround(entries, frame) {
   const {scale, radius, visible, spectator} = frame;
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
     drawPlanetStrategicVolcanicSoil(entries, visible, spectator);
-    drawPlanetIceSheets(entries, visible, spectator);
-  }
+  drawPlanetIceSheets(entries, visible, spectator);
   drawPlanetGroundWash(entries, false);
   if (radius >= SKY_MARKERS)
     drawPlanetSurveyGrid(entries, scale, entry => entry.magnification);
@@ -22479,10 +22479,9 @@ function drawPlanetGroundInk(cells, scale, radius, visible, spectator, empire) {
   // Volcanic Soil is ground rather than an icon. Like the flat strategic map,
   // it goes on top of its terrain but below territory, the survey grid, and
   // every piece of constructed or natural detail.
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
     drawPlanetStrategicVolcanicSoil(cells, visible, spectator);
-    drawPlanetIceSheets(cells, visible, spectator);
-  }
+  drawPlanetIceSheets(cells, visible, spectator);
 
   drawPlanetGroundWash(cells, empire);
   if (!empire && radius >= SKY_MARKERS) drawPlanetSurveyGrid(cells, scale);
@@ -22583,7 +22582,14 @@ function drawPlanetIceSheets(cells, visible, spectator) {
     const {tile, cell, points, center} = entry;
     if (tile.feature !== "ice" || points.length < 3) continue;
     const inradius = planetCellInradius(entry);
-    if (inradius < 1.5) continue;
+    const corners = points.map(point => [point.x, point.y]);
+    const alpha = planetStrategicAlpha(entry, visible, spectator);
+    // Distant cells and slivers at the limb still form a continuous cap.
+    // Fill the face alone when even the outline would dwarf it.
+    if (inradius < 1.5) {
+      sheets.push({shape:{sheet:corners}, unit:0, alpha});
+      continue;
+    }
     const linked = [], share = [];
     for (let side = 0; side < points.length; side++) {
       const neighbor = TMAP.get(cell.nbrs[side]);
@@ -22592,12 +22598,12 @@ function drawPlanetIceSheets(cells, visible, spectator) {
       share.push(hash2(id * 41 + 3, id * 47 + 11));
     }
     sheets.push({
-      shape:iceSheetGeometry(points.map(point => [point.x, point.y]), [center.x, center.y],
+      shape:iceSheetGeometry(corners, [center.x, center.y],
                              linked, share, tile.pos[0], tile.pos[1], inradius >= 6),
       // Line weights step with the cell, so a face of the globe is a few
       // paths rather than one per tile.
       unit:Math.max(1, Math.round(inradius / 3)) * 3,
-      alpha:planetStrategicAlpha(entry, visible, spectator),
+      alpha,
     });
   }
   paintIceSheets(sheets);

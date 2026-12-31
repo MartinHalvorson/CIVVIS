@@ -198,7 +198,7 @@ assert.equal(rects(Array.from({length: 8}, (_, i) => spot(i)), .1).length, 8); a
             APP, "function planetGpuMapPaintGround(", "function planetGpuMapFaceSize("
         ) + between(APP, "function drawPlanetFrontiers(", "// The globe has pentagons") + """
 const cx={}, mapLens="terrain", SKY_MARKERS=1, PLANET_STRATEGIC_DETAIL_SCALE=.3;
-const noop=()=>{}, drawPlanetGroundWash=noop, drawPlanetSurveyGrid=noop,
+const noop=()=>{}, drawPlanetGroundWash=noop, drawPlanetSurveyGrid=noop, drawPlanetIceSheets=noop,
   drawPlanetStrategicRoads=noop, drawPlanetCoastlines=noop, drawPlanetFallout=noop;
 const order=[];
 function planetFrontierLanes(cells) {

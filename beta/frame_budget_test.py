@@ -2366,6 +2366,24 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["spriteCalls"], ["FrontEmpire", "FadingEmpire"])
         self.assertEqual(out["drawn"], 2)
 
+    def test_distant_globe_keeps_ice_on_canvas_and_the_simple_gpu_surface(self):
+        out = node(
+            function("app.js", "planetGpuColor") + "\n}\n"
+            + function("app.js", "drawPlanetGroundInk") + "\n}\n"
+            + """
+const PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 58;
+const tileGroundColor = () => "#183e62", rgbOf = hex => hex.slice(1).match(/../g).map(x => parseInt(x, 16));
+const ice = {feature: "ice"}, sea = {feature: null};
+const colour = tile => planetGpuColor(tile, null, true).map(x => Math.round(x * 255));
+const layers = [];
+function drawPlanetIceSheets() { layers.push("ice"); }
+function drawPlanetGroundWash() { layers.push("wash"); }
+drawPlanetGroundInk([], .05, 30, null, true, false);
+console.log(JSON.stringify({layers, ice: colour(ice), sea: colour(sea)}));
+"""
+        )
+        self.assertEqual(out, {"layers": ["ice", "wash"], "ice": [226, 240, 244], "sea": [24, 62, 98]})
+
     def test_wave14_gpu_mesh_reuses_tmap_and_empire_labels_drop_stale_state(self):
         out = node(
             "let getterHits = 0, tileSightCalls = 0, uploaded = 0;\n"
