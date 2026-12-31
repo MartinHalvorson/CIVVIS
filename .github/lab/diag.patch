@@ -1,8 +1,8 @@
 diff --git a/crates/civvis-world/src/world.rs b/crates/civvis-world/src/world.rs
-index f42e2ceed1..ac26b23027 100644
+index 3a5316d498..5220a5140f 100644
 --- a/crates/civvis-world/src/world.rs
 +++ b/crates/civvis-world/src/world.rs
-@@ -1668,6 +1668,18 @@ impl IndexedTileEdits<'_> {
+@@ -1689,6 +1689,18 @@ impl IndexedTileEdits<'_> {
      }
  }
  
@@ -21,350 +21,103 @@ index f42e2ceed1..ac26b23027 100644
  impl TileGrid {
      pub fn new(width: i32, height: i32) -> TileGrid {
          let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
-@@ -1814,8 +1826,15 @@ impl TileGrid {
+@@ -1835,8 +1847,16 @@ impl TileGrid {
      }
  
      #[inline]
 +    #[track_caller]
      pub fn get_mut(&mut self, pos: &Pos) -> Option<&mut Tile> {
          self.note_write(Some(*pos));
++        let caller = std::panic::Location::caller();
 +        WRITTEN_BY.with_borrow_mut(|by| {
 +            if by.len() >= 20_000 {
 +                by.clear();
 +            }
-+            by.insert(self.state_id, std::panic::Location::caller());
++            by.insert(self.state_id, caller);
 +        });
          let index = self.index_of(*pos)?;
          let data = std::sync::Arc::make_mut(&mut self.tiles);
          let chunk = index >> 6;
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 94193e48f4..98594072e5 100644
+index cf18a573e0..7496bdae4d 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -686,6 +686,23 @@ fn public_rate_audit_enabled() -> bool {
-     }
+@@ -478,6 +478,7 @@ pub(in crate::game) struct PublicCityRatesCache {
+ impl PublicCityRatesCache {
+     /// Forgets what every city makes.
+     fn start_over(&mut self, tiles: &crate::world::TileGrid) {
++        eprintln!("STARTOVER");
+         self.entries.clear();
+         self.city_tile_epoch.clear();
+         self.global_tile_epoch = self.global_tile_epoch.wrapping_add(1);
+@@ -682,22 +683,7 @@ struct ViewRatesContext {
+ 
+ #[inline]
+ fn public_rate_audit_enabled() -> bool {
+-    use std::sync::atomic::{AtomicU8, Ordering};
+-    static STATE: AtomicU8 = AtomicU8::new(0);
+-    match STATE.load(Ordering::Relaxed) {
+-        1 => false,
+-        2 => true,
+-        _ => {
+-            #[cold]
+-            fn init() -> bool {
+-                let on = std::env::var_os("CIVVIS_PUBLIC_RATE_AUDIT")
+-                    .is_some_and(|v| !v.is_empty() && v != "0");
+-                STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+-                on
+-            }
+-            init()
+-        }
+-    }
++    true
  }
  
-+#[derive(Default)]
-+struct WrittenTiles {
-+    chain: Option<u64>,
-+    tiles: Vec<Tile>,
-+    whole: u64,
-+    content: BTreeMap<u32, u64>,
-+    near: BTreeMap<u32, u64>,
-+}
-+
-+thread_local! {
-+    static WRITTEN: RefCell<WrittenTiles> = RefCell::default();
-+    static ROUTE_PARTS: RefCell<BTreeMap<u32, BTreeMap<&'static str, StampMix>>> = const { RefCell::new(BTreeMap::new()) };
-+    static RATE_PARTS: RefCell<Vec<(&'static str, u64)>> = const { RefCell::new(Vec::new()) };
-+    static CITY_PARTS: RefCell<BTreeMap<u32, Vec<(&'static str, u64)>>> = const { RefCell::new(BTreeMap::new()) };
-+    static LAST_RATES: RefCell<BTreeMap<usize, (Vec<(&'static str, u64)>, BTreeMap<u32, Vec<(&'static str, u64)>>)>> = const { RefCell::new(BTreeMap::new()) };
-+}
-+
  #[derive(Clone, Copy)]
- struct StampMix(u64);
- 
-@@ -1024,6 +1041,7 @@ impl ViewRatesContext {
-         if !game.routes.is_empty() {
-             let loc_stamp = game.cities.location_stamp();
-             self.dest_route_hash.clear();
-+            ROUTE_PARTS.with_borrow_mut(BTreeMap::clear);
-             for r in &game.routes {
-                 let orig_owner = game.cities.get(&r.origin).map(|c| c.owner);
-                 let dest_city = game.cities.get(&r.dest);
-@@ -1098,6 +1116,40 @@ impl ViewRatesContext {
-                 } else {
-                     0
-                 };
-+                ROUTE_PARTS.with_borrow_mut(|all| {
-+                    let lead = dest_owner
-+                        .filter(|&host| host < n)
-+                        .map_or((0, 0), |host| game.grand_embassy_lead(r.owner, host));
-+                    let dominates = dest_owner
-+                        .is_some_and(|host| host < n && game.culturally_dominates(r.owner, host));
-+                    let mut put = |city: u32, name: &'static str, value: u64| {
-+                        let slot = all
-+                            .entry(city)
-+                            .or_default()
-+                            .entry(name)
-+                            .or_insert_with(|| StampMix::new(1));
-+                        slot.u64(value);
-+                    };
-+                    for city in [r.origin, r.dest] {
-+                        put(
-+                            city,
-+                            "r-list",
-+                            (u64::from(r.origin) << 32) | u64::from(r.dest),
-+                        );
-+                        put(city, "r-ends", u64::from(r.ends));
-+                        put(city, "r-share", game.route_share(r.origin, r.dest).into());
-+                        put(city, "r-dominates", u64::from(dominates));
-+                        put(city, "r-embassy", (lead.0 * 1000 + lead.1) as u64);
-+                    }
-+                    put(r.origin, "r-dest", dest_h);
-+                    put(r.origin, "r-loc", loc_stamp);
-+                    if orig_owner.is_some_and(|oo| oo != r.owner) {
-+                        put(r.origin, "r-gov", owner_gov_h);
-+                    }
-+                    if dest_owner.is_some_and(|d| d != r.owner) {
-+                        put(r.dest, "r-gov", owner_gov_h);
-+                    }
-+                });
-                 // Per-city route stamp so adding/modifying a route only
-                 // invalidates the origin and destination cities, not siblings.
-                 {
-@@ -1634,6 +1686,54 @@ impl Game {
-             return cache.max_fallout_until >= self.turn
-                 || !self.chronicle.nuclear_strikes.is_empty();
-         }
-+        WRITTEN.with_borrow_mut(|kept| {
-+            let grid = &self.map.tiles;
-+            let tiles = grid.values().as_slice();
-+            let chain = kept.chain.replace(cur_chain);
-+            if chain != Some(cache.last_write_chain) || kept.tiles.len() != tiles.len() {
-+                kept.tiles = tiles.to_vec();
-+                kept.whole += 1;
-+                return;
-+            }
-+            let mut said = BTreeMap::<String, u32>::new();
-+            for &(_, state, pos) in written {
-+                let Some(index) = pos.and_then(|pos| grid.index_of(pos)) else {
-+                    kept.whole += 1;
+@@ -1624,6 +1610,16 @@ impl Game {
+         let monopolies_mode = self.game_mode("monopolies");
+         let tiles = self.map.tiles.values().as_slice();
+         let mut all_forgotten = false;
++        if self.turn >= 110 {
++            for &(_, state, at) in written {
++                let Some(index) = at.and_then(|at| self.map.tiles.index_of(at)) else {
 +                    continue;
 +                };
-+                let (now, mut was) = (tiles[index], kept.tiles[index]);
-+                kept.tiles[index] = now;
-+                if now.same_contents(&was) {
-+                    *said.entry(format!("nothing {}", crate::world::written_by(state))).or_default() += 1;
-+                    continue;
-+                }
-+                (was.road, was.pillaged_road) = (now.road, now.pillaged_road);
-+                if now.same_contents(&was) {
-+                    *said.entry("road".into()).or_default() += 1;
-+                    continue;
-+                }
-+                let mut what = Vec::new();
-+                macro_rules! field { ($($f:ident),+) => { $(if now.$f != was.$f { what.push(stringify!($f)); })+ } }
-+                field!(terrain, feature, resource, improvement, pillaged, district, wonder, wonder_foundation, owner_city, drought, flooded, second_growth, fallout_until, storm, disaster_food, disaster_production);
-+                *said.entry(if what.is_empty() { format!("other {}", crate::world::written_by(state)) } else { what.join(",") }).or_default() += 1;
-+                for city in self.cities.values() {
-+                    if now.owner_city == Some(city.id) || self.wdist(now.pos, city.pos) <= 5 {
-+                        *kept.content.entry(city.id).or_default() += 1;
-+                    }
-+                }
-+                let mut near: Vec<u32> = self.nbrs(now.pos).into_iter().filter_map(|p| self.map.get(p)?.owner_city).collect();
-+                near.extend(now.owner_city);
-+                near.extend(was.owner_city);
-+                near.sort_unstable();
-+                near.dedup();
-+                for city in near {
-+                    *kept.near.entry(city).or_default() += 1;
++                if cache.paid_tiles[index].0 == tiles[index].paying_key() {
++                    eprintln!("IDLE {}", crate::world::written_by(state));
 +                }
 +            }
-+            if self.turn >= 110 {
-+                eprintln!("WRITES t{} {}", self.turn, said.iter().map(|(k, v)| format!("<{k}:{v}>")).collect::<Vec<_>>().join(""));
-+            }
-+        });
-         cache.last_write_chain = cur_chain;
-         let tf_table = TerrainFlagsTable::get(&self.rules);
-         let feitoria = crate::name!("feitoria");
-@@ -2300,6 +2400,32 @@ impl Game {
-                 ch.bool(c.encampment_pillaged);
-                 ch.bool(c.center_pillaged);
-                 ch.u64(cache.city_tile_epoch.get(&cid).copied().unwrap_or(0));
-+                let mut parts = vec![
-+                    (
-+                        "tiles",
-+                        cache.city_tile_epoch.get(&cid).copied().unwrap_or(0),
-+                    ),
-+                    (
-+                        "content",
-+                        WRITTEN.with_borrow(|kept| {
-+                            kept.content.get(&cid).map_or(0, |n| *n) + (kept.whole << 32)
-+                        }),
-+                    ),
-+                    (
-+                        "near",
-+                        WRITTEN.with_borrow(|kept| {
-+                            kept.near.get(&cid).map_or(0, |n| *n) + (kept.whole << 32)
-+                        }),
-+                    ),
-+                    ("pop", c.pop as i64 as u64),
-+                    ("land", c.owned_tiles.len() as u64),
-+                    (
-+                        "buildings",
-+                        c.buildings.len() as u64 * 1000 + c.pillaged_buildings.len() as u64,
-+                    ),
-+                    ("districts", c.districts.len() as u64),
-+                    ("wonders", c.wonders.len() as u64),
-+                ];
- 
-                 ch.usize(c.buildings.len());
-                 for &b in &c.buildings {
-@@ -2409,6 +2535,11 @@ impl Game {
-                 if has_any_routes {
-                     if let Some(rs) = ctx.city_routes_stamp.get(&cid) {
-                         ch.u64(rs.finish());
-+                        parts.push(("routes", rs.finish()));
-+                        ROUTE_PARTS.with_borrow(|all| {
-+                            let of_it = all.get(&cid).into_iter().flatten();
-+                            parts.extend(of_it.map(|(name, stamp)| (*name, stamp.finish())));
-+                        });
-                     }
-                 }
-                 if has_directives {
-@@ -2462,6 +2593,62 @@ impl Game {
-                     }
-                 }
-                 let csig = ch.finish();
-+                parts.push(("faith", {
-+                    let mut q = StampMix::new(1);
-+                    q.bytes(format!("{:?}", self.city_religion(c)).as_bytes());
-+                    if need_follower_counts || reads_every_faith {
-+                        q.bytes(format!("{:?}", c.pressure).as_bytes());
-+                    }
-+                    q.finish()
-+                }));
-+                parts.push((
-+                    "loyalty",
-+                    Self::loyalty_yield_mult(c.loyalty).to_bits()
-+                        ^ u64::from(c.loyalty >= 100.0 - f64::EPSILON),
-+                ));
-+                parts.push(("keepsakes", c.keepsakes.stamp()));
-+                parts.push(("reactor", u64::from(c.reactor_age)));
-+                parts.push((
-+                    "settler-food",
-+                    if matches!(c.queue.first(), Some(Item::Unit { unit }) if *unit == settler_name)
-+                    {
-+                        c.food.to_bits()
-+                    } else {
-+                        0
-+                    },
-+                ));
-+                parts.push((
-+                    "garrison",
-+                    u64::from(need_garrison && self.garrison_formation(c).is_some()),
-+                ));
-+                parts.push(("queue", {
-+                    let mut q = StampMix::new(1);
-+                    q.bytes(format!("{:?}", c.queue.first()).as_bytes());
-+                    q.finish()
-+                }));
-+                parts.push((
-+                    "project-work",
-+                    match c.queue.first() {
-+                        Some(item @ Item::Project { .. }) => {
-+                            let cost = self.item_cost_for_city(c.owner, cid, item).to_bits();
-+                            Self::leftover_production(c).to_bits() ^ cost.rotate_left(7)
-+                        }
-+                        _ => 0,
-+                    },
-+                ));
-+                parts.push((
-+                    "power",
-+                    owner_player.city_power.get(&cid).map_or(0, |p| p.to_bits()),
-+                ));
-+                parts.push(("directive", {
-+                    let mut q = StampMix::new(1);
-+                    q.bytes(format!("{:?}", owner_player.city_directives.get(&cid)).as_bytes());
-+                    q.bytes(format!("{:?}", owner_player.citizen_focus.get(&cid)).as_bytes());
-+                    q.bytes(format!("{:?}", owner_player.citizen_locks.get(&cid)).as_bytes());
-+                    q.bytes(format!("{:?}", owner_player.specialist_locks.get(&cid)).as_bytes());
-+                    q.finish()
-+                }));
-+                CITY_PARTS.with_borrow_mut(|all| all.insert(cid, parts));
-                 out_city_sigs.push((cid, csig));
-                 full_fold.u64(csig);
-             }
-@@ -2526,6 +2713,24 @@ impl Game {
-         }
-         h.u64(ctx.suzerained_stamp[other].finish());
-         h.u64(player_stamp);
-+        RATE_PARTS.with_borrow_mut(|parts| {
-+            *parts = vec![
-+                ("global", ctx.global_stamp),
-+                ("tiles-global", global_tile_epoch),
-+                ("tiles-shared", owner_shared_tile_epoch),
-+                ("handicap", handicap_hash),
-+                ("suzerain", suzerain.map_or(u64::MAX, |s| s as u64)),
-+                ("war-any", u64::from(at_war_any)),
-+                ("war", ctx.at_war_stamp[other].finish()),
-+                ("suzerained", ctx.suzerained_stamp[other].finish()),
-+                ("player", player_stamp),
-+                ("cities-shared", shared_cities_stamp),
-+                ("deals", ctx.deals_stamp[other].finish()),
-+                ("tiles-owner", owner_tile_epoch),
-+                ("routes", ctx.routes_stamp[other].finish()),
-+                ("cities", cities_stamp),
-+            ];
-+        });
-         let mut shared_h = h;
-         shared_h.u64(shared_cities_stamp);
-         // A deal reaches a city only by the Luxuries it is dealt, and those are compared
-@@ -2945,6 +3150,65 @@ impl Game {
-                 (cid, csig, lux, y)
-             })
-             .collect();
-+        if self.turn >= 110 {
-+            let now = RATE_PARTS.with_borrow(Clone::clone);
-+            let cities = CITY_PARTS.with_borrow(|all| {
-+                cids.iter()
-+                    .filter_map(|cid| Some((*cid, all.get(cid)?.clone())))
-+                    .collect::<BTreeMap<_, _>>()
-+            });
-+            let before = LAST_RATES
-+                .with_borrow_mut(|last| last.insert(other, (now.clone(), cities.clone())));
-+            let differing = |a: &[(&'static str, u64)], b: &[(&'static str, u64)]| {
-+                let gone = |x: &(&'static str, u64), of: &[(&'static str, u64)]| !of.contains(x);
-+                let mut names: Vec<&'static str> =
-+                    a.iter().filter(|x| gone(x, b)).map(|x| x.0).collect();
-+                names.extend(b.iter().filter(|x| gone(x, a)).map(|x| x.0));
-+                names.sort_unstable();
-+                names.dedup();
-+                names.join("+")
-+            };
-+            let cache = self.query_memo.public_city_rates.borrow();
-+            let kept = cache.entries.get(other).and_then(Option::as_ref);
-+            let (mut sig, mut lux, mut worth, mut waste) = (0, 0, 0, 0);
-+            let mut why = BTreeMap::<String, (u32, u32)>::new();
-+            for row in &per_city {
-+                let old = kept.and_then(|entry| entry.per_city.iter().find(|old| old.0 == row.0));
-+                let same = old.is_some_and(|old| old.3 == row.3);
-+                let same_sig = old.is_some_and(|old| old.1 == row.1);
-+                let same_lux = old.is_some_and(|old| old.2 == row.2);
-+                sig += u32::from(!same_sig);
-+                lux += u32::from(same_sig && !same_lux);
-+                worth += u32::from(!same);
-+                waste += u32::from(same && !(shared_hit && same_sig && same_lux));
-+                if !same_sig {
-+                    let was = before.as_ref().and_then(|(_, all)| all.get(&row.0));
-+                    let how = was.map_or_else(
-+                        || "new".to_owned(),
-+                        |was| {
-+                            differing(
-+                                was,
-+                                cities.get(&row.0).map_or(&[][..], |now| now.as_slice()),
-+                            )
-+                        },
-+                    );
-+                    let slot = why.entry(how).or_default();
-+                    slot.0 += 1;
-+                    slot.1 += u32::from(same);
-+                }
-+            }
-+            let reason = before
-+                .as_ref()
-+                .map_or_else(|| "first".to_owned(), |(was, _)| differing(was, &now));
-+            eprintln!(
-+                "RATE t{} o{other} minor{} n{} {} sig{sig} lux{lux} changed{worth} waste{waste} [{reason}] {}",
-+                self.turn,
-+                u8::from(self.players[other].is_minor),
-+                per_city.len(),
-+                if shared_hit { "shared" } else if full_hit { "full" } else { "none" },
-+                why.iter().map(|(k, v)| format!("<{k}:{}/{}>", v.0, v.1)).collect::<Vec<_>>().join(""),
-+            );
 +        }
-         let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
-         let cache = &mut *cache_guard;
-         if cache.entries.len() <= other {
+         for index in (written.iter()).filter_map(|&(_, _, at)| self.map.tiles.index_of(at?)) {
+             let tile = &tiles[index];
+             let now = (tile.paying_key(), tile.owner_city);
+@@ -2670,10 +2666,9 @@ impl Game {
+         let turn = self.turn;
+         for &(cid, local) in locals {
+             let fresh = self.city_local_amenities_uncached(&self.cities[&cid]);
+-            assert_eq!(
+-                local, fresh,
+-                "CIVVIS_PUBLIC_RATE_AUDIT local_amenities mismatch on turn {turn} city {cid}"
+-            );
++            if local != fresh {
++                eprintln!("AUDIT local t{turn} p{pid} city {cid}: {local} {fresh}");
++            }
+         }
+         let fresh = self.luxury_amenity_allocations_uncached(pid);
+         assert_eq!(
+@@ -2684,11 +2679,10 @@ impl Game {
+             [y.food, y.production, y.gold, y.science, y.culture, y.faith].map(f64::to_bits)
+         };
+         for &(cid, kept) in yields {
+-            assert_eq!(
+-                bits(kept),
+-                bits(self.city_yields_uncached(cid)),
+-                "CIVVIS_PUBLIC_RATE_AUDIT city_yields mismatch on turn {turn} city {cid}"
+-            );
++            let fresh = self.city_yields_uncached(cid);
++            if bits(kept) != bits(fresh) {
++                eprintln!("AUDIT yields t{turn} p{pid} city {cid}: {kept:?} {fresh:?}");
++            }
+         }
+     }
+ 
