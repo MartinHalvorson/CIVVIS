@@ -4,6 +4,10 @@
   "exclude": [
     "/build.json",
     "/test/build.json",
+    "/state",
+    "/rules",
+    "/gene-program",
+    "/machine-metrics",
     "/github",
     "/github/*",
     "/github.git",
