@@ -232,6 +232,45 @@ struct Edit {
     text: String,
 }
 
+impl Edit {
+    /// Say the same in `blanks` bytes more.
+    fn pad(&mut self, blanks: usize) {
+        match self.text.pop() {
+            // Within the row, whose braces end it.
+            Some(brace) => {
+                self.text.extend(std::iter::repeat_n(' ', blanks));
+                self.text.push(brace);
+            }
+            // A row that went leaves empty ones, which nobody finds a word in.
+            None => self.text.extend(std::iter::repeat_n('\n', blanks)),
+        }
+    }
+}
+
+/// Lua moves text by whole words, several times faster if none of them has to be
+/// put together from two. From this length on that is worth up to three blanks.
+const LONG: usize = 4096;
+
+/// How many empty rows go in front of `lines` at byte `from` of the log, for every
+/// byte to have the place in its word that it has in the request. The log is a block
+/// of its own and begins on a word.
+fn blanks_before(lines: &str, from: usize) -> usize {
+    #[cfg(test)]
+    if let Some(blanks) = BLANKS.get() {
+        return blanks;
+    }
+    if cfg!(target_arch = "wasm32") {
+        (lines.as_ptr() as usize + 4 - from % 4) % 4
+    } else {
+        0
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static BLANKS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
 /// The edits of one retirement or one export, in order. Each is a whole row.
 struct Cut {
     edits: Vec<Edit>,
@@ -240,14 +279,24 @@ struct Cut {
 }
 
 impl Cut {
-    fn new(mut edits: Vec<Edit>) -> Self {
+    /// The edits of a text of `length` bytes. Long stretches between them move by
+    /// whole words.
+    fn new(mut edits: Vec<Edit>, length: usize) -> Self {
         edits.sort_by_key_shared(|edit| edit.start);
         edits.dedup_by_key(|edit| edit.start);
         let mut total = 0;
         let mut removed = Vec::with_capacity(edits.len() + 1);
-        for edit in &edits {
+        for i in 0..edits.len() {
             removed.push(total);
-            total += edit.end - edit.start - edit.text.len();
+            let next = edits.get(i + 1).map_or(length, |edit| edit.start);
+            let edit = &mut edits[i];
+            let shorter = edit.end - edit.start - edit.text.len();
+            total += shorter;
+            let odd = total % 4;
+            if odd > 0 && odd <= shorter && next - edit.end >= LONG {
+                edit.pad(odd);
+                total -= odd;
+            }
         }
         removed.push(total);
         Cut { edits, removed }
@@ -357,17 +406,19 @@ impl EventsRead {
         if ends.is_empty() {
             return;
         }
-        let sweep = Cut::new(self.merge_sweep(lines, &ends, turn));
+        let sweep = Cut::new(self.merge_sweep(lines, &ends, turn), lines.len());
         let text = std::rc::Rc::make_mut(&mut self.text);
         let from = text.len();
+        let blanks = blanks_before(lines, from);
         // Settled turns leave the log, so it soon stops growing. Doubling it
         // would hold twice the room, and the game never gives memory back. A
         // move leaves a hole behind, so take what a long game needs at once.
-        let more = sweep.moved(lines.len()) + 1;
+        let more = blanks + sweep.moved(lines.len()) + 1;
         if text.capacity() - from < more {
             let long_game = (1280usize << 10).saturating_sub(from);
             text.reserve_exact(long_game.max(more + (512 << 10)));
         }
+        text.extend(std::iter::repeat_n('\n', blanks));
         let mut at = 0;
         for edit in &sweep.edits {
             text.push_str(&lines[at..edit.start]);
@@ -381,13 +432,14 @@ impl EventsRead {
         if let Some(last) = sweep.edits.last() {
             SNAPSHOT_PREFIX.with_borrow_mut(|slot| {
                 if let Some(prefix) = slot {
-                    prefix.covered = from + sweep.moved(last.start) + 1;
+                    prefix.covered = from + blanks + sweep.moved(last.start) + 1;
                 }
             });
         }
         for end in &mut ends {
-            *end = sweep.moved(*end);
+            *end = blanks + sweep.moved(*end);
         }
+        ends.splice(..0, 0..blanks);
         self.recent.append(text, from, ends);
     }
 
@@ -622,7 +674,7 @@ impl EventsRead {
             if let Some(prefix) = &prefix {
                 self.drop_merged_tiles(prefix.covered.min(through), oldest, &mut edits);
             }
-            let cut = Cut::new(edits);
+            let cut = Cut::new(edits, self.text.len());
             if let Some(prefix) = prefix {
                 prefix.covered = cut.moved(prefix.covered);
             }

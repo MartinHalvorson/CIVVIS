@@ -177,10 +177,11 @@ NATIVE = {
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b""), (I, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
                      (I, I)),
+    "is_utf8": (re.compile(r"13civvis_orders8embedded7is_utf8$"), (I * 2, I)),
     "json_tape": (re.compile(r"6mirror9json_tape3lay$"), (I * 6, I)),
 }
 # These hand what they do not expect to the compiled original.
-WRAPPED = {"ignore_value"}
+WRAPPED = {"ignore_value", "is_utf8"}
 
 
 def natives(m: Module) -> dict[int, str]:
