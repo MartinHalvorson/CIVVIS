@@ -291,6 +291,7 @@ impl AdvancedAi {
                     && !self.culture_leader_bars_pact(g, pid, *partner)
                     && !self.converter_bars_pact(g, pid, *partner)
                     && !self.only_opposing_team(g, pid, *partner)
+                    && !self.war_comes_before_a_pact_ends(g, pid, *partner)
                     && grievance(pid, *partner) < COALITION_GRIEVANCE_CEILING
                     && self.rival_victory_pressure(g, *partner).progress < 82
                     && (!self.coalition_before_war_2

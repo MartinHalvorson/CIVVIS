@@ -1555,12 +1555,11 @@ impl Game {
     /// Whether `city` has begun this Wonder on this tile. Its ground was
     /// cleared then, so neither a discovery nor a fire can take the site back,
     /// even while the work is paused for something else.
-    fn wonder_is_begun_at(city: &City, wonder: Name, pos: Pos) -> bool {
+    pub(super) fn wonder_is_begun_at(city: &City, wonder: Name, pos: Pos) -> bool {
         let work = Item::Wonder { wonder, pos };
         city.queue.first() == Some(&work)
-            || city
-                .production_progress
-                .contains_key(&Self::item_progress_key(&work))
+            || (Self::saved_wonder_rows(city, wonder).next().is_some()
+                && (city.production_progress).contains_key(&Self::item_progress_key(&work)))
     }
 
     pub fn district_sites(&self, cid: u32, dname: impl AsName) -> Vec<Pos> {

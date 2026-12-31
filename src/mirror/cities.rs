@@ -949,6 +949,7 @@ pub(super) fn apply_observed_city_economy(
             told.push((plot_pos, delta(host, game.modeled_tile_yields(plot_pos))));
         }
     }
+    let mut measured = game.take_measured_plots();
     drop(kept);
     Arc::make_mut(&mut game.observed_tile_yield_adjustments).extend(told);
 
@@ -1016,6 +1017,7 @@ pub(super) fn apply_observed_city_economy(
         let delta = amenities.entry(cid).or_insert(0);
         *delta = host_surplus - (modeled_surplus + *delta);
     }
+    measured.take_amenities(game);
     drop(memo);
     *Arc::make_mut(&mut game.observed_city_amenity_adjustments) = amenities;
 
@@ -1040,7 +1042,7 @@ pub(super) fn apply_observed_city_economy(
     // The previous corrections are cleared and the new ones are still local.
     // Keep each model result through the empire sum, then close the memo
     // before any caller can see the new corrections.
-    let memo = game.query_memo();
+    let memo = measured.for_city_totals(game);
     let mut adjustments = BTreeMap::new();
     for observed in &state.cities {
         let Some(host) = observed.yields else {

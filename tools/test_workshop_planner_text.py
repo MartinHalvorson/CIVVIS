@@ -74,6 +74,16 @@ M.write(m,2048,'"needles"')
 steps=0
 X.memmem(m,out,0,0,4096,80009,2048,9)
 assert(answer()==80000 and steps>=80000/4/8)
+-- A short name in JSON: there is a near miss every few bytes.
+for _,near in ipairs({'"a":1,','"go":1,"g":2,','gggggggg','"g'}) do
+    local text=near:rep(math.floor(80000/#near))..'"gp"'
+    M.write(m,4096,text)
+    M.write(m,2048,'"gp"')
+    steps=0
+    X.memmem(m,out,0,0,4096,#text,2048,4)
+    assert(answer()==#text-4 and steps>=80000/4/8, near.." took "..steps.." steps")
+end
+M.write(m,4096,("x"):rep(80000)..'"needles"')
 steps=0
 X.memchr(m,out,34,4096,80009)
 assert(answer()==80000 and steps>=80000/4/8)
