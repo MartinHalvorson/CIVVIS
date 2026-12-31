@@ -466,8 +466,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Vec<BarbarianCaptureThreat> {
-        // TRIAL, not for merging: not even as a wave.
-        self.condemners_of(g, pid, uid, false)
+        self.condemners_of(g, pid, uid, true)
     }
 
     /// [`Self::condemners_near`]; `press` leaves out the last rival's.

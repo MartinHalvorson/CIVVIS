@@ -931,6 +931,9 @@ fn main() {
             "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
                 .filter(|(name, _)| name.starts_with("condemned:"))
                 .map(|(_, n)| *n).sum::<i64>()).collect::<Vec<_>>(),
+            "condemn_log": majors.iter().map(|&pid| game.players[pid].counters.keys()
+                .filter_map(|name| name.strip_prefix("condemnlog:").map(str::to_string))
+                .collect::<Vec<_>>()).collect::<Vec<_>>(),
             "inquisition": majors.iter().map(|&pid| game.players[pid].counters
                 .get("inquisition").copied().unwrap_or(0)).collect::<Vec<_>>(),
         });

@@ -14773,6 +14773,21 @@ impl Game {
         let Some(religion) = heretic.religion.as_deref() else {
             return;
         };
+        // TRIAL, not for merging: turn, charges left, whether on the soldier's own land, tiles to
+        // its owner's nearest city, whether the unit had acted.
+        let own = |city: &City| city.owner == pid;
+        let land = (self.map.get(heretic.pos).and_then(|tile| tile.owner_city))
+            .and_then(|cid| self.cities.get(&cid))
+            .is_some_and(own);
+        let near = (self.cities.values().filter(|city| own(city)))
+            .map(|city| self.wdist(city.pos, heretic.pos))
+            .min()
+            .unwrap_or(99);
+        let entry = format!(
+            "condemnlog:{}:{}:{}:{near}:{}:{}",
+            self.turn, heretic.charges, land as u8, heretic.acted as u8, heretic.owner
+        );
+        bump(&mut self.players[pid], &entry);
         self.remove_unit(heretic.id);
         // The loss side of the raid ledger. A condemned Missionary is removed
         // here rather than through `record_kill` or `resolve_entered_units`,
