@@ -663,26 +663,34 @@ const JOINED_ZONES_KEPT: usize = 4;
 /// No unit of its class gets off it as long as every way out is shut, whatever else has
 /// changed on the board: that is asked of the ways out each time, for the unit in question.
 struct UnreachableComponentEntry {
-    rules: std::sync::Weak<crate::rules::Rules>,
     grid: std::sync::Weak<Vec<u32>>,
-    /// Trips through the mountains differ with the regions they join: see `joined_zones`.
-    joined: Option<std::sync::Weak<Vec<u32>>>,
     class: TraversalClass,
     bits: TileBits,
-    /// Every step off it, as (inside, outside), and where trips from it end outside.
+    /// Every step off it, as (inside, outside).
     ways_out: Vec<(u32, u32)>,
-    trips_out: Vec<u32>,
+    trips: Option<TripsOut>,
+}
+
+/// Where trips through the mountains lead from closed ground. They differ with the tunnels,
+/// and so with the regions those join: see `joined_zones`.
+struct TripsOut {
+    rules: std::sync::Weak<crate::rules::Rules>,
+    joined: std::sync::Weak<Vec<u32>>,
+    ends: Vec<u32>,
 }
 
 impl UnreachableComponentEntry {
-    /// Whether it was found on these tiles, under these rules, for this class.
+    /// Whether it was found on these tiles, for this class and with these tunnels.
     fn fits(&self, g: &Game, class: TraversalClass, zones: &Arc<Vec<u32>>, tunnels: bool) -> bool {
         // The `Weak`s keep the addresses from being given to anything else.
         self.class == class
-            && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(&g.rules))
             && std::ptr::eq(self.grid.as_ptr(), Arc::as_ptr(g.map.tiles.slot_arc()))
-            && match &self.joined {
-                Some(joined) => tunnels && std::ptr::eq(joined.as_ptr(), Arc::as_ptr(zones)),
+            && match &self.trips {
+                Some(trips) => {
+                    tunnels
+                        && std::ptr::eq(trips.rules.as_ptr(), Arc::as_ptr(&g.rules))
+                        && std::ptr::eq(trips.joined.as_ptr(), Arc::as_ptr(zones))
+                }
                 None => !tunnels,
             }
     }
@@ -695,8 +703,8 @@ impl UnreachableComponentEntry {
             let (inside, outside) = (inside as usize, outside as usize);
             !ground.open(g, outside) || g.cliff_ends_road(unit.id, &tiles[inside], &tiles[outside])
         };
-        self.ways_out.iter().all(shut)
-            && (self.trips_out.iter()).all(|&end| !ground.open(g, end as usize))
+        let mut ends = self.trips.iter().flat_map(|trips| &trips.ends);
+        self.ways_out.iter().all(shut) && ends.all(|&end| !ground.open(g, end as usize))
     }
 }
 
@@ -1297,7 +1305,7 @@ impl Game {
                     *slot = Some(bits.clone());
                 }
             }
-            let (mut ways_out, mut trips_out) = (Vec::new(), Vec::new());
+            let (mut ways_out, mut trips_end) = (Vec::new(), Vec::new());
             for index in bits.iter() {
                 let fallback_nbrs;
                 let nbrs = match adj {
@@ -1311,28 +1319,29 @@ impl Game {
                 ways_out.extend(outside.map(|&next| (index as u32, next)));
                 // No cliff stops a trip through the mountains, but a border does.
                 let ends = trips_from(index).into_iter();
-                trips_out.extend(
+                trips_end.extend(
                     ends.filter(|&end| !bits.contains(end))
                         .map(|end| end as u32),
                 );
             }
             let entry = UnreachableComponentEntry {
-                rules: Arc::downgrade(&self.rules),
                 grid: Arc::downgrade(self.map.tiles.slot_arc()),
-                joined: tunnels.is_some().then(|| Arc::downgrade(traversal_zones)),
                 class,
                 bits,
                 ways_out,
-                trips_out,
+                trips: tunnels.is_some().then(|| TripsOut {
+                    rules: Arc::downgrade(&self.rules),
+                    joined: Arc::downgrade(traversal_zones),
+                    ends: trips_end,
+                }),
             };
             UNREACHABLE_COMPONENT_CACHE.with(|cell| {
                 let mut cache = cell.borrow_mut();
                 if cache.len() >= UNREACHABLE_COMPONENT_CACHE_CAP {
                     if let Some(dead) = cache.iter().position(|e| {
-                        let joined = e.joined.as_ref();
-                        e.rules.strong_count() == 0
-                            || e.grid.strong_count() == 0
-                            || joined.is_some_and(|zones| zones.strong_count() == 0)
+                        let trips = e.trips.as_ref();
+                        e.grid.strong_count() == 0
+                            || trips.is_some_and(|trips| trips.joined.strong_count() == 0)
                     }) {
                         cache.remove(dead);
                     } else {

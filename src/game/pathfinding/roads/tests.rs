@@ -78,6 +78,9 @@ fn ground_without_a_road_is_known_on_the_next_board_too() {
     assert_eq!(other.route_step(ours, to, 0), None);
     other.found_city_for(0, (3, 13), None);
     assert_eq!(other.route_step(ours, to, 0), None);
+    // As a seat plans, on its own copy of the rules.
+    Rules::edit(&mut other.rules);
+    assert_eq!(other.route_step(ours, to, 0), None);
     assert_eq!(searches(), before, "nobody looks for a road again");
     assert!(g.route_step(theirs, to, 0).is_some(), "its own border");
     assert_eq!(g.route_step(ours, to, 0), None);
