@@ -206,7 +206,7 @@ class Names(unittest.TestCase):
     def test_each_player_has_its_level_and_maker(self):
         with tempfile.TemporaryDirectory() as folder:
             players = table(Path(folder)).players
-        self.assertTrue(players[0].startswith("Lv 4 (Prince) CIVVIS LeapOfFaith 2026"), players[0])
+        self.assertEqual(players[0], "Lv 4 (Prince) CIVVIS LeapOfFaith 20261230")
         self.assertEqual(players[1], "Lv 6 (Emperor) RHAI v5.227 Beta")
 
     def test_the_winner_is_read_from_the_result(self):

@@ -246,7 +246,11 @@ class Table:
         self.check_lobby(runs[0] / "hotseat.log")
         self.rival = rival or self.release(first.get("rival_mods_active") or first.get("rival_mods") or [])
         self.revision = str(first.get("revision") or "")
-        day = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cs", self.revision or "HEAD"], capture_output=True, text=True).stdout.strip()
+        # The renderer may be many revisions newer than the game.
+        day = ""
+        if self.revision:
+            day = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cs", self.revision],
+                                 capture_output=True, text=True).stdout.strip()
         self.day = (day or str(first.get("started") or "")[:10]).replace("-", "")
         names = {int(seat): name for seat, name in (table.get("names") or {}).items()}
         self.handles = {p: names.get(p, self.agents[p].title()).removeprefix("CIVVIS ") for p in self.seats}
