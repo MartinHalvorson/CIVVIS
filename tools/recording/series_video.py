@@ -184,6 +184,21 @@ def camera(runs, films, spans):
     return gaps, frozen, changes, brief
 
 
+def opening_panels(start: float, ready: float, board: dict, captions: dict[float, dict]):
+    """Keep the first complete board on screen, with each caption at its own time."""
+    if ready <= start:
+        return
+    # The mixer uses the first panel all the way back to the cut. An order
+    # that starts later needs a clear frame before it, even on turn one.
+    visible = {start: {"orders": None, "notices": None, "mind": None}}
+    for when, fields in sorted(captions.items()):
+        if when >= ready:
+            break
+        visible[max(start, when)] = fields
+    for when, fields in visible.items():
+        yield when, {**board, **fields}
+
+
 def pieces(spans, films, panels, gaps=()):
     """Spans of wall time as pieces of the films, each with the panels that show in it."""
     out = []
@@ -1683,6 +1698,7 @@ def main() -> int:
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
         waiting = set(table.seats)                                   # the first picture has every CIVVIS seat's board
+        early_captions = {}
         orders = notices = mind = None
         for at in moments:
             # Even a short preview needs the same first complete board as the film.
@@ -1703,10 +1719,15 @@ def main() -> int:
                 if event["kind"] == "state":
                     waiting.discard(seat)
             if waiting:
+                if at in changes or at in brief or at in turns or at in rounds:
+                    early_captions[at] = {"orders": orders, "notices": notices, "mind": mind}
                 continue
             new = board.turn not in first_at
             first_at.setdefault(board.turn, at)
             shot = board.shot()
+            if not panels:
+                for when, panel in opening_panels(spans[0][0], at, shot, early_captions):
+                    put(when, panel)
             story.note(shot)
             if new and board.turn % RECAPS == 0:
                 recaps.append((at, {**about, **story.recap(board.turn, board.turn - RECAPS, board.news)}))
