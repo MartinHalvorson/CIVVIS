@@ -67,8 +67,7 @@ impl AdvancedAi {
                 best = Some((dominated, converted, faith.to_owned()));
             }
         }
-        let threat = best.map(|(_, _, faith)| faith);
-        threat
+        best.map(|(_, _, faith)| faith)
     }
 
     /// `safe_adopted_counterfaith`, and under `counterfaith-leaves-two-holdouts`
