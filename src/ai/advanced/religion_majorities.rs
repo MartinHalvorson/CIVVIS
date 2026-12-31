@@ -287,7 +287,10 @@ impl AdvancedAi {
             return false;
         }
         let converted = Self::religion_campaign_has_converted_civ(g, city.owner, religion);
-        if converted {
+        // Every spreader asks this of every city.
+        let about = ("needs no foreign spread", city.id, city.owner, religion);
+        let detail = crate::reasoning::Level::Detail;
+        if converted && self.journal().wants_first(detail, about) {
             think!(self.journal(), Faith, Detail,
                 "{} needs no foreign spread", city.name;
                 "religion-finishes-majorities: civilization {} already follows {}",
@@ -332,7 +335,7 @@ impl AdvancedAi {
 
     /// [`Self::religion_target_war_allowed`] for a caller that asks it of city after city.
     /// Whether the wars are open to the corps is the same for every owner, and takes a look
-    /// at every city there is.
+    /// at every city there is. Each owner is judged once.
     pub(super) fn religion_targets<'a>(
         &'a self,
         g: &'a Game,
@@ -340,7 +343,7 @@ impl AdvancedAi {
         religion: &'a str,
     ) -> impl Fn(usize) -> bool + 'a {
         let wars_are_open = std::cell::OnceCell::new();
-        move |owner| {
+        let allowed = move |owner: usize| {
             if !g.is_at_war(pid, owner) {
                 return true;
             }
@@ -349,6 +352,20 @@ impl AdvancedAi {
                 && target.is_major()
                 && !g.same_team(pid, owner)
                 && *wars_are_open.get_or_init(|| self.religion_wars_are_open(g, pid, religion))
+        };
+        // A bit for each owner that was asked about, and one for each that is allowed.
+        let (asked, open) = (std::cell::Cell::new(0u64), std::cell::Cell::new(0u64));
+        move |owner| {
+            let Some(bit) = 1u64.checked_shl(owner as u32) else {
+                return allowed(owner);
+            };
+            if asked.get() & bit == 0 {
+                asked.set(asked.get() | bit);
+                if allowed(owner) {
+                    open.set(open.get() | bit);
+                }
+            }
+            open.get() & bit != 0
         }
     }
 
