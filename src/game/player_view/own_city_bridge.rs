@@ -13,8 +13,9 @@ pub(super) struct OwnCityBridge<'a> {
     pid: usize,
     /// The board's split of the luxuries' Amenities between the cities.
     luxuries: BTreeMap<u32, i64>,
-    /// The two may count the Trading Posts on a route differently.
-    walks_posts: bool,
+    /// The cities whose Trade Routes may pay them otherwise in the view: those another
+    /// player's route ends in, and those that send one the two may read differently.
+    routed: Vec<u32>,
     /// Where the Temple of Artemis stands and how far it reaches, if only the
     /// board or only the view knows of it.
     unshared_temple: Option<(Pos, i32)>,
@@ -72,13 +73,27 @@ impl<'a> OwnCityBridge<'a> {
             }
             _ => return None,
         };
+        // The view has the player's own routes alone, and of the cities they go to only what
+        // the player knows. A route between two of its own cities is the same on both, but
+        // for the Trading Posts on its way.
+        let mut routed = Vec::new();
+        for route in &board.routes {
+            if route.owner != pid {
+                routed.push(route.dest);
+            }
+            if board.cities.owner_of(route.origin) == Some(pid)
+                && (walks_posts || view.cities.owner_of(route.dest) != Some(pid))
+            {
+                routed.push(route.origin);
+            }
+        }
         Some(Self {
             board,
             pid,
             luxuries: luxuries
                 .cloned()
                 .unwrap_or_else(|| board.luxury_split_in_memo(pid)),
-            walks_posts,
+            routed,
             unshared_temple,
             encampments_pay: board.encampments_pay_the_land(pid),
             same_tiles: RefCell::new(vec![0; board.map.tiles.len().div_ceil(64)]),
@@ -165,18 +180,10 @@ impl<'a> OwnCityBridge<'a> {
             && self.routes_pay_the_same(view, cid)
     }
 
-    /// Whether the routes from, to and through `cid` give it the same on both. The view
-    /// has the player's own routes alone, and of the cities they go to only what the player
-    /// knows. A route between two of its own cities is the same on both, but for the posts.
+    /// Whether the routes from, to and through `cid` give it the same on both.
     fn routes_pay_the_same(&self, view: &Game, cid: u32) -> bool {
-        let (board, pid) = (self.board, self.pid);
-        let beyond = |route: &TradeRoute| {
-            (route.dest == cid && route.owner != pid)
-                || (route.origin == cid
-                    && (self.walks_posts || view.cities.owner_of(route.dest) != Some(pid)))
-        };
-        board.passing_routes_pay_as_on(view, cid)
-            && (!board.routes.iter().any(beyond) || board.routes_pay_as_on(view, cid))
+        self.board.passing_routes_pay_as_on(view, cid)
+            && (!self.routed.contains(&cid) || self.board.routes_pay_as_on(view, cid))
     }
 
     /// Whether `seen` is `tile` as its city's owner sees it. A resource the
