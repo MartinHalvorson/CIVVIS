@@ -75,6 +75,10 @@ fn logged_writes_and_off_board_sites_use_the_general_comparison() {
     let tiles = g.map.tiles.values().copied().collect();
     g.map.tiles.replace_tiles_in_order(tiles);
     assert_eq!(atlas.plots_near_sites(&ground, &g), Some(vec![pos]));
+    // The same number of cells does not establish the row stride.
+    std::mem::swap(&mut g.map.width, &mut g.map.height);
+    assert!(atlas.plots_near_sites(&ground, &g).is_none());
+    std::mem::swap(&mut g.map.width, &mut g.map.height);
     atlas.growth.insert(&g.map, (-20, -20), 1.0);
     assert!(atlas.plots_near_sites(&ground, &g).is_none());
     let changed = ground.changed_plots(&g, None, Some(&atlas)).unwrap();

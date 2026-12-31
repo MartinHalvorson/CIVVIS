@@ -3721,6 +3721,11 @@ impl SettlementAtlas {
         {
             return None;
         }
+        // Equal area and room for the far corner imply equal dimensions.
+        tiles.index_of(crate::hex::offset_to_axial(
+            g.map.width - 1,
+            g.map.height - 1,
+        ))?;
 
         // A hex step changes each offset coordinate by at most one.
         // Group plots in squares as wide as the farthest read. A site's
@@ -3732,28 +3737,32 @@ impl SettlementAtlas {
         let after = tiles.values().as_slice();
         let across = (width / SIDE).max(1);
         let mut near = vec![false; (height.div_ceil(SIDE) + 2) * across];
-        for (y, row) in slots.chunks_exact(width).enumerate() {
-            for (x, &i) in row.iter().enumerate() {
-                let i = i as usize;
-                if before[i].pos != after[i].pos {
-                    return None;
-                }
-                // Empty slots hold this NaN. Any other bit pattern, even
-                // another NaN, can only enlarge the region we check.
-                if self.growth.by_slot[i].to_bits() == f64::NAN.to_bits()
-                    && self.values.by_slot[i].to_bits() == f64::NAN.to_bits()
-                {
-                    continue;
-                }
-                let c = (x / SIDE).min(across - 1);
-                let left = if c == 0 { across - 1 } else { c - 1 };
-                let right = if c + 1 == across { 0 } else { c + 1 };
-                // One padding row above and one below.
-                for r in y / SIDE..y / SIDE + 3 {
-                    near[r * across + left] = true;
-                    near[r * across + c] = true;
-                    near[r * across + right] = true;
-                }
+        // Scores and tiles share an index. Only a nonempty slot needs
+        // its offset coordinates.
+        for (i, (old, new)) in before.iter().zip(after).enumerate() {
+            if old.pos != new.pos {
+                return None;
+            }
+            // Empty slots hold this NaN. Any other bit pattern, even
+            // another NaN, can only enlarge the region we check.
+            if self.growth.by_slot[i].to_bits() == f64::NAN.to_bits()
+                && self.values.by_slot[i].to_bits() == f64::NAN.to_bits()
+            {
+                continue;
+            }
+            let (x, y) = crate::hex::axial_to_offset(new.pos.0, new.pos.1);
+            if tiles.index_of(new.pos) != Some(i) {
+                return None;
+            }
+            let c = (x as usize / SIDE).min(across - 1);
+            let left = if c == 0 { across - 1 } else { c - 1 };
+            let right = if c + 1 == across { 0 } else { c + 1 };
+            // One padding row above and one below.
+            let row = y as usize / SIDE;
+            for r in row..row + 3 {
+                near[r * across + left] = true;
+                near[r * across + c] = true;
+                near[r * across + right] = true;
             }
         }
         let mut changed = Vec::new();
