@@ -1,5 +1,6 @@
-"""The heap is binary. Any byte can precede a digit in a Lua string."""
+"""Binary strings and numeric operands in the Workshop planner's Lua."""
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -8,7 +9,46 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
-from test_workshop_planner import LUA  # noqa: E402
+from test_workshop_planner import (  # noqa: E402
+    Builder, I64, LUA, ROOT, TOOLS, compare_pages, finish, get, i32, put,
+)
+
+
+class NumberOperands(unittest.TestCase):
+    # Functions with enough distinct literals to cross Lua's constant limit.
+    prefix = "".join(f"v=(v+{i})%2^32\n" for i in range(1000, 1300))
+    tail = "v=(v+4)%2^32\nif v>=256 then v=v-256 end\n" * 30
+
+    def test_keep_signs_exponents_and_live_registers(self):
+        head = "L[1][3]=function(m,r,p)\n"
+        other = "a=-0\nb=1.5e-4\nc=1e+4\nd=4.25\ne=2^4\nka=m[49]\n"
+        code = head + "local v=p\n" + self.prefix + other + self.tail + "return v\nend\n"
+        out = planner._compact(code)
+        self.assertNotIn("v=(v+4)%2^32", out)
+        self.assertIn("=2^32,256,4\n", out)
+        self.assertIn(other.replace("]\n", "]"), out)
+        self.assertNotIn("local a,", out)
+        self.assertEqual(out, planner._compact(code))
+
+    def test_skip_small_tables_full_registers_and_binary_data(self):
+        head = "F[1]=function(m,v)\n"
+        many = "local " + ",".join(f"q{i}" for i in range(148)) + "\n"
+        end = "return v\nend\n"
+        for body in (self.tail * 5, many + self.prefix + self.tail):
+            code = head + body + end
+            self.assertEqual(planner.local_numbers(code), code)
+        literal = head + self.prefix + self.tail + 'return "4+4"\nend\n'
+        self.assertEqual(planner._compact(literal), literal)
+
+    @TOOLS
+    def test_wrapping_arithmetic_after_the_constant_table_fills(self):
+        module = Builder()
+        body = b"".join(get(0) + i32(n) + b"\x6a" + put(0) for n in [*range(1000, 1300), *([4] * 90)])
+        root = module.add(ROOT, I64, [], body + get(0) + b"\xad")
+        cases = [0, 1, 2**31, 2**32 - 1, 2**32 - sum(range(1000, 1300)) - 4]
+        requests = [(0, struct.pack("<II", root + 1, x) + bytes(24)) for x in cases]
+        _, pages = compare_pages(finish(module), requests)
+        self.assertIn("=2^32,4\n", pages["CivvisPlanner0000.lua"])
 
 
 class Literals(unittest.TestCase):

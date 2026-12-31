@@ -3157,8 +3157,8 @@ fn rival_economy_reaches_the_rival_seat_and_survives_sync() {
         for cid in game.player_city_ids(1) {
             total.add(game.city_yields(cid));
         }
-        if let Some(adjustment) = game.observed_yield_adjustments.get(&1) {
-            total.add(*adjustment);
+        if let Some(adjustment) = game.yield_correction(1) {
+            total.add(adjustment);
         }
         total
     };
@@ -3186,7 +3186,7 @@ fn rival_economy_reaches_the_rival_seat_and_survives_sync() {
     state.rivals[0].faith_per_turn = f64::NAN;
     state.rivals[0].gold = -1.0;
     mirror.sync(&snapshot, &state, 0);
-    assert!(mirror.game.observed_yield_adjustments.get(&1).is_none());
+    assert!(!mirror.game.has_yield_correction(1));
     assert_eq!(mirror.game.players[1].gold, 530.0);
 }
 
@@ -3220,7 +3220,7 @@ fn rival_yields_are_summed_again_after_the_host_reports_growth() {
         }
         sum.add(game.player_yield_extras(1));
         sum.add(game.arena_side_yields(1));
-        let correction = game.observed_yield_adjustments[&1];
+        let correction = game.yield_correction(1).unwrap();
         assert_eq!(correction.science, 41.5 - sum.science);
         assert_eq!(correction.culture, 23.25 - sum.culture);
         assert_eq!(correction.faith, 8.0 - sum.faith);
@@ -6082,8 +6082,8 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
         for cid in game.player_city_ids(seat) {
             total.add(game.city_yields(cid));
         }
-        if let Some(adjustment) = game.observed_yield_adjustments.get(&seat) {
-            total.add(*adjustment);
+        if let Some(adjustment) = game.yield_correction(seat) {
+            total.add(adjustment);
         }
         total.add(game.player_yield_extras(seat));
         total
@@ -10369,8 +10369,9 @@ fn an_enemy_city_under_fog_stays_on_the_board() {
     );
 }
 
-/// The rebuilt board keeps what each seat explored, and what our own seat remembers of
-/// cities. What a rival would remember is worked out for nobody: only seat 0 plans here.
+/// The rebuilt board keeps what our own seat explored and what it remembers of cities. What
+/// a rival would have seen or remember is worked out for nobody: only seat 0 plans here, and
+/// the host never says what the others have explored. Whom they have met stays.
 #[test]
 fn only_the_seat_that_plans_remembers_cities_on_a_rebuilt_board() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -10403,7 +10404,8 @@ fn only_the_seat_that_plans_remembers_cities_on_a_rebuilt_board() {
     let theirs = game.cities.values().find(|city| city.owner == 1).unwrap();
     assert!(game.players[0].remembered_cities.contains_key(&theirs.id));
     assert!(game.players[1].remembered_cities.is_empty());
-    assert!(game.players[1].explored.contains(&theirs.pos));
+    assert!(game.players[0].explored.contains(&theirs.pos));
+    assert!(game.players[1].explored.is_empty());
     assert!(game.players[1].met.contains(&0) && game.players[0].met.contains(&1));
 }
 

@@ -310,7 +310,7 @@ impl AdvancedAi {
                 sum.culture += y.culture;
                 sum.science += y.science;
             }
-            if let Some(y) = g.observed_yield_adjustments.get(&seat) {
+            if let Some(y) = g.yield_correction(seat) {
                 sum.culture += y.culture;
                 sum.science += y.science;
             }

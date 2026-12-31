@@ -2530,6 +2530,21 @@ impl Game {
         (shared, full)
     }
 
+    /// Only a garrison amenity can change the city's current income. Loyalty
+    /// uses its own stamp and still reads the formation. Runtime modifiers
+    /// can carry effects outside the table of policy cards.
+    pub(super) fn garrison_can_pay_amenities(&self, pid: usize) -> bool {
+        let owner = &self.players[pid];
+        !owner.attached_modifiers.is_empty()
+            || (owner.anarchy_turns == 0 && !owner.policies.is_empty() && {
+                let effects = &TerrainFlagsTable::get(&self.rules).policy_has_garrison_amenity;
+                owner
+                    .policies
+                    .iter()
+                    .any(|p| effects.get(p.id() as usize).copied().unwrap_or(false))
+            })
+    }
+
     fn resolve_owner_rates_stamp(
         &self,
         other: usize,
@@ -2560,16 +2575,7 @@ impl Game {
         let need_garrison = if player_unchanged {
             prev.unwrap().need_garrison
         } else {
-            let owner = &self.players[other];
-            !owner.attached_modifiers.is_empty()
-                || (owner.anarchy_turns == 0 && !owner.policies.is_empty() && {
-                    let garrison_pol =
-                        &TerrainFlagsTable::get(&self.rules).policy_has_garrison_amenity;
-                    owner
-                        .policies
-                        .iter()
-                        .any(|p| garrison_pol.get(p.id() as usize).copied().unwrap_or(false))
-                })
+            self.garrison_can_pay_amenities(other)
         };
         let (player_stamp, per_city_player_stamp) = if player_unchanged {
             let p = prev.unwrap();

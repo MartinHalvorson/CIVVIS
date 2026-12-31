@@ -48,16 +48,18 @@ impl AdvancedAi {
 
     /// Culture a turn as `g` shows it. A seat plans on its own view, which leaves
     /// out a rival's unseen cities and holds what they make in
-    /// `observed_yield_adjustments`: without that a rival reads too low.
+    /// `Game::yield_correction`: without that a rival reads too low.
     fn empire_culture(g: &Game, pid: usize) -> f64 {
+        if let Some(told) = g.told_yields(pid).and_then(|told| told.culture) {
+            return told;
+        }
         let _memo = g.query_memo();
         g.player_city_ids(pid)
             .into_iter()
             .map(|cid| g.city_yields(cid).culture)
             .sum::<f64>()
             + g.player_yield_extras(pid).culture
-            + g.observed_yield_adjustments
-                .get(&pid)
+            + g.yield_correction(pid)
                 .map_or(0.0, |adjustment| adjustment.culture)
     }
 }

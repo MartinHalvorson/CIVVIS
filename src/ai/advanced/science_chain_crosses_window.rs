@@ -84,7 +84,7 @@ impl AdvancedAi {
                 && rival.is_major()
                 && !g.shares_the_win(pid, rival.id)
                 && g.has_met(pid, rival.id)
-                && (Self::science_denial_pad(g, pid, rival.id).is_some()
+                && (Self::known_pads(g, pid, rival.id).next().is_some()
                     || (g.world_era >= ROCKETRY_RACE_WORLD_ERA
                         && Self::rocketry_race_public_techs(g, rival.id)
                             >= ours + SCIENCE_THREAT_TECH_LEAD))

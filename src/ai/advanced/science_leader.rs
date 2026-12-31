@@ -52,10 +52,12 @@ use crate::game::Game;
 impl AdvancedAi {
     /// A seat's Science a turn: its cities, its player-level extras, and the
     /// host's correction for that seat. On the live board a rival's cities
-    /// are rebuilt from what we have seen, and its public Science figure
-    /// lands in `observed_yield_adjustments` as the difference, so the sum is
-    /// the host's figure.
+    /// are rebuilt from what we have seen, and its public Science figure is
+    /// the answer as the host told it (`Game::told_yields`).
     pub(crate) fn seat_science_per_turn(g: &Game, seat: usize) -> f64 {
+        if let Some(told) = g.told_yields(seat).and_then(|told| told.science) {
+            return told;
+        }
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         g.player_city_ids(seat)
@@ -63,8 +65,7 @@ impl AdvancedAi {
             .map(|city| g.city_yields(city).science)
             .sum::<f64>()
             + g.player_yield_extras(seat).science
-            + g.observed_yield_adjustments
-                .get(&seat)
+            + g.yield_correction(seat)
                 .map_or(0.0, |adjustment| adjustment.science)
     }
 }

@@ -53,7 +53,7 @@ impl AdvancedAi {
             if g.is_at_war(pid, rival.id) {
                 return false;
             }
-            if g.has_met(pid, rival.id) && g.observed_yield_adjustments.contains_key(&rival.id) {
+            if g.has_met(pid, rival.id) && g.has_yield_correction(rival.id) {
                 let theirs = Self::seat_science_per_turn(g, rival.id);
                 lagging |= theirs.is_finite() && theirs >= SCIENCE_GAP * ours;
             }
