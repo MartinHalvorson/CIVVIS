@@ -313,7 +313,8 @@ impl Game {
         let tunnels = tunnels_arc.as_deref();
         // A trip through the mountains is one step however long it is, so where there are
         // tunnels the way to one and on from another may be shorter than the way across.
-        let goal = self.map.tiles.index_of(to);
+        let via_tunnel =
+            tunnels.map(|tunnels| tunnels.fewest_steps_to(self.map.tiles.index_of(to), range));
         let at_home = self.road_level_for(unit.owner) + self.satrapies_road_level(unit.owner);
         let per_tile = if at_home >= 4 {
             PER_TILE_WITH_MODERN_ROADS
@@ -323,12 +324,9 @@ impl Game {
         let from_the_goal = self.map.ruler(to);
         let ahead = |index: usize| {
             let across = (from_the_goal.to(tiles[index].pos) - range).max(0);
-            let steps = match tunnels {
-                None => across,
-                Some(tunnels) => {
-                    across.min(goal.map_or(1, |goal| tunnels.fewest_steps(index, goal, range)))
-                }
-            };
+            let steps = via_tunnel
+                .as_ref()
+                .map_or(across, |steps| across.min(steps(index)));
             steps as u32 * per_tile
         };
         // The Movement a unit has where a night ends, ashore and aboard, once it was asked.
@@ -449,7 +447,7 @@ impl Game {
                 }
             };
             let beside = neighbors.as_slice();
-            let exits = tunnels.map(|tunnels| self.ways_through(tunnels, unit, at));
+            let exits = tunnels.and_then(|tunnels| self.tunnel_exits(tunnels, unit, at));
             let exits = exits.as_deref().unwrap_or_default();
             let known_prices = prices_from[at];
             for way in 0..beside.len() + exits.len() {
