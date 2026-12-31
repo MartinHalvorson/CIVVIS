@@ -398,6 +398,7 @@ impl Game {
                 break;
             }
             let steps = roads.reached[at].steps + 1;
+            let previous = roads.reached[at].before;
             let used = if spent < day { spent } else { spent % day };
             let left = if used == 0 { 0 } else { day - used };
             let night = spent + left;
@@ -442,6 +443,14 @@ impl Game {
                 };
                 let known_price = known_prices % PRICES;
                 known_prices /= PRICES;
+                // The price word advances even for the edge we came in on.
+                // Its other end was reached before this step, and its best
+                // time can only have improved since. Skip that record read.
+                if index == previous as usize && previous != NONE {
+                    debug_assert_eq!(roads.reached[index].search, search);
+                    debug_assert!(roads.reached[index].spent < spent + least_step);
+                    continue;
+                }
                 let there = &roads.reached[index];
                 let known = there.search == search;
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
