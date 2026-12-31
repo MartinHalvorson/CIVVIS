@@ -23,6 +23,10 @@ pub(in crate::game) struct TurnRecord {
     others: u64,
     /// `Game::detection_mark`, if a unit in sight of these passes has to be detected to be seen.
     detection: Option<u64>,
+    /// Every tile where a unit on record was last seen, while there are `units` of them on
+    /// record. Whoever else writes one down adds it.
+    posts: TileBits,
+    units: usize,
 }
 
 impl TurnRecord {
@@ -143,7 +147,12 @@ impl Game {
                 changed.push(unit.clone());
             }
         };
+        let posts = last
+            .filter(|last| last.units == seat.turn_units.len())
+            .map(|last| &last.posts);
+        let mut may_be_gone = posts.is_none();
         for index in visible.iter_except(known) {
+            may_be_gone |= posts.is_some_and(|posts| posts.contains(index));
             let here = self.occ.get_index(index).iter();
             here.filter_map(|uid| self.units.get(uid))
                 .filter(|unit| unit.air_patrol_pos.is_none())
@@ -154,7 +163,8 @@ impl Game {
                 .filter(|unit| unit.air_patrol_pos.is_some_and(is_new))
                 .for_each(&mut write_down);
         }
-        let gone: Vec<u32> = (seat.turn_units.iter())
+        let on_record = may_be_gone.then(|| seat.turn_units.iter());
+        let gone: Vec<u32> = (on_record.into_iter().flatten())
             .filter(|(_, unit)| is_new(seen_at(unit)))
             .filter(|(id, _)| {
                 !self.units.get(id).is_some_and(|unit| {
@@ -165,6 +175,10 @@ impl Game {
             .collect();
 
         let detection = detects.get().then(|| self.detection_mark());
+        let knows_posts = posts.is_some();
+        let mut new_posts: Vec<usize> = (changed.iter())
+            .filter_map(|unit| tiles.index_of(seen_at(unit)))
+            .collect();
         if !changed.is_empty() || !gone.is_empty() {
             let units = self.players.sight_mut(pid).memory().turn_units;
             for id in &gone {
@@ -176,7 +190,19 @@ impl Game {
             self.remembered_under
                 .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
         }
+        let on_record = &self.players[pid].turn_units;
+        if !knows_posts {
+            let place = |unit: &Unit| self.map.tiles.index_of(seen_at(unit));
+            new_posts = on_record.values().filter_map(place).collect();
+        }
         let record = &mut Arc::make_mut(&mut self.remembered_under[pid]).turn_record;
+        record.units = on_record.len();
+        if !knows_posts {
+            record.posts = TileBits::with_capacity(self.map.tiles.len());
+        }
+        for index in new_posts {
+            record.posts.insert(index);
+        }
         if stood {
             record.ground.union_with_span(visible, span.0, span.1);
         } else {
