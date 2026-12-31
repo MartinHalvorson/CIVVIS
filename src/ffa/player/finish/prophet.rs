@@ -33,7 +33,7 @@ impl Choice {
         pid: usize,
         orders: &[Order],
     ) -> Option<Order> {
-        if !self.seeking_prophet
+        if !self.faith_opening
             || v.turn > 55
             || !v.effective_victory_conditions().religious
             || !v.great_person_class_earnable(pid, "prophet")

@@ -145,6 +145,11 @@ The postgame field records are for analysis only.
   still has no religion, no pending Prophet and no Prophet points per
   turn, check whether Culture has become competitive. Otherwise return
   to Science if enabled. Confirm a switch five turns later.
+* **Check whether the religion has spread abroad.** From turn 70
+  through 85, an early founder without a foreign majority can switch
+  to Culture if the same cultural and economic tests below pass twice.
+  A foreign majority counts even if the founding empire itself follows
+  a different religion. Keep pursuing Religion if Culture is weak.
 * **Compare investments.** From turn 40 through 85, a peaceful player with enough
   Production and at least three contacts can leave Science before
   tourists or converts accumulate. Look for a rival who is at least

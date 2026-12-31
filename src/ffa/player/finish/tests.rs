@@ -123,7 +123,7 @@ fn early_orders_wait_for_open_slots_and_stop_after_the_first_foundation() {
     use super::super::Action;
     let mut g = ridges();
     let choice = Choice {
-        seeking_prophet: true,
+        faith_opening: true,
         ..Default::default()
     };
     let mut v = g.player_decision_view(0);
@@ -268,7 +268,7 @@ fn a_failed_opening_can_recover_without_abandoning_a_prophet_or_a_founder() {
         v.players[0].prophet_pending = pending;
         let mut ai = AdvancedAi::targeting(Religion);
         let mut choice = Choice {
-            seeking_prophet: opening,
+            faith_opening: opening,
             ..Default::default()
         };
         for turn in [50, 55, 60] {
@@ -281,6 +281,41 @@ fn a_failed_opening_can_recover_without_abandoning_a_prophet_or_a_founder() {
             );
         }
     }
+}
+
+#[test]
+fn a_stalled_founder_can_use_faith_for_a_competitive_cultural_finish() {
+    use civvis::game::GameOptions;
+    let mut g = Game::new_with(GameOptions::new(4, 42, 28, 33021, 250, 0));
+    g.players[0].met.extend([1, 2, 3]);
+    g.players[0].religion = Some("buddhism".into());
+    let mut v = g.player_decision_view(0);
+    let table = Trends::default().read(&v, 0);
+    let mut r = v.victory_races(0, 0);
+    r.domestic_tourists = 28;
+    r.rival_domestic = 25;
+    let choose = |v: &Game, r: &VictoryRaces, culture| {
+        fallback(
+            v,
+            0,
+            &table,
+            r,
+            &EmpireReading {
+                production: 160.,
+                science: 55.,
+                culture,
+                ..Default::default()
+            },
+        )
+    };
+    v.turn = 65;
+    assert_eq!(choose(&v, &r, 80.), None);
+    v.turn = 70;
+    assert_eq!(choose(&v, &r, 30.), None);
+    assert_eq!(choose(&v, &r, 80.), Some(Culture));
+    // The empire itself does not yet follow its founder.
+    r.converted_civs = 1;
+    assert_eq!(choose(&v, &r, 80.), None);
 }
 
 #[test]

@@ -13,7 +13,7 @@ mod prophet;
 pub(super) struct Choice {
     reviewed: Option<u32>,
     pending: Option<(VictoryTarget, u32)>,
-    seeking_prophet: bool,
+    faith_opening: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -32,7 +32,7 @@ impl Choice {
     ) {
         if ai.forced_target_player().is_some() {
             self.pending = None;
-            self.seeking_prophet = false;
+            self.faith_opening = false;
             return;
         }
         let Some(ours) = table.get(&pid) else { return };
@@ -54,7 +54,7 @@ impl Choice {
             })
             .min();
         let current = ai.victory_target();
-        self.seeking_prophet &= current == Some(Religion) && v.players[pid].religion.is_none();
+        self.faith_opening &= current == Some(Religion);
         let r = v.victory_races(pid, 0);
         let routes = if urgent || v.turn >= 40 {
             routes(v, pid, ours, limit, &r)
@@ -79,7 +79,9 @@ impl Choice {
                         None
                     }
                 }
-                Some(Religion) if self.seeking_prophet => fallback(v, pid, table, &r),
+                Some(Religion) if self.faith_opening && v.turn >= 55 => {
+                    fallback(v, pid, table, &r, &v.empire_reading(pid))
+                }
                 _ => None,
             };
             target.map(|target| (target, false))
@@ -87,7 +89,7 @@ impl Choice {
             None
         };
         if let Some(target) = self.confirm(v.turn, proposal) {
-            self.seeking_prophet = target == Religion && v.turn <= 40;
+            self.faith_opening = target == Religion && v.turn <= 40;
             ai.retarget(target);
         }
     }
@@ -200,33 +202,43 @@ fn open_faith(
     false
 }
 
-// A promising site can go unbuilt. Before sinking more turns into the
-// opening, check for a real source of Prophet points. The ordinary planner
-// already handles exhaustion of the global Prophet pool.
+// Check whether the opening has produced Prophet points or a foreign
+// majority. The ordinary planner handles exhaustion of the Prophet pool.
 fn fallback(
     v: &Game,
     pid: usize,
     table: &BTreeMap<usize, Finish>,
     r: &VictoryRaces,
+    us: &EmpireReading,
 ) -> Option<VictoryTarget> {
-    if v.turn < 55
-        || v.players[pid].prophet_pending
-        || v.great_person_points_per_turn(pid)
-            .get("prophet")
-            .is_some_and(|&rate| rate > 0.)
+    let player = &v.players[pid];
+    if player.prophet_pending {
+        return None;
+    }
+    if let Some(faith) = player.religion.as_deref() {
+        // Expansion takes time. If it stalls at home, a strong Culture
+        // economy can still spend the Faith on tourism. One majority
+        // may already be abroad even if the home empire is divided.
+        let home = usize::from(v.civ_follows_religion(pid, faith));
+        if v.turn < 70 || r.converted_civs > home {
+            return None;
+        }
+    } else if v
+        .great_person_points_per_turn(pid)
+        .get("prophet")
+        .is_some_and(|&rate| rate > 0.)
     {
         return None;
     }
     let enabled = v.effective_victory_conditions();
-    let us = v.empire_reading(pid);
     if enabled.culture
         && table.len() >= 4
         && us.production >= 1.5 * f64::from(v.turn)
-        && Field::read(v, pid, table, r, &us).favors_culture(v.turn, r, &us)
+        && Field::read(v, pid, table, r, us).favors_culture(v.turn, r, us)
     {
         return Some(Culture);
     }
-    enabled.science.then_some(Science)
+    (player.religion.is_none() && enabled.science).then_some(Science)
 }
 
 #[derive(Default)]
