@@ -12,7 +12,7 @@ index bd6d2fa3c1..c63084e940 100644
  pub use native_settlement_loyalty::NativeSettlementPressure;
  use serde::{Deserialize, Serialize};
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 62237084f7..8f61fd85fd 100644
+index 62237084f7..3efe60e84e 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
 @@ -690,6 +690,55 @@ fn public_rate_audit_enabled() -> bool {
@@ -62,9 +62,9 @@ index 62237084f7..8f61fd85fd 100644
 +    }
 +}
 +
-+fn mixed(what: impl std::fmt::Debug) -> u64 {
++fn mixed(what: impl serde::Serialize) -> u64 {
 +    let mut h = StampMix::new(1);
-+    h.bytes(format!("{what:?}").as_bytes());
++    h.bytes(serde_json::to_string(&what).expect("a stamp part").as_bytes());
 +    h.finish()
 +}
 +
@@ -77,9 +77,9 @@ index 62237084f7..8f61fd85fd 100644
                  let csig = ch.finish();
 +                let mut faith = StampMix::new(7);
 +                if need_follower_counts {
-+                    faith.bytes(format!("{:?}{}", c.pressure, c.atheist_pressure).as_bytes());
++                    faith.u64(mixed((&c.pressure, c.atheist_pressure.to_bits())));
 +                } else {
-+                    faith.bytes(format!("{:?}", self.city_religion(c)).as_bytes());
++                    faith.u64(mixed(self.city_religion(c)));
 +                }
 +                let project = matches!(c.queue.first(), Some(Item::Project { .. }));
 +                why::saw(1, u64::from(cid), csig, vec![
