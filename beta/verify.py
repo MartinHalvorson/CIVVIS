@@ -1229,13 +1229,14 @@ def check_engine_deltas(lane: Lane) -> None:
         if hashlib.sha256(packed).hexdigest()[:16] != found.group(2) or gzip.decompress(packed)[:4] != b"CVD1":
             raise Refused(f"the engine difference from {held[:16]} is not the file its address names")
         named.add(file.name)
-    named |= check_engine_starts(lane, table, folder)
+    named |= check_engine_starts(lane, table, folder) | check_engine_firsts(lane, table, folder)
     if named != {path.name for path in folder.glob("*.bin.gz")}:
         raise Refused("the lane carries engine differences its shim does not name")
-    if table:
+    if named:
         index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
         if index.get("engine") != lane.digest("civvis.wasm") or set(index.get("deltas", {})) != set(table):
             raise Refused("the engine differences' index is not this lane's")
+    check_past_engines(folder)
 
 
 def check_engine_starts(lane: Lane, deltas: dict, folder: pathlib.Path) -> set[str]:
@@ -1266,6 +1267,50 @@ def check_engine_starts(lane: Lane, deltas: dict, folder: pathlib.Path) -> set[s
         if not str(halves.get("first")).endswith(f"?v={starts['versions'][0]}"):
             raise Refused("the engine's starts are not of the first part the shim names")
     return named
+
+
+def check_engine_firsts(lane: Lane, deltas: dict, folder: pathlib.Path) -> set[str]:
+    """The names of the differences to the engine's first part alone, for a
+    browser whose engine is some days old: each is the file its address names,
+    for an engine there is no whole difference from, and what they make is the
+    first part the lane has. A shim from before 2026-12-31's evening knows of
+    none."""
+    if "ENGINE_FIRSTS" not in lane.shim:
+        return set()
+    firsts = lane.shim_table("ENGINE_FIRSTS", "the published shim does not state its engine's first parts once") or {}
+    named = set()
+    for held, (version, size) in firsts.get("from", {}).items():
+        file = folder / f"{held}.first.bin.gz"
+        if not re.fullmatch(r"[0-9a-f]{16}", held) or any(whole.startswith(held) for whole in deltas) or not file.is_file():
+            raise Refused(f"the first part's difference from {held} is not where the shim says")
+        packed = file.read_bytes()
+        sent = gzip.decompress(packed)
+        if hashlib.sha256(packed).hexdigest()[:16] != version or sent[:4] != b"CVD1" or len(sent) != size:
+            raise Refused(f"the first part's difference from {held} is not the file its address names")
+        named.add(file.name)
+    if firsts:
+        halves = lane.shim_table("ENGINE_HALVES", "a difference to an engine's first part, and no parts") or {}
+        if not str(halves.get("first")).endswith(f"?v={firsts['version']}"):
+            raise Refused("the differences to the first part alone are not to the one the shim names")
+    return named
+
+
+def check_past_engines(folder: pathlib.Path) -> None:
+    """The older engines a lane carries for the next build to take its
+    differences from: each is the engine it is named for, and there is no
+    other. A lane from before 2026-12-31's evening has none."""
+    index = folder / "index.json"
+    engines = json.loads(index.read_text(encoding="utf-8")).get("engines", {}) if index.is_file() else {}
+    for held, told in engines.items():
+        file = folder / f"{held[:16]}.engine.gz"
+        if told.get("file") != file.name or not file.is_file():
+            raise Refused(f"the older engine {held[:16]} is not where the index says")
+        packed = file.read_bytes()
+        if (hashlib.sha256(packed).hexdigest()[:16] != told.get("v")
+                or hashlib.sha256(gzip.decompress(packed)).hexdigest() != held):
+            raise Refused(f"the older engine {held[:16]} is another")
+    if {f"{held[:16]}.engine.gz" for held in engines} != {path.name for path in folder.glob("*.engine.gz")}:
+        raise Refused("the lane carries older engines its index does not name")
 
 
 #: What the shim calls the parts, in the order they are fetched.
