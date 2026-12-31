@@ -1467,6 +1467,13 @@ impl CityKeepsakes {
         ]
     }
 
+    /// Whether [`Self::luxuries`] can have any: for a caller that asks city by
+    /// city, since hardly any city keeps one.
+    #[inline]
+    pub fn may_keep_luxuries(&self) -> bool {
+        (self.jeans | self.perfume | self.cosmetics | self.toys) != 0 || self.sent_home != [None; 2]
+    }
+
     /// The luxuries kept here, with the copies of each.
     pub fn luxuries(&self) -> impl Iterator<Item = (Name, i32)> {
         [

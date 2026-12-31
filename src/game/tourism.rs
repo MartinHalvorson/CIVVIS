@@ -500,6 +500,10 @@ struct GwSlotsBoardEntry {
     last_use: u32,
 }
 
+/// An empire's Great Work slots by city, and [`count_gw_slot_pools`] of them.
+pub(in crate::game) type GreatWorkSlots = (Arc<Vec<(u32, String)>>, [usize; 7]);
+
+/// Slots for relics, music, art, artifacts, writing, any kind and religious art.
 #[inline]
 fn count_gw_slot_pools(slots: &[(u32, String)]) -> [usize; 7] {
     let mut c = [0usize; 7];
@@ -1293,13 +1297,48 @@ impl Game {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn great_work_slots(&self, pid: usize) -> Vec<(u32, String)> {
-        self.memo
-            .gw_slots
-            .remembered(pid, || self.great_work_slots_arc(pid).as_ref().clone())
+        self.great_work_slots_kept(pid).0.as_ref().clone()
     }
 
-    fn great_work_slots_cached(&self, pid: usize) -> (Arc<Vec<(u32, String)>>, [usize; 7]) {
+    /// A player's Great Work slots, kept for as long as the questions of a scope last.
+    fn great_work_slots_kept(&self, pid: usize) -> GreatWorkSlots {
+        (self.memo.gw_slots).remembered(pid, || self.great_work_slots_cached(pid))
+    }
+
+    /// Whether `pid` can house what it holds after `change` more works of each kind.
+    /// Typed slots are exclusive except that Art and Religious Art share museum slots;
+    /// universal slots absorb only the remaining overflow, artifacts excepted
+    /// (`GreatWork_ValidSubTypes`).
+    pub(super) fn great_works_fit_after(&self, pid: usize, change: impl Fn(&str) -> i32) -> bool {
+        let ([art, artifact, music, relic, religious_art, writing], _) =
+            Self::standard_great_work_counts(&self.players[pid]);
+        let after = |kind: &str, held: usize| held as i32 + change(kind);
+        let art = after("art", art) + after("religious_art", religious_art);
+        let writing = after("writing", writing);
+        let artifact = after("artifact", artifact);
+        let music = after("music", music);
+        let relic = after("relic", relic);
+        if [art, writing, artifact, music, relic]
+            .iter()
+            .any(|&count| count < 0)
+        {
+            return false;
+        }
+        let (_, slots) = self.great_work_slots_kept(pid);
+        let [for_relics, for_music, for_art, for_artifacts, for_writing, any, for_religious_art] =
+            slots.map(|slots| slots as i32);
+        let over = |count: i32, slots: i32| (count - slots).max(0);
+        over(artifact, for_artifacts) == 0
+            && over(art, for_art + for_religious_art)
+                + over(writing, for_writing)
+                + over(music, for_music)
+                + over(relic, for_relics)
+                <= any
+    }
+
+    fn great_work_slots_cached(&self, pid: usize) -> GreatWorkSlots {
         if let Some(key) = self.gw_slots_board_key(pid) {
             let tag = key.tag();
             let set_idx = (key.pid.wrapping_mul(0x9E37_79B9) ^ (key.sig as usize)) & 31;
@@ -1384,7 +1423,7 @@ impl Game {
     /// its `String` slot kinds on every query.
     fn with_great_work_slots<R>(&self, pid: usize, f: impl FnOnce(&[(u32, String)]) -> R) -> R {
         if let Some(slots) = self.memo.gw_slots.peek(&pid) {
-            return f(&slots);
+            return f(&slots.0);
         }
         let slots = self.great_work_slots_arc(pid);
         f(&slots)
@@ -1470,10 +1509,10 @@ impl Game {
         // Multipliers choose which slot gets a work, never total capacity.
         let [s_relic, s_music, s_art, s_artifact, s_writing, s_any, s_religious] =
             if let Some(slots) = self.memo.gw_slots.peek(&pid) {
-                if slots.is_empty() {
+                if slots.0.is_empty() {
                     return false;
                 }
-                count_gw_slot_pools(&slots)
+                slots.1
             } else {
                 let (slots, slot_counts) = self.great_work_slots_cached(pid);
                 if slots.is_empty() {
