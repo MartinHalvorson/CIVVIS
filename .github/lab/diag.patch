@@ -1,12 +1,20 @@
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 51a4bd426e..482bed612f 100644
+index 51a4bd426e..7fd2f56d7e 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -2406,6 +2406,86 @@ impl Game {
+@@ -2406,6 +2406,97 @@ impl Game {
          h.u64(player_stamp);
          let mut shared_h = h;
          shared_h.u64(shared_cities_stamp);
-+        if self.turn >= 110 && self.query_memo.public_city_rates.borrow().look != 0 {
++        if self.turn >= 110 {
++            let look = self.query_memo.public_city_rates.borrow().look != 0;
++            let kind = if look {
++                "view"
++            } else if other == self.current {
++                "own"
++            } else {
++                "board"
++            };
 +            thread_local! {
 +                static LAST: RefCell<BTreeMap<(usize, usize), Vec<u64>>> = const { RefCell::new(BTreeMap::new()) };
 +            }
@@ -75,13 +83,16 @@ index 51a4bd426e..482bed612f 100644
 +            ];
 +            LAST.with(|last| {
 +                let mut last = last.borrow_mut();
-+                if let Some(old) = last.insert((self.current, other), parts.clone()) {
++                if let Some(old) = last.insert(
++                    (if look { self.current } else { usize::MAX }, other),
++                    parts.clone(),
++                ) {
 +                    let moved: Vec<&str> = (old.iter().zip(&parts).zip(names))
 +                        .filter(|((old, now), _)| old != now)
 +                        .map(|(_, name)| name)
 +                        .collect();
 +                    if !moved.is_empty() {
-+                        eprintln!("MOVED {} {}", u8::from(owner.is_minor), moved.join(","));
++                        eprintln!("MOVED {kind} {}", moved.join(","));
 +                    }
 +                }
 +            });
@@ -89,3 +100,33 @@ index 51a4bd426e..482bed612f 100644
          // A deal reaches a city only by the Luxuries it is dealt, and those are compared
          // for each city.
          h.u64(ctx.deals_stamp[other].finish());
+@@ -2539,6 +2630,29 @@ impl Game {
+             let kept = kept.into_iter().flat_map(|entry| &entry.per_city);
+             out_city_sigs.extend(kept.map(|&(cid, sig, _, _)| (cid, sig)));
+         }
++        if self.turn >= 110 {
++            let cache = self.query_memo.public_city_rates.borrow();
++            let look = cache.look != 0;
++            let kind = if look {
++                "view"
++            } else if other == self.current {
++                "own"
++            } else {
++                "board"
++            };
++            let had = cache.entries.get(other).and_then(Option::as_ref);
++            let same = had.map_or(0, |had| {
++                (had.per_city.iter().zip(&*out_city_sigs))
++                    .filter(|(had, now)| had.1 == now.1)
++                    .count()
++            });
++            eprintln!(
++                "RATE {kind} full{} shared{} cities {same}/{}",
++                u8::from(full_hit),
++                u8::from(shared_hit),
++                out_city_sigs.len()
++            );
++        }
+         if full_hit {
+             let prev = prev.unwrap();
+             if prev.player_fast_key != player_fast_key || prev.cities_gen_key != cities_gen_key {
