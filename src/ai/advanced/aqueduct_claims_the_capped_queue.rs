@@ -201,15 +201,8 @@ impl AdvancedAi {
         item: &Item,
         at_major_war: bool,
     ) -> bool {
-        if Self::live_gp_cultural_building_commitment(g, pid, cid, item) {
-            return false;
-        }
-        let remaining =
-            g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
-        if remaining <= g.city_yields(cid).production {
-            return false;
-        }
-        match item {
+        // What the item is comes first: the city's yields cost far more to ask for.
+        let may_wait = match item {
             Item::Unit { unit } => match g.rules.units.get(unit) {
                 Some(spec) if spec.class == "military" => !at_major_war,
                 Some(_) => *unit == "scout",
@@ -259,7 +252,12 @@ impl AdvancedAi {
                     .contains(&family)
             }
             _ => false,
-        }
+        };
+        let remaining =
+            || g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
+        may_wait
+            && !Self::live_gp_cultural_building_commitment(g, pid, cid, item)
+            && remaining() > g.city_yields(cid).production
     }
 
     /// Higher-tier cultural buildings that Aqueduct and Neighborhood housing

@@ -115,6 +115,15 @@ impl Game {
         if self.units_need_no_resource(pid) {
             return -self.strategic_stockpile(pid, resource);
         }
+        let shortage = || self.count_strategic_shortage(pid, resource);
+        // A trace of what the policy cards are asked has to see every question.
+        if self.query_memo.policy_reads_on.get() {
+            return shortage();
+        }
+        self.memo.shortage.remembered((pid, resource), shortage)
+    }
+
+    fn count_strategic_shortage(&self, pid: usize, resource: Name) -> f64 {
         let unit = self
             .rules
             .units

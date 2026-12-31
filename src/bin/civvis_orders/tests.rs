@@ -2753,7 +2753,8 @@ fn a_general_leading_the_army_is_not_about_to_rush_production() {
 /// A Workshop rival looks at a turn up to three times. A later look keeps the queues and
 /// the hint of the look before, as a simulated seat does. A new turn, another city, an
 /// idle queue or one the rival did not choose has production planned again, and the
-/// ladder's seat plans it in every look.
+/// ladder's seat plans it in every look. A rival goes by a named plan or, in a new
+/// Single Player game, by a plain victory on a seat that the computer plays.
 #[test]
 fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
     let (snapshot, state) = production_board();
@@ -2765,10 +2766,10 @@ fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
     let look = |ai: &mut civvis::ai::AdvancedAi,
                 memory: &mut DecisionMemory,
                 state: &StateSnapshot,
-                rival: bool| {
+                roster_plan: bool| {
         let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, state, 2, 1, 500, 0);
         let arm = DecisionArm {
-            roster_plan: rival,
+            roster_plan,
             ..default_decision_arm()
         };
         let reply = decide(&mut mirror, ai, &snapshot, state, arm, memory);
@@ -2780,16 +2781,18 @@ fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
         let (made, hinted) = (ordered("produce"), ordered("produce_next"));
         (reply, made, hinted)
     };
-    for rival in [true, false] {
+    for (roster_plan, computer) in [(true, true), (false, true), (false, false)] {
+        let rival = roster_plan || computer;
         let mut ai = civvis::ai::AdvancedAi::new();
         ai.enable_live_bridge();
         let mut memory = DecisionMemory::default();
         let mut state = settled.clone();
+        state.seat.computer = computer;
         let mut hints = 0;
         // Looks at one turn until the queue, the research and the civic have settled.
         for frame in 0..4 {
             state.frame = frame;
-            let (reply, made, hinted) = look(&mut ai, &mut memory, &state, rival);
+            let (reply, made, hinted) = look(&mut ai, &mut memory, &state, roster_plan);
             carry_out(&reply, &mut state);
             hints += usize::from(hinted);
             assert!(frame > 0 || !ai.kept_its_production(), "the first look");
@@ -2833,10 +2836,10 @@ fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
                 last_look: memory.last_look.clone(),
                 ..DecisionMemory::default()
             };
-            look(&mut ai, &mut memory, &other, true);
+            look(&mut ai, &mut memory, &other, roster_plan);
             assert!(!ai.kept_its_production(), "{what}");
         }
-        look(&mut ai, &mut memory, &state, true);
+        look(&mut ai, &mut memory, &state, roster_plan);
         assert!(ai.kept_its_production(), "the same look once more");
     }
 }

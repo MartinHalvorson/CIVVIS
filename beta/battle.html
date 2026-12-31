@@ -570,7 +570,7 @@
   .bt-ws-head b { color: #fff; font-size: 14px; font-weight: 800; line-height: 1.25; }
   .bt-ws-ico { width: 18px; height: 18px; margin-left: auto; flex: none; color: #73cfff; opacity: 0.9; }
   .bt-ws-step b { color: #fff; }
-  .bt-statuses { display: grid; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: #afc6d8; line-height: 1.4; }
+  .bt-statuses { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: #afc6d8; line-height: 1.4; }
   .bt-statuses li { display: grid; grid-template-columns: 98px minmax(0, 1fr); align-items: start; gap: 8px; }
   .bt-stat-pill {
     display: inline-block; justify-self: start; padding: 2px 8px; border-radius: 999px;
@@ -710,7 +710,7 @@
   }
   .bt-counter b { color: var(--gold); font-size: 11.5px; letter-spacing: 0.03em; text-transform: uppercase; }
   @media (max-width: 639px) { .bt-proof, .bt-roster { grid-template-columns: minmax(0, 1fr); } }
-  .bt-workshop .bt-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
+  .bt-workshop .bt-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 12px 0 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
   .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; font-weight: 600; }
   .bt-workshop .bt-check a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .bt-workshop .bt-sep { color: #5f86a4; }
@@ -746,6 +746,8 @@
   }
   .bt-ai-help { grid-column: 1 / -1; margin-top: 6px; border-top: 1px solid #355b78; }
   .bt-ai-help + .bt-ai-help { margin-top: -10px; }
+  .bt-ai-help[open] { padding-bottom: 14px; }
+  .bt-ai-help:last-child[open] { padding-bottom: 2px; }
   .bt-ai-help summary { padding: 12px 0; color: #91d8ff; font: 700 14px/1.45 var(--sans); cursor: pointer; }
   .bt-ai-help[open] summary { margin-bottom: 8px; }
   .bt-ai-help summary:hover { color: #fff; }
@@ -1252,7 +1254,7 @@ CIVVIS AI fix</a>
           <li><b>SwingVote</b> <em>Diplomacy</em> <span>Courts city-states, banks Diplomatic Favor, and contests World Congress votes and Statue of Liberty.</span> <small class="bt-counter"><b>Counterplay:</b> Check diplomatic standings before voting — Statue of Liberty is worth four points in Gathering Storm.</small></li>
           <li><b>SiegeTheDay</b> <em>Domination</em> <span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span> <small class="bt-counter"><b>Counterplay:</b> Scout capital approaches, protect ranged defenders behind walls, and deny safe airbases late.</small></li>
         </ul>
-        <p class="bt-bonus-note">Watching older videos? <b>LeapOfFaith</b> was formerly HolyRoller, <b>CultureShock</b> was TouristTrap, <b>HammerTime</b> was ProdMaxxer, and <b>MoonshotFactory</b> was MoonshotMaven.</p>
+        <p class="bt-bonus-note">Older names: <b>LeapOfFaith</b> (formerly HolyRoller), <b>CultureShock</b> (TouristTrap), <b>HammerTime</b> (ProdMaxxer), and <b>MoonshotFactory</b> (MoonshotMaven).</p>
       </details>
       <details class="bt-ai-help" id="bonus-levels">
         <summary>Difficulty and AI bonuses</summary>
