@@ -10,6 +10,7 @@ use crate::rules::{
     TOURISM_BOMB_DISTRICT_PREFIX, TOURISM_BOMB_IMPROVEMENT_PREFIX,
 };
 use std::cell::{OnceCell, RefCell};
+use std::ops::Bound;
 
 /// What promotions add, by the place they name.
 type OnPlaces<'a> = Vec<(&'a str, f64)>;
@@ -34,8 +35,8 @@ pub(crate) struct BandShow<'a> {
     pub(super) nature_levels: f64,
     /// What Goes to 11 adds for each civilization in earshot, in percent.
     pub(super) nearby_pct: f64,
-    /// `false` only where it is known that the band has not played anywhere yet.
-    pub(super) may_have_played: bool,
+    /// The stages the band has played, or `None` where that was not looked up.
+    played: Option<Vec<Pos>>,
     career: OnceCell<f64>,
     /// What a visitor from each host is worth, by one weighing or the other.
     race: RefCell<Vec<(usize, f64)>>,
@@ -66,22 +67,46 @@ impl<'a> BandShow<'a> {
             plays_in_nature: g.promotion_effect(band, crate::name!("rock_nature_venue")) > 0.0,
             nature_levels: g.promotion_effect(band, crate::name!("rock_nature_levels")),
             nearby_pct: g.promotion_effect(band, crate::name!("rock_nearby_tourism_pct")),
-            may_have_played: true,
+            played: None,
             career: OnceCell::new(),
             race: RefCell::default(),
             bar: RefCell::default(),
         }
     }
 
-    /// For a whole tour: whether the band has played at all is asked now, and each stage
-    /// spared the question if it has not.
+    /// For a whole tour: where the band has played is looked up now, once for all stages.
     fn on_tour(g: &'a Game, pid: usize, band: &'a Unit) -> Self {
-        let concerts = format!("rock_concert:{}:", band.id);
-        let mut counted = g.players[pid].counters.iter();
         Self {
-            may_have_played: counted.any(|(key, _)| key.starts_with(&concerts)),
+            played: Some(stages_played(&g.players[pid].counters, band.id)),
             ..Self::at_a_glance(g, band)
         }
+    }
+
+    /// Whether the band can have a concert on `tile` at all, by what stands there: `false`
+    /// only where [`Game::venue_for_show`] finds no stage. Four plots in five abroad are
+    /// farms, mines and woods, and this tells them apart without a look at their city.
+    pub(crate) fn can_play_on(&self, tile: &Tile) -> bool {
+        tile.wonder.is_some()
+            || tile.district.is_some()
+            || (self.plays_in_nature && (tile.feature.is_some() || tile.improvement.is_some()))
+            || tile.improvement.is_some_and(|improvement| {
+                !tile.pillaged && paid_at(&self.improvement_tourism, improvement.as_str()) > 0.0
+            })
+    }
+
+    /// Whether the band has played at `position`: it plays a stage once.
+    pub(super) fn has_played(&self, g: &Game, pid: usize, position: Pos) -> bool {
+        let Some(played) = &self.played else {
+            return g.band_already_played_at(pid, self.band.id, position);
+        };
+        let has = played.contains(&position);
+        debug_assert_eq!(
+            has,
+            g.band_already_played_at(pid, self.band.id, position),
+            "the concerts of band {} were misread at {position:?}",
+            self.band.id
+        );
+        has
     }
 
     /// The Tourism the band can still earn after this stage.
@@ -98,6 +123,20 @@ impl<'a> BandShow<'a> {
     pub(super) fn bar_factor(&self, g: &Game, pid: usize, host: usize) -> f64 {
         kept(&self.bar, host, || g.rock_concert_bar_factor(pid, host))
     }
+}
+
+/// Where the band `uid` has played, by the counters `rock_concert:<band>:<x>,<y>`.
+fn stages_played(counters: &Counters, uid: u32) -> Vec<Pos> {
+    let concerts = format!("rock_concert:{uid}:");
+    let from = (Bound::Included(concerts.as_str()), Bound::Unbounded);
+    (counters.side(&concerts).range::<str, _>(from))
+        .map_while(|(key, &count)| Some((key.strip_prefix(concerts.as_str())?, count)))
+        .filter(|&(_, count)| count > 0)
+        .filter_map(|(stage, _)| {
+            let (x, y) = stage.split_once(',')?;
+            Some((x.parse().ok()?, y.parse().ok()?))
+        })
+        .collect()
 }
 
 fn kept(hosts: &RefCell<Vec<(usize, f64)>>, host: usize, ask: impl FnOnce() -> f64) -> f64 {
@@ -151,3 +190,6 @@ impl Game {
         self.tour_bar_value(&self.band_on_tour(pid, uid)?, pid, position)
     }
 }
+
+#[cfg(test)]
+mod tests;

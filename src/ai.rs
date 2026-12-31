@@ -8047,16 +8047,17 @@ impl BasicAi {
         let Some(show) = g.band_on_tour(pid, uid) else {
             return Vec::new();
         };
+        let can_play_on = |tile: &crate::world::Tile| show.can_play_on(tile);
         if self.bands_draw_from_the_bar {
-            Self::rock_band_career_ranking(g, uid, lengths, |position| {
+            Self::rock_band_career_ranking(g, uid, lengths, can_play_on, |position| {
                 g.tour_bar_value(&show, pid, position)
             })
         } else if self.band_plays_its_stage {
-            Self::rock_band_career_ranking(g, uid, lengths, |position| {
+            Self::rock_band_career_ranking(g, uid, lengths, can_play_on, |position| {
                 g.tour_stage_value(&show, pid, position)
             })
         } else {
-            Self::rock_band_tour_ranking(g, pid, uid, lengths, |position| {
+            Self::rock_band_tour_ranking(g, pid, uid, lengths, can_play_on, |position| {
                 g.tour_ai_value(&show, pid, position)
             })
         }
@@ -8181,7 +8182,7 @@ impl BasicAi {
     #[cfg(test)]
     fn rock_band_tour_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
         let value_at = |position| g.rock_concert_ai_value(pid, uid, position);
-        Self::rock_band_tour_ranking(g, pid, uid, &g.route_lengths(uid), value_at)
+        Self::rock_band_tour_ranking(g, pid, uid, &g.route_lengths(uid), |_| true, value_at)
             .first()
             .copied()
     }
@@ -8191,6 +8192,7 @@ impl BasicAi {
         pid: usize,
         uid: u32,
         lengths: &RouteLengths,
+        can_play_on: impl Fn(&crate::world::Tile) -> bool,
         value_at: impl Fn(Pos) -> Option<f64>,
     ) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
@@ -8216,11 +8218,7 @@ impl BasicAi {
             let Some(cid) = tile.owner_city else {
                 continue;
             };
-            if tile.district.is_none()
-                && tile.wonder.is_none()
-                && tile.improvement.is_none()
-                && tile.feature.is_none()
-            {
+            if !can_play_on(tile) {
                 continue;
             }
             let is_foreign_major = if !foreign_cids_overflow {
@@ -8263,9 +8261,13 @@ impl BasicAi {
     /// fifteen turns is off the table.
     #[cfg(test)]
     pub(crate) fn rock_band_stage_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_career_ranking(g, uid, &g.route_lengths(uid), |position| {
-            g.rock_concert_stage_value(pid, uid, position)
-        })
+        Self::rock_band_career_ranking(
+            g,
+            uid,
+            &g.route_lengths(uid),
+            |_| true,
+            |position| g.rock_concert_stage_value(pid, uid, position),
+        )
         .first()
         .copied()
     }
@@ -8275,9 +8277,13 @@ impl BasicAi {
     /// [`Game::tour_bar_value`].
     #[cfg(test)]
     pub(crate) fn rock_band_bar_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_career_ranking(g, uid, &g.route_lengths(uid), |position| {
-            g.rock_concert_bar_value(pid, uid, position)
-        })
+        Self::rock_band_career_ranking(
+            g,
+            uid,
+            &g.route_lengths(uid),
+            |_| true,
+            |position| g.rock_concert_bar_value(pid, uid, position),
+        )
         .first()
         .copied()
     }
@@ -8286,6 +8292,7 @@ impl BasicAi {
         g: &Game,
         uid: u32,
         lengths: &RouteLengths,
+        can_play_on: impl Fn(&crate::world::Tile) -> bool,
         value_at: impl Fn(Pos) -> Option<f64>,
     ) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
@@ -8312,11 +8319,7 @@ impl BasicAi {
             let Some(cid) = tile.owner_city else {
                 continue;
             };
-            if tile.district.is_none()
-                && tile.wonder.is_none()
-                && tile.improvement.is_none()
-                && tile.feature.is_none()
-            {
+            if !can_play_on(tile) {
                 continue;
             }
             if let Some(pid) = owner {
