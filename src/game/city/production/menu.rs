@@ -252,7 +252,6 @@ impl<'a> Menu<'a> {
                         .is_some_and(|spec| game.unlocked(self.pid, &spec.tech, &spec.civic))
                     && is_open_here()
                     && !game.wonder_built_name(wonder)
-                    && !game.exp_was_given(self.pid, wonder)
                     && game.wonder_sites(self.cid, &wonder).contains(&pos)
             }
             Item::Repair { repair, pos } => {

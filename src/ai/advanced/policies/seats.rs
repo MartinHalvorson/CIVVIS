@@ -498,6 +498,15 @@ impl AdvancedAi {
         {
             return true;
         }
+        // EXPERIMENT: see `Deck::liberalism_by_coin`.
+        if deck.liberalism_by_coin
+            && card == "liberalism"
+            && slot == "economic"
+            && !matches!(current, "rationalism" | "five_year_plan")
+            && !deck.leads_out_of_the_drain(current)
+        {
+            return true;
+        }
         let ranks_after = deck.ranks_after(current, claim.rank);
         // `merchant-confederation-earns-its-slot-2`: the
         // paying card takes a diplomatic seat from a wanted

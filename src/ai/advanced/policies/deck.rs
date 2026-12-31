@@ -73,6 +73,8 @@ pub(super) struct Deck {
     pub(super) upkeep: UpkeepRelief,
     /// Liberalism would repair two short cities now.
     pub(super) liberalism_repairs: bool,
+    /// EXPERIMENT: Liberalism may take a wanted card's Economic seat.
+    pub(super) liberalism_by_coin: bool,
     /// God-King is what stands between the empire and its pantheon.
     pub(super) pantheon: bool,
     /// Revelation in the Prophet race or Machiavellianism in a space race.
@@ -423,6 +425,7 @@ impl AdvancedAi {
         self.relieve_the_upkeep(g, now, &mut deck);
         self.keep_the_multipliers(g, now, &mut deck);
         self.repair_the_amenities(g, now, &mut deck);
+        self.exp_liberalism_leads(g, now, &mut deck);
         self.slot_the_held_art(g, now, &mut deck);
         self.add_the_cards_of_the_age(g, now, &mut deck);
         self.answer_the_races(g, now, &mut deck);
@@ -446,6 +449,27 @@ impl AdvancedAi {
         self.protect_empire_yield_cards(g, now, &mut deck);
         deck.protected = deck.cards.iter().copied().collect();
         deck
+    }
+
+    /// EXPERIMENT: by coin Liberalism leads while three cities would stand below five
+    /// Amenities without it. The Science plan does not name the card, and its repair
+    /// above waits for a deficit. See `game/exp_gifts.rs`.
+    fn exp_liberalism_leads(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
+        if !g.players[now.pid].counters.contains_key("exp_lib") {
+            return;
+        }
+        let _memo = g.query_memo();
+        let card = crate::name!("liberalism");
+        let from_it = i64::from(g.players[now.pid].policies.contains(&card));
+        let short = |cid: &&u32| {
+            let city = &g.cities[*cid];
+            g.city_has_active_specialty_districts(city, 1)
+                && g.city_amenity_surplus(city) - from_it < 5
+        };
+        if now.cities.iter().filter(short).take(3).count() >= 3 {
+            deck.lead_with("liberalism");
+            deck.liberalism_by_coin = true;
+        }
     }
 
     fn raw_district_adjacency_total(g: &Game, cities: &[u32], family: &str) -> f64 {

@@ -32,7 +32,11 @@
 //! - bits 16 to 23: one Wonder each, with all it pays, in the capital on the turn a
 //!   good seat could end it ([`WONDERS`]). The others may still build it.
 //!
-//! This version deals only bits 11, 13 and 15. A seat with bit 11 now has the league's
+//! - bit 24, Liberalism: no gift. The card leads the deck once it is known, while three
+//!   cities would stand below five Amenities without it.
+//! - bit 25, Science: twelve a turn from turn 40 to turn 80, to price it.
+//!
+//! This version deals only bits 24 and 25. The one before dealt bits 11, 13 and 15. A seat with bit 11 now has the league's
 //! swap offers on every turn, and does not repeat a swap that was refused within
 //! [`REFUSAL_LASTS`] turns; one with bit 15 takes Drama and Poetry right after its
 //! first government.
@@ -106,14 +110,6 @@ impl Game {
         }
     }
 
-    /// Whether `pid` was given `wonder`, and so has no use for building it.
-    pub(in crate::game) fn exp_was_given(&self, pid: usize, wonder: Name) -> bool {
-        self.player_city_ids(pid).into_iter().any(|id| {
-            let city = &self.cities[&id];
-            city.wonders.get(&wonder) == Some(&city.pos)
-        })
-    }
-
     fn exp_gift_bits(&self, pid: usize) -> u64 {
         if self.planning_role != PlanningRole::Off
             || !self.players[pid].is_major()
@@ -124,8 +120,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only the swaps, the duplicates and the Library are dealt in this version.
-        (x ^ (x >> 31)) & (2048 | 8192 | 32768)
+        // Only Liberalism and the early Science are dealt in this version.
+        (x ^ (x >> 31)) & (3 << 24)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -241,6 +237,16 @@ impl Game {
                 told.insert(format!("{whose}:{wonder}"), 1.0);
             }
         }
+        for id in self.player_city_ids(pid) {
+            let city = &self.cities[&id];
+            for (district, _) in city.districts.iter() {
+                let family = self.district_family(*district);
+                *told.entry(format!("n:{family}")).or_insert(0.0) += 1.0;
+            }
+            for building in &city.buildings {
+                *told.entry(format!("n:{building}")).or_insert(0.0) += 1.0;
+            }
+        }
         told.insert("idle_luxuries".to_string(), idle);
         told.insert("idle_duplicates".to_string(), idle_dupes);
         // Luxuries it could swap away today, and the kinds it could get for them.
@@ -281,6 +287,7 @@ impl Game {
             (13, "exp_dupes"),
             (14, "exp_scout"),
             (15, "exp_librule"),
+            (24, "exp_lib"),
         ] {
             if bits >> bit & 1 == 1 && !self.players[pid].counters.contains_key(name) {
                 self.players[pid].counters.insert(name.to_string(), 1);
@@ -346,6 +353,9 @@ impl Game {
             let place = self.cities.get_mut(&city).unwrap();
             place.wonders.insert(wonder, pos);
             self.apply_wonder_completion_effects(pid, city, &wonder, pos, &spec);
+        }
+        if given(25) && (40..=80).contains(&self.turn) && self.players[pid].research.is_some() {
+            self.players[pid].research_progress += 12.0;
         }
         if given(7) && self.turn == 8 && self.players[pid].pantheon.is_none() {
             let price = self.pantheon_faith_cost();
