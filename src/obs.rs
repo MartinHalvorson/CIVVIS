@@ -876,7 +876,7 @@ fn game_stats_json(g: &Game) -> Value {
     turns.sort_unstable();
     turns.dedup();
     let column = |turn: u32| turns.binary_search(&turn).ok();
-    let mut players: BTreeMap<u16, [Vec<Value>; 6]> = BTreeMap::new();
+    let mut players: BTreeMap<u16, [Vec<Value>; 7]> = BTreeMap::new();
     for row in rows {
         let Some(index) = column(row.turn) else {
             continue;
@@ -895,13 +895,15 @@ fn game_stats_json(g: &Game) -> Value {
         for (line, figure) in series.iter_mut().zip(figures) {
             line[index] = json!(figure.round() as i64);
         }
+        // `null` all the way for a game whose record was begun without it.
+        series[6][index] = json!(row.score);
     }
     json!({
         "turns": turns,
-        "players": players.into_iter().map(|(player, [science, culture, production, faith, gold, cities])| json!({
+        "players": players.into_iter().map(|(player, [science, culture, production, faith, gold, cities, score])| json!({
             "id": player,
             "science": science, "culture": culture, "production": production,
-            "faith": faith, "gold": gold, "cities": cities,
+            "faith": faith, "gold": gold, "cities": cities, "score": score,
         })).collect::<Vec<_>>(),
     })
 }
@@ -2153,8 +2155,8 @@ pub(crate) fn empire_output(g: &Game, pid: usize) -> crate::rules::Yields {
     for cid in g.player_city_ids(pid) {
         output.add(g.city_yields(cid));
     }
-    if let Some(adjustment) = g.observed_yield_adjustments.get(&pid) {
-        output.add(*adjustment);
+    if let Some(adjustment) = g.yield_correction(pid) {
+        output.add(adjustment);
     }
     output.add(g.player_yield_extras(pid));
     // An arena grants Gold and Science to the side rather than to a

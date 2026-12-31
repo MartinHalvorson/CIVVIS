@@ -1,5 +1,14 @@
 # Watching the CIVVIS seats play (`--watch`)
 
+> **Want to play against CIVVIS AI in Civilization VI?** You do **not** need
+> any command below. For Single Player, subscribe to the free
+> [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)) — normal Civ VI
+> rules (no modded units or balance changes), 100% offline inside Civ VI (not an
+> LLM), proven beating Lv 8 Deity with zero AI bonuses, no separate app needed.
+> This page documents the optional `--watch` mode used to record or inspect
+> Hot Seat AI turns step by step.
+
 `tools/civ6_hotseat.py --watch [SECONDS]` makes a Civilization VI hot seat game
 watchable. Every CIVVIS seat's turn is played one action at a time, from that
 seat's own view, with the camera on each action and every action named on

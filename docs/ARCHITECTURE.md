@@ -2,7 +2,7 @@
 
 > **Just want to play against CIVVIS AI in Civilization VI?** Subscribe to the
 > free **CIVVIS AI fix** Steam Workshop mod via
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) —
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/) —
 > normal Civ VI rules (no modded units or balance changes), fast deterministic
 > AI (not an LLM) running 100% offline inside Single Player, and proven beating
 > Lv 8 Deity with zero AI bonuses. This document describes the simulator and AI
@@ -87,7 +87,7 @@ CLI / HTTP server / browser / WASM / evaluation tools
   palette, the Arena Stats record between games, the turn plate's Live time
   stopwatch, and the player standings' per-city averages and heading
   explanations; all carved out of `app.js` and loaded ahead of it), `web/assets/app_launches.js` (rockets, nuclear strikes and the fallout they leave, each launch and strike played whole at the pace of the world), `web/assets/app_solid.js` (what a world with flat faces draws differently from a ball: where a direction lands on its face, which faces are in view, and the silhouette), `web/assets/app_mobius.js` (a Möbius strip world in three dimensions: an opaque band with its own ground on each side, upright at the front with its twist behind, and the Flip that rolls it over to the other side), `web/assets/app_moments.js` (sound and payoff banners, which only read
-  the turn's events, and the result card's per-civ game stats graphs drawn from
+  the turn's events, and the result card's game stats graphs, one per measure with every civ on it, drawn from
   `/state` `game_stats`), `web/assets/app_touch.js` (a finger that holds a button
   or taps a figure reads its hover; the site's other pages carry it too) and `web/assets/app_frontdoor.js`, the main menu, Create
   Game and game menu screens that only the published site shows. The site lands

@@ -46,9 +46,9 @@
   }
   a.is-primary {
     grid-column: 1 / -1;
-    border-color: rgba(215, 182, 106, 0.56);
-    background: linear-gradient(180deg, rgba(32, 62, 52, 0.86) 0%, rgba(14, 29, 24, 0.92) 100%);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(246, 228, 172, 0.22);
+    border-color: #66c0f4;
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4), 0 0 12px rgba(71, 191, 255, 0.25);
   }
   a b {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
@@ -58,13 +58,19 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
     font-size: 12.5px; line-height: 1.4; color: #adc0b6;
   }
-  a.is-primary b { font-size: 15.5px; }
-  a.is-primary span { color: #d0ddd5; }
+  a.is-primary b { font-size: 15.5px; color: #ffffff; }
+  a.is-primary span { color: #e2f1ff; }
   a:hover, a:focus-visible {
     border-color: #d7b66a; color: #fff; transform: translateY(-1px);
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(215, 182, 106, 0.22), inset 0 1px 0 rgba(246, 228, 172, 0.22);
   }
+  a.is-primary:hover, a.is-primary:focus-visible {
+    border-color: #b5e0fb;
+    background: linear-gradient(90deg, #2352d6 35%, #2480de);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44), 0 0 16px rgba(102, 192, 244, 0.45);
+  }
   a:hover b, a:focus-visible b { color: #fff4d1; }
+  a.is-primary:hover b, a.is-primary:focus-visible b { color: #ffffff; }
   a:focus-visible { outline: 2px solid #d7b66a; outline-offset: 2px; }
   @media (max-width: 559px) {
     nav { grid-template-columns: minmax(0, 1fr); }
@@ -81,9 +87,9 @@
     <p class="status">There is nothing at this address</p>
     <p class="sub">Looking for CIVVIS&#8217;s smarter, no-cheat <cite>Civilization VI</cite> AI? Choose a destination below:</p>
     <nav aria-label="CIVVIS pages">
-      <a class="is-primary" href="/battle-civvis-ai-in-civ-6/">
-        <b>Battle CIVVIS AI in Civ&nbsp;6 &#9876;&#65039;</b>
-        <span>Free offline Steam Workshop mod &#8212; normal Civ VI rules, zero hidden cheats, no app needed</span>
+      <a class="is-primary" href="/steam-mod-civvis-ai-fix/">
+        <b>Steam Mod: CIVVIS AI fix</b>
+        <span>Normal Civ VI rules, 100% offline Single Player — no extra app needed.</span>
       </a>
       <a href="/home/">
         <b>Home</b>

@@ -73,16 +73,25 @@ do
         local o, last = out/4, a+n-k
         if k<6 then
             local load8 = M.load8
-            local first = load8(m,b)
-            local p = a
+            -- JSON has a quotation mark every few bytes. Look for what follows it.
+            local skip = k>1 and load8(m,b)==34 and 1 or 0
+            local byte = load8(m,b+skip)
+            local p, work = a, 0
             while p<=last do
-                X.memchr(m,out,first,p,last-p+1)
+                X.memchr(m,out,byte,p+skip,last-p+1)
                 if m[o]==0 then return end
-                p = p+m[o+1]
-                local i = 1
+                local far = m[o+1]
+                p = p+far
+                local i = 0
                 while i<k and load8(m,p+i)==load8(m,b+i) do i=i+1 end
                 if i>=k then m[o+1]=p-a return end
                 p = p+1
+                -- `memchr` counts its work only in long runs. From one near miss
+                -- to the next is mostly a short one, so add those up here: `"gp"`
+                -- searched a whole game's log without a pause, 33 ms on an M5 Max.
+                work = work+8
+                if far<2048 then work = work+far/8 end
+                if work>=256 then M.step(m,work) work = 0 end
             end
             m[o] = 0
             return
@@ -158,9 +167,10 @@ do
     -- Most inputs start on a word boundary. Only look up a shift
     -- for a pointer that starts partway through a word.
     function X.memcmp(m,a,b,n)
+        if n==0 or a==b then return 0 end
         local ra,rb = a%4,b%4
         if ra==0 and rb==0 then
-            local i,j = a/4,b/4
+            local i,j = a*0.25,b*0.25
             while n>=4 do
                 local x,y = m[i],m[j]
                 if x~=y then
@@ -223,8 +233,13 @@ do
     -- specmap::same_bytes(a, its length, b, its length): are the texts equal?
     function X.same_bytes(m,a,n,b,k)
         if n~=k then return 0 end
+        if n==0 or a==b then return 1 end
         if a%4+b%4>0 then return X.memcmp(m,a,b,n)==0 and 1 or 0 end
-        a, b = a/4, b/4
+        a, b = a*0.25, b*0.25
+        while n>=16 do
+            if m[a]~=m[b] or m[a+1]~=m[b+1] or m[a+2]~=m[b+2] or m[a+3]~=m[b+3] then return 0 end
+            a, b, n = a+4, b+4, n-16
+        end
         while n>=4 do
             if m[a]~=m[b] then return 0 end
             a, b, n = a+1, b+1, n-4

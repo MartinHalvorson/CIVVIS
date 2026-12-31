@@ -2003,20 +2003,27 @@ pub(super) fn is_siege_shooter(g: &Game, uid: u32) -> bool {
     arm_of(g, uid) == Arm::Shooter
 }
 
-/// `siege-counts-posted-shooters`: the shooters of `force` that hold a firing
-/// post on `cid` (`.0`), and those of them whose shot goes to the walls
-/// (`.1`). See [`shooter_hits_walls`].
+/// `siege-counts-posted-shooters`: the shooters of `force` within `radius` of
+/// `cid` that hold a firing post on it (`.0`), and those of them whose shot
+/// goes to the walls (`.1`). See [`shooter_hits_walls`]. Posts go to the
+/// nearest shooter first, so one farther out takes none from these.
 pub(super) fn posted_shooters(
     g: &Game,
     pid: usize,
     cid: u32,
     force: &[u32],
+    radius: i32,
 ) -> (BTreeSet<u32>, BTreeSet<u32>) {
     let Some(city) = CityView::of(g, cid) else {
         return (BTreeSet::new(), BTreeSet::new());
     };
-    let posts = siege_posts(g, pid, &city, force, None);
-    let posted: BTreeSet<u32> = force
+    let near: Vec<u32> = force
+        .iter()
+        .copied()
+        .filter(|uid| !is_siege_shooter(g, *uid) || g.wdist(g.units[uid].pos, city.pos) <= radius)
+        .collect();
+    let posts = siege_posts(g, pid, &city, &near, None);
+    let posted: BTreeSet<u32> = near
         .iter()
         .copied()
         .filter(|uid| arm_of(g, *uid) == Arm::Shooter && posts.contains_key(uid))
@@ -2777,10 +2784,9 @@ impl AdvancedAi {
             horizon: SHOOTER_BREACH_TURNS,
             ..BreachReading::default()
         };
-        // `siege-counts-posted-shooters`: see `shooter_hits_walls`.
-        let wall_shooters = self
-            .siege_counts_posted_shooters
-            .then(|| posted_shooters(g, pid, city.id, force).1);
+        // `siege-counts-posted-shooters`: see `shooter_hits_walls`. Asked at
+        // the first shooter within `radius`: many a train has none there yet.
+        let posted = std::cell::LazyCell::new(|| posted_shooters(g, pid, city.id, force, radius));
         let mut users = false;
         for uid in force {
             let Some(unit) = g.units.get(uid) else {
@@ -2797,10 +2803,7 @@ impl AdvancedAi {
                         && Self::is_particle_beam_gdr(g, unit)
                     {
                         reading.guns += 1;
-                    } else if wall_shooters
-                        .as_ref()
-                        .is_none_or(|shooters| shooters.contains(uid))
-                    {
+                    } else if !self.siege_counts_posted_shooters || posted.1.contains(uid) {
                         reading.shooter_walls += wall_damage_per_shot_reading(
                             g,
                             *uid,
@@ -4542,7 +4545,7 @@ impl AdvancedAi {
         if !threat_near {
             return false;
         }
-        let reply = self.approach_danger(after, pid, tile, uid);
+        let reply = self.approach_danger_after(after, pid, tile, uid);
         let min_left = if taker {
             f64::from(ASSAULT_SURVIVOR_HP)
         } else {
@@ -4966,7 +4969,7 @@ impl AdvancedAi {
                 && !ring.contains(step)
                 && dry_stand(g, uid, *step)
                 && g.can_move(uid, *step)
-                && super::battle_planner::strike_danger(g, pid, *step, uid)
+                && self.danger_field(g, pid, true).danger(*step, uid)
                     < f64::from(g.units[&uid].hp) * QUEUE_DANGER_SHARE
         })
     }
@@ -4978,12 +4981,29 @@ impl AdvancedAi {
     /// defender to every gun. Live King civvis-20261001T022028Z: around
     /// walled Cairo, the guns of an 18-unit train stood three and four tiles
     /// out for the 22 turns of Invest, and the city was struck three times.
+    ///
+    /// `g` is the board this seat is acting on: its enemies' reaches come from
+    /// the kept table, see [`Self::danger_field`].
     fn approach_danger(&self, g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
-        if !self.shared_danger {
-            return super::battle_planner::strike_danger(g, pid, tile, uid);
+        self.reply_at(g, self.danger_field(g, pid, true), tile, uid)
+    }
+
+    /// [`Self::approach_danger`] on a copy of the board made to look ahead.
+    fn approach_danger_after(&self, after: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
+        let field = super::battle_planner::DangerField::on_strike_reach(after, pid);
+        self.reply_at(after, field, tile, uid)
+    }
+
+    fn reply_at(
+        &self,
+        g: &Game,
+        mut field: super::battle_planner::DangerField,
+        tile: Pos,
+        uid: u32,
+    ) -> f64 {
+        if self.shared_danger {
+            field.share(g);
         }
-        let mut field = super::battle_planner::DangerField::with_reach(g, pid, true);
-        field.share(g);
         field.rotation_danger(tile, uid)
     }
 

@@ -15,6 +15,7 @@
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use super::denial_needs_a_road::land_road;
 use super::{denial_nearest_finish, AdvancedAi, GrandStrategy, VictoryFocus, VictoryTarget};
 use crate::game::Game;
 
@@ -255,7 +256,7 @@ impl AdvancedAi {
                     ),
                     blocker: Some(blocker),
                 },
-                None if reachable_through(g, pid, rival, None, true) => clause(
+                None if land_road(g, pid, rival, |_| true) => clause(
                     "borders",
                     "has no land road (behind more than one closed border)",
                 ),
@@ -284,74 +285,11 @@ fn land_road_blocker(g: &Game, pid: usize, rival: usize) -> Option<usize> {
         .map(|player| player.id)
         .collect();
     candidates.sort_by_key_shared(|id| (g.players[*id].is_minor, *id));
-    candidates
-        .into_iter()
-        .find(|blocker| reachable_through(g, pid, rival, Some(*blocker), false))
-}
-
-/// `denial_needs_a_road`'s land search, with `opened`'s ground (or, with
-/// `all_open`, every foreign ground) read as passable.
-fn reachable_through(
-    g: &Game,
-    pid: usize,
-    rival: usize,
-    opened: Option<usize>,
-    all_open: bool,
-) -> bool {
-    let passable = |pos: crate::Pos| {
-        let Some(tile) = g.map.get(pos) else {
-            return false;
-        };
-        if !g.rules.is_passable(tile) || g.rules.is_water(tile) {
-            return false;
-        }
-        match tile
-            .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .map(|city| city.owner)
-        {
-            None => true,
-            Some(owner) => {
-                all_open
-                    || owner == pid
-                    || owner == rival
-                    || Some(owner) == opened
-                    || g.is_at_war(pid, owner)
-                    || g.has_open_borders(pid, owner)
-            }
-        }
-    };
-    let goals: BTreeSet<crate::Pos> = g
-        .player_city_ids(rival)
-        .into_iter()
-        .flat_map(|cid| {
-            let pos = g.cities[&cid].pos;
-            std::iter::once(pos).chain(g.nbrs(pos))
+    candidates.into_iter().find(|blocker| {
+        land_road(g, pid, rival, |owner| {
+            owner == *blocker || g.is_at_war(pid, owner) || g.has_open_borders(pid, owner)
         })
-        .collect();
-    if goals.is_empty() {
-        return false;
-    }
-    let mut seen: BTreeSet<crate::Pos> = BTreeSet::new();
-    let mut queue: VecDeque<crate::Pos> = VecDeque::new();
-    for cid in g.player_city_ids(pid) {
-        let pos = g.cities[&cid].pos;
-        if seen.insert(pos) {
-            queue.push_back(pos);
-        }
-    }
-    while let Some(pos) = queue.pop_front() {
-        if goals.contains(&pos) {
-            return true;
-        }
-        for next in g.nbrs(pos) {
-            if !seen.contains(&next) && passable(next) {
-                seen.insert(next);
-                queue.push_back(next);
-            }
-        }
-    }
-    false
+    })
 }
 
 /// The `blocker` city whose ground the shortest land road from our cities to

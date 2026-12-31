@@ -1,6 +1,13 @@
 # The scale of cheating, 0 to 6
 
-> **Just want to play Civ VI against fair AI?** Subscribe to **CIVVIS AI fix** on Steam via the [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) guide, then pick **Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) - No bonuses** for zero AI handicaps (see the [interactive bonus table](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)).
+> **Just want to play Civ VI against fair AI?** Subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)) — normal Civ VI
+> rules (no modded units or balance changes), fast deterministic AI (not an LLM)
+> running 100% offline inside Single Player, proven beating Lv 8 Deity with zero
+> AI bonuses. Pick **Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) - No
+> bonuses** for zero AI handicaps (see the
+> [interactive bonus table](https://civvis.ai/steam-mod-civvis-ai-fix/#bonus-levels)).
 
 ## In plain English
 
@@ -153,6 +160,16 @@ The Elo table's Scale of Cheating column shows a row's level in stars, a
 star a step (operator 2026-12-10: "lets use stars to denote cheat level"):
 none at Prince, ★★★★ at Deity. Lv 9 (★★★★★) and Lv 10 (★★★★★★) each keep a
 row above Mods. Neither is rated yet: no game has been played against them.
+
+Checking **Cheating** lists the players with bonuses and opens a check for each
+level, Lv 4 (Prince) to Lv 8 (Deity) (operator 2026-12-30; docs/ELO.md, "The
+scoreboard: non-cheating first, cheating on a check").
+
+Under **CIVVIS self-play** the six CIVVIS strategies of the table are rated
+with the bonuses of Lv 5 to Lv 8 too, from tables they play against each other
+(docs/ELO.md, "The strategies with an AI's bonuses"). Under **Firaxis play** a
+strategy gets such a row once it has played real Hot Seat games with
+`--agent-cheat-level`; none has.
 
 ## AI mods on the scale
 

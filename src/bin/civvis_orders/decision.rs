@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use civvis::ai::finishing::WarFinishingVolley;
-use civvis::ai::{AdvancedAi, HostFrameMovement, PlanReport};
+use civvis::ai::{AdvancedAi, GunResourceWant, HostFrameMovement, PlanReport};
 use civvis::game::{Action, Game};
 use civvis::hex;
 use civvis::mirror::{self, LiveMirror, Snapshot, StateSnapshot};
@@ -22,6 +22,8 @@ mod incoming_peace;
 mod plot_upkeep;
 #[path = "decision/production_focus.rs"]
 mod production_focus;
+#[path = "decision/walk_allowance.rs"]
+mod walk_allowance;
 
 /// The immutable live-arm identity. Keeping it as one value prevents a new
 /// experimental gene from growing the already busy turn-decider signature.
@@ -111,11 +113,14 @@ fn play_turn<'a>(
 
     // A Workshop rival looks at a turn up to three times. Like a simulated seat, it
     // keeps what the look before chose for the same cities, while none stands idle.
+    // Its plan can be a named one or, in a new Single Player game, a plain victory:
+    // what tells it from the ladder's seat is that the computer plays it.
     let look = Some((
         state.turn,
         state.cities.iter().map(|city| city.id).collect(),
     ));
-    ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
+    let rival = arm.roster_plan || state.seat.computer;
+    ai.expect_standing_production(rival && memory.last_look == look);
     memory.last_look = look;
 
     let mut turn = Turn::plan(
@@ -133,7 +138,7 @@ fn play_turn<'a>(
     let (people, stall) = great_person_orders_led(state, turn.ai.generals_lead_the_army_enabled());
     turn.cross_the_queues(&people);
     let plan = turn.ai.plan_report();
-    let buys_material = turn.bargain(plan.as_ref());
+    let (buys_material, refill) = turn.bargain(plan.as_ref());
     turn.use_great_people(people, stall);
     turn.note_production();
     let reclaim = turn.war_peace_and_aid(plan.as_ref(), arm.war_from_plan);
@@ -161,6 +166,14 @@ fn play_turn<'a>(
         &turn.memory.host_order_refusals,
     );
     turn.note("deferred_air_breach_steps", held);
+    let held = walk_allowance::hold(
+        &mut turn.orders,
+        &turn.memory.host_move_refusals,
+        turn.mirror,
+        turn.snapshot,
+        turn.state,
+    );
+    turn.note("walk_waits_for_full_allowance", held);
     turn.record_moves(&walks);
     let peace_waits = turn.limit_the_batch();
 
@@ -168,7 +181,7 @@ fn play_turn<'a>(
     let replying_to_invitation = turn.hotseat_deals(buys_material);
     turn.one_session_at_a_time(buys_material);
     if !replying_to_invitation {
-        turn.last_asks();
+        turn.last_asks(refill);
     }
     turn.reserve_envoys(reclaim);
     if told {
@@ -697,8 +710,8 @@ pub(super) fn can_wait_for_production(
 
 impl Turn<'_> {
     /// The deals with rivals, the most needed first: each lane reads the asks already
-    /// in the batch. Returns whether the army's upgrade material was asked for.
-    fn bargain(&mut self, plan: Option<&PlanReport>) -> bool {
+    /// in the batch. Return the army purchase flag and any Lab refill that can wait.
+    fn bargain(&mut self, plan: Option<&PlanReport>) -> (bool, Option<GunResourceWant>) {
         let facts = plan_facts(plan);
         self.hold_alliances();
         let (mirror, state) = (self.mirror, self.state);
@@ -719,7 +732,7 @@ impl Turn<'_> {
         // Coal for a laser station the seat has paid for, ahead of the optional fuel
         // for its research buildings.
         native_laser_power::support(ai, &mirror.game, state, orders, notes);
-        resource_asks::science_power_fuel(ai, mirror, state, orders, notes);
+        let refill = resource_asks::science_power_fuel(ai, mirror, state, orders, notes);
         resource_asks::luxury_swap(ai, mirror, state, orders, notes);
         self.buy_luxuries();
         self.sell_a_great_work();
@@ -729,7 +742,7 @@ impl Turn<'_> {
         let material = resource_asks::army_materials(self.ai, mirror, state, gold, orders, notes);
         let sales = orders.iter().filter(|order| order.kind == "sell").count();
         self.note("sales", sales);
-        material
+        (material, refill)
     }
 
     fn hold_alliances(&mut self) {
@@ -1479,11 +1492,13 @@ impl Turn<'_> {
         self.note("alliances_deferred_for_upgrade_material", waiting);
         let held = hold_deals_beside_an_alliance(&mut self.orders);
         self.note("deals_held_beside_alliance", held);
+        let held = hotseat_deals::hold_luxuries_for_upgrades(self.state, &mut self.orders);
+        self.note("luxuries_held_for_upgrades", held);
     }
 
     /// The asks that take only what the batch leaves. They come last so that none can
     /// displace a deal, a peace or a rescue already asked for.
-    fn last_asks(&mut self) {
+    fn last_asks(&mut self, refill: Option<GunResourceWant>) {
         if self.orders.iter().any(|order| order.kind == "joint_war") {
             return;
         }
@@ -1516,6 +1531,19 @@ impl Turn<'_> {
             self.notes
                 .push(format!("hotseat_spares={}", named.join(",")));
             self.orders.extend(sales);
+        }
+        // A refill before this point cost China its Niter sale for 176
+        // Gold in the replay of 20261229T042750Z on turn 146.
+        if let Some(coal) = refill.filter(|_| luxury_market::quiet(state, &self.orders)) {
+            resource_asks::buy_lab_fuel(
+                self.ai,
+                &self.mirror.game,
+                state,
+                &mut self.orders,
+                &mut self.notes,
+                &[coal],
+                Some(&self.memory.host_order_refusals),
+            );
         }
     }
 

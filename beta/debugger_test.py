@@ -4106,25 +4106,21 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     assert bar.ev(f"[{order}, strange.sort.key, strange.sort.down, strangeClimbKey()]") == [first + second, "score", True, "score"]
     # The climb's scale flips (operator 2026-12-08: "add an option to flip doc
     # strange civvis graph to a log scale on y axis"): Log scale is a button
-    # in the climb's corner, beside what the climb is of. Pressed, the numbers
-    # up the side are on a log scale, where ten times as many stands as far up
-    # again and none still has a place at the foot, and the page remembers
-    # it; pressed again, the scale is even once more.
+    # in the climb's corner, beside what the climb is of. The climb opens on
+    # it (2026-12-30: "default charts to log scale please"): ten times as many
+    # stands as far up again, and none still has a place at the foot. Pressed,
+    # the scale is even, and the page remembers it; pressed again, it is a log
+    # scale once more.
     scale = ("(() => { const button = document.querySelector('#strange-hud [data-strange=\"scale\"]'), at = button.getBoundingClientRect(),"
              " plot = strange.climb.plot; return [button.hidden, button.getAttribute('aria-pressed'), strange.log, strange.climb.log,"
              " at.left > plot.left && at.right < plot.right && Math.abs((at.top + at.bottom) / 2 - (plot.top + 8)) <= 1.5,"
              " strangeLogKept(), strange.climbRange.log]; })()")
     # (The climb is drawn again a frame after the table was sorted.)
     bar.until("strange.scaleAt && strange.climbRange && strange.climbRange.key === 'score'", "the scale's button is put in the climb's corner")
-    assert bar.ev(scale) == [False, "false", False, False, True, False, False], bar.ev(scale)
-    even = bar.ev("[strange.climbRange.top, strange.climbRange.bottom]")
-    bar.click('#strange-hud [data-strange="scale"]')
-    bar.until("strange.climb.log === true && strange.climbRange", "the climb is drawn on a log scale")
     assert bar.ev(scale) == [False, "true", True, True, True, True, True], bar.ev(scale)
     # What the log scale runs to is in its own measure: the most on it, one
     # more, in tens. An even scale runs from nought.
-    assert bar.ev(f"Math.abs(strange.climbRange.top - Math.log10(1 + {high})) < .2 && strange.climbRange.top < {even[0]}") is True, \
-        [bar.ev("strange.climbRange"), even, high]
+    assert bar.ev(f"Math.abs(strange.climbRange.top - Math.log10(1 + {high})) < .2") is True, [bar.ev("strange.climbRange"), high]
     steps = bar.ev("(() => { const log = strangeClimbScale(true), even = strangeClimbScale(false), near = (a, b) => Math.abs(a - b) < 1e-9;"
                    " const reach = even.reach(0, 50), over = log.reach(9, 999), under = log.reach(-9, 99);"
                    " return [log.to(0), near(log.to(9), 1), near(log.to(99), 2), near(log.to(99) - log.to(9), log.to(999) - log.to(99)),"
@@ -4136,9 +4132,12 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                      [0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000], [0, 1, 10, 100, 1000], [400, 600, 800],
                      [-10, -5, -2, -1, 0, 1, 2, 5, 10, 20, 50, 100]], steps
     bar.click('#strange-hud [data-strange="scale"]')
-    bar.until("strange.climb.log === false && strange.climbRange", "the climb is drawn on an even scale again")
+    bar.until("strange.climb.log === false && strange.climbRange", "the climb is drawn on an even scale")
     assert bar.ev(scale) == [False, "false", False, False, True, False, False], bar.ev(scale)
-    assert bar.ev("strange.climbRange.bottom") == 0
+    assert bar.ev(f"strange.climbRange.bottom === 0 && strange.climbRange.top > {high}") is True, [bar.ev("strange.climbRange"), high]
+    bar.click('#strange-hud [data-strange="scale"]')
+    bar.until("strange.climb.log === true && strange.climbRange", "the climb is drawn on a log scale again")
+    assert bar.ev(scale) == [False, "true", True, True, True, True, True], bar.ev(scale)
     # The pointer over a world's box, or its name plate, picks out its line.
     over = "[strange.over, ...['a', 'b'].map(letter => debugSplit.panes[letter].frame.classList.contains('strange-over'))]"
     bar.ev("debugSplit.panes.b.frame.dispatchEvent(new MouseEvent('mouseenter')), true")

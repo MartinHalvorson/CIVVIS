@@ -9,7 +9,7 @@ steps, and all 8 zero-cheat strategies at a glance.
 
 > Note: regenerating these cards also syncs `01-how-civvis-works.jpg`
 > byte-for-byte to `beta/assets/battle-civ6-card.jpg` (the OpenGraph social
-> preview card for `civvis.ai/battle-civvis-ai-in-civ-6/`).
+> preview card for `civvis.ai/steam-mod-civvis-ai-fix/`).
 
 ## 1. How CIVVIS AI fix works (normal rules, AI brain, vs. Firaxis & weight-tweak mods)
 
@@ -23,7 +23,7 @@ steps, and all 8 zero-cheat strategies at a glance.
 
 ![Eight distinct strategies](03-eight-strategies.jpg)
 
-## 4. Tested in our simulator, proven beating Lv 8 Deity in real Civ VI
+## 4. Tested in the CIVVIS simulator, proven beating Lv 8 Deity in real Civ VI
 
 ![Real Civ VI and live browser simulator](04-real-civ6-and-simulator.jpg)
 

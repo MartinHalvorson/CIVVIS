@@ -105,7 +105,13 @@ impl Game {
         let locked = LockedResources::of(self, pid, table);
         let remembered = self.known_foreign_cities(pid, &viewers, visible);
 
+        // The view has other cities than this board. What it lacks of a rival's figures is
+        // worked out below, on top of what this board lacks of them.
+        for &seat in self.observed_rival_yields.keys() {
+            self.yield_correction(seat);
+        }
         let mut view = self.clone_for_decision_view(pid, visible);
+        view.settle_told_yields();
         view.occ.clear();
         view.observed_settlement_loyalty = self
             .observed_settlement_loyalty
@@ -126,16 +132,7 @@ impl Game {
         let carry_yields = view.current == pid;
         let mut own = self.read_own_cities(pid, rates.as_deref(), carry_yields);
         view.observed_city_loyalty_per_turn = Arc::clone(&own.loyalty);
-        for id in &own.ids {
-            let mut city = self.cities[id].clone();
-            // A new owner cannot read the founding team's old loyalty.
-            // Its own team's completed pillages stay in its private counters.
-            city.phantom_city = None;
-            // Which foreign Spies are at work in it is not its owner's to know.
-            city.siphoned.hauls.clear();
-            view.cities.insert(*id, city);
-        }
-        let has_view_city = self.show_foreign_cities(&mut view, &remembered, visible);
+        let has_view_city = self.show_cities(&mut view, &own.ids, &remembered, visible);
         let tiles = self.populate_redacted_view_tiles(
             &mut view,
             pid,
@@ -144,8 +141,6 @@ impl Game {
             !locked.names.is_empty(),
             &locked.names,
             &|resource| locked.hides(resource),
-            &own.ids,
-            &remembered,
             &memory,
         );
         view.hide_ffa_map_history();
@@ -388,7 +383,7 @@ impl Game {
                 seeded = self.preseed_own_city_cache(pid, resolved.stamp);
             } else if shared_hit && !self.game_mode("monopolies") {
                 kept_luxuries =
-                    self.preseed_own_city_cache_partial(pid, resolved.shared_empire_stamp, &sigs);
+                    self.preseed_city_cache_partial(pid, resolved.shared_empire_stamp, &sigs);
             }
             stamps = Some(resolved);
         }
@@ -413,19 +408,6 @@ impl Game {
         // population producing its pressure is outside their observations.
         let loyalty = self.resolve_observed_city_loyalty(pid, &ids, &yields, rates.is_some());
         if let Some(stamps) = stamps.filter(|_| !seeded) {
-            if sigs.is_empty() {
-                let cache = self.query_memo.public_city_rates.borrow();
-                let kept = cache.entries.get(pid).and_then(Option::as_ref);
-                if let Some(kept) =
-                    kept.filter(|kept| kept.stamps.cities_gen_key == stamps.cities_gen_key)
-                {
-                    sigs = kept
-                        .per_city
-                        .iter()
-                        .map(|&(cid, sig, _, _)| (cid, sig))
-                        .collect();
-                }
-            }
             self.store_own_city_cache(pid, stamps, &sigs, kept_luxuries.as_ref(), &ids, &yields);
         }
         OwnCities {
@@ -468,21 +450,40 @@ impl Game {
         (answer, (kept, kept_stamp))
     }
 
-    /// Puts the foreign cities `pid` knows into its view, with what their banners
-    /// say. Returns, by player, who has one there.
-    fn show_foreign_cities(
+    /// Puts a player's own cities, `own`, and the foreign ones it knows into its view,
+    /// these with what their banners say. Returns, by player, who else has one there.
+    ///
+    /// Both lists are by ascending id and go in as one, each city behind the last: one
+    /// put in among the others moves all that follow and looks up every city anew.
+    fn show_cities(
         &self,
         view: &mut Game,
+        own: &[u32],
         known: &BTreeMap<u32, RememberedCity>,
         visible: &impl SightSet,
     ) -> SmallList<bool, 32> {
         let mut has_view_city = SmallList::filled(false, self.players.len());
+        view.cities.reserve(own.len() + known.len());
+        let mut own = own.iter().copied().peekable();
+        let show_own = |cities: &mut Cities, id: u32| {
+            let mut city = self.cities[&id].clone();
+            // A new owner cannot read the founding team's old loyalty.
+            // Its own team's completed pillages stay in its private counters.
+            city.phantom_city = None;
+            // Which foreign Spies are at work in it is not its owner's to know.
+            city.siphoned.hauls.clear();
+            cities.insert(id, city);
+        };
         if known.is_empty() {
+            own.for_each(|id| show_own(&mut view.cities, id));
             return has_view_city;
         }
         let host = Arc::make_mut(&mut view.host);
         let wall_hp = Arc::make_mut(&mut host.observed_city_max_wall_hp);
         for city in known.values() {
+            while let Some(id) = own.next_if(|id| *id <= city.id) {
+                show_own(&mut view.cities, id);
+            }
             if city.owner < has_view_city.len() {
                 has_view_city[city.owner] = true;
             }
@@ -495,6 +496,7 @@ impl Game {
                     .insert(city.id, self.city_banner_strength(city.id));
             }
         }
+        own.for_each(|id| show_own(&mut view.cities, id));
         has_view_city
     }
 

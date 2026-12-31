@@ -24,7 +24,7 @@ def between(source, start, end):
 PAGE = (
     between(PALETTE, "function sameTilePosition(", "// Mountain ground")
     + between(APP, "let tileStore = null;", "// Operator-requested simulation")
-    + between(APP, "async function orderAnswer(", "async function send(action)")
+    + between(APP, "const orderBody =", "async function send(action)")
 )
 
 # The engine's half (`state_for_page` and `deliver_browser_tiles`, src/wasm.rs):

@@ -849,11 +849,26 @@ local DEAL = {OUTGOING = 1, RESOURCES = 1, GOLD = 2, PROPOSED = 1}
 local function sendDeal(action, id, other)
     assert(action == DEAL.PROPOSED and id == playing and draft and draft.from == id and draft.to == other, "a deal nobody wrote")
     assert(other ~= 0 and not now.war[other], "an offer to a person or an enemy")
+    local goods, payment = {}, nil
     for _, item in ipairs(draft.items) do
         assert(item.amount and item.duration == 30, "half an offer")
-        if item.kind == DEAL.RESOURCES then assert((players[item.giver].goods[item.value] or 0) >= 2 and item.amount == 1, "an offer of what it needs itself")
-        else assert(item.giver == id and item.amount <= 8, "Gold it should not ask for") end
+        if item.kind == DEAL.RESOURCES then
+            assert((item.giver == id or item.giver == other) and not goods[item.giver], "a second luxury or somebody else's")
+            assert((players[item.giver].goods[item.value] or 0) >= 2 and item.amount == 1, "an offer of what it needs itself")
+            goods[item.giver] = item.value
+        else
+            assert(item.kind == DEAL.GOLD and item.giver == id and not payment, "Gold it should not ask for")
+            -- Against the game's AI a bid still stops at eight. Two CIVVIS
+            -- rivals price the luxury and can add Gold to even a swap.
+            -- Both bids must leave twenty Gold a turn after maintenance.
+            local treasury = players[id]:GetTreasury()
+            local limit = treasury:GetGoldYield() - treasury:GetTotalMaintenance() - 20
+            if leftAlone(other) then limit = math.min(limit, 8) end
+            assert(item.amount > 0 and item.amount % 1 == 0 and item.amount <= limit, "Gold it cannot pay")
+            payment = item.amount
+        end
     end
+    assert(goods[other] and goods[other] ~= goods[id] and (goods[id] or payment), "a gift or a swap for the same luxury")
     count("deal")
     if chance(2) == 0 then
         for _, item in ipairs(draft.items) do
@@ -1008,7 +1023,7 @@ local game = setmetatable({
         ClearWorkingDeal = function(_, id, other) draft = {from = id, to = other, items = {}} end,
         GetWorkingDeal = function(_, id, other)
             assert(draft and draft.from == id and draft.to == other, "a deal of somebody else")
-            return {IsValid = function() return #draft.items == 2 end, AddItemOfType = function(_, kind, giver)
+            return {IsValid = function() return #draft.items == 2 or #draft.items == 3 end, AddItemOfType = function(_, kind, giver)
                 local item = {kind = kind, giver = giver}
                 function item:SetValueType(value) self.value = byIndex("Resources", value, "SetValueType").Index end
                 function item:SetAmount(value) self.amount = value end

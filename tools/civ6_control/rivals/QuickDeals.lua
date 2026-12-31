@@ -253,7 +253,13 @@ if context == "qd_offerautomator" then
         end
 
         -- Every good of the chosen kind that the trade screen would let the rival sell.
+        local function cfgFlag(key)
+            local v = GameConfiguration and GameConfiguration.GetValue and GameConfiguration.GetValue(key)
+            return v == true or v == 1
+        end
+
         local function listOf(pid, other, selling, subtype)
+            if cfgFlag("DIPLOMATIC_DEAL") then return {} end
             local list, deal = {}, outgoing(pid, other)
             local function each(kind, take)
                 if kind == nil or not deal then return end
@@ -270,6 +276,7 @@ if context == "qd_offerautomator" then
             end
             if selling == ITEM_TYPE.LUXURY_RESOURCES or selling == ITEM_TYPE.STRATEGIC_RESOURCES then
                 local luxury = selling == ITEM_TYPE.LUXURY_RESOURCES
+                if cfgFlag(luxury and "NO_TRADING_LUXURIES" or "NO_TRADING_STRATEGICS") then return list end
                 each(DealItemTypes.RESOURCES, function(entry)
                     local row, most = GameInfo.Resources[entry.ForType], entry.MaxAmount or 0
                     if not row or most <= 0 or (subtype ~= nil and entry.ForType ~= subtype)
@@ -284,11 +291,13 @@ if context == "qd_offerautomator" then
                     return {value = entry.ForType, amount = BLOCK, turns = 0}, {value = entry.ForType, amount = most, turns = 0}
                 end)
             elseif ITEM_TYPE.FAVOR ~= nil and selling == ITEM_TYPE.FAVOR then
+                if cfgFlag("NO_TRADING_FAVOR") then return list end
                 each(DealItemTypes.FAVOR, function(entry)
                     local amount = math.floor(math.min(DIPLOMATIC_FAVOR_THRESHOLD or 20, entry.MaxAmount or 0))
                     if amount > 0 then return {value = DIPLOMATIC_FAVOR_INDEX, amount = amount, turns = 0} end
                 end)
             elseif selling == ITEM_TYPE.GREAT_WORKS and subtype ~= nil then
+                if cfgFlag("NO_TRADING_GREATWORKS") then return list end
                 local wanted = GameInfo.GreatWorkObjectTypes[subtype]
                 each(DealItemTypes.GREATWORK, function(entry)
                     local work = GameInfo.GreatWorks[entry.ForTypeDescriptionID]
@@ -297,13 +306,16 @@ if context == "qd_offerautomator" then
                     end
                 end)
             elseif selling == "civvis_borders" then
+                if cfgFlag("NO_TRADING_AGREEMENTS") then return list end
                 each(DealItemTypes.AGREEMENTS, function(entry)
                     if entry.SubType == DealAgreementTypes.OPEN_BORDERS then return {sub = entry.SubType, turns = entry.Duration} end
                 end)
             elseif selling == "civvis_cities" then
+                if cfgFlag("NO_TRADING_CITIES") then return list end
                 -- Most of these are not for sale to anybody who could pay, so the first question is whether all their Gold would do.
                 each(DealItemTypes.CITIES, function(entry) return {value = entry.ForType, sub = entry.SubType, dear = true} end)
             elseif selling == "civvis_captives" then
+                if cfgFlag("NO_TRADING_CAPTIVES") then return list end
                 each(DealItemTypes.CAPTIVE, function(entry) return {value = entry.ForType, dear = true} end)
             end
             return list
@@ -327,20 +339,24 @@ if context == "qd_offerautomator" then
         end
 
         -- What is on the table, to be laid out again when the person picks the row.
+        -- Skip engine-generated dependent child items attached to a city (resources/Great Works),
+        -- which Civ VI re-spawns automatically when layOut re-adds the parent city.
         local function thingsOn(deal, pid, other)
             local things = {}
             for item in deal:Items() do
-                local kind, giver = item:GetType(), item:GetFromPlayerID()
-                local thing = {kind = kind, giver = giver, taker = giver == pid and other or pid, amount = item:GetAmount(), turns = item:GetDuration()}
-                if kind ~= DealItemTypes.GOLD then
-                    thing.value = item:GetValueType()
-                    if kind == DealItemTypes.AGREEMENTS or kind == DealItemTypes.GREATWORK or kind == DealItemTypes.CITIES then
-                        thing.sub = item:GetSubType()
+                if not (deal.GetItemParent and deal:GetItemParent(item) ~= nil) then
+                    local kind, giver = item:GetType(), item:GetFromPlayerID()
+                    local thing = {kind = kind, giver = giver, taker = giver == pid and other or pid, amount = item:GetAmount(), turns = item:GetDuration()}
+                    if kind ~= DealItemTypes.GOLD then
+                        thing.value = item:GetValueType()
+                        if kind == DealItemTypes.AGREEMENTS or kind == DealItemTypes.GREATWORK or kind == DealItemTypes.CITIES then
+                            thing.sub = item:GetSubType()
+                        end
+                        if kind == DealItemTypes.AGREEMENTS then thing.value = nil end
+                        if (thing.turns or 0) == 0 and (kind == DealItemTypes.CITIES or kind == DealItemTypes.CAPTIVE) then thing.turns = nil end
                     end
-                    if kind == DealItemTypes.AGREEMENTS then thing.value = nil end
-                    if (thing.turns or 0) == 0 and (kind == DealItemTypes.CITIES or kind == DealItemTypes.CAPTIVE) then thing.turns = nil end
+                    things[#things + 1] = thing
                 end
-                things[#things + 1] = thing
             end
             return things
         end
@@ -356,6 +372,7 @@ if context == "qd_offerautomator" then
 
         -- The good on the table with `units` of the person's Gold: what they hold first, and then a Gold a turn at a time.
         local function bid(job, other, units)
+            if units > 0 and cfgFlag("NO_TRADING_GOLD") then return nil end
             local one = job.ask
             local deal = layOut(job.pid, other, {one.good})
             if deal and units > 0 then
@@ -746,7 +763,11 @@ if context == "qd_offerautomator" then
     LuaEvents.QD_StartMultiTurnGoldUpdate.Remove(startMtg)
     OnStartMultiTurnGoldUpdate = function(pid, other, delta, controlInstance, isPlayerMTG, isGoldExchange, goldRatio, ...)
         if not api() or not isManaged(other, pid) then
-            if HasJobRunning() then hasPending = true end
+            if HasJobRunning() then
+                hasPending = true
+            else
+                converted = nil
+            end
             return startMtg(pid, other, delta, controlInstance, isPlayerMTG, isGoldExchange, goldRatio, ...)
         end
         if HasJobRunning() then return end
@@ -812,6 +833,12 @@ if context == "qd_offerautomator" then
     EndMultiTurnGoldUpdate = function(...)
         local job = mtgJob
         mtgJob = nil
+        if job then askedIn[pairKey(job.pid, job.other)] = job.session end
+        if hasPending then
+            hasPending = false
+            converted = nil
+            return endMtg(...)
+        end
         if not job then return endMtg(...) end
         local pid, other = job.pid, job.other
         local deal = outgoing(pid, other)
@@ -825,7 +852,6 @@ if context == "qd_offerautomator" then
             local restored = restore(job)
             offer = restored and GetPlayerOfferInDeal(restored, pid, other, isAISelling) or nil
         end
-        askedIn[pairKey(pid, other)] = job.session
         told = false
         endMtg(...)
         -- Quick Deals has told the panel what Civ VI's AI said. The row of another mod's panel gets what is on the table.
@@ -1017,7 +1043,10 @@ OnEndMultiTurnGoldUpdate = function(offers, controlInstance, ...)
     local row = controlInstance and rowOf[controlInstance]
     if row and state and offers and offers[1] then
         offers[1].CivvisRow = state.changedRow(row)
-        for _, item in ipairs(offers[1].OfferedItems or {}) do item.Name = row.name end
+        for _, item in ipairs(offers[1].OfferedItems or {}) do
+            item.Name = row.name
+            if (item.Amount or 0) < 1 then item.Amount = 1 end
+        end
     end
     if not ContextPtr:IsHidden() and offers and #offers > 0 and offers[1].Civvis then
         local offer = offers[1]
@@ -1072,14 +1101,21 @@ local function showRow(offer, row, controls)
         return OnShowDealDetails(row.other)
     end
     local settles = row.settles and not row.short and not offer.HasNonGoldItem
-    controls.AcceptDeal:SetHide(not settles)
-    controls.DealDetails:SetHide(settles == true)
-    controls.DealDetails:RegisterCallback(Mouse.eLClick, view)
-    controls.AcceptDeal:RegisterCallback(Mouse.eLClick, function()
-        if state and state.layRow(row) and DealManager.AreWorkingDealsEqual(row.pid, row.other) then return OnAcceptDeal(row.other) end
-        return view()
-    end)
-    if controls.LeaderTargetIcon and LeaderIcon then
+    if controls.AcceptDeal then
+        controls.AcceptDeal:SetHide(not settles)
+        controls.AcceptDeal:RegisterCallback(Mouse.eLClick, function()
+            if state and state.layRow(row) and DealManager.AreWorkingDealsEqual(row.pid, row.other) then return OnAcceptDeal(row.other) end
+            return view()
+        end)
+    end
+    if controls.DealDetails then
+        controls.DealDetails:SetHide(settles == true)
+        controls.DealDetails:RegisterCallback(Mouse.eLClick, view)
+    end
+    -- Bind click directly on SelectButton so LeaderIcon:AttachInstance() does not call Reset() and hide Relationship/TeamRibbon badges.
+    if controls.LeaderTargetIcon and controls.LeaderTargetIcon.SelectButton then
+        controls.LeaderTargetIcon.SelectButton:RegisterCallback(Mouse.eLClick, view)
+    elseif controls.LeaderTargetIcon and LeaderIcon then
         LeaderIcon:AttachInstance(controls.LeaderTargetIcon):RegisterCallback(Mouse.eLClick, view)
     end
     local short = offer.CivvisShort
@@ -1089,11 +1125,23 @@ local function showRow(offer, row, controls)
     if controls.IncreaseMTG then controls.IncreaseMTG:SetDisabled(true) end
     if controls.DecreaseMTG then controls.DecreaseMTG:SetDisabled(true) end
     if controls.OneTimeGold then
-        controls.OneTimeGold.AmountText:SetText("[COLOR:Civ6Red]" .. (short.price or ">" .. short.gold) .. "[ENDCOLOR]")
+        if controls.OneTimeGold.AmountText then
+            controls.OneTimeGold.AmountText:SetText("[COLOR:Civ6Red]" .. (short.price or ">" .. short.gold) .. "[ENDCOLOR]")
+        end
+        if controls.OneTimeGold.SelectButton then
+            controls.OneTimeGold.SelectButton:SetDisabled(true)
+            if controls.OneTimeGold.SelectButton.SetToolTipString then
+                controls.OneTimeGold.SelectButton:SetToolTipString("")
+            end
+        end
     end
     if not short.price and controls.MultiTurnGold then
-        controls.MultiTurnGold.AmountText:SetText("[COLOR:Civ6Red]>" .. short.income .. "[ENDCOLOR]")
-        if controls.UnknownType then controls.UnknownType.SelectButton:SetHide(true) end
+        if controls.MultiTurnGold.AmountText then
+            controls.MultiTurnGold.AmountText:SetText("[COLOR:Civ6Red]>" .. short.income .. "[ENDCOLOR]")
+        end
+        if controls.UnknownType and controls.UnknownType.SelectButton then
+            controls.UnknownType.SelectButton:SetHide(true)
+        end
     end
     if controls.ExtraIndicator then
         controls.ExtraIndicator:SetHide(false)

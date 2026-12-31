@@ -335,7 +335,7 @@ impl AdvancedAi {
     /// ([`Self::stalled_duel_lane`]), Diplomacy with three to six players
     /// ([`Self::a_race_given_up_goes_to_diplomacy`]), Culture where that wins most
     /// ([`Self::stalled_conquest_plays_culture`]), then Science, then Culture.
-    fn stalled_conquest_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+    pub(super) fn stalled_conquest_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if let Some(lane) = self.stalled_duel_lane(g, pid) {
             return Some(lane);
         }
@@ -389,7 +389,7 @@ impl AdvancedAi {
     /// The earliest turn on which the non-duel handover clock is eligible to
     /// fire (the later of [`STALLED_CONQUEST_STANDARD`] and the turn
     /// `phase_specialization_active` opens for a Domination seat).
-    fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
+    pub(super) fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
         let base = g.standard_duration(STALLED_CONQUEST_STANDARD);
         if !self.plays_planning_rules() || g.max_turns == 0 {
             return base;
@@ -522,7 +522,8 @@ impl AdvancedAi {
 
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
-        if !self.stalled_conquest_takes_science
+        if self.conquers_for_points()
+            || !self.stalled_conquest_takes_science
             || self.victory_target != Some(VictoryTarget::Domination)
             || self.on_a_neighbour_campaign()
         {

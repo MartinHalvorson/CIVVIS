@@ -99,6 +99,22 @@
 //!   --rungs prince,deity --log /tmp/moonshot.jsonl --jobs 6
 //! ```
 //!
+//! `--add-bonus-games N` rates the strategies the site ranks with an AI's
+//! bonuses too (`strategies::RATED_WITH_BONUSES`): N tables under the run's
+//! label for each step from what Prince pays its own AI to Deity's bonuses
+//! (`strategies::BONUS_STEPS`). Every other seat plays with that step and the
+//! seats between with one step fewer, so the steps join up down to the ratings
+//! without bonuses. The log calls these
+//! `bonus`, the published file keeps their ratings apart (`"boosted"`), and
+//! they move no other rating (`strategies::fit_beside`). Operator 2026-12-30:
+//! "we should test and rank our top CIVVIS strategies at higher cheat levels
+//! too".
+//!
+//! ```text
+//! strategy_elo --setup continents6 --run 2026-12-30-abc1234 \
+//!   --add-bonus-games 240 --jobs 6
+//! ```
+//!
 //! `--list` plays nothing: it prints the tables the same command would play,
 //! a stretch of one series to a line, as the arguments that play it. With
 //! those (`--series <pool or a rung> --start-seed S --games N`) the tables go
@@ -119,10 +135,10 @@ use civvis::game_elo;
 use civvis::parallel;
 use civvis::setup::{MapScript, MapSize};
 use civvis::strategies::{
-    self, Table, CIV6_REFERENCE, CIV6_RUNGS, MARGIN_Z, PRINCE, PRINCE_ELO, ROSTER,
+    self, Table, BONUS_STEPS, CIV6_REFERENCE, CIV6_RUNGS, MARGIN_Z, PRINCE, PRINCE_ELO, ROSTER,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 
 const DEFAULT_LOG: &str = "data/strategy_elo_games.jsonl";
@@ -266,6 +282,8 @@ struct Options {
     /// Tables a labelled run adds to the pool and to each rung.
     add_games: usize,
     add_rung_games: usize,
+    /// Tables a labelled run adds to each step of the bonus series.
+    add_bonus_games: usize,
     /// The label every table this run plays carries.
     run: Option<String>,
     /// Runs the window keeps; 0 keeps the whole log.
@@ -365,6 +383,10 @@ struct Plan {
     /// The seats that play on the human's terms: every seat but the rung's
     /// own on a rung table, none at the pool.
     challengers: Vec<usize>,
+    /// The bonuses each seat plays with on a bonus table, in steps of yields
+    /// over none (`strategies::BONUS_STEPS`); empty on the others, whose seats
+    /// play the rung's.
+    bonuses: Vec<usize>,
 }
 
 /// What a rung table is logged as: the rung's rival alone among agents.
@@ -373,6 +395,15 @@ const RUNG_KIND: &str = "lone";
 /// challenger against the rung in every other seat. Not fitted, and not
 /// counted when a series looks for where its indices end.
 const RETIRED_RUNG_KIND: &str = "rung";
+/// What a table of strategies with an AI's bonuses is logged as. Its `rung` is
+/// the higher of its two steps, and `bonuses` says what each seat had, in
+/// steps of yields over none (`strategies::BONUS_STEPS`).
+const BONUS_KIND: &str = "bonus";
+/// What keeps the bonus tables' deals and world seeds clear of the pool's and
+/// the rungs', which end below ten million over the run's seed.
+const BONUS_SERIES: u64 = 20_000_000;
+/// The bonus series' names on the command line: this and the rung.
+const BONUS_PREFIX: &str = "bonus-";
 /// What `--one-seat` logs a table as: one agent, and the level's rival in
 /// every other seat. No fit reads it.
 const ONE_SEAT_KIND: &str = "one-seat";
@@ -398,6 +429,35 @@ fn pool_plan(options: &Options, index: usize) -> Plan {
         seed: options.seed.wrapping_add(index as u64),
         seats,
         challengers: Vec::new(),
+        bonuses: Vec::new(),
+    }
+}
+
+/// The rung whose AI has the bonuses `step` steps over none.
+fn rung_of_step(step: usize) -> &'static str {
+    let prince = CIV6_RUNGS.iter().position(|(id, _)| *id == PRINCE);
+    CIV6_RUNGS[prince.expect("Prince is a rung") + step - 1].0
+}
+
+/// The `index`th table that rates `step`: strategies with that many steps of
+/// an AI's bonuses among strategies with one fewer
+/// (`strategies::dealt_with_bonuses`).
+fn bonus_plan(options: &Options, step: usize, index: usize) -> Plan {
+    let series = options
+        .seed
+        .wrapping_add(BONUS_SERIES + 1_000_000 * (step as u64 - 1));
+    let (seats, bonuses) = strategies::dealt_with_bonuses(series, step, index, options.players)
+        .into_iter()
+        .map(|(id, bonus)| (id.to_string(), bonus))
+        .unzip();
+    Plan {
+        kind: BONUS_KIND,
+        rung: rung_of_step(step).to_string(),
+        index,
+        seed: series.wrapping_add(index as u64),
+        seats,
+        challengers: Vec::new(),
+        bonuses,
     }
 }
 
@@ -427,6 +487,7 @@ fn rung_plan(options: &Options, rung_order: usize, rung: &str, index: usize) -> 
         seed: series.wrapping_add(index as u64),
         seats,
         challengers: (0..options.players).filter(|seat| *seat != alone).collect(),
+        bonuses: Vec::new(),
     }
 }
 
@@ -460,14 +521,16 @@ fn one_seat_plan(
             })
             .collect(),
         challengers: vec![own],
+        bonuses: Vec::new(),
     }
 }
 
 /// The options that say which tables a run plays, or where they go: `--list`
 /// leaves them out of a stretch, which says the first and sends the rows to
 /// standard output. Each but `--list` has a value.
-const NOT_IN_A_STRETCH: [&str; 9] = [
+const NOT_IN_A_STRETCH: [&str; 10] = [
     "--add-games",
+    "--add-bonus-games",
     "--add-rung-games",
     "--games",
     "--rung-games",
@@ -478,11 +541,13 @@ const NOT_IN_A_STRETCH: [&str; 9] = [
     "--out",
 ];
 
-/// What a series is called on the command line: its rung, or the pool.
-fn series_name(plan: &Plan) -> &str {
+/// What a series is called on the command line: its rung, the bonuses it
+/// rates, or the pool.
+fn series_name(plan: &Plan) -> String {
     match plan.kind {
-        "pool" => "pool",
-        _ => &plan.rung,
+        "pool" => "pool".to_string(),
+        BONUS_KIND => format!("{BONUS_PREFIX}{}", plan.rung),
+        _ => plan.rung.clone(),
     }
 }
 
@@ -518,13 +583,19 @@ fn stretches(args: &[String], series: &[Vec<Plan>]) -> Vec<String> {
 /// The `games` tables of the series `name` from the one with seed `first` on.
 fn stretch(options: &Options, name: &str, first: u64, games: usize) -> Result<Vec<Plan>, String> {
     let order = CIV6_RUNGS.iter().position(|(id, _)| *id == name);
-    let at = |index: usize| match order {
-        Some(order) => rung_plan(options, order, name, index),
-        None => pool_plan(options, index),
+    let bonus = name.strip_prefix(BONUS_PREFIX).and_then(|rung| {
+        BONUS_STEPS
+            .into_iter()
+            .find(|step| rung_of_step(*step) == rung)
+    });
+    let at = |index: usize| match (bonus, order) {
+        (Some(step), _) => bonus_plan(options, step, index),
+        (None, Some(order)) => rung_plan(options, order, name, index),
+        (None, None) => pool_plan(options, index),
     };
-    if name != "pool" && (order.is_none() || name == PRINCE) {
+    if name != "pool" && bonus.is_none() && (order.is_none() || name == PRINCE) {
         return Err(format!(
-            "--series wants pool or a rung other than {PRINCE}, not {name:?}"
+            "--series wants pool, a rung other than {PRINCE} or {BONUS_PREFIX} and one from it up, not {name:?}"
         ));
     }
     let start = first
@@ -588,7 +659,17 @@ fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
     );
     setup.speed = SPEED.to_string();
     setup.randomize_civs = true;
-    setup.difficulty = plan.rung.clone();
+    // A bonus table is a Prince table, where the rules hand nobody anything,
+    // and each seat has the bonuses it was dealt.
+    setup.difficulty = if plan.bonuses.is_empty() {
+        plan.rung.clone()
+    } else {
+        PRINCE.to_string()
+    };
+    // Its place on the scale of cheating, where Prince's own AI is at 0 too:
+    // `opened` tells that one from a seat with none.
+    let place = |step: &usize| step.saturating_sub(1);
+    setup.seat_cheat_levels = plan.bonuses.iter().map(place).enumerate().collect();
     setup.barbarian_difficulty = TABLE_BARBARIANS.to_string();
     setup.fixed_barbarian_level = true;
     setup.victory_conditions.diplomatic = options.diplomatic;
@@ -619,8 +700,22 @@ fn seated(options: &Options, plan: &Plan, game: &Game) -> Vec<Box<dyn Ai + Send>
     fleet
 }
 
-fn play(options: &Options, plan: &Plan) -> Value {
+/// The table before its first turn. A seat with one step of bonuses is paid
+/// what Prince pays its own AI, which the engine marks on the player
+/// (`Game::ai_handicap_spec`); Prince adds no unit at the start.
+fn opened(options: &Options, plan: &Plan) -> Game {
     let mut game = Game::new_with(table_setup(options, plan));
+    let prince = game.rules.difficulties[PRINCE].order + 1;
+    for (seat, step) in plan.bonuses.iter().enumerate() {
+        if *step == 1 {
+            game.players[seat].observed_bonus_difficulty = Some(prince);
+        }
+    }
+    game
+}
+
+fn play(options: &Options, plan: &Plan) -> Value {
+    let mut game = opened(options, plan);
     if options.one_seat.is_some() {
         OneSeat::join_as_live(&mut game, plan);
     }
@@ -674,7 +769,7 @@ fn play(options: &Options, plan: &Plan) -> Value {
         }
     };
     let finish = game_elo::finishes(&game);
-    json!({
+    let mut line = json!({
         "kind": plan.kind,
         "rung": plan.rung,
         "index": plan.index,
@@ -696,7 +791,11 @@ fn play(options: &Options, plan: &Plan) -> Value {
         // How many of the others each seat finished ahead of, as a share: a table has one
         // winner, and this says something of everybody (`tools/game_elo/form.py`).
         "finish": majors.iter().map(|pid| finish.get(pid)).collect::<Vec<_>>(),
-    })
+    });
+    if !plan.bonuses.is_empty() {
+        line["bonuses"] = json!(plan.bonuses);
+    }
+    line
 }
 
 /// The civilization in each major seat.
@@ -710,7 +809,8 @@ fn civilizations(game: &Game, majors: usize) -> Vec<String> {
 /// Diplomatic victory switched the other way (a line from before the switch
 /// was logged is a stock game, every victory on), a rung table whose rival
 /// was another reference agent, or one of the retired shape. A pool table
-/// never seats the reference as such, so it survives a change of reference.
+/// never seats the reference as such, so it survives a change of reference,
+/// and neither does a bonus table.
 /// A log with tables whose civilizations were drawn (they name them) rates
 /// those alone: the ones before seated the same few at every table.
 fn read_log(options: &Options) -> Vec<Value> {
@@ -727,6 +827,7 @@ fn read_log(options: &Options) -> Vec<Value> {
                 && line["setup"].as_str() == options.setup.map(|named| named.name)
                 && line["kind"] != RETIRED_RUNG_KIND
                 && (line["kind"] == "pool"
+                    || line["kind"] == BONUS_KIND
                     || line["reference"].as_str() == Some(options.reference.as_str()))
         })
         .collect();
@@ -743,8 +844,164 @@ fn known(key: &str) -> bool {
             .any(|(rung, _)| strategies::rung_key(rung) == key)
 }
 
+/// The entrants a logged bonus table seated: each seat's strategy and its
+/// steps of bonuses. `None` for a table that does not say, or that names an
+/// agent no longer rated.
+fn bonus_seats(line: &Value) -> Option<Vec<(String, usize)>> {
+    let seats = line["seats"].as_array()?;
+    let bonuses = line["bonuses"].as_array()?;
+    if seats.len() != bonuses.len() {
+        return None;
+    }
+    let entrant = |(seat, bonus): (&Value, &Value)| {
+        let (id, step) = (seat.as_str()?, bonus.as_u64()? as usize);
+        (known(id) && (step == 0 || BONUS_STEPS.contains(&step))).then(|| (id.to_string(), step))
+    };
+    seats.iter().zip(bonuses).map(entrant).collect()
+}
+
+/// The strategies rated with an AI's bonuses (`"boosted"` in the published
+/// file), or nothing while no bonus table is logged: by strategy and then by
+/// place on the scale of cheating, 1 at King's bonuses to 4 at Deity's. What
+/// Prince pays its own AI is fitted and not listed: that is no place of its
+/// own on the scale. `index`, `base` and `elo` are the rated tables without
+/// bonuses and their fit, which stays as it is (`strategies::fit_beside`).
+fn boosted(
+    options: &Options,
+    lines: &[Value],
+    index: &BTreeMap<String, usize>,
+    base: &[Table],
+    elo: &[f64],
+    anchor: usize,
+    anchor_won: u32,
+) -> Value {
+    let mut entrants: BTreeMap<(String, usize), usize> = BTreeMap::new();
+    let mut tables = Vec::new();
+    let mut runs: Vec<(String, usize)> = Vec::new();
+    // The steps that lost a table to a seat with one step fewer.
+    let mut beaten: BTreeSet<usize> = BTreeSet::new();
+    for line in lines {
+        let Some((seated, winner)) = bonus_seats(line).zip(line["winner"].as_u64()) else {
+            continue;
+        };
+        let winner = winner as usize;
+        // A strategy without bonuses is held at its rating, so it needs one.
+        let held = |(id, step): &(String, usize)| *step > 0 || index.contains_key(id);
+        if seated.len() != options.players || winner >= seated.len() || !seated.iter().all(held) {
+            continue;
+        }
+        let top = seated.iter().map(|(_, step)| *step).max().unwrap_or(0);
+        if seated[winner].1 < top {
+            beaten.insert(top);
+        }
+        let seats = seated
+            .into_iter()
+            .map(|(id, step)| match step {
+                0 => index[&id],
+                _ => {
+                    let next = index.len() + entrants.len();
+                    *entrants.entry((id, step)).or_insert(next)
+                }
+            })
+            .collect();
+        tables.push(Table { seats, winner });
+        count_run(&mut runs, line);
+    }
+    if tables.is_empty() {
+        return Value::Null;
+    }
+    let all = index.len() + entrants.len();
+    let mut peers = vec![0; entrants.len()];
+    for ((_, step), at) in &entrants {
+        peers[at - index.len()] = *step;
+    }
+    let placed = strategies::fit_beside(elo, &peers, &tables);
+    let sd = strategies::bootstrap_sd_beside(
+        index.len(),
+        base,
+        &peers,
+        &tables,
+        anchor,
+        BOOTSTRAP_ROUNDS,
+        options.seed,
+    );
+    let (sat, won) = tally(all, &tables);
+    let mut ratings: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
+    for ((id, step), at) in entrants {
+        if step < 2 {
+            continue;
+        }
+        // A step that never lost to the one below says how far above it is at
+        // least, and so does every step over it.
+        let placed_from = if (1..=step).all(|under| beaten.contains(&under)) {
+            anchor_won
+        } else {
+            0
+        };
+        ratings.entry(id).or_default().insert(
+            (step - 1).to_string(),
+            rating(
+                placed[at] - elo[anchor],
+                sd[at],
+                sat[at],
+                won[at],
+                placed_from,
+            ),
+        );
+    }
+    json!({ "tables": tables.len(), "runs": run_list(&runs), "ratings": ratings })
+}
+
+/// Count a table to the run that played it, oldest run first.
+fn count_run(runs: &mut Vec<(String, usize)>, line: &Value) {
+    let run = line["run"].as_str().unwrap_or("");
+    match runs.iter_mut().find(|(label, _)| label == run) {
+        Some((_, count)) => *count += 1,
+        None => runs.push((run.to_string(), 1)),
+    }
+}
+
+fn run_list(runs: &[(String, usize)]) -> Vec<Value> {
+    runs.iter()
+        .map(|(run, count)| json!({"run": run, "tables": count}))
+        .collect()
+}
+
+/// How many tables each entrant sat at, and how many it won.
+fn tally(entrants: usize, tables: &[Table]) -> (Vec<u32>, Vec<u32>) {
+    let mut sat = vec![0_u32; entrants];
+    let mut won = vec![0_u32; entrants];
+    for table in tables {
+        let seen: std::collections::BTreeSet<usize> = table.seats.iter().copied().collect();
+        for seat in seen {
+            sat[seat] += 1;
+        }
+        won[table.seats[table.winner]] += 1;
+    }
+    (sat, won)
+}
+
+fn round(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+/// An entrant as the published file has it, `above` the anchor by so much.
+fn rating(above: f64, sd: f64, sat: u32, won: u32, anchor_won: u32) -> Value {
+    json!({
+        "elo": round(above + PRINCE_ELO),
+        "sd": round(sd),
+        // The 95% margin of error the rating is listed with.
+        "margin95": (MARGIN_Z * sd).round(),
+        "games": sat,
+        "wins": won,
+        "bound": strategies::bound(sat, won, anchor_won),
+    })
+}
+
 fn publish(options: &Options) {
-    let lines = read_log(options);
+    let (bonus_lines, lines): (Vec<Value>, Vec<Value>) = read_log(options)
+        .into_iter()
+        .partition(|line| line["kind"] == BONUS_KIND);
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
     let mut tables = Vec::new();
     // The runs the window holds, oldest first, with their rated tables.
@@ -781,11 +1038,7 @@ fn publish(options: &Options) {
             .entry(line["victory"].as_str().unwrap_or("unknown").to_string())
             .or_default() += 1;
         tables.push(Table { seats, winner });
-        let run = line["run"].as_str().unwrap_or("");
-        match runs.iter_mut().find(|(label, _)| label == run) {
-            Some((_, count)) => *count += 1,
-            None => runs.push((run.to_string(), 1)),
-        }
+        count_run(&mut runs, line);
     }
     let reference = options.reference.as_str();
     let Some(&anchor) = index.get(reference) else {
@@ -794,31 +1047,18 @@ fn publish(options: &Options) {
     };
     let elo = strategies::fit(index.len(), &tables);
     let sd = strategies::bootstrap_sd(index.len(), &tables, anchor, BOOTSTRAP_ROUNDS, options.seed);
-    let mut sat = vec![0_u32; index.len()];
-    let mut won = vec![0_u32; index.len()];
-    for table in &tables {
-        let mut seen = std::collections::BTreeSet::new();
-        for seat in &table.seats {
-            if seen.insert(*seat) {
-                sat[*seat] += 1;
-            }
-        }
-        won[table.seats[table.winner]] += 1;
-    }
-    let round = |value: f64| (value * 10.0).round() / 10.0;
+    let (sat, won) = tally(index.len(), &tables);
     let mut ratings = BTreeMap::new();
     for (key, at) in &index {
         ratings.insert(
             key.clone(),
-            json!({
-                "elo": round(elo[*at] - elo[anchor] + PRINCE_ELO),
-                "sd": round(sd[*at]),
-                // The 95% margin of error the rating is listed with.
-                "margin95": (MARGIN_Z * sd[*at]).round(),
-                "games": sat[*at],
-                "wins": won[*at],
-                "bound": strategies::bound(sat[*at], won[*at], won[anchor]),
-            }),
+            rating(
+                elo[*at] - elo[anchor],
+                sd[*at],
+                sat[*at],
+                won[*at],
+                won[anchor],
+            ),
         );
     }
     // Prince's rivals are the reference agent with nothing added: one entrant
@@ -850,7 +1090,16 @@ fn publish(options: &Options) {
             ladder.insert(rung.to_string(), round(elo));
         }
     }
-    let file = json!({
+    let boosted = boosted(
+        options,
+        &bonus_lines,
+        &index,
+        &tables,
+        &elo,
+        anchor,
+        won[anchor],
+    );
+    let mut file = json!({
         "protocol": 1,
         "prince_elo": PRINCE_ELO,
         "reference": reference,
@@ -871,14 +1120,14 @@ fn publish(options: &Options) {
                 .collect::<Vec<_>>()
         }),
         "tables": tables.len(),
-        "runs": runs
-            .iter()
-            .map(|(run, count)| json!({"run": run, "tables": count}))
-            .collect::<Vec<_>>(),
+        "runs": run_list(&runs),
         "victories": victories,
         "ladder": ladder,
         "ratings": ratings,
     });
+    if !boosted.is_null() {
+        file["boosted"] = boosted;
+    }
     let mut body = serde_json::to_string_pretty(&file).expect("ratings serialise");
     body.push('\n');
     std::fs::write(&options.out, body).expect("the ratings file is writable");
@@ -915,6 +1164,19 @@ fn publish(options: &Options) {
             row["games"],
             row["wins"]
         );
+    }
+    for (id, steps) in file["boosted"]["ratings"].as_object().into_iter().flatten() {
+        for (step, row) in steps.as_object().into_iter().flatten() {
+            println!(
+                "{:<18} {:>6} {:>5} {:>5} {:>6} {:>5}",
+                format!("{id} +{step}"),
+                row["elo"],
+                row["sd"],
+                row["margin95"],
+                row["games"],
+                row["wins"]
+            );
+        }
     }
 }
 
@@ -965,6 +1227,7 @@ fn main() {
         rung_games: number(&args, "--rung-games", 0) as usize,
         add_games: number(&args, "--add-games", 0) as usize,
         add_rung_games: number(&args, "--add-rung-games", 0) as usize,
+        add_bonus_games: number(&args, "--add-bonus-games", 0) as usize,
         run: text(&args, "--run").filter(|label| !label.is_empty()),
         keep_runs: number(&args, "--keep-runs", 0) as usize,
         rungs: text(&args, "--rungs").map(|list| {
@@ -1038,9 +1301,9 @@ fn main() {
         return;
     }
 
-    let adding = options.add_games > 0 || options.add_rung_games > 0;
+    let adding = options.add_games + options.add_rung_games + options.add_bonus_games > 0;
     if adding && options.run.is_none() {
-        eprintln!("--add-games and --add-rung-games want a --run label to resume under");
+        eprintln!("--add-games, --add-rung-games and --add-bonus-games want a --run label");
         std::process::exit(2);
     }
     if adding && (options.games > 0 || options.rung_games > 0) {
@@ -1086,6 +1349,13 @@ fn main() {
                 series.push(
                     added(RUNG_KIND, rung, options.add_rung_games)
                         .map(|index| rung_plan(&options, order, rung, index))
+                        .collect(),
+                );
+            }
+            for step in BONUS_STEPS {
+                series.push(
+                    added(BONUS_KIND, rung_of_step(step), options.add_bonus_games)
+                        .map(|index| bonus_plan(&options, step, index))
                         .collect(),
                 );
             }
@@ -1204,23 +1474,29 @@ fn play_series(options: &Options, series: &[Vec<Plan>], logged: usize) {
     }
 }
 
-/// Rewrite the log with only the newest `--keep-runs` runs' tables.
+/// Rewrite the log with only the newest `--keep-runs` runs' tables. The bonus
+/// tables have a window of their own, so a run of them alone ages out none of
+/// the tables the other ratings rest on.
 fn keep_window(options: &Options) {
     let Ok(body) = std::fs::read_to_string(&options.log) else {
         return;
     };
-    let lines: Vec<(&str, String)> = body
+    let lines: Vec<(&str, bool, String)> = body
         .lines()
         .filter_map(|line| {
             let value: Value = serde_json::from_str(line).ok()?;
-            Some((line, value["run"].as_str().unwrap_or("").to_string()))
+            let run = value["run"].as_str().unwrap_or("").to_string();
+            Some((line, value["kind"] == BONUS_KIND, run))
         })
         .collect();
-    let kept = strategies::kept_runs(lines.iter().map(|(_, run)| run.as_str()), options.keep_runs);
+    let kept = [false, true].map(|bonus| {
+        let own = lines.iter().filter(|(_, kind, _)| *kind == bonus);
+        strategies::kept_runs(own.map(|(_, _, run)| run.as_str()), options.keep_runs)
+    });
     let mut out = String::new();
     let mut dropped = 0;
-    for (line, run) in &lines {
-        if kept.contains(run) {
+    for (line, bonus, run) in &lines {
+        if kept[usize::from(*bonus)].contains(run) {
             out.push_str(line);
             out.push('\n');
         } else {
@@ -1250,6 +1526,7 @@ mod tests {
             rung_games: 0,
             add_games: 0,
             add_rung_games: 0,
+            add_bonus_games: 0,
             run: None,
             keep_runs: 0,
             rungs: None,
@@ -1272,14 +1549,18 @@ mod tests {
         let deity = CIV6_RUNGS.iter().position(|(id, _)| *id == "deity");
         let pool = [3, 4, 5, 9].map(|index| pool_plan(&options, index));
         let rung = [70, 71].map(|index| rung_plan(&options, deity.unwrap(), "deity", index));
+        let bonus = [12, 13, 14].map(|index| bonus_plan(&options, 4, index));
         let args = "--no-diplo --seed 1 --run a --rungs deity --add-games 4 --jobs 2 --list";
         let args: Vec<String> = args.split(' ').map(str::to_string).collect();
-        let lines = stretches(&args, &[pool.to_vec(), Vec::new(), rung.to_vec()]);
+        let lines = stretches(
+            &args,
+            &[pool.to_vec(), Vec::new(), rung.to_vec(), bonus.to_vec()],
+        );
         let sizes: Vec<&str> = lines
             .iter()
             .map(|l| l.rsplit(' ').next().unwrap())
             .collect();
-        assert_eq!(sizes, ["3", "1", "2"]);
+        assert_eq!(sizes, ["3", "1", "2", "3"]);
         let mut played = Vec::new();
         for line in &lines {
             let line: Vec<String> = line.split(' ').map(str::to_string).collect();
@@ -1292,8 +1573,11 @@ mod tests {
                 played.extend(stretch(&options, name.as_deref().unwrap(), from, count).unwrap());
             }
         }
-        let same = |plan: &Plan| (plan.kind, plan.index, plan.seed, plan.seats.clone());
-        let wanted: Vec<_> = pool.iter().chain(&rung).map(same).collect();
+        let same = |plan: &Plan| {
+            let seats = (plan.seats.clone(), plan.bonuses.clone());
+            (plan.kind, plan.rung.clone(), plan.index, plan.seed, seats)
+        };
+        let wanted: Vec<_> = pool.iter().chain(&rung).chain(&bonus).map(same).collect();
         assert_eq!(played.iter().map(same).collect::<Vec<_>>(), wanted);
         assert!(
             stretch(&options, PRINCE, 1, 1).is_err(),
@@ -1303,6 +1587,170 @@ mod tests {
             stretch(&options, "deity", 1, 1).is_err(),
             "before its first"
         );
+        assert!(
+            stretch(&options, "bonus-warlord", 30_000_000, 1).is_err(),
+            "no bonuses there"
+        );
+    }
+
+    /// A bonus table is a Prince table whose seats each have the bonuses they
+    /// were dealt and no more: the step it rates, and one fewer.
+    #[test]
+    fn a_bonus_table_hands_each_seat_what_it_was_dealt() {
+        for setup in std::iter::once(None).chain(SETUPS.iter().map(Some)) {
+            let options = options(setup);
+            for step in BONUS_STEPS {
+                let plan = bonus_plan(&options, step, 3);
+                assert_eq!(plan.rung, CIV6_RUNGS[step + 2].0);
+                let table = table_setup(&options, &plan);
+                assert_eq!(table.difficulty, PRINCE);
+                assert_eq!(table.barbarian_difficulty, TABLE_BARBARIANS);
+                assert!(table.human_seats.is_empty());
+                let dealt: Vec<usize> = table.seat_cheat_levels.values().copied().collect();
+                let places: Vec<usize> = plan.bonuses.iter().map(|b| b.max(&1) - 1).collect();
+                assert_eq!(dealt, places);
+                assert_eq!(dealt.len(), options.players);
+                let above = plan.bonuses.iter().filter(|bonus| **bonus == step).count();
+                let below = plan
+                    .bonuses
+                    .iter()
+                    .filter(|bonus| **bonus + 1 == step)
+                    .count();
+                assert_eq!((above, below), (options.players / 2, options.players / 2));
+            }
+        }
+        let options = options(Some(&SETUPS[0]));
+        // The higher step's seat, then the lower one's.
+        let paid = |step: usize| {
+            let game = opened(&options, &bonus_plan(&options, step, 0));
+            [0, 1].map(|seat| {
+                let yields = game.handicap_yield_pct(seat);
+                (yields.production, yields.science)
+            })
+        };
+        assert_eq!(paid(1), [(20.0, 8.0), (0.0, 0.0)], "Prince's own AI, none");
+        assert_eq!(
+            paid(2),
+            [(40.0, 16.0), (20.0, 8.0)],
+            "King, Prince's own AI"
+        );
+        assert_eq!(paid(5), [(100.0, 40.0), (80.0, 32.0)], "Deity, Immortal");
+        let unpaid = Game::new_with(table_setup(&options, &pool_plan(&options, 0)));
+        assert_eq!(unpaid.handicap_yield_pct(0).production, 0.0);
+    }
+
+    /// Bonus tables add their ratings to the published file and change nothing
+    /// else in it, and a run of them alone ages out no other table.
+    #[test]
+    fn bonus_tables_move_no_other_rating() {
+        let mut options = options(Some(&SETUPS[0]));
+        let dir = std::env::temp_dir().join(format!("civvis-elo-bonus-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        (options.log, options.out) = (path("games.jsonl"), path("ratings.json"));
+        let line = |plan: &Plan, winner: usize, run: &str| {
+            let mut line = json!({
+                "kind": plan.kind, "rung": plan.rung, "index": plan.index,
+                "players": options.players, "turns": options.turns, "diplomatic": true,
+                "setup": SETUPS[0].name, "reference": options.reference, "seats": plan.seats,
+                "civs": plan.seats, "winner": winner, "victory": "science", "run": run,
+            });
+            if !plan.bonuses.is_empty() {
+                line["bonuses"] = json!(plan.bonuses);
+            }
+            line.to_string() + "\n"
+        };
+        let read = |options: &Options| -> Value {
+            publish(options);
+            serde_json::from_str(&std::fs::read_to_string(&options.out).unwrap()).unwrap()
+        };
+        // Two runs of the pool, any seat winning.
+        let pool: String = (0..120)
+            .map(|index| {
+                let run = if index < 60 { "a" } else { "b" };
+                line(
+                    &pool_plan(&options, index),
+                    index * 7 % options.players,
+                    run,
+                )
+            })
+            .collect();
+        std::fs::write(&options.log, &pool).unwrap();
+        let before = read(&options);
+        assert!(before["boosted"].is_null());
+        // Bonus tables, three in four won by a seat with the higher step.
+        let bonus: String = BONUS_STEPS
+            .flat_map(|step| (0..48).map(move |index| (step, index)))
+            .map(|(step, index)| {
+                let plan = bonus_plan(&options, step, index);
+                let wanted = step - usize::from(index % 4 == 0);
+                let mut able = (0..options.players).filter(|seat| plan.bonuses[*seat] == wanted);
+                line(&plan, able.nth(index / 4 % 3).unwrap(), "c")
+            })
+            .collect();
+        std::fs::write(&options.log, format!("{pool}{bonus}")).unwrap();
+        let mut after = read(&options);
+        let boosted = after.as_object_mut().unwrap().remove("boosted").unwrap();
+        assert_eq!(after, before, "the other ratings stay as they were");
+        assert_eq!(boosted["tables"], 5 * 48);
+        assert_eq!(boosted["runs"], json!([{ "run": "c", "tables": 5 * 48 }]));
+        for id in strategies::RATED_WITH_BONUSES {
+            let steps = boosted["ratings"][id].as_object().unwrap();
+            assert_eq!(steps.keys().collect::<Vec<_>>(), ["1", "2", "3", "4"]);
+            assert!(steps["4"]["margin95"].as_f64().unwrap() > 0.0);
+            // The top step sits at its own tables, the others at two steps'.
+            assert_eq!(
+                (&steps["4"]["games"], &steps["1"]["games"]),
+                (&json!(24), &json!(48))
+            );
+            assert_eq!(steps["4"]["bound"], "");
+        }
+        // Three wins to one a step, so 191 Elo a step. A strategy has few
+        // tables of its own here, so all six together.
+        let mean = |step: &str| {
+            let elo = |id: &str| boosted["ratings"][id][step]["elo"].as_f64().unwrap();
+            strategies::RATED_WITH_BONUSES.map(elo).iter().sum::<f64>() / 6.0
+        };
+        for (step, above) in [("1", "2"), ("2", "3"), ("3", "4")] {
+            let gap = mean(above) - mean(step);
+            assert!((120.0..270.0).contains(&gap), "{step} to {above}: {gap}");
+        }
+        // Had King's never lost to Prince's, every step would be "at least".
+        let unbeaten: String = bonus
+            .lines()
+            .filter(|line| {
+                let line: Value = serde_json::from_str(line).unwrap();
+                line["rung"] != "king"
+                    || line["bonuses"][line["winner"].as_u64().unwrap() as usize] == 2
+            })
+            .map(|line| line.to_string() + "\n")
+            .collect();
+        std::fs::write(&options.log, format!("{pool}{unbeaten}")).unwrap();
+        let least = read(&options);
+        for id in strategies::RATED_WITH_BONUSES {
+            assert_eq!(least["boosted"]["ratings"][id]["4"]["bound"], "lower");
+        }
+        std::fs::write(&options.log, format!("{pool}{bonus}")).unwrap();
+        // The newest two runs of either kind: both of the pool's are kept.
+        options.keep_runs = 2;
+        keep_window(&options);
+        assert_eq!(
+            std::fs::read_to_string(&options.log)
+                .unwrap()
+                .lines()
+                .count(),
+            120 + 5 * 48
+        );
+        options.keep_runs = 1;
+        keep_window(&options);
+        assert_eq!(
+            std::fs::read_to_string(&options.log)
+                .unwrap()
+                .lines()
+                .count(),
+            60 + 5 * 48
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Every table, at the pool and at each rung, in the stock shape and in
@@ -1323,6 +1771,7 @@ mod tests {
                     seed: 7,
                     seats: Vec::new(),
                     challengers: vec![1],
+                    bonuses: Vec::new(),
                 };
                 let table = table_setup(&options, &plan);
                 assert_eq!(table.barbarian_difficulty, TABLE_BARBARIANS, "{rung}");
@@ -1346,6 +1795,7 @@ mod tests {
                 seed,
                 seats: Vec::new(),
                 challengers: Vec::new(),
+                bonuses: Vec::new(),
             };
             let game = Game::new_with(table_setup(&options, &plan));
             civilizations(&game, options.players)
@@ -1423,6 +1873,7 @@ mod tests {
                 .map(|row| row.id.to_string())
                 .collect(),
             challengers: Vec::new(),
+            bonuses: Vec::new(),
         };
         let game = Game::new_with(table_setup(&options, &plan));
         let mut fleet = seated(&options, &plan, &game);

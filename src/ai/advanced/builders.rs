@@ -262,10 +262,10 @@ impl AdvancedAi {
         // charge.
         let unworked_ring = tile
             .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .is_some_and(|city| {
-                g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
-                    > crate::game::CITY_WORK_RANGE
+            .and_then(|cid| g.cities.get(&cid).map(|city| (cid, city)))
+            .is_some_and(|(cid, city)| {
+                let work_range = g.city_work_range(cid);
+                g.wdist_capped(city.pos, pos, work_range) > work_range
             });
         let mut value = if unworked_ring {
             0.0
@@ -429,17 +429,17 @@ impl AdvancedAi {
     /// production over the standing improvement, so replacing a Mine with a
     /// Farm never earns a production rescue bonus. Ruleset and tree bonuses
     /// only make this conservative base gain larger in play.
+    ///
+    /// The shortfall takes the city's whole income to know, so a job that adds
+    /// no production does not ask for it.
     pub(super) fn production_foundation_improvement_bonus(
         &self,
         g: &Game,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
-        city_shortfall: f64,
+        city_shortfall: impl FnOnce() -> f64,
     ) -> f64 {
-        if city_shortfall <= 0.0 {
-            return 0.0;
-        }
         let standing_production = g.map.tiles[&pos]
             .improvement
             .as_ref()
@@ -447,6 +447,13 @@ impl AdvancedAi {
             .unwrap_or(0.0);
         let added_production =
             (g.rules.improvements[improvement].yields.production - standing_production).max(0.0);
+        if added_production <= 0.0 {
+            return 0.0;
+        }
+        let city_shortfall = city_shortfall();
+        if city_shortfall <= 0.0 {
+            return 0.0;
+        }
         self.yield_value(
             Yields {
                 production: added_production,
@@ -472,13 +479,9 @@ impl AdvancedAi {
         city_shortfall: f64,
     ) -> f64 {
         self.marginal_improvement_value(g, pid, pos, improvement, strategy)
-            + self.production_foundation_improvement_bonus(
-                g,
-                pos,
-                improvement,
-                strategy,
-                city_shortfall,
-            )
+            + self.production_foundation_improvement_bonus(g, pos, improvement, strategy, || {
+                city_shortfall
+            })
     }
 
     /// The few military unique improvements are not Builder choices, so their
@@ -719,11 +722,36 @@ impl AdvancedAi {
             active_victory,
             &mut tree_cache,
             local_city_ctx.as_mut(),
+            false,
             |improvement, raw, marginal, _| {
                 on_choice(improvement, raw, marginal);
                 ControlFlow::Continue(())
             },
         );
+    }
+
+    /// Whether [`Self::worthwhile_improvements`] names any. It stops at the first: what a
+    /// job after that would ask is not asked, as some of it is kept for the turn from then on.
+    fn is_worth_a_job(&self, g: &Game, pid: usize, pos: Pos, strategy: GrandStrategy) -> bool {
+        let mut tree_cache = BuilderTreeYieldsCache::default();
+        let tile = &g.map.tiles[&pos];
+        let mut local_city_ctx = tile
+            .owner_city
+            .and_then(|cid| g.cities.get(&cid))
+            .filter(|c| c.owner == pid)
+            .map(|c| BuilderCityCtx::new(c.id, c.pop));
+        self.for_each_worthwhile_improvement_with_ctx(
+            g,
+            pid,
+            pos,
+            strategy,
+            false,
+            &mut tree_cache,
+            local_city_ctx.as_mut(),
+            true,
+            |_, _, _, _| ControlFlow::Break(()),
+        )
+        .is_break()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -736,6 +764,7 @@ impl AdvancedAi {
         active_victory: bool,
         tree_cache: &mut BuilderTreeYieldsCache,
         mut own_city_ctx: Option<&mut BuilderCityCtx>,
+        any_will_do: bool,
         mut on_choice: impl FnMut(Name, f64, f64, Option<&mut BuilderCityCtx>) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
         let tile = &g.map.tiles[&pos];
@@ -764,7 +793,10 @@ impl AdvancedAi {
         // of a luxury, so the ranking below is the shipped one until it fires.
         // Priced on BOTH sides — a plantation already standing here is not an
         // upgrade to itself — see `advanced/first_luxury.rs`.
-        let mut price = |improvement: Name, city_ctx: &mut Option<&mut BuilderCityCtx>| -> f64 {
+        //
+        // What the city adds takes its whole income to know, and is never less
+        // than nothing: a value already above `enough` is given without it.
+        let mut price = |improvement: Name, city_ctx: &mut Option<&mut BuilderCityCtx>, enough| {
             let imp_str = improvement.as_str();
             let spec = g
                 .rules
@@ -804,6 +836,13 @@ impl AdvancedAi {
             } else {
                 0.0
             };
+            if base + lux > enough {
+                if let Some(city) = own_city {
+                    let production = spec.yields.production + pid_tree_yields.production;
+                    self.note_the_worked_tiles(g, pid, pos, city, production, &tile_worked);
+                }
+                return base + lux;
+            }
             let worked = if let (Some(city), Some(ctx)) = (own_city, city_ctx.as_deref_mut()) {
                 self.worked_production_premium_with_ctx(
                     g,
@@ -819,13 +858,14 @@ impl AdvancedAi {
             } else {
                 0.0
             };
+            debug_assert!(worked >= 0.0);
             base + lux + worked
         };
         // Pricing our own current job also refreshes the boost planner's
         // commitments. Keep that visit even when there is no replacement.
         let current_value = tile
             .improvement
-            .map(|standing| price(standing, &mut own_city_ctx))
+            .map(|standing| price(standing, &mut own_city_ctx, f64::INFINITY))
             .unwrap_or(0.0);
         if valid.is_empty() {
             return ControlFlow::Continue(());
@@ -835,9 +875,15 @@ impl AdvancedAi {
         } else {
             0.0
         };
+        let worthwhile = current_value + 0.5;
+        let enough = if any_will_do {
+            worthwhile
+        } else {
+            f64::INFINITY
+        };
         for improvement in valid {
-            let raw = price(improvement, &mut own_city_ctx);
-            if raw > current_value + 0.5 {
+            let raw = price(improvement, &mut own_city_ctx, enough);
+            if raw > worthwhile {
                 let marginal = if active_victory { raw - existing } else { raw };
                 if on_choice(improvement, raw, marginal, own_city_ctx.as_deref_mut()).is_break() {
                     return ControlFlow::Break(());
@@ -925,6 +971,9 @@ impl AdvancedAi {
             || !matches!(tile.terrain.as_str(), "grassland" | "plains" | "desert")
             || (!g.blocked_improvement_sites.is_empty()
                 && g.blocked_improvement_sites.contains(&pos))
+            || (!g.host_unmapped_improvements.is_empty()
+                && g.host_unmapped_improvements.contains(&pos))
+            || (!g.host_unmapped_districts.is_empty() && g.host_unmapped_districts.contains(&pos))
             || (!g.great_person_plots.is_empty() && g.great_person_plots.contains_key(&pos))
             || g.blocked_improvements
                 .get(&pos)
@@ -1212,7 +1261,7 @@ impl AdvancedAi {
         // `wanted-deposit-outruns-the-near-job`: the deposits whose work
         // keeps the untreated price. Empty with the gene off. See
         // `advanced/wanted_deposit_outruns_the_near_job.rs`.
-        let wanted = self.builder_wanted_deposits(g, pid);
+        let wanted = std::cell::LazyCell::new(|| self.builder_wanted_deposits(g, pid));
         let journal_recording = self.journal().is_recording();
         let mut untreated_pick: Option<(f64, Pos)> = None;
         // The pick the per-turn price alone would make, to say when the
@@ -1225,24 +1274,7 @@ impl AdvancedAi {
                     if culture_resort_active && self.farm_blocks_seaside_resort(g, *pos).is_some() {
                         true
                     } else {
-                        let mut tree_cache = BuilderTreeYieldsCache::default();
-                        let tile = &g.map.tiles[pos];
-                        let mut local_city_ctx = tile
-                            .owner_city
-                            .and_then(|cid| g.cities.get(&cid))
-                            .filter(|c| c.owner == pid)
-                            .map(|c| BuilderCityCtx::new(c.id, c.pop));
-                        self.for_each_worthwhile_improvement_with_ctx(
-                            g,
-                            pid,
-                            *pos,
-                            strategy,
-                            false,
-                            &mut tree_cache,
-                            local_city_ctx.as_mut(),
-                            |_, _, _, _| ControlFlow::Break(()),
-                        )
-                        .is_break()
+                        self.is_worth_a_job(g, pid, *pos, strategy)
                     }
                 }
             });
@@ -1272,23 +1304,22 @@ impl AdvancedAi {
                                     active_victory,
                                     &mut tree_cache,
                                     Some(&mut city_ctx),
+                                    false,
                                     |improvement, _, marginal, ctx| {
-                                        let shortfall =
-                                            ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
                                         let value = marginal
                                             + self.production_foundation_improvement_bonus(
                                                 g,
                                                 *pos,
                                                 &improvement,
                                                 strategy,
-                                                shortfall,
+                                                || ctx.map_or(0.0, |c| c.shortfall(self, g)),
                                             );
                                         let score = Self::builder_job_score(
                                             g,
                                             *pos,
                                             &improvement,
                                             travel,
-                                            &wanted,
+                                            |resource| wanted.contains(resource),
                                             value,
                                             distance,
                                         );
@@ -1510,7 +1541,7 @@ impl AdvancedAi {
         // `builder-prices-travel-in-turns`; untreated while the gene is off.
         let travel = self.builder_travel(g, uid);
         // `wanted-deposit-outruns-the-near-job`; empty while the gene is off.
-        let wanted = self.builder_wanted_deposits(g, pid);
+        let wanted = std::cell::LazyCell::new(|| self.builder_wanted_deposits(g, pid));
         let _memo = g.query_memo();
         let active_victory = self.active_victory_target(g).is_some();
         let mut tree_cache = BuilderTreeYieldsCache::default();
@@ -1534,22 +1565,22 @@ impl AdvancedAi {
                         active_victory,
                         &mut tree_cache,
                         Some(&mut city_ctx),
+                        false,
                         |improvement, _, marginal, ctx| {
-                            let shortfall = ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
                             let value = marginal
                                 + self.production_foundation_improvement_bonus(
                                     g,
                                     *pos,
                                     &improvement,
                                     strategy,
-                                    shortfall,
+                                    || ctx.map_or(0.0, |c| c.shortfall(self, g)),
                                 );
                             let score = Self::builder_job_score(
                                 g,
                                 *pos,
                                 &improvement,
                                 travel,
-                                &wanted,
+                                |resource| wanted.contains(resource),
                                 value,
                                 distance,
                             );

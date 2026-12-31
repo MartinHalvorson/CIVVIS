@@ -115,13 +115,13 @@ class WorkshopGalleryTest(unittest.TestCase):
         self.assertIn("Zero-cheat victory strategies", roster)
         self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", roster)
         self.assertIn("Science, Culture, Religion, Diplomacy, and Domination", roster)
-        for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)"):
+        for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)", "(was MoonshotMaven)"):
             self.assertIn(former, roster)
 
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]
         for phrase in (
-            "Tested in Our Simulator",
+            "Tested in the CIVVIS Simulator",
             "Verified in Real Civ VI",
             "Beats Lv 8 Deity (0% Bonuses)",
             "Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI",
@@ -138,7 +138,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "normal Civ VI rules",
             "Leader Portrait Hover",
             "Show CIVVIS strategies",
-            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven",
+            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotFactory",
             "Built-In Victory Threat Alerts",
             "Culture Victory",
             "Top-right · Reports",
@@ -190,9 +190,13 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertIn(phrase, bonuses)
         self.assertNotIn("hidden Prince AI", bonuses)
 
-        # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording).
+        # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording
+        # and no retired battle-civvis-ai-in-civ-6 URL).
+        self.assertIn("civvis.ai/steam-mod-civvis-ai-fix", setup)
+        self.assertIn("civvis.ai/steam-mod-civvis-ai-fix", tools)
         for filename, html_text in cards.items():
             self.assertNotRegex(html_text, r"(?i)\brivals?\b", filename)
+            self.assertNotIn("battle-civvis-ai-in-civ-6", html_text, filename)
 
     def test_committed_jpegs_meet_steam_workshop_specs(self):
         for filename in gallery.cards_html():

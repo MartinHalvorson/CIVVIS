@@ -302,7 +302,7 @@ class TheSpeedup(unittest.TestCase):
         self.assertEqual(len(heads), 4)
         for head in heads[:2]:
             self.assertEqual(re.findall(r"<th[^>]*>([^<]+)</th>", head)[1], "Faster than by hand")
-            self.assertIn('<th scope="col" class="perf-sum">The calculation</th>', head)
+            self.assertRegex(head, r'<th scope="col" class="perf-sum" title="[^"]+">The calculation</th>')
         self.assertEqual(heads[2], "")
         # The fourth is the cloud's cost: what is rented, the speedup it
         # adds, the machines, the sum, and the price for an hour and a year.
@@ -357,7 +357,7 @@ class TheSpeedup(unittest.TestCase):
         self.assertEqual([goal["words"] for goal in shown["goals"]], ["1 million x"])
         # A rented machine is taken to reach the share of its cores our own
         # every-core run reached, and the words over the table say so.
-        self.assertIn('(cloud.scaling ? ". A machine is taken to reach " + text(cloud.scaling) + " of its cores times that, the share our own every-core run reached: "', PAGE)
+        self.assertIn('(cloud.scaling ? ". A machine is taken to reach " + text(cloud.scaling) + " of its cores times that, the share CIVVIS’s own every-core run reached: "', PAGE)
         script = PAGE[PAGE.index("// ---- How many times faster than a game played by hand"):PAGE.index("// ---- The same figures as a line")]
         # A tile for every goal, with what renting the rest of the way costs.
         self.assertIn("for (const goal of goals) {", script)
@@ -1242,7 +1242,7 @@ class TheSiteList(unittest.TestCase):
                 # The order asked on 2026-12-25 (operator: "first lets have battle
                 # civvis... then civvis, then ai debugger, then home, then
                 # other").
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
+                ("site-link", "../../steam-mod-civvis-ai-fix/", 'Steam Mod:\nCIVVIS AI fix'),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "../../home/", "Home"),

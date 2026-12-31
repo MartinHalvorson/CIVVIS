@@ -4,50 +4,56 @@
 //! from the engine's own arithmetic once; from then on a turn costs
 //! microseconds instead of a board clone.
 
+use std::cell::OnceCell;
+
 use super::dice::{blow_scale, effective_strength, CombatRules};
 
-pub const NO_TILE: u16 = u16::MAX;
-pub const NO_UNIT: u16 = u16::MAX;
-pub const NO_CITY: u8 = u8::MAX;
+// Tiles, units, costs and distances are whole words, small as they are. The
+// Steam mod plays these sieges in Lua, on a memory of words: there a field of
+// one or two bytes has to be cut out of its word at each read, and put back
+// into it at each write.
+pub const NO_TILE: u32 = u32::MAX;
+pub const NO_UNIT: u32 = u32::MAX;
+pub const NO_CITY: u32 = u32::MAX;
 /// Fixed-point movement: one movement point. Twelfths are exact for the
 /// engine's 1, 1/2, 1/3 and 1/4 route costs.
-pub const MP: u16 = 12;
-pub const IMPASSABLE: u16 = u16::MAX;
+pub const MP: u32 = 12;
+pub const IMPASSABLE: u32 = u32::MAX;
 
-pub const F_ZOC: u8 = 1;
-pub const F_IGNORES_ZOC: u8 = 2;
-pub const F_MELEE: u8 = 4;
-pub const F_RANGED: u8 = 8;
-pub const F_SIEGE: u8 = 16;
-pub const F_MOVE_AND_FIRE: u8 = 32;
-pub const F_CAPTURES: u8 = 64;
+pub const F_ZOC: u32 = 1;
+pub const F_IGNORES_ZOC: u32 = 2;
+pub const F_MELEE: u32 = 4;
+pub const F_RANGED: u32 = 8;
+pub const F_SIEGE: u32 = 16;
+pub const F_MOVE_AND_FIRE: u32 = 32;
+pub const F_CAPTURES: u32 = 64;
 /// A melee or anti-cavalry unit: the class a Battering Ram or Siege Tower
 /// beside a city works for (`Game::siege_support_effects`). Only
 /// `assault_forecast` sets it.
-pub const F_WALL_SUPPORTED: u8 = 128;
+pub const F_WALL_SUPPORTED: u32 = 128;
 /// `State::city_support` bits: our Battering Ram, our Siege Tower beside
 /// the city.
 pub const SUPPORT_RAM: u8 = 1;
 pub const SUPPORT_TOWER: u8 = 2;
 
-pub const OURS: u8 = 0;
-pub const THEIRS: u8 = 1;
+pub const OURS: u32 = 0;
+pub const THEIRS: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Unit {
-    pub tile: u16,
-    pub hp: i16,
-    pub mp: u16,
-    pub max_mp: u16,
+    pub tile: u32,
+    pub hp: i32,
+    pub mp: u32,
+    pub max_mp: u32,
     pub value: f32,
-    pub side: u8,
+    pub side: u32,
+    pub flags: u32,
+    pub range: u32,
+    pub adjacent_shot: f32,
+    pub class: u32,
     pub attacks: u8,
     pub max_attacks: u8,
     pub fort: u8,
-    pub flags: u8,
-    pub range: u8,
-    pub adjacent_shot: f32,
-    pub class: u8,
     pub acted: bool,
 }
 
@@ -57,7 +63,7 @@ impl Unit {
         self.hp > 0
     }
     #[inline]
-    pub fn has(&self, flag: u8) -> bool {
+    pub fn has(&self, flag: u32) -> bool {
         self.flags & flag != 0
     }
     #[inline]
@@ -72,10 +78,10 @@ impl Unit {
 
 #[derive(Clone, Debug)]
 pub struct CitySpec {
-    pub tile: u16,
+    pub tile: u32,
     /// Melee and ranged defence before the city's own wound penalty.
     pub strength: f32,
-    pub wall_max: i16,
+    pub wall_max: i32,
     /// The city's own strike, zero when it has none.
     pub strike: f32,
     pub zoc: bool,
@@ -86,19 +92,19 @@ pub struct CitySpec {
 pub struct Board {
     pub combat: CombatRules,
     pub tiles: usize,
-    pub nbrs: Vec<[u16; 6]>,
+    pub nbrs: Vec<[u32; 6]>,
     /// Bit `d`: the edge to `nbrs[tile][d]` crosses a river.
     pub river: Vec<u8>,
     pub defense: Vec<f32>,
     pub land: Vec<bool>,
     /// `tiles`×`tiles` hex distance.
-    pub dist: Vec<u8>,
+    pub dist: Vec<u32>,
     /// `classes`×`tiles`×6 movement cost to enter each neighbour.
-    pub edge: Vec<u16>,
-    pub city_at: Vec<u8>,
+    pub edge: Vec<u32>,
+    pub city_at: Vec<u32>,
     pub cities: Vec<CitySpec>,
     /// Heal per turn by tile and side for a soldier with supplies.
-    pub heal: Vec<[u8; 2]>,
+    pub heal: Vec<[u32; 2]>,
     /// A missing strategic resource blocks only the soldier that needs it.
     pub supplied: Vec<bool>,
     pub flank: [f32; 2],
@@ -121,7 +127,7 @@ pub struct Board {
 
 impl Board {
     #[inline]
-    fn healing(&self, unit: usize, tile: usize, side: usize) -> u8 {
+    fn healing(&self, unit: usize, tile: usize, side: usize) -> u32 {
         if self.supplied[unit] {
             self.heal[tile][side]
         } else {
@@ -130,16 +136,16 @@ impl Board {
     }
 
     #[inline]
-    pub fn d(&self, a: u16, b: u16) -> u8 {
+    pub fn d(&self, a: u32, b: u32) -> u32 {
         self.dist[a as usize * self.tiles + b as usize]
     }
     #[cfg(test)]
     #[inline]
-    pub fn edge_cost(&self, class: u8, tile: u16, dir: usize) -> u16 {
+    pub fn edge_cost(&self, class: u32, tile: u32, dir: usize) -> u32 {
         self.edge[(class as usize * self.tiles + tile as usize) * 6 + dir]
     }
     #[inline]
-    pub fn crosses_river(&self, from: u16, to: u16) -> bool {
+    pub fn crosses_river(&self, from: u32, to: u32) -> bool {
         self.nbrs[from as usize]
             .iter()
             .position(|n| *n == to)
@@ -150,14 +156,14 @@ impl Board {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Aim {
     None,
-    Unit(u16),
-    City(u8),
+    Unit(u32),
+    City(u32),
 }
 
 /// One unit's whole turn: where it ends, and what it strikes from there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Line {
-    pub tile: u16,
+    pub tile: u32,
     pub aim: Aim,
 }
 
@@ -165,20 +171,20 @@ pub struct Line {
 pub struct State {
     pub units: Vec<Unit>,
     /// Tile → unit standing there, or `NO_UNIT`.
-    pub occ: Vec<u16>,
-    pub city_hp: Vec<i16>,
-    pub city_wall: Vec<i16>,
-    pub city_side: Vec<u8>,
+    pub occ: Vec<u32>,
+    pub city_hp: Vec<i32>,
+    pub city_wall: Vec<i32>,
+    pub city_side: Vec<u32>,
     /// Per city, the `SUPPORT_*` bits of our support units beside it.
     pub city_support: Vec<u8>,
 }
 
 impl State {
-    pub fn new(board: &Board, units: Vec<Unit>, cities: Vec<(i16, i16, u8)>) -> Self {
+    pub fn new(board: &Board, units: Vec<Unit>, cities: Vec<(i32, i32, u32)>) -> Self {
         let mut occ = vec![NO_UNIT; board.tiles];
         for (i, unit) in units.iter().enumerate() {
             if unit.alive() {
-                occ[unit.tile as usize] = i as u16;
+                occ[unit.tile as usize] = i as u32;
             }
         }
         Self {
@@ -234,9 +240,9 @@ fn mix(a: u64) -> u64 {
 #[derive(Clone, Copy, Debug)]
 pub struct Weights {
     /// Enemy retreat threshold in rollouts.
-    pub enemy_retreat_hp: i16,
+    pub enemy_retreat_hp: i32,
     /// Our retreat threshold in rollouts.
-    pub our_retreat_hp: i16,
+    pub our_retreat_hp: i32,
     /// Chance a modelled enemy acts on a given round rather than standing.
     /// Below one because the real AI does not press every chance it has:
     /// over 115 live Deity games it struck well under half the units it
@@ -254,82 +260,126 @@ impl Default for Weights {
     }
 }
 
-/// The rollout engine: one state plus the scratch space to play it.
-const TF_ZOC: u8 = 1;
-const TF_ENEMY_OCC: u8 = 2;
-const TF_FRIEND_OCC: u8 = 4;
+const TF_ZOC: u32 = 1;
+const TF_ENEMY_OCC: u32 = 2;
+const TF_FRIEND_OCC: u32 = 4;
+/// No side: the flags of no tile are up to date.
+const NO_SIDE: u32 = u32::MAX;
+/// Farther than any two tiles of a board.
+const FAR: u32 = u8::MAX as u32;
 
-#[derive(Clone, Copy, Default)]
-struct SeenLeft {
-    stamp: u32,
-    left: u16,
-    expanded_left: u16,
-}
-
-// The embedded planner plays many dice on a single, immutable siege
-// board. On symmetric boards flood_cached reads occupancy and zones only
-// through tile_flags. Match the whole array for the mover's side, plus the
-// start, budget, movement class and ability to ignore zones. Keep the stop
-// order too: a tie between firing stands goes to the first one discovered.
-#[cfg(any(test, feature = "embedded-orders"))]
+/// One search of where a soldier can go ([`Sim::flood`]).
 #[derive(Default)]
-struct FloodEntry {
-    key: (u16, u8, bool),
-    flags: Vec<u8>,
-    reach: Vec<(u16, u16)>,
-    seen_left: Vec<SeenLeft>,
+struct Search {
+    /// Moves, movement class, and whether it ignores zones of control.
+    key: (u32, u32, bool),
+    /// Each tile it asked the flags of, with the answer. On the same answers
+    /// it goes the same way, whatever has changed elsewhere.
+    looked: Vec<(u32, u32)>,
+    /// Every tile the soldier may stop on, its own first, in the order they
+    /// were found: a tie between firing stands goes to the first.
+    reach: Vec<u32>,
+    /// By tile, a stamp and the moves left there. They are this search's
+    /// where the stamp is `stamp`.
+    seen_left: Vec<(u32, u32)>,
     stamp: u32,
 }
 
-#[cfg(any(test, feature = "embedded-orders"))]
-#[derive(Default)]
-struct FloodBucket {
-    entries: Vec<FloodEntry>,
+impl Search {
+    fn new(tiles: usize) -> Self {
+        Self {
+            looked: Vec::with_capacity(tiles),
+            reach: Vec::with_capacity(tiles),
+            seen_left: vec![(0, 0); tiles],
+            ..Self::default()
+        }
+    }
+}
+
+/// The searches kept that start on one tile, by their place in
+/// [`Sim::searches`]. The embedded planner plays many dice on one board, and
+/// the same soldier stands on the same ground again and again.
+#[derive(Clone, Default)]
+struct Kept {
+    places: Vec<usize>,
+    /// The place to use next once there are [`Kept::WAYS`].
     next: usize,
 }
 
+impl Kept {
+    const WAYS: usize = 8;
+}
+
+/// The rollout engine: one state plus the scratch space to play it.
 pub struct Sim<'b> {
     b: &'b Board,
     pub s: State,
     w: Weights,
     seed: u64,
     /// The city our side is to take, if any.
-    objective: Option<u8>,
+    objective: Option<u32>,
     stamp: u32,
-    seen_left: Vec<SeenLeft>,
-    queue: Vec<u16>,
-    reach: Vec<(u16, u16)>,
-    #[cfg(any(test, feature = "embedded-orders"))]
-    floods: Vec<FloodBucket>,
-    order: Vec<u16>,
+    queue: Vec<u32>,
+    /// By tile, the moves the search under way last went on from it with.
+    expanded: Vec<u32>,
+    /// The first is for a search that is not kept.
+    searches: Vec<Search>,
+    /// The search in use, by its place in `searches`.
+    search: usize,
+    /// By the tile they start on. Empty where none are kept.
+    kept: Vec<Kept>,
+    /// See [`Self::near`].
+    near: Vec<OnceCell<Vec<u32>>>,
+    order: Vec<u32>,
     /// The board's costs are immutable across resets. A hand-built
     /// board can have free edges, even though extracted boards do not.
-    cheapest_edge: u16,
+    cheapest_edge: u32,
     /// Draws made by each unit so far: its own stream of dice.
     draws: Vec<u32>,
-    /// Per-tile occupancy + zone-of-control flags for `zoc_side` (`u8::MAX` when stale).
-    tile_flags: Vec<u8>,
-    zoc_side: u8,
+    /// Per-tile occupancy + zone-of-control flags for `zoc_side` ([`NO_SIDE`] when stale).
+    tile_flags: Vec<u32>,
+    zoc_side: u32,
     /// True when `b.nbrs` is undirected (every real hex board), allowing O(enemies)
     /// ZOC cache fills instead of per-tile 6-neighbor scans during `flood`.
     symmetric_nbrs: bool,
-    /// Scratch list of alive enemy tiles for retreat scoring in `act`.
-    enemy_tiles: Vec<u16>,
+    /// What a tile is worth to a soldier that retreats, besides its distance
+    /// from the enemy: with supplies by side, and without.
+    rest: [Vec<f32>; 3],
+    most_rest: [f32; 3],
+    /// What its cover is worth to one that advances.
+    cover: Vec<f32>,
+    most_cover: f32,
+    /// Alive enemy tiles for retreat scoring, and how far each tile is from
+    /// the nearest, where its stamp is `gap_stamp`.
+    enemy_tiles: Vec<u32>,
+    gaps: Vec<(u32, u32)>,
+    gap_stamp: u32,
+    /// An enemy has moved or died since `enemy_tiles` was listed.
+    gaps_stale: bool,
     /// Scratch buffer for non-shooters during `side_turn` single-pass ordering.
-    order_melee: Vec<u16>,
+    order_melee: Vec<u32>,
     /// Alive opposing unit indices populated at the start of `side_turn` (or
     /// fallback `act`), in ascending unit index order.
-    active_enemies: Vec<u16>,
+    active_enemies: Vec<u32>,
 }
 
 impl<'b> Sim<'b> {
-    pub fn new(b: &'b Board, s: &State, w: Weights, objective: Option<u8>) -> Self {
+    pub fn new(b: &'b Board, s: &State, w: Weights, objective: Option<u32>) -> Self {
         let symmetric_nbrs = (0..b.tiles).all(|t| {
-            let t16 = t as u16;
+            let here = t as u32;
             b.nbrs[t]
                 .iter()
-                .all(|&n| n == NO_TILE || b.nbrs[n as usize].contains(&t16))
+                .all(|&n| n == NO_TILE || b.nbrs[n as usize].contains(&here))
         });
+        let rest = [OURS, THEIRS].map(|side| {
+            (b.heal.iter().zip(&b.defense))
+                .map(|(heal, defense)| heal[side as usize] as f32 * 0.1 + defense * 0.1)
+                .collect::<Vec<f32>>()
+        });
+        let [ours, theirs] = rest;
+        let rest = [ours, theirs, b.defense.iter().map(|d| d * 0.1).collect()];
+        let cover: Vec<f32> = b.defense.iter().map(|d| d * 0.05).collect();
+        let most = |of: &Vec<f32>| of.iter().copied().fold(0.0, f32::max);
         Self {
             b,
             s: s.clone(),
@@ -337,23 +387,32 @@ impl<'b> Sim<'b> {
             seed: 0,
             objective,
             stamp: 0,
-            seen_left: vec![SeenLeft::default(); b.tiles],
             queue: Vec::with_capacity(b.tiles),
-            reach: Vec::with_capacity(b.tiles),
+            searches: vec![Search::new(b.tiles)],
+            expanded: vec![u32::MAX; b.tiles],
+            search: 0,
             // A radius-four siege uses 61 tiles. Skip large custom boards.
-            #[cfg(any(test, feature = "embedded-orders"))]
-            floods: if symmetric_nbrs && b.tiles <= 64 {
-                (0..b.tiles).map(|_| FloodBucket::default()).collect()
+            kept: if cfg!(any(test, feature = "embedded-orders")) && symmetric_nbrs && b.tiles <= 64
+            {
+                vec![Kept::default(); b.tiles]
             } else {
                 Vec::new()
             },
+            near: vec![OnceCell::new(); b.tiles],
             order: Vec::with_capacity(s.units.len()),
             cheapest_edge: b.edge.iter().copied().min().unwrap_or(IMPASSABLE),
             draws: vec![0; s.units.len()],
             tile_flags: vec![0; b.tiles],
-            zoc_side: u8::MAX,
+            zoc_side: NO_SIDE,
             symmetric_nbrs,
+            most_rest: [most(&rest[0]), most(&rest[1]), most(&rest[2])],
+            rest,
+            most_cover: most(&cover),
+            cover,
             enemy_tiles: Vec::with_capacity(s.units.len()),
+            gaps: vec![(0, 0); b.tiles],
+            gap_stamp: 0,
+            gaps_stale: true,
             order_melee: Vec::with_capacity(s.units.len()),
             active_enemies: Vec::with_capacity(s.units.len()),
         }
@@ -363,8 +422,29 @@ impl<'b> Sim<'b> {
     pub fn reset(&mut self, s: &State, seed: u64) {
         self.s.copy_from(s);
         self.seed = seed;
-        self.zoc_side = u8::MAX;
+        self.zoc_side = NO_SIDE;
+        self.gaps_stale = true;
         self.draws.fill(0);
+    }
+
+    /// The tiles by their distance from `from`, and by number where they are
+    /// as near.
+    pub fn near(&self, from: u32) -> &[u32] {
+        let from = from as usize;
+        self.near[from].get_or_init(|| {
+            let tiles = self.b.tiles;
+            let row = &self.b.dist[from * tiles..(from + 1) * tiles];
+            let mut near = Vec::with_capacity(tiles);
+            for away in 0..=row.iter().copied().max().unwrap_or(0) {
+                near.extend(
+                    (0u32..)
+                        .zip(row)
+                        .filter(|(_, d)| **d == away)
+                        .map(|(t, _)| t),
+                );
+            }
+            near
+        })
     }
 
     /// One die per (unit, the unit's own draw count): a change to one unit
@@ -385,26 +465,26 @@ impl<'b> Sim<'b> {
     }
 
     #[inline]
-    fn damage(&mut self, att: f32, def: f32, unit: usize) -> i16 {
+    fn damage(&mut self, att: f32, def: f32, unit: usize) -> i32 {
         let rolled = blow_scale(att, def) * self.roll(unit);
-        (rolled.round() as i32).clamp(1, 100) as i16
+        (rolled.round() as i32).clamp(1, 100)
     }
 
     /// `damage_to_city`: a blow on a city runs to its whole health.
     #[inline]
-    fn damage_to_city(&mut self, att: f32, def: f32, unit: usize) -> i16 {
+    fn damage_to_city(&mut self, att: f32, def: f32, unit: usize) -> i32 {
         let rolled = blow_scale(att, def) * self.roll(unit);
-        (rolled.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP) as i16
+        (rolled.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP)
     }
 
     /// `blow_on_a_city`: one roll for the city, one for its walls.
-    fn blow_on_a_city(&mut self, att: f32, def: f32, unit: usize) -> (i16, i16) {
+    fn blow_on_a_city(&mut self, att: f32, def: f32, unit: usize) -> (i32, i32) {
         let city = self.damage_to_city(att, def, unit);
         (city, self.damage_to_city(att, def, unit))
     }
 
     #[inline]
-    fn adjacent_friends(&self, side: u8, tile: u16, exclude: usize) -> u32 {
+    fn adjacent_friends(&self, side: u32, tile: u32, exclude: usize) -> u32 {
         let mut count = 0;
         for n in &self.b.nbrs[tile as usize] {
             if *n == NO_TILE {
@@ -476,10 +556,7 @@ impl<'b> Sim<'b> {
             + self.b.defense[target as usize]
             + support
             + river;
-        (
-            effective_strength(att, a.hp as i32),
-            effective_strength(def, d.hp as i32),
-        )
+        (effective_strength(att, a.hp), effective_strength(def, d.hp))
     }
 
     /// `ranged_strike_strengths`, read from the model.
@@ -487,7 +564,7 @@ impl<'b> Sim<'b> {
         self.ranged_strengths_from(i, j, self.s.units[i].tile)
     }
 
-    fn ranged_strengths_from(&self, i: usize, j: usize, stand: u16) -> (f32, f32) {
+    fn ranged_strengths_from(&self, i: usize, j: usize, stand: u32) -> (f32, f32) {
         let (a, d) = (self.s.units[i], self.s.units[j]);
         let n = self.b.n;
         let mut attack = self.b.ranged_att[i * n + j];
@@ -495,12 +572,12 @@ impl<'b> Sim<'b> {
             attack += a.adjacent_shot;
         }
         (
-            effective_strength(attack, a.hp as i32),
+            effective_strength(attack, a.hp),
             effective_strength(
                 self.b.ranged_def[i * n + j]
                     + self.b.combat.fortification(d.fort)
                     + self.b.defense[d.tile as usize],
-                d.hp as i32,
+                d.hp,
             ),
         )
     }
@@ -515,10 +592,11 @@ impl<'b> Sim<'b> {
         let unit = self.s.units[j];
         let tile = unit.tile as usize;
         self.s.units[j].hp = 0;
-        if self.s.occ[tile] == j as u16 {
+        self.gaps_stale = true;
+        if self.s.occ[tile] == j as u32 {
             self.s.occ[tile] = NO_UNIT;
         }
-        if self.zoc_side != u8::MAX {
+        if self.zoc_side != NO_SIDE {
             let zoc_side = self.zoc_side;
             if unit.side == zoc_side {
                 if self.s.occ[tile] == NO_UNIT {
@@ -538,7 +616,7 @@ impl<'b> Sim<'b> {
                         }
                     }
                 } else {
-                    self.zoc_side = u8::MAX;
+                    self.zoc_side = NO_SIDE;
                 }
             } else if self.s.occ[tile] == NO_UNIT {
                 let city = self.b.city_at[tile];
@@ -549,16 +627,16 @@ impl<'b> Sim<'b> {
         }
     }
 
-    fn relocate(&mut self, i: usize, to: u16) {
+    fn relocate(&mut self, i: usize, to: u32) {
         let unit = self.s.units[i];
         let from = unit.tile as usize;
-        if self.s.occ[from] == i as u16 {
+        if self.s.occ[from] == i as u32 {
             self.s.occ[from] = NO_UNIT;
         }
         self.s.units[i].tile = to;
         let to_idx = to as usize;
-        self.s.occ[to_idx] = i as u16;
-        if self.zoc_side != u8::MAX {
+        self.s.occ[to_idx] = i as u32;
+        if self.zoc_side != NO_SIDE {
             let zoc_side = self.zoc_side;
             if unit.side == zoc_side {
                 if self.s.occ[from] == NO_UNIT {
@@ -585,7 +663,7 @@ impl<'b> Sim<'b> {
                         }
                     }
                 } else {
-                    self.zoc_side = u8::MAX;
+                    self.zoc_side = NO_SIDE;
                 }
             } else {
                 if self.s.occ[from] == NO_UNIT {
@@ -614,14 +692,10 @@ impl<'b> Sim<'b> {
         let (att, def) = self.melee_strengths(i, j);
         let out = self.damage(att, def, i);
         let back = self.damage(def, att, i);
-        let (out, back) = crate::game::settle_melee(
-            i32::from(out),
-            i32::from(self.s.units[j].hp),
-            i32::from(back),
-            i32::from(self.s.units[i].hp),
-        );
-        self.s.units[j].hp -= out as i16;
-        self.s.units[i].hp -= back as i16;
+        let (out, back) =
+            crate::game::settle_melee(out, self.s.units[j].hp, back, self.s.units[i].hp);
+        self.s.units[j].hp -= out;
+        self.s.units[i].hp -= back;
         self.spend_attack(i);
         let target = self.s.units[j].tile;
         let dead = self.s.units[j].hp <= 0;
@@ -663,17 +737,16 @@ impl<'b> Sim<'b> {
     }
 
     /// `city_take_damage`: a Siege Tower's blow (`bypass`) passes the walls.
-    fn city_takes(&mut self, c: usize, blow: (i16, i16), wall_mult: f32, bypass: bool) {
+    fn city_takes(&mut self, c: usize, blow: (i32, i32), wall_mult: f32, bypass: bool) {
         let (dmg, on_walls) = blow;
         let (wall, max) = (self.s.city_wall[c], self.b.cities[c].wall_max);
         if wall > 0 && max > 0 {
             let through = if bypass {
                 dmg
             } else {
-                crate::game::Game::city_damage_through_walls(dmg as i32, wall as i32, max as i32)
-                    as i16
+                crate::game::Game::city_damage_through_walls(dmg, wall, max)
             };
-            let hit = crate::game::Game::wall_loss(on_walls as i32, wall_mult as f64) as i16;
+            let hit = crate::game::Game::wall_loss(on_walls, wall_mult as f64);
             self.s.city_wall[c] = (wall - hit).max(0);
             self.s.city_hp[c] -= through;
         } else {
@@ -685,7 +758,7 @@ impl<'b> Sim<'b> {
         let side = self.s.units[i].side;
         self.s.city_side[c] = side;
         self.s.city_hp[c] = self.s.city_hp[c].max(1);
-        self.zoc_side = u8::MAX;
+        self.zoc_side = NO_SIDE;
         self.relocate(i, self.b.cities[c].tile);
     }
 
@@ -700,7 +773,7 @@ impl<'b> Sim<'b> {
         }
         let att = effective_strength(
             self.b.city_melee[i * self.b.cities.len() + c],
-            self.s.units[i].hp as i32,
+            self.s.units[i].hp,
         );
         let def = self.city_strength(c);
         let back = self.damage(def, att, i);
@@ -724,7 +797,7 @@ impl<'b> Sim<'b> {
     pub fn strike_city_ranged(&mut self, i: usize, c: usize) {
         let att = effective_strength(
             self.b.city_ranged[i * self.b.cities.len() + c],
-            self.s.units[i].hp as i32,
+            self.s.units[i].hp,
         );
         let def = self.city_strength(c);
         let was = self.s.city_hp[c];
@@ -740,7 +813,7 @@ impl<'b> Sim<'b> {
     }
 
     #[inline]
-    fn in_zoc(&self, side: u8, tile: u16, ignores: bool) -> bool {
+    fn in_zoc(&self, side: u32, tile: u32, ignores: bool) -> bool {
         if ignores {
             return false;
         }
@@ -765,7 +838,7 @@ impl<'b> Sim<'b> {
     }
 
     #[inline(never)]
-    fn ensure_tile_flags(&mut self, side: u8) {
+    fn ensure_tile_flags(&mut self, side: u32) {
         if self.zoc_side == side {
             return;
         }
@@ -775,7 +848,7 @@ impl<'b> Sim<'b> {
                 continue;
             }
             let tile = unit.tile as usize;
-            if self.s.occ[tile] == idx as u16 {
+            if self.s.occ[tile] == idx as u32 {
                 if unit.side == side {
                     self.tile_flags[tile] |= TF_FRIEND_OCC;
                 } else {
@@ -805,24 +878,21 @@ impl<'b> Sim<'b> {
         self.zoc_side = side;
     }
 
-    fn flood_cached<const CHECK_ZOC: bool>(
-        &mut self,
-        start: u16,
-        mp: u16,
-        edge_base: usize,
-    ) -> bool {
+    fn flood_cached<const CHECK_ZOC: bool>(&mut self, start: u32, mp: u32, edge_base: usize) {
         let n_tiles = self.b.tiles;
         let cheapest_edge = self.cheapest_edge;
-        let max_expand_dist = mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
+        let max_expand_dist = mp.checked_div(cheapest_edge).unwrap_or(u32::MAX);
         let can_expand = max_expand_dist > 1;
         let stamp = self.stamp;
         let b = self.b;
         let nbrs_all = &b.nbrs[..n_tiles];
         let edge_all = &b.edge[edge_base * 6..(edge_base + n_tiles) * 6];
         let flags = &self.tile_flags[..n_tiles];
-        let seen_left = &mut self.seen_left[..n_tiles];
-        let reach = &mut self.reach;
-        let mut improved_stop = false;
+        let search = &mut self.searches[self.search];
+        let seen_left = &mut search.seen_left[..n_tiles];
+        let reach = &mut search.reach;
+        let looked = &mut search.looked;
+        let expanded = &mut self.expanded[..n_tiles];
         if !can_expand {
             let start_idx = start as usize;
             let max_cost = mp.min(IMPASSABLE - 1);
@@ -841,31 +911,29 @@ impl<'b> Sim<'b> {
                 let next_idx = next as usize;
                 let tf = flags[next_idx];
                 if tf & TF_ENEMY_OCC != 0 {
+                    looked.push((next, tf));
                     continue;
                 }
                 let kept = mp - cost;
                 let sl = &mut seen_left[next_idx];
-                let fresh = sl.stamp != stamp;
-                if !fresh && sl.left >= kept {
+                let fresh = sl.0 != stamp;
+                if !fresh && sl.1 >= kept {
                     continue;
                 }
-                if tf & TF_FRIEND_OCC == 0 {
-                    if fresh {
-                        reach.push((next, kept));
-                    } else {
-                        improved_stop = true;
+                if fresh {
+                    looked.push((next, tf));
+                    if tf & TF_FRIEND_OCC == 0 {
+                        reach.push(next);
                     }
                 }
-                sl.stamp = stamp;
-                sl.left = kept;
-                sl.expanded_left = u16::MAX;
+                *sl = (stamp, kept);
             }
-            return improved_stop;
+            return;
         }
         if max_expand_dist == 2 {
             // Every step from a ring-1 tile leaves `<= mp - 2*cheapest_edge < cheapest_edge`,
             // so no ring-1 tile with `< cheapest_edge` and no ring-2 tile can ever expand.
-            let mut ring1 = [0u16; 6];
+            let mut ring1 = [0u32; 6];
             let mut ring1_len = 0usize;
             let start_idx = start as usize;
             let max_cost = mp.min(IMPASSABLE - 1);
@@ -884,26 +952,25 @@ impl<'b> Sim<'b> {
                 let next_idx = next as usize;
                 let tf = flags[next_idx];
                 if tf & TF_ENEMY_OCC != 0 {
+                    looked.push((next, tf));
                     continue;
                 }
                 let kept = mp - cost;
                 let sl = &mut seen_left[next_idx];
-                let fresh = sl.stamp != stamp;
-                if !fresh && sl.left >= kept {
+                let fresh = sl.0 != stamp;
+                if !fresh && sl.1 >= kept {
                     continue;
                 }
-                if tf & TF_FRIEND_OCC == 0 {
-                    if fresh {
-                        reach.push((next, kept));
-                    } else {
-                        improved_stop = true;
+                if fresh {
+                    looked.push((next, tf));
+                    if tf & TF_FRIEND_OCC == 0 {
+                        reach.push(next);
                     }
                 }
                 if fresh {
-                    sl.stamp = stamp;
-                    sl.expanded_left = u16::MAX;
+                    expanded[next_idx] = u32::MAX;
                 }
-                sl.left = kept;
+                *sl = (stamp, kept);
                 if (!CHECK_ZOC || tf & TF_ZOC == 0) && kept >= cheapest_edge {
                     ring1[ring1_len] = next;
                     ring1_len += 1;
@@ -911,12 +978,11 @@ impl<'b> Sim<'b> {
             }
             for &tile in &ring1[..ring1_len] {
                 let tile_idx = tile as usize;
-                let sl = &mut seen_left[tile_idx];
-                let have = sl.left;
-                if sl.expanded_left == have && have != u16::MAX {
+                let have = seen_left[tile_idx].1;
+                if expanded[tile_idx] == have && have != u32::MAX {
                     continue;
                 }
-                sl.expanded_left = have;
+                expanded[tile_idx] = have;
                 let max_cost = have.min(IMPASSABLE - 1);
                 let nbrs = &nbrs_all[tile_idx];
                 let edge_off = tile_idx * 6;
@@ -933,26 +999,25 @@ impl<'b> Sim<'b> {
                     let next_idx = next as usize;
                     let tf = flags[next_idx];
                     if tf & TF_ENEMY_OCC != 0 {
+                        looked.push((next, tf));
                         continue;
                     }
                     let kept = have - cost;
                     let sl = &mut seen_left[next_idx];
-                    let fresh = sl.stamp != stamp;
-                    if !fresh && sl.left >= kept {
+                    let fresh = sl.0 != stamp;
+                    if !fresh && sl.1 >= kept {
                         continue;
                     }
-                    if tf & TF_FRIEND_OCC == 0 {
-                        if fresh {
-                            reach.push((next, kept));
-                        } else {
-                            improved_stop = true;
+                    if fresh {
+                        looked.push((next, tf));
+                        if tf & TF_FRIEND_OCC == 0 {
+                            reach.push(next);
                         }
                     }
-                    sl.stamp = stamp;
-                    sl.left = kept;
+                    *sl = (stamp, kept);
                 }
             }
-            return improved_stop;
+            return;
         }
         let start_dist_row = &b.dist[start as usize * n_tiles..(start as usize + 1) * n_tiles];
         let queue = &mut self.queue;
@@ -962,15 +1027,14 @@ impl<'b> Sim<'b> {
             let tile = queue[head];
             head += 1;
             let tile_idx = tile as usize;
-            let sl = &mut seen_left[tile_idx];
-            let have = sl.left;
+            let have = seen_left[tile_idx].1;
             // Keep the queue position. Another route may improve a tile
             // before this visit, which can affect first-discovery order; skip
             // only duplicate pops whose budget was already expanded.
-            if have < cheapest_edge || (sl.expanded_left == have && have != u16::MAX) {
+            if have < cheapest_edge || (expanded[tile_idx] == have && have != u32::MAX) {
                 continue;
             }
-            sl.expanded_left = have;
+            expanded[tile_idx] = have;
             let max_cost = have.min(IMPASSABLE - 1);
             let nbrs = &nbrs_all[tile_idx];
             let edge_off = tile_idx * 6;
@@ -987,189 +1051,189 @@ impl<'b> Sim<'b> {
                 let next_idx = next as usize;
                 let tf = flags[next_idx];
                 if tf & TF_ENEMY_OCC != 0 {
+                    looked.push((next, tf));
                     continue;
                 }
                 let kept = have - cost;
                 let sl = &mut seen_left[next_idx];
-                let fresh = sl.stamp != stamp;
-                if !fresh && sl.left >= kept {
+                let fresh = sl.0 != stamp;
+                if !fresh && sl.1 >= kept {
                     continue;
                 }
-                if tf & TF_FRIEND_OCC == 0 {
-                    if fresh {
-                        reach.push((next, kept));
-                    } else {
-                        improved_stop = true;
+                if fresh {
+                    looked.push((next, tf));
+                    if tf & TF_FRIEND_OCC == 0 {
+                        reach.push(next);
                     }
                 }
                 if fresh {
-                    sl.stamp = stamp;
-                    sl.expanded_left = u16::MAX;
+                    expanded[next_idx] = u32::MAX;
                 }
-                sl.left = kept;
+                *sl = (stamp, kept);
                 if (!CHECK_ZOC || tf & TF_ZOC == 0)
-                    && (kept >= cheapest_edge
-                        || u16::from(start_dist_row[next_idx]) < max_expand_dist)
+                    && (kept >= cheapest_edge || start_dist_row[next_idx] < max_expand_dist)
                 {
                     queue.push(next);
                 }
             }
         }
-        improved_stop
     }
 
-    /// Flood this unit's movement into `self.reach`: `(tile, moves kept)`
-    /// for every tile it may stop on, its own tile included. Stops at a zone
-    /// of control but keeps the movement for the blow, as `approach_reach`
-    /// does.
+    /// Search where this unit can go: every tile it may stop on, its own tile
+    /// included, and the moves it keeps there. Stops at a zone of control but
+    /// keeps the movement for the blow, as `approach_reach` does.
     #[inline(never)]
     fn flood(&mut self, i: usize) {
         let unit = self.s.units[i];
+        let start = unit.tile;
+        let ignores = unit.has(F_IGNORES_ZOC);
+        let moves = unit.mp != 0 && unit.mp >= self.cheapest_edge;
+        self.search = 0;
+        if moves && self.symmetric_nbrs {
+            self.ensure_tile_flags(unit.side);
+            if !self.kept.is_empty() {
+                let key = (unit.mp, unit.class, ignores);
+                if self.searched_before(start as usize, key) {
+                    return;
+                }
+                self.search = self.place_to_keep(start as usize);
+                self.searches[self.search].key = key;
+            }
+        }
         self.stamp = self.stamp.wrapping_add(1);
         if self.stamp == 0 {
-            for sl in &mut self.seen_left {
-                sl.stamp = 0;
+            // Marks of long ago would pass for new ones, and those of the
+            // searches kept for old ones.
+            for search in &mut self.searches {
+                search.seen_left.fill((0, 0));
+                search.stamp = 0;
             }
             self.stamp = 1;
         }
-        self.reach.clear();
-        self.queue.clear();
-        let start = unit.tile;
-        self.seen_left[start as usize] = SeenLeft {
-            stamp: self.stamp,
-            left: unit.mp,
-            expanded_left: u16::MAX,
-        };
-        self.reach.push((start, unit.mp));
-        if unit.mp == 0 || unit.mp < self.cheapest_edge {
+        let search = &mut self.searches[self.search];
+        search.stamp = self.stamp;
+        search.looked.clear();
+        search.reach.clear();
+        search.reach.push(start);
+        search.seen_left[start as usize] = (self.stamp, unit.mp);
+        self.expanded[start as usize] = u32::MAX;
+        if !moves {
             return;
         }
-        let ignores = unit.has(F_IGNORES_ZOC);
+        self.queue.clear();
         let n_tiles = self.b.tiles;
         let edge_base = unit.class as usize * n_tiles;
-        let improved_stop = if self.symmetric_nbrs {
-            self.ensure_tile_flags(unit.side);
-            #[cfg(any(test, feature = "embedded-orders"))]
-            if let Some(bucket) = self.floods.get(start as usize) {
-                let key = (unit.mp, unit.class, ignores);
-                if let Some(entry) = bucket
-                    .entries
-                    .iter()
-                    .find(|e| e.key == key && e.flags == self.tile_flags)
-                {
-                    // Restore the complete stamped array together with its
-                    // counter. No newer marks can survive into the next walk.
-                    self.reach.clone_from(&entry.reach);
-                    self.seen_left.clone_from(&entry.seen_left);
-                    self.stamp = entry.stamp;
-                    return;
-                }
-            }
-            if ignores {
-                self.flood_cached::<false>(start, unit.mp, edge_base)
-            } else {
-                self.flood_cached::<true>(start, unit.mp, edge_base)
-            }
+        if !self.symmetric_nbrs {
+            self.flood_uncached(unit, edge_base);
+        } else if ignores {
+            self.flood_cached::<false>(start, unit.mp, edge_base);
         } else {
-            self.queue.push(start);
-            let cheapest_edge = self.cheapest_edge;
-            let max_expand_dist = unit.mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
-            let stamp = self.stamp;
-            let side = unit.side;
-            let mut improved_stop = false;
-            let mut head = 0;
-            let start_dist_row = &self.b.dist[start as usize * n_tiles..];
-            while head < self.queue.len() {
-                let tile = self.queue[head];
-                head += 1;
-                let sl = &mut self.seen_left[tile as usize];
-                let have = sl.left;
-                if have < cheapest_edge || (sl.expanded_left == have && have != u16::MAX) {
-                    continue;
-                }
-                sl.expanded_left = have;
-                if !ignores && tile != start && self.in_zoc(side, tile, false) {
-                    continue;
-                }
-                let max_cost = have.min(IMPASSABLE - 1);
-                let nbrs = self.b.nbrs[tile as usize];
-                let costs = &self.b.edge[(edge_base + tile as usize) * 6..][..6];
-                for dir in 0..6 {
-                    let cost = costs[dir];
-                    if cost > max_cost {
-                        continue;
-                    }
-                    let next = nbrs[dir];
-                    if next == NO_TILE {
-                        continue;
-                    }
-                    let next_idx = next as usize;
-                    let kept = have - cost;
-                    let fresh = self.seen_left[next_idx].stamp != stamp;
-                    if !fresh && self.seen_left[next_idx].left >= kept {
-                        continue;
-                    }
-                    let at = self.s.occ[next_idx];
-                    if at != NO_UNIT && self.s.units[at as usize].side != side {
-                        continue;
-                    }
-                    let city = self.b.city_at[next_idx];
-                    if city != NO_CITY && self.s.city_side[city as usize] != side {
-                        continue;
-                    }
-                    if at == NO_UNIT {
-                        if fresh {
-                            self.reach.push((next, kept));
-                        } else {
-                            improved_stop = true;
-                        }
-                    }
-                    if fresh {
-                        self.seen_left[next_idx] = SeenLeft {
-                            stamp,
-                            left: kept,
-                            expanded_left: u16::MAX,
-                        };
-                    } else {
-                        self.seen_left[next_idx].left = kept;
-                    }
-                    let leaf_by_dist = kept < cheapest_edge
-                        && u16::from(start_dist_row[next_idx]) >= max_expand_dist;
-                    if !leaf_by_dist {
-                        self.queue.push(next);
-                    }
-                }
-            }
-            improved_stop
-        };
-        // The queue reads left, and only the caller reads reach. Publish
-        // final budgets in first-discovery order once all routes are in.
-        if improved_stop {
-            for (tile, kept) in &mut self.reach {
-                *kept = self.seen_left[*tile as usize].left;
-            }
-        }
-        #[cfg(any(test, feature = "embedded-orders"))]
-        if let Some(bucket) = self.floods.get_mut(start as usize) {
-            // Replace the oldest result once this start has eight positions.
-            const WAYS: usize = 8;
-            if bucket.entries.len() < WAYS {
-                bucket.entries.push(FloodEntry::default());
-            }
-            let entry = &mut bucket.entries[bucket.next];
-            bucket.next = (bucket.next + 1) % WAYS;
-            entry.key = (unit.mp, unit.class, ignores);
-            entry.flags.clone_from(&self.tile_flags);
-            entry.reach.clone_from(&self.reach);
-            entry.seen_left.clone_from(&self.seen_left);
-            entry.stamp = self.stamp;
+            self.flood_cached::<true>(start, unit.mp, edge_base);
         }
     }
 
+    /// Whether this search was done before on the same ground. It is then the
+    /// one in use.
     #[inline]
-    fn reachable_with(&self, tile: u16) -> Option<u16> {
-        let sl = self.seen_left[tile as usize];
-        (sl.stamp == self.stamp).then_some(sl.left)
+    fn searched_before(&mut self, start: usize, key: (u32, u32, bool)) -> bool {
+        let flags = &self.tile_flags;
+        let known = self.kept[start].places.iter().copied().find(|place| {
+            let search = &self.searches[*place];
+            search.key == key
+                && search.stamp != 0
+                && (search.looked.iter()).all(|&(t, was)| flags[t as usize] == was)
+        });
+        if let Some(place) = known {
+            self.search = place;
+        }
+        known.is_some()
+    }
+
+    /// Where to keep a search from `start`: a new place, or that of the oldest.
+    fn place_to_keep(&mut self, start: usize) -> usize {
+        let kept = &mut self.kept[start];
+        if kept.places.len() < Kept::WAYS {
+            kept.places.push(self.searches.len());
+            self.searches.push(Search::new(self.b.tiles));
+        }
+        let place = kept.places[kept.next];
+        kept.next = (kept.next + 1) % Kept::WAYS;
+        place
+    }
+
+    /// [`Self::flood_cached`] for a board where a step may have no way back.
+    fn flood_uncached(&mut self, unit: Unit, edge_base: usize) {
+        let ignores = unit.has(F_IGNORES_ZOC);
+        let (start, side) = (unit.tile, unit.side);
+        let n_tiles = self.b.tiles;
+        let cheapest_edge = self.cheapest_edge;
+        let max_expand_dist = unit.mp.checked_div(cheapest_edge).unwrap_or(u32::MAX);
+        let stamp = self.stamp;
+        let mut head = 0;
+        let start_dist_row = &self.b.dist[start as usize * n_tiles..];
+        self.queue.push(start);
+        while head < self.queue.len() {
+            let tile = self.queue[head];
+            head += 1;
+            let tile_idx = tile as usize;
+            let have = self.searches[self.search].seen_left[tile_idx].1;
+            if have < cheapest_edge || (self.expanded[tile_idx] == have && have != u32::MAX) {
+                continue;
+            }
+            self.expanded[tile_idx] = have;
+            if !ignores && tile != start && self.in_zoc(side, tile, false) {
+                continue;
+            }
+            let max_cost = have.min(IMPASSABLE - 1);
+            let nbrs = self.b.nbrs[tile as usize];
+            let costs = &self.b.edge[(edge_base + tile as usize) * 6..][..6];
+            let search = &mut self.searches[self.search];
+            for dir in 0..6 {
+                let cost = costs[dir];
+                if cost > max_cost {
+                    continue;
+                }
+                let next = nbrs[dir];
+                if next == NO_TILE {
+                    continue;
+                }
+                let next_idx = next as usize;
+                let kept = have - cost;
+                let sl = &mut search.seen_left[next_idx];
+                let fresh = sl.0 != stamp;
+                if !fresh && sl.1 >= kept {
+                    continue;
+                }
+                let at = self.s.occ[next_idx];
+                if at != NO_UNIT && self.s.units[at as usize].side != side {
+                    continue;
+                }
+                let city = self.b.city_at[next_idx];
+                if city != NO_CITY && self.s.city_side[city as usize] != side {
+                    continue;
+                }
+                if fresh {
+                    if at == NO_UNIT {
+                        search.reach.push(next);
+                    }
+                    self.expanded[next_idx] = u32::MAX;
+                }
+                *sl = (stamp, kept);
+                let leaf_by_dist =
+                    kept < cheapest_edge && start_dist_row[next_idx] >= max_expand_dist;
+                if !leaf_by_dist {
+                    self.queue.push(next);
+                }
+            }
+        }
+    }
+
+    /// The moves the last search leaves on `tile`, if it gets there.
+    #[inline]
+    fn reachable_with(&self, tile: u32) -> Option<u32> {
+        let search = &self.searches[self.search];
+        let (stamp, left) = search.seen_left[tile as usize];
+        (stamp == search.stamp).then_some(left)
     }
 
     /// Walk to a stand and strike: the turn a `Line` describes.
@@ -1233,7 +1297,7 @@ impl<'b> Sim<'b> {
 
     /// The price of a blow to the scripted player: damage dealt less damage
     /// taken, in hammers, with a kill counted whole.
-    fn blow_value(&self, i: usize, dealt: f32, taken: f32, hp: i16, target_value: f32) -> f32 {
+    fn blow_value(&self, i: usize, dealt: f32, taken: f32, hp: i32, target_value: f32) -> f32 {
         let me = self.s.units[i];
         let killed = dealt >= hp as f32;
         let dies = taken >= me.hp as f32 && !killed;
@@ -1248,8 +1312,42 @@ impl<'b> Sim<'b> {
         v
     }
 
-    fn enemy_near_active(&self, tile: u16) -> (u16, u8) {
-        let mut best = (NO_TILE, u8::MAX);
+    /// Whether [`Self::blow_value`] is sure to be no more than `best`: the
+    /// same sum in double precision, wrong by less than a millionth of the two
+    /// values. The Steam mod has to round every step in single precision by
+    /// hand, and most blows a unit weighs are far from its best.
+    fn falls_short(
+        &self,
+        i: usize,
+        (dealt, taken): (f32, f32),
+        hp: i32,
+        target_value: f32,
+        best: f32,
+    ) -> bool {
+        const KILL: f64 = 0.8_f32 as f64;
+        let me = &self.s.units[i];
+        let (hp, my_hp) = (f64::from(hp), f64::from(me.hp));
+        let (dealt, taken) = (f64::from(dealt), f64::from(taken));
+        let (target_value, my_value) = (f64::from(target_value), f64::from(me.value));
+        let killed = dealt >= hp;
+        let gain = if killed {
+            hp / 100.0 + KILL
+        } else {
+            dealt / 100.0
+        };
+        let loss = if taken < my_hp {
+            taken / 100.0
+        } else if killed {
+            my_hp / 100.0
+        } else {
+            my_hp / 100.0 + KILL
+        };
+        let margin = (target_value.abs() + my_value.abs()) * 2e-6;
+        gain * target_value - loss * my_value + margin <= f64::from(best)
+    }
+
+    fn enemy_near_active(&self, tile: u32) -> (u32, u32) {
+        let mut best = (NO_TILE, FAR);
         let row = &self.b.dist[tile as usize * self.b.tiles..];
         for &j in &self.active_enemies {
             let other = &self.s.units[j as usize];
@@ -1298,15 +1396,15 @@ impl<'b> Sim<'b> {
         // whoever hits first leaves the other weaker for its answer, and a
         // scripted line that refuses even trades never closes at all.
         let mut best_value = -12.0f32;
-        let mut best: Option<(u16, Aim)> = None;
-        let mut nearest_enemy: (u16, u8) = (NO_TILE, u8::MAX);
+        let mut best: Option<(u32, Aim)> = None;
+        let mut nearest_enemy: (u32, u32) = (NO_TILE, FAR);
         let n_tiles = self.b.tiles;
         let me_dist_base = me.tile as usize * n_tiles;
         let max_shoot_steps = me
             .mp
             .saturating_sub(1)
             .checked_div(self.cheapest_edge)
-            .map_or(i32::MAX, i32::from);
+            .map_or(i32::MAX, |steps| steps as i32);
         if me.attacks > 0 {
             for e_idx in 0..self.active_enemies.len() {
                 let j = self.active_enemies[e_idx] as usize;
@@ -1333,12 +1431,16 @@ impl<'b> Sim<'b> {
                     // When a strike has already beaten `best_value`, `contact`
                     // no longer affects retreat fallback (`best.is_none()` is
                     // false), so price the blow before flooding or scanning
-                    // `self.reach` for a firing stand.
+                    // its reach for a firing stand.
                     let mut pre_v: Option<f32> = None;
                     // A Tiger moving to fire needs the actual stand first.
                     if best.is_some() && (in_range || me.adjacent_shot == 0.0) {
                         let (att, def) = self.ranged_strengths(i, j);
                         let dealt = self.b.combat.mean_damage(att, def);
+                        let blow = (dealt, 0.0);
+                        if self.falls_short(i, blow, other.hp, other.value, best_value) {
+                            continue;
+                        }
                         let v = self.blow_value(i, dealt, 0.0, other.hp, other.value);
                         if v <= best_value {
                             continue;
@@ -1357,17 +1459,18 @@ impl<'b> Sim<'b> {
                         let other_row = &self.b.dist[other.tile as usize * n_tiles..];
                         let me_row = &self.b.dist[me_dist_base..];
                         let me_range = me.range;
-                        let mut best_stand: Option<(u16, u8)> = None;
-                        let mut best_d = u8::MAX;
-                        for &(t, kept) in self.reach.get(1..).unwrap_or(&[]) {
-                            if kept > 0 {
-                                let d = me_row[t as usize];
-                                if d < best_d && other_row[t as usize] <= me_range {
-                                    best_d = d;
-                                    best_stand = Some((t, d));
-                                    if d <= 1 {
-                                        break;
-                                    }
+                        let mut best_stand: Option<(u32, u32)> = None;
+                        let mut best_d = FAR;
+                        let search = &self.searches[self.search];
+                        for &t in search.reach.get(1..).unwrap_or(&[]) {
+                            let at = t as usize;
+                            let d = me_row[at];
+                            if d < best_d && other_row[at] <= me_range && search.seen_left[at].1 > 0
+                            {
+                                best_d = d;
+                                best_stand = Some((t, d));
+                                if d <= 1 {
+                                    break;
                                 }
                             }
                         }
@@ -1384,7 +1487,7 @@ impl<'b> Sim<'b> {
                     });
                     if v > best_value {
                         best_value = v;
-                        best = Some((stand, Aim::Unit(j as u16)));
+                        best = Some((stand, Aim::Unit(j as u32)));
                     }
                 } else if me.has(F_MELEE) {
                     if max_shoot_steps < i32::MAX
@@ -1397,6 +1500,10 @@ impl<'b> Sim<'b> {
                         let (att, def) = self.melee_strengths(i, j);
                         let dealt = self.b.combat.mean_damage(att, def);
                         let taken = self.b.combat.mean_damage(def, att);
+                        let blow = (dealt, taken);
+                        if self.falls_short(i, blow, other.hp, other.value, best_value) {
+                            continue;
+                        }
                         let v = self.blow_value(i, dealt, taken, other.hp, other.value);
                         if v <= best_value {
                             continue;
@@ -1404,7 +1511,7 @@ impl<'b> Sim<'b> {
                         pre_v = Some(v);
                     }
                     // The cheapest stand beside the target, preferring cover.
-                    let mut stand: Option<(u16, f32)> = None;
+                    let mut stand: Option<(u32, f32)> = None;
                     let nbrs = self.b.nbrs[other.tile as usize];
                     if !flooded {
                         let me_row = &self.b.dist[me_dist_base..];
@@ -1484,7 +1591,7 @@ impl<'b> Sim<'b> {
                     });
                     if v > best_value {
                         best_value = v;
-                        best = Some((stand, Aim::Unit(j as u16)));
+                        best = Some((stand, Aim::Unit(j as u32)));
                     }
                 }
             }
@@ -1497,16 +1604,13 @@ impl<'b> Sim<'b> {
                 let range = self.b.d(me.tile, tile);
                 if me.shoots() && (range as i32) <= me.range as i32 {
                     let dealt = self.b.combat.mean_city_damage(
-                        effective_strength(
-                            self.b.city_ranged[i * self.b.cities.len() + c],
-                            me.hp as i32,
-                        ),
+                        effective_strength(self.b.city_ranged[i * self.b.cities.len() + c], me.hp),
                         self.city_strength(c),
                     );
                     let v = dealt * 0.6 + self.city_pull(c, side);
                     if v > best_value {
                         best_value = v;
-                        best = Some((me.tile, Aim::City(c as u8)));
+                        best = Some((me.tile, Aim::City(c as u32)));
                     }
                 } else if me.has(F_MELEE) {
                     if range > 3
@@ -1517,17 +1621,15 @@ impl<'b> Sim<'b> {
                     }
                     if self.b.melee_breach_share > 0.0
                         && side == OURS
-                        && f32::from(self.s.city_wall[c])
-                            > self.b.melee_breach_share * f32::from(self.b.cities[c].wall_max)
+                        && self.s.city_wall[c] as f32
+                            > self.b.melee_breach_share * self.b.cities[c].wall_max as f32
                         && self.wall_support(i, c) == (false, false)
                     {
                         continue;
                     }
                     let city_str = self.city_strength(c);
-                    let me_city_att = effective_strength(
-                        self.b.city_melee[i * self.b.cities.len() + c],
-                        me.hp as i32,
-                    );
+                    let me_city_att =
+                        effective_strength(self.b.city_melee[i * self.b.cities.len() + c], me.hp);
                     let taken = self.b.combat.mean_damage(city_str, me_city_att);
                     if self.s.city_wall[c] > 0
                         && self.s.city_hp[c] > 30
@@ -1600,7 +1702,7 @@ impl<'b> Sim<'b> {
                     }
                     let Some(stand) = stand else { continue };
                     best_value = v;
-                    best = Some((stand, Aim::City(c as u8)));
+                    best = Some((stand, Aim::City(c as u32)));
                 }
             }
         }
@@ -1631,61 +1733,58 @@ impl<'b> Sim<'b> {
         let mut pick = me.tile;
         let mut pick_score = f32::MIN;
         if low {
-            self.enemy_tiles.clear();
-            for &j in &self.active_enemies {
-                let other = &self.s.units[j as usize];
-                if other.alive() {
-                    self.enemy_tiles.push(other.tile);
+            if self.gaps_stale {
+                self.enemy_tiles.clear();
+                for &j in &self.active_enemies {
+                    let other = &self.s.units[j as usize];
+                    if other.alive() {
+                        self.enemy_tiles.push(other.tile);
+                    }
                 }
+                self.gap_stamp += 1;
+                self.gaps_stale = false;
             }
             let tiles = self.b.tiles;
-            for &(t, _) in &self.reach {
+            let kind = if self.b.supplied[i] { side as usize } else { 2 };
+            let (rest, most_rest) = (&self.rest[kind], self.most_rest[kind]);
+            // A tile this near the enemy scores no more than the pick, however
+            // well one rests there.
+            let mut too_near = -1i32;
+            for &t in &self.searches[self.search].reach {
                 let ti = t as usize;
-                let bonus =
-                    self.b.healing(i, ti, side as usize) as f32 * 0.1 + self.b.defense[ti] * 0.1;
-                let prune_d: i32 = if pick_score == f32::MIN {
-                    -1
-                } else {
-                    let mut d = ((pick_score - bonus) / 3.0).floor().clamp(-1.0, 255.0) as i32;
-                    while d < 255 && (d + 1) as f32 * 3.0 + bonus <= pick_score {
-                        d += 1;
-                    }
-                    while d >= 0 && d as f32 * 3.0 + bonus > pick_score {
-                        d -= 1;
-                    }
-                    d
-                };
-                let row = &self.b.dist[ti * tiles..];
-                let mut enemy_gap = u8::MAX;
-                let mut pruned = false;
-                for &et in &self.enemy_tiles {
-                    let d = row[et as usize];
-                    if i32::from(d) <= prune_d {
-                        pruned = true;
-                        break;
-                    }
-                    if d < enemy_gap {
-                        enemy_gap = d;
-                    }
+                let gap = &mut self.gaps[ti];
+                if gap.0 != self.gap_stamp {
+                    let row = &self.b.dist[ti * tiles..(ti + 1) * tiles];
+                    let nearest = (self.enemy_tiles.iter()).map(|et| row[*et as usize]);
+                    *gap = (self.gap_stamp, nearest.fold(FAR, u32::min));
                 }
-                if pruned {
+                let gap = gap.1;
+                if gap as i32 <= too_near {
                     continue;
                 }
-                let score = enemy_gap as f32 * 3.0 + bonus;
+                let score = gap as f32 * 3.0 + rest[ti];
                 if score > pick_score {
                     pick_score = score;
                     pick = t;
+                    too_near = ((pick_score - most_rest) / 3.0 - 0.001).floor() as i32;
                 }
             }
         } else {
-            let wanted = if me.shoots() { me.range as f32 } else { 1.0 };
+            let wanted = if me.shoots() { me.range } else { 1 };
             let goal_row = &self.b.dist[goal as usize * self.b.tiles..];
-            for &(t, _) in &self.reach {
-                let closes = goal_row[t as usize] as f32;
-                let score = -(closes - wanted).abs() + self.b.defense[t as usize] * 0.05;
+            // A tile this far from where it wants to be scores no more than
+            // the pick, however good its cover.
+            let mut too_far = u32::MAX;
+            for &t in &self.searches[self.search].reach {
+                let off = goal_row[t as usize].abs_diff(wanted);
+                if off >= too_far {
+                    continue;
+                }
+                let score = -(off as f32) + self.cover[t as usize];
                 if score > pick_score {
                     pick_score = score;
                     pick = t;
+                    too_far = (self.most_cover - pick_score + 0.001).ceil() as u32;
                 }
             }
         }
@@ -1709,15 +1808,15 @@ impl<'b> Sim<'b> {
     }
 
     #[inline]
-    fn city_pull(&self, c: usize, side: u8) -> f32 {
-        if side == OURS && self.objective == Some(c as u8) {
+    fn city_pull(&self, c: usize, side: u32) -> f32 {
+        if side == OURS && self.objective == Some(c as u32) {
             40.0
         } else {
             10.0
         }
     }
 
-    fn goal(&self, side: u8, near: u16) -> u16 {
+    fn goal(&self, side: u32, near: u32) -> u32 {
         match self.objective {
             Some(c) if side == OURS => self.b.cities[c as usize].tile,
             _ => near,
@@ -1726,7 +1825,7 @@ impl<'b> Sim<'b> {
 
     /// Start of a side's turn: `turn.rs`'s heal, fresh moves, fortify.
     #[inline(never)]
-    pub fn begin_side(&mut self, side: u8) {
+    pub fn begin_side(&mut self, side: u32) {
         let side_idx = side as usize;
         for (i, u) in self.s.units.iter_mut().enumerate() {
             if !u.alive() || u.side != side {
@@ -1734,7 +1833,7 @@ impl<'b> Sim<'b> {
             }
             if !u.acted {
                 if u.hp < 100 {
-                    let heal = i16::from(self.b.healing(i, u.tile as usize, side_idx));
+                    let heal = self.b.healing(i, u.tile as usize, side_idx) as i32;
                     u.hp = (u.hp + heal).min(100);
                 }
                 if u.fort < self.b.combat.fort_limit {
@@ -1759,7 +1858,7 @@ impl<'b> Sim<'b> {
             if strike > 0.0 && self.s.city_wall[c] > 0 {
                 let tile_row = &self.b.dist[self.b.cities[c].tile as usize * n_tiles..];
                 let mut target = None;
-                let mut lowest = i16::MAX;
+                let mut lowest = i32::MAX;
                 for j in 0..self.s.units.len() {
                     let other = &self.s.units[j];
                     if other.alive()
@@ -1776,7 +1875,7 @@ impl<'b> Sim<'b> {
                         self.b.melee_def[j * self.b.n + j]
                             + self.b.combat.fortification(self.s.units[j].fort)
                             + self.b.defense[self.s.units[j].tile as usize],
-                        self.s.units[j].hp as i32,
+                        self.s.units[j].hp,
                     );
                     let dmg = self.damage(strike, def, j);
                     self.s.units[j].hp -= dmg;
@@ -1805,7 +1904,7 @@ impl<'b> Sim<'b> {
         true
     }
 
-    fn in_zoc_of_units(&self, side: u8, tile: u16) -> bool {
+    fn in_zoc_of_units(&self, side: u32, tile: u32) -> bool {
         self.b.nbrs[tile as usize].iter().any(|n| {
             *n != NO_TILE && {
                 let at = self.s.occ[*n as usize];
@@ -1818,7 +1917,8 @@ impl<'b> Sim<'b> {
     }
 
     /// One side's whole scripted turn: shooters first, then the line.
-    pub fn side_turn(&mut self, side: u8) {
+    pub fn side_turn(&mut self, side: u32) {
+        self.gaps_stale = true;
         self.order.clear();
         self.order_melee.clear();
         self.active_enemies.clear();
@@ -1830,12 +1930,12 @@ impl<'b> Sim<'b> {
             }
             if unit.side == side {
                 if unit.shoots() {
-                    self.order.push(i as u16);
+                    self.order.push(i as u32);
                 } else {
-                    self.order_melee.push(i as u16);
+                    self.order_melee.push(i as u32);
                 }
             } else {
-                self.active_enemies.push(i as u16);
+                self.active_enemies.push(i as u32);
             }
         }
         self.order.extend_from_slice(&self.order_melee);

@@ -21,11 +21,13 @@ def lanes(source: str) -> dict[str, str]:
             continue
         key = re.search(r'\bid:\s*"(\w+)"', row)[1]
         target = re.search(r"\btarget:\s*(?:None|Some\(VictoryTarget::(\w+)\))\s*,", row)[1]
-        industry = re.search(r"\bindustry_first:\s*(true|false)\s*,", row)[1] == "true"
-        if key in result or (industry and target):
+        plan = re.search(r"\bplan:\s*OwnPlan::(Ordinary|IndustryFirst|Points|Conquest)\s*,", row)[1]
+        if key in result or (plan == "IndustryFirst" and target):
             raise ValueError(f"ambiguous Workshop strategy {key}")
         lane = {"Religion": "religious", "Diplomacy": "diplomatic"}.get(target, (target or "civvis").lower())
-        result[key] = "production" if industry else lane
+        # The mod has no opening for the points plan, so an agent on it that the
+        # mod came to offer would fail here.
+        result[key] = {"IndustryFirst": "production", "Points": "points"}.get(plan, lane)
     if not result or len(result) != roster.count("Chassis::Deployment"):
         raise ValueError("deployment roster could not be read completely")
     return result
@@ -130,7 +132,7 @@ class StrategyCoverage(unittest.TestCase):
         self.assertEqual(sorted(actual), sorted(expected.items()))
 
     def test_an_unreadable_or_duplicate_deployment_row_fails_the_check(self):
-        row = 'PlayerStrategy { id: "another", chassis: Chassis::Deployment, target: None, industry_first: false, },'
+        row = 'PlayerStrategy { id: "another", chassis: Chassis::Deployment, target: None, plan: OwnPlan::Ordinary, },'
         for content in ("", row + row, row + "Chassis::Deployment"):
             with self.assertRaises(ValueError):
                 lanes("pub const ROSTER: &[PlayerStrategy] = &[\n" + content + "\n];")

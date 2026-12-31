@@ -294,7 +294,9 @@ verification and live site check before a Steam upload.
    These are recorded boards. The next observation comes from the recording,
    so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
-   compare every output byte, including the genome and frame headers.
+   compare every output byte, including the genome and frame headers. Count the
+   Lua instructions between two breaks as well, since Civ VI cannot draw while
+   the planner works. More than 1.5 million at once stop the build.
 4. Cache only a completed run under `target/workshop-planner.zip`. The receipt
    identifies the sources and all generated pages by SHA-256. A changed input
    triggers a rebuild. A corrupt cache, unsupported instruction, missing
@@ -820,7 +822,7 @@ for the waits of a person's game.
 
 A rival builds its whole board again at every look of a turn, up to three
 times. What would come out the same each time is kept from one look to the
-next: Civ VI's names in our spelling, the tech and civic trees while their
+next: Civ VI's names in CIVVIS's spelling, the tech and civic trees while their
 rows are unchanged, and the sum of the plots in sight. A plan also ends
 without beginning the next player's turn (`Game::close_without_a_next_turn`).
 Before you merge a speed change, replay the recorded live games through the

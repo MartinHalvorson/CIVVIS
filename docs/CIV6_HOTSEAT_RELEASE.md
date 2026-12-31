@@ -1,7 +1,7 @@
 # Civilization VI hotseat against CIVVIS: the download
 
 The steps a player follows are on the site, at
-[civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/)
+[civvis.ai/steam-mod-civvis-ai-fix](https://civvis.ai/steam-mod-civvis-ai-fix/)
 (`beta/battle.html`): Windows and Mac, three steps each. That page is
 the canonical setup; this guide is the reference behind it. A change to what
 a player does is made there.
@@ -59,13 +59,13 @@ copy does not have.
    with Civ VI closed, then open **Single Player → Create Game** with
    **Computer** opponents. Leave **Choose AI** on its default
    (**CIVVIS - civvis.ai lineup**; see
-   [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop)).
+   [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/#steam-workshop)).
    From **version 13 onward**, the Steam Workshop mod runs the full CIVVIS AI
    engine — cities, research, fair deals, and every unit move and battle under
    full fog of war — completely offline inside Civ VI. Browse the
-   [8 named playbooks](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies),
-   [CIVVIS bonus tiers](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels),
-   or [Single Player FAQ](https://civvis.ai/battle-civvis-ai-in-civ-6/#faq). (On
+   [8 named playbooks](https://civvis.ai/steam-mod-civvis-ai-fix/#strategies),
+   [CIVVIS bonus tiers](https://civvis.ai/steam-mod-civvis-ai-fix/#bonus-levels),
+   or [Single Player FAQ](https://civvis.ai/steam-mod-civvis-ai-fix/#faq). (On
    version 12 or earlier, the mod sets strategy priorities and Civ VI moves
    units.)
 2. **Optional desktop app (faster turns in Gathering Storm, or Hot Seat):**
@@ -73,7 +73,7 @@ copy does not have.
    to play **Hot Seat** against CIVVIS opponents — open the free CIVVIS desktop
    app, choose **Single Player** (or a Hot Seat preset), and press **Play**
    before starting or loading your game (see
-   [Use the desktop app for faster AI turns](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine)).
+   [Use the desktop app for faster AI turns](https://civvis.ai/steam-mod-civvis-ai-fix/#full-engine)).
    With the Steam mod enabled, the desktop app honors **Choose AI** and
    **CIVVIS bonuses** and keeps each opponent's strategy on reload. Network games
    default to Firaxis.
@@ -612,7 +612,7 @@ on a runner with no game.
 | reading the process table and a process's command line | measured (`ps`) | measured, in CI: the Toolhelp table names the program, and PowerShell's command line lets `--status` recognise it |
 | the game discovers the mod | measured: the install's `DLC` tree, and one user `Mods` folder, the one beside the saves (2026-12-04; the two other folders named `Mods` are not scanned) | measured 2026-12-16 (`hotseat-20261216T232441Z`, from a checkout): the install's `DLC` tree |
 | `Automation.Log` writes, and where | measured: `<user dir>/Logs/Automation.log`, newline-terminated | measured 2026-12-16: `%LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VI\Logs\Automation.log`, not the folder in Documents |
-| `DB.Query("ATTACH DATABASE ...")` reaches our SQLite file | measured | measured 2026-12-16: five CIVVIS seats played 10 turns on their workers' orders (`hotseat-20261216T232441Z`), and 11 in the next game (`hotseat-20261216T234005Z`) |
+| `DB.Query("ATTACH DATABASE ...")` reaches CIVVIS's SQLite file | measured | measured 2026-12-16: five CIVVIS seats played 10 turns on their workers' orders (`hotseat-20261216T232441Z`), and 11 in the next game (`hotseat-20261216T234005Z`) |
 | paths in the mod's SQL | measured for macOS paths | **unmeasured** (see below) |
 | Hot Seat menus, hand-over screen | measured | **unmeasured** |
 | the cover over CIVVIS's turns, the person's own map uncovered with no hand-over dialog | **seen live** (`cover-live-7`: six game turns, 12 Start Turn presses with no crash, 0 of 16 screenshots wrong) | **unmeasured** |
@@ -670,7 +670,7 @@ checkout; the last three are not behind a platform check):
   over on the Windows runner.
 - **There is no `ps`.** `civ6_env.game_pids()` would have read "no game" every
   poll, and the harness ends the moment it does. Windows reads the process table
-  in-process; command lines (to tell our workers from a reused pid) come from
+  in-process; command lines (to tell CIVVIS's workers from a reused pid) come from
   PowerShell's `Get-CimInstance Win32_Process`.
 - **`--stop` sent SIGTERM**, which on Windows is TerminateProcess: no teardown,
   the lock and the mod left behind. On Windows `--stop` writes the stop request
@@ -1135,7 +1135,7 @@ Storm) runs each of these and writes the result into this section and
    `Mods.sqlite`, restart the game and look again, and record which location
    was scanned. Also record whether the log's lines end in CRLF or LF (the
    relay was measured on LF only).
-4. **Does ATTACH reach our file.** In the seat's `events.jsonl`
+4. **Does ATTACH reach CIVVIS's file.** In the seat's `events.jsonl`
    (`~\civvis-civ6-runs\hotseat\<tag>\<tag>-p1\`), the `orders_channel` event
    must read `"attached": true` with the forward-slash path, and the `turn`
    events must read `"orders_source": "civvis"`, not `"fallback"`. The deeper

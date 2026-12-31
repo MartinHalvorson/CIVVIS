@@ -1423,7 +1423,7 @@ the engine's growth of late 2026 that is about five days before the site
 would stop. `beta/README.md`, "Weight", says what the budget counts and
 where weight was found before. A second line of the same kind is for the
 engine alone, against the 25 MiB that is the largest file Cloudflare Pages
-serves, a limit no budget of ours moves.
+serves, a limit no CIVVIS budget moves.
 
 ## Hotspots and conflict reduction
 

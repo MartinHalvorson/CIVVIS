@@ -495,6 +495,49 @@ they were: the finer pictures take some six times the room.
 
 Not measured: a whole game on the site.
 
+## The smallest flags share a picture (2026-12-31)
+
+With a seventh of an M5 Pro's speed the front page's thread is full, and the units are
+nearly half of what a picture of the globe costs there. Two things in it repeated:
+
+* **The page made 110 to 250 pictures of flags a second for some 250 units.** A globe
+  that turns takes every unit from the middle to the limb, through each rung of the
+  ladder, and each kind of unit had a picture on each rung. A quarter were for flags up
+  to 1.6 pixels in radius, where the icon is a pixel or two. Those now show a warrior's
+  icon (`UNIT_FLAG_SPECK`), and up to 1.26 the plain plate too (`UNIT_FLAG_DOT`).
+* **Each unit's tile was looked up in every picture**, in two maps, by a string made for
+  it. It is found once for a turn's list of units (`planetUnitGrounds`).
+
+How far apart two such flags are, root mean square over the flag's pixels, out of 255,
+for 137 types and 8 plates in six colours, the worse of a dark ground and a light one:
+
+| radius, screen pixels | another type: median, 95% | another plate: median, most | the same flag 12% larger |
+|---|---:|---:|---:|
+| 1.00 | 0, 0 | 17, 25 | 26 |
+| 1.25 | 0.2, 7 | 24, 34 | 29 |
+| 1.56 | 13, 28 | 26, 51 | 31 |
+| 1.95 | 34, 57 | 33, 57 | 35 |
+
+A flag is stamped from a picture up to 12% larger than itself (25% on a lean page), so
+the last column is a difference the page had already. At turn 120 of game 7, with the
+camera held, 63 of 501,924 pixels of the map moved by more than 8 of 255 on a lean page
+and 36 on a full one; two runs of the old page differed in none.
+
+Old scripts and new on `/test`, game 7, both at once:
+
+| | before | after |
+|---|---:|---:|
+| flag pictures made, turns 60 to 140, lean page (5 runs) | 1,083 to 1,231 | 824 to 834 |
+| the same, full page (5 runs) | 1,676 to 1,724 | 1,334 to 1,356 |
+| one draw of the map at turn 140, 700 in a row, lean page | 0.19 ms | 0.17 ms |
+| a seventh of the speed, lean page: script a picture (6 pairs) | 16.5 ms | 15.6 ms |
+| the same: pictures a second (more in 6 of 6) | 38.7 | 40.0 |
+
+Turns a second were the same. Two leads that came to nothing: the width that
+`turnPlateMaxWidth` reads each turn costs a layout that the next reader pays when it does
+not; and a slow page may not draw its panels for some turns only, since every turn gets
+its complete picture (`finishTurnPicture`).
+
 ## Writes that said nothing new woke the browser (2026-12-24)
 
 A trace names the tasks a browser runs for itself, and one of them was the
@@ -3910,6 +3953,81 @@ columns kept the width of the number before, in Safari only, so it is a flex row
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
 
+## One rule that asked the whole page (2026-12-30)
+
+`body:has(X) Y` lets a panel follow something far away on the page. It costs far more
+than it looks. Chrome cannot tell what a changed text might have matched, so after
+every one it asks each `:has()` above it again, and then restyles whatever any `:has()`
+rule of the page reaches under that element. Under `body` that is everything. Two
+rules like it had been taken out before, with a test that looked for the words
+`body:has(`. On December 29 and 30 two came in as `html.fronts:has(` and
+`body.watching-sim:has(`, which are not those words. The second hides one line of the
+list of shortcuts, on every page that watches a game.
+
+Both now follow a class that the script sets when the answer changes, and so does a
+third on At World's End. The six that only a player's own game had go by an element's
+place among its siblings (`#ubar:has(~ #actionpanel.asks)`), as `#livepause` does.
+
+The live pages with and without the change, both at once so that other work on the
+computer falls on both, quarter speed, 1366x768, 8 s from turn 60, medians of three:
+
+| | turns a second | pictures a second | 19 in 20 waits under | styles, ms a turn | page's thread, ms a turn |
+|---|---|---|---|---|---|
+| Three Fronts | 8.1 → 11.1 | 25.3 → 33.6 | 67 → 50 ms | 40.2 → 5.0 | 121 → 89 |
+| front page | 8.6 → 8.8 | 41.1 → 50.1 | 50 → 33 ms | 21.7 → 4.8 | 104 → 94 |
+
+A turn of Three Fronts restyled 2,600 elements and now 340. The slowed thread is the
+page's alone; the engine ran at full speed.
+
+- **Taking the rule out of a page that is already open changes nothing.** Chrome marks
+  the elements a `:has()` looked at once and keeps the mark. Take it out of the text
+  before the page loads.
+- A trace with `disabled-by-default-devtools.timeline.invalidationTracking` names the
+  element: `BODY`, reason `has`, then "Invalidation set invalidates subtree".
+- A rule inside `@media` costs nothing on a screen the query does not fit.
+- The panels concerned were compared in each state, old page and new, on a phone, a
+  short window and a desktop: none differs.
+
+`no_has_selector_is_anchored_on_the_body_or_the_map_area` (`src/server/tests.rs`) now
+reads the whole selector before each `:has(`, in the page and in the styles its
+scripts carry.
+
+## The rules are read without building the stock rules again (2026-12-31)
+
+A page asks for `/rules` when it opens on a world that was not baked, and again
+at each new world the front page goes on to. In the engine's part of a returning
+visit's opening that one answer was 32 of 134 ms, and two thirds of it was work
+with nothing to show:
+
+* The World Congress's words compare this game's resolutions with the stock
+  game's, and to have the stock ones each answer built the whole stock ruleset:
+  every data file parsed, every modifier followed. `Parameters::shipped` reads
+  the one file, once.
+* What a building does in words is looked for under 33 places times six yields.
+  Each name was written into memory of its own and held against the table of
+  160 sentences before anyone looked whether the building had such an effect.
+  Now the effect is looked for first, by a name written over the last one.
+
+Two engines built alike (release, no record of games), by turns, in Node on an
+M5 Pro. "First-pass" is `--liftoff-only`: code that runs once at the start of a
+visit is never compiled better than that, and is what a visit runs it on.
+
+| request | first-pass, before | after | optimised, before | after |
+|---|---:|---:|---:|---:|
+| `/rules` | 30.1 ms | 10.3 ms | 18.1 ms | 6.1 ms |
+| `/pedia` | 26.4 ms | 12.7 ms | 16.3 ms | 8.3 ms |
+
+Every answer is the same, byte for byte: 220 opening answers, `/rules` and
+`/pedia` in each ruleset, and 60 turns of a game with its saved file.
+
+`Parameters::shipped` goes by way of a `serde_json::Value`, as the ruleset
+does. Read straight from the text it made the engine 43 KB larger: a second
+reader of every type in the file.
+
+What is left of the opening is spread thin: making the world is 73 ms of
+first-pass code, of which the globe's lattice is 16, the ruleset 13, the
+natural wonders 11 and the painted terrain 9.
+
 ## A new border repaints its own tile (2026-12-23)
 
 In a spectated game a turn changes about twelve borders and two roads on the painted
@@ -4910,6 +5028,43 @@ The world is therefore seen whole about a tenth of a second later than it was. T
 two frames and kept the old fade, which cost half a second; it was measured on Doctor Strange and At
 World's End too, and nothing moved in sight there either. `beta/shim_test.py` holds the card to this.
 
+## The first world was drawn and then kept out of sight (2026-12-31)
+
+The front page and Three Fronts draw their first world unseen, so that it does not arrive
+as a jump, and showed it two frames later. The second turn was ready by then and was drawn
+in those two frames, so nobody ever saw the first, and a slow computer held a finished
+picture back for a quarter of a second.
+
+The next turn waits for the stage now (`stageHeld`, `specFrame`), and the stage is shown in
+the first frame after the world is drawn. The second frame had one thing left to hide. The
+site learns the hour of its build from a file that may come after the first world, the build
+tag stood down until it had it, and on the second turn the tracker made room for the tag: 28
+pixels. The tag stands from the first turn now, and says the hour of the build when it is
+known.
+
+Old scripts and new on `/test`, game 7, warm visits by turns, medians of 8 (6 in the last two rows):
+
+| | drawn to in sight, before | after | world in sight sooner in |
+|---|---:|---:|---:|
+| a seventh of an M5 Pro's speed, lean, 1366x768 | 275 ms | 170 ms | 6 of 8 |
+| a quarter, 1366x768 | 144 ms | 72 ms | 8 of 8 |
+| half, 1920x1080 | 81 ms | 55 ms | 5 of 8 |
+| a quarter, a phone's size | 66 ms | 22 ms | 5 of 6 |
+| a quarter, Three Fronts, 1366x768 | 336 ms | 71 ms | 6 of 6 |
+
+The gap was shorter in every pair but the time before it differs by more from visit to visit,
+hence the last column. Turn 8 came when it did before or sooner in all rows but the first, where
+the runs do not say (3 of 8 sooner, 0.08 s later in the middle). Every panel's box was read in
+the five frames after the stage is shown: on the front page the same ones move as before, by 1 to
+3 pixels. On Three Fronts the standings lose 13 pixels with the next turn, which was unseen.
+
+Tried and left: one pixel of a canvas that is read back (`willReadFrequently`) used early, as
+is done for a plain one ("The first plain canvas waited for the globe's surface"). Its first
+use waits 6 ms for the graphics process, 40 at a seventh of the speed, but the first world
+came no sooner here, where that process is quick. Also the rule that keeps the stage unseen,
+written without its `*`: 614 elements are styled again when it is let go and not 946, 15 ms at a
+seventh of the speed, and the world came no sooner for it.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the
@@ -5586,3 +5741,45 @@ positions and sizes of the cards and figures after each turn.
 
 These are times for updating and laying out the masthead. The engine runs
 on a separate thread.
+
+## The rivals' turn is ready when the person ends theirs (2026-12-30)
+
+In a played game every rival moves when the person presses Next turn, and the
+person waited for all of them while the engine had stood idle until then. The
+page now plays that turn ahead. Once nothing is left to order, the engine is
+forked (`beta/worker.js`, "forks": a copy of its memory on another thread) and
+the fork ends the turn. If the person then ends it with the very request the
+fork was given, and has ordered nothing since, the fork's answer is the turn and
+the fork is the page's engine from there on. Otherwise the fork is dropped and
+the engine, which has not moved, plays the turn as before
+(`beta/shim.js`, "the next turn, played ahead").
+
+It reaches a seat played by hand in the Single player view (the AI Debugger with
+that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
+the seat's Civ AI plays as well: there a turn is played ahead once the person has
+stepped one. A phone, a computer that reports 4 GB or less and
+one with fewer than four threads do without: at turn 125 the engine held
+309 MB, and a fork is that much again until the turn is over.
+
+From pressing the button to the new turn drawn, in headless Chrome on a busy M5
+Max, the production engine of `bc1c9f9e19` under this page, a player who settles
+every question and then thinks for half a second or more:
+
+| turns | played ahead | `?turnahead=0`, two runs |
+|---|---:|---:|
+| 9 to 18, seed 21 | 41 ms | 57, 57 ms |
+| 91 to 97, seed 7 | 58 ms | 133, 138 ms |
+| 21 to 28, seed 21, Debugger view | 31 ms | 61, 49 ms |
+| 101 to 107, seed 7, Debugger view | 38 ms | 189, 172 ms |
+
+What is left is the page's own drawing. Asked of the shim alone, with nothing
+drawn, the wait at turns 96 to 107 fell from 87 ms to 1 ms.
+
+The turn is the same turn. On three seeds, 31 turns ended on the engine and on a
+copy of it gave the same answer and the same saved game, byte for byte. In the
+runs above the saved games of the arm that played ahead and of one that did not
+are equal in every field. The two runs without it differ from each other only in
+what the agent that opened the game for the test remembers of the person's own
+seat. Copying the memory kept the engine from other requests for 8 ms at turn
+40 and 27 ms at turn 125.
+`beta/turn_ahead_test.py` holds the page's half, over a toy engine.

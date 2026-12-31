@@ -2,7 +2,7 @@
 
 > **Want to play against CIVVIS AI in Civilization VI?** You do not need any
 > command below — subscribe to the free **CIVVIS AI fix** Steam Workshop mod
-> ([Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> ([Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/) or
 > [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)): normal Civ VI rules (no modded units
 > or balance changes), fast deterministic AI (not an LLM) running 100% offline
 > inside Single Player, proven beating Lv 8 Deity with zero AI bonuses. This
@@ -10,7 +10,7 @@
 > lets CIVVIS play the human seat in Civ VI for testing and Elo measurement.
 
 In the [autoplay trials](GROUNDING.md), Firaxis played every seat. Those
-games let us compare rules and outcomes across engines. To test a CIVVIS
+games let CIVVIS compare rules and outcomes across engines. To test a CIVVIS
 strategy, the controller plays the human seat in a Single Player game.
 
 ## Choosing a difficulty

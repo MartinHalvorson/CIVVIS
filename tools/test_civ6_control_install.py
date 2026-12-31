@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import shutil
 import stat
@@ -170,6 +171,11 @@ assert(out:close())
                 return (Path(folder) / "body.luac").read_bytes()
 
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
+        # The agent's own globals are the one difference in what Lua compiles.
+        ours = install.agent_globals(source)
+        own = {old: new for new, old in install.agent_names().items() if old in ours}
+        self.assertGreater(len(own), 100)
+        source = re.sub(r"(?<![.:\w])Civvis\w+", lambda found: own.get(found[0], found[0]), source)
         (whole, long), (packed, short) = (self._without_lines(compile_body(text))
                                           for text in (install.installed_lua(source), solo.body()))
         self.assertGreater(len(whole), 10_000)
@@ -2256,6 +2262,49 @@ class LeagueVictoriesTest(unittest.TestCase):
                 self.assertEqual("<LoadOrder>100000</LoadOrder></Properties>\n"
                                  "\t\t\t<File>CivvisLeagueVictories.sql" in front, bool(off))
                 self.assertEqual((target / "CivvisLeagueVictories.sql").is_file(), bool(off))
+
+
+class SeriesTitleTest(unittest.TestCase):
+    """`tools/civ6_hotseat.py --series 6 --game 2`: Civ VI's top bar reads S6 G2 where RHAI
+    writes its name (operator, 2026-12-30: "for all series game lets have the title in the
+    civ 6 game rather than rhai vs instead be SN GM")."""
+
+    TABLE = {"RunTag": "s", "Hotseat": True, "HotseatSeats": [0, 1], "Play": True,
+             "CivvisDecides": True}
+    #: RHAI v5.227's own rows (core/Other/RH_AI_Loc_Text.xml), loaded at no order of their own.
+    RHAI = {("LOC_RH_AI_VERSION", "en_US"): "RHAI V5", ("LOC_RH_AI_VERSION", "de_DE"): "RHAI V5",
+            ("LOC_RH_AI_VERSION_FULL", "en_US"): "RomanHoliday's AI Rework v5.227 Beta"}
+
+    def install(self, **config) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(install, "check_syntax", return_value=None):
+            install._write_mod(Path(tmp.name), dict(self.TABLE, **config))
+        return Path(tmp.name)
+
+    def test_the_bar_reads_the_series_and_the_game(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        for numbers, title in (([6, 2], "S6 G2"), ([12, 10], "S12 G10")):
+            with self.subTest(title):
+                mod = self.install(HotseatSeriesGame=numbers)
+                manifest = ET.parse(mod / "CivvisControl.modinfo").getroot()
+                action, = manifest.findall("InGameActions/UpdateText")
+                name = action.findtext("File")
+                self.assertIn(name, [row.text for row in manifest.findall("Files/File")],
+                              "an action's file missing from <Files> is dropped without a word")
+                self.assertGreater(int(action.findtext("Properties/LoadOrder")), 0, "after RHAI's own")
+                shown = dict(self.RHAI)
+                for row in ET.parse(mod / name).getroot().findall("LocalizedText/Replace"):
+                    shown[row.get("Tag"), row.get("Language")] = row.findtext("Text")
+                self.assertEqual({key: text for key, text in shown.items() if text != self.RHAI[key]},
+                                 {("LOC_RH_AI_VERSION", "en_US"): title, ("LOC_RH_AI_VERSION", "de_DE"): title},
+                                 "RHAI's panel still names the mod and its release")
+
+    def test_a_table_outside_a_series_is_left_as_it_was(self) -> None:
+        mod = self.install()
+        self.assertNotIn("UpdateText", (mod / "CivvisControl.modinfo").read_text())
+        self.assertFalse((mod / "CivvisSeriesTitle.xml").exists())
 
 
 class UserModsFolderInstallTest(unittest.TestCase):

@@ -5,7 +5,7 @@
 //! held when the reason is worth a glance.
 
 use super::*;
-use civvis::ai::AdvancedAi;
+use civvis::ai::{AdvancedAi, GunResourceWant};
 
 /// The model's seat for the host player `seller`.
 fn seat_of(
@@ -79,26 +79,44 @@ pub(super) fn gun_resource(
     }
 }
 
-/// A power bridge uses the existing strategic market transport. It never
-/// competes with another purchase already proposed in this frame.
+/// Return the refill that can wait until the market has had its turn.
 pub(super) fn science_power_fuel(
     ai: &AdvancedAi,
     mirror_state: &mirror::LiveMirror,
     state: &mirror::StateSnapshot,
     orders: &mut Vec<Order>,
     note_bits: &mut Vec<String>,
-) {
+) -> Option<GunResourceWant> {
     if orders.iter().any(|order| order.kind == "buy") {
-        return;
+        return None;
     }
-    let game = &mirror_state.game;
-    let wants = ai.science_power_fuel_wants(game, 0);
-    if wants.is_empty() {
-        return;
+    let (wants, refill) = ai.science_power_fuel_plan(&mirror_state.game, 0);
+    if !wants.is_empty() {
+        buy_lab_fuel(
+            ai,
+            &mirror_state.game,
+            state,
+            orders,
+            note_bits,
+            &wants,
+            None,
+        );
     }
+    refill
+}
+
+pub(super) fn buy_lab_fuel(
+    ai: &AdvancedAi,
+    game: &civvis::game::Game,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    note_bits: &mut Vec<String>,
+    wants: &[GunResourceWant],
+    late: Option<&HostOrderRefusals>,
+) {
     let reserve = (ai.purchase_upkeep_floor_reading(game, 0).ceil() as i64).max(100);
     let bought = append_resource_buy_order(
-        &wants,
+        wants,
         &[],
         state,
         orders,
@@ -111,6 +129,19 @@ pub(super) fn science_power_fuel(
             cadence: true,
         },
     );
+    // The ordinary request goes through Turn::withhold_refused. The late
+    // refill comes after that pass, so check the same identity here.
+    if bought.is_none() {
+        if let Some(reason) = late.and_then(|refusals| {
+            orders
+                .last()
+                .and_then(|order| refusals.withheld(order, state.turn))
+        }) {
+            orders.pop();
+            note_bits.push(format!("science_power_fuel:withheld_refused={reason}"));
+            return;
+        }
+    }
     note_bits.push(match bought {
         None => "science_power_fuel_buy=1".to_string(),
         Some(why) => format!("science_power_fuel:{why}"),
@@ -349,6 +380,55 @@ mod tests {
         };
         let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
         (mirror, state)
+    }
+
+    #[test]
+    fn a_late_coal_refill_obeys_the_sellers_refusal_cooldown() {
+        let (mirror, mut state) = board(0.0);
+        state.rivals[0].tradeable_strategics = Some([("RESOURCE_COAL".into(), 20)].into());
+        let coal = GunResourceWant {
+            resource: "RESOURCE_COAL".into(),
+            resource_id: "coal".into(),
+            amount: 20,
+            minimum: 10,
+            unit: "coal_power_plant".into(),
+            guns: 1,
+            hit: 0.0,
+            renewal: false,
+        };
+        let ai = AdvancedAi::new();
+        let mut bid = |turn, blocked: &HostOrderRefusals| {
+            state.turn = turn;
+            let (mut orders, mut note) = (Vec::new(), Vec::new());
+            buy_lab_fuel(
+                &ai,
+                &mirror.game,
+                &state,
+                &mut orders,
+                &mut note,
+                std::slice::from_ref(&coal),
+                Some(blocked),
+            );
+            (orders, note)
+        };
+        let mut refusals = HostOrderRefusals::default();
+        let (orders, _) = bid(146, &refusals);
+        let [ask] = orders.as_slice() else {
+            panic!("expected one refill")
+        };
+        assert_eq!(ask.verb.as_deref(), Some("RESOURCE_COAL=20"));
+        refusals.seen.insert(
+            (ask.kind.into(), ask.verb.clone(), ask.subject, ask.pos),
+            RefusalRecord {
+                strikes: 3,
+                reason: "refused".into(),
+                until: Some(149),
+            },
+        );
+        let (held, note) = bid(146, &refusals);
+        assert!(held.is_empty());
+        assert_eq!(note, ["science_power_fuel:withheld_refused=refused"]);
+        assert_eq!(bid(149, &refusals).0.len(), 1);
     }
 
     fn swap(ai: &AdvancedAi, spices: f64) -> (Vec<Order>, Vec<String>) {

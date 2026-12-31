@@ -33,9 +33,12 @@ impl<K, V> Default for Table<K, V> {
 }
 
 impl<K: Hash + Eq, V> Table<K, V> {
-    /// A table that grew past this gives its memory back when it shuts: wiping
-    /// it would cost more than the next query saves by finding it ready.
-    const KEPT_CAPACITY: usize = 256;
+    /// A table that grew past this gives its memory back when it shuts. Wiping
+    /// one sets a byte for each place it has, while growing there again moves
+    /// every answer many times over: a large empire's plots, or the prices of all
+    /// its units, are far more than the 256 that stood here before. The whole
+    /// map's plots, which one look at a finished frame asks for, are not kept.
+    const KEPT_CAPACITY: usize = 2048;
 
     #[inline]
     pub(crate) fn is_open(&self) -> bool {
@@ -133,6 +136,8 @@ const ANY_DECK: u8 = 1 << 3;
 /// What policy cards may change: good for another deck only when none of the
 /// cards that differ was read for it.
 const LIKE_DECK: u8 = 1 << 4;
+/// What a policy card changes only by [`Game::card_effect_on_tiles`].
+const TILES: u8 = 1 << 5;
 
 #[derive(Default)]
 pub(crate) struct QueryTables {
@@ -192,7 +197,7 @@ pub(crate) struct QueryTables {
     pub(in crate::game) powered: Table<u32, bool>,
     pub(in crate::game) national_parks: Table<usize, Vec<(u32, [Pos; 4])>>,
     /// Where each empire's regional buildings stand and how far they reach.
-    pub(in crate::game) regional_slots: Table<usize, Arc<Vec<RegionalSlot>>>,
+    pub(in crate::game) regional_slots: Table<usize, Arc<amenities::RegionalSlots>>,
     /// Each empire's Wonders, added up for every effect at the first ask.
     pub(in crate::game) wonder_effects: Table<usize, FastMap<Name, f64>>,
     /// `city_tourism`: a Trader's price for every pair of cities asks it.
@@ -207,6 +212,14 @@ pub(crate) struct QueryTables {
     pub(in crate::game) concert_audience: Table<usize, ConcertAudience>,
     /// `player_yield_extras`: the standings read every rival's for each seat.
     pub(in crate::game) yield_extras: Table<usize, Yields>,
+    /// `strategic_shortage`: a round of quotes asks both sides of every deal, and asks the
+    /// player who trades again for every partner.
+    pub(in crate::game) shortage: Table<(usize, Name), f64>,
+    /// By player and origin: the cities a Trader reaches and the ways there. A seat's
+    /// view quotes some thirty routes from each city it may send one from.
+    pub(in crate::game) trade_ways: Table<(usize, Pos), trade_routes::TradeWays>,
+    /// `strategic_stockpile_capacity`, which those quotes ask as often.
+    pub(in crate::game) stockpile_capacity: Table<usize, f64>,
 
     // Single answers, which any guard for a city wipes.
     /// The city last asked about and what its Production would be with another
@@ -292,8 +305,8 @@ impl QueryTables {
         each_table! {
             yields: CITY,
             appeal: CITY | NEXT_CITY | ANY_DECK,
-            tile_yields: ALL,
-            tile_bonuses: ALL,
+            tile_yields: TILES,
+            tile_bonuses: TILES,
             district_yields: CITY,
             traversal: MOVEMENT,
             movement: MOVEMENT,
@@ -306,7 +319,7 @@ impl QueryTables {
             unit_territory_access: MOVEMENT,
             lux_alloc: CITY | NEXT_CITY | LIKE_DECK,
             lux_names: CITY | NEXT_CITY | ANY_DECK,
-            housed_works: CITY | NEXT_CITY,
+            housed_works: CITY | NEXT_CITY | LIKE_DECK,
             housed_pieces: CITY | NEXT_CITY,
             suzerain: CITY | MOVEMENT | NEXT_CITY,
             gw_slots: CITY,
@@ -321,6 +334,9 @@ impl QueryTables {
             foreign_tourists: ALL,
             concert_audience: ALL,
             yield_extras: ALL,
+            shortage: ALL,
+            trade_ways: ALL,
+            stockpile_capacity: ALL,
         }
     }
 
@@ -450,6 +466,12 @@ impl Game {
     /// Exchange the open tables that no policy card has a say in with `saved`.
     pub(crate) fn swap_deck_free_tables(&self, saved: &QueryTables) {
         self.memo.swap(saved, ANY_DECK);
+    }
+
+    /// The same of what plots yield, for a card without
+    /// [`Self::card_effect_on_tiles`].
+    pub(crate) fn swap_tile_tables(&self, saved: &QueryTables) {
+        self.memo.swap(saved, TILES);
     }
 }
 

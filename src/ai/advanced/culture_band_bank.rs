@@ -156,18 +156,23 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         kind: &str,
     ) -> bool {
+        if !self.culture_bank_opens_at_nationalism
+            || self.lane_lost
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+        {
+            return false;
+        }
         let is_creator = matches!(kind, "writer" | "artist" | "musician");
-        let spare_creator_recovery = strategy == GrandStrategy::Recovery
-            && is_creator
-            && self.plays_planning_rules()
-            && !self.faith_buys_a_soldier(g, pid)
+        if !is_creator || strategy != GrandStrategy::Recovery {
+            return !is_creator;
+        }
+        // Whether Faith buys a soldier is asked last: it prices every city's Faith menu.
+        let spare_creator_recovery = self.plays_planning_rules()
+            && g.players[pid].faith >= g.game_speed.scale(2_000.0)
             && self.threatened_city(g, pid).is_none()
-            && g.players[pid].faith >= g.game_speed.scale(2_000.0);
-        self.culture_bank_opens_at_nationalism
-            && !self.lane_lost
-            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            && g.players[pid].civics.contains(&crate::name!("nationalism"))
-            && ((strategy == GrandStrategy::Recovery && !spare_creator_recovery) || !is_creator)
+            && !self.faith_buys_a_soldier(g, pid);
+        !spare_creator_recovery
     }
 
     /// `culture-bank-holds-the-counterweight`: whether a Culture seat's home

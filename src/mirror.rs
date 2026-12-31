@@ -81,12 +81,15 @@ mod host_deaths;
 mod kept_ground;
 mod laser_power;
 mod league_board;
+mod military_retirements;
+pub(crate) use military_retirements::military_disbands_this_turn;
 mod native_builder_denials;
 mod native_city_rules;
 mod odd_rows;
 mod plot_index;
 mod previewed_cards;
 mod products;
+mod royal_society;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
 pub use products::product_resource;
@@ -489,6 +492,8 @@ pub struct Snapshot {
     revealed: plot_index::PlotIndex,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
+    retirements: military_retirements::Retirements,
+    contributions: Vec<royal_society::Contribution>,
     // Plot names temporarily missing from a captured city on this turn.
     transfers: Vec<captured_wonders::Transfer>,
 }
@@ -780,7 +785,13 @@ pub fn snapshot_from_events_at(
     // Avoid indexing concert callbacks until a board can use them.
     if let Some(((start, end), (board_turn, frame))) = selected {
         snapshot.confirm_transfers(&raw, start, board_turn, frame);
+        snapshot.retirements = military_retirements::read(&raw, start, end, board_turn);
         let board = &raw.as_bytes()[start..end];
+        if memchr::memmem::find(board, b"\"BUILDING_GOV_SCIENCE\"").is_some()
+            || memchr::memmem::find(board, b"\"BUILDING_ROYAL_SOCIETY\"").is_some()
+        {
+            snapshot.contributions = royal_society::read(&raw, start, end, board_turn);
+        }
         if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
@@ -1246,7 +1257,11 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             }
         }
     }
-    let text = std::rc::Rc::new(std::fs::read_to_string(path)?);
+    let bytes = std::fs::read(path)?;
+    let text = std::rc::Rc::new(match String::from_utf8(bytes) {
+        Ok(valid) => valid,
+        Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+    });
     let generation = EVENTS_GENERATION.with(|counter| {
         counter.set(counter.get() + 1);
         counter.get()
@@ -1760,12 +1775,12 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
             state_line_can_match_turn_in_log(raw, range, Some(turn))
         })
         .find_map(|(start, end)| {
-            let state = state_from_json(&raw[start..end]).ok()?;
-            if state.turn != turn {
-                return None;
-            }
             #[cfg(target_arch = "wasm32")]
-            embedded_history::remember(raw, (start, end), &state);
+            let state = embedded_history::read_requested(raw, (start, end), turn)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let state = state_from_json(&raw[start..end])
+                .ok()
+                .filter(|s| s.turn == turn)?;
             Some(((start, end), state))
         })
 }
@@ -2044,13 +2059,38 @@ pub fn refresh_city_memory(game: &mut crate::game::Game) {
 /// Whether a `hostiles[]` entry is a Free Cities unit: flagged `free` by a current
 /// mod, or carrying the `player` of the exported Free Cities minor on an older one.
 /// Everything else on that list is a barbarian.
-fn hostile_is_free_cities(state: &StateSnapshot, unit: &StateUnit) -> bool {
+pub fn hostile_is_free_cities(state: &StateSnapshot, unit: &StateUnit) -> bool {
     unit.free
         || (unit.player >= 0
             && state
                 .minors
                 .iter()
                 .any(|minor| minor.is_free_cities() && minor.player as i64 == unit.player))
+}
+
+/// No Barbarians disables camps, but a host can still report visible raiders.
+/// Keep their real seat separate from the Free Cities player on both paths.
+fn barbarian_unit_seat(game: &crate::game::Game) -> Option<usize> {
+    game.barb_pid.or_else(|| {
+        game.players
+            .iter()
+            .position(|player| player.is_barbarian && !player.is_free_city)
+    })
+}
+
+/// Give the local player a hostile target only while an observed unit is on
+/// the board. Leave `barb_pid` disabled so the simulation cannot spawn camps.
+fn sync_visible_raiders(game: &mut crate::game::Game, seat: Option<usize>) {
+    let (None, Some(owner)) = (game.barb_pid, seat) else {
+        return;
+    };
+    let present = !game.player_unit_ids(owner).is_empty();
+    game.players[owner].alive = present;
+    if present {
+        game.at_war.insert((0, owner));
+    } else {
+        game.at_war.remove(&(0, owner));
+    }
 }
 
 /// Whether the Free Cities actor's own `units[]` already carries this hostile: the
@@ -2897,13 +2937,25 @@ pub struct Seat {
     /// Barbarians are disabled in lobby setup (`GAME_NO_BARBARIANS`).
     #[serde(default)]
     pub no_barbarians: Option<bool>,
-    /// League trade restrictions (`NO_TRADING_*`, `ALLIANCE_MILITARY=0`).
+    /// League / MPH trade restrictions (`DIPLOMATIC_DEAL`, `NO_TRADING_*`, `ALLIANCE_MILITARY=0`).
+    #[serde(default)]
+    pub no_trading_all: Option<bool>,
     #[serde(default)]
     pub no_trading_gold: Option<bool>,
     #[serde(default)]
     pub no_trading_strategics: Option<bool>,
     #[serde(default)]
     pub no_trading_favor: Option<bool>,
+    #[serde(default)]
+    pub no_trading_luxuries: Option<bool>,
+    #[serde(default)]
+    pub no_trading_greatworks: Option<bool>,
+    #[serde(default)]
+    pub no_trading_agreements: Option<bool>,
+    #[serde(default)]
+    pub no_trading_cities: Option<bool>,
+    #[serde(default)]
+    pub no_trading_captives: Option<bool>,
     #[serde(default)]
     pub no_military_alliance: Option<bool>,
     /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
@@ -4033,7 +4085,10 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     if let Some(state) = json_tape::read(line) {
         return Ok(state);
     }
+    state_from_text(line)
+}
 
+fn state_from_text(line: &str) -> serde_json::Result<StateSnapshot> {
     let value: serde_json::Value = serde_json::from_str(line)?;
     let mut schema_gaps = state_schema_gaps(&value);
     let mut state = match serde_json::from_value::<StateSnapshot>(value) {
@@ -4504,6 +4559,13 @@ fn spelled_node<T>(table: &crate::specmap::SpecMap<T>, civ6: &str, prefix: &str)
     // A Temple and a University are buildings, and their names begin a wonder's. Asked
     // among the wonders they are in no row, not the Temple of Artemis and the University
     // of Sankore: while a city built a Temple the board had no Temple of Artemis.
+    // Modded policies often share a one-word stem with a stock policy of a
+    // different meaning (e.g. Harmony in Diversity `POLICY_DRILL` vs stock
+    // `drill_manuals`). Policies are resolved by exact name or explicit alias,
+    // never by unique prefix.
+    if prefix == "POLICY_" {
+        return None;
+    }
     if prefix == "BUILDING_" && ["temple", "university"].contains(&base.as_str()) {
         return None;
     }
@@ -4822,6 +4884,34 @@ fn resolved_civvis_unit_name(rules: &crate::rules::Rules, civ6: &str) -> Option<
     matches.next().is_none().then(|| only.to_string())
 }
 
+/// Re-resolve an existing mirrored unit's kind during persistent `LiveMirror::sync`
+/// without clobbering a previously supported unit via a zero-strength class guess.
+fn sync_mirrored_unit_name(rules: &crate::rules::Rules, u: &StateUnit) -> Option<String> {
+    if is_great_person(&u.kind) {
+        return None;
+    }
+    if let Some(name) = resolved_civvis_unit_name(rules, &u.kind) {
+        return Some(name);
+    }
+    if let Some(base) = u.base.as_ref().filter(|b| !b.is_empty()) {
+        let from_base = civvis_unit_name(base);
+        if rules.units.contains_key(&from_base) {
+            return Some(from_base);
+        }
+    }
+    if u.combat > 0.0 || u.ranged > 0.0 {
+        if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
+            if let Some(rep) = stand_ins::of_class(rules, class, u.combat, u.ranged, u.range) {
+                return Some(rep.to_string());
+            }
+        }
+        if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged, u.range) {
+            return Some(rep.to_string());
+        }
+    }
+    None
+}
+
 /// Resolve an observed unit to a ruleset unit name using exact lookup, base
 /// replacement, promotion-class stand-in, or combat-strength stand-in.
 /// Shared by both `rebuild_from_state` and `LiveMirror::sync`.
@@ -4851,7 +4941,7 @@ fn resolve_mirrored_unit_name(
         }
     }
     if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-        let rep = stand_ins::of_class(rules, class, u.combat, u.ranged)
+        let rep = stand_ins::of_class(rules, class, u.combat, u.ranged, u.range)
             .or_else(|| class_representative(class, rules));
         if let Some(rep) = rep {
             let label = class
@@ -4865,7 +4955,7 @@ fn resolve_mirrored_unit_name(
             return Some(rep.to_string());
         }
     }
-    if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged) {
+    if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged, u.range) {
         dropped.push(format!(
             "{}@{},{}:approximated_as_{rep}_by_strength",
             u.kind, u.x, u.y
@@ -5725,7 +5815,9 @@ fn host_menus_from(
             let mut plots: BTreeMap<crate::name::Name, BTreeSet<crate::Pos>> = BTreeMap::new();
             let mut saved = BTreeMap::new();
             for row in menu {
-                let Some(key) = key_of(&row.t, row.f) else {
+                let Some(key) = key_of(&row.t, row.f)
+                    .or_else(|| row.b.as_deref().and_then(|base| key_of(base, row.f)))
+                else {
                     continue;
                 };
                 // Saved work on a paused unit, building or project. A district's
@@ -5800,15 +5892,17 @@ fn host_menus_from(
             let translated: BTreeMap<String, crate::game::HostPurchaseEntry> = menu
                 .iter()
                 .filter_map(|row| {
-                    key_of(&row.t, None).map(|key| {
-                        (
-                            key,
-                            crate::game::HostPurchaseEntry {
-                                gold: row.g.and_then(reading),
-                                faith: row.f.and_then(reading),
-                            },
-                        )
-                    })
+                    key_of(&row.t, None)
+                        .or_else(|| row.b.as_deref().and_then(|base| key_of(base, None)))
+                        .map(|key| {
+                            (
+                                key,
+                                crate::game::HostPurchaseEntry {
+                                    gold: row.g.and_then(reading),
+                                    faith: row.f.and_then(reading),
+                                },
+                            )
+                        })
                 })
                 .collect();
             out.purchasable.insert(*cid, translated);
@@ -8757,7 +8851,7 @@ fn step_player_ages(ctx: &mut HostStepCtx<'_>) {
     // along the way is an artefact of how the board was assembled, so the
     // host's answer is written after it rather than before. The two calls are
     // idempotent with each other.
-    apply_player_ages(ctx.game, ctx.state);
+    apply_player_ages(ctx.game, ctx.state, ctx.unmapped);
 }
 
 fn step_host_congress(ctx: &mut HostStepCtx<'_>) {
@@ -8838,6 +8932,8 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     // `band_closed_hosts`.
     band_closed_hosts::apply(ctx.game, ctx.snapshot, ctx.state);
     band_concert_history::apply(ctx);
+    military_retirements::apply(ctx);
+    royal_society::apply(ctx);
 }
 
 /// The derived net income, and the treasury reading the next call differences
@@ -9624,11 +9720,7 @@ pub fn rebuild_from_state(
     // off, and a barbarian settler — were owned by a dead player. Every count read
     // green: they are placed, so they never reach `dropped_units`, and the seat they
     // land on is barbarian by flag, so a spot check of the flag agrees too.
-    let barbarian_seat = game.barb_pid.or_else(|| {
-        game.players
-            .iter()
-            .position(|player| player.is_barbarian && !player.is_free_city)
-    });
+    let barbarian_seat = barbarian_unit_seat(&game);
     // ★★★★ A FREE CITIES UNIT GOES ON THE FREE CITIES SEAT. `hostiles[]` carries
     // two players' units — `GetAliveBarbarianIDs()` and every `IsFreeCities()`
     // player — and every entry used to be handed to `barb` whatever its `player`
@@ -9672,6 +9764,7 @@ pub fn rebuild_from_state(
             }
         }
     }
+    sync_visible_raiders(&mut game, barbarian_seat);
 
     game.hold_the_memory(false);
 
@@ -10717,7 +10810,7 @@ impl LiveMirror {
                     // A modeled action can change the row before its native verdict.
                     // Re-read the supported type before movement or observations;
                     // the host snapshot is authoritative about its capabilities.
-                    if let Some(name) = resolved_civvis_unit_name(&self.game.rules, &unit.kind) {
+                    if let Some(name) = sync_mirrored_unit_name(&self.game.rules, unit) {
                         if let Some(live) = self.game.units.get_mut(&uid) {
                             live.kind = Name::new(&name);
                         }
@@ -11073,6 +11166,7 @@ impl LiveMirror {
         }
         // See `rebuild_from_state`: a Free Cities unit goes on the Free Cities seat,
         // and one the actor's own `units[]` carries is planted from there instead.
+        let barbarian_seat = barbarian_unit_seat(&self.game);
         let free_cities_seat = self
             .game
             .players
@@ -11085,9 +11179,9 @@ impl LiveMirror {
                 continue;
             }
             let seat = if free {
-                free_cities_seat.or(self.game.barb_pid)
+                free_cities_seat.or(barbarian_seat)
             } else {
-                self.game.barb_pid
+                barbarian_seat
             };
             let Some(owner) = seat else {
                 self.dropped_units.push(format!(
@@ -11125,6 +11219,7 @@ impl LiveMirror {
             record_host_unit_facts(&mut self.game, uid, unit);
             apply_foreign_unit_strikes(&mut self.game, uid, unit);
         }
+        sync_visible_raiders(&mut self.game, barbarian_seat);
 
         // `state.rivals` is met-gated, so use each rival's original Firaxis id
         // to reach its stable model seat. A missing player must not shift all

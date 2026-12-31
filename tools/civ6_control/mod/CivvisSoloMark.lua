@@ -106,6 +106,7 @@ end
 local function guardMenu()
 	local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
 	if menu == nil or menu:IsHidden() then return; end
+	view.buttons = view.buttons or {};
 	for _, name in ipairs({
 		"QuickSaveButton", "SaveGameButton", "LoadGameButton", "RetireButton",
 		-- Multiplayer Helper's pause-menu entry (opens ForceEnd/Remap) and
@@ -113,7 +114,19 @@ local function guardMenu()
 		"HelperButton", "RestartButton",
 	}) do
 		local button = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/" .. name);
-		if button ~= nil then button:SetDisabled(true); end
+		if button ~= nil then
+			-- RestartButton and MPH HelperButton are never re-enabled by
+			-- InGameTopOptionsMenu on turn return; save prior disabled state to restore in endView().
+			if view.buttons[name] == nil then
+				local was = false;
+				if button.IsDisabled then
+					local ok, dis = pcall(function() return button:IsDisabled(); end);
+					if ok and dis == true then was = true; end
+				end
+				view.buttons[name] = { button = button, was = was };
+			end
+			button:SetDisabled(true);
+		end
 	end
 	local details = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/DetailsBox");
 	if details ~= nil and not details:IsHidden() then
@@ -211,11 +224,22 @@ local LENS_LAYERS = {
 	"Hex_Coloring_Owning_Civ", "Hex_Coloring_Continent",
 	"Hex_Coloring_Government", "Hex_Coloring_Religion",
 	"Hex_Coloring_Great_People", "Cultural_Identity_Lens",
-	"Power_Lens",
+	"Power_Lens", "Empire_Details", "Tourist_Tokens",
 };
-local yields, hidden, hiddenModal = {}, {}, {};
+local yields, hidden, hiddenModal, tradeRouteWasOn = {}, {}, {}, false;
 local ICONS = {"Yield_Icons", "City_Yields"};
 local ICON_SET = { Yield_Icons = true, City_Yields = true };
+-- Probe More Lenses' active modded lens (read-only no-op when More Lenses is absent).
+local function activeModLens()
+	if not (LuaEvents and LuaEvents.MinimapPanel_GetActiveModLens) then return nil; end
+	local res = {};
+	pcall(LuaEvents.MinimapPanel_GetActiveModLens, res);
+	local name = res[1];
+	if type(name) == "string" and name ~= "" and name ~= "NONE" and name ~= "VANILLA_APPEAL" then
+		return name;
+	end
+	return nil;
+end
 -- Hide the HUD across the whole wait when requested. Each individual
 -- handoff still owns its input, audio, notification and privacy guard.
 local hideHUD, waitHUD = false, nil;
@@ -237,15 +261,23 @@ end
 local function hideYield(name, paint)
 	local layer, on = readYield(name);
 	if layer == nil then return; end
+	-- Better Trade Screen's trader-path overlay ("TradeRoutes") is not cleared when
+	-- SelectedUnit deselects during handoff; remember it so restore clears stale arrows.
+	if name == "Yield_Icons" and not tradeRouteWasOn and UILens and UILens.IsLensActive then
+		local ok, active = pcall(UILens.IsLensActive, "TradeRoutes");
+		if ok and active then tradeRouteWasOn = true; end
+	end
 	if hidden[layer] == nil then
 		hidden[layer] = on;
 		-- SelectedUnit.OnLocalPlayerChanged exits VIEW_MODAL_LENS into Default/SELECTION
-		-- and tears down ModalLensPanel/More Lenses state. Remember modal layers so
-		-- restoreYield does not re-enable them as orphaned layers in SELECTION mode.
-		if on and not ICON_SET[name] and UILens.IsLensActive and UI.GetInterfaceMode
+		-- and tears down ModalLensPanel/More Lenses state (and More Lenses auto-applied
+		-- Builder/Scout/Archaeologist lenses share Hex_Coloring_Appeal_Level under Default).
+		-- Remember modal/modded layers so restoreYield does not leave them orphaned.
+		local modLens = on and name == "Hex_Coloring_Appeal_Level" and activeModLens() ~= nil;
+		if on and not ICON_SET[name] and (modLens or (UILens.IsLensActive and UI.GetInterfaceMode
 				and InterfaceModeTypes and InterfaceModeTypes.VIEW_MODAL_LENS ~= nil
 				and (not UILens.IsLensActive("Default")
-					or UI.GetInterfaceMode() == InterfaceModeTypes.VIEW_MODAL_LENS) then
+					or UI.GetInterfaceMode() == InterfaceModeTypes.VIEW_MODAL_LENS))) then
 			hiddenModal[layer] = true;
 		end
 	end
@@ -253,15 +285,34 @@ local function hideYield(name, paint)
 end
 local function restoreYield(layer)
 	local paint = view and view.paint;
-	local modalTornDown = hiddenModal[layer] and UILens.IsLensActive and UI.GetInterfaceMode
+	local inDefaultSelection = UILens.IsLensActive and UI.GetInterfaceMode
 		and InterfaceModeTypes and InterfaceModeTypes.SELECTION ~= nil
 		and UILens.IsLensActive("Default") and UI.GetInterfaceMode() == InterfaceModeTypes.SELECTION;
+	local modalTornDown = hiddenModal[layer] and inDefaultSelection;
 	if hidden[layer] and not modalTornDown then
 		if not (paint and paint[layer]) or not UILens.IsLayerOn(layer) then UILens.ToggleLayerOn(layer); end
 	elseif (layer == yields.Yield_Icons or layer == yields.City_Yields) and UILens.IsLayerOn(layer) then
 		-- Both player changes can arrive before the next publication.
 		-- Discard a late repaint of a layer the person had off.
 		UILens.ToggleLayerOff(layer);
+	end
+	if modalTornDown and layer == yields.Hex_Coloring_Appeal_Level
+			and (not UI.GetHeadSelectedUnit or UI.GetHeadSelectedUnit() == nil)
+			and activeModLens() ~= nil then
+		if LuaEvents and LuaEvents.MinimapPanel_SetActiveModLens then
+			pcall(LuaEvents.MinimapPanel_SetActiveModLens, "NONE");
+		end
+		if LuaEvents and LuaEvents.ML_CloseLensPanels then
+			pcall(LuaEvents.ML_CloseLensPanels);
+		end
+	end
+	if tradeRouteWasOn and inDefaultSelection
+			and (not UI.GetHeadSelectedUnit or UI.GetHeadSelectedUnit() == nil) then
+		tradeRouteWasOn = false;
+		if UILens and UILens.CreateLensLayerHash and UILens.ClearLayerHexes then
+			local tr = UILens.CreateLensLayerHash("TradeRoutes");
+			if tr ~= nil then pcall(UILens.ClearLayerHexes, tr); end
+		end
 	end
 	hidden[layer], hiddenModal[layer] = nil, nil;
 end
@@ -322,9 +373,12 @@ local function inspect(open)
 			or not UILens.IsLensActive or not UILens.IsLensActive("Default")
 			or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION then return; end
 	local paint = {};
+	local modLens = activeModLens();
 	for _, name in ipairs(PAINT) do
-		local layer = yields[name] or UILens.CreateLensLayerHash(name);
-		if layer and UILens.IsLayerOn(layer) then paint[layer] = true; end
+		if not (modLens ~= nil and name == "Hex_Coloring_Appeal_Level") then
+			local layer = yields[name] or UILens.CreateLensLayerHash(name);
+			if layer and UILens.IsLayerOn(layer) then paint[layer] = true; end
+		end
 	end
 	if next(paint) then open.paint = paint; return; end
 	-- Leave the unit selected at End Turn to the game's usual cleanup.
@@ -448,6 +502,7 @@ local function endView()
 	if heldKeys then pcall(keys, false); end
 	if view == nil then return; end
 	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
+	for _, entry in pairs(view.buttons or {}) do pcall(function() entry.button:SetDisabled(entry.was); end); end
 	if view.details then pcall(function() view.details:SetHide(false); end); end
 	view = nil;
 	if not waitHUD and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
@@ -1411,6 +1466,20 @@ pcall(function()
 		end
 	end);
 end);
+-- The game core changes its lists of open talks and deals as it works, and a look from
+-- here at that moment stops Civ VI (`HasPendingDeal` while a save was loading, crash of
+-- 2026-12-31T00:16:49). So the checks between the rivals' turns wait until it rests, as
+-- ActionPanel.lua:541 does before it ends a turn. Half a minute at most: a rival Civ VI
+-- plays can wait for good for an answer nobody sees, and only these checks end that.
+-- Gives the time to count, or nil. Only the look after half a minute counts what it waited.
+local worked = 0;
+local function rested(dt)
+	if not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then worked = 0; return dt; end
+	worked = worked + dt;
+	if worked < 30 then return nil; end
+	dt, worked = worked, 0;
+	return dt;
+end
 -- One that never comes up is closed again after `LATE` seconds, for nobody can answer
 -- what they cannot see. The others wait while a leader is on the screen.
 local function unheard(dt)
@@ -1579,11 +1648,21 @@ local function governed(seat)
 end
 -- A rival whose turn the game kept ends its next 2 turns the old way, 4 after the second
 -- time, then 8, up to 32.
-local wary, strikes = {}, {};
+local wary, strikes, doubted = {}, {}, {};
 local function beware(open)
 	local seat = open.seat;
 	strikes[seat] = math.min((strikes[seat] or 0) + 1, 5);
 	wary[seat] = open.turn + 1 + 2 ^ strikes[seat];
+	doubted[seat] = open;
+end
+-- That was wrong if the turn then ended before End Turn was ever pressed: the game had
+-- only been slow to end it. On a PC short of memory six of six were, and each cost the
+-- rival its next 2 or 4 turns, at 4.1 s in place of 0.9 (three games on a 4 GB PC).
+local function pardon(open)
+	local seat, last = open.seat, doubted[open.seat];
+	if last == nil or last == open then return; end
+	doubted[seat] = nil;
+	if not last.presses then strikes[seat], wary[seat] = strikes[seat] - 1, nil; end
 end
 local function trusted(open)
 	local ok, fine = pcall(governed, open.seat);
@@ -1616,6 +1695,7 @@ local function quietly(open, dt)
 	-- nothing about the core, which has yet to be asked again after it.
 	dt = math.min(dt, 0.1);
 	if open.quiet == nil then
+		pardon(open);
 		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
 				or not Players[seat]:IsTurnActiveComplete() or open.turn < (wary[seat] or 0) then return false; end
 		-- A Governor appointed with the last orders gets its city only when the
@@ -1873,6 +1953,8 @@ ContextPtr:SetUpdate(function(dt)
 		since, seat = nil, nil;
 		if home() == nil then return; end
 		pcall(handedBack, dt);
+		dt = rested(dt);
+		if dt == nil then return; end
 		pcall(unheard, dt);
 		pcall(unanswered, dt);
 		if not busy then pcall(unseenOffer, dt); end

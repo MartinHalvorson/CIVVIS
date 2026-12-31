@@ -1536,7 +1536,7 @@ SIMULATED = pathlib.Path("data/research/simulated_levels.json")
 #: The victory a real game is told to aim for, and the strategy that aims for
 #: it in the simulator (`src/strategies.rs`): the two the live seat plays.
 SEATED = {"science": "moonshot", "religious": "holy"}
-SEATED_NAMES = {"moonshot": ("MoonshotMaven", "Science"), "holy": ("LeapOfFaith", "Religious")}
+SEATED_NAMES = {"moonshot": ("MoonshotFactory", "Science"), "holy": ("LeapOfFaith", "Religious")}
 #: How far back the real games are read, in days from each table's newest.
 SEATED_DAYS = 30
 #: The fewest rivals' Science wins a median turn is given for.

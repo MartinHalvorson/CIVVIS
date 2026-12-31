@@ -3,8 +3,11 @@
 > **Plain-English overview:** CIVVIS estimates how many turns away each victory
 > path is and shifts its turn-by-turn plan ("posture") accordingly — visualized
 > live on [Civ AI Interpretability](https://civvis.ai/charts/civ-ai-interpretability/#int-plans).
-> To play against all 8 CIVVIS strategies inside *Civilization VI*, see
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies).
+> To play against all 8 CIVVIS strategies inside *Civilization VI*, subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/#strategies))
+> — normal Civ VI rules (no modded units or balance changes), 100% offline (not
+> an LLM), proven beating Lv 8 Deity with zero AI bonuses.
 
 `AdvancedAi::victory_forecasts` estimates when each enabled victory could
 finish from the observed board. Three readers use it:

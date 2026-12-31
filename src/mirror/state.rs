@@ -18,6 +18,15 @@
 
 use super::*;
 
+// The Workshop keeps the original rows to check the orders it gave on each
+// board. The desktop reader has the log and does not take this extra copy.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+mod frame_rows;
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+use frame_rows::FrameRows;
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+type FrameRows<T> = Vec<T>;
+
 /// Accept a production field that is EITHER a type name or Civilization VI's raw hash.
 ///
 /// ⚠⚠ THIS GUARD IS NOT HYPOTHETICAL — its absence was measured. Typing `producing`
@@ -397,6 +406,11 @@ pub struct StateGovernor {
 pub struct StateMenuItem {
     #[serde(default)]
     pub t: String,
+    /// Stock type replaced by a modded unique unit, building, or district
+    /// (`UnitReplaces` / `BuildingReplaces` / `DistrictReplaces`), when the host
+    /// exported it. Absent on stock items and older exports.
+    #[serde(default)]
+    pub b: Option<String>,
     #[serde(default = "unknown_metric")]
     pub c: f64,
     #[serde(default = "unknown_metric")]
@@ -433,6 +447,9 @@ pub struct StateMenuPlot {
 pub struct StatePurchaseItem {
     #[serde(default)]
     pub t: String,
+    /// Stock type replaced by a modded unique unit or building, when exported.
+    #[serde(default)]
+    pub b: Option<String>,
     #[serde(default)]
     pub g: Option<f64>,
     #[serde(default)]
@@ -2464,6 +2481,11 @@ pub struct StateSnapshot {
     /// older export; a real zero means the seat has no pending era choice.
     #[serde(default)]
     pub dedication_choices: Option<i64>,
+    /// The Commemorations the host actually offers this seat when a dedication
+    /// choice is open (`GetPlayerCommemorateChoices`), as `COMMEMORATION_*`
+    /// type names. `None` when no choice is open or on older exports.
+    #[serde(default)]
+    pub offered_dedications: Option<Vec<String>>,
     /// Our own Historic Moments by type, `{"MOMENT_*": [count, era score]}`
     /// (`CivvisLedger.momentCensus`, 2026-11-13). Until 2026-11-22 it crossed
     /// and was read only by the analysis tools, so on a mirrored board every
@@ -2634,18 +2656,18 @@ pub struct StateSnapshot {
     #[serde(default)]
     pub governors: Option<Vec<StateGovernor>>,
     #[serde(default)]
-    pub cities: Vec<StateCity>,
+    pub cities: FrameRows<StateCity>,
     #[serde(default)]
-    pub units: Vec<StateUnit>,
+    pub units: FrameRows<StateUnit>,
     /// Routes currently travelling for this seat.  The control mod gets these
     /// from each of our cities' `GetOutgoingRoutes()`; routes belonging to a
     /// rival remain hidden just as their unseen units do.
     #[serde(default)]
     pub trade_routes: Vec<StateTradeRoute>,
     #[serde(default)]
-    pub rivals: Vec<StateRival>,
+    pub rivals: FrameRows<StateRival>,
     #[serde(default)]
-    pub minors: Vec<StateMinor>,
+    pub minors: FrameRows<StateMinor>,
     /// City-states this seat met that have since been destroyed
     /// (`CivvisGoneCityStates.count`). `minors` carries only alive, met
     /// city-states while the board reserves a seat for every configured one

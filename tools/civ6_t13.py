@@ -130,8 +130,8 @@ VICTORY_MIX = ((), ("VICTORY_DIPLOMATIC",), ("VICTORY_DIPLOMATIC", "VICTORY_RELI
 FIRST = "holy"
 SECONDS = ("tourist", "siege", "jack")
 HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
-           "moonshot": "MoonshotMaven", "siege": "SiegeTheDay", "swing": "SwingVote"}
-FORMER_HANDLES = {"HolyRoller": "holy", "TouristTrap": "tourist"}
+           "moonshot": "MoonshotFactory", "siege": "SiegeTheDay", "swing": "SwingVote"}
+FORMER_HANDLES = {"HolyRoller": "holy", "TouristTrap": "tourist", "MoonshotMaven": "moonshot"}
 #: The table every game is played at.
 PLAYERS = 6
 CIVVIS_SEATS = 2

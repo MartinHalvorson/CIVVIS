@@ -519,11 +519,11 @@ class Pages(unittest.TestCase):
         comparison = HOME[start:HOME.index('<section class="home-games"')]
         self.assertEqual(re.findall(r'<div class="games-visual-name">([^<]+)</div>', comparison),
                          ["Firaxis play", "CIVVIS self-play"])
-        self.assertIn('<a class="games-visual-frame" href="../battle-civvis-ai-in-civ-6/"', comparison)
+        self.assertIn('<a class="games-visual-frame" href="../steam-mod-civvis-ai-fix/"', comparison)
         self.assertIn('<a class="games-visual-frame" href="../"', comparison)
         self.assertEqual(
             re.findall(r'<a class="games-visual-cta" href="([^"]+)">', comparison),
-            ["../battle-civvis-ai-in-civ-6/", "../"],
+            ["../steam-mod-civvis-ai-fix/", "../"],
         )
         for asset in ("firaxis-civ6.webp", "civvis-sim.webp"):
             self.assertIn(f'src="assets/{asset}"', comparison)
@@ -602,7 +602,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(re.findall(r'data-range="([a-z0-9]+)" aria-pressed="(true|false)"', PAGE), [("30", "false"), ("90", "false"), ("all", "true")])
         self.assertEqual(PAGE.count('class="gen-table-toggle" aria-pressed="false"'), 6)
         self.assertLess(PAGE.index('<div class="gen-filters">'), PAGE.index('<section class="gen-card'))
-        self.assertIn('<a class="gen-play-cta" href="../../battle-civvis-ai-in-civ-6/"', PAGE)
+        self.assertIn('<a class="gen-play-cta" href="../../steam-mod-civvis-ai-fix/"', PAGE)
 
     def test_a_kind_has_one_colour_on_both_pages(self):
         self.assertIn(
@@ -1334,11 +1334,11 @@ class Drawn(unittest.TestCase):
 
     def test_chart_pages_have_consistent_mobile_pill_ctas_and_tooltips(self):
         for filename, selector, link_pat in (
-            ("civs.html", ".civ-play-link", r'<a class="civ-play-link" href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">'),
-            ("interpretability.html", ".int-cta", r'<a class="int-cta" href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">'),
-            ("performance.html", ".speed-aim a:not(.is-quiet)", r'<a href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">Play the AI in Civ VI'),
-            ("general.html", ".gen-play-cta", r'<a class="gen-play-cta" href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">'),
-            ("chronology.html", ".chr-cta a", r'<p class="chr-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="[^"]+">'),
+            ("civs.html", ".civ-play-link", r'<a class="civ-play-link" href="../../steam-mod-civvis-ai-fix/" title="[^"]+">'),
+            ("interpretability.html", ".int-cta", r'<a class="int-cta" href="../../steam-mod-civvis-ai-fix/" title="[^"]+">'),
+            ("performance.html", ".speed-aim a:not(.is-quiet)", r'<a href="../../steam-mod-civvis-ai-fix/" title="[^"]+">Play the AI in Civ VI'),
+            ("general.html", ".gen-play-cta", r'<a class="gen-play-cta" href="../../steam-mod-civvis-ai-fix/" title="[^"]+">'),
+            ("chronology.html", ".chr-cta a", r'<p class="chr-cta"><a href="../../steam-mod-civvis-ai-fix/" title="[^"]+">'),
         ):
             src = (BETA / filename).read_text(encoding="utf-8")
             with self.subTest(page=filename):

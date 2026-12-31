@@ -926,7 +926,15 @@ class ParkUpperLeftTest(unittest.TestCase):
 
     SAVED = (0, 33, 864, 542)
 
-    def park(self, windows, frame=SAVED, settle_s=3.0):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.options = Path(folder.name) / "AppOptions.txt"
+
+    def draws(self, width: int, height: int) -> None:
+        self.options.write_text(f"[Video]\nRenderWidth {width}\n\nRenderHeight {height}\n")
+
+    def park(self, windows, frame=SAVED, settle_s=3.0, **options):
         placed, lines, now = [], [], [0.0]
         seen = iter(windows)
 
@@ -935,11 +943,12 @@ class ParkUpperLeftTest(unittest.TestCase):
 
         with patch.object(hotseat.play.window_layout, "frame_for",
                           lambda quadrant, screen: frame if quadrant == "upper-left" else None), \
+                patch.object(hotseat.env, "app_options_path", lambda: self.options), \
                 patch.object(hotseat.play, "GAME_CONFIGURED", False):
             got = hotseat.park_upper_left(
-                lines.append, get_window=lambda: next(seen, windows[-1]),
+                lines.append, get_window=lambda: next(seen, None),
                 get_desktop=lambda: (1728, 1117), place=placed.append, settle_s=settle_s,
-                poll_s=1.0, clock=lambda: now[0], sleep=sleep)
+                poll_s=1.0, clock=lambda: now[0], sleep=sleep, **options)
             configured = hotseat.play.GAME_CONFIGURED
         return got, placed, lines, configured
 
@@ -953,6 +962,46 @@ class ParkUpperLeftTest(unittest.TestCase):
     def test_a_resize_while_the_map_loads_is_put_back(self) -> None:
         _, placed, _, _ = self.park([(0, 33, 864, 1084), self.SAVED, (0, 0, 1728, 1117), self.SAVED])
         self.assertEqual(placed, [self.SAVED, self.SAVED])
+
+    def test_recording_display_keeps_the_window_once_play_begins(self) -> None:
+        # Series 5 Game 11 started before the minute of setup corrections
+        # expired. The recorder moved the window away eight times.
+        away = (1728, 1159, 1920, 1108)
+        for watch, expected in [(0.5, [self.SAVED]), (None, [self.SAVED, self.SAVED])]:
+            table = hotseat.ScriptedTable.__new__(hotseat.ScriptedTable)
+            table.args = argparse.Namespace(watch=watch)
+            table.nobody_there, table.run_dir, table.log, table.monitor = True, self.options.parent, Mock(), None
+            with patch.object(hotseat, "clear_crash_alert"), patch.object(hotseat, "set_up_game", return_value=True), \
+                    patch.object(hotseat.threading, "Thread") as thread:
+                table.set_up_table()
+            options = thread.call_args.kwargs.get("kwargs", {})
+
+            def windows():
+                yield (0, 33, 864, 1084)
+                table.monitor = argparse.Namespace(turn=-1)
+                yield self.SAVED
+                table.monitor.turn = 1
+                yield away
+                yield self.SAVED
+
+            # Report the first turn during a window lookup.
+            _, placed, _, _ = self.park(windows(), **options)
+            self.assertEqual(placed, expected)
+
+    def test_the_window_is_no_taller_than_the_picture(self) -> None:
+        self.draws(3456, 1944)
+        got, placed, _, _ = self.park([(0, 33, 864, 1084), (0, 33, 864, 514)])
+        self.assertEqual(got, (0, 33, 864, 514))
+        self.assertEqual(placed, [(0, 33, 864, 514)])
+
+    def test_a_taller_picture_keeps_the_saved_frame(self) -> None:
+        self.draws(3456, 2234)
+        self.assertEqual(self.park([(0, 33, 864, 1084), self.SAVED])[0], self.SAVED)
+
+    def test_unreadable_options_keep_the_saved_frame(self) -> None:
+        for text in ("", "RenderWidth wide\nRenderHeight 1944\n", "RenderWidth 0\nRenderHeight 0\n"):
+            self.options.write_text(text)
+            self.assertEqual(self.park([self.SAVED])[0], self.SAVED)
 
     def test_a_window_already_in_the_corner_is_left_alone(self) -> None:
         _, placed, lines, _ = self.park([(0, 34, 864, 541)])
@@ -2342,14 +2391,19 @@ class ResumeRestoresTheGameTest(unittest.TestCase):
         self.assertEqual((table["leader"], table["name"], table["resumed_from"], table["started"]),
                          ("LEADER_GILGAMESH", "dev", "hotseat-20261128T031456Z", "2026-11-28T03:14:56Z"))
         self.assertEqual(table["names"], {**LIVE_6P["HotseatNames"], "1": "CIVVIS LeapOfFaith",
-                                          "2": "CIVVIS CultureShock"})
+                                          "2": "CIVVIS CultureShock",
+                                          "3": "CIVVIS MoonshotFactory"})
         # The table has the new handle even if the saved game still carries the original.
         head = hotseat.save_head(args.resume_save)
         self.assertTrue(hotseat.save_is_of(head, table))
         self.assertTrue(hotseat.save_is_of(head.replace(b"HolyRoller", b"LeapOfFaith"), table))
         self.assertTrue(hotseat.save_is_of(head.replace(b"TouristTrap", b"CultureShock"), table))
+        self.assertTrue(hotseat.save_is_of(head.replace(b"MoonshotMaven", b"MoonshotFactory"), table))
         self.assertFalse(hotseat.save_is_of(head.replace(b"TouristTrap", b"SwingVote"), table))
         self.assertFalse(hotseat.save_is_of(head.replace(b"HolyRoller", b"SwingVote"), table))
+        # A save from before MoonshotFactory's rename, resumed by a table that says the new name.
+        self.assertTrue(hotseat.save_is_of(b"CIVVIS MoonshotMaven", {"names": {"0": "CIVVIS MoonshotFactory"}}))
+        self.assertFalse(hotseat.save_is_of(b"CIVVIS MoonshotMaven", {"names": {"0": "CIVVIS SwingVote"}}))
         self.assertFalse(hotseat.save_is_of(head, {**table, "name": "another person"}))
         self.assertIn("resuming AutoSave_0016.Civ6Save, the game of hotseat-20261128T031456Z",
                       (run_dir / "hotseat.log").read_text())
@@ -3296,6 +3350,46 @@ class CoverTest(unittest.TestCase):
                 monitor, _ = self.monitor(Path(tmp), **overrides)
                 monitor.your_turn(7)
                 self.assertIn(want, printed.call_args.args[0])
+
+
+class SeriesGameTest(unittest.TestCase):
+    """`--series N --game M`: which series game this is, for Civ VI's top bar
+    (`install.series_title`)."""
+
+    PERSON_SAVE_NAMES = ResumeRestoresTheGameTest.PERSON_SAVE_NAMES
+    setUp = ResumeRestoresTheGameTest.setUp
+    a_run = ResumeRestoresTheGameTest.a_run
+    resumed = ResumeRestoresTheGameTest.resumed
+
+    def config(self, args: argparse.Namespace) -> dict:
+        return hotseat.hotseat_config(args, self.root, self.root / "orders.sqlite")
+
+    def test_the_numbers_reach_the_install(self) -> None:
+        table = ("--players", "6", "--civvis-seats", "3")
+        numbered = self.config(self.resumed(*table, "--series", "6", "--game", "2"))
+        self.assertEqual(install.series_title(numbered), "S6 G2")
+        plain = self.config(self.resumed(*table))
+        self.assertNotIn("HotseatSeriesGame", plain)
+        self.assertIsNone(install.series_title(plain))
+
+    def test_a_resumed_game_keeps_its_numbers(self) -> None:
+        self.a_run(dict(LIVE_6P, HotseatSeriesGame=[6, 2]), 1000)
+        fake_save(self.saves / "auto" / "AutoSave_0016.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=2000)
+        self.assertEqual(install.series_title(self.config(self.resumed("--resume"))), "S6 G2")
+        # As tools/ops/series5.sh resumes a dropped game: the same numbers, said again.
+        again = self.resumed("--series", "6", "--game", "2", "--resume")
+        self.assertEqual(install.series_title(self.config(again)), "S6 G2")
+        self.assertEqual({key: hotseat.table_settings(again, {})[key] for key in ("series", "game")},
+                         {"series": 6, "game": 2}, "and the next resume reads them from table.json")
+
+    def test_one_number_without_the_other_is_refused(self) -> None:
+        for flags in (("--series", "6"), ("--game", "2"), ("--series", "6", "--game", "0")):
+            with self.subTest(flags), contextlib.redirect_stderr(io.StringIO()) as said, \
+                    contextlib.redirect_stdout(said), patch.object(hotseat, "run") as run, \
+                    patch.object(hotseat, "read_current", return_value=None):
+                self.assertNotEqual(hotseat.main(["--players", "6", "--civvis-seats", "3", *flags]), 0)
+                run.assert_not_called()
+                self.assertIn("--series and --game", said.getvalue())
 
 
 class WatchTest(unittest.TestCase):
@@ -5193,7 +5287,7 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
         self.assertEqual(config["HotseatSeatLanes"], {"4": "religious", "0": "culture", "3": "science"})
         self.assertEqual(
             config["HotseatNames"],
-            {"4": "CIVVIS LeapOfFaith", "0": "CIVVIS CultureShock", "3": "CIVVIS MoonshotMaven"},
+            {"4": "CIVVIS LeapOfFaith", "0": "CIVVIS CultureShock", "3": "CIVVIS MoonshotFactory"},
         )
         # Every seat with a player of ours has its log relayed. Live
         # (seatorder-20261226T1933) seats 3 and 4 were not, and got no order.

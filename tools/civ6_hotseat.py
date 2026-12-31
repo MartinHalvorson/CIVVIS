@@ -813,6 +813,9 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         "HotseatPlayers": args.players,
         "HotseatSaveEvery": args.save_every,
         "HotseatSaveName": args.tag,
+        # `--series N --game M`: which game this is, in Civ VI's top bar
+        # (`install.series_title`).
+        **({"HotseatSeriesGame": [args.series, args.game]} if getattr(args, "series", None) else {}),
         # The cover over every turn that is not the person's
         # (CivvisHotseatCover.lua), and their hand-over pressed for them
         # (CivvisControlAutoClose.lua, `CivvisHotseatScreen.autoStart`).
@@ -2075,9 +2078,35 @@ def fit_on_screen(get_window=None, get_desktop=None, place=None) -> tuple | None
     return frame
 
 
+#: The title bar of a windowed Civ VI on a Mac, in points: what
+#: `recording/match_recorder.swift` leaves off the film.
+TITLE_BAR = 28
+
+
+def fit_to_picture(frame: tuple, options: Path | None = None) -> tuple:
+    """`frame`, no taller than the picture Civ VI draws at the frame's width.
+
+    A window a little taller than the picture shows it stretched to the bottom
+    edge. The film is the 16:9 middle of the window, so it lost the game's top
+    line, with the yields and the turn, and as much at the bottom (Series 6
+    Game 1, 2026-12-30: a 3456 x 1944 picture in the saved 864 x 542 frame;
+    at 864 x 514 the film shows all of it).
+    """
+    try:
+        options = env.app_options_path() if options is None else options
+        wide, high = (int(env.read_option(options, key) or 0)
+                      for key in ("RenderWidth", "RenderHeight"))
+    except (OSError, ValueError):
+        return frame
+    if wide <= 0 or high <= 0:
+        return frame
+    x, y, width, height = frame
+    return (x, y, width, min(height, TITLE_BAR + round(width * high / wide)))
+
+
 def park_upper_left(log: Log, get_window=None, get_desktop=None, place=None,
                     settle_s: float = 60.0, poll_s: float = 1.0,
-                    clock=time.monotonic, sleep=time.sleep) -> tuple | None:
+                    clock=time.monotonic, sleep=time.sleep, *, in_play=None) -> tuple | None:
     """Setup is over: the game goes to the operator's saved upper-left frame.
 
     Setup runs on the computed left half at full height: its readers are
@@ -2088,14 +2117,16 @@ def park_upper_left(log: Log, get_window=None, get_desktop=None, place=None,
     firaxis civ window keeps getting repositioned to the full left side of
     the screen. should be only upper left"). The game is still loading here
     and may resize its window when the map opens, so the frame is held for
-    `settle_s`. Without a saved frame for this screen nothing moves. Returns
-    the frame, or None.
+    `settle_s` or until a watched turn begins. After that the recorder may
+    move the window. Without a saved frame for this screen nothing moves. Returns
+    the frame (`fit_to_picture`), or None.
     """
     get_window = get_window or play.game_window
     get_desktop = get_desktop or play.desktop_size
     frame = play.window_layout.frame_for("upper-left", get_desktop() or None)
     if frame is None:
         return None
+    frame = fit_to_picture(frame)
     place = place or (lambda target: play.macos_window.place_game(
         play.GAME_PROCESS, frame=target, get_desktop_size=get_desktop,
         get_game_window=get_window))
@@ -2104,6 +2135,8 @@ def park_upper_left(log: Log, get_window=None, get_desktop=None, place=None,
     moves = 0
     while True:
         bounds = get_window()
+        if in_play is not None and in_play():
+            break
         # A point or two of rounding is the window already in place.
         if bounds is not None and max(abs(a - b) for a, b in zip(bounds, frame)) > 4:
             place(frame)
@@ -2685,7 +2718,7 @@ SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "rival_difficul
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
-           "no_cover_queue", "play_flags", "person_board")
+           "no_cover_queue", "play_flags", "person_board", "series", "game")
 #: How far back a `--resume` looks for the run that made a save.
 RUNS_LOOKED_AT = 60
 #: A save is read this far for the names its seats carry (they stand in the
@@ -2698,6 +2731,7 @@ SAVED_SEAT_NAME = re.compile(rb"CIVVIS (?:jack \d+|[A-Z][A-Za-z]+)")
 SAVED_AGENT_IDS = {f"CIVVIS {handle}": agent for agent, handle in AGENT_HANDLES.items()}
 SAVED_AGENT_IDS["CIVVIS HolyRoller"] = "holy"
 SAVED_AGENT_IDS["CIVVIS TouristTrap"] = "tourist"
+SAVED_AGENT_IDS["CIVVIS MoonshotMaven"] = "moonshot"
 
 
 def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | None) -> list[int] | None:
@@ -2754,6 +2788,7 @@ def settings_from_config(config: dict) -> dict:
         "victory": config.get("VictoryLane"),
         "max_turns": config.get("MaxTurns"),
         "save_every": config.get("HotseatSaveEvery"),
+        **dict(zip(("series", "game"), config.get("HotseatSeriesGame") or ())),
         "no_cover": not config.get("HotseatCover"),
         "keep_handover": not config.get("HotseatAutoStart"),
         "cover_sound": config.get("HotseatCoverSound"),
@@ -4915,12 +4950,12 @@ def quick_table_words(table: dict) -> str:
         words += f", leader {table['Leader']}"
     return words
 #: The same with `--quick-game` installed (`modinstall.front_scripts`): the game
-#: also sets our single-player table, confirms it and starts.
+#: also sets CIVVIS's single-player table, confirms it and starts.
 QUICK_STEPS = """\
 CIVVIS is installed. Now:
   1. {start}
-  2. Nothing else. Civ VI opens its Hot Seat setup page, sets it to our
-     single-player game ({table}), confirms it, seats the rows named CIVVIS
+  2. Nothing else. Civ VI opens its Hot Seat setup page, sets it to
+     CIVVIS's single-player game ({table}), confirms it, seats the rows named CIVVIS
      (up to {most}, playing fairly with no AI cheats or difficulty bonuses)
      and starts the game by itself.
 If it stops on the setup page or in the staging room, press Confirm Settings
@@ -6162,6 +6197,10 @@ def refuse_options_without_their_partner(args: argparse.Namespace) -> None:
             or args.stand_in_deal_activate) and not args.auto_human:
         raise Refused("--stand-in-deal, --stand-in-deal-answer, --stand-in-deal-activate and "
                       "--stand-in-deal-hold are for test tables: they go with --auto-human")
+    if (args.series is None) != (args.game is None):
+        raise Refused("--series and --game go together: Series 6 Game 2 is --series 6 --game 2")
+    if args.series is not None and min(args.series, args.game) < 1:
+        raise Refused("--series and --game count from 1")
     try:
         stand_in_deals(args.stand_in_deal.split())
     except ValueError as error:
@@ -6589,7 +6628,13 @@ class ScriptedTable(HotseatRun):
         if set_up_game(self.run_dir, args, log):
             if self.nobody_there:
                 # In the background: the brains start while the map loads.
+                def in_play() -> bool:
+                    # The monitor is installed after setup. Its first actual
+                    # turn releases the window to the film's display.
+                    return self.monitor is not None and self.monitor.turn >= 0
+
                 threading.Thread(target=park_upper_left, args=(log,), name="upper-left",
+                                 kwargs={"in_play": in_play} if getattr(args, "watch", None) is not None else {},
                                  daemon=True).start()
             return
         self.ours_to_start = False
@@ -6732,6 +6777,7 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     args.no_watch_round = config.get("HotseatWatchRound") is False
     args.watch_all_panels = args.watch is not None and config.get("HotseatWatchOneWindow") is not True
     args.person_board = config.get("HotseatPersonBoard") is True
+    args.series, args.game = config.get("HotseatSeriesGame") or (None, None)
 
 
 def run(args: argparse.Namespace) -> int:

@@ -57,6 +57,7 @@ const WORDS: &[(&str, &str)] = &[
     ("empire_housing", "+{} Housing in all your cities"),
     ("coastal_city_housing", "+{} Housing if the city is beside the Coast"),
     ("governor_city_housing", "+{} Housing in each city with a Governor"),
+    ("governor_city_food", "+{} Food in each city with a Governor"),
     ("governor_city_amenity", "+{} Amenit{ies} in each city with a Governor"),
     ("no_governor_loyalty", "{} Loyalty a turn in each city without a Governor"),
     ("improvement_amenity_range", "+1 Amenity from each Camp, Pasture and Plantation within {} tiles, for the city that owns it"),
@@ -167,6 +168,7 @@ const WORDS: &[(&str, &str)] = &[
     ("pillage_district_faith", "{} Faith each time you pillage a district"),
     // Spies.
     ("spy_capacity", "A free Spy, and you can have {} more"),
+    ("spy_production_pct", "+{}% Production toward Spies in all your cities"),
     ("offensive_spy_level", "Your Spies do missions as if {} level{s} higher"),
     ("enemy_spy_level_reduction",
      "Enemy Spies work as if {} level{s} lower here and in your cities with an Encampment"),
@@ -336,16 +338,20 @@ pub(super) fn fill(words: &str, figure: f64, other: &dyn Fn(&str) -> Option<f64>
 
 /// The sentences of the effects that are a yield and a place.
 pub(super) fn place_words(effect: &dyn Fn(&str) -> Option<f64>) -> Vec<String> {
+    // The page asks this of every building, wonder and district, and most have
+    // none of these effects: so the figure is looked for first, by a name
+    // written over the one before it.
+    let mut key = String::new();
     PLACES
         .iter()
         .filter_map(|(place, words)| {
-            let figure = |kind: &str| {
-                let key = format!("{place}_{kind}");
+            let mut figure = |kind: &str| {
+                key.clear();
+                key.extend([place, "_", kind]);
                 // A key with words of its own is no place's.
-                match words_for(&key) {
-                    Some(_) => 0.0,
-                    None => effect(&key).unwrap_or(0.0),
-                }
+                effect(&key)
+                    .filter(|_| words_for(&key).is_none())
+                    .unwrap_or(0.0)
             };
             yields_summary(Yields {
                 food: figure("food"),

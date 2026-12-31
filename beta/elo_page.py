@@ -33,7 +33,7 @@ our seat's strength.
 
 Our seat in Civilization VI is the live decider playing one victory lane,
 and the agent that plays that lane in the simulator is its twin
-(`TWINS`: Science is MoonshotMaven, Religion LeapOfFaith, and so on; a seat
+(`TWINS`: Science is MoonshotFactory, Religion LeapOfFaith, and so on; a seat
 with no lane is JackOfAllTrades, the deployment genome). The twin's rating as
 published when the game began (the history's point then in force) stands for
 our seat. That one assumption, the twin plays in Civilization VI as it plays
@@ -218,7 +218,7 @@ placed as a person is, so listing them moves no other figure.
 "remove the civvis ai strats we cannot properly test for. we should only
 have testable strategies in the elo rankings"). An official game seats the
 live decider on a victory lane or on none, and that seat is rated as the
-roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, CultureShock,
+roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotFactory, CultureShock,
 LeapOfFaith, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
 strategies the site ranks (`TESTABLE`, `listed`), in the one Elo table
 (`beta/scoreboard/`, on Home, Tournaments and ELO Rankings) and on the graph. The roster's
@@ -1583,7 +1583,8 @@ def mod_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict] |
     return sorted(out, key=lambda g: g["at"])
 
 
-TOURNAMENT_RENAMES = {"HolyRoller": "LeapOfFaith", "TouristTrap": "CultureShock", "ProdMaxxer": "HammerTime"}
+TOURNAMENT_RENAMES = {"HolyRoller": "LeapOfFaith", "TouristTrap": "CultureShock", "ProdMaxxer": "HammerTime",
+                      "MoonshotMaven": "MoonshotFactory"}
 
 
 def tournament_handle(name: str) -> str:
@@ -2080,7 +2081,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
       testable strategies in the elo rankings"), whether it has played
       there yet or not ("we want all civvis ai strategies, eventually all
       tested 0-4 cheat level"), with no bonus; and one given AI bonuses, a
-      row for each step it has been rated at. A strategy of the simulator
+      row for each step it has been rated at, in either play. A strategy of the simulator
       alone has no row, in either play;
     - Civilization VI's own AI, Lv 4 Prince to Lv 8 Deity ("the firaxis ai
       effectively prince-deity is cheat lv 0-4");
@@ -2096,7 +2097,8 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     with an firaxis play or civvis self-play. defaults to firaxis but same
     table with values for both that swap with the switch"): in each column
     the self-play fit it is read at (`self_fit`, from `setups`, the record's
-    published setups), its agents' figures and a level's simulator stand-in,
+    published setups), its agents' figures, theirs with an AI's bonuses
+    (`with_bonuses`) and a level's simulator stand-in,
     our agent with that level's handicap, Prince's the scale's anchor at
     1000. Mods, people and centaurs play no self-play, and keep dashes there.
 
@@ -2167,11 +2169,17 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
                         "days": fit.get("days") or VERIFIED_DAYS, "to": fit.get("to"), "lead": fit.get("lead"), "hardest": fit.get("hardest"),
                         **({"hotseat": fit["hotseat"]} if fit.get("hotseat") else {}),
                         "self": {"fit": near, "tables": tables.get("tables") or 0, "players": tables.get("players"),
-                                 "turns": tables.get("turns")} if near else None})
+                                 "turns": tables.get("turns"),
+                                 **({"boosted": played["boosted"]["tables"]} if played.get("boosted") else {})} if near else None})
         for agent in tables.get("rows") or []:
             if agent.get("kind") == "agent" and agent.get("id") in TESTABLE:
                 dated(row(("agent", agent["id"], 0), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
                           note=named(agent["id"])["tilt"], cheat=0), "self", tables.get("latest_run"))["self"][key] = figure(agent)
+        bonuses = played.get("boosted") or {}
+        for agent in bonuses.get("rows") or []:
+            if agent["id"] in TESTABLE:
+                dated(row(("agent", agent["id"], agent["cheat"]), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
+                          note=named(agent["id"])["tilt"], cheat=agent["cheat"]), "self", bonuses["latest_run"])["self"][key] = figure(agent)
         for stand in played.get("simulator") or []:
             row(("level", stand["level"]), kind="level", level=stand["level"], name="Firaxis",
                 note="", cheat=stand["level"] - BASELINE_LEVEL)["self"][key] = {
@@ -2251,6 +2259,25 @@ def simulator(points: list[dict]) -> list[dict]:
     return out
 
 
+def with_bonuses(source: pathlib.Path, published: pathlib.Path) -> dict | None:
+    """The strategies a published fit rated with an AI's bonuses (operator
+    2026-12-30: "we should test and rank our top CIVVIS strategies at higher
+    cheat levels too"): its `boosted` part (`strategy_elo
+    --add-bonus-games`), a row for each strategy at each place on the Scale
+    of Cheating (`cheat`), with the tables they come from and the day of the
+    newest run. `None` for a fit without them."""
+    try:
+        fit = json.loads((source / published).read_text(encoding="utf-8")).get("boosted") or {}
+    except (OSError, ValueError):
+        return None
+    rows = [{"id": agent, "cheat": int(steps), "elo": rating["elo"], "margin": rating["margin95"],
+             "games": rating["games"], "wins": rating["wins"], "bound": rating.get("bound") or ""}
+            for agent, rated_at in (fit.get("ratings") or {}).items() for steps, rating in rated_at.items()]
+    runs = fit.get("runs") or []
+    return {"tables": fit.get("tables") or 0, "latest_run": (runs[-1].get("run") or "")[:10] if runs else "",
+            "rows": rows} if rows else None
+
+
 def afresh(points: list[dict]) -> list[list]:
     """The fits from new games alone: when each was published and how many
     runs the fit before it pooled, none of them in it. A rating's step there
@@ -2273,6 +2300,7 @@ def reading(source: pathlib.Path, points: list[dict], published: pathlib.Path, g
         "strategies": listed(ranks.strategies(source, published)),
         "agents": agents(source, points),
         "simulator": simulator(points),
+        "boosted": with_bonuses(source, published),
         "fits": len(points),
         "afresh": afresh(points),
         "firaxis": firaxis(games, points, ranks.roster(source)) if games is not None else None,

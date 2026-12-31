@@ -84,6 +84,27 @@ against 32 live games of 2026-12-06 to 12-28:
 is Production with that in mind. The Science lane wins less than live, and at 2
 wins in 96 games its win column shows only large effects: read `turn_margin`.
 
+⚠ **On 2026-12-30 the Firaxis chairs of every profile fought our Religion seat as a
+table.** #12926 (10:40 UTC) taught our own seats to answer any founder together: they
+hunt its spreaders, refuse it pacts and go to war as it comes close. Real players of
+the game do not, and the RHAI chairs were let off three hours later (#12998), but not
+the Firaxis ones. A seat dealt Religion with Diplomacy closed, the
+same 300 maps (seeds 991200000 and 991300000):
+
+| Program | Won | Against the row above |
+|---|---:|---|
+| `0d2dcc12bf`, 12-29 | 120 | |
+| `9934b38185` and `471d337f38`, `main` of 12-30 23:45 UTC and 12-31 01:22 | 58 and 60 | lost 76, gained 16 (z -6.3) |
+| that `main`, chairs that guard no faith (#13233) | **106** | gained 70, lost 24 (z 4.7) |
+
+106 and 120 are level (z -1.5). Before that day a chair already did all this to a founder
+with more bonuses than its own, the RHAI ones too, so an older Religion number for a seat
+with a bonus is far too low: 27 of 96 then, 88 of 150 now, with Emperor's against RHAI. Do not compare a Religion seat's wins against Firaxis
+chairs from in between with any others. Since #13233 no chair that stands for a
+player of the game does this (`AdvancedAi::set_rival_guards_no_faith`). Any other rule
+meant for our own seats still reaches the Firaxis chairs, which play the current
+default rules: replay these maps after one that answers what a rival does.
+
 Note on `--turns 120` in `rhai-5-live`: the 120-turn horizon matches the live
 survival calibration window in [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) (turn-80
 and turn-100 survival and cities lost) at roughly half the compute cost of full
@@ -853,4 +874,6 @@ lost 13, and was not merged.
 
 **Which victory the seat plays for matters far more than any of these.** On
 `deity-no-diplo` the seat without a bonus won 40 of 96 games on Religion and 2 on
-Science. With Emperor's bonuses it is the other way round, 26 and 90 (#12811).
+Science. With Emperor's bonuses it read the other way round, 26 and 90 (#12811), but
+only because the simulated rivals went to war with a founder that had more bonuses than
+they did. Without that the two are level, 149 and 144 of 150.

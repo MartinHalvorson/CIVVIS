@@ -29,7 +29,7 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
      "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost."),
     ("HammerTime", "Industry", "#f0b756",
      "Builds Mines, Workshops, and Factories first, then channels high Production into an open victory."),
-    ("MoonshotMaven", "Science", "#5fa8ff",
+    ("MoonshotFactory", "Science", "#5fa8ff",
      "Prioritizes Campuses, industry, and Spaceports to race straight through space projects."),
     ("CultureShock", "Culture", "#f28b50",
      "Builds a cultural core, Theater Squares, and Great Works to push Tourism."),
@@ -191,7 +191,7 @@ def card_how_it_works() -> str:
       <div class="arrow">→</div>
       <div class="node is-mid">
         <b>2. CIVVIS engine plans offline</b>
-        <p>Built from our open-source simulator (civvis.ai) right into this Steam mod. Plans tech, cities, fair deals &amp; unit moves.</p>
+        <p>Built from CIVVIS's open-source simulator (civvis.ai) right into this Steam mod. Plans tech, cities, fair deals &amp; unit moves.</p>
       </div>
       <div class="arrow">→</div>
       <div class="node is-ok">
@@ -399,7 +399,7 @@ def card_three_step_setup() -> str:
   </div>
   <div class="footer">
     <span><b>Optional:</b> Faster CIVVIS turns · Hide HUD between turns (Advanced Setup)</span>
-    <span class="url">Full setup guide &amp; FAQ → civvis.ai/battle-civvis-ai-in-civ-6</span>
+    <span class="url">Full setup guide &amp; FAQ → civvis.ai/steam-mod-civvis-ai-fix</span>
   </div>
 """
     return _wrap("CIVVIS AI fix — Start in 3 steps", css, body)
@@ -443,6 +443,7 @@ def card_eight_strategies() -> str:
         "HammerTime": "ProdMaxxer",
         "CultureShock": "TouristTrap",
         "LeapOfFaith": "HolyRoller",
+        "MoonshotFactory": "MoonshotMaven",
     }
     cards = []
     for name, role, color, desc in STRATEGIES:
@@ -464,7 +465,7 @@ def card_eight_strategies() -> str:
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
-    <p class="sub">Zero-cheat victory strategies tested in our simulator &amp; real Civ VI — pick a mix or one strategy under Choose AI (kept on reload).</p>
+    <p class="sub">Zero-cheat victory strategies tested in CIVVIS's simulator &amp; real Civ VI — pick a mix or one strategy under Choose AI (kept on reload).</p>
     <div class="grid">
       {''.join(cards)}
     </div>
@@ -536,7 +537,7 @@ def card_real_and_simulator() -> str:
     <div class="top">
       <div>
         <div class="eyebrow">CIVVIS AI fix · Open-Source Simulator &amp; Live Benchmarks</div>
-        <h1>Tested in Our Simulator — Verified in Real Civ VI</h1>
+        <h1>Tested in the CIVVIS Simulator — Verified in Real Civ VI</h1>
         <p class="sub">Millions of fast simulator games build the AI; real Civilization VI matches prove it beats Lv 8 Deity with zero AI bonuses.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
@@ -690,7 +691,7 @@ def card_in_game_tools() -> str:
             </div>
             <div class="tooltip">
               <div class="tooltip-name">Trajan (Rome)</div>
-              <div class="tooltip-ai">Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven</div>
+              <div class="tooltip-ai">Lv 4 (Prince, no bonuses) CIVVIS MoonshotFactory</div>
               <div class="tooltip-meta">Hovered leader portrait · Top-right diplomacy ribbon</div>
             </div>
           </div>
@@ -746,7 +747,7 @@ def card_in_game_tools() -> str:
   </div>
   <div class="footer">
     <span><b>100% Offline Inside Civ VI</b> · No telemetry, account, or API key required</span>
-    <span class="url">Full setup guide, playbooks &amp; FAQ → civvis.ai/battle-civvis-ai-in-civ-6</span>
+    <span class="url">Full setup guide, playbooks &amp; FAQ → civvis.ai/steam-mod-civvis-ai-fix</span>
   </div>
 """
     return _wrap("CIVVIS AI fix — Built-in tools, victory alerts, and Your Elo", css, body)

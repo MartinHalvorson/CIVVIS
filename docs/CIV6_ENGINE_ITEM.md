@@ -4,7 +4,7 @@
 > runs the full deterministic CIVVIS AI engine (not an LLM) 100% offline inside
 > Civilization VI under **normal Civ VI rules** (no modded units or balance
 > changes, **no external app or second mod required**; see
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) and
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/) and
 > [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)). This document covers the optional
 > auto-starter for the faster native Gathering Storm desktop engine.
 

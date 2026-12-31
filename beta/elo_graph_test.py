@@ -47,18 +47,18 @@ def reading(agents: dict, levels: dict, met: dict) -> dict:
     }
 
 
-OURS = {"moonshot": ("MoonshotMaven", 1500.0, 80), "holy": ("LeapOfFaith", 1900.4, 110)}
+OURS = {"moonshot": ("MoonshotFactory", 1500.0, 80), "holy": ("LeapOfFaith", 1900.4, 110)}
 THEIRS = {8: ("Deity", 1799.6, 170, ""), 4: ("Prince", 500.0, 380, "upper")}
 SIDES = {
     # A gap inside its margin and one outside it. The table is the one place
     # they are read from, whichever board's self-play is drawn: on the
     # four-player board a hardest level that is only a bound has nothing said.
     ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1970.2, 61, ""), "deity": (1983.4, "")}),
-                    "On the leaderboard above, LeapOfFaith (our best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
+                    "On the leaderboard above, LeapOfFaith (CIVVIS’s best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
     ("6p", "on"): (reading(OURS, THEIRS, {"holy": (1822.0, 70, ""), "deity": (1674.0, "")}),
-                   "On the leaderboard above, LeapOfFaith (our best by self-play) is 148 above Lv 8 (Deity) in Civilization VI itself, 1,822 to 1,674. That is clear of its ±70 margin."),
+                   "On the leaderboard above, LeapOfFaith (CIVVIS’s best by self-play) is 148 above Lv 8 (Deity) in Civilization VI itself, 1,822 to 1,674. That is clear of its ±70 margin."),
     ("4p", "off"): (reading(OURS, THEIRS, {}),
-                    "On the leaderboard above, LeapOfFaith (our best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
+                    "On the leaderboard above, LeapOfFaith (CIVVIS’s best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
     ("4p", "on"): (reading(OURS, {8: ("Deity", 2400.0, 400, "lower"), 4: THEIRS[4]}, {}), None),
 }
 
@@ -135,7 +135,7 @@ class Graph(unittest.TestCase):
             for top, end in seen["theirs"]:
                 self.assertTrue(under < top <= end < seen["high"], (width, seen))
             where = {name: top for name, top, _ in seen["labels"]}
-            self.assertLess(max(where["LeapOfFaith"], where["MoonshotMaven"]), second)
+            self.assertLess(max(where["LeapOfFaith"], where["MoonshotFactory"]), second)
             self.assertGreater(min(where["Lv 8 (Deity)"], where["Lv 4 (Prince)"]), second)
             # Each half's numbers run down it once, and no line sits outside.
             numbers = [value for value, _ in seen["ticks"]]
@@ -154,7 +154,7 @@ class Graph(unittest.TestCase):
         read = """(() => { const svg = document.querySelector("#elo-plot svg"); svg.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
             return [...document.getElementById("elo-tip").children].slice(1).map((n) => n.textContent); })()"""
         opened(self.dev, self.address, 1280)
-        self.assertEqual(self.picked("6p", "off", read), ["Lv 4 (Prince) CIVVIS, by self-play", "1900Lv 4 (Prince) CIVVIS LeapOfFaith±110", "1500Lv 4 (Prince) CIVVIS MoonshotMaven±80",
+        self.assertEqual(self.picked("6p", "off", read), ["Lv 4 (Prince) CIVVIS, by self-play", "1900Lv 4 (Prince) CIVVIS LeapOfFaith±110", "1500Lv 4 (Prince) CIVVIS MoonshotFactory±80",
                                                           "Firaxis, by its games in Civilization VI", "1800Lv 8 (Deity) Firaxis±170 · 9 g", "≤500Lv 4 (Prince) Firaxis±380 · 9 g"])
         # With nothing of one kind there is one half, and no gap for the other.
         view = {side: data for side, (data, _) in SIDES.items()}
@@ -166,7 +166,7 @@ class Graph(unittest.TestCase):
     def test_a_gap_the_table_cannot_give_is_not_made_up(self):
         # Never met there, or met and always beaten: the table has no figure,
         # or a bound, and a gap from either would be a number about nothing.
-        few = "On the leaderboard above, LeapOfFaith (our best by self-play) has too few games in Civilization VI to be set against Lv 8 (Deity)."
+        few = "On the leaderboard above, LeapOfFaith (CIVVIS’s best by self-play) has too few games in Civilization VI to be set against Lv 8 (Deity)."
         for met in ({"deity": (1983.4, "")}, {"holy": (1200.0, 300, "upper"), "deity": (1983.4, "")}, {"holy": (1970.2, 61, ""), "deity": (2400.0, "lower")}):
             opened(self.dev, self.written({**{side: data for side, (data, _) in SIDES.items()}, ("6p", "off"): reading(OURS, THEIRS, met)}), 1280)
             self.assertEqual(self.picked("6p", "off", 'document.getElementById("elo-over-time-say").textContent'), few, met)
@@ -176,10 +176,10 @@ class Graph(unittest.TestCase):
         1,893", 71 over LeapOfFaith from 18 games. The scoreboard asks 283."""
         view = {side: data for side, (data, _) in SIDES.items()}
         said = SIDES["6p", "on"][1]
-        for first, more in ((("swing", "SwingVote", 1892.5, 18, {"holy": 283}), " Our highest there is SwingVote, 1,893 from 18 games, but it is not clearly ahead."),
-                            (("swing", "SwingVote", 2192.5, 1200, {"holy": 283}), " Our highest there is SwingVote, 2,193 from 1,200 games, clear of the rest."),
+        for first, more in ((("swing", "SwingVote", 1892.5, 18, {"holy": 283}), " CIVVIS’s highest there is SwingVote, 1,893 from 18 games, but it is not clearly ahead."),
+                            (("swing", "SwingVote", 2192.5, 1200, {"holy": 283}), " CIVVIS’s highest there is SwingVote, 2,193 from 1,200 games, clear of the rest."),
                             # Ahead of one of them, and the other is not rated there.
-                            (("swing", "SwingVote", 2192.5, 1, {"holy": 283, "moonshot": 100}), " Our highest there is SwingVote, 2,193 from 1 game, but it is not clearly ahead."),
+                            (("swing", "SwingVote", 2192.5, 1, {"holy": 283, "moonshot": 100}), " CIVVIS’s highest there is SwingVote, 2,193 from 1 game, but it is not clearly ahead."),
                             # Our best by self-play is first there too.
                             (("holy", "LeapOfFaith", 1822.0, 78, {"swing": 283}), "")):
             met = {"holy": (1822.0, 70, ""), "deity": (1674.0, ""), "first": first}
@@ -206,8 +206,8 @@ class Graph(unittest.TestCase):
                 // The newest fit's level has room of its own before the edge.
                 [...svg.querySelectorAll(".elo-line:not(.is-level)")].map((line) => { const [, from, to] = line.getAttribute("d").match(/H([\\d.]+)V[\\d.]+H([\\d.]+)$/);
                     return Math.round(to - from); })]; })()"""
-        met = "On the leaderboard above, LeapOfFaith (our best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983."
-        most = "↓ Lv 4 (Prince) is a ceiling (“at most”): no win over us."
+        met = "On the leaderboard above, LeapOfFaith (CIVVIS’s best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983."
+        most = "↓ Lv 4 (Prince) is a ceiling (“at most”): no win over CIVVIS."
         why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 (Prince), which sets the scale, won none of its games. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)
         self.assertEqual((said, floor, arrows), (met, why, 2))
@@ -271,7 +271,7 @@ class Graph(unittest.TestCase):
             self.assertEqual(stacked, width < 1160, width)
             self.assertEqual([row[0][1] for row in rows], [day[:10] + " 00:00" for day in DAYS], width)
             self.assertEqual(rows[1][1:], [["Lv 8 (Deity) Firaxis", "1800±170"], ["Lv 4 (Prince) Firaxis", "≤500±380"]], width)
-            self.assertEqual(sorted(rows[3][1:]), [["Lv 4 (Prince) CIVVIS LeapOfFaith 20261209", "1900±110"], ["Lv 4 (Prince) CIVVIS MoonshotMaven 20261209", "1500±80"],
+            self.assertEqual(sorted(rows[3][1:]), [["Lv 4 (Prince) CIVVIS LeapOfFaith 20261209", "1900±110"], ["Lv 4 (Prince) CIVVIS MoonshotFactory 20261209", "1500±80"],
                                                       ["Lv 4 (Prince) Firaxis", "≤500±380"], ["Lv 8 (Deity) Firaxis", "1800±170"]], width)
 
     def test_ci_bands_respect_one_sided_bounds(self):

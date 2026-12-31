@@ -33,7 +33,7 @@ including two able to take the town, and at least five inputs remaining.
 An existing pact remains binding. The legal menu must permit the war.
 A single offensive front can postpone peace while support and sight
 last, until two military losses or six turns without progress.
-The opponent has no information about which seat we are measuring.
+The opponent has no information about which seat is being measured.
 It may target a different neighbor or never get the opportunity.
 
 ```sh
@@ -115,25 +115,63 @@ may need several clicks for one order.
 | A pact ending | Reassess nearby forces and victory progress. Cover an empty border city from a reserve. Renew a useful flank, or turn down a lock that would prevent a needed defense. A pause on a repeated swap does not block peace. |
 | Combat | Use critical shots and retreats first. Look for a recently lost home city that is visible and recoverable. Price reachable objectives against setbacks, time since progress and stronger outsiders. Offer a plain exit when it is available and the campaign has stalled. |
 | A change of victory plan | Check the player's economy, public standings and visible routes to victory. Compare the first production, research and spending decisions after a change with the same opening under the previous player. |
-| A closing race | Track the gap between foreign tourists and their moving target. Buy a cultural defense only within ten turns of the leading domestic pool at our present rate. Consider denying access, starting a serial launch and sending a Spy to a known Spaceport while there is time to act. Leave parallel lasers and Power to the regular planner. Preserve the regular response to a religious threat. |
+| A closing race | Track the gap between foreign tourists and their moving target. Buy a cultural defense only within ten turns of the leading domestic pool at CIVVIS's present rate. Consider denying access, starting a serial launch and sending a Spy to a known Spaceport while there is time to act. Leave parallel lasers and Power to the regular planner. Preserve the regular response to a religious threat. |
 | A crowded turn | Conserve inputs by joining steps only along an identical visible, unoccupied route. In peace, move founding, idle research, Builder jobs and empty city queues ahead of routine movement. Give priority to ready Traders and Great People completing a job. Keep transfers with their planned route. Replay the whole plan on the player's copy and use the original if the new order fails. |
 
 ### Choose a victory
 
-The extra review runs every five turns from turn 40, and every turn
+The extra review runs every five turns from turn 25, and every turn
 near an imminent win or the turn limit. It leaves a counterattack
 against a particular rival alone. It uses the acting player's view.
 The postgame field records are for analysis only.
 
-* **Invest early.** Until turn 85, a peaceful player with enough
+* **Check for a first religion.** From turn 25 through 40, a peaceful
+  player can consider a Prophet before researching Astrology. Require
+  an open founding race with no religion founded, three cities, three
+  contacts and Production at least equal to the turn number. A known
+  rival must have at least as many technologies and earn over 15% more
+  Science. Check that the leader can earn a Prophet. Look for a Holy
+  Site worth at least three Faith on a visible, unworked city tile
+  without an improvement or resource. If Faith income is below half
+  the Science rate, require four Faith at one site and at least three
+  in another city.
+* **Get the first site built.** After confirmation, take Astrology at
+  the next open research slot. Through turn 55, look for a healthy city
+  with a free queue and a legal placement. Prefer the site that yields
+  the most Faith before turn 60 after paying construction time. Stop
+  once the first Holy Site is under construction. Leave military and
+  urgent victory responses in place.
+* **Reconsider an unbuilt Holy Site.** From turn 55, if that opening
+  still has no religion, no pending Prophet and no Prophet points per
+  turn, check whether Culture has become competitive. Otherwise return
+  to Science if enabled. Confirm a switch five turns later.
+* **Check whether the religion has spread abroad.** From turn 70
+  through 85, an early founder without a foreign majority can switch
+  to Culture if the same cultural and economic tests below pass twice.
+  A foreign majority counts even if the founding empire itself follows
+  a different religion. Keep pursuing Religion if Culture is weak.
+* **Compare investments.** From turn 40 through 85, a peaceful player with enough
   Production and at least three contacts can leave Science before
   tourists or converts accumulate. Look for a rival who is at least
   level on technologies and earns over 15% more Science. Strong Faith
-  needs a credible way to found or spread a religion. From turn 55,
-  a strong Culture economy close to the largest domestic tourist pool
-  can justify Theater Squares. A leader in domestic tourists earning
-  at least 25% more Culture than Science can invest even while
-  competitive in research.
+  needs a credible way to found or spread a religion.
+* **Look for room to win on Culture.** With public yields from at
+  least five opponents, a productive empire can spot an opportunity
+  from turn 50 and commit from turn 55. Allow time for early Campuses
+  to affect the standings. Through turn 65, look for at most one cultural
+  rival and a faster researcher. Count a cultural rival when its
+  Culture matches or exceeds its Science and is at least half the
+  turn number. At turns 70 to 85, require two faster researchers
+  instead. In both cases the player's Culture must reach 80% of both
+  its Science and the highest reported Culture, and its domestic
+  tourists must reach 80% of the largest rival domestic pool at
+  both reviews. A jump in the public visitor target can cancel a
+  pending switch even when the strongest rival is still unseen.
+  From turn 55 a strong cultural economy near the domestic lead can
+  also justify Theater Squares with fewer contacts. With three or
+  more cultural rivals, still check the strongest reported rate.
+  A domestic leader earning at least 25% more Culture than Science
+  can invest even while competitive in research.
 * **Keep a productive fallback.** At turn 75 the industrial plan can
   still protect a Science opening with fewer than two Theater Squares
   and Culture below 120% of Science. Later reviews can change course.
@@ -179,7 +217,7 @@ Any of the four inputs left are available to the usual defense.
 
 Look for `intercept` in `reviews` to identify these shots. The other
 emergency orders use `defend`. Check each host outcome.
-Review which side acted first and whether the capital stayed in our
+Review which side acted first and whether the capital stayed in CIVVIS's
 hands. A planned interception can arrive too late. The simulator cannot
 establish who would win a simultaneous click in a human match.
 
@@ -259,7 +297,7 @@ Embassy fees are separate. The recorder cannot certify human consent.
 alliance and peace expiries at the start of a turn. An absent expiry
 means that agreement is inactive. Count a renewal once even if several
 approaches preceded it. A proposal in the final cycle may have no later
-observation. A recorded change alone cannot tell us which offer caused it.
+observation. A recorded change alone cannot show which offer caused it.
 
 In this setup the [BBG peace treaty](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame/blob/7.5.1/sql/XP1/Governors_XP1_or_XP2.sql#L420-L421)
 lasts one turn. It can expire before the next opening. Keep the army in

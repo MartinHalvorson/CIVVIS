@@ -4,10 +4,13 @@
 > fair competitive principles rather than relying on AI stat cheats. This
 > document covers how CIVVIS aligns with Civilization Players League (CPL)
 > conventions. To play against CIVVIS AI in Single Player, subscribe to
-> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)) — normal Civ VI
+> rules (no modded units or balance changes), 100% offline inside Civ VI (not an
+> LLM), proven beating Lv 8 Deity with zero AI bonuses.
 
 The **Civilization Players League (CPL)** is CIVVIS's source of truth for
-competitive Civ VI rules, mods and tournament conventions. We are working
+competitive Civ VI rules, mods and tournament conventions. CIVVIS is working
 towards full alignment. For a match, follow the rules for its event and season,
 then the general CPL rules where the event is silent. Use the selected mods
 for changes to Gathering Storm and the [game's own rules](MECHANICS.md)
@@ -22,8 +25,8 @@ when Civ VI launch orders were unavailable stays out of the default strategies.
 This comparison uses the [CPL Premier League Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
 for **4v4**, revised October 2, 2026 and checked December 27, 2026. The
 rulebook points to `#pl-news` and `#pl-information-hub` on the
-[CPL Discord](https://discord.com/invite/cpl) for updates. We could not verify a current
-free-for-all (FFA) rulebook. Check the rules for FFA and duels separately
+[CPL Discord](https://discord.com/invite/cpl) for updates. No current free-for-all (FFA)
+rulebook could be verified. Check the rules for FFA and duels separately
 before applying any team setting.
 
 **For private RHAI matches**, use the [Firaxis lab](CIV6_LAB.md#private-cpl-practice-against-rhai).
@@ -49,7 +52,7 @@ then [review conduct](CPL_CONDUCT.md) and both sets of turn saves. A
 successful import says nothing about moves later in the game. Keep
 review flags visible and withhold affected pairs from the score.
 
-## Which game are we comparing?
+## Which game is being compared?
 
 | CIVVIS game | What it runs | Difference from Premier League 4v4 |
 |---|---|---|
@@ -214,7 +217,7 @@ choosing a difficulty are separate decisions.
 
 For a two-player practice game against the simulator, run
 `civvis play --players 2 --difficulty prince --cheat-levels 0`.
-These are practice settings. We have not verified a current CPL duel format.
+These are practice settings. No current CPL duel format has been verified.
 
 For **[CIVVIS AI fix](CIV6_WORKSHOP.md)** in Firaxis Single Player, choose
 Prince and **Lv 4 (Prince) - No bonuses** in Advanced Setup. Leave strategy
@@ -302,7 +305,7 @@ Selecting a leader does not establish that every conditional effect matches
 the host.
 
 A policy card is carried whole. The tool lists every modifier that a card gains,
-loses or has under another condition, and fails when no number of ours says it.
+loses or has under another condition, and fails when no CIVVIS number says it.
 What the cards needed in the engine is in effects that only they have, such as
 `city_yield_with:campus:science` (Natural Philosophy pays a city that has a
 Campus) or `foreign_land_heal` (Battlefield Medicine). "Overseas" is a distance in
@@ -365,7 +368,7 @@ another amount, and these do something else:
 That is the mod's database. Its text for Initiation Rites says 30%.
 
 The World Congress is the league's too, 16 of its resolutions
-(`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has ours):
+(`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has CIVVIS's):
 
 | Resolution | What the league changes |
 |---|---|

@@ -165,7 +165,7 @@ WIDE_JS = """(async () => {
   wide.textContent = '#playerhud :is(.diplomacy-civ, .civ-strategy-name) { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
   document.head.append(wide);
   render({...state, players: state.players.map((player, seat) => seat ? player : {
-    ...player, civ: 'Byzantium', player_username: null, ai_agent: 'moonshot', ai_username: 'MoonshotMaven'
+    ...player, civ: 'Byzantium', player_username: null, ai_agent: 'moonshot', ai_username: 'MoonshotFactory'
   })});
   scheduleResponsiveType(document.getElementById('playerhud'));
   await settle();
@@ -403,7 +403,7 @@ class OnAPhone(first_frame.Drawn):
         self.assertGreaterEqual(len(rows), 1)
         self.assertEqual([row for row in rows if row["cut"]], [], "names cut short")
         if self.wide < self.tall:
-            self.assertIn("MoonshotMaven", [row["strategy"] for row in rows])
+            self.assertIn("MoonshotFactory", [row["strategy"] for row in rows])
             self.assertFalse(any(row["strategyCut"] for row in rows), rows)
 
     def test_the_result_names_every_player_beside_their_score(self):

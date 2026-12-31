@@ -1,11 +1,14 @@
 # Roadmap
 
-> **New to CIVVIS?** CIVVIS builds stronger, no-cheat AI opponents for
-> Civilization VI. [Watch the simulator live](https://civvis.ai/), browse live
-> progress on [Project Chronology](https://civvis.ai/charts/project-chronology/)
-> and [ELO Rankings](https://civvis.ai/charts/elo-rankings/), or play against
-> the AI inside Civilization VI via
-> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+> **New to CIVVIS?** CIVVIS replaces Civilization VI's Single Player AI brain
+> while keeping normal Civ VI rules (no modded units or balance changes) —
+> fast deterministic game AI (not an LLM), 100% offline, proven beating Lv 8
+> Deity with zero AI bonuses. [Watch the simulator live](https://civvis.ai/),
+> browse live progress on [Project Chronology](https://civvis.ai/charts/project-chronology/)
+> and [ELO Rankings](https://civvis.ai/charts/elo-rankings/), or play inside
+> Civilization VI via
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)).
 
 Where the project actually is, and what it is doing next. History below is
 kept for orientation; the current-state section and the ranked objectives are
@@ -27,7 +30,7 @@ prose. Refresh it with `python3 tools/eval_manifest.py --write`.
 **Run `python3 tools/live_status.py` first.** It reads the live ledger (the
 `ledger` branch's `results.jsonl`, one line per game the live seat played) and
 prints the win rate at each level against equal odds, the Lv 8 Deity record by
-day, how Deity games are lost, the turns games end on, our score against the
+day, how Deity games are lost, the turns games end on, CIVVIS's score against the
 best rival's, the live host's throughput and idle time, and the gene backlog
 with the armed set the newest game actually played. It counts a game exactly
 as the site's Tournaments page does. This section states the shape of things
@@ -47,17 +50,17 @@ and no number a tool can print; the one table below is a dated snapshot.
   is done; making Deity a winning level is the work.
 - **How Deity is lost depends on the AI across the table** (read 2026-12-24
   over the games since 12-13; `live_status.py` prints it by opponent). Against
-  RHAI we win almost nothing, and most losses are our own elimination in the
-  middle game: its armies are several times ours by turn 80. RHAI made nearly
-  all of our eliminations, so work on early defence is work against RHAI.
-  Against the other AIs taken together we win more than an even seat would, and
-  most losses are a rival's Science victory late in the game. Our wins are
+  RHAI, CIVVIS wins almost nothing, and most losses are its own elimination in the
+  middle game: RHAI's armies are several times CIVVIS's by turn 80. RHAI made nearly
+  all of those eliminations, so work on early defence is work against RHAI.
+  Against the other AIs taken together CIVVIS wins more than an even seat would, and
+  most losses are a rival's Science victory late in the game. Its wins are
   mostly Diplomatic, then Science and Religious; the Diplomatic and Religious
-  ones land before the rival Science clock does. Our score is little more than
-  half the best rival's even in the games we win: we win with a smaller empire.
+  ones land before the rival Science clock does. CIVVIS's score is little more than
+  half the best rival's even in the games it wins: it wins with a smaller empire.
 - **What the measurements say about themselves.** The gene screen prices
-  genes at Prince with all six seats ours (`docs/GENE_SCREEN.md`), and
-  `data/strategy_elo.json`'s 4-player simulation rates our best agent below
+  genes at Prince with CIVVIS in all six seats (`docs/GENE_SCREEN.md`), and
+  `data/strategy_elo.json`'s 4-player simulation rates the best CIVVIS agent below
   its own sim Emperor and far below its sim Deity. The live seat beats the
   Firaxis Emperor most games, so the simulator's difficulty scale does not
   describe live play, and a gene priced there has not been priced for Deity.
@@ -83,9 +86,9 @@ Snapshot, 2026-11-27 05:17 UTC (`python3 tools/live_status.py --since all
 | Tournament 7 (`civvis-t8-`), Deity, Diplomatic victory off | 10 / 58, every win Religious |
 | Deity losses | 199: rival Science 146, eliminated 28, rival Culture 24, rival Religious 1 |
 | Rival Science victory, turn | p10 173, median 186, p90 199 |
-| Our Deity wins, median turn | Religious 167, Diplomatic 173 (one Science win) |
-| Our eliminations, turn | p25 78, median 100 |
-| Our score / best rival's, median | 0.52 in wins, 0.35 in losses |
+| CIVVIS's Deity wins, median turn | Religious 167, Diplomatic 173 (one Science win) |
+| CIVVIS's eliminations, turn | p25 78, median 100 |
+| CIVVIS's score / best rival's, median | 0.52 in wins, 0.35 in losses |
 | Live host | about 90 finished games a day; idle 29% of wall time (2026-11-24 to 11-27) |
 
 The conflict-hotspot objective of the 2026-08-17 ranking, under History, is
@@ -102,17 +105,17 @@ measured ranking in CI; it moved with the rest of that section unchanged.
    that cannot say how it moves it waits.
 2. **Beat or break the rival Science clock.** A rival's Science victory is
    most Deity losses. Two ways out, both measured on the ledger: win before
-   it lands (our Religious and Diplomatic wins already come earlier than the
+   it lands (CIVVIS's Religious and Diplomatic wins already come earlier than the
    rival Science median), or deny it — find the Science leader early, and
    strike its spaceport, campuses and capital. The number to move is the
    rival Science share of Deity losses in `live_status.py`; a graded per-game
    reading of the race (objective 5) shows progress long before the win rate
    can.
-3. **Close the economy gap by taking cities.** We win with about half the
+3. **Close the economy gap by taking cities.** CIVVIS wins with about half the
    best rival's score, so the seat has to grow by conquest, not only by
    settling. Planned conquest of a chosen neighbour, timed and staged, with
    the operator's campaign tactics in `docs/OFFENSIVE_CAMPAIGN.md`. The
-   numbers to move: our score against the best rival's, and cities taken per
+   numbers to move: CIVVIS's score against the best rival's, and cities taken per
    game (the run summaries' `conquest_marks`).
 4. **Stop being eliminated.** Elimination in the middle game is a loss no
    late-game plan can recover. Early defence, garrisons and the answer to a
@@ -187,7 +190,7 @@ Everything the old roadmap called planned has shipped and then some:
   attempt on the difficulty ladder (`docs/CIV6_LADDER.md`), and carries its
   bridge health (orders-applied rate, ~97%) on the ledger. **Rung 1, Settler,
   was claimed on 2026-08-16** by run `civvis-20260816T054344Z` — a victory
-  event naming our own team at turn 251 of a configured 250-turn game, score
+  event naming CIVVIS's own team at turn 251 of a configured 250-turn game, score
   1021. A second Settler win followed the same day (`civvis-20260816T223457Z`,
   1121 against a best rival's 1031). Winning is not yet reliable; the current
   attempt, terminal, and win counts are generated in `docs/EVAL_STATUS.md`,

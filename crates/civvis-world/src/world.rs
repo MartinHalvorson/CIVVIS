@@ -1449,6 +1449,9 @@ mod write_chain {
 pub struct TileGrid {
     width: i32,
     height: i32,
+    /// The offset rectangle the slots cover. A nonpositive dimension
+    /// gives an empty grid, while the original dimensions still compare.
+    bounds: (u32, u32),
     /// Bumped by every route that can write to a tile. Anything that caches a
     /// conclusion drawn from the map — what a unit can see, say — records the
     /// epoch it was drawn under and recomputes when the map has moved on.
@@ -1668,19 +1671,35 @@ impl IndexedTileEdits<'_> {
 impl TileGrid {
     pub fn new(width: i32, height: i32) -> TileGrid {
         let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
-        for row in 0..height {
-            for col in 0..width {
-                tiles.push(Tile::new(hex::offset_to_axial(col, row)));
+        // A complete rectangle can be made in tile order (q, r). In the
+        // Workshop planner this saves sorting and moving the whole map
+        // when each rival first sees it. A column q spans just the rows
+        // where 0 <= q + floor(r / 2) < width.
+        if width > 0 && height > 0 {
+            let first = hex::offset_to_axial(0, height - 1).0;
+            for q in first..width {
+                let start = 2 * (-q).max(0);
+                let end = height.min(width.saturating_sub(q).saturating_mul(2));
+                for r in start..end {
+                    tiles.push(Tile::new((q, r)));
+                }
             }
         }
-        Self::from_tiles(width, height, tiles)
+        Self::from_ordered_tiles(width, height, tiles)
     }
 
-    fn from_tiles(width: i32, height: i32, tiles: Vec<Tile>) -> TileGrid {
+    fn from_tiles(width: i32, height: i32, mut tiles: Vec<Tile>) -> TileGrid {
+        tiles.sort_unstable_by_key_shared(|tile| tile.pos);
+        tiles.dedup_by_key(|tile| tile.pos);
+        Self::from_ordered_tiles(width, height, tiles)
+    }
+
+    fn from_ordered_tiles(width: i32, height: i32, tiles: Vec<Tile>) -> TileGrid {
         let init_state = next_tile_state_nonce();
         let mut grid = TileGrid {
             width,
             height,
+            bounds: (width.max(0) as u32, height.max(0) as u32),
             epoch: 0,
             tiles: std::sync::Arc::new(TileData::default()),
             slot: std::sync::Arc::new(Vec::new()),
@@ -1728,11 +1747,10 @@ impl TileGrid {
         }
     }
 
-    fn rebuild(&mut self, mut tiles: Vec<Tile>) {
+    fn rebuild(&mut self, tiles: Vec<Tile>) {
+        debug_assert!(tiles.windows(2).all(|pair| pair[0].pos < pair[1].pos));
         self.note_write(None);
-        tiles.sort_unstable_by_key_shared(|tile| tile.pos);
-        tiles.dedup_by_key(|tile| tile.pos);
-        let cells = (self.width.max(0) as usize) * (self.height.max(0) as usize);
+        let cells = self.bounds.0 as usize * self.bounds.1 as usize;
         let mut slot = vec![EMPTY_SLOT; cells];
         for (index, tile) in tiles.iter().enumerate() {
             if let Some(cell) = self.cell(tile.pos) {
@@ -1763,11 +1781,7 @@ impl TileGrid {
 
     #[inline]
     fn cell(&self, pos: Pos) -> Option<usize> {
-        let (col, row) = hex::axial_to_offset(pos.0, pos.1);
-        if col < 0 || col >= self.width || row < 0 || row >= self.height {
-            return None;
-        }
-        Some((row * self.width + col) as usize)
+        hex::offset_index(pos, self.bounds.0, self.bounds.1)
     }
 
     /// Where a position sits in the tile vector. Callers that keep their own
@@ -2319,6 +2333,8 @@ fn ascending_ring(center: Pos, radius: i32) -> impl Iterator<Item = Pos> {
 }
 
 #[cfg(test)]
+mod rectangular_grid_tests;
+#[cfg(test)]
 mod same_tile_tests;
 #[cfg(test)]
 mod write_log_tests;
@@ -2680,6 +2696,9 @@ pub struct WorldMap {
     /// The tiles to thaw at each climate phase, starting with phase one.
     /// Permanent ice is absent. Shared by planning copies of this map.
     pub polar_thaw: std::sync::Arc<Vec<Vec<Pos>>>,
+    /// The tiles of polar ice with land under them, in order of position. A
+    /// tile is water until its ice has melted, and nobody is told before.
+    pub polar_land: std::sync::Arc<Vec<Pos>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2696,6 +2715,8 @@ struct WorldMapSer {
     /// Older saves have no record of the layers. Keep their ice as drawn.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     polar_thaw: Vec<Vec<Pos>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    polar_land: Vec<Pos>,
 }
 
 fn is_cylinder(topology: &Topology) -> bool {
@@ -2712,6 +2733,7 @@ impl From<WorldMapSer> for WorldMap {
         let mut map = WorldMap::from_parts(tiles, s.topology, globe);
         map.floodplains = std::sync::Arc::new(s.floodplains);
         map.polar_thaw = std::sync::Arc::new(s.polar_thaw);
+        map.polar_land = std::sync::Arc::new(s.polar_land);
         map
     }
 }
@@ -2724,6 +2746,7 @@ impl From<WorldMap> for WorldMapSer {
             topology: m.topology,
             floodplains: std::sync::Arc::unwrap_or_clone(m.floodplains),
             polar_thaw: std::sync::Arc::unwrap_or_clone(m.polar_thaw),
+            polar_land: std::sync::Arc::unwrap_or_clone(m.polar_land),
             tiles: m.tiles.into_values().collect(),
         }
     }
@@ -2885,6 +2908,7 @@ impl WorldMap {
             globe,
             floodplains: std::sync::Arc::default(),
             polar_thaw: std::sync::Arc::default(),
+            polar_land: std::sync::Arc::default(),
         }
     }
 

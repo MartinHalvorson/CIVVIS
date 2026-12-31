@@ -11,7 +11,7 @@
 //! uses are `pub(super)`; the code is otherwise unchanged.
 
 use super::*;
-use crate::game::DiplomaticIncident;
+use crate::game::{DiplomaticIncident, ToldYields};
 
 /// Replace the acting seat's treaty menu on every board, including a
 /// same-turn replan. A rival's research and its pacts with others stay private.
@@ -378,8 +378,8 @@ pub(super) fn apply_rival_tree(
 }
 
 /// Put a rival's host-reported public standings and economy on its seat:
-/// treasury and Faith balances directly, all five top-bar yields as a
-/// host-to-model delta, and aggregate HUD totals separately. This makes the
+/// treasury and Faith balances directly, all five top-bar yields as they were
+/// told (`Game::told_yields`), and aggregate HUD totals separately. This makes the
 /// standings exact even when the city and unit records are intentionally
 /// fog-limited. Fields the host could not read (`-1`) or an older export never
 /// sent (NaN) leave the model's own derivation in place.
@@ -496,44 +496,18 @@ pub(super) fn apply_rival_public_economy(
     if known(rival.faith) {
         game.players[owner].faith = rival.faith;
     }
+    let told = |value: f64| known(value).then_some(value);
     let stats = &rival.public_stats;
-    if !known(rival.science)
-        && !known(rival.culture)
-        && !stats.food.is_some_and(known)
-        && !stats.production.is_some_and(known)
-        && !known(rival.faith_per_turn)
-    {
-        Arc::make_mut(&mut game.observed_yield_adjustments).remove(&owner);
-        return;
-    }
-    // Every city reads the same distribution of this rival's luxuries. Share
-    // it only while summing this seat, before applying the new correction.
-    let cities = game.player_city_ids(owner);
-    let memo = (cities.len() > 1).then(|| game.city_yields_query_memo());
-    let mut derived = crate::rules::Yields::default();
-    for cid in cities {
-        derived.add(game.city_yields(cid));
-    }
-    derived.add(game.player_yield_extras(owner));
-    derived.add(game.arena_side_yields(owner));
-    drop(memo);
-    let mut adjustment = crate::rules::Yields::default();
-    if let Some(food) = stats.food.filter(|value| known(*value)) {
-        adjustment.food = food - derived.food;
-    }
-    if let Some(production) = stats.production.filter(|value| known(*value)) {
-        adjustment.production = production - derived.production;
-    }
-    if known(rival.science) {
-        adjustment.science = rival.science - derived.science;
-    }
-    if known(rival.culture) {
-        adjustment.culture = rival.culture - derived.culture;
-    }
-    if known(rival.faith_per_turn) {
-        adjustment.faith = rival.faith_per_turn - derived.faith;
-    }
-    Arc::make_mut(&mut game.observed_yield_adjustments).insert(owner, adjustment);
+    game.tell_yields_of(
+        owner,
+        ToldYields {
+            food: stats.food.and_then(told),
+            production: stats.production.and_then(told),
+            science: told(rival.science),
+            culture: told(rival.culture),
+            faith: told(rival.faith_per_turn),
+        },
+    );
 }
 
 /// The host's own count of strikes a FOREIGN unit has left this turn

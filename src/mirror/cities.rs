@@ -461,12 +461,15 @@ pub(super) fn apply_observed_city_infrastructure(
         {
             continue;
         }
+        let pos = crate::hex::offset_to_axial(district.x, district.y);
         let Some(name) = civvis_node_name(&game.rules.districts, &district.kind, "DISTRICT_")
         else {
             remember_issue(unmapped, format!("{}:district", district.kind));
+            if game.map.tiles.contains_key(&pos) {
+                Arc::make_mut(&mut game.host_unmapped_districts).insert(pos);
+            }
             continue;
         };
-        let pos = crate::hex::offset_to_axial(district.x, district.y);
         if !game.map.tiles.contains_key(&pos) {
             remember_issue(
                 unmapped,
@@ -702,11 +705,12 @@ pub(super) fn apply_observed_city_economy(
                 // district, foundation or wonder plot as a tile job, so this is
                 // the import matching the engine, not a new rule.
                 .filter(|worked_pos| {
-                    game.map.get(*worked_pos).is_none_or(|tile| {
-                        tile.district.is_none()
-                            && tile.district_foundation.is_none()
-                            && tile.wonder.is_none()
-                    })
+                    !game.host_unmapped_districts.contains(worked_pos)
+                        && game.map.get(*worked_pos).is_none_or(|tile| {
+                            tile.district.is_none()
+                                && tile.district_foundation.is_none()
+                                && tile.wonder.is_none()
+                        })
                 })
                 .collect::<Vec<_>>();
             let all_valid = positions.iter().all(|worked_pos| {
@@ -945,6 +949,7 @@ pub(super) fn apply_observed_city_economy(
             told.push((plot_pos, delta(host, game.modeled_tile_yields(plot_pos))));
         }
     }
+    let mut measured = game.take_measured_plots();
     drop(kept);
     Arc::make_mut(&mut game.observed_tile_yield_adjustments).extend(told);
 
@@ -1012,6 +1017,7 @@ pub(super) fn apply_observed_city_economy(
         let delta = amenities.entry(cid).or_insert(0);
         *delta = host_surplus - (modeled_surplus + *delta);
     }
+    measured.take_amenities(game);
     drop(memo);
     *Arc::make_mut(&mut game.observed_city_amenity_adjustments) = amenities;
 
@@ -1036,7 +1042,7 @@ pub(super) fn apply_observed_city_economy(
     // The previous corrections are cleared and the new ones are still local.
     // Keep each model result through the empire sum, then close the memo
     // before any caller can see the new corrections.
-    let memo = game.query_memo();
+    let memo = measured.for_city_totals(game);
     let mut adjustments = BTreeMap::new();
     for observed in &state.cities {
         let Some(host) = observed.yields else {

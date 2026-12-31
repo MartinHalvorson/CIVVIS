@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -260,6 +261,10 @@ class PortableEntrypoints(unittest.TestCase):
             binary = root / 'python3'
             binary.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$ARGUMENT_REPORT\"\n")
             binary.chmod(0o755)
+            for arm in ['baseline', 'candidate']:
+                receipt = root / 'inputs' / arm / 'qualification-info.json'
+                receipt.parent.mkdir(parents=True)
+                receipt.write_text(json.dumps({'source_commit': 'c' * 40}))
             for event in ['workflow_dispatch', 'pull_request']:
                 with self.subTest(event=event):
                     report = root / event
@@ -271,8 +276,36 @@ class PortableEntrypoints(unittest.TestCase):
                     self.assertEqual(answer.returncode, 0, answer.stderr)
                     arguments = report.read_text().splitlines()
                     self.assertEqual('--self-test' in arguments, event == 'pull_request')
-                    self.assertIn('a' * 40, arguments)
-                    self.assertIn('b' * 40, arguments)
+                    pins = [arguments[arguments.index(f'--{arm}-source') + 1]
+                            for arm in ['baseline', 'candidate']]
+                    # A dispatch keeps the pins it was given; a self-test reads
+                    # them from the build it picked.
+                    self.assertEqual(pins, ['c' * 40] * 2 if event == 'pull_request'
+                                     else ['a' * 40, 'b' * 40])
+
+    def test_a_self_test_picks_a_build_that_is_still_kept(self):
+        workflow = Path(__file__).resolve().parent.parent / '.github/workflows/wasm-paired-cost.yml'
+        text = workflow.read_text()
+        self.assertIsNone(re.search(r"\|\| '\d+'", text), 'a run ID written down expires with its artifact')
+        block = text.split('      - name: Pick the newest kept build for a self-test\n', 1)[1]
+        script = textwrap.dedent(block.split('        run: |\n', 1)[1].split('      - name:', 1)[0])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gh = root / 'gh'
+            # Runs 30 and 20 have lost their artifact; run 10 is the newest kept one.
+            gh.write_text('#!/bin/sh\ncase "$2" in\n*/workflows/*) printf "30\\n20\\n10\\n";;\n'
+                          '*/runs/"$KEPT"/*) echo 1;;\n*) echo 0;;\nesac\n')
+            gh.chmod(0o755)
+            for kept, code, wrote in [('10', 0, 'run=10\n'), ('none', 1, '')]:
+                with self.subTest(kept=kept):
+                    output = root / ('output-' + kept)
+                    output.touch()
+                    env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                               GITHUB_OUTPUT=str(output), GITHUB_REPOSITORY='owner/repo', KEPT=kept)
+                    answer = subprocess.run(['/bin/bash', '-c', script], cwd=root, env=env,
+                                            capture_output=True, text=True)
+                    self.assertEqual(answer.returncode, code, answer.stderr)
+                    self.assertEqual(output.read_text(), wrote)
 
     def test_symlinked_cli_reaches_the_driver_and_rejects_missing_module(self):
         with tempfile.TemporaryDirectory() as directory:

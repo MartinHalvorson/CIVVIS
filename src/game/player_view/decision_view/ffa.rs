@@ -52,6 +52,8 @@ impl Game {
     /// have been filled. The Climate screen gives global readings, but no
     /// starting forest census or list of which ice will melt in each phase.
     pub(super) fn hide_ffa_map_history(&mut self) {
+        // What lies under the polar ice is not a reading any screen gives.
+        self.map.polar_land = Default::default();
         if !self.simulated_cpl_ffa() {
             return;
         }

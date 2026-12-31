@@ -133,6 +133,13 @@ impl ExploredSnapshot {
                 .all(|pos| other.sets.overflow.contains(pos))
     }
 
+    /// Whether `set` holds every position this did.
+    pub fn is_subset_of(&self, set: &ExploredSet) -> bool {
+        let now = |word: usize| set.sets.bits.get(word).copied().unwrap_or(0);
+        (self.bits.iter().enumerate()).all(|(word, then)| then & !now(word) == 0)
+            && (self.overflow.iter()).all(|pos| set.sets.overflow.contains(pos))
+    }
+
     /// Append every position present in exactly one of `self` or `other`.
     /// When neither set has out-of-range overflow coordinates (100% of
     /// standard maps), runs a single ~92-word XOR scan over the inline 2D
@@ -225,30 +232,29 @@ impl Sets {
             self.overflow.remove(pos);
         }
     }
+
+    /// The positions here that are not in `bits`, and those of `overflow`, in no order.
+    fn beyond<'a>(&self, bits: &[u64], overflow: impl IntoIterator<Item = &'a Pos>) -> Vec<Pos> {
+        let mut out = Vec::new();
+        for (at, &word) in self.bits.iter().enumerate() {
+            let mut left = word & !bits.get(at).copied().unwrap_or(0);
+            let row = (at >> 1) as i32;
+            while left != 0 {
+                let column = ((at & 1) << 6) as i32 | left.trailing_zeros() as i32;
+                left &= left - 1;
+                out.push((column.wrapping_sub(row >> 1), row));
+            }
+        }
+        out.extend(overflow);
+        out
+    }
+
     #[inline]
     fn ordered(&self) -> &BTreeSet<Pos> {
-        self.ordered.get_or_init(|| {
-            let mut out = BTreeSet::new();
-            for (w, &word_raw) in self.bits.iter().enumerate() {
-                let mut word = word_raw;
-                if word != 0 {
-                    let row = (w >> 1) as i32;
-                    let col_hi = ((w & 1) << 6) as i32;
-                    let row_half = row >> 1;
-                    while word != 0 {
-                        let bit = word.trailing_zeros() as i32;
-                        word &= word - 1;
-                        let col = col_hi | bit;
-                        let q = col.wrapping_sub(row_half);
-                        out.insert((q, row));
-                    }
-                }
-            }
-            for &pos in &self.overflow {
-                out.insert(pos);
-            }
-            out
-        })
+        // The bits come row by row and the set is ordered by column, so this collects them
+        // first: a set is built from a sorted list several times faster than by inserts.
+        self.ordered
+            .get_or_init(|| self.beyond(&[], &self.overflow).into_iter().collect())
     }
 
     fn ordered_mut(&mut self) -> &mut BTreeSet<Pos> {
@@ -393,6 +399,15 @@ impl ExploredSet {
             bits: self.sets.bits.clone(),
             overflow,
         }
+    }
+
+    /// The positions here that `known` does not hold, in order.
+    pub fn beyond(&self, known: &Self) -> Vec<Pos> {
+        let unknown = |pos: &&Pos| !known.contains(pos);
+        let overflow = self.sets.overflow.iter().filter(unknown);
+        let mut beyond = self.sets.beyond(&known.sets.bits, overflow);
+        beyond.sort_unstable();
+        beyond
     }
 
     /// The ordered set, for callers that need a `BTreeSet` by value.
@@ -717,6 +732,31 @@ mod tests {
     }
 
     #[test]
+    fn the_ground_beyond_another_set_is_their_ordered_difference() {
+        let mut roll = 7_u32;
+        let mut some = |outside: i32| -> ExploredSet {
+            let mut next = |below: u32| {
+                roll = roll.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((roll >> 8) % below) as i32
+            };
+            let inside = (0..600).map(|_| (next(90) - 25, next(46)));
+            let mut set: ExploredSet = inside.collect();
+            set.extend((0..outside).map(|_| (200 + next(9), next(9) - 4)));
+            set
+        };
+        for (here, there) in [(0, 0), (12, 0), (0, 12), (12, 12)] {
+            let (ours, theirs) = (some(here), some(there));
+            let plain: Vec<_> = ours.to_btree().difference(&theirs).copied().collect();
+            assert!(plain.len() > 100);
+            assert_eq!(ours.beyond(&theirs), plain);
+            assert!(ours.beyond(&ours).is_empty());
+            let every: BTreeSet<_> = ours.beyond(&ExploredSet::new()).into_iter().collect();
+            assert_eq!(every, ours.to_btree());
+            assert_eq!(ours.len(), every.len());
+        }
+    }
+
+    #[test]
     fn diff_from_subset_matches_btree_difference() {
         let mut old = ExploredSet::new();
         for pos in [(0, 0), (-1, 2), (-22, 45), (51, 45), (73, 0)] {
@@ -766,10 +806,16 @@ mod tests {
         assert!(set.insert((5, 5)));
         assert_eq!(Arc::as_ptr(&set.sets), ptr_before);
         assert!(!snap.matches(&set));
+        assert!(snap.is_subset_of(&set));
 
         // Reverting back to the exact same contents matches again via fallback.
         assert!(set.remove(&(5, 5)));
         assert!(snap.matches(&set));
+        for gone in [(51, 45), (-200, 300)] {
+            let mut less = set.clone();
+            less.remove(&gone);
+            assert!(snap.is_subset_of(&set) && !snap.is_subset_of(&less));
+        }
 
         // Diff against snapshot on an inline-only set matches added positions.
         let mut inline_set = ExploredSet::new();

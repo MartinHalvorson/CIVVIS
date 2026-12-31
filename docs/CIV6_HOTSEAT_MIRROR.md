@@ -1,5 +1,13 @@
 # A mirror of a hotseat game as the person's own seat sees it
 
+> **Want to play against CIVVIS AI in Civilization VI?** You do **not** need
+> this CLI mirror. For Single Player, subscribe to the free
+> [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)) — normal Civ VI
+> rules (no modded units or balance changes), 100% offline inside Civ VI (not an
+> LLM), proven beating Lv 8 Deity with zero AI bonuses, no separate app needed.
+> This note documents the internal browser-mirror tool for Hot Seat playtesting.
+
 A CIVVIS seat writes the board it plays from, and the ladder's mirror
 (`tools/follow.py`, `civvis play --mirror`) draws a CIVVIS game from that
 board. In a hotseat game a person plays, the person's seat has no agent and

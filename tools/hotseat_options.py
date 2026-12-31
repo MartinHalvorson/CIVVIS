@@ -39,7 +39,7 @@ TOP_CHEAT_LEVEL = len(CHEAT_PRESETS) - 1
 AGENT_LANES = {"jack": "civvis", "holy": "religious", "tourist": "culture",
                "moonshot": "science", "siege": "domination", "swing": "diplomatic"}
 AGENT_HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
-                 "moonshot": "MoonshotMaven", "siege": "SiegeTheDay", "swing": "SwingVote"}
+                 "moonshot": "MoonshotFactory", "siege": "SiegeTheDay", "swing": "SwingVote"}
 
 #: `--cover-sound`: what is heard while the cover is up (CivvisHotseatCover.lua,
 #: `BUSES`); the first is the default.
@@ -147,6 +147,12 @@ def _game_options(ap: argparse.ArgumentParser) -> None:
                     help="civvis_orders to play with (default: the verification lane's "
                          "current build of main)")
     ap.add_argument("--tag", default=None, help="run name (default hotseat-<utc>)")
+    ap.add_argument("--series", type=int, default=None, metavar="N",
+                    help="this table is a game of series N (docs/SERIES.md): with --game M, the "
+                         "top bar of Civ VI reads SN GM where RHAI writes its own name. Kept by "
+                         "--resume")
+    ap.add_argument("--game", type=int, default=None, metavar="M",
+                    help="the game's number in its --series")
     ap.add_argument("--stall-seconds", type=float, default=180.0,
                     help="a jack seat silent this long gets the popup rescue")
     ap.add_argument("--no-notify", action="store_true", help="no macOS notifications")
@@ -205,7 +211,7 @@ def _manual_lobby_options(ap: argparse.ArgumentParser) -> None:
                          f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
                          "install")
     ap.add_argument("--quick-game", action="store_true",
-                    help="with --front-lobby: Civ VI also sets our single-player game "
+                    help="with --front-lobby: Civ VI also sets CIVVIS's single-player game "
                          f"({QUICK_TABLE_WORDS}; CIVVIS rows play fairly with no AI cheats or "
                          "difficulty bonuses), presses Confirm Settings and "
                          "Start Game by itself, so nothing is set up by hand. Each is pressed "

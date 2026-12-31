@@ -1400,6 +1400,16 @@ impl AdvancedAi {
         if g.units[&uid].linked_to.is_some() {
             return OwnerAct::Held("it is linked to an escort formation that did not move");
         }
+        // A Settler holding in a city may have a safe first step and an
+        // exposed second one. Keep the target until the walk is safe.
+        if kind == Kind::Settle
+            && self.live_settler_capture_lessons
+            && g.city_at(current)
+                .is_some_and(|id| g.cities[&id].owner == pid)
+            && self.home_walk_needs_shelter(g, pid, uid, site)
+        {
+            return OwnerAct::Held("it shelters in a city while a soldier can take its next stop");
+        }
         // A Builder answers its own reach here, as in the unit pass: judged by
         // the Settler's, it held for raiders it works through.
         let radius = civilian_safety::REACH_SCAN_RADIUS;

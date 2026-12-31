@@ -6,6 +6,7 @@ use crate::game::amenities::tables::{
 };
 use crate::game::city::placed_districts::{PlacedDistricts, Seat};
 use crate::rules::GovEffects;
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 /// One city, and what several sources of its Housing ask about it.
@@ -13,7 +14,7 @@ struct CityHousing<'g> {
     game: &'g Game,
     city: &'g City,
     tables: &'g AmenityRuleTables,
-    government: GovEffects,
+    government: Cow<'g, GovEffects>,
     districts: &'g PlacedDistricts,
     /// Its specialty districts that work.
     specialties: usize,
@@ -179,16 +180,15 @@ impl<'g> CityHousing<'g> {
             {
                 working.housing += row.coastal;
             }
-            // The Audience Chamber asks for an established Governor, and Civil
-            // Prestige for one with two titles: 19 of 19 live postings with two
-            // or more were paid on the turn established, 0 of 12 with one.
-            if self.titles >= 1 {
-                working.housing += row.governor;
-            }
             working.wall_levels += usize::from(row.wall);
             working.shrine |= row.shrine;
             working.temple |= row.temple;
         }
+        // The Audience Chamber asks for an established Governor, and Civil
+        // Prestige for one with two titles: 19 of 19 live postings with two
+        // or more were paid on the turn established, 0 of 12 with one.
+        working.housing +=
+            game.paid_to_a_governed_city(city, crate::name!("governor_city_housing"));
         working
     }
 

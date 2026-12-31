@@ -2310,8 +2310,12 @@ impl BasicAi {
                 g.wdist_capped(home, u.pos, MINOR_DEFENSE_RADIUS) <= MINOR_DEFENSE_RADIUS
             }) && self.barbarian_target_allowed_for_controller(g, uid, u.pos)
             {
-                if Some(u.owner) == g.barb_pid
-                    && (!near_home_within(u.pos, 6)
+                // A host can show raiders with camps disabled. The same
+                // home-defense limits apply even without a spawning seat.
+                // The Free Cities player also carries the barbarian flag.
+                let raider = Some(u.owner) == g.barb_pid || Self::raider_without_camps(g, u.owner);
+                if raider
+                    && (!near_home_within(u.pos, HOME_THREAT_RADIUS)
                         || self.exchange_score(g, uid, u.pos, ranged)
                             <= self.attack_threshold(g, uid, u.pos)
                         || !self.barbarian_raider_counts_as_threat(g, pid, u))
@@ -3317,6 +3321,34 @@ impl BasicAi {
         Some(self.fortify_or_stop(g, pid, uid))
     }
 
+    fn raider_without_camps(g: &Game, owner: usize) -> bool {
+        g.barb_pid.is_none()
+            && g.players
+                .get(owner)
+                .is_some_and(|p| p.is_barbarian && !p.is_free_city)
+    }
+
+    // Entering the war branch drops the soldier's patrol even if the pursuit
+    // check then declines the target. A distant sighting only concerns a
+    // unit that can hit it, or a defender with a threat near a home city.
+    fn raid_in_play(g: &Game, pid: usize, uid: u32, owner: usize) -> bool {
+        let here = g.units[&uid].pos;
+        let range = g.unit_attack_range(uid).max(1);
+        g.units.with_owner_ids(owner, |raiders| {
+            raiders.iter().any(|id| {
+                let pos = g.units[id].pos;
+                g.wdist_capped(here, pos, range) <= range
+                    || g.cities.with_ids_for_owner(pid, |cities| {
+                        cities.is_empty()
+                            || cities.iter().any(|cid| {
+                                g.wdist_capped(g.cities[cid].pos, pos, HOME_THREAT_RADIUS)
+                                    <= HOME_THREAT_RADIUS
+                            })
+                    })
+            })
+        })
+    }
+
     pub(super) fn military_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         // The barbarian seat has no city to serve as `minor_home`. Its Scouts
         // are already moved by the world phase, and a camp's guard minds the
@@ -3426,6 +3458,8 @@ impl BasicAi {
                 o.id != pid
                     && o.alive
                     && g.is_at_war(pid, o.id)
+                    && (!Self::raider_without_camps(g, o.id)
+                        || Self::raid_in_play(g, pid, uid, o.id))
                     && (!self.minor
                         || (self.barb && self.barbarian_tactics)
                         || Self::minor_enemy_near_home(g, pid, o.id))
@@ -3899,7 +3933,7 @@ impl BasicAi {
             .units
             .values()
             .filter_map(|other| {
-                if other.owner == pid || !g.is_at_war(pid, other.owner) {
+                if other.owner == pid {
                     return None;
                 }
                 let value = match other.kind.as_str() {
@@ -3914,6 +3948,9 @@ impl BasicAi {
                     }
                     _ => return None,
                 };
+                if !g.is_at_war(pid, other.owner) {
+                    return None;
+                }
                 if let Some(home) = minor_gate {
                     if home.is_none_or(|home| g.wdist(home, other.pos) > MINOR_DEFENSE_RADIUS) {
                         return None;

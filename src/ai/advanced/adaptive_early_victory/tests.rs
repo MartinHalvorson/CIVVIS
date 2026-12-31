@@ -101,7 +101,9 @@ fn culture_opens_beside_science_at_any_size_and_level() {
     for players in [2, 3, 4, 6, 8] {
         let mut g = opening(players);
         lobby(&mut g, "science,culture,domination,score");
-        assert_eq!(choice(&g), Some(VictoryTarget::Culture));
+        // Eight on level terms build first (`big_table_opening.rs`).
+        let culture = (players < 8).then_some(VictoryTarget::Culture);
+        assert_eq!(choice(&g), culture);
         for rung in ["king", "emperor", "immortal", "deity"] {
             g.difficulty = rung.to_string();
             assert_eq!(
@@ -888,7 +890,8 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
         (4, "deity", all, Religion),
         (3, "deity", all, Religion),
         (6, "prince", all, Culture),
-        (6, "prince", neither, Culture),
+        (6, "prince", no_diplomacy, Religion),
+        (6, "prince", neither, Science),
         (4, "prince", all, Religion),
     ] {
         let mut g = opening(players);
@@ -908,38 +911,45 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
 }
 
 #[test]
-fn a_live_seat_above_prince_keeps_a_contested_religion() {
-    let table = |live: bool| {
+fn a_live_seat_keeps_a_contested_religion_and_leaves_a_lost_one_for_science() {
+    for rung in ["prince", "deity"] {
         let mut g = opening(6);
         lobby(&mut g, "science,culture,religious,domination,score");
-        g.difficulty = "deity".to_string();
-        if live {
-            g.host_observed = Arc::new([(0, 0)].into());
+        g.difficulty = rung.to_string();
+        g.host_observed = Arc::new([(0, 0)].into());
+
+        // Kongo founds nothing and races to space.
+        let mut kongo = g.clone();
+        kongo.players[0].civ = "Kongo".into();
+        assert_eq!(choice(&kongo), Some(VictoryTarget::Science), "{rung}");
+
+        let mut ai = adaptive();
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion), "{rung}");
+        // So does a seat for which no Prophet is left.
+        let mut lost = g.clone();
+        lost.players[0].live_great_person_exhausted =
+            Some(["prophet".to_string()].into_iter().collect());
+        let mut late = adaptive();
+        late.choose_early_victory(&g, 0);
+        for turn in [30, 31] {
+            lost.turn = turn;
+            late.choose_early_victory(&lost, 0);
         }
-        g
-    };
-    // A rival holds to its own faith and nobody follows ours.
-    let mut g = table(true);
-    let mut ai = adaptive();
-    ai.choose_early_victory(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
-    founds(&mut g, 0, "ours");
-    founds(&mut g, 2, "theirs");
-    follows(&mut g, 2, "theirs");
-    g.turn = 60;
-    ai.choose_early_victory(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+        assert_eq!(
+            late.victory_target(),
+            Some(VictoryTarget::Science),
+            "{rung}"
+        );
 
-    // Kongo founds nothing and races to space, as before.
-    let mut g = table(true);
-    g.players[0].civ = "Kongo".into();
-    assert_eq!(choice(&g), Some(VictoryTarget::Science));
-
-    // With Religion and Diplomacy both closed on a 6P live board above Prince,
-    // open on Science regardless of rival AI mod.
-    let mut g = table(true);
-    lobby(&mut g, "science,culture,domination,score");
-    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+        // A rival holds to its own faith and nobody follows ours.
+        founds(&mut g, 0, "ours");
+        founds(&mut g, 2, "theirs");
+        follows(&mut g, 2, "theirs");
+        g.turn = 60;
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion), "{rung}");
+    }
 
     // A table of three with both closed opens on nothing, as before.
     let mut g = opening(3);
@@ -947,10 +957,6 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
     g.difficulty = "deity".to_string();
     g.host_observed = Arc::new([(0, 0)].into());
     assert_eq!(choice(&g), None);
-
-    assert!(adaptive().strangers_at_a_bonus(&table(true), 0, 6));
-    assert!(!adaptive().strangers_at_a_bonus(&table(false), 0, 6));
-    assert!(!adaptive().strangers_at_a_bonus(&table(true), 0, 3));
 }
 
 #[test]
@@ -976,14 +982,15 @@ fn large_no_diplo_bonus_table_opens_on_science_instead_of_religion() {
 
 #[test]
 fn a_seat_with_a_bonus_of_its_own_races_to_space_with_diplomacy_closed() {
-    let table = |victories: &str, bonus: Option<usize>| {
-        let mut g = opening(6);
+    let seated = |majors: usize, victories: &str, bonus: Option<usize>| {
+        let mut g = opening(majors);
         lobby(&mut g, victories);
         g.difficulty = "deity".to_string();
         g.host_observed = Arc::new([(0, 0)].into());
         g.seat_cheat_levels = bonus.map(|level| (0, level)).into_iter().collect();
         g
     };
+    let table = |victories: &str, bonus| seated(6, victories, bonus);
     let no_diplomacy = "science,culture,religious,domination,score";
     for (bonus, race) in [
         (None, VictoryTarget::Religion),
@@ -994,6 +1001,12 @@ fn a_seat_with_a_bonus_of_its_own_races_to_space_with_diplomacy_closed() {
     ] {
         assert_eq!(choice(&table(no_diplomacy, bonus)), Some(race), "{bonus:?}");
     }
+    // Three rivals are converted before the ship lands. Where nobody can be,
+    // Science is the race there too.
+    let four = |victories: &str| choice(&seated(4, victories, Some(2)));
+    assert_eq!(four(no_diplomacy), Some(VictoryTarget::Religion));
+    let no_faith = "science,culture,domination,score";
+    assert_eq!(four(no_faith), Some(VictoryTarget::Science));
     // With Diplomacy open every race is won about as often, and without Science
     // there is no launch.
     let every = "science,culture,religious,diplomatic,domination,score";

@@ -78,6 +78,25 @@ impl Game {
         }
     }
 
+    /// Whether anybody whom `pid` could still meet has a unit or land within `radius` of
+    /// `pos`, in sight from there or not. Asked before a sight is worked out only for
+    /// [`Self::meet_everyone_in`].
+    pub(super) fn a_stranger_is_near(&self, pid: usize, pos: Pos, radius: i32) -> bool {
+        let Some(viewer) = self.players.get(pid) else {
+            return false;
+        };
+        let stranger = |other: usize| other != pid && !viewer.met.contains(&other);
+        !viewer.is_barbarian
+            && !viewer.is_free_city
+            && self.wdisk(pos, radius).into_iter().any(|near| {
+                let land = self.map.get(near).and_then(|tile| tile.owner_city);
+                let owner = land.and_then(|city| self.cities.owner_of(city));
+                owner.is_some_and(stranger)
+                    || (self.unit_ids_at(near).iter())
+                        .any(|uid| self.units.get(uid).is_some_and(|unit| stranger(unit.owner)))
+            })
+    }
+
     /// The first tile on the map of `pid`'s land that lies in `visible`.
     fn first_land_in(&self, pid: usize, visible: &TileBits) -> Option<Pos> {
         let tiles = &self.map.tiles;

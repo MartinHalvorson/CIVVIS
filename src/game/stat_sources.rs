@@ -369,8 +369,8 @@ impl Game {
         lines.add(PaidBy::Policies, of(&self.player_policy_yields(pid)));
         lines.add(PaidBy::EmpirePercent, of(&self.empire_percent_yields(pid)));
         lines.add(PaidBy::Base, of(&self.arena_side_yields(pid)));
-        if let Some(adjustment) = self.observed_yield_adjustments.get(&pid) {
-            lines.add(PaidBy::Host, of(adjustment));
+        if let Some(adjustment) = self.yield_correction(pid) {
+            lines.add(PaidBy::Host, of(&adjustment));
         }
     }
 

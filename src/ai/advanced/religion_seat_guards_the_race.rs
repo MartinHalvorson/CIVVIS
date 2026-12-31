@@ -175,7 +175,7 @@ impl AdvancedAi {
         let shrine_due = !city.pillaged_buildings.is_empty()
             && Self::race_guard_shrine_serves(g, pid, city)
             && !Self::race_guard_has_a_working_shrine(g, pid);
-        g.producible_items(pid, cid).into_iter().find(|item| {
+        g.producible_repairs(pid, cid).into_iter().find(|item| {
             let Item::Repair { repair, pos } = item else {
                 return false;
             };

@@ -1,10 +1,14 @@
 pcall(function() include("CivvisControlMapView"); end);
--- Keep the shipped HUD and its expansion chain, then borrow its visible UI
--- clock. Popup clocks stop when hidden; the script-only agent has no clock.
+-- Keep the shipped HUD (and CQUI's VFS-exported TopPanel wrapper when present)
+-- and its expansion chain, then borrow its visible UI clock. Popup clocks stop
+-- when hidden; the script-only agent has no clock.
 -- TopPanel_Expansion2.lua:5 includes Expansion1, which includes TopPanel.
-pcall(function() include("TopPanel_Expansion2"); end);
-if type(LateInitialize) ~= "function" then
-	pcall(function() include("TopPanel_Expansion1"); end);
+for _, script in ipairs({
+	"toppanel_CQUI_expansion2", "TopPanel_Expansion2",
+	"toppanel_CQUI_expansion1", "TopPanel_Expansion1",
+	"toppanel_CQUI_basegame",
+}) do
+	if type(LateInitialize) ~= "function" then pcall(function() include(script); end); end
 end
 if type(LateInitialize) ~= "function" then include("TopPanel"); end
 
@@ -485,6 +489,7 @@ end
 function CivvisSeatWatch.reset()
 	local w = CivvisSeatWatch;
 	w.key, w.prev, w.lastBeat, w.pausedFor = nil, nil, nil, nil;
+	w.congressWait = nil;
 	w.quiet, w.age, w.forces, w.reported, w.forced = 0, 0, 0, nil, nil;
 end
 -- What the engine says about the seat's turn; every read guarded, a failed
@@ -565,6 +570,40 @@ function CivvisSeatWatch.report(kind, s, extra)
 	-- is logged, and a stalled game logs nothing else: this delivers it.
 	CivvisVSyncAB.log("seat_watch_flush", string.format('"turn":%s', CivvisSeatWatch.field(s.turn)));
 end
+-- In a special session with no choices the stock popup submits and ends
+-- the turn immediately (WorldCongressPopup.lua, SetPhase). The completion
+-- can arrive before PlayerChange's unpause. In Series 5 Game 10 on turn
+-- 143 the host ignored it and Next Turn stayed enabled for 307 seconds.
+-- Give a filmed free-for-all seat one ordinary Next Turn retry after the
+-- game has continuously allowed it for 12 seconds. Never submit a ballot.
+function CivvisSeatWatch.retryCongress(s, beat, dt)
+	local w = CivvisSeatWatch;
+	if cfg.HotseatFreeForAll ~= true or cfg.HotseatWatch ~= true then return; end
+	local eligible = s.sent == true and s.can_end == true and type(beat) == "number"
+		and type(s.turn) == "number" and w.forces == 0
+		and s.paused == false and s.game_paused == false and s.end_game == false and s.held == false
+		and s.busy == false and s.processing == false
+		and (s.locks == nil or s.locks == 0)
+		and (s.handover_hidden == true or s.dialog_hidden == true)
+		and not w.listed(cfg.HotseatStubSeats, s.player)
+		and not (w.congressRetried and w.congressRetried[s.player] == s.turn);
+	if eligible then
+		local ok, special = pcall(function()
+			local segment = Game.GetCurrentTurnSegment();
+			return type(segment) == "number" and segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_2");
+		end);
+		eligible = ok and special;
+	end
+	if not eligible then w.congressWait = nil; return; end
+	w.congressWait = w.congressWait and w.congressWait + dt or 0;
+	if w.congressWait < 12 then return; end
+	w.congressRetried = w.congressRetried or {};
+	w.congressRetried[s.player] = s.turn;
+	local asked = pcall(function() UI.RequestAction(ActionTypes.ACTION_ENDTURN); end);
+	CivvisVSyncAB.log("congress_end_retry", string.format(
+		'"player":%d,"turn":%d,"seconds":%d,"asked":%s', s.player, s.turn, w.congressWait, tostring(asked)));
+	return true;
+end
 function CivvisSeatWatch.beat(source)
 	local w = CivvisSeatWatch;
 	if w.over then return; end
@@ -599,6 +638,7 @@ function CivvisSeatWatch.beat(source)
 	local dt = (type(w.prev) == "number" and now > w.prev) and math.min(now - w.prev, 3) or 0;
 	w.prev = now;
 	if s.paused == true then
+		w.congressWait = nil;
 		-- The Start Turn dialog is up: the hand-over owns the pause and
 		-- CivvisControlAutoClose presses it (0.3 s, then every 2 s). A screen
 		-- that could not be read is taken as up: the pause is released only
@@ -629,6 +669,7 @@ function CivvisSeatWatch.beat(source)
 	w.age = w.age + dt;
 	local beat = nil;
 	pcall(function() beat = ExposedMembers.CivvisSeatBeat[pid]; end);
+	if w.retryCongress(s, beat, dt) then return; end
 	if beat ~= w.lastBeat then
 		w.lastBeat, w.quiet = beat, 0;
 	else

@@ -1,6 +1,6 @@
 # Writing a mod
 
-> **Looking for the Civilization VI Steam Workshop mod (`CIVVIS AI fix`)?** See [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md). This document is about JSON ruleset overlays for the standalone CIVVIS simulator.
+> **Looking for the Civilization VI Steam Workshop mod (`CIVVIS AI fix`)?** See [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/) or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md). This document is about JSON ruleset overlays for the standalone CIVVIS simulator.
 
 A Civ VIS mod is a folder of JSON. There is no code, no build step, and no
 plugin API: you write the same files the engine ships in `data/`, and the
@@ -101,7 +101,7 @@ on a building does something because the engine has a handler for that key, so
 a mod can move existing effects around freely and cannot invent a new kind of
 effect. Lifting that ceiling is what
 [FIDELITY.md](FIDELITY.md)'s modifier interpreter is for; see
-[UNCIV_LESSONS.md](UNCIV_LESSONS.md) for why we think it is the right shape.
+[UNCIV_LESSONS.md](UNCIV_LESSONS.md) for why CIVVIS uses this shape.
 
 ## Example
 

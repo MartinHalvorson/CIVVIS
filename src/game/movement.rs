@@ -47,6 +47,8 @@ const MOV_U16_MOVES_AFTER_ATTACK: u16 = 1 << 11;
 /// The unit type itself ignores shore embark/disembark movement cost (`ADJUST_UNIT_IGNORE_SHORES`).
 const MOV_U16_IGNORE_SHORES: u16 = 1 << 12;
 const MOV_U16_NAVAL_RAIDER: u16 = 1 << 13;
+/// `ABILITY_RELIGIOUS_ENTER_FOREIGN_LANDS` in UnitAbilities.xml.
+const MOV_U16_RELIGIOUS_PASSAGE: u16 = 1 << 14;
 
 /// The shipped route ladder (`Base/Assets/Gameplay/Data/Routes.xml`), per tile
 /// by `Tile::road`: Ancient and Medieval roads cost 1 MP, Industrial 0.75,
@@ -271,6 +273,11 @@ impl MovementTables {
             }
             if spec.class == "religious" {
                 flags |= u16::from(MOV_U_RELIGIOUS);
+                // Units.xml gives CLASS_RELIGIOUS_ALL to all four, but only
+                // CLASS_RELIGIOUS grants passage. An Inquisitor lacks it.
+                if matches!(name.as_str(), "missionary" | "apostle" | "guru") {
+                    flags |= MOV_U16_RELIGIOUS_PASSAGE;
+                }
             }
             if spec.class == "military" {
                 flags |= u16::from(MOV_U_MILITARY);
@@ -3277,15 +3284,16 @@ impl Game {
     }
 
     /// Units which Gathering Storm lets cross an enforced border without a
-    /// diplomatic grant. Traders and religious units always ignore closed
-    /// borders; Rock Bands use Music Censorship instead; Terracotta Army gives
-    /// the same exception to Archaeologists.
+    /// diplomatic grant. Traders, Missionaries, Apostles and Gurus may cross.
+    /// Rock Bands answer to Music Censorship. Archaeologists need the
+    /// Terracotta Army. Inquisitors need ordinary access.
     #[inline]
     pub(super) fn unit_ignores_closed_borders(&self, unit: &Unit) -> bool {
         let names = movement_names();
         unit.kind == names.trader
             || unit.kind == names.rock_band
-            || (movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_RELIGIOUS) != 0
+            || (movement_tables(&self.rules).unit_flags_u16(unit.kind) & MOV_U16_RELIGIOUS_PASSAGE)
+                != 0
             || (unit.kind == names.archaeologist
                 && self.empire_wonder_effect(unit.owner, names.archaeologist_open_borders) > 0.0)
     }
@@ -4788,6 +4796,48 @@ mod helicopter_native_movement_tests {
         )
         .unwrap();
         assert_eq!(game.units[&horse_city].moves_left, 2.0);
+    }
+
+    #[test]
+    fn moving_spotter_keeps_only_ground_still_seen_by_the_team() {
+        let (from, to, target, outside) = ((12, 10), (11, 10), (14, 10), (20, 10));
+        for (owner, teammate) in [(0, false), (1, true), (1, false)] {
+            for city in [true, false] {
+                let mut game = open_ground();
+                if teammate {
+                    game.players[0].team = Some(7);
+                    game.players[1].team = Some(7);
+                }
+                if city {
+                    game.place_city(owner, (15, 10), None);
+                } else {
+                    game.spawn_test_unit("warrior", owner, (15, 10));
+                }
+                let moving = game.spawn_test_unit("warrior", 0, from);
+                game.mark_observed_by(0);
+                let before = game.unit_visible_tiles(moving);
+                assert!(before.contains(&target));
+                // A host observation outside this unit's sweep must survive.
+                let mut observed = before.clone();
+                observed.insert(outside);
+                game.host_observed = std::sync::Arc::new(observed.clone());
+                game.apply(0, &Action::MoveTo { unit: moving, to }).unwrap();
+                let after = game.unit_visible_tiles(moving);
+                assert!(!after.contains(&target));
+                // Reference: take every viewer's full sight even at home.
+                let full = game.with_tls_height_field(None, |heights| {
+                    let mut all = TileBits::with_capacity(game.map.tiles.len());
+                    for viewer in game.visibility_viewers(0) {
+                        game.union_base_player_visibility(&mut all, heights, viewer);
+                    }
+                    all
+                });
+                observed
+                    .retain(|p| !before.contains(p) || after.contains(p) || game.sees(&full, *p));
+                assert_eq!(*game.host_observed, observed);
+                assert_eq!(observed.contains(&target), owner == 0 || teammate);
+            }
+        }
     }
 
     #[test]

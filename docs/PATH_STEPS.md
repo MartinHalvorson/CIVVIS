@@ -4,7 +4,12 @@
 > of individual turns and unit/city decisions. This document explains how
 > [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/#perf-path)
 > tracks the total computational steps and memory footprint of a complete
-> simulated match so AI self-play testing stays fast.
+> simulated match so AI self-play testing stays fast. Just want to play against
+> CIVVIS AI yourself in Single Player? Subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)) — normal Civ VI
+> rules (no modded units or balance changes), 100% offline inside Civ VI (not an
+> LLM), proven beating Lv 8 Deity with zero AI bonuses.
 
 How many steps one game of CIVVIS is, how big that is, and how few steps it
 could be.

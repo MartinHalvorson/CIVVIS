@@ -17,6 +17,7 @@ fn walked_game() -> Game {
         production: 3.0,
         faith: 0.0,
         gold: 5.0,
+        score: Some(12),
     });
     game
 }
@@ -70,4 +71,15 @@ fn the_chronicle_round_trips_through_a_save() {
         game.chronicle.unit_move_trails
     );
     assert_eq!(back.chronicle.turn_stats, game.chronicle.turn_stats);
+}
+
+/// Rows saved before the record kept the score have none, and still load.
+#[test]
+fn a_record_saved_without_the_score_still_loads() {
+    let mut save: serde_json::Value = serde_json::to_value(walked_game()).unwrap();
+    let row = save["turn_stats"][0].as_object_mut().unwrap();
+    assert_eq!(row.remove("score"), Some(serde_json::json!(12)));
+    let back: Game = serde_json::from_value(save).unwrap();
+    assert_eq!(back.chronicle.turn_stats[0].score, None);
+    assert_eq!(back.chronicle.turn_stats[0].gold, 5.0);
 }

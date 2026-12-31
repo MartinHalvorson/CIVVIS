@@ -26,6 +26,8 @@ fn opening() -> Value {
 
 fn game() -> Game {
     let mut game = Game::new_full(2, 40, 24, 184, 250, 0, false);
+    // Civilization VI shows the seat some of the map.
+    std::sync::Arc::make_mut(&mut game.host_observed).insert((4, 4));
     game.players[0].gold = 747.0;
     game
 }

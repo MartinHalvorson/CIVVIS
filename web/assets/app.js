@@ -2538,7 +2538,7 @@ function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
 // Include the unrated controllers in a game you play and the mirror of a
-// Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
+// Civilization VI game ("Firaxis", "CIVVIS MoonshotFactory").
 function namedTableInPlay() {
   return Boolean(state?.players?.some(player => player.ai_username || player.ai_controller));
 }
@@ -3015,7 +3015,7 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// MoonshotMaven needs 82px in Verdana at the 9px minimum, or 89px
+// MoonshotFactory needs 88px in Verdana at the 9px minimum, or 94px
 // with the star for a customized agent. Allow for the cell's insets and
 // rounding without changing saved widths or widening other games.
 function playerHudContentFloor(key) {
@@ -3023,7 +3023,7 @@ function playerHudContentFloor(key) {
   if (key !== "civ" || !playerHudShedColumns.has("player")) return floor;
   for (const player of state?.players || []) {
     const name = compactStrategyName(player);
-    if (name) floor = Math.max(floor, name.endsWith("*") ? 98 : 92);
+    if (name) floor = Math.max(floor, name.endsWith("*") ? 103 : 97);
   }
   return floor;
 }
@@ -3694,7 +3694,7 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:"#side .section-title > span:last-child", min:10, max:13, exact:true},
   {selector:"#side .event-scope", min:9, max:12},
   {selector:"#side .sec h2", min:10, max:12},
-  {selector:"#specpause", min:11, max:15},
+  {selector:"#specpause", min:11, max:15, exact:true, slack:10},
   {selector:"#restart-sim .lbl", min:10, max:14},
   {selector:"#restart-sim .sub", min:9, max:11},
   {selector:"#playerhud .hud-head-identity, #playerhud .hud-head-identity span", min:8.5, max:11},
@@ -3754,8 +3754,6 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:"#playerhud .turn-settings", min:8, max:12, slack:4},
   // A tourney's record, under its Mode, is fitted on its own across the block, so it never shrinks the block.
   {selector:"#playerhud .turn-mode-record", min:6, max:12, slack:2, parentWidth:true},
-  // Max Speed and the setup line under it are fitted apart: as a pair, the menu's width shrank both.
-  {selector:"#playerhud .turn-pace-line", min:8.5, max:12, slack:4},
   {selector:"#playerhud .turn-setup-line", min:8, max:12, slack:4},
   {selector:"#victoryhud .hud-section-heading > span", min:8.5, max:12, parentWidth:true},
   // "CIVVIS Arena Stats" is fitted at most widths, where a shorter heading
@@ -6867,18 +6865,21 @@ function updateBuildMarker(st = state) {
   const commit = st?.server_commit, commitTime = st?.server_commit_time, builtAt = st?.server_built_at;
   const wasmBytes = Number(st?.server_wasm_bytes), artifactBytes = st?.server_artifact_bytes, artifactKind = st?.server_artifact_kind;
   const commitDate = typeof commitTime === "string" ? new Date(commitTime) : null;
+  // civvis.ai learns the hour of its build from a file beside the page, which may come
+  // after the first world. The tag stands without it until then, or the tracker and the
+  // minimap, which stand on the tag, would move when it came.
   const buildDate = typeof builtAt === "string" ? new Date(builtAt) : null;
   if (!marker || !commitLink || !details ||
       typeof commit !== "string" || commit === "unknown" ||
       !commitDate || !Number.isFinite(commitDate.getTime()) ||
-      !buildDate || !Number.isFinite(buildDate.getTime())) {
+      (buildDate && !Number.isFinite(buildDate.getTime()))) {
     if (marker && !marker.hidden) { marker.hidden = true; lastBuildMarkerKey = ""; syncBuildMarkerPosition(); }
     return;
   }
   const shortCommit = commit.slice(0, 7), artifactSize = formatBuildSize(artifactBytes);
   const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
-  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old · ` +
-    `Build is ${formatBuildAge(buildDate)} old` +
+  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old` +
+    (buildDate ? ` · Build is ${formatBuildAge(buildDate)} old` : "") +
     (!artifactSize && legacyWasm ? ` · WASM is ${formatBinarySize(wasmBytes)}` : "");
   const renderKey = `${commit}|${commitTime}|${builtAt}|${detailsText}|${artifactSize}|${artifactKind || ""}|${legacyWasm ? wasmBytes : ""}`;
   if (renderKey === lastBuildMarkerKey && !marker.hidden) return;
@@ -6894,7 +6895,7 @@ function updateBuildMarker(st = state) {
     details.append(size);
   }
   const sizeLabel = artifactKind === "download" ? "Download (compressed)" : artifactKind || "Artifact";
-  marker.title = `${commit}\nCommitted ${commitTime}\nBuilt ${builtAt}` +
+  marker.title = `${commit}\nCommitted ${commitTime}` + (buildDate ? `\nBuilt ${builtAt}` : "") +
     (artifactSize ? `\n${sizeLabel} ${Math.round(artifactBytes).toLocaleString()} bytes`
       : legacyWasm ? `\nWASM ${wasmBytes.toLocaleString()} bytes` : "");
   marker.hidden = false;
@@ -7603,10 +7604,11 @@ let turnAdvancePending = false;
 // page already holds. It names the list it has by the number the engine gave it
 // under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
 // The desktop build gives no number and sends every tile, as it always did.
+const orderBody = order => JSON.stringify({...order, tiles_held: tileStore?.delivered});
 async function orderAnswer(url, order, timeoutMs) {
   const answer = await fetchJSON(url, { method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({...order, tiles_held: tileStore?.delivered}) }, timeoutMs);
+    body: orderBody(order) }, timeoutMs);
   try { return adoptTiles(answer); }
   catch (e) {
     // The tiles that came belong to another list than the one held here.
@@ -7653,26 +7655,28 @@ function updateSpecPauseButtons() {
   // the untouched opening position; a paused world there is started, not
   // resumed. Every later paused position resumes in the ordinary sense.
   const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
-  const action = specPaused ? (atStart ? "Start" : "Resume") : "Pause";
-  const icon = specPaused ? "▶" : "⏸\uFE0E";
+  // A paused world on its way to another turn is moving, and Pause stops it.
+  const held = specPaused && !TURN_SEEK.step;
+  const action = held ? (atStart ? "Start" : "Resume") : "Pause";
+  const icon = held ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
   // Asked on every turn, so a label that already reads so is left alone.
   if (main.textContent !== `${icon} ${action}`) main.textContent = `${icon} ${action}`;
-  main.setAttribute("aria-pressed", String(specPaused));
+  main.setAttribute("aria-pressed", String(held));
   if (collapsed.textContent !== icon) collapsed.textContent = icon;
   collapsed.title = `${action} simulation`;
   collapsed.setAttribute("aria-label", `${action} simulation`);
-  collapsed.setAttribute("aria-pressed", String(specPaused));
+  collapsed.setAttribute("aria-pressed", String(held));
   collapsed.hidden = !SPEC;
   // The result card's Pause is this same pause, and it reads Unpause
   // while it holds (operator 2026-12-23).
-  const held = document.getElementById("finale-pause");
-  if (held) held.textContent = specPaused ? "Unpause" : "Pause";
-  held?.setAttribute("aria-pressed", String(specPaused));
+  const finale = document.getElementById("finale-pause");
+  if (finale) finale.textContent = specPaused ? "Unpause" : "Pause";
+  finale?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
-  if (!SPEC) return;
+  if (!SPEC || (stopTurnSeek() && specPaused)) return;
   specPaused = !specPaused;
   syncLiveClockRun();
   paintLiveClock();
@@ -8313,8 +8317,11 @@ let specFetchGeneration = 0;
 // written on, and a `let` cannot be read before then.
 let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
+// The turn buttons' presses, and the one being carried out (app_setup.js). The
+// loop below asks for nothing while there is one: it would play on past it.
+const TURN_SEEK = {step: null, steps: [], pressed: null, stop: false, run: 0, drawing: false, turnMs: 100};
 function specFetch() {
-  if (!SPEC || specFetching || specPending || worldTransitionPending()) return;
+  if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   const generation = specFetchGeneration;
   const controller = new AbortController();
@@ -8363,6 +8370,9 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
 const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+// The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
+// turn drawn in between would keep it out of sight for as long as that takes.
+let stageHeld = false;
 let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
@@ -8393,6 +8403,7 @@ function completeTurn() {
   if (panelsOwed) { completeTurn(); return; }
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
+  if (stageHeld) return;
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
@@ -8551,10 +8562,11 @@ document.addEventListener("visibilitychange", () => {
   else keepUnitOrders(); // a phone may never come back to it
 });
 window.addEventListener("pagehide", keepUnitOrders);
-// Max Speed is a whole-turn budget shown as a cap: in turns/s down to one a
-// second and in s/turn below it, where a rate is a fraction nobody reads at a
-// glance (operator 12-22: Max default, then 10, 5, 2, 1 turns/s and 2, 5,
-// 10 s/turn; the list is `#specspeed`). Max is zero: no wait at all. A
+// The speed ceiling is a whole-turn budget shown as a cap: in turns/s down to
+// one a second and in s/turn below it, where a rate is a fraction nobody reads
+// at a glance (operator 12-22: 10, 5, 2, 1 turns/s and 2, 5, 10 s/turn; the
+// list is `#specspeed`). The default is zero, no wait at all, which the control
+// calls None and everything else here Max. A
 // pick has to outlive the server that received it: every game is a new
 // process on the server's default (Max since 11-15; it was half a second),
 // where a viewer's slower cap would quietly lapse at the next world. So a pace
@@ -8571,17 +8583,15 @@ let paceAsserted = null; // the server pace we have already answered with a push
 // what the next full game goes back to.
 let pacePreference = null;
 function paceHeldOpen() {
-  return [document.getElementById("specspeed"), document.querySelector("[data-hud-pace]")]
-    .some(select => select && document.activeElement === select);
+  const select = document.getElementById("specspeed");
+  return !!select && document.activeElement === select;
 }
-// Only the standings' own copies of these selects die when the standings
-// repaint, so only those copies need to hold the repaint while one is held
-// open — the turn plate's fog select is the same kind of hostage as its
-// pace select. The sidebar #specspeed lives outside #playerhud and never
+// The turn plate's fog select dies when the standings repaint, so it holds the
+// repaint while it is held open. #specspeed lives outside #playerhud and never
 // has this problem.
-function hudPaceHeldOpen() {
-  return [...document.querySelectorAll("[data-hud-pace], [data-hud-fog]")]
-    .some(select => document.activeElement === select);
+function hudFogHeldOpen() {
+  const select = document.querySelector("[data-hud-fog]");
+  return !!select && document.activeElement === select;
 }
 function paceOffered(select, ms) {
   return [...select.options].some(o => +o.value === ms);
@@ -8640,7 +8650,7 @@ function specPace() {
   const select = document.getElementById("specspeed");
   return select ? +select.value : 0;
 }
-// The interval is a browser preference like Max Speed rather than a world
+// The interval is a browser preference like the speed ceiling rather than a world
 // setting. A supervised successor is a fresh process, so remember it here and
 // reassert it if that process opens at the stock ten seconds.
 const BETWEEN_GAME_COUNTDOWN_KEY = "civvis-between-game-countdown";
@@ -8819,7 +8829,7 @@ function updateBetweenGameCountdownControl(st) {
              betweenGameCountdownOffered(select, betweenGameCountdownChoice) &&
              !betweenGameCountdownHeldOpen()) {
     // A newly spawned supervised process begins at its safe default. The
-    // viewer's saved choice wins, just as it does for Max Speed.
+    // viewer's saved choice wins, just as it does for the speed ceiling.
     select.value = String(betweenGameCountdownChoice);
     if (betweenGameCountdownAsserted !== serverMs) {
       betweenGameCountdownAsserted = serverMs;
@@ -9278,7 +9288,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
-  const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
+  // The turn buttons took this world back: an earlier turn of the same game,
+  // under the same camera and the same clock.
+  const rewound = TURN_SEEK.drawing && !!state && st.seed === state.seed && st.turn < state.turn;
+  const newWorld = !state || st.seed !== state.seed || (st.turn < state.turn && !rewound);
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   // Once requested, keep this game's averages while comparing the two
@@ -9289,7 +9302,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // already visible when staying in this view or opening the whole map.
     const keep = !newWorld && viewChanging && st.spectate &&
       st.turn === state.turn && (!viewChanged || st.view_player === null);
-    updatePerformanceElo(st, newWorld || st.game_speed !== state.game_speed ||
+    updatePerformanceElo(st, newWorld || rewound || st.game_speed !== state.game_speed ||
       (!keep && (viewChanged || st.spectate !== state.spectate)) ||
       (!st.spectate && st.player !== state.player));
   }
@@ -9300,15 +9313,16 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     watchedEmpireUnitUntil.clear();
     watchedEmpireSubjectsCache = {state:null, player:null, subjects:[]};
   }
-  if (recordChronicle && !viewChanged) chronicle(state, st);
+  if (rewound) forgetLaterTurns(st);
+  else if (recordChronicle && !viewChanged) chronicle(state, st);
   const sameWorld = state && state.seed === st.seed;
   // A new world inherits none of the last one's motion. Only a change of
   // observed seat used to clear this, so on the game AFTER a game — which is
   // every few minutes in an exhibition — the previous world's damage numbers,
   // spark bursts and territory pulses kept drawing over a brand new map, at
   // coordinates that meant nothing there, until they timed out.
-  if (newWorld) resetAnim();
-  if (newWorld) SKY_SETTLED_SITES.clear();
+  if (newWorld || rewound) resetAnim();
+  if (newWorld || rewound) SKY_SETTLED_SITES.clear();
   // A hand that held the last world still does not hold this one.
   if (newWorld) restoreWorldSpin();
   if (newWorld && mobiusMap(st) && localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === null)
@@ -9322,11 +9336,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // Movement, search and paint all need the incoming map. Only patch an
   // index known to describe the previous snapshot in this same view.
   mobiusSync(st);
-  const reuse = !newWorld && !viewChanged && st !== state && indexedTiles === state.map.tiles;
+  const reuse = !newWorld && !rewound && !viewChanged && st !== state && indexedTiles === state.map.tiles;
   TMAP = nextTileIndex(TMAP, reuse ? indexedTiles : null, st.map.tiles);
   indexedTiles = st.map.tiles;
   if (!viewChanged) {
-    animateDiff(sameWorld ? state : null, st);
+    animateDiff(sameWorld && !rewound ? state : null, st);
   } else {
     resetAnim();
     anim.moves.clear(); anim.floats.length = 0; anim.sparks.length = 0;
@@ -9365,6 +9379,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   syncLiveClock(st, newWorld);
   updateSpecPauseButtons();
   if (SPEC) updatePaceControl(st);
+  syncTurnSeek(st);
   updateBetweenGameCountdownControl(st);
   syncAlwaysPlayOn(st);
   // An observation has arrived, so the seat is no longer a guess and the
@@ -9412,7 +9427,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // Tactics world counts down in 3s unless the viewer has picked an
     // interval by hand.
     applyBetweenGameCountdownDefault(tactics);
-    // And Max Speed: a Tactics world opens at 2 turns/s, a full game at
+    // And the speed ceiling: a Tactics world opens at 2 turns/s, a full game at
     // whatever the viewer's own pace is.
     applyWorldPaceDefault(tactics);
     const majors = st.players.filter(p => !p.is_minor && !p.is_barbarian).length;
@@ -18252,10 +18267,13 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
     },
     center(tileKey) {
       const cell = PLANET?.cells.get(tileKey);
+      return this.standing(cell, cell && cell.frameStamp !== stamp && projectCenter ? TMAP.get(tileKey) : null);
+    },
+    // The same for a caller that holds the cell and its tile (`planetUnitGrounds`).
+    standing(cell, tile) {
       if (!cell) return undefined;
       if (cell.frameStamp === stamp) return cell.frameEntry ?? undefined;
-      const tile = projectCenter ? TMAP.get(tileKey) : null;
-      if (!tile) return undefined;
+      if (!projectCenter || !tile) return undefined;
       const center = this.centerOf(cell);
       if (!center) return undefined;
       const entry = cell.centerEntry || (cell.centerEntry = {cell, tile:null, center:null, inradius:undefined, _stamp:0, _calc:null});
@@ -18266,6 +18284,21 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
       return entry;
     },
   };
+}
+
+// The cell and the tile under each unit of a list, in the list's order. A turn's
+// units stand still under its pictures while the globe turns, and each was looked
+// up in two maps, by a string made for it, in every one of them.
+let planetUnitGroundsOf = {units: null, planet: null, tiles: null, cells: [], stands: []};
+function planetUnitGrounds(units) {
+  const held = planetUnitGroundsOf;
+  if (held.units === units && held.planet === PLANET && held.tiles === indexedTiles) return held;
+  const cells = new Array(units.length), stands = new Array(units.length);
+  for (let i = 0; i < units.length; i++) {
+    const tileKey = key(units[i].pos);
+    cells[i] = PLANET?.cells.get(tileKey); stands[i] = TMAP.get(tileKey);
+  }
+  return planetUnitGroundsOf = {units, planet: PLANET, tiles: indexedTiles, cells, stands};
 }
 
 // ------------------------------------------------------------- the sky beyond
@@ -19753,8 +19786,8 @@ if (skyNavLadder) {
 
 // How much of the picture is space rather than surface: 0 while the globe still
 // fills the stage, 1 once it is a marble among others.
-function skyDepth(radius) {
-  return Math.max(0, Math.min(1, (SKY_SURFACE - radius) / (SKY_SURFACE - skyOpenRadius())));
+function skyDepth(radius, start = SKY_SURFACE) {
+  return Math.max(0, Math.min(1, (start - radius) / (start - skyOpenRadius())));
 }
 // Who has finished what. A project is permanent, so this is the standing state
 // of the sky rather than anything that happened this turn.
@@ -19856,9 +19889,10 @@ function skyLabelRank(body) {
 // span the neighbourhood fades in.
 let SKY_STAR_BUCKETS = null;
 function drawSkyStars(depth, radius) {
+  // Zooming out shrinks the projected neighbourhood. Fade the backdrop as
+  // its radius falls from twice the visible span to one span.
   const bubble = SKY_BUBBLE_LY * LIGHT_YEAR * radius;
-  const real = knowsNeighbourhood() ? skyFade(bubble, 22, 120) : 0;
-  const shown = depth * (1 - real);
+  const shown = knowsNeighbourhood() ? depth * skyFade(bubble / skyStageSpan(), 1, 2) : depth;
   if (shown <= .01) return;
   if (!SKY_STAR_BUCKETS) {
     SKY_STAR_BUCKETS = [.275, .425, .575, .725].map(alpha => ({alpha, stars: []}));
@@ -24657,13 +24691,13 @@ function retirePlanetEffects(now) {
   if (anim.strike && now - anim.strike.t0 >= 220) anim.strike = null;
 }
 // The globe and its unfolded net share the flag, glyph and selection ink.
-function drawPlanetUnitFlag(unit, x, y, r, outline) {
-  const style = civ6UnitFlagStyle(unit);
+// `style` and `type` are the unit's own but on a flag too small to show them (`UNIT_FLAG_SPECK`).
+function drawPlanetUnitFlag(unit, x, y, r, outline, style = civ6UnitFlagStyle(unit), type = unit.type) {
   const tokenInk = unitTokenInk(unit.owner);
   drawStrategicUnitCounter(x, y, r, style, pcol(unit.owner),
                            sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
   const seat = strategicUnitGlyphSeat(x, y, r, style);
-  drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+  drawUnitPictogram(type, seat.x, seat.y, seat.size, tokenInk);
   return style;
 }
 function drawPlanetCityStamp() { return false; }
@@ -24735,7 +24769,8 @@ function drawPlanetMap() {
   // chart is a sheet, not a ball in space: nothing of the sky — stars here,
   // and the bodies, orbits, satellites and launches in `drawPlanetSky` — is
   // ever painted over or around it.
-  const depth = skyDepth(radius);
+  // Start the background stars a little before the scale appears at 96px.
+  const depth = skyDepth(radius, 120);
   if (depth > 0 && !camera.chart) drawSkyStars(depth, radius);
 
   // Everything that belongs to the Earth is painted through one camera. On a
@@ -24971,14 +25006,15 @@ function drawPlanetMap() {
   const showEffects = planetEffectsShown();
   const planetUnitStacks = strategicUnitStackSlots(visibleUnits, showEffects ? now : null);
   const unitPad = Math.max(120, radius * (PLANET?.reach || .05) * 2.5);
-  for (const unit of visibleUnits) {
-    const tileKey = key(unit.pos);
-    const hit = cellByKey.center ? cellByKey.center(tileKey) : cellByKey.get(tileKey);
+  const grounds = cellByKey.standing ? planetUnitGrounds(visibleUnits) : null;
+  for (let i = 0; i < visibleUnits.length; i++) {
+    const unit = visibleUnits[i];
+    const hit = grounds ? cellByKey.standing(grounds.cells[i], grounds.stands[i]) : cellByKey.get(key(unit.pos));
     if (!hit || hit.center.z < (onSheet ?? .025)) continue;
     const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
     const wx = walking?.x ?? hit.center.x, wy = walking?.y ?? hit.center.y;
     if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;
-    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(tileKey);
+    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(key(unit.pos));
     if (!cell) continue;
     const outline = sel?.id === unit.id ? 2.3 : 1.2;
     const inradius = planetCellInradius(cell);
@@ -24995,7 +25031,7 @@ function drawPlanetMap() {
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
-    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
+    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(key(unit.pos))) : null;
     // What the page's canvas holds lies over all the overlay draws, so a unit on
     // a wonder, a name or a plate that may be there is painted there after it,
     // with all of its stack; so is a stack whose health bars carry figures.
@@ -26943,7 +26979,7 @@ function victoryMeter(victory, metric, progress) {
     // The launch dots are a useful checklist before the expedition leaves.
     // Once it has, leaving all four lit makes an active race look frozen. The
     // host's World Rankings points now give this half a real moving meter.
-    const race = done >= launches
+    const race = expeditionLaunched(metric)
       ? `<span class="victory-half">${bar(100 * (+metric.distance || 0) / distanceTarget)}</span>`
       : `<span class="victory-dots">${dots}</span>`;
     return `<div class="victory-meter split"><span class="victory-half">` +
@@ -26964,7 +27000,7 @@ function victoryValue(victory, metric) {
     // The launches are the dots beside this number, so the number itself is
     // the tree they all wait on — until the last ship is away and the only
     // thing left moving is the distance to the exoplanet.
-    return metric.projects >= metric.project_target
+    return expeditionLaunched(metric)
       ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
       : `${metric.techs || 0}/${metric.tech_total || 0}`;
   }
@@ -26991,12 +27027,23 @@ function victoryTrackerSubheading(victory) {
   return `Turns: ${reportedTurn()}/${turnCapLabel()}`;
 }
 
+// Only the four-launch race ends with an expedition. The five-launch race
+// ends on Mars. Distance can still be zero on the launch turn.
+function expeditionLaunched(metric) {
+  return (+metric.project_target || 4) === 4 && +metric.projects >= 4;
+}
+
+function expeditionRate(metric) {
+  return Number.isFinite(metric.speed) && metric.speed >= 0 ? compactStat(metric.speed) : "";
+}
+
 function victoryTrackerStats(victory, metric) {
   if (victory === "science") {
-    const target = +metric.project_target || 4;
-    return +metric.projects >= target
-      ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
-      : `${metric.projects || 0}/${target}`;
+    if (!expeditionLaunched(metric)) return `${metric.projects || 0}/${+metric.project_target || 4}`;
+    const rate = expeditionRate(metric);
+    if (!rate) return victoryValue(victory, metric);
+    return `<span class="victory-rate">${rate}LYpT</span> ` +
+      `${compactStat(metric.distance)}<span class="victory-target">/${compactStat(metric.distance_target)}</span>ly`;
   }
   const share = victory === "domination" ? victoryCityShare(metric)
     : victory === "religious" ? victoryReligionCityShare(metric) : "";
@@ -27042,12 +27089,10 @@ function victoryDescription(victory, metric, team = false) {
   if (victory === "science") {
     const tree = `${metric.techs || 0} of ${metric.tech_total || 0} technologies researched`;
     const launches = `${metric.projects || 0} of ${metric.project_target || 4} space-race missions launched`;
-    if (metric.projects >= metric.project_target) {
-      const speed = Number(metric.speed);
-      const rate = Number.isFinite(speed)
-        ? ` · ${compactStat(Math.max(0, speed))} light-years per turn`
-        : "";
-      return `${tree} · ${compactStat(metric.distance)} of ${compactStat(metric.distance_target)} light-years travelled${rate}`;
+    if (expeditionLaunched(metric)) {
+      const rate = expeditionRate(metric);
+      return `${tree} · ${compactStat(metric.distance)} of ${compactStat(metric.distance_target)} light-years travelled` +
+        (rate ? ` · ${rate} light-years per turn` : "");
     }
     return `${tree} · ${launches}`;
   }
@@ -27351,18 +27396,6 @@ function hudTurnPlate() {
   // is played at (operator 2026-10-14: "Difficulty/Speed: Lv 6 / Online"),
   // read off the host game's export like its speed.
   const liveLevel = livePause.available ? difficultyLevel(state.difficulty) : null;
-  const paceSelect = document.getElementById("specspeed");
-  const paceOption = paceSelect?.selectedOptions[0];
-  const watchPace = SPEC ? paceOption?.textContent.trim() || "Max" : "Manual";
-  const watchPaceOptions = SPEC && paceSelect
-    ? [...paceSelect.options].map(option =>
-        `<option value="${escapeAttr(option.value)}"${option.value === paceOption?.value ? " selected" : ""}>` +
-        `${escapeAttr(option.textContent.trim())}</option>`).join("")
-    : "";
-  const watchPaceValue = SPEC
-    ? `<span class="turn-pace-choice"><select data-hud-pace title="Change max speed" ` +
-      `aria-label="Max speed">${watchPaceOptions}</select><span class="turn-pace-caret" aria-hidden="true">⌄</span></span>`
-    : `<b>${watchPace}</b>`;
   // The map first, as the lobby names it: how many civilizations were dealt
   // and on which script ("4P Pangaea"). The dealt count includes the fallen.
   const dealtCivs = state.players.filter(p => !p.is_minor && !p.is_barbarian).length;
@@ -27443,7 +27476,6 @@ function hudTurnPlate() {
     : ``;
   const plateLabel = `${context}; ${ageLabel}; turn ${turn} of ${turnCap}; ` +
     (liveTime ? `live time ${liveTime.spoken}; ` : ``) +
-    `max speed ${watchPace}; ` +
     `map ${mapRowValue}; ` +
     (liveLevel ? `difficulty level ${liveLevel.level}, ${liveLevel.name}; ` : ``) +
     `game speed ${speedName}; ` +
@@ -27464,10 +27496,9 @@ function hudTurnPlate() {
     `<span>${label}</span><b>${escapeAttr(value)}</b></div>` +
     (record ? `<div class="turn-mode-record" title="${escapeAttr(title)}"><b>${escapeAttr(record)}</b></div>` : ``);
   // The stopwatch is the plate's own top section, above the age (operator
-  // 2026-10-14). Max Speed sits directly under it (2026-11-09, restored after
-  // a 2026-11-15 detour under the counter), then the map, level and speed,
-  // game settings too (2026-11-24: "should be more highly visible"). Mode and
-  // POV stay below the turn counter.
+  // 2026-10-14), then the map, level and speed, which are game settings
+  // (2026-11-24: "should be more highly visible"). Mode and POV stay below the
+  // turn counter. The speed ceiling stands in the deck (2026-12-30).
   return `<section class="victory-turn${liveTimeText !== null ? " has-live-time" : ""}" ` +
     `title="${escapeAttr(context)}" aria-label="${escapeAttr(plateLabel)}">` +
     hudFoldButton("turnplate", "turn box", "turn-plate-fold") +
@@ -27477,7 +27508,6 @@ function hudTurnPlate() {
         `<b><span data-live-time>${liveTimeText}</span>` +
         `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`
       : ``) +
-    `<div class="turn-setting turn-pace-line"><span>Max Speed:</span>${watchPaceValue}</div>` +
     `<div class="turn-setting turn-setup-line" title="${escapeAttr(setupTitle)}"><b>${escapeAttr(setupLine)}</b></div>` +
     `<span class="turn-era">${ageLabel}</span>` +
     `<div class="${turnCountClasses}"><span class="turn-label">Turn</span>` +
@@ -28349,7 +28379,7 @@ function drawPlayerHud() {
   // open snaps the menu shut before a pick can land. Hold the repaint while
   // that select is focused; the ribbon's focusout listener catches it up.
   if (html === hudHtml || hudLayoutGesture?.name === "players" || playerHudColumnGesture
-      || playerHudReorderGesture || hudPaceHeldOpen()) {
+      || playerHudReorderGesture || hudFogHeldOpen()) {
     reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
     return;
   }
@@ -28749,22 +28779,17 @@ hudRibbon.addEventListener("change", ev => {
   const fog = ev.target.closest?.("[data-hud-fog]");
   if (fog) {
     chooseTacticsFog(fog.value === "1");
+    // The pick has landed, so nothing is holding the menu open any more —
+    // release the focus hold so the standings resume repainting immediately
+    // rather than staying frozen until the viewer happens to click elsewhere.
     fog.blur();
-    return;
   }
-  const pace = ev.target.closest?.("[data-hud-pace]");
-  if (!pace) return;
-  chooseWatchPace(pace.value);
-  // The pick has landed, so nothing is holding the menu open any more —
-  // release the focus hold so the standings resume repainting immediately
-  // rather than staying frozen until the viewer happens to click elsewhere.
-  pace.blur();
 });
-// Focus on the watch-pace select holds the standings repaint (drawPlayerHud)
+// Focus on the fog select holds the standings repaint (drawPlayerHud)
 // so the open menu's anchor survives the next snapshot. The moment focus
 // leaves it, paint whatever those held snapshots changed.
 hudRibbon.addEventListener("focusout", ev => {
-  if (ev.target.closest?.("[data-hud-pace], [data-hud-fog]") && state) drawPlayerHud();
+  if (ev.target.closest?.("[data-hud-fog]") && state) drawPlayerHud();
 });
 hudRibbon.addEventListener("mousedown", ev => {
   if (ev.button !== 0) return;
@@ -32680,7 +32705,7 @@ function geneChipHtml(gene) {
       (typeof gene.p_helps === "number" ? ` · ${gene.p_helps}% likely to help` : "") +
       (typeof gene.rank === "number" ? ` · ranked #${gene.rank}` : ""));
   }
-  if (gene.armed) facts.push("off by default; we turned it on for games of the real Civilization VI");
+  if (gene.armed) facts.push("off by default; CIVVIS turns it on for games of the real Civilization VI");
   const helps = typeof gene.p_helps === "number" ? gene.p_helps >= 90 : gene.verdict === "helps";
   const cls = gene.armed ? " armed" : helps ? " helps" : gene.verdict === "hurts" ? " hurts" : "";
   const figure = effect === null ? "" : `<small>${signed(effect)}</small>`;
@@ -32737,7 +32762,7 @@ function drawGeneProgram() {
   sum.title = `${inForce.length} ${inForce.length === 1 ? "gene is" : "genes are"} steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
-      `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
+      `Prince self-play results. CIVVIS turns on ${armed.length} more for real Civ VI games.`
     : `Each gene is one named rule. ${base.length} are playing here, most chosen by Prince self-play results.`;
   const unit = `Win-rate points: how much more often players with the gene on won` +
     (seats ? `, over ${seats.toLocaleString("en-US")} players in self-play games at Prince (six CIVVIS players a game, no Firaxis AI)` : "") +
@@ -38363,6 +38388,9 @@ function drawTurnButton() {
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
     : "Next turn";
   button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
+  // Nothing is left to order: the browser build plays the rivals' turn on a copy
+  // of its engine meanwhile (`beta/shim.js`, "the next turn, played ahead").
+  if (!next) window.civvisTurnReady?.(orderBody({action: {type: "end_turn"}}));
 }
 
 // ---------------------------------------------------------- action corner
@@ -38521,6 +38549,17 @@ function settlerAsleepWithNoCity() {
   return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
 }
 function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
+// The corner's height, once its words may have changed. Reading it lays the page
+// out, and the corner is painted four times for one press of Next turn. Where the
+// panels are watched (`cornersWatched`, by a ResizeObserver) a height that changed
+// is published before the next paint anyway, so it is read here only while none is
+// published: a panel shown again at the size it had gives the watcher nothing to say.
+let cornersWatched = false;
+function publishActionHeight(panel) {
+  const area = document.getElementById("maparea");
+  if (cornersWatched && area && parseFloat(area.style.getPropertyValue("--solo-action-height")) > 0) return;
+  publishSoloHeight(panel, "--solo-action-height");
+}
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38563,7 +38602,7 @@ function paintActionCorner() {
     : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
   panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
-  publishSoloHeight(panel, "--solo-action-height");
+  publishActionHeight(panel);
 }
 function advanceTurn(force = false) {
   if (!state || SPEC || turnAdvancePending) return;
@@ -38957,8 +38996,8 @@ function cycleUnit(step) {
 // Civilization VI's own key map, for the seat a person is holding.
 //
 // The operator asked for a deliberately small fixed map, and that is what a
-// *spectator* still gets: the lenses, the map tack, the overlays and the
-// fullscreen chart, marked `spectator` below. Watching a simulation there is
+// *spectator* still gets: the turn arrows and the lenses, map tack, overlays
+// and fullscreen chart marked `spectator` below. Watching a simulation there is
 // nothing to fortify and no turn to end, so a long map there would be a list
 // of keys that do nothing.
 //
@@ -39011,11 +39050,9 @@ const CIVVIS_SHORTCUTS = [
   {id: "NextCity", key: "]", run: () => cycleCity(1)},
   {id: "PrevCity", key: "[", run: () => cycleCity(-1)},
   {id: "CapitalCity", key: "\\", run: () => goToCapital()},
-  // The arrows were this client's city pair before the rest of the map
-  // arrived, and `docs/CIV6_KEYBINDINGS.md` has published them for months.
-  // They stay beside the bracket pair rather than being taken away.
-  {id: "PreviousCity", key: "ArrowLeft", run: () => cycleCity(-1)},
-  {id: "NextCityArrow", key: "ArrowRight", run: () => cycleCity(1)},
+  // The arrows step through turns while watching and cities while playing.
+  {id: "PreviousCity", key: "ArrowLeft", seek: -1, run: () => cycleCity(-1)},
+  {id: "NextCityArrow", key: "ArrowRight", seek: 1, run: () => cycleCity(1)},
   // ---- the screens behind the launch bar --------------------------------
   {id: "ToggleTechTree", key: "t", run: () => openTree("techs")},
   {id: "ToggleCivicsTree", key: "c", run: () => openTree("civics")},
@@ -39102,6 +39139,14 @@ document.addEventListener("keydown", ev => {
 
   const binding = bindingFor(ev);
   if (binding) {
+    if (SPEC && binding.seek) {
+      if (!state?.trail || ev.defaultPrevented || ev.isComposing || document.activeElement?.isContentEditable) return;
+      const button = document.querySelector(`#seek-row button[data-seek="${binding.seek}"]`);
+      if (!button || button.disabled) return;
+      ev.preventDefault();
+      if (!ev.repeat) button.click();
+      return;
+    }
     if ((SPEC || debuggerView() || window.civvisSeatLookOnly) && !binding.spectator) return;
     // The arrows scroll a page by default; the board owns its selected keys.
     ev.preventDefault();
@@ -39392,6 +39437,7 @@ syncAutoplayLabel();
     const element = document.getElementById(id);
     if (element) corner.observe(element);
   }
+  cornersWatched = !!corner;
 }
 document.getElementById("tradebtn").onclick = () => openTrade();
 // The setup/Civilization VI controller lives in app_setup.js. It remains a

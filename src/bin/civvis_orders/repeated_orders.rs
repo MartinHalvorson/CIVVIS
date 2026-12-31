@@ -44,6 +44,10 @@ pub(super) fn drop_repeated_orders(
                     .find(|own| own.id == unit)
                     .and_then(|own| own.attacks_remaining)
             });
+        if state.seat.no_barbarians == Some(true) && !state.hostiles.is_empty() {
+            let held = hold_civilians_for_visible_raiders(state, orders);
+            dropped("civilian_waits_for_clear", held, ", ");
+        }
         dropped("attack_sent_this_turn", attacks, "; ");
     }
     if ai.purchases_and_founds_go_once_a_turn_enabled() {
@@ -55,6 +59,41 @@ pub(super) fn drop_repeated_orders(
         dropped("purchase_on_unpaid_board", purchases, "; ");
         dropped("found_sent_this_turn", founds, "; ");
     }
+}
+
+/// A shot can fall short and an attack can be withheld above. Wait for
+/// the host to show the raider gone before walking a civilian onto its
+/// tile or doing work there. The attack itself still goes through.
+fn hold_civilians_for_visible_raiders(
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+) -> Vec<String> {
+    let mut held = std::collections::BTreeSet::new();
+    orders.retain(|order| {
+        if order.kind != "unit" {
+            return true;
+        }
+        let Some(id) = order.subject else {
+            return true;
+        };
+        if held.contains(&id) {
+            return false;
+        }
+        if order.verb.as_deref() == Some("MOVE_TO")
+            && own_unit(state, id)
+                .is_some_and(|u| matches!(u.kind.as_str(), "UNIT_BUILDER" | "UNIT_SETTLER"))
+            && state.hostiles.iter().any(|u| {
+                order.pos == Some((u.x, u.y))
+                    && (u.combat > 0.0 || u.ranged > 0.0)
+                    && !mirror::hostile_is_free_cities(state, u)
+            })
+        {
+            held.insert(id);
+            return false;
+        }
+        true
+    });
+    held.into_iter().map(|id| id.to_string()).collect()
 }
 
 /// Drop every FORTIFY for a unit that has moved or fought this turn, and return
@@ -116,3 +155,7 @@ fn drop_fortify_after_a_move(
     });
     units
 }
+
+#[cfg(test)]
+#[path = "repeated_orders/tests.rs"]
+mod tests;

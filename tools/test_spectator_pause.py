@@ -38,6 +38,7 @@ const assert = require('node:assert/strict');
 const SPEC = true, newSimulationBusy = false;
 const noop = () => {}, syncLiveClockRun = noop, paintLiveClock = noop;
 const updateSpecPauseButtons = noop, reportSpecStatus = noop, cancelFinaleCountdown = noop;
+const TURN_SEEK = {step: null}, stopTurnSeek = () => false, rewound = false;
 const readSetting = () => 'ai_sim', gameFinished = s => s.finished, newSimulationPayload = () => ({});
 let specPaused = false, state = {seed: 1, turn: 6, paused: false};
 const requests = [];
