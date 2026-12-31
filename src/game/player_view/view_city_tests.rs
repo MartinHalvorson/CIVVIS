@@ -76,7 +76,10 @@ fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
                 let taker = (owner + 1 + rng.below(3)) % 4;
                 if game.players[taker].alive {
                     game.capture_city(city, taker);
-                    if rng.below(3) == 0 && game.do_raze_city(taker, city).is_ok() {
+                    if cities.len() > 1
+                        && rng.below(3) == 0
+                        && game.do_raze_city(taker, city).is_ok()
+                    {
                         razed += 1;
                     } else {
                         game.do_keep_city(taker, city).unwrap();
