@@ -80,7 +80,10 @@ function score(d) {
   }
   line(925,292,995,muted,10);
   if (closing) text(960,432,d.result,43,colors[sides.indexOf(d.winner)],800,"center",1680);
-  else text(960,429,"•",29,quiet);
+  else if (rec) {                          // without a record the card's middle names them
+    text(960,416,d.map,29,muted,700,"center",400);
+    text(960,452,d.turns+" turns",29,muted,700,"center",400);
+  }
   line(left,486,right);
   if (!rec) {
     text(960,672,d.roster.length+" civilizations   ·   "+d.map+"   ·   "+d.turns+" turns",48);
