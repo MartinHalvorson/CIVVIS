@@ -537,7 +537,7 @@ fn steps_to_the_colosseum(game: &Game, seat: usize) -> Vec<(&'static str, u32)> 
     }
     for cid in game.player_city_ids(seat) {
         let city = &game.cities[&cid];
-        if (city.districts).contains_key("entertainment_complex") {
+        if (city.districts).contains_key(civvis::name!("entertainment_complex")) {
             done.push(("col:complex", game.turn));
         }
         if city.buildings.contains(&civvis::name!("arena")) {
