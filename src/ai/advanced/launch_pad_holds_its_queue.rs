@@ -229,6 +229,7 @@ impl AdvancedAi {
             }
         }
         self.redirect_science_waste_queues(g, pid, plan);
+        self.x_sprint(g, pid, plan);
     }
 
     /// Whether a freshly queued (`invested == 0`) head item chosen by the

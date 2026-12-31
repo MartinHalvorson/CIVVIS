@@ -152,8 +152,9 @@ impl AdvancedAi {
         {
             return Vec::new();
         }
-        let unseen = Self::unseen_met_rivals(g, pid);
-        let located = BasicAi::under_charted_majors(g, pid).saturating_sub(unseen);
+        let unseen = self.x_unseen_seekers(g, pid);
+        let located = BasicAi::under_charted_majors(g, pid)
+            .saturating_sub(Self::unseen_met_rivals(g, pid));
         if unseen + located == 0 {
             self.rival_seekers.borrow_mut().clear();
             return Vec::new();
@@ -272,6 +273,10 @@ impl AdvancedAi {
         Self::seeker_border_lead(g, pid, uid, &threats)
             .map(|goal| (goal, true))
             .or_else(|| {
+                self.x_gap_goal(g, pid, uid, true, open)
+                    .map(|goal| (goal, false))
+            })
+            .or_else(|| {
                 self.far_shore_goal(g, pid, uid, &threats)
                     .map(|goal| (goal, false))
             })
@@ -324,7 +329,7 @@ impl AdvancedAi {
         }
         // The first seekers are the unseen rivals'; the rest chart beside a
         // known city of a rival short of its majority.
-        let unseen = Self::unseen_met_rivals(g, pid);
+        let unseen = self.x_unseen_seekers(g, pid);
         let goal = seekers
             .iter()
             .position(|seeker| *seeker == uid)

@@ -10239,6 +10239,8 @@ mod charge_spent_at_the_gate;
 mod chase_every_boost;
 /// `chemistry-before-the-rocket`: see `advanced/chemistry_before_the_rocket.rs`.
 mod chemistry_before_the_rocket;
+mod x_gap_search;
+mod x_research;
 
 mod builder_policy;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
@@ -17778,10 +17780,12 @@ impl AdvancedAi {
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
-        if !matches!(
-            plan.strategy,
-            GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) || (below_modelled_floor && g.host_purchasable.is_empty())
+        if !(self.x_faith_arms(g, pid)
+            || matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            ))
+            || (below_modelled_floor && g.host_purchasable.is_empty())
         {
             return false;
         }
@@ -17807,10 +17811,12 @@ impl AdvancedAi {
     ) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
-        if !matches!(
-            plan.strategy,
-            GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) || (below_modelled_floor && g.host_purchasable.is_empty())
+        if !(self.x_faith_arms(g, pid)
+            || matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            ))
+            || (below_modelled_floor && g.host_purchasable.is_empty())
         {
             return false;
         }

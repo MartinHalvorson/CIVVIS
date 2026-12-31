@@ -161,7 +161,8 @@ impl<'a> Table<'a> {
             pinned: pinned_seats(profile.players, game, &profile.field),
             kind: batch_rival_mode_kind(profile.faithful, profile.oldguard, seed),
             rhai_live: rival_mod.is_some_and(fights_as_live_rhai),
-            rhai_moods: rival_mod == Some(RHAI_MOODS),
+            // EXPERIMENT, arm 265: the ten-player table with friendships.
+            rhai_moods: rival_mod == Some(RHAI_MOODS) || matches!(profile.turns, 265 | 266),
             rhai_sieges: rival_mod == Some(RHAI_SIEGES),
         }
     }
@@ -368,6 +369,9 @@ impl<'a> Table<'a> {
             give_genes(tags, &mut ai);
         }
         plan.give(&mut ai);
+        if self.profile.turns != 257 {
+            ai.x_set_key(auto_arm_key(self.seed, index), self.profile.turns);
+        }
         if let Some(&permille) = AUTO_ARMS_OFF.get() {
             ai.set_auto_arms_off(auto_arm_key(self.seed, index), permille);
         }
@@ -491,7 +495,11 @@ impl<'a> Table<'a> {
     fn pace(&self, seating: &Seating) -> rival_war_pace::Pace {
         let deity = self.difficulty == "deity";
         rival_war_pace::Pace {
-            pct: self.profile.rival_war_pace.unwrap_or(0),
+            // The moods' own fit stands at 100, the plain hazard's at 560.
+            pct: match self.profile.rival_war_pace.unwrap_or(0) {
+                pct if matches!(self.profile.turns, 265 | 266) => pct * 100 / 560,
+                pct => pct,
+            },
             walls_pct: self.profile.rival_walls,
             seed: self.seed,
             targets: seating.measured.clone(),

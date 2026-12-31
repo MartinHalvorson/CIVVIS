@@ -543,6 +543,11 @@ impl BasicAi {
         if let Some(goal) = self.held_explore_goal(g, pid, uid, dry_only, spoiled) {
             return Some(goal);
         }
+        // EXPERIMENT, arm 258: see `advanced/x_gap_search.rs`.
+        if let Some(goal) = advanced::AdvancedAi::x_scout_gap(g, pid, uid) {
+            self.commit_to_explore(g, uid, goal);
+            return Some(goal);
+        }
 
         let island = self.explorer_home_landmass(g, pid, uid, dry_only);
         let reserved = reserved.unwrap_or_else(|| self.reserved_explore_goals(g, pid, uid));

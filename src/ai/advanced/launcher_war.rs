@@ -322,9 +322,10 @@ impl AdvancedAi {
         self.launcher_war_ignores_the_edge
             && g.victory_conditions.science
             && Self::science_denial_stages(g, rival) >= LAUNCHER_WAR_STAGES
-            && !g.players[rival]
-                .science_projects
-                .contains("exoplanet_expedition")
+            && (self.x_set("war_on_a_ship")
+                || !g.players[rival]
+                    .science_projects
+                    .contains("exoplanet_expedition"))
             && !Self::standing_pads(g, pid, rival).is_empty()
             && !Self::our_cities_falling(g, pid)
             && g.military_power(pid)

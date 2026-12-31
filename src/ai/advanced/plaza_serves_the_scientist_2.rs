@@ -194,7 +194,12 @@ impl AdvancedAi {
     }
 
     fn plaza_lane_plan(&self, g: &Game, pid: usize, is_district: bool) -> Option<PlazaLanePlan> {
-        let own = self.plaza_lane_plan_of_its_own(g, pid, is_district);
+        let mut own = self.plaza_lane_plan_of_its_own(g, pid, is_district);
+        if self.x_chapel() {
+            if let Some(lane) = own.as_mut() {
+                lane.tiers = FAITH_PLAZA_TIERS;
+            }
+        }
         if !self.ministry_serves_every_lane(g) {
             return own;
         }

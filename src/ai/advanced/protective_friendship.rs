@@ -359,7 +359,7 @@ impl AdvancedAi {
             return Some("faith-war-at-match-point-2: their faith threatens our religious veto");
         }
         // See `advanced/culture_leader_war.rs`.
-        if self.culture_leader_bars_pact(g, pid, other) {
+        if self.x_leader_bars_a_friend(g, pid, other) {
             return Some(
                 "they run away with the game or its Culture race, or have more bonuses than we do",
             );

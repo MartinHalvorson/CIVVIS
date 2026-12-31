@@ -1547,6 +1547,10 @@ pub(crate) const OBSOLETE_BUY_ERAS_BEHIND: usize = 2;
 
 #[derive(Clone)]
 pub struct BasicAi {
+    /// EXPERIMENT: this seat's key for its drawn choices.
+    pub x_key: Option<u64>,
+    /// EXPERIMENT: the factors drawn, when a batch does not draw them all.
+    pub x_only: Option<&'static [usize]>,
     minor: bool,
     barb: bool,
     /// Apply the default early-game barbarian response. The frozen
@@ -4216,6 +4220,8 @@ impl BasicAi {
 
     pub fn with_weights(w: Weights) -> BasicAi {
         BasicAi {
+            x_key: None,
+            x_only: None,
             minor: false,
             barb: false,
             barbarian_tactics: true,

@@ -434,6 +434,7 @@ impl AdvancedAi {
                     .contains(&crate::name!("scientific_theory")))
             && !science_war_needs_steel_or_defense;
         let modernization = (!culture_tourism_preempts_modernization
+            && !self.x_upgrade_waits(modernization_missing_steps)
             && !science_near_rocketry_preempts_modernization)
             .then_some(raw_modernization.map(Name::as_str))
             .flatten();
@@ -616,6 +617,7 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         self.city_defense_technology(g, pid, goals)
             .or_else(|| self.early_unlock_technology(g, pid, goals))
+            .or_else(|| self.x_labs_first(g, pid, plan))
             .or_else(|| self.war_technology(g, pid, plan, goals))
             .or_else(|| self.lane_technology(g, pid, goals))
             // Last, so no lane loses its own opening to it: a Campus building
@@ -807,7 +809,9 @@ impl AdvancedAi {
                 .is_some_and(|goal| g.rules.space_race_techs()[2..].contains(&goal));
         if post_moon_endgame_preempts {
             let air = goals.air.get_or_init(|| {
-                let surge = self.air_surge_research_goal(g, pid);
+                let surge = self
+                    .air_surge_research_goal(g, pid)
+                    .filter(|_| !(self.x_set("no_wing") && goals.objective == GrandStrategy::Science));
                 let ground = self.native_duel_ground_recovery_goal(g, pid, plan, surge);
                 AirResearch {
                     ground,
@@ -860,7 +864,9 @@ impl AdvancedAi {
         // of them turns the surge into a research plan that never
         // launches. See `advanced/air_surge.rs`.
         let air = goals.air.get_or_init(|| {
-            let surge = self.air_surge_research_goal(g, pid);
+            let surge = self
+                    .air_surge_research_goal(g, pid)
+                    .filter(|_| !(self.x_set("no_wing") && goals.objective == GrandStrategy::Science));
             let ground = self.native_duel_ground_recovery_goal(g, pid, plan, surge);
             AirResearch {
                 ground,

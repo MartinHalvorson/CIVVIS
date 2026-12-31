@@ -873,6 +873,7 @@ mod war_log;
 /// What fighting costs a people, and which cities pay it. See
 /// `game/war_weariness.rs`.
 mod war_weariness;
+mod x_merge;
 /// What Natural Wonders give the units that visit them. See
 /// `game/wonder_visits.rs`.
 mod wonder_visits;
@@ -17251,7 +17252,7 @@ impl Game {
                 let held = u32::try_from(launched_from)
                     .ok()
                     .and_then(|city| self.cities.get(&city))
-                    .is_some_and(|city| city.owner == pid);
+                    .is_some_and(|city| city.owner == pid && self.pad_counts(city));
                 f64::from(u8::from(held))
             }
             None => 1.0,
@@ -17270,7 +17271,7 @@ impl Game {
         }
         self.cities
             .values()
-            .filter(|city| city.owner == pid)
+            .filter(|city| city.owner == pid && self.pad_counts(city))
             .map(|city| (city, self.terrestrial_laser_stations_in(city)))
             .filter(|(city, stations)| *stations > 0 && self.city_is_powered_uncached(city))
             .map(|(_, stations)| stations)
@@ -17435,6 +17436,7 @@ impl Game {
                 return;
             }
             self.turn += 1;
+            self.x_merge();
             self.follow_live_yields();
             self.count_emissions();
             self.process_deforestation();

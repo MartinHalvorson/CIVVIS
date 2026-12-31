@@ -1728,6 +1728,21 @@ const LIVE_BAND_GAME_TURN: u32 = 60;
 const MAHABODHI_TEMPLE: &str = "mahabodhi_temple";
 
 /// The player whose city holds `wonder`, or `None` when none stands.
+/// EXPERIMENT: living majors other than `pid` for which `test` holds, given how many of
+/// their cities stand on ground `pid` has explored and how many they have.
+fn x_majors_known_by(game: &Game, pid: usize, test: impl Fn(usize, usize) -> bool) -> usize {
+    let explored = &game.players[pid].explored;
+    let majors = game.players.iter();
+    majors
+        .filter(|other| other.id != pid && other.alive && other.is_major())
+        .filter(|other| {
+            let theirs = || game.cities.values().filter(|city| city.owner == other.id);
+            let known = theirs().filter(|city| explored.contains(&city.pos)).count();
+            test(known, theirs().count())
+        })
+        .count()
+}
+
 fn wonder_owner(game: &Game, wonder: &str) -> Option<usize> {
     game.cities
         .values()
@@ -1770,8 +1785,8 @@ const LIVE_PACE_GAME_TURN: u32 = 150;
 /// ⭐ THE TRACE MARKS (`--trace`, 2026-10-31), in raw game turns: the turns
 /// the live fidelity census reads a rival at (`events.jsonl` `kind: "state"`
 /// rows, first frame of the turn), plus the decades between them.
-const TRACE_TURNS: [u32; 15] = [
-    10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200, 225,
+const TRACE_TURNS: [u32; 17] = [
+    10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 125, 140, 150, 175, 200, 225,
 ];
 
 /// One major's economy at one [`TRACE_TURNS`] mark: what the live seat's
@@ -1838,6 +1853,38 @@ struct TraceSample {
     /// with more than 4 surplus food: the growth the ceiling holds back. Live
     /// Deity Online reads 59% of city-turns t30-100 within 2, and 54% of
     /// those over +4 food (11-04). Absent in older batches.
+    /// EXPERIMENT: Universities, Research Labs, Chemistry known, and the cost of the
+    /// known technologies that do not lead to it.
+    /// Charges on Missionaries and Apostles, living majors none of whose cities is known,
+    /// and those fewer than half of whose cities are.
+    #[serde(default)]
+    spread_left: i64,
+    /// Whether Religious Orders is in the deck.
+    holds_orders: bool,
+    #[serde(default)]
+    unseen_majors: usize,
+    #[serde(default)]
+    short_majors: usize,
+    #[serde(default)]
+    race_techs: usize,
+    #[serde(default)]
+    launches: usize,
+    #[serde(default)]
+    light: f64,
+    #[serde(default)]
+    grants: usize,
+    #[serde(default)]
+    env_all: i64,
+    #[serde(default)]
+    env_sci: i64,
+    #[serde(default)]
+    unis: usize,
+    #[serde(default)]
+    labs: usize,
+    #[serde(default)]
+    chem: bool,
+    #[serde(default)]
+    off_path: f64,
     #[serde(default)]
     near_housing: usize,
     #[serde(default)]
@@ -1980,6 +2027,43 @@ impl TraceSample {
                     .count()
             }),
             walled,
+            holds_orders: g.players[pid].policies.iter().any(|card| *card == "religious_orders"),
+            spread_left: g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid)
+                .filter(|unit| matches!(unit.kind.as_str(), "missionary" | "apostle"))
+                .map(|unit| i64::from(unit.charges))
+                .sum(),
+            unseen_majors: x_majors_known_by(g, pid, |known, _| known == 0),
+            short_majors: x_majors_known_by(g, pid, |known, all| known < all / 2 + 1),
+            race_techs: ["rocketry", "satellites", "nanotechnology", "smart_materials", "offworld_mission"]
+                .iter()
+                .filter(|tech| g.players[pid].techs.contains(&civvis::name::Name::new(tech)))
+                .count(),
+            launches: g.players[pid].science_projects.len(),
+            light: g.science_victory_points(pid),
+            grants: cities
+                .iter()
+                .filter(|cid| {
+                    matches!(g.cities[cid].queue.first(), Some(civvis::game::Item::Project { project })
+                        if *project == "campus_research_grants")
+                })
+                .count(),
+            env_all: x_envoys(g, pid, None),
+            env_sci: x_envoys(g, pid, Some("scientific")),
+            unis: x_count(g, &cities, "university"),
+            labs: x_count(g, &cities, "research_lab"),
+            chem: g.players[pid].techs.contains(&civvis::name!("chemistry")),
+            off_path: {
+                let road = g.rules.tech_ancestors.get("chemistry");
+                let leads = |tech: &civvis::name::Name| {
+                    *tech == civvis::name!("chemistry")
+                        || road.is_some_and(|all| all.iter().any(|node| *node == tech.as_str()))
+                };
+                let techs = g.players[pid].techs.iter();
+                techs.filter(|tech| !leads(tech)).map(|tech| g.rules.techs[tech].cost).sum()
+            },
             near_housing,
             near_housing_fed,
             units_killed: Some(g.combat_ledger(pid).units_killed),
@@ -11616,6 +11700,20 @@ mod tests {
             cities_following: 0,
             majors_following: 0,
             walled: 0,
+            spread_left: 0,
+            holds_orders: false,
+            unseen_majors: 0,
+            short_majors: 0,
+            race_techs: 0,
+            launches: 0,
+            light: 0.0,
+            grants: 0,
+            env_all: 0,
+            env_sci: 0,
+            unis: 0,
+            labs: 0,
+            chem: false,
+            off_path: 0.0,
             near_housing: 0,
             near_housing_fed: 0,
             units_killed: Some(3),
@@ -13521,4 +13619,21 @@ mod tests {
         assert!(mask_report(&plain, &plain_rows).is_none());
         print_victory_masks(&header, &rows);
     }
+}
+
+/// EXPERIMENT: how many of these cities hold a building.
+fn x_count(g: &Game, cities: &[u32], building: &str) -> usize {
+    let held = |cid: &&u32| {
+        g.cities[cid].buildings.iter().any(|b| b.as_str() == building || g.rules.buildings[b].replaces.as_deref() == Some(building))
+    };
+    cities.iter().filter(held).count()
+}
+
+/// EXPERIMENT: this player's Envoys, at city-states of one kind or at all of them.
+fn x_envoys(g: &Game, pid: usize, kind: Option<&str>) -> i64 {
+    let minors = g.players.iter().filter(|minor| minor.is_minor && minor.alive);
+    minors
+        .filter(|minor| kind.is_none_or(|kind| g.cs_type(&minor.civ) == kind))
+        .map(|minor| g.envoys_at(pid, minor.id))
+        .sum()
 }

@@ -263,7 +263,8 @@ impl AdvancedAi {
         // conquest wins.
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
-                || self.culture_leader_bars_pact(g, pid, partner)
+                || self.x_leader_bars_a_friend(g, pid, partner)
+                || (deal.alliance.is_some() && self.culture_leader_bars_pact(g, pid, partner))
                 || self.campaign_bars_pact(g, pid, partner)
                 || self.only_opposing_team(g, pid, partner)
                 || self.conquest_bars_pacts(g, pid))
@@ -2218,6 +2219,9 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         denied_rival: Option<usize>,
     ) {
+        if g.turn >= 40 && self.x_set("meet_all") {
+            g.x_meet_all(pid);
+        }
         let liquidity_reserve = self.banked_envoy_liquidity_reserve(g, pid);
         let mut placed = 0usize;
         let budget = self.envoy_order_budget.unwrap_or(usize::MAX);
@@ -2397,6 +2401,7 @@ impl AdvancedAi {
                     } else {
                         score
                     };
+                    let score = self.x_envoy_score(g, pid, minor.id, score);
                     Some((
                         score,
                         std::cmp::Reverse(needed),

@@ -912,7 +912,10 @@ impl Ai for PacedSeat {
                 let chance = if joins { chance.max(join) } else { chance };
                 let chance = if pace.live_army && close_to_its_win(g, target) {
                     let since = *self.near_since.entry(target).or_insert(g.turn);
-                    chance.max(stops_the_leader(g.turn - since))
+                    // EXPERIMENT: with friendships at the table the third of the rivals that
+                    // are friends is not taken off the others' chance.
+                    let whole = if pace.moods { 1.5 } else { 1.0 };
+                    chance.max(whole * stops_the_leader(g.turn - since))
                 } else {
                     chance
                 };
