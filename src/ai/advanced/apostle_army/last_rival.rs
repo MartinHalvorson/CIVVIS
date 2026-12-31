@@ -26,6 +26,7 @@
 //! the walk home of a wounded unit keep their rules.
 
 use super::*;
+use crate::ai::advanced::adaptive_early_victory::CRUSADE_MAJORS;
 use crate::ai::advanced::religion_seat_counts_the_pressure::FlipRows;
 
 /// The spreaders that count toward the wave stand this near a city it needs:
@@ -44,6 +45,9 @@ const PRESS_COVER: u32 = 2;
 /// stay outside enemy border soldiers and neither flip visible cities nor
 /// reveal the rest of the rival's interior.
 const BREAKTHROUGH_WAVE_MIN: i32 = 12;
+
+/// TRIAL: how far from a unit a person's land is read, and from their cities the corps.
+const LAND_RADIUS: i32 = 8;
 
 /// An unpromoted Apostle's spread (`data/units.json`): its pressure and the
 /// share of every other faith's it removes.
@@ -124,6 +128,51 @@ impl AdvancedAi {
             wave >= BREAKTHROUGH_WAVE_MIN && wave as u32 >= PRESS_COVER * asked
         };
         ready.then_some(rival)
+    }
+
+    /// TRIAL, not for merging. The land of a person we convert that `uid` keeps out of for
+    /// now, as if a soldier reached every tile of it: at war unless the corps presses them.
+    fn is_closed_to_us(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        if g.is_at_war(pid, rival) {
+            return self.last_rival_to_press(g, pid) != Some(rival);
+        }
+        false
+    }
+
+    pub(super) fn closed_land(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<BarbarianCaptureThreat> {
+        if !self.corps_comes_home_alive
+            || g.players.iter().filter(|p| p.is_major()).count() > CRUSADE_MAJORS
+        {
+            return None;
+        }
+        let origin = g.units.get(&uid)?.pos;
+        let rival = (g.players.iter())
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
+            .find(|rival| self.converts_a_person(g, pid, rival.id))?
+            .id;
+        if !self.is_closed_to_us(g, pid, rival) {
+            return None;
+        }
+        let theirs = |pos: &Pos| {
+            (g.map.get(*pos).and_then(|tile| tile.owner_city))
+                .and_then(|cid| g.cities.get(&cid))
+                .is_some_and(|city| city.owner == rival)
+        };
+        let capture_tiles: Vec<Pos> = g
+            .map
+            .disk(origin, LAND_RADIUS)
+            .into_iter()
+            .filter(theirs)
+            .collect();
+        (!capture_tiles.is_empty()).then_some(BarbarianCaptureThreat {
+            capture_tiles,
+            sea: false,
+        })
     }
 }
 

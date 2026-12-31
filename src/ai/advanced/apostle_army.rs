@@ -466,7 +466,9 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Vec<BarbarianCaptureThreat> {
-        self.condemners_of(g, pid, uid, true)
+        let mut threats = self.condemners_of(g, pid, uid, true);
+        threats.extend(self.closed_land(g, pid, uid));
+        threats
     }
 
     /// [`Self::condemners_near`]; `press` leaves out the last rival's.
