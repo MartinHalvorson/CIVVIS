@@ -451,11 +451,7 @@ impl Game {
             .unwrap_or(0)
             & ZOC_U_RELIGIOUS)
             != 0;
-        let war_mask = self
-            .memo
-            .war_mask_last
-            .get()
-            .and_then(|(cached, mask)| (cached == unit.owner).then_some(mask));
+        let war_mask = self.memo.wars.of(unit.owner);
         let enemy_has_cities = self.zoc_enemy_has_cities(war_mask);
         ZocMover {
             owner: unit.owner,

@@ -528,6 +528,9 @@ pub mod adjacency;
 pub mod premier_expansion;
 pub mod quests;
 
+mod war_masks;
+use war_masks::WarMasks;
+
 mod query_tables;
 pub use query_tables::QueryMemo;
 pub(crate) use query_tables::QueryTables;
@@ -14140,50 +14143,12 @@ impl Game {
             .unwrap_or_default()
     }
 
-    /// Bitmask of players `0..players.len()` currently at war with `owner`
-    /// (when `players.len() <= 64`), cached for the active `QueryMemo` scope so
-    /// repeated ZOC, movement, and combat checks share one single-cycle lookup.
-    #[inline]
-    pub(super) fn war_mask_cached(&self, owner: usize) -> Option<u64> {
-        let n = self.players.len();
-        if n > 64 || owner >= n {
-            return None;
-        }
-        if let Some((cached, mask)) = self.memo.war_mask_last.get() {
-            if cached == owner {
-                return Some(mask);
-            }
-        }
-        let mask = self.war_mask_for(owner)?;
-        if self.memo.any_open() {
-            self.memo.war_mask_last.set(Some((owner, mask)));
-        }
-        Some(mask)
-    }
-
     /// Whether `pid` is at war with a living major civilization. A war with a
     /// city-state, the Barbarians or the Free Cities does not count.
     pub fn at_war_with_a_major(&self, pid: usize) -> bool {
         self.players
             .iter()
             .any(|other| other.alive && other.is_major() && self.is_at_war(pid, other.id))
-    }
-
-    #[inline]
-    pub fn is_at_war(&self, a: usize, b: usize) -> bool {
-        if a == b {
-            return false;
-        }
-        if let Some((cached, mask)) = self.memo.war_mask_last.get() {
-            let n = self.players.len();
-            if cached == a && b < n {
-                return (mask & (1u64 << b)) != 0;
-            }
-            if cached == b && a < n {
-                return (mask & (1u64 << a)) != 0;
-            }
-        }
-        self.is_at_war_uncached(a, b)
     }
 
     #[inline]

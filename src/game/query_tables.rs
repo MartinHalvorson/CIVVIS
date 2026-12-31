@@ -222,9 +222,8 @@ pub(crate) struct QueryTables {
     pub(in crate::game) air_patrols: RefCell<Option<AirPatrols>>,
     /// A mark for each name that might be a living city-state's.
     pub(in crate::game) city_state_names: Cell<Option<u64>>,
-    /// The player last asked about and whom that player is at war with. A guard
-    /// for a route search wipes it too.
-    pub(in crate::game) war_mask_last: Cell<Option<(usize, u64)>>,
+    /// Whom each player is at war with. A guard for a route search wipes it too.
+    pub(in crate::game) wars: WarMasks,
 }
 
 impl Clone for QueryTables {
@@ -286,7 +285,7 @@ impl QueryTables {
                     alternate_production: _,
                     air_patrols: _,
                     city_state_names: _,
-                    war_mask_last: _,
+                    wars: _,
                     $($table,)*
                 } = self;
                 $(if wanted(ALL | $sets) {
@@ -381,7 +380,7 @@ impl QueryMemo<'_> {
         tables.scopes.set(still_open);
         let ours = |sets| sets & self.set != 0 && sets & still_open == 0;
         tables.each(tables, ours, Shut);
-        tables.war_mask_last.set(None);
+        tables.wars.forget();
         if self.opened & CITY != 0 {
             tables.alternate_production.set(None);
             tables.city_state_names.set(None);
