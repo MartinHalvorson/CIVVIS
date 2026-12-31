@@ -58,9 +58,32 @@ const PREY_POWER_CAP: f64 = 3.0;
 const PREY_UNSEEN_TILES: i32 = 40;
 
 impl AdvancedAi {
-    /// Play RunUpTheScore's plan. See the module.
+    /// Play RunUpTheScore's plan. See the module. The plan carries
+    /// `score-seat-fills-its-district-slots`, which no genome has on: in 40,000
+    /// recorded games that drew every rule at random it was worth 56 points to a
+    /// Score seat (standard error 3), on top of the 59 of its wonder race.
     pub fn play_for_points(&mut self) {
         self.plays_for_points = true;
+        self.enable_score_seat_fills_its_district_slots();
+    }
+
+    /// EXPERIMENT: the Standard turn the district claim opens at.
+    pub(super) fn points_slot_start(&self, usual: u32) -> u32 {
+        self.points_early
+            .map_or(usual, |(online, _)| online * 3 / 2)
+    }
+
+    /// EXPERIMENT: wonder races beside the usual ones, once those are open.
+    pub(super) fn points_extra_wonder_lanes(&self) -> usize {
+        self.points_early
+            .map_or(0, |(_, more)| usize::from(more > 0))
+    }
+
+    /// EXPERIMENT: the Standard turn until which Settlers hold the wonder races.
+    pub(super) fn points_wonder_hold(&self, usual: u32) -> u32 {
+        self.points_early
+            .filter(|(_, more)| *more > 1)
+            .map_or(usual, |_| 75)
     }
 
     /// Whether Score is the one victory open, so the game runs to its limit.
@@ -142,7 +165,10 @@ impl AdvancedAi {
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, target)| target),
         };
-        let Some(victory) = named.filter(open).or_else(|| fallback.into_iter().find(open)) else {
+        let Some(victory) = named
+            .filter(open)
+            .or_else(|| fallback.into_iter().find(open))
+        else {
             return;
         };
         think!(self.journal(), Strategy, Strategy, "Turning the points on {}", victory.as_str();

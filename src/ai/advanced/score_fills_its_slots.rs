@@ -152,7 +152,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
         if !self.can_fill_slots(g, pid, plan)
-            || g.turn < g.standard_duration(SCORE_SLOT_START_STANDARD)
+            || g.turn < g.standard_duration(self.points_slot_start(SCORE_SLOT_START_STANDARD))
         {
             return None;
         }

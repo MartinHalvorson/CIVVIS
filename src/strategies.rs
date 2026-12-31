@@ -434,6 +434,7 @@ impl PlayerStrategy {
                     target: None,
                     switches: Vec::new(),
                     points_turn: None,
+                    points_early: None,
                 };
                 let ai = named
                     .planner()
@@ -490,7 +491,11 @@ pub fn find(name: &str) -> Option<&'static PlayerStrategy> {
 /// by.
 pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
     let named = Named::parse(name)?;
-    if named.target.is_none() && named.switches.is_empty() && named.points_turn.is_none() {
+    if named.target.is_none()
+        && named.switches.is_empty()
+        && named.points_turn.is_none()
+        && named.points_early.is_none()
+    {
         return Ok((named.row.build(), named.row.id.to_string()));
     }
     Ok((Box::new(named.planner()?), named.written()))
@@ -539,6 +544,7 @@ struct Named<'a> {
     target: Option<VictoryTarget>,
     switches: Vec<(&'static crate::ai::Gene, bool)>,
     points_turn: Option<(f64, char)>,
+    points_early: Option<(u32, u8)>,
 }
 
 impl Named<'_> {
@@ -556,6 +562,7 @@ impl Named<'_> {
             .transpose()?;
         let mut switches: Vec<(&'static crate::ai::Gene, bool)> = Vec::new();
         let mut points_turn = None;
+        let mut points_early = None;
         let mut rest = &name[start..];
         while let Some(on) = rest.chars().next().map(|c| c == '+') {
             let body = &rest[1..];
@@ -569,6 +576,14 @@ impl Named<'_> {
             if let Some((at, lane)) = tag.strip_prefix("turn-").and_then(|t| t.split_once('-')) {
                 let at: f64 = at.parse().map_err(|_| format!("no turn {tag}"))?;
                 points_turn = lane.chars().next().map(|lane| (at / 250.0, lane));
+                continue;
+            }
+            // EXPERIMENT: `early-<online turn>-<0|1|2>`.
+            if let Some((at, more)) = tag.strip_prefix("early-").and_then(|t| t.split_once('-')) {
+                points_early = Some((
+                    at.parse().map_err(|_| format!("no turn {tag}"))?,
+                    more.parse().map_err(|_| format!("no level {tag}"))?,
+                ));
                 continue;
             }
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -585,6 +600,7 @@ impl Named<'_> {
             target,
             switches,
             points_turn,
+            points_early,
         })
     }
 
@@ -618,6 +634,7 @@ impl Named<'_> {
             OwnPlan::Points => ai.play_for_points(),
         }
         ai.points_turn = self.points_turn;
+        ai.points_early = self.points_early;
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
             (gene.enable)(&mut ai);

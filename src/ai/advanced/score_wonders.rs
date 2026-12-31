@@ -201,7 +201,8 @@ impl AdvancedAi {
             return None;
         }
         let city_ids = g.player_city_ids(pid);
-        if g.turn < g.standard_duration(SCORE_WONDER_V2_EXPANSION_STANDARD) {
+        if g.turn < g.standard_duration(self.points_wonder_hold(SCORE_WONDER_V2_EXPANSION_STANDARD))
+        {
             if city_ids.len() < plan.desired_cities {
                 return Some(format!(
                     "expansion first: {} cities of the {} the plan wants",
@@ -554,6 +555,7 @@ impl AdvancedAi {
         if lanes == 0 {
             return;
         }
+        let lanes = lanes + self.points_extra_wonder_lanes();
         // A city with a wonder at its head, from this gene or any writer,
         // already holds a lane.
         let mut racing: BTreeSet<Name> = BTreeSet::new();
