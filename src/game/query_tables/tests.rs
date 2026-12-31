@@ -38,6 +38,10 @@ fn a_table_that_grew_large_gives_its_memory_back() {
         table.kept.borrow().capacity()
     };
     assert!(capacity_after(20) >= 20);
+    // The plots of a large empire: the next query finds the room ready.
+    assert!(capacity_after(1_500) >= 1_500);
+    assert!(capacity_after(20) >= 1_500);
+    assert!(table.kept.borrow().is_empty());
     assert_eq!(capacity_after(2_000), 0);
 }
 
