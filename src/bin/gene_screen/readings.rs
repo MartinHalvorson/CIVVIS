@@ -429,6 +429,7 @@ impl<'a> Readings<'a> {
             "exp_two_techs",
             "exp_last_chops",
             "exp_hub",
+            "exp_traders_moved",
             "exp_allied",
             "exp_setups",
             "exp_setups_moved",

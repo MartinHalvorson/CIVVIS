@@ -10782,6 +10782,7 @@ mod duel_peace_takes_the_bargain_wonders;
 /// `advanced/first_campus_before_the_settler.rs`.
 mod first_campus_before_the_settler;
 mod great_library_claim;
+mod hub_transfers;
 mod last_chops;
 mod launcher_war;
 /// `launcher-war-serves-every-lane`: see `advanced/launcher_war_every_lane.rs`.

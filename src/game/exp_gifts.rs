@@ -178,6 +178,7 @@ impl Game {
             }
         }
         let mut into: BTreeMap<u32, f64> = BTreeMap::new();
+        let mut starts: BTreeMap<u32, f64> = BTreeMap::new();
         for route in &self.routes {
             let own = |id: u32| self.cities.get(&id).is_some_and(|city| city.owner == pid);
             if route.owner != pid
@@ -199,7 +200,10 @@ impl Game {
             if self.exp_partner_route(pid, route.dest) {
                 *told.entry("route:to_a_partner".to_string()).or_insert(0.0) += 1.0;
             }
+            *starts.entry(route.origin).or_insert(0.0) += 1.0;
+            *told.entry("route:n".to_string()).or_insert(0.0) += 1.0;
             if own(route.dest) {
+                *told.entry("route:home".to_string()).or_insert(0.0) += 1.0;
                 *into.entry(route.dest).or_insert(0.0) += 1.0;
             }
         }
@@ -213,6 +217,12 @@ impl Game {
         }
         let hub = into.values().copied().fold(0.0, f64::max);
         told.insert("route:into_one_city".to_string(), hub);
+        told.insert("route:starts".to_string(), starts.len() as f64);
+        // Those that end where Pingala's title pays them.
+        let titled = (into.iter())
+            .filter(|(cid, _)| self.governor_effect(pid, **cid, "incoming_trade_science") > 0.0)
+            .map(|(_, routes)| *routes);
+        told.insert("route:to_the_title".to_string(), titled.sum());
         for id in self.player_city_ids(pid) {
             let city = &self.cities[&id];
             for (by, paid) in self.city_amenity_sources(city) {
