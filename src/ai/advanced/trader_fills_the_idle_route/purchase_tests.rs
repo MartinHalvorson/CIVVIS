@@ -156,23 +156,18 @@ fn a_city_training_a_trader_is_where_it_is_bought() {
 fn the_next_city_sells_where_the_first_may_not_send_a_trader() {
     let (mut game, _) = two_city_trade_empire().expect("two safe origins");
     game.players[0].gold = 400.0;
-    let cities = game.player_city_ids(0);
-    let last = *cities.last().unwrap();
     let ai = armed();
     let plan = ai.assess(&game, 0);
-    let turn = game.turn.max(1);
-    game.turn = turn;
-    let city = game.cities.get_mut(&last).unwrap();
-    city.queue = vec![Item::Unit {
-        unit: crate::name!("trader"),
-    }];
-    city.last_attacked = turn;
-    assert!(ai.idle_trader_purchase(&mut game, 0, &plan));
-    let bought = (game.units.values())
-        .find(|unit| unit.owner == 0 && unit.kind == "trader")
-        .unwrap();
-    assert_ne!(bought.pos, game.cities[&last].pos);
-    assert_eq!(traders(&game), 1);
+    let seller = |mut game: Game| {
+        assert!(ai.idle_trader_purchase(&mut game, 0, &plan));
+        let bought = (game.units.values())
+            .find(|unit| unit.owner == 0 && unit.kind == "trader")
+            .unwrap();
+        game.city_at(bought.pos).unwrap()
+    };
+    let first = seller(game.clone());
+    game.cities.get_mut(&first).unwrap().last_attacked = game.turn;
+    assert_ne!(seller(game), first);
 }
 
 fn luxury_opening() -> (Game, AdvancedAi, [Pos; 2]) {
