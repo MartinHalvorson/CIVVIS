@@ -291,7 +291,7 @@ pub(in crate::game) struct EmpireTileBonuses {
     marsh: Yields,
     lake: Yields,
     woods_rainforest_faith: f64,
-    mother_russia: bool,
+    pub(super) mother_russia: bool,
     last_best_west: bool,
     great_mountains: bool,
     leader_land: Option<leader_land::LeaderLand>,
@@ -300,7 +300,7 @@ pub(in crate::game) struct EmpireTileBonuses {
 /// What a city adds to its tiles, whichever of them it works.
 #[derive(Clone)]
 pub(in crate::game) struct CityTileBonuses {
-    empire: Arc<EmpireTileBonuses>,
+    pub(super) empire: Arc<EmpireTileBonuses>,
     /// With what a card pays for improved strategic resources.
     pantheon: Option<PantheonTileYields>,
     /// Auckland's, on coast and lakes.
