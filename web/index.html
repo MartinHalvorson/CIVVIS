@@ -4343,6 +4343,8 @@
   .setting-row kbd { margin: 0; }
   .shortcut-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
   .shortcut-grid span { color: var(--muted); font-size: var(--type-small); }
+  body.watching-sim .shortcut-city, body:not(.watching-sim) .shortcut-turn { display: none; }
+  body.watching-sim:has(#seek-row[hidden]) .shortcut-arrows { display: none; }
   /* A four-group legend needs its groups named, and a heading is the one row
      that spans both columns. */
   kbd { display: inline-grid; min-width: 19px; height: 18px; place-items: center; margin-right: 5px; padding: 0 4px; border-radius: 5px; color: #cbd5d0; background: #091310; border: 1px solid #354c44; box-shadow: inset 0 -1px #000; font: 700 var(--type-label)/1 var(--font-ui); }
@@ -8733,8 +8735,8 @@ CIVVIS AI fix</a>
         <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
           <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
           <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
-          <button type="button" data-seek="-1" title="Go back 1 turn">−1</button>
-          <button type="button" data-seek="1" title="Play 1 turn">+1</button>
+          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn (←)">−1</button>
+          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn (→)">+1</button>
           <button type="button" data-seek="10" title="Play 10 turns">+10</button>
           <button type="button" data-seek-era="1" title="Play on to the start of the next era">+era</button>
         </div>
@@ -9593,7 +9595,8 @@ CIVVIS AI fix</a>
         <span><kbd>B</kbd>Found city</span><span><kbd>N</kbd>Next action</span>
         <span><kbd>.</kbd>Next unit</span><span><kbd>,</kbd>Previous unit</span>
         <span><kbd>]</kbd>Next city</span><span><kbd>[</kbd>Previous city</span>
-        <span><kbd>\</kbd>Capital</span><span><kbd>→</kbd><kbd>←</kbd>Next · previous city</span>
+        <span><kbd>\</kbd>Capital</span>
+        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn</span></span>
         <span><kbd>T</kbd>Tech tree</span><span><kbd>C</kbd>Civics tree</span>
         <span><kbd>L</kbd>Religion</span><span><kbd>O</kbd>Great People</span>
         <span><kbd>D</kbd>Quick Deals</span><span><kbd>F7</kbd>Government</span>

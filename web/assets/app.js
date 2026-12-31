@@ -38955,8 +38955,8 @@ function cycleUnit(step) {
 // Civilization VI's own key map, for the seat a person is holding.
 //
 // The operator asked for a deliberately small fixed map, and that is what a
-// *spectator* still gets: the lenses, the map tack, the overlays and the
-// fullscreen chart, marked `spectator` below. Watching a simulation there is
+// *spectator* still gets: the turn arrows and the lenses, map tack, overlays
+// and fullscreen chart marked `spectator` below. Watching a simulation there is
 // nothing to fortify and no turn to end, so a long map there would be a list
 // of keys that do nothing.
 //
@@ -39009,11 +39009,9 @@ const CIVVIS_SHORTCUTS = [
   {id: "NextCity", key: "]", run: () => cycleCity(1)},
   {id: "PrevCity", key: "[", run: () => cycleCity(-1)},
   {id: "CapitalCity", key: "\\", run: () => goToCapital()},
-  // The arrows were this client's city pair before the rest of the map
-  // arrived, and `docs/CIV6_KEYBINDINGS.md` has published them for months.
-  // They stay beside the bracket pair rather than being taken away.
-  {id: "PreviousCity", key: "ArrowLeft", run: () => cycleCity(-1)},
-  {id: "NextCityArrow", key: "ArrowRight", run: () => cycleCity(1)},
+  // The arrows step through turns while watching and cities while playing.
+  {id: "PreviousCity", key: "ArrowLeft", seek: -1, run: () => cycleCity(-1)},
+  {id: "NextCityArrow", key: "ArrowRight", seek: 1, run: () => cycleCity(1)},
   // ---- the screens behind the launch bar --------------------------------
   {id: "ToggleTechTree", key: "t", run: () => openTree("techs")},
   {id: "ToggleCivicsTree", key: "c", run: () => openTree("civics")},
@@ -39100,6 +39098,14 @@ document.addEventListener("keydown", ev => {
 
   const binding = bindingFor(ev);
   if (binding) {
+    if (SPEC && binding.seek) {
+      if (!state?.trail || ev.defaultPrevented || ev.isComposing || document.activeElement?.isContentEditable) return;
+      const button = document.querySelector(`#seek-row button[data-seek="${binding.seek}"]`);
+      if (!button || button.disabled) return;
+      ev.preventDefault();
+      if (!ev.repeat) button.click();
+      return;
+    }
     if ((SPEC || debuggerView() || window.civvisSeatLookOnly) && !binding.spectator) return;
     // The arrows scroll a page by default; the board owns its selected keys.
     ev.preventDefault();
