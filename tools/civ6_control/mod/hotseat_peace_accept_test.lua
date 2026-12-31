@@ -874,6 +874,35 @@ package({ { kind = DealItemTypes.GOLD, from = 2, amount = 20, duration = 30 } })
 check("past the budget: the tick takes nothing", tick(player, 2, turn), 0)
 check("nothing accepted", logged("send:ACCEPTED"), 0)
 
+-- Rome, Series 5 Game 10 t83. The pending flag survived the order
+-- until the end of the packet. Both callers saw the same free peace.
+do
+    local cfg = CivvisControlConfig
+    local ffa, humans = cfg.HotseatFreeForAll, cfg.HotseatHumanSeats
+    cfg.HotseatFreeForAll, cfg.HotseatHumanSeats = true, {}
+    local send = DealManager.SendWorkingDeal
+    DealManager.SendWorkingDeal = function(action, a, b)
+        send(action, a, b)
+        if action == "ACCEPTED" then
+            pending[b] = pending[b] or {}
+            pending[b][a] = true
+        end
+    end
+    trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+    turn = turn + 6
+    package({gifts[1]}, true)
+    local _, took = order("peace", 4, "MAKE_PEACE")
+    check("the ordered acceptance goes out", took, true)
+    check("the pending flag is no second opportunity", tick(player, 2, turn), 0)
+    check("one acceptance across order and tick", logged("send:ACCEPTED:2>4"), 1)
+    war[4] = nil
+    tick(player, 2, turn)
+    check("the one acceptance lands", field(last("peace_ai_offer"), "phase"), "accept_landed")
+    check("our original deal closes once", logged("send:CLOSED:2>4"), 1)
+    war[4], DealManager.SendWorkingDeal = true, send
+    cfg.HotseatFreeForAll, cfg.HotseatHumanSeats = ffa, humans
+end
+
 -- A deal of ours beside it (rhai5-ffa-20261230T043713Z, Korea's free peace
 -- to seat 9 at turn 66): accepted all the same, nothing withdrawn first.
 trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
