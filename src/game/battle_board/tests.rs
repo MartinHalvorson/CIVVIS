@@ -13,8 +13,8 @@ fn rough(seed: u64) -> Game {
             _ => crate::name!("grassland"),
         };
         let dry = tile.terrain != crate::name!("coast");
-        tile.hills = dry && draw.next_u64() % 3 == 0;
-        tile.feature = (dry && draw.next_u64() % 3 == 0).then_some(crate::name!("forest"));
+        tile.hills = dry && draw.next_u64().is_multiple_of(3);
+        tile.feature = (dry && draw.next_u64().is_multiple_of(3)).then_some(crate::name!("forest"));
         tile.resource = None;
         tile.road = if dry {
             (draw.next_u64() % 9).min(5) as u8
@@ -35,7 +35,7 @@ fn a_walk_pays_what_each_step_costs() {
     for seed in 0..6 {
         let mut g = rough(seed);
         for tech in ["shipbuilding", "celestial_navigation"].map(Name::new) {
-            if seed % 2 == 0 && g.rules.techs.contains_key(tech) {
+            if seed.is_multiple_of(2) && g.rules.techs.contains_key(tech) {
                 g.players[0].techs.insert(tech);
             }
         }

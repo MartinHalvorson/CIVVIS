@@ -194,7 +194,7 @@ mod tests {
                 tile.resource = deposits.get(at).copied();
             }
             for tech in &techs {
-                if draw.next_u64() % 4 == 0 {
+                if draw.next_u64().is_multiple_of(4) {
                     g.players[0].techs.remove(tech);
                 } else {
                     g.players[0].techs.insert(*tech);
