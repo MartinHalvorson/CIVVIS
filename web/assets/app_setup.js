@@ -117,17 +117,17 @@ addEventListener("load", () => setTimeout(makeSectionsFindable, SECTIONS_FINDABL
 // Operator 2026-12-30: "buttons for moving forward and backward the
 // simulation". The engine keeps a watched game as it stood on some of its
 // turns, puts the nearest on the table and plays on from there, to the same
-// turns as before (`POST /seek`, src/server/watched.rs). A request plays a
-// stretch no longer than a glance: on the way forward each is drawn, and on
-// the way back only the turn arrived at. Presses are carried out in order,
-// and turns pressed while turns are running move the same goal. Whether the
-// simulation plays or is paused stays as it was.
-const SEEK_STRETCH_MS = 250;
-const SEEK_MOST_TURNS = 25; // PLAY_MOST in watched.rs
+// turns as before (`POST /seek`, src/server/watched.rs). Ask for the adjacent
+// turn even for a known era: the engine can otherwise take a saved turn and
+// skip all the ones on the way there. The simulation keeps its pause setting.
+const SEEK_INTERVAL_MS = 100;
+const SEEK_HOLD_MS = 300;
+const SEEK_REPLAY_LIMIT = 4; // the turns between nearby five-turn marks in watched.rs
 for (const button of document.querySelectorAll("#seek-row button"))
   button.onclick = () => pressTurnSeek(button);
-function pressTurnSeek(button) {
+function pressTurnSeek(button, key) {
   if (!SPEC || !state?.trail || newSimulationBusy || worldTransitionPending()) return;
+  if (key) TURN_SEEK.held = {key, button, after: performance.now() + SEEK_HOLD_MS};
   const {step, steps} = TURN_SEEK, last = steps.at(-1);
   const by = Number(button.dataset.seek) || 0, era = Number(button.dataset.seekEra) || 0;
   TURN_SEEK.pressed = button;
@@ -153,6 +153,42 @@ function nextTurnSeek() {
   else step.to_era = (begun.at(-1)?.[1] ?? 0) + 1;
   return step;
 }
+function turnSeekReached(step) {
+  return step.to_era === undefined ? state.turn === step.to
+    : state.trail.eras.some(([turn, era]) => turn <= state.turn && era >= step.to_era);
+}
+// Only repeat a key after the last turn has appeared. A slow board never
+// builds a queue of turns that would play after the key comes up.
+function canRepeatTurn() {
+  const held = TURN_SEEK.held;
+  return held && !held.button.disabled && !document.hidden && !screenHoldsKeyboard() &&
+    !document.activeElement?.isContentEditable && !newSimulationBusy && !worldTransitionPending();
+}
+function waitForTurnSeek(ms) {
+  return new Promise(resolve => {
+    const timer = setTimeout(wake, ms);
+    function wake() {
+      clearTimeout(timer);
+      TURN_SEEK.wake = null;
+      resolve();
+    }
+    TURN_SEEK.wake = wake;
+  });
+}
+// Rebuilding an earlier turn can take several requests from a distant
+// mark. Finish just that turn, even on Pause. Never show the rebuild.
+async function seekOneTurn(to, seed, mine) {
+  let at;
+  do {
+    at = await fetchJSON("/seek", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({to, most: SEEK_REPLAY_LIMIT})}, 60000);
+    if (!mine() || state?.seed !== seed) return;
+    if (at.error) throw new Error(at.error);
+    if (at.seed !== seed) return;
+  } while (!at.done && !at.finished);
+  return drawSoughtTurn(at.turn, mine);
+}
 async function runTurnSeek() {
   const run = ++TURN_SEEK.run, seed = state.seed, mine = () => run === TURN_SEEK.run;
   // A frame the loop asked for before the press is not the next one any more.
@@ -163,27 +199,32 @@ async function runTurnSeek() {
   specPending = null;
   workerGroundBakeCancelPending();
   TURN_SEEK.stop = false;
+  let ready = 0;
   try {
     while (!TURN_SEEK.stop && (TURN_SEEK.step = nextTurnSeek())) {
       updateSpecPauseButtons();
       syncTurnSeek(state);
       const step = TURN_SEEK.step;
-      for (let from = state.turn, there = false; !there;) {
-        const goal = step.to_era === undefined ? {to: step.to} : {to_era: step.to_era};
-        const most = Math.min(SEEK_MOST_TURNS, Math.max(1, Math.round(SEEK_STRETCH_MS / TURN_SEEK.turnMs)));
+      while (!TURN_SEEK.stop) {
+        const there = turnSeekReached(step);
+        if (there && (TURN_SEEK.steps.length || !canRepeatTurn())) break;
+        const wait = (there ? Math.max(ready, TURN_SEEK.held.after) : ready) - performance.now();
+        if (wait > 0) await waitForTurnSeek(wait);
+        if (!mine() || state?.seed !== seed || TURN_SEEK.stop || !SPEC || !state.trail) return;
+        // Another press can change the destination while a turn is being drawn.
+        if (turnSeekReached(step)) {
+          if (TURN_SEEK.steps.length || !canRepeatTurn()) break;
+          aimTurnSeek(step, state.turn + Number(TURN_SEEK.held.button.dataset.seek));
+        }
         const began = performance.now();
-        const at = await fetchJSON("/seek", {method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({...goal, most})}, 60000);
-        if (!mine() || state?.seed !== seed) return;
-        if (at.error) throw new Error(at.error);
-        if (at.seed !== seed) return; // somebody else began another game
-        if (at.turn > from) TURN_SEEK.turnMs = Math.max(1, (performance.now() - began) / (at.turn - from));
-        from = at.turn;
-        // The goal may have been moved by a press since it was named.
-        there = TURN_SEEK.stop || at.finished || (at.done && goal.to === step.to);
-        if (there || at.turn > state.turn) await drawSoughtTurn(at.turn, mine);
-        if (!mine() || state?.seed !== seed) return;
+        const back = step.to < state.turn;
+        if (!back && gameFinished(state)) break;
+        const shown = await seekOneTurn(state.turn + (back ? -1 : 1), seed, mine);
+        if (!mine() || !shown || state?.seed !== seed || !state.trail) return;
+        // Give slower computers breathing room proportional to the work
+        // this turn took. A fast one shows at most ten turns a second.
+        const now = performance.now();
+        ready = Math.max(began + SEEK_INTERVAL_MS, now + (now - began) / 4);
       }
     }
   } catch (error) {
@@ -192,19 +233,20 @@ async function runTurnSeek() {
     if (mine()) endTurnSeek();
   }
 }
-// Read and draw the turn the engine now has on its table. A turn on from the
-// one on screen comes as what changed. Any other comes whole, and so does one
-// whose changes do not fit what this page holds.
+// The engine compares the tiles against the frame the page holds in either
+// direction. Fall back to the whole map if the patch no longer fits.
 async function drawSoughtTurn(turn, mine) {
-  if (turn <= state.turn) tileStore = null;
+  if (turn === state.turn) tileStore = null;
   for (let whole = !tileStore; ; whole = true) {
     if (whole) tileStore = null;
     const st = await fetchJSON(`/state${paintedQuery()}&seek=1`);
     if (!mine() || st.seed !== state?.seed) return;
+    await new Promise(requestAnimationFrame);
+    if (!mine() || st.seed !== state?.seed) return;
     try { adoptTiles(st); } catch (error) { if (whole) throw error; continue; }
     TURN_SEEK.drawing = true;
     try { render(st); } finally { TURN_SEEK.drawing = false; }
-    return;
+    return true;
   }
 }
 // Pause, while the world is on its way to another turn: it stays where it has
@@ -212,13 +254,15 @@ async function drawSoughtTurn(turn, mine) {
 function stopTurnSeek() {
   if (!TURN_SEEK.step) return false;
   TURN_SEEK.stop = true;
+  TURN_SEEK.wake?.();
   TURN_SEEK.steps = [];
   return true;
 }
 // Nothing is on its way any more, whatever was asked for.
 function endTurnSeek() {
   TURN_SEEK.run++;
-  TURN_SEEK.step = TURN_SEEK.pressed = null;
+  TURN_SEEK.wake?.();
+  TURN_SEEK.held = TURN_SEEK.step = TURN_SEEK.pressed = null;
   TURN_SEEK.steps = [];
   if (!state) return;
   updateSpecPauseButtons();

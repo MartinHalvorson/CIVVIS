@@ -147,6 +147,26 @@ state = {seed: 1, turn: 3}; assert.equal(refresh(), 'map'); render({seed: 1, tur
 assert.equal(panelsOwed, null, 'a whole picture since then has the panels');
 """)
 
+    def test_a_busy_browser_keeps_the_next_turn_until_there_is_room_for_it(self):
+        self.run_page(r"""
+window.__civvisBeta = {};
+give = {trail: {}, pace: 0};
+MAP = 20; SIDES = 12; PANELS = 14;
+refresh(); // a 46ms turn
+const pending = specPending, reads = asked;
+assert.equal(refresh(), '');
+assert.equal(specPending, pending);
+assert.equal(asked, reads);
+while (clock < 1115) assert.equal(refresh(), '');
+assert.equal(refresh(), 'map');
+assert.equal(refresh(), 'side');
+assert.equal(refresh(), 'panels, turn 2 complete, ask');
+assert.equal(asked, reads + 1);
+assert.equal(refresh(), '', 'all three pictures count towards the next wait');
+specPending.paused = true;
+assert.equal(refresh(), 'map', 'the pause is shown right away');
+""")
+
     def test_panels_that_fail_ask_for_the_world_again_and_whole(self):
         self.run_page(r"""
 refresh(); assert.equal(refresh(), 'map');
