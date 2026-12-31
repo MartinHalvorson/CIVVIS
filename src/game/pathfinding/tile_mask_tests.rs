@@ -34,6 +34,9 @@ fn reusing_the_queue_and_prices_finds_the_same_road_as_a_new_search() {
     }
 }
 
+/// The flood asks `tile_mask`, everything else asks `can_traverse_indexed`.
+/// Sunk land that is still walked was in one and not in the other (#10085), so
+/// every kind of ground is put to both.
 #[test]
 fn the_mask_agrees_with_the_rule_on_every_ground() {
     let game = Game::new_full(1, 24, 16, 6_108, 250, 0, false);
