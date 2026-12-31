@@ -1764,12 +1764,12 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
             state_line_can_match_turn_in_log(raw, range, Some(turn))
         })
         .find_map(|(start, end)| {
-            let state = state_from_json(&raw[start..end]).ok()?;
-            if state.turn != turn {
-                return None;
-            }
             #[cfg(target_arch = "wasm32")]
-            embedded_history::remember(raw, (start, end), &state);
+            let state = embedded_history::read_requested(raw, (start, end), turn)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let state = state_from_json(&raw[start..end])
+                .ok()
+                .filter(|s| s.turn == turn)?;
             Some(((start, end), state))
         })
 }
@@ -4074,7 +4074,10 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     if let Some(state) = json_tape::read(line) {
         return Ok(state);
     }
+    state_from_text(line)
+}
 
+fn state_from_text(line: &str) -> serde_json::Result<StateSnapshot> {
     let value: serde_json::Value = serde_json::from_str(line)?;
     let mut schema_gaps = state_schema_gaps(&value);
     let mut state = match serde_json::from_value::<StateSnapshot>(value) {
