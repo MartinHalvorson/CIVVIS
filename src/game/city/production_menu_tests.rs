@@ -604,6 +604,7 @@ fn district_offers_narrow_the_sites_before_ranking_them() {
             [(cid, [(campus, plots)].into())].into(),
         );
         let choices = offered(&game);
+        assert_eq!(game.district_sites(cid, campus), rest[..n]);
         assert_eq!(choices.len(), n.min(2));
         assert!(choices.iter().all(|pos| rest[..n].contains(pos)));
     }
@@ -617,6 +618,7 @@ fn district_offers_narrow_the_sites_before_ranking_them() {
         cost: 25.0,
     });
     assert!(offered(&game).is_empty());
+    assert!(game.district_sites(cid, campus).is_empty());
     Arc::make_mut(&mut game.host_district_plots)
         .get_mut(&cid)
         .unwrap()
@@ -624,4 +626,5 @@ fn district_offers_narrow_the_sites_before_ranking_them() {
         .unwrap()
         .insert(best[0]);
     assert_eq!(offered(&game), vec![best[0]]);
+    assert_eq!(game.district_sites(cid, campus), vec![best[0]]);
 }

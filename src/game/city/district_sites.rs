@@ -1367,8 +1367,8 @@ impl Game {
             };
 
             for st in &scan.tiles {
-                // Intersect with the complete offer before ranking, as
-                // `host_offered_district_sites` does for the separate walk.
+                // Intersect with the complete offer before ranking, as in
+                // the separate walk in `district_sites`.
                 if (st.flags & SITE_DIST_BASE_OK) == 0
                     || offered.is_some_and(|sites| !sites.contains(&st.pos))
                 {
@@ -1622,11 +1622,20 @@ impl Game {
             return vec![];
         };
         let tiles_slice = self.map.tiles.values().as_slice();
+        // A complete offer can only narrow the locally legal sites. Test it
+        // before the terrain and adjacency work, except while recording which
+        // policies the unfiltered placement check read.
+        let offered = self
+            .host_district_plots
+            .get(&cid)
+            .and_then(|plots| plots.get(&dname));
+        let allowed = |pos: &Pos| offered.is_none_or(|sites| sites.contains(pos));
         if !self.city_accepts_new_district_site(city, dname) {
             let mut out: Vec<Pos> = city
                 .owned_tiles
                 .iter()
                 .copied()
+                .filter(allowed)
                 .filter(|position| {
                     let tile = &self.map.tiles[position];
                     // No work goes into one that lies on flooded ground.
@@ -1638,7 +1647,7 @@ impl Game {
                 })
                 .collect();
             out.sort_unstable();
-            return self.host_offered_district_sites(cid, dname, out);
+            return out;
         }
         let mut out: Vec<Pos> = Vec::new();
         let names = DistrictSiteNames::get();
@@ -1657,7 +1666,11 @@ impl Game {
         let grassland_floodplains = names.grassland_floodplains;
         let plains_floodplains = names.plains_floodplains;
         let placement = DistrictPlacement::parse(spec.placement.as_str());
+        let tracing = offered.is_some() && self.query_memo.policy_reads_on.get();
         for &pos in &city.owned_tiles {
+            if !tracing && !allowed(&pos) {
+                continue;
+            }
             let pos_idx = self.map.tiles.index_of(pos);
             let t = pos_idx
                 .map(|i| &tiles_slice[i])
@@ -1805,8 +1818,11 @@ impl Game {
             }
             out.push(pos);
         }
+        if tracing {
+            out.retain(allowed);
+        }
         out.sort_unstable();
-        self.host_offered_district_sites(cid, dname, out)
+        out
     }
 
     pub fn wonder_sites(&self, cid: u32, wname: &str) -> Vec<Pos> {
@@ -2342,27 +2358,6 @@ impl Game {
         let base = (spec.cost * (1.0 - discount)).floor();
         let percent = self.game_progress_percent(pid);
         (base * (100.0 + 9.0 * percent) / 100.0).floor()
-    }
-
-    /// Keep only the sites the host's own placement offer includes, when the
-    /// export carried the complete offer for this district in this city.
-    pub(in crate::game) fn host_offered_district_sites(
-        &self,
-        cid: u32,
-        dname: Name,
-        mut sites: Vec<Pos>,
-    ) -> Vec<Pos> {
-        if self.host_district_plots.is_empty() {
-            return sites;
-        }
-        if let Some(offered) = self
-            .host_district_plots
-            .get(&cid)
-            .and_then(|plots| plots.get(&dname))
-        {
-            sites.retain(|pos| offered.contains(pos));
-        }
-        sites
     }
 }
 
