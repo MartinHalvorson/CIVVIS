@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         line: [1]
-        seed: [12, 13, 14]
+        seed: [12, 14, 15, 16]
     env:
       CARGO_INCREMENTAL: 0
     steps:
