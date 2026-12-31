@@ -5,7 +5,7 @@
 //! held when the reason is worth a glance.
 
 use super::*;
-use civvis::ai::AdvancedAi;
+use civvis::ai::{AdvancedAi, GunResourceWant};
 
 /// The model's seat for the host player `seller`.
 fn seat_of(
@@ -79,26 +79,35 @@ pub(super) fn gun_resource(
     }
 }
 
-/// A power bridge uses the existing strategic market transport. It never
-/// competes with another purchase already proposed in this frame.
+/// Return the refill that can wait until the market has had its turn.
 pub(super) fn science_power_fuel(
     ai: &AdvancedAi,
     mirror_state: &mirror::LiveMirror,
     state: &mirror::StateSnapshot,
     orders: &mut Vec<Order>,
     note_bits: &mut Vec<String>,
-) {
+) -> Option<GunResourceWant> {
     if orders.iter().any(|order| order.kind == "buy") {
-        return;
+        return None;
     }
-    let game = &mirror_state.game;
-    let wants = ai.science_power_fuel_wants(game, 0);
-    if wants.is_empty() {
-        return;
+    let (wants, refill) = ai.science_power_fuel_plan(&mirror_state.game, 0);
+    if !wants.is_empty() {
+        buy_lab_fuel(ai, &mirror_state.game, state, orders, note_bits, &wants);
     }
+    refill
+}
+
+pub(super) fn buy_lab_fuel(
+    ai: &AdvancedAi,
+    game: &civvis::game::Game,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    note_bits: &mut Vec<String>,
+    wants: &[GunResourceWant],
+) {
     let reserve = (ai.purchase_upkeep_floor_reading(game, 0).ceil() as i64).max(100);
     let bought = append_resource_buy_order(
-        &wants,
+        wants,
         &[],
         state,
         orders,

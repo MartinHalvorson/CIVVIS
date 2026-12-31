@@ -274,11 +274,87 @@ fn an_income_the_plant_outburns_still_buys_coal() {
     let first = g.cities.get_mut(&ids[0]).unwrap();
     first.buildings.push(crate::name!("coal_power_plant"));
     // A Lab and a Factory take two Coal, the other Lab one.
-    assert_eq!(coal_burn(&g, 0), 3.0);
+    assert_eq!(coal_burn(&g, 0), (3.0, 3.0));
     let wants = ai.science_power_fuel_wants(&g, 0);
     assert_eq!(income < 3.0, wants.len() == 1, "income {income}: {wants:?}");
     g.players[0]
         .strategic_resources
         .insert(crate::name!("coal"), 10.0);
     assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
+}
+
+#[test]
+fn coal_already_delivered_still_counts_against_the_next_turns_income() {
+    let (mut g, ai) = board();
+    g.players[0].techs.remove(&crate::name!("refining"));
+    let first = g.player_city_ids(0)[0];
+    g.cities
+        .get_mut(&first)
+        .unwrap()
+        .buildings
+        .push(crate::name!("coal_power_plant"));
+    // One Coal is already going to the Factory and Lab (5 Power).
+    // Both Labs are dark. Two Coal arrive each turn and three are needed.
+    g.players[0].city_power.insert(first, 4.0);
+    let coal = crate::name!("coal");
+    let modeled = g.strategic_resource_rate(0, "coal");
+    std::sync::Arc::make_mut(&mut g.observed_strategic_income_adjustments)
+        .insert(0, [(coal, 2.0 - modeled)].into());
+    g.board_written();
+    assert_eq!(g.strategic_resource_rate(0, "coal"), 2.0);
+    assert_eq!(coal_burn(&g, 0), (2.0, 3.0));
+    let (wants, refill) = ai.science_power_fuel_plan(&g, 0);
+    assert!(wants.is_empty());
+    assert_eq!(refill.unwrap().resource_id, "coal");
+
+    std::sync::Arc::make_mut(&mut g.observed_strategic_income_adjustments)
+        .insert(0, [(coal, 3.0 - modeled)].into());
+    g.board_written();
+    assert_eq!(ai.science_power_fuel_plan(&g, 0), (vec![], None));
+}
+
+#[test]
+fn another_plant_or_an_active_project_can_supply_power_without_coal() {
+    let (mut g, _) = board();
+    let ids = g.player_city_ids(0);
+    let (first, second) = (ids[0], ids[1]);
+    g.cities
+        .get_mut(&first)
+        .unwrap()
+        .buildings
+        .push(crate::name!("coal_power_plant"));
+    g.players[0].city_power.insert(first, 5.0);
+    g.board_written();
+    assert_eq!(coal_burn(&g, 0), (1.0, 3.0));
+
+    let site = g.cities[&second]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != g.cities[&second].pos && g.map.tiles[p].district.is_none())
+        .unwrap();
+    let zone = crate::name!("industrial_zone");
+    g.map.tiles.get_mut(&site).unwrap().district = Some(zone);
+    let other = g.cities.get_mut(&second).unwrap();
+    other.districts.insert(zone, site);
+    other.buildings.push(crate::name!("oil_power_plant"));
+    g.board_written();
+    assert_eq!(
+        coal_burn(&g, 0),
+        (1.0, 1.0),
+        "mixed grid keeps the shortfall estimate"
+    );
+
+    g.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    g.board_written();
+    assert_eq!(coal_burn(&g, 0), (1.0, 3.0));
+    g.cities.get_mut(&first).unwrap().queue = vec![Item::Project {
+        project: crate::name!("industrial_zone_logistics"),
+    }];
+    g.board_written();
+    assert_eq!(
+        coal_burn(&g, 0),
+        (1.0, 1.0),
+        "Logistics powers the first city"
+    );
 }
