@@ -7601,10 +7601,11 @@ let turnAdvancePending = false;
 // page already holds. It names the list it has by the number the engine gave it
 // under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
 // The desktop build gives no number and sends every tile, as it always did.
+const orderBody = order => JSON.stringify({...order, tiles_held: tileStore?.delivered});
 async function orderAnswer(url, order, timeoutMs) {
   const answer = await fetchJSON(url, { method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({...order, tiles_held: tileStore?.delivered}) }, timeoutMs);
+    body: orderBody(order) }, timeoutMs);
   try { return adoptTiles(answer); }
   catch (e) {
     // The tiles that came belong to another list than the one held here.
@@ -38361,6 +38362,9 @@ function drawTurnButton() {
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
     : "Next turn";
   button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
+  // Nothing is left to order: the browser build plays the rivals' turn on a copy
+  // of its engine meanwhile (`beta/shim.js`, "the next turn, played ahead").
+  if (!next) window.civvisTurnReady?.(orderBody({action: {type: "end_turn"}}));
 }
 
 // ---------------------------------------------------------- action corner
