@@ -186,6 +186,7 @@ do
 			local w = workers[seat];
 			return w ~= nil and w.back ~= nil and now < w.back;
 		end
+		bridge.rests = resting;
 		local function rest(unmarked)
 			local list = others;
 			for id in pairs(workers) do
