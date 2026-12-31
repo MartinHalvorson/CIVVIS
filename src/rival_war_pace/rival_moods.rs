@@ -282,7 +282,10 @@ fn window_open(g: &Game, seed: u64, chair: usize, seat: usize, met: u32) -> bool
 /// Unfriendly rival was asked.
 pub fn accepts(mood: Mood, opinion: f64, renewal: bool, turn: u32) -> f64 {
     match mood {
-        _ if renewal => 0.98,
+        // EXPERIMENT: at the filmed ten-player tables 125 of the 202 lapsed friendships
+        // our seat asked to renew stood again within twelve turns; a seat here asks
+        // three times.
+        _ if renewal => 0.30,
         Mood::Friendly if turn <= EVERY_FRIENDLY => 0.95,
         Mood::Friendly => 0.79,
         Mood::Neutral if turn <= NO_NEUTRAL_FRIEND => 0.0,

@@ -51,6 +51,11 @@ pub(crate) const X_FACTORS: &[&[&str]] = &[
     // The war on a space racer opens after its Expedition too: under BBG its pads still
     // carry the ship.
     &["war_on_a_ship"],
+    // A rival that runs away with the game may still be our friend: only an alliance and
+    // Open Borders bring it tourists. On film the Culture rule refused to renew 15
+    // friendships and 9 of those 13 empires were at war with us within thirty turns,
+    // against 11 of 92 that were renewed.
+    &["friends_with_leaders"],
 ];
 /// The factors that `--turns 259` to 262 draw, and no others.
 pub(crate) const X_ORDERS: usize = 7;
@@ -58,6 +63,7 @@ pub(crate) const X_WIDEN: usize = 8;
 pub(crate) const X_WIDEN_MORE: usize = 9;
 pub(crate) const X_PAD_FIRST: usize = 11;
 pub(crate) const X_WAR_ON_A_SHIP: usize = 13;
+pub(crate) const X_FRIENDS: usize = 14;
 
 impl AdvancedAi {
     pub fn x_set_key(&mut self, key: u64, turns: u32) {
@@ -67,6 +73,7 @@ impl AdvancedAi {
             260 | 261 => Some(&[X_ORDERS, X_WIDEN]),
             262 => Some(&[X_ORDERS, X_WIDEN_MORE]),
             264 => Some(&[X_PAD_FIRST, X_WAR_ON_A_SHIP]),
+            265 => Some(&[X_PAD_FIRST, X_WAR_ON_A_SHIP, X_FRIENDS]),
             _ => None,
         };
         if self.x_set("spies_steal") {
@@ -79,6 +86,11 @@ impl AdvancedAi {
 
     pub(super) fn x_set(&self, name: &str) -> bool {
         (0..X_FACTORS.len()).any(|factor| self.x_level(factor) == Some(name))
+    }
+
+    /// [`Self::culture_leader_bars_pact`] for a friendship with no alliance on it.
+    pub(super) fn x_leader_bars_a_friend(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.culture_leader_bars_pact(g, pid, rival) && !self.x_set("friends_with_leaders")
     }
 
     /// Factor 11: whether `item` repairs a Spaceport the seat's ship or its laser stations

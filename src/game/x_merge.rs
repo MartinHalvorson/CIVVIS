@@ -15,7 +15,8 @@
 //! - 263: each seat of ours drew whether its Mars launch waits, all but finished, until
 //!   Smart Materials is known (level 1) or one technology short of Offworld Mission
 //!   (level 2). 264 draws the same, and with it factors 11 and 13 of
-//!   `ai/advanced/x_research.rs`. On film a rival at peace goes to war in 13% and 23% of the two turns after
+//!   `ai/advanced/x_research.rs`. 265 adds factor 14 at a table whose rivals befriend us
+//!   and hold it against us when we do not renew (`rival_moods`). On film a rival at peace goes to war in 13% and 23% of the two turns after
 //!   our third launch, against 1.3% of all others.
 //!
 //! The one who loses its cities keeps its capital. A seat that founded a religion takes no
@@ -25,7 +26,7 @@ use super::*;
 
 impl Game {
     pub(super) fn x_merge(&mut self) {
-        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=264) {
+        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=265) {
             let ours: Vec<usize> = self.handicap_exempt.iter().copied().collect();
             for pid in ours {
                 if self.x_draws_every_eureka(pid) {
@@ -109,7 +110,7 @@ impl Game {
 
     /// Arm 263: whether this seat's finished Mars launch still waits.
     pub(super) fn x_holds_mars(&self, pid: usize) -> bool {
-        if !matches!(self.max_turns, 263 | 264) || !self.handicap_exempt.contains(&pid) {
+        if !matches!(self.max_turns, 263..=265) || !self.handicap_exempt.contains(&pid) {
             return false;
         }
         let known = &self.players[pid].techs;

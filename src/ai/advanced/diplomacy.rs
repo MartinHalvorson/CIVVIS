@@ -262,7 +262,8 @@ impl AdvancedAi {
         // conquest wins.
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
-                || self.culture_leader_bars_pact(g, pid, partner)
+                || self.x_leader_bars_a_friend(g, pid, partner)
+                || (deal.alliance.is_some() && self.culture_leader_bars_pact(g, pid, partner))
                 || self.campaign_bars_pact(g, pid, partner)
                 || self.only_opposing_team(g, pid, partner)
                 || self.conquest_bars_pacts(g, pid))
