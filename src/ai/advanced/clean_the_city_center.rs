@@ -56,7 +56,7 @@ impl AdvancedAi {
         let local_first = centers.len() > 1
             && self.plays_planning_rules()
             && super::battle_planner::mirrored_board(g, pid);
-        centers.sort_unstable_by_key(|&key| {
+        centers.sort_unstable_by_key_shared(|&key| {
             let (_, _, _, center) = key;
             let ready = local_first
                 && cleaners
