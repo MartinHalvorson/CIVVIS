@@ -655,8 +655,6 @@ struct ViewRatesContext {
     chinguetti_suzerains: Vec<usize>,
     suzerain_of_minor: Vec<Option<usize>>,
     suzerained_stamp: Vec<StampMix>,
-    at_war_any: Vec<bool>,
-    at_war_stamp: Vec<StampMix>,
     deals_stamp: Vec<StampMix>,
     routes_stamp: Vec<StampMix>,
     city_routes_stamp: crate::fast_map::FastMap<u32, StampMix>,
@@ -792,10 +790,6 @@ impl ViewRatesContext {
         self.suzerain_of_minor.resize(n, None);
         self.suzerained_stamp.clear();
         self.suzerained_stamp.resize(n, StampMix::new(0xdead_0004));
-        self.at_war_any.clear();
-        self.at_war_any.resize(n, false);
-        self.at_war_stamp.clear();
-        self.at_war_stamp.resize(n, StampMix::new(0xdead_0003));
         self.deals_stamp.clear();
         self.deals_stamp.resize(n, StampMix::new(0xdead_0005));
         self.routes_stamp.clear();
@@ -805,12 +799,10 @@ impl ViewRatesContext {
         self.has_outgoing_route.resize(n, false);
 
         let amani = ViewNames::get().amani;
-        let mut suz_minors = SmallList::<(usize, usize), 32>::new((0, 0));
         for p in game.players.iter() {
             if p.is_city_state() {
                 if let Some(s) = game.suzerain_of(p.id) {
                     self.suzerain_of_minor[p.id] = Some(s);
-                    suz_minors.push((p.id, s));
                     if p.alive {
                         if s < n {
                             self.suzerained_stamp[s].usize(p.id);
@@ -836,68 +828,6 @@ impl ViewRatesContext {
             }
         }
 
-        if !game.at_war.is_empty() {
-            for &(a, b) in &game.at_war {
-                if a < n {
-                    self.at_war_stamp[a].usize(a);
-                    self.at_war_stamp[a].usize(b);
-                    if b < n {
-                        self.at_war_stamp[a].bool(game.players[b].alive);
-                    }
-                }
-                if b < n && b != a {
-                    self.at_war_stamp[b].usize(a);
-                    self.at_war_stamp[b].usize(b);
-                    if a < n {
-                        self.at_war_stamp[b].bool(game.players[a].alive);
-                    }
-                }
-                if a < n && b < n && a != b {
-                    let pa = &game.players[a];
-                    let pb = &game.players[b];
-                    if pa.alive
-                        && !pa.is_barbarian
-                        && pb.alive
-                        && !pb.is_barbarian
-                        && (pa.team.is_none() || pa.team != pb.team)
-                    {
-                        self.at_war_any[a] = true;
-                        self.at_war_any[b] = true;
-                    }
-                }
-            }
-            // Derived city-state wars: when a minor's suzerain `s` is at war
-            // with `enemy`, `enemy` is also at war with that minor (disabling
-            // envoy yields from that minor and activating wartime citizen
-            // weights), provided `enemy` is not itself a minor controlled by a
-            // different suzerain (`is_at_war_via_suzerain`). Fold those derived
-            // pairs into `at_war_stamp` so suzerainty flips invalidate affected
-            // belligerents.
-            for &(minor, s) in &suz_minors {
-                if !self.at_war_any[s] {
-                    continue;
-                }
-                for &(a, b) in &game.at_war {
-                    let enemy = if a == s {
-                        Some(b)
-                    } else if b == s {
-                        Some(a)
-                    } else {
-                        None
-                    };
-                    if let Some(enemy) = enemy.filter(|&e| e < n && e != minor) {
-                        if self.suzerain_of_minor[enemy].is_none() {
-                            self.at_war_stamp[enemy].u64(0x5355_5a01);
-                            self.at_war_stamp[enemy].usize(minor);
-                            self.at_war_stamp[enemy].bool(game.players[minor].alive);
-                            self.at_war_stamp[minor].u64(0x5355_5a02);
-                            self.at_war_stamp[minor].usize(enemy);
-                            self.at_war_stamp[minor].bool(game.players[enemy].alive);
-                        }
-                    }
-                }
-            }
-        }
         // Level-3 Economic Alliances relay a partner's city-state unique bonuses,
         // so fold the partner's suzerained minors into the seat's stamp.
         for p in game.players.iter() {
@@ -1778,6 +1708,25 @@ impl Game {
         }
     }
 
+    /// The citizens of a player at war make more, Geneva pays one in peace with the other
+    /// civilizations, and a city-state it fights pays nothing for the Envoys there. Which
+    /// others it fights is all the same to its cities.
+    fn hash_wars_that_cities_read(&self, h: &mut StampMix, pid: usize) {
+        // Lets each `is_at_war` below read one bit.
+        self.war_mask_cached(pid);
+        let (mut any, mut a_major) = (false, false);
+        let living = self.players.iter().filter(|enemy| enemy.alive);
+        for enemy in living.filter(|enemy| self.is_at_war(pid, enemy.id)) {
+            any |= !enemy.is_barbarian;
+            a_major |= enemy.is_major();
+            if enemy.is_city_state() && self.envoys_at(pid, enemy.id) > 0 {
+                h.usize(enemy.id);
+            }
+        }
+        h.bool(any);
+        h.bool(a_major);
+    }
+
     /// A city-state sees the resources its Suzerain does, and is paid for them
     /// ([`Game::resource_visible_to`]).
     fn hash_a_suzerains_sight(&self, h: &mut StampMix, suzerain: usize) {
@@ -2403,11 +2352,8 @@ impl Game {
         h.u64(handicap_hash);
         let suzerain = ctx.suzerain_of_minor[other];
         h.u64(suzerain.map_or(u64::MAX, |s| s as u64));
-        let at_war_any = ctx.at_war_any[other] || suzerain.is_some_and(|s| ctx.at_war_any[s]);
-        h.bool(at_war_any);
-        h.u64(ctx.at_war_stamp[other].finish());
+        self.hash_wars_that_cities_read(&mut h, other);
         if let Some(s) = suzerain {
-            h.u64(ctx.at_war_stamp[s].finish());
             self.hash_a_suzerains_sight(&mut h, s);
         }
         h.u64(ctx.suzerained_stamp[other].finish());
