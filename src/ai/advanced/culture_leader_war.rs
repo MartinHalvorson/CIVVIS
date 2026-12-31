@@ -84,7 +84,7 @@ const LARGE_NOBARB_KEEP_WAR_TOURISTS: i64 = 15;
 
 /// The same three for a person: percent of the race from which its leader is answered,
 /// percent at which there is war, and visitors that make it a race.
-const PERSON_ANSWERED_AT: (i64, i64, i64) = (10, 10, 3);
+const PERSON_ANSWERED_AT: (i64, i64, i64) = (5, 5, 1);
 
 /// From where on the Culture race of `rival` is answered and fought, and with how many
 /// visitors.
