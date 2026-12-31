@@ -2072,6 +2072,13 @@ The whole rule of civvis.ai, where a conquest with nothing under way is left fro
 on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-in won 88 instead of
 77 (within chance), so live games keep their later clock.
 
+**It keeps the way free for a war it wants.** A friendship or an alliance bars a war for 21 turns of
+an Online game. Since 2026-12-31 SiegeTheDay works out when it wants to attack each player, and signs
+no pact that would still stand then, a person's offers included
+(`src/ai/advanced/friendship_waits_for_the_war.rs`; the numbers are in [ELO.md](ELO.md)). It does
+so only where it plays conquest to the end: where only Domination and Score are open, or while it
+holds another player's original capital. Otherwise it makes friends as before.
+
 **With three players it leaves at turn 75.** There a SiegeTheDay rival that is at peace and has taken
 no city by turn 75 of an Online game now turns to Culture on Prince and below, and to Science above
 (2026-12-29, `conquest_among_several` in the same file). It never won one of the 54 seats it had in the

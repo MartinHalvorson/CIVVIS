@@ -1772,6 +1772,22 @@ pub(super) fn audits_every_game() -> bool {
     })
 }
 
+/// `read` of the two parts as one text, for a look-up: put together on the stack where it fits.
+#[inline]
+pub(crate) fn with_joined<R>(parts: [&str; 2], read: impl FnOnce(&str) -> R) -> R {
+    let mut text = [0; 96];
+    let [head, tail] = parts.map(str::as_bytes);
+    let len = head.len() + tail.len();
+    if len <= text.len() {
+        text[..head.len()].copy_from_slice(head);
+        text[head.len()..len].copy_from_slice(tail);
+        if let Ok(text) = std::str::from_utf8(&text[..len]) {
+            return read(text);
+        }
+    }
+    read(&parts.concat())
+}
+
 impl Game {
     // -------------------------------------------------------- city helpers
 
@@ -7366,52 +7382,19 @@ impl Game {
         }
     }
 
+    /// `read` of [`Self::item_progress_key`]. A name alone is put together on the stack.
     #[inline]
-    pub(crate) fn with_item_progress_key<R>(item: &Item, f: impl FnOnce(&str) -> R) -> R {
-        use std::fmt::Write as _;
-        struct StackBuf {
-            buf: [u8; 96],
-            len: usize,
-            overflow: bool,
+    pub(crate) fn with_item_progress_key<R>(item: &Item, read: impl FnOnce(&str) -> R) -> R {
+        match item {
+            Item::Unit { unit } => with_joined(["unit:", unit.as_str()], read),
+            Item::Building { building } => with_joined(["building:", building.as_str()], read),
+            Item::Project { project } => with_joined(["project:", project.as_str()], read),
+            Item::Product { product } => with_joined(["product:", product.as_str()], read),
+            Item::Formation { .. }
+            | Item::District { .. }
+            | Item::Wonder { .. }
+            | Item::Repair { .. } => read(&Self::item_progress_key(item)),
         }
-        impl std::fmt::Write for StackBuf {
-            #[inline]
-            fn write_str(&mut self, s: &str) -> std::fmt::Result {
-                let b = s.as_bytes();
-                if self.len + b.len() <= self.buf.len() {
-                    self.buf[self.len..self.len + b.len()].copy_from_slice(b);
-                    self.len += b.len();
-                    Ok(())
-                } else {
-                    self.overflow = true;
-                    Err(std::fmt::Error)
-                }
-            }
-        }
-        let mut sb = StackBuf {
-            buf: [0; 96],
-            len: 0,
-            overflow: false,
-        };
-        let res = match item {
-            Item::Formation { unit, formation } => write!(sb, "formation:{unit}:{formation}"),
-            Item::Unit { unit } => write!(sb, "unit:{unit}"),
-            Item::Building { building } => write!(sb, "building:{building}"),
-            Item::District { district, pos } => {
-                write!(sb, "district:{district}:{},{}", pos.0, pos.1)
-            }
-            Item::Wonder { wonder, pos } => write!(sb, "wonder:{wonder}:{},{}", pos.0, pos.1),
-            Item::Repair { repair, pos } => write!(sb, "repair:{repair}:{},{}", pos.0, pos.1),
-            Item::Project { project } => write!(sb, "project:{project}"),
-            Item::Product { product } => write!(sb, "product:{product}"),
-        };
-        if res.is_ok() && !sb.overflow {
-            if let Ok(s) = std::str::from_utf8(&sb.buf[..sb.len]) {
-                return f(s);
-            }
-        }
-        let owned = Self::item_progress_key(item);
-        f(owned.as_str())
     }
 
     pub(super) fn unit_resource_is_committed(&self, cid: u32, item: &Item) -> bool {

@@ -10,7 +10,19 @@
 use super::*;
 
 impl AdvancedAi {
+    /// Requests that may take the regular purchase slot.
     pub fn science_power_fuel_wants(&self, g: &Game, pid: usize) -> Vec<GunResourceWant> {
+        self.science_power_fuel_plan(g, pid).0
+    }
+
+    /// Ordinary requests and a lower priority Coal refill. Fuel that
+    /// currently serves a city may be needed again next turn. When only
+    /// that recurring load makes us short, leave other trades first.
+    pub fn science_power_fuel_plan(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> (Vec<GunResourceWant>, Option<GunResourceWant>) {
         if !self.science_power_buys_fuel
             || !g.victory_conditions.science
             || self.raced_target() != Some(VictoryTarget::Science)
@@ -20,7 +32,7 @@ impl AdvancedAi {
                 .is_some_and(|limit| limit.saturating_sub(g.turn) < 10)
             || self.threatened_city(g, pid).is_some()
         {
-            return Vec::new();
+            return (Vec::new(), None);
         }
         let has_fuel = |fuel: &str| {
             g.strategic_resource_rate(pid, fuel) > 0.0
@@ -30,9 +42,15 @@ impl AdvancedAi {
         // An income is no supply while the plants burn more than it. Three Coal
         // a turn lit three Labs of the science seat of filmed Hot Seat game 5
         // and left four dark for sixty turns, beside 385 Gold.
-        let coal_short = coal_absent
-            || (g.strategic_stockpile(pid, crate::name!("coal")) < 10.0
-                && g.strategic_resource_rate(pid, "coal") < coal_burn(g, pid));
+        let (shortfall, recurring) =
+            if !coal_absent && g.strategic_stockpile(pid, crate::name!("coal")) < 10.0 {
+                coal_burn(g, pid)
+            } else {
+                (0.0, 0.0)
+            };
+        let income = g.strategic_resource_rate(pid, "coal").max(0.0);
+        let coal_short = coal_absent || income < shortfall;
+        let mut refill = None;
         let oil_absent = !has_fuel("oil");
         let has_refining = g.players[pid].techs.contains(&crate::name!("refining"));
 
@@ -65,7 +83,9 @@ impl AdvancedAi {
         };
         let mut wants = Vec::new();
 
-        if coal_short && !self.diplomatic_lane_refuses_fossil_power("coal_power_plant") {
+        if (coal_short || income < recurring)
+            && !self.diplomatic_lane_refuses_fossil_power("coal_power_plant")
+        {
             let ready =
                 g.cities
                     .values()
@@ -111,7 +131,7 @@ impl AdvancedAi {
             if ready {
                 // This existing transport record is also used for non-gun material
                 // buys. Only resource, amount and minimum enter this purchase.
-                wants.push(GunResourceWant {
+                let coal = GunResourceWant {
                     resource: "RESOURCE_COAL".to_string(),
                     resource_id: "coal".to_string(),
                     amount: 20,
@@ -120,7 +140,12 @@ impl AdvancedAi {
                     guns: 1,
                     hit: 0.0,
                     renewal: false,
-                });
+                };
+                if coal_short {
+                    wants.push(coal);
+                } else {
+                    refill = Some(coal);
+                }
             }
         }
 
@@ -177,13 +202,14 @@ impl AdvancedAi {
             }
         }
 
-        wants
+        (wants, refill)
     }
 }
 
-/// The Coal our standing Coal plants burn a turn to light every city within
-/// six tiles, in whole units of 4 Power.
-fn coal_burn(g: &Game, pid: usize) -> f64 {
+/// Coal for the remaining shortfall and the full recurring load, rounded per city.
+/// On a mixed grid the host does not say which plant served each city.
+/// Keep counting only the shortfall there.
+fn coal_burn(g: &Game, pid: usize) -> (f64, f64) {
     let ours = || g.cities.values().filter(|city| city.owner == pid);
     let plant = crate::name!("coal_power_plant");
     let plants: Vec<Pos> = ours()
@@ -194,10 +220,32 @@ fn coal_burn(g: &Game, pid: usize) -> f64 {
         })
         .filter_map(|city| g.city_district_family_position(city, crate::name!("industrial_zone")))
         .collect();
+    if plants.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mixed_grid = ours().any(|city| {
+        city.buildings.iter().any(|b| {
+            matches!(b.as_str(), "oil_power_plant" | "nuclear_power_plant")
+                && !city.pillaged_buildings.contains(b)
+        }) && active_district(g, city, crate::name!("industrial_zone"))
+    });
     ours()
         .filter(|city| plants.iter().any(|site| g.wdist(*site, city.pos) <= 6))
-        .map(|city| (super::plant_reads_the_grid::power_short(g, city) / 4.0).ceil())
-        .sum()
+        .fold((0.0, 0.0), |(remaining, recurring), city| {
+            // Income is gross. In 042750Z on turn 147 the plants served
+            // part of a six-Coal load. Just two more Coal would have lit
+            // the dark cities, but the three arriving were already in use.
+            let unmet = super::plant_reads_the_grid::power_short(g, city);
+            let need = if mixed_grid {
+                unmet
+            } else {
+                g.city_plant_power_need(city)
+            };
+            (
+                remaining + (unmet / 4.0).ceil(),
+                recurring + (need / 4.0).ceil(),
+            )
+        })
 }
 
 // The Game helper is private to its module. These two non-Encampment

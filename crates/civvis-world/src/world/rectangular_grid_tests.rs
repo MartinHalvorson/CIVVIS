@@ -36,6 +36,28 @@ fn a_new_rectangle_has_the_same_tiles_in_the_same_order_as_a_loaded_one() {
 }
 
 #[test]
+fn a_column_is_checked_after_the_axial_shift_and_never_wraps_to_another_row() {
+    for (width, height) in [(1, 5), (9, 6), (-1, 3), (4, -2), (0, 0)] {
+        let grid = TileGrid::new(width, height);
+        for row in -2..=8 {
+            for q in -6..=11 {
+                let (col, r) = hex::axial_to_offset(q, row);
+                let expected = ((0..width).contains(&col) && (0..height).contains(&r))
+                    .then(|| (r * width + col) as usize);
+                assert_eq!(grid.cell((q, row)), expected);
+                assert_eq!(
+                    grid.get(&(q, row)).map(|t| t.pos),
+                    expected.map(|_| (q, row))
+                );
+            }
+        }
+        for p in [(i32::MIN, 2), (i32::MAX, 4), (0, i32::MIN), (-1, i32::MAX)] {
+            assert_eq!(grid.index_of(p), None);
+        }
+    }
+}
+
+#[test]
 fn a_sparse_save_can_still_repeat_tiles_or_give_them_in_any_order() {
     let a = Tile::new((1, 0));
     let b = Tile::new((-1, 2));
