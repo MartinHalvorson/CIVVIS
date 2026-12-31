@@ -47,6 +47,12 @@ without it a cover hides the CIVVIS seats' turns. It builds `match_recorder.swif
 the first time. The window may be covered, moved, resized or full screen. Keep the
 run's folder beside the film: the CIVVIS view and the standings are drawn from it.
 
+You can use CIVVIS full screen on its own macOS Space. If the game window
+is on a different Space and its video stream pauses, the recorder checks for
+a fresh frame of that window after 250 ms of silence. The on-screen threshold
+remains 750 ms. Both checks use the same window filter and do not move or
+activate either app.
+
 `series_video.py` makes the video when the game is over, on any Mac with Chrome and
 Xcode's command line tools:
 
