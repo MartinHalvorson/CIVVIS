@@ -1213,9 +1213,9 @@ else
 fi
 
 # A first visit's engine, in parts: its world plays once the first is in,
-# little more than half of the download, and the others are fetched behind it
-# (`engine_halves.mjs`, "worker.js", "an engine in parts"). The functions
-# an opening uses are counted on the worlds baked above, so this comes after
+# two fifths of the download, and the others are fetched behind it
+# (`engine_halves.mjs`, "worker.js", "an engine in parts"). The code an
+# opening uses is counted on the worlds baked above, so this comes after
 # them; it writes the parts' addresses into shim.js, so before cache_bust. The
 # engine itself is left as it is, and a visit that holds one is sent no part.
 # A failure costs only the head start: a first visit waits for all of it.
@@ -1251,6 +1251,8 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   }
   rm -f "$out/shim.js.before-deltas"
 fi
+# What engine_halves.mjs leaves for that step, where it was left out or failed.
+rm -f "$out/assets/engine-halves/stretches"
 
 # Strip comments, whitespace and redundant syntax from shim.js, and fully
 # minify worker.js right before cache_bust.py carries worker.js into shim.js
@@ -1527,7 +1529,7 @@ done < <(find "$out" -type f -exec wc -c {} +)
 delta_count=0
 delta_bytes=0
 if [ -d "$out/assets/engine-deltas" ]; then
-  delta_count=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' | wc -l | tr -d ' ')
+  delta_count=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' ! -name '*.*.bin.gz' | wc -l | tr -d ' ')
   delta_bytes=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" { sum += $1 } END { print sum + 0 }')
 fi

@@ -64,6 +64,81 @@ class Cut(unittest.TestCase):
             self.assertEqual(spans, [(1, 11), (22, 30), (43, 45)])
             self.assertEqual([(at, seat, e["kind"]) for at, seat, e in events], [(1, 0, "state"), (34, 2, "state")])
 
+    def test_the_cover_between_two_players_is_cut_to_a_beat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run = Path(folder) / "game"
+            journal(run, (1, "watch_seat_begin", 1), (4, "watch_seat_turn", 1), (6, "watch_seat_begin", 1), (8, "watch_action", 1),
+                    (9, "watch_seat_turn", 1), (29, "watch_seat_begin", 2), (31, "watch_seat_turn", 2))
+            _, spans = video.read(game, ["game"], [run])
+            self.assertEqual([(round(a, 2), round(b, 2)) for a, b in spans], [(1, 4.4), (5.8, 9.4), (28.8, 31)])
+            # A victory comes after the last turn: its movie is no cover.
+            self.assertEqual(video.handovers(run, 20), [(4.4, 5.8)])
+        self.assertEqual(video.without([(0, 5), (7, 9)], [(4, 8)]), [(0, 4), (8, 9)])
+
+    def test_never_cut_a_spectator_order_between_seats(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run = Path(folder) / "game"
+            journal(run, (1, "watch_seat_begin", 1), (4, "watch_seat_turn", 1), (5, "watch_action", 1),
+                    (7, "watch_seat_begin", 2), (9, "watch_seat_turn", 2))
+            with patch.object(video, "mixer", side_effect=AssertionError):
+                _, spans, pending = video.timeline(game, ["game"], [run])
+                spans, _ = video.trim_handovers(spans, pending, {"game": [(0, 10, Path("01.mp4"))]}, {}, {})
+            self.assertEqual(spans, [(1, 9)])
+
+    def test_cut_battle_results_only_when_the_source_shows_the_waiting_screen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run = Path(folder) / "game"
+            journal(run, (1, "watch_seat_begin", 1), (4, "watch_seat_turn", 1), (7, "watch_seat_begin", 2),
+                    (9, "watch_seat_turn", 2), (13, "watch_seat_begin", 3), (15, "watch_seat_turn", 3))
+            journal(run / "game-p0", (5, "host_move", 1), (10, "combat", 2), (11, "unit_lost", 2))
+            journal(run / "game-p2", (10, "combat", 2))
+            with patch.object(video, "mixer", return_value="mix"), patch.object(
+                    subprocess, "check_output", return_value=b"[true, true, false]") as read:
+                _, spans, pending = video.timeline(game, ["game"], [run])
+                spans, waiting = video.trim_handovers(spans, pending, {"game": [(1, 16, Path("source.mp4"))]}, {}, {})
+            self.assertEqual(waiting, {"game": [{"start": 4.4, "end": 6.8, "times": [5]}]})
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(read.call_args.args[0], ["mix", "--waiting", "source.mp4"])
+            self.assertEqual(json.loads(read.call_args.kwargs["input"]), [4, 9, 10])
+            self.assertEqual(spans, [(1, 4.4), (6.8, 15)])
+            self.assertEqual(video.read(game, ["game"], [run])[1], [(1, 15)])
+
+    def test_keep_time_to_read_the_last_order_and_the_following_notice(self):
+        # Game 11: the Scout and Warrior at the end of turn 15 were
+        # readable on the original clock, but another cut hid the last second.
+        gaps = [(508.8, 510.4), (512, 512.5), (516.2, 516.4)]
+        pending = {"game": (gaps, [], [])}
+        actions = {507.02: ["Scout"], 507.67: ["Scout", "Warrior"], 510.23: None}
+        notices = {510.23: ["notice"], 514.23: None}
+        spans, _ = video.trim_handovers([(505, 520)], pending, {}, actions, notices)
+        self.assertEqual(spans, [(505, 516.2), (516.4, 520)])
+
+    def test_unreadable_or_ambiguous_frames_keep_the_wait(self):
+        gaps = [(3, 5), (7, 9), (10, 12)]
+        films = [(0, 5, Path("a")), (4, 6, Path("b"))]
+        with patch.object(video, "mixer", side_effect=AssertionError):
+            self.assertEqual(video.quiet_handovers(gaps, [], [4, 8], films), {(10, 12): []})
+        with patch.object(video, "mixer", return_value="mix"):
+            for result in [b"[]", b"[1]", b"invalid"]:
+                with patch.object(subprocess, "check_output", return_value=result):
+                    self.assertEqual(list(video.quiet_handovers(gaps, [], [3, 9], films)), gaps[1:])
+            with patch.object(subprocess, "check_output", side_effect=subprocess.TimeoutExpired("mix", 60)):
+                self.assertEqual(list(video.quiet_handovers(gaps, [], [3], films)), gaps[1:])
+
+    def test_the_plan_distinguishes_an_effect_under_a_cover_from_a_missing_picture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            waiting = {"game": [{"start": 4.4, "end": 6.8, "times": [5]}]}
+            mixed = SimpleNamespace(returncode=0, stdout='{"seconds": 3.4}')
+            with patch.object(video, "mixer", return_value="mix"), patch.object(
+                    subprocess, "run", return_value=mixed), patch.object(shutil, "move"):
+                video.mix(work, [{"from": 1, "to": 4.4}], work / "out.mp4", video.MBPS, waiting=waiting)
+            plan = json.loads((work / "plan.json").read_text())
+            self.assertEqual(plan["waiting"], waiting)
+
     def test_a_resume_replaces_the_old_copy_of_a_turn(self):
         with tempfile.TemporaryDirectory() as folder:
             game = table(Path(folder))
@@ -184,6 +259,42 @@ class Cut(unittest.TestCase):
         self.assertIsNone(seen[9])
         self.assertEqual([e["text"] for e in seen[18]], ["18"])
         self.assertEqual(video.brief_holds([(2.1, 3)], actions), {})
+
+    def test_last_orders_stay_readable_after_picture_returns(self):
+        # Series 5 Game 11, turn 54. The scout got a single movie frame.
+        actions = [(t, {"turn": 54, "pid": 0, "text": unit, "from": start, "to": end})
+                   for t, unit, start, end in [
+                       (35, "Earlier", [1, 0], [2, 1]),
+                       (36.303, "Warrior", [21, 25], [22, 24]),
+                       (36.999, "Scout", [49, 22], [46, 21]),
+                       (37.006, "Live", [4, 1], [5, 2])]]
+        log = video.camera_changes([(25, 32), (32.5, 37.006)], actions)
+        seen = video.brief_holds([], actions, log)
+        self.assertEqual(list(seen), [37.006, 41.006])
+        self.assertEqual(seen[37.006], [e for _, e in actions[1:3]])
+        self.assertIsNone(seen[41.006])
+        self.assertEqual(log[36.999], [e for _, e in actions[:3]])
+        self.assertIsNone(log[37.006])
+
+    def test_overlapping_still_and_brief_gap_show_each_order_once(self):
+        actions = [(t, {"text": name}) for t, name in [
+            (8, "Two seconds"), (9, "Left"), (9, "Right"), (11, "Later"), (27, "Next hold")]]
+        log = video.camera_changes([(0, 10), (20, 28)], actions)
+        seen = video.brief_holds([(8.5, 9.5), (11, 12)], actions, log)
+        self.assertEqual(list(seen), [10, 11, 15, 28, 32])
+        self.assertEqual([e["text"] for e in seen[11]], ["Left", "Right", "Later"])
+        self.assertEqual([e["text"] for e in seen[28]], ["Next hold"])
+
+    def test_first_full_size_board_gets_the_last_move_of_a_freeze(self):
+        move = {"turn": 1, "pid": 4, "text": "Warrior", "relay_utc": "1970-01-01T00:00:15.999Z"}
+        with patch.object(video, "mixer", return_value="mix"), patch.object(video, "rows", return_value=[move]), \
+                patch.object(subprocess, "check_output", side_effect=[b"[]", b"[[0,6]]"]):
+            gaps, held, log, news = video.camera([Path("run")], {"run": [(10., 30., Path("01.mp4"))]}, [(10., 30.)])
+        self.assertEqual(gaps, [])
+        self.assertEqual(held, [(10, 16)])
+        self.assertIsNone(log[16])
+        self.assertEqual(news, {16: log[15.999], 20: None})
+        self.assertEqual(news[16][0]["text"], "Warrior")
 
     def test_short_hold_keeps_two_french_scouts_separate(self):
         moves = [(1, [61, 29], [61, 28]), (3, [62, 23], [63, 24])]
@@ -422,6 +533,35 @@ class News(unittest.TestCase):
 
     def said(self):
         return [line["text"] for line in self.board.news]
+
+    def test_first_sighting_of_a_small_rival_city_is_not_a_founding_date(self):
+        # In Series 5 Game 11 a city first seen on turn 123 had production on turn 96.
+        self.board.take(0, state(122, [], [rival(1)]))
+        town = city("Bonn", 6, 1, pop=1)
+        self.board.take(0, state(123, [], [rival(1, [town])]))
+        self.board.take(2, state(123, [], [rival(1, [town])]))
+        self.assertEqual(self.said(), ["Bonn spotted (Germany)"])
+        line, = self.board.news
+        self.assertEqual((line["turn"], line["kind"], line["who"]), (123, "city", (1,)))
+
+    def test_a_new_settlement_on_the_owners_board_still_has_a_founding(self):
+        self.board.take(0, state(12, []))
+        first = city("Kawa", 4, 0, pop=1)
+        self.board.take(0, state(12, [first]))
+        self.board.take(0, state(13, [first, city("Bonn", 5, 1, pop=1)]))
+        self.assertEqual(self.said(), ["Zulu founds Kawa", "Bonn spotted (Zulu)"])
+
+    def test_no_founding_is_inferred_across_a_gap_or_on_a_saved_opening(self):
+        first = city("Kawa", 4, 0, pop=2)
+        self.board.take(0, state(43, [first]))
+        self.board.take(0, state(49, [first, city("Nongoma", 5, 0, pop=1)]))
+        self.assertEqual(self.said(), ["Kawa spotted (Zulu)", "Nongoma spotted (Zulu)"])
+
+    def test_a_settlement_can_start_with_two_population(self):
+        # Ratumacos in Game 9 had two people when the Settler founded it.
+        self.board.take(0, state(49, []))
+        self.board.take(0, state(50, [city("Ratumacos", 4, 0, pop=2)]))
+        self.assertEqual(self.said(), ["Zulu founds Ratumacos"])
 
     def test_tracker_uses_the_host_scale_and_world_rankings(self):
         self.board.introduce(state(1, [], research_tree=[{}] * 77, civic_tree=[{}] * 57))
@@ -1000,6 +1140,7 @@ const end = tracker({...s, victory: 'Science', over: 'Won', rows: [{...row, won:
 assert.equal(end.match(/>WON</g).length, 1);
 assert.ok(!end.includes('12/25 ly') && !end.includes('~11t'));
 assert.ok(news({...s, notices: [{pid: 0, turn: 12, text: 'Move <east>'}]}).includes('Mali · Move &#60;east&#62;'));
+assert.ok(news({...s, notices: [{pid: 0, turn: 12, text: 'Scout'}]}).includes('RECORDED ORDERS · CAMERA HOLD'));
 """)
 
     def test_four_leaders_per_race_and_only_a_live_flight_has_an_arrival_estimate(self):

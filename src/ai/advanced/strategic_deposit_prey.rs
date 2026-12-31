@@ -75,12 +75,12 @@ impl AdvancedAi {
     }
 
     /// Whether `resource` is a strategic one, revealed to us, of which the empire draws no
-    /// income.
+    /// income of its own.
     fn deposit_wanted(g: &Game, pid: usize, resource: Name) -> bool {
         let techs = &g.players[pid].techs;
         g.rules.resources.get(resource).is_some_and(|spec| {
             spec.class == "strategic" && spec.tech.as_ref().is_none_or(|tech| techs.contains(tech))
-        }) && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0
+        }) && g.strategic_income_of_its_own(pid, resource.as_str()) <= 0.0
     }
 }
 

@@ -73,7 +73,14 @@ const TOLD_EVERY_MS = 250;
 async function download(wasmUrl) {
   const from = engineFrom;
   engineFrom = null;
-  if (from) {
+  if (halves && halves.start) {
+    try {
+      return await inHalves(wasmUrl, halves.start);
+    } catch (error) {
+      // The parts a visit takes that holds nothing.
+      tell({ attempt: 0, unpatched: String((error && error.message) || error) });
+    }
+  } else if (from) {
     try {
       const result = await patched(wasmUrl, from);
       tell({ attempt: 0, done: true, patched: true });
@@ -98,12 +105,12 @@ async function download(wasmUrl) {
 }
 
 // A module of the engine's, asked for until it is here. `about` goes with
-// all the page is told of it.
-async function arrived(url, imports = {}, about = {}) {
+// all the page is told of it. With `keep` its bytes are given back as well,
+// and with no `imports` they are all that is wanted.
+async function arrived(url, imports = {}, about = {}, keep = false) {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const { module, instance } = await downloadOnce(url, attempt, imports, about);
-      return { module, instance, attempt };
+      return { ...await downloadOnce(url, attempt, imports, about, keep || !imports), attempt };
     } catch (error) {
       if (!error || !error.retry) {
         tell({ ...about, attempt, failed: String((error && error.message) || error) });
@@ -130,7 +137,12 @@ function retryable(error) {
   return again;
 }
 
-async function downloadOnce(wasmUrl, attempt, imports, about) {
+// The download that is on, or was last: when it began, how much of it is in,
+// and when the last of that came.
+let coming = null;
+
+async function downloadOnce(wasmUrl, attempt, imports, about, keep) {
+  const since = performance.now(), came = coming = { since, bytes: 0, at: since };
   const abort = new AbortController();
   let stalled = false;
   let timer = 0;
@@ -171,23 +183,29 @@ async function downloadOnce(wasmUrl, attempt, imports, about) {
       .split(";", 1)[0].trim().toLowerCase();
     // The bytes are counted as they come: each one puts the stall off again.
     // `whole` settles when the body has ended, true if all of it arrived.
-    const counter = response.clone().body.getReader();
-    let bytes = 0;
+    const counter = (imports ? response.clone() : response).body.getReader();
+    const kept = [];
     const whole = (async () => {
       for (;;) {
         const part = await counter.read();
         if (part.done) return true;
-        bytes += part.value.byteLength;
+        came.bytes += part.value.byteLength;
+        came.at = performance.now();
+        if (keep) kept.push(part.value);
         watch();
-        tell({ ...about, attempt, bytes: bytes + (about.had || 0) }, false);
+        tell({ ...about, attempt, bytes: came.bytes + (about.had || 0) }, false);
       }
     })().catch(() => false).finally(() => clearTimeout(timer));
     try {
-      if (mime === "application/wasm" &&
-          typeof WebAssembly.instantiateStreaming === "function") {
-        return await WebAssembly.instantiateStreaming(response, imports);
+      if (!imports) {
+        if (await whole) return { bytes: laidOut(kept) };
+        throw new Error("the engine's download broke off");
       }
-      return await WebAssembly.instantiate(await response.arrayBuffer(), imports);
+      const { module, instance } = mime === "application/wasm" &&
+          typeof WebAssembly.instantiateStreaming === "function"
+        ? await WebAssembly.instantiateStreaming(response, imports)
+        : await WebAssembly.instantiate(await response.arrayBuffer(), imports);
+      return { module, instance, bytes: keep && await whole ? laidOut(kept) : null };
     } catch (error) {
       // A module cut off on its way is not a broken module: it is asked for
       // again. One that arrived whole and does not compile is.
@@ -201,79 +219,133 @@ async function downloadOnce(wasmUrl, attempt, imports, about) {
   }
 }
 
+// Pieces laid end to end.
+function laidOut(pieces) {
+  const all = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+  let at = 0;
+  for (const piece of pieces) { all.set(piece, at); at += piece.length; }
+  return all;
+}
+
 // ----------------------------------------------------- an engine in parts
 //
 // A first visit has its world on screen in a second or two and waited for all
 // of the engine to see it move, 4.6 MB, of which a world's first turns run
-// little more than half. So a build has its engine a second time in parts
-// (`beta/engine_halves.mjs`, where they are set out): the first runs by
-// itself with everything an opening's first turns are known not to use left
-// empty, and the others fill it in. The page names them before its first
+// little more than a third. So a build has its engine a second time in parts
+// (`beta/engine_halves.mjs`, where they are set out), in the order a visit
+// comes to need them. The first runs by itself, with everything left out that
+// no opening is known to run in its first turns. The second is an engine too,
+// on the memory of the first, and the game goes over to it when it comes. The
+// third fills in what the second lacks. The page names them before its first
 // request (`engineHalves`), when its browser holds no engine this build's can
 // be made from. The world plays from the moment the first is in, and the
-// others are fetched behind it, one after the other.
+// others are fetched behind it, one after the other, each as the difference
+// from those before it.
 //
 // How far a watched opening goes on the parts that are in is known (`turns`),
-// and it is not asked for the turn after that until the next part is in: a
-// fast computer is there before a slow line has brought it.
+// and it is not asked for the turn after that until the next part is in. A
+// fast computer would be there long before a slow line has brought it, and
+// the world would run and then stand still: 2 s at turn 30 on 5 Mbit/s
+// (2026-12-31). So the turns until then are spread over the time the part
+// will take, and it is where it would have been when the part is in.
 //
-// Anything else may want a function that was left empty. That stops the
-// engine where it stands, and what it had begun is half done. The request
-// waits for the rest, and then a new engine is asked everything this one was,
-// from the first request on: the engine is the same every time it is asked
-// the same, so it comes to the same place, and answers. No answer is ever
-// given that the whole engine would not have given.
+// Anything else may want what was left out. That stops the engine where it
+// stands, and what it had begun is half done. The request waits for the rest,
+// and then a new engine is asked everything this one was, from the first
+// request on: the engine is the same every time it is asked the same, so it
+// comes to the same place, and answers. No answer is ever given that the whole
+// engine would not have given.
 //
 // A part that is not to be had (the site was published anew since the page was
 // opened) leaves an engine that would stop sooner or later, so the whole one
 // is fetched in its place and takes over in the same way.
+//
+// A browser that holds an older engine (`from`) takes the first part as the
+// difference from that one, less than half of it, and all the rest in one
+// second part (`start`; beta/engine_delta.mjs makes them). It runs neither
+// before it is the part it should be (`versions`).
 let halves = null;
 // While parts are still to come: `asked`, every request so far; `rest`, the
 // arrival of the last of them; `next`, of the next; `turns`, how far a watched
-// opening goes on the parts so far, and then on each one more; `waiting`, that
-// something waits for the rest and will go on to the new engine itself;
-// `whole`, the engine that came in their place.
+// opening goes on the parts so far, and then on each one more; `due`, in how
+// many ms the next will be in; `gone`, when a watched world last went on;
+// `waiting`, that something waits for the rest and will go on to the new engine
+// itself; `whole`, the engine that came in their place.
 let behind = null;
 
-async function inHalves(wasmUrl, { parts: [first, ...later], bytes, turns, held }) {
-  const one = await arrived(first, {}, { of: bytes[0] });
+async function inHalves(wasmUrl, { parts: [first, ...later], bytes, turns, held, from, versions }) {
+  const began = performance.now(), in_ = [];
+  const [one, old] = await Promise.all([arrived(first, from ? null : {}, { of: bytes[0] }, true), from && engineHeld(from)]);
+  const took = performance.now() - began;
+  const laid = async (sent) => {
+    const part = partOf(in_, from ? await unzipped(sent) : sent);
+    if (from && await versionOf(part) !== versions[in_.length - 1]) throw new Error("the patched engine is not this build's");
+    in_.push(part);
+    return part;
+  };
+  if (from) {
+    in_.push(old);
+    Object.assign(one, await WebAssembly.instantiate(await laid(one.bytes), {}));
+  } else in_.push(one.bytes);
+  let runs = one.instance.exports;
   // All the parts in this browser's cache: nothing is gained by a start on one.
-  const now = behind = { asked: [], rest: null, next: null, turns: [...turns], waiting: held, whole: null };
+  const now = behind = { asked: [], rest: null, next: null, turns: [...turns], due: () => 0, gone: -Infinity, waiting: held, whole: null };
   now.rest = (async () => {
     const modules = [one.module], of = bytes.slice(1).reduce((sum, size) => sum + size, 0);
     let had = 0, attempt = 0;
     for (const url of later) {
       let come;
       now.next = new Promise((resolve) => { come = resolve; });
-      const part = await arrived(url, { first: one.instance.exports }, { behind: true, of, had });
-      had += bytes[modules.length];
+      // By the pace of the line from when the first was asked for to the last
+      // that came. (A line that has stopped holds the world up no longer than
+      // it was expected to: it goes on to the last turn it can.)
+      const size = bytes[modules.length];
+      now.due = () => (size - coming.bytes) * (took + coming.at - coming.since) / (bytes[0] + coming.bytes) - (performance.now() - coming.at);
+      const part = await arrived(url, null, { behind: true, of, had });
+      // Compiled beside the game, and put in between two turns of it.
+      const module = await WebAssembly.compile(await laid(part.bytes));
+      const { exports } = await WebAssembly.instantiate(module, { first: runs });
+      if (exports.civvis_request) {
+        if (engine === runs) engine = exports;
+        runs = exports;
+      }
+      had += size;
       attempt = part.attempt;
-      modules.push(part.module);
+      modules.push(module);
       now.turns.shift();
       come();
     }
     compiled = modules;
     behind = null;
-    tell({ behind: true, attempt, held: true });
-  })().catch(async () => {
+    tell({ behind: true, attempt, held: true, ...(from && { patched: true }) });
+  })().catch(async (error) => {
     now.whole = await arrived(wasmUrl, {}, { behind: true });
     compiled = now.whole.module;
     behind = null;
-    tell({ behind: true, attempt: now.whole.attempt, held: true, whole: true });
+    tell({ behind: true, attempt: now.whole.attempt, held: true, whole: true, why: String((error && error.message) || error) });
     if (!now.waiting) await (ready = askedAgain(now));
   });
   // Told to the page above, and to whatever request comes to need it.
   now.rest.catch(() => { now.turns = []; });
   if (held) await now.rest;
   tell({ attempt: one.attempt, done: true });
-  return now.whole || { module: compiled || one.module, instance: one.instance };
+  // (Asked for when it is put to work, and the second may be in by then.)
+  return now.whole || { module: compiled || one.module, get instance() { return { exports: runs }; } };
 }
 
-// Whether a watched world is asked to go on from a turn (`/state?have=SEED:TURN:`)
-// that the parts which are in were not made for.
-function tooSoon(method, path) {
+// How many ms a watched world that is asked to go on from a turn
+// (`/state?have=SEED:TURN:`) is held for the next part's sake: until it is in,
+// if the parts that are in were not made for the turn, and else its share of
+// the time until then.
+function heldFor(method, path) {
   const from = behind && method === "GET" && /^\/state\?have=\d+:(\d+):/.exec(path);
-  return Boolean(from) && +from[1] >= behind.turns[0];
+  if (!from) return 0;
+  const left = behind.turns[0] - from[1];
+  if (left <= 0) return Infinity;
+  const share = behind.due() / left - (performance.now() - behind.gone);
+  if (share > 0) return share;
+  behind.gone = performance.now();
+  return 0;
 }
 
 // Another engine in place of the one that had only some of its parts, come to
@@ -287,12 +359,15 @@ async function askedAgain({ asked }, heard = () => {}) {
   return engine;
 }
 
-// An engine of a module `boot` or `leave` had: the whole one, or its parts.
+// An engine of a module `boot` or `leave` had: the whole one, or its parts,
+// each put in the last of them that is an engine by itself.
 async function instanceOf(module) {
-  const [first, ...later] = [module].flat();
-  const { exports } = await WebAssembly.instantiate(first, {});
-  for (const part of later) await WebAssembly.instantiate(part, { first: exports });
-  return exports;
+  let runs = {};
+  for (const part of [module].flat()) {
+    const { exports } = await WebAssembly.instantiate(part, { first: runs });
+    if (exports.civvis_request) runs = exports;
+  }
+  return runs;
 }
 
 // The answer to one request, on as much of the engine as there is.
@@ -313,11 +388,21 @@ async function answered(asked) {
   }
 }
 
-// The engine out of its parts, byte for byte. The first is the engine with the
-// bodies of some functions emptied and three of its lists longer at the end;
-// each of the others has some of those bodies, and ends in a note that says
-// which they are (a bit a function) and how much longer the lists are.
-function wholeEngine(first, ...later) {
+// A part of the engine as it runs, from the one that was sent and those `before`
+// it. The first is sent as it is, and so were all of them until 2026-12-31;
+// since then each other is sent as the difference from the ones before it, laid
+// end to end (`applyEngineDelta`).
+const partOf = (before, sent) => sent[0] === 67 ? applyEngineDelta(laidOut(before), sent) : sent;
+
+// The engine out of its parts as they were sent, byte for byte. The first is
+// the engine with some of it left out and some of its lists longer at the end;
+// each of the others has some functions whole, and ends in a note that says
+// which they are (a bit a function) and how much longer the lists are. What
+// the engine says of its rare branches lies in the first that says anything.
+function wholeEngine(...sent) {
+  const modules = [];
+  for (const one of sent) modules.push(partOf(modules, one));
+  const [first, ...later] = modules;
   const number = (bytes, at) => {
     let value = 0, scale = 1;
     for (;;) {
@@ -341,6 +426,12 @@ function wholeEngine(first, ...later) {
     }
     return found;
   };
+  // What it says of its rare branches (`tools/engine_hints.mjs`).
+  const rare = (bytes) => sections(bytes).find(({ id, from }) => {
+    if (id !== 0) return false;
+    const [size, at] = number(bytes, from);
+    return String.fromCharCode(...bytes.subarray(at, at + size)) === "metadata.code.branch_hint";
+  });
   const longer = new Map();
   let count = 0;
   const others = later.map((bytes) => {
@@ -364,7 +455,10 @@ function wholeEngine(first, ...later) {
     parts.push([id], leb(body.reduce((sum, part) => sum + part.length, 0)));
     for (const part of body) parts.push(part);
   };
+  const said = !rare(first) && later.length > 0 && rare(later[0]);
   for (const { id, start, from, end } of sections(first)) {
+    // It stands before the code it is about.
+    if (id === 10 && said) parts.push(later[0].subarray(said.start, said.end));
     if (longer.has(id)) {
       const [more, size] = longer.get(id), [had, at] = number(first, from);
       written(id, [leb(had - more), first.subarray(at, end - size)]);
@@ -387,10 +481,7 @@ function wholeEngine(first, ...later) {
       parts.push(first.subarray(start, end));
     }
   }
-  const whole = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-  for (const part of parts) { whole.set(part, at); at += part.length; }
-  return whole;
+  return laidOut(parts);
 }
 
 // ------------------------------------------------------- an engine, patched
@@ -553,6 +644,24 @@ function applyEngineDelta(old, delta) {
   return out;
 }
 
+// An engine this browser holds: out of its cache or not at all, since the old
+// one is never downloaded to make the new one. It may lie there in its parts.
+async function engineHeld(held) {
+  const kept = (url) => fetchedWhole("the engine held", url, { cache: "only-if-cached", mode: "same-origin" });
+  return Array.isArray(held) ? wholeEngine(...await Promise.all(held.map(kept))) : kept(held);
+}
+
+// A difference as it was sent. A host that served it with `Content-Encoding:
+// gzip` has already decoded it.
+const unzipped = (sent) => sent[0] === 0x1f && sent[1] === 0x8b
+  ? gathered(new Blob([sent]).stream().pipeThrough(new DecompressionStream("gzip")))
+  : sent;
+
+async function versionOf(bytes) {
+  const digest = new Uint8Array(await self.crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function patched(wasmUrl, from) {
   const wanted = new URL(wasmUrl, self.location.href).searchParams.get("v") || "";
   if (!/^[0-9a-f]{64}$/.test(wanted) || !self.crypto || !self.crypto.subtle ||
@@ -560,24 +669,16 @@ async function patched(wasmUrl, from) {
     throw new Error("a patched engine could not be checked here");
   }
   tell({ attempt: 0, patching: true });
-  // Out of the browser's cache or not at all: the old engine is never
-  // downloaded to make the new one. It may lie there in its parts.
-  const held = (url) => fetchedWhole("the engine held", url, { cache: "only-if-cached", mode: "same-origin" });
   let [old, sent] = await Promise.all([
-    Array.isArray(from.held) ? Promise.all(from.held.map(held)).then((parts) => wholeEngine(...parts)) : held(from.held),
+    engineHeld(from.held),
     // At the priority the whole engine is asked at, for the same reason.
     fetchedWhole("the engine's difference", from.delta, { priority: "low" }),
   ]);
-  // A host that served it with `Content-Encoding: gzip` has already decoded it.
-  let delta = sent[0] === 0x1f && sent[1] === 0x8b
-    ? await gathered(new Blob([sent]).stream().pipeThrough(new DecompressionStream("gzip")))
-    : sent;
+  let delta = await unzipped(sent);
   sent = null;
   const bytes = applyEngineDelta(old, delta);
   old = delta = null;
-  const digest = new Uint8Array(await self.crypto.subtle.digest("SHA-256", bytes));
-  const version = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  if (version !== wanted) throw new Error("the patched engine is not this build's");
+  if (await versionOf(bytes) !== wanted) throw new Error("the patched engine is not this build's");
   return WebAssembly.instantiate(bytes, {});
 }
 
@@ -594,10 +695,11 @@ async function patched(wasmUrl, from) {
 // module, whoever asked for it, so this takes up what the running engine has
 // (20 ms, nothing compiled twice), and what is compiled from then on is kept
 // as well. Read out of the cache or not at all. Not in Safari or Firefox: they
-// would compile it a second time, and neither has `userAgentData`.
+// would compile it a second time, and neither has `userAgentData`. Nor of an
+// engine in parts, which is another module than the whole.
 let codeKept = null;
 async function keepCode(wasmUrl) {
-  if (codeKept || !compiled || !self.navigator.userAgentData) return;
+  if (codeKept || !compiled || Array.isArray(compiled) || !self.navigator.userAgentData) return;
   try {
     codeKept = await WebAssembly.compileStreaming(
       fetch(wasmUrl, { cache: "only-if-cached", mode: "same-origin" }));
@@ -770,10 +872,16 @@ self.onmessage = async (event) => {
     for (let waited; ;) {
       await (waited = boot(wasmUrl));
       if (waited !== ready) continue;
-      if (fork || !tooSoon(method, path)) break;
+      const wait = fork ? 0 : heldFor(method, path);
+      if (!(wait > 0)) break;
+      const come = Promise.race([behind.next, behind.rest]);
+      if (wait < Infinity) {
+        await Promise.race([come, new Promise((resolve) => setTimeout(resolve, wait))]).catch(() => {});
+        continue;
+      }
       if (!held) tell({ behind: true, wanted: true });
       held = true;
-      await Promise.race([behind.next, behind.rest]).catch(() => {});
+      await come.catch(() => {});
     }
     if (held && !(behind && behind.waiting)) tell({ behind: true, wanted: false });
     if (fork === "leave") {

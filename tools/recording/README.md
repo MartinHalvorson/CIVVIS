@@ -41,22 +41,18 @@ python3 tools/recording/film_table.py --check
 python3 tools/recording/film_table.py TAG -- python3 tools/civ6_hotseat.py ... --watch 0.5 --tag TAG
 ```
 
-macOS sends no pictures of a window on a desktop that nobody looks at, such as while
-another app is full screen. The recorder then takes one itself about four times a second,
-and hours of Series 5 Games 9 and 10 were filmed like that. So once a turn has been
-played and the game's desktop has been out of sight for three seconds, the window moves to
-a screen that exists only in memory (`film_display.m`) and is filmed there at full speed.
-When the person is back on that desktop it returns to its place. A window that is only
-covered films at full speed and stays. `--stay` never moves it. Each move is a line in
-`films/TAG/screen.log`.
+macOS sends hardly any pictures of a window on a desktop that nobody looks at, such as while
+another app is full screen. The recorder then takes one itself about four times a second, and
+hours of Series 5 Games 9 and 10 were filmed like that. A window that is only covered, or in
+view beside the active app, films at 29.
 
-A second cause is the game itself. Civ VI draws only 5 to 8 pictures a second while another
-app is active, on any screen, and 29 when it is active itself. Turning off App Nap for it and
-its longer `InactiveTickIntervalInMS` did not help (Game 12). So when nobody has touched the
-Mac for two minutes the game becomes the active app, and when somebody does, the app before it
-is active again. While you use another app the film is choppy. If the picture freezes on the
-film's screen, the window goes back to its desktop for the rest of the game, and only this
-change of the active app goes on.
+So once a turn has been played, the game's desktop is out of sight and nobody has touched the
+Mac for two minutes, `film_front.m` makes the game the active app, and macOS shows its desktop.
+On the first touch the app before it is active again. No window is moved. Each change is a line
+in `films/TAG/front.log`. While you use a full-screen app the film is choppy.
+
+What did not work: a screen that exists only in memory (Civ VI drew 5 pictures a second there
+in Game 11, and stood still in Game 12), and App Nap off with a shorter inactive tick (Game 12).
 
 The game's own logs are copied to the run's `game-logs` when the table ends.
 
@@ -144,7 +140,12 @@ on the second turn. A missing report never establishes a switch.
 
 `series_mix.swift` combines full-screen cards (`series_cards.html`), the film and
 the labeled map, events, tracker and standings (`series_board.html`). The edit
-shortens waits longer than four seconds. During a camera hold with orders, the
+shortens waits longer than four seconds and leaves about half a second of
+the "Please wait" screen between players. A spectator order keeps the handover.
+When a move or battle resolves during a handover, the editor checks the source
+picture at each reported time and trims only if each shows "Please wait".
+A missing picture or an unreadable message keeps that part of play.
+During a camera hold with orders, the
 news shows those orders from 750 ms up to five seconds. The unit's tile
 and the requested destination distinguish otherwise identical orders. A
 single tile marks the unit's location. Longer holds give the orders a

@@ -159,7 +159,7 @@ impl AdvancedAi {
             }
             let mut seen = BTreeSet::new();
             let best = g
-                .legal_actions_within(pid, ActionFamilies::EMPIRE)
+                .legal_nuclear_strikes(pid)
                 .into_iter()
                 .filter_map(|action| {
                     let Action::WmdStrike {

@@ -74,8 +74,8 @@ mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
-pub(in crate::game) use tile_yields::CityTileBonuses;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
+pub(in crate::game) use tile_yields::{CityTileBonuses, EmpireTileBonuses};
 
 #[cfg(test)]
 mod farmed_floodplain_tests;
@@ -5729,6 +5729,10 @@ impl Game {
                 pct.faith += abroad;
             }
         }
+        // The league's Taj Mahal.
+        if matches!(player.age.as_str(), "golden" | "heroic") {
+            pct.gold += self.empire_wonder_effect(city.owner, crate::name!("golden_age_gold_pct"));
+        }
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
@@ -5736,13 +5740,22 @@ impl Game {
             // wherever the station stands. Snow Hills count. The row asks for
             // five, but `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE` starts its count
             // at one, so four are enough.
-            let required = self.rules.wonders[names.amundsen_scott_research_station]
-                .effects
-                .get_name(names.snow_condition_double)
-                .unwrap_or(0.0) as usize;
-            if required > 0
-                && self.held_plots_about(city, |tile| tile.terrain == names.snow) + 1 >= required
-            {
+            // The league asks for Tundra in its place.
+            let effects = &self.rules.wonders[names.amundsen_scott_research_station].effects;
+            let doubled = [
+                (names.snow_condition_double, names.snow),
+                (
+                    crate::name!("tundra_condition_double"),
+                    crate::name!("tundra"),
+                ),
+            ]
+            .into_iter()
+            .any(|(effect, terrain)| {
+                let required = effects.get_name(effect).unwrap_or(0.0) as usize;
+                required > 0
+                    && self.held_plots_about(city, |tile| tile.terrain == terrain) + 1 >= required
+            });
+            if doubled {
                 science_pct *= 2.0;
                 production_pct *= 2.0;
             }
@@ -6024,6 +6037,14 @@ impl Game {
                     * self.rules.wonders[names.university_of_sankore]
                         .effects
                         .get_name(names.incoming_route_city_science)
+                        .unwrap_or(0.0);
+            }
+            let colossus = crate::name!("colossus");
+            if !city.wonders.is_empty() && city.wonder_works(&colossus) {
+                iys.gold += incoming_foreign_routes
+                    * self.rules.wonders[colossus]
+                        .effects
+                        .get_name(crate::name!("incoming_route_city_gold"))
                         .unwrap_or(0.0);
             }
         }

@@ -63,15 +63,21 @@
   const ENGINE_SEEN_KEY = "civvis-engine-seen";
   const ENGINE_DELTAS = null;
   // And the engine in parts, for a browser that holds none: a world plays from
-  // the moment the first is in, little more than half of the download
+  // the moment the first is in, little more than two fifths of the download
   // (`worker.js`, "an engine in parts"; beta/engine_halves.mjs makes them and
   // writes their addresses, their sizes and how far each goes over the
   // `null`). A browser that has them all has the engine they are parts of,
-  // noted beside the other key as `{whole, first, second, third}`: the
-  // engine's address and the parts'. A build from before 2026-12-31 had two.
+  // noted beside the other key as `{whole, first, second, third, fourth}`: the
+  // engine's address and the parts'. A build from before 2026-12-31 had two,
+  // and one of that morning three.
   const ENGINE_PARTS_KEY = "civvis-engine-parts";
   const ENGINE_HALVES = null;
-  const partsNamed = (table) => [table.first, table.second, table.third].filter((url) => url !== undefined);
+  // For a browser that holds an older engine, by that one's version: the
+  // difference that makes this build's first part of it, on which the world
+  // plays as on the first of those, and the one that brings all the rest
+  // (beta/engine_delta.mjs, over the `null`).
+  const ENGINE_STARTS = null;
+  const partsNamed = (table) => [table.first, table.second, table.third, table.fourth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
     const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
     let parts = null;
@@ -100,6 +106,13 @@
     };
     const { whole, parts } = ENGINE_HELD;
     return made(whole, whole) || (parts && made(parts.whole, partsNamed(parts)));
+  })();
+  const ENGINE_START = (() => {
+    if (!ENGINE_FROM || !ENGINE_STARTS) return null;
+    const { turns, versions, from } = ENGINE_STARTS;
+    const held = Object.keys(from).find((version) => new URL(ENGINE_DELTAS[version], here).href === ENGINE_FROM.delta);
+    return held ? { parts: from[held].parts.map((part) => new URL(part, here).href), bytes: from[held].bytes,
+      turns, versions, held: false, from: ENGINE_FROM.held } : null;
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -634,15 +647,19 @@
 
   // A new engine that is `from` as it stands: its memory between two of its
   // requests, so it is everything `from` was asked before this, and nothing
-  // asked after. An `idle` one is not made, and `null` is the answer, while
-  // making it would keep the engine's other requests waiting (`worker.js`).
-  async function forkOf(from, idle = false) {
-    const left = await tell(from, { fork: "leave", idle, wasmUrl: WASM_URL }, [], "/forks", true);
-    if (!left) return null;
+  // asked after. For a turn played ahead, the engine may be busy
+  // (`worker.js`, "leave") or the person may have moved on during the copy.
+  // In either case skip the new worker and the second copy of the game.
+  async function forkOf(from, turn = null) {
+    const left = await tell(from, { fork: "leave", idle: !!turn, wasmUrl: WASM_URL }, [], "/forks", true);
+    if (!left || turn?.gone) return null;
     const { module, memory } = left;
     const home = new Worker(ENGINE_SCRIPT);
     home.onmessage = answered;
     home.onerror = (event) => release(home, event.message || "a world's engine stopped");
+    // A click during adoption can stop this worker too. The turn can
+    // answer the click only once this copy is ready (`takeTurnAhead`).
+    if (turn) turn.engine = home;
     await tell(home, { fork: "adopt", module, memory }, [memory], "/forks", true);
     return home;
   }
@@ -1352,13 +1369,14 @@
   // before it is first asked for anything. The first part is made for the
   // bank's worlds (beta/engine_halves.mjs), so only a visit that opens on one
   // of them starts on it: most others would stop for the rest within a few
-  // turns, and the parts together are 9% more than the engine. Nor does
+  // turns, and the parts together are 14% more than the engine. Nor does
   // Moneyball, which plays its columns' futures on copies of the engine before
   // it shows its first figure, and a copy takes all of it.
   const ENGINE_PARTS = (() => {
     if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
     if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
-    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, held: ENGINE_IN_PARTS };
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, held: ENGINE_IN_PARTS,
+      ...(ENGINE_START && { start: ENGINE_START }) };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   // One file of the bank: gzip the page decodes itself, so it reads the same
@@ -1955,7 +1973,7 @@
   const TURN_AHEAD_UNUSED_MOST = 4;
   const TURN_AHEAD_FAILED_MOST = 3;
   let turnSoon = null; // { body, timer }: about to be played
-  let turnAhead = null; // { body, engine, answer, gone }: being played, or played
+  let turnAhead = null; // being copied, being played, or played
   let turnOpening = null; // while the person's End Turn is answered by a fork
   let turnAheadOf = null; // the turn the count below is of
   let turnAheadUnused = 0;
@@ -2002,11 +2020,10 @@
     const turn = `${onTable.seed}:${onTable.turn}`;
     if (turnAheadOf !== turn) { turnAheadOf = turn; turnAheadUnused = 0; }
     if (turnAheadUnused >= TURN_AHEAD_UNUSED_MOST) return;
-    const held = turnAhead = { body, path, engine: null, answer: null, gone: false };
-    held.answer = forkOf(worker, true).then((engine) => {
-      if (!engine) return null; // not yet: the page asks again as it draws
-      if (held.gone) { letTurnGo(engine); throw new Error("that turn was not the one played"); }
-      held.engine = engine;
+    const held = turnAhead = { body, path, engine: null, playing: false, answer: null, gone: false };
+    held.answer = forkOf(worker, held).then((engine) => {
+      if (!engine || held.gone) return null;
+      held.playing = true;
       return tell(engine, { method: "POST", path, body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], path, true);
     });
     held.answer.then((bytes) => {
@@ -2022,7 +2039,7 @@
   // has. One that is still being made is behind an engine that starts now.
   function takeTurnAhead(method, target, body) {
     const held = turnAhead;
-    if (!held || !held.engine || method !== "POST" || target !== held.path || held.body !== body) return null;
+    if (!held?.playing || method !== "POST" || target !== held.path || held.body !== body) return null;
     turnAhead = null;
     const was = worker;
     const opened = held.answer.then((bytes) => {
@@ -2749,9 +2766,14 @@
     }
     if (loading.held) {
       // `whole`: a part was not to be had, and the engine came whole.
+      // `patched`: they were made of an older engine, and lie nowhere.
       if (loading.whole) engineHeld();
-      const [first, second, third] = ENGINE_PARTS.parts;
-      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third })); } catch (_) {}
+      else if (loading.patched) {
+        report.patched = true;
+        keepWholeEngine();
+      }
+      const [first, second, third, fourth] = ENGINE_PARTS.parts;
+      if (!loading.whole && !loading.patched) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth })); } catch (_) {}
     }
     engineSay();
   }

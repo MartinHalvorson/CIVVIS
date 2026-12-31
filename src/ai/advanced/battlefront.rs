@@ -70,18 +70,24 @@ impl AdvancedAi {
         cid: u32,
         hostiles: &[(crate::Pos, f64)],
     ) -> f64 {
-        let Some(city) = g.cities.get(&cid) else {
-            return 0.0;
-        };
-        let hostile: f64 = hostiles
-            .iter()
-            .filter(|(pos, _)| g.wdist(city.pos, *pos) <= 6)
-            .map(|(_, strength)| *strength)
-            .sum();
+        let hostile = Self::hostiles_near_city(g, cid, hostiles);
         if hostile <= 0.0 {
             return 0.0;
         }
         hostile / Self::city_friendly_strength(g, pid, cid).max(1.0)
+    }
+
+    /// The strength of `hostiles` close to the city. There is pressure on it where this is
+    /// above nothing, whatever stands there to defend it.
+    pub(super) fn hostiles_near_city(g: &Game, cid: u32, hostiles: &[(crate::Pos, f64)]) -> f64 {
+        let Some(city) = g.cities.get(&cid) else {
+            return 0.0;
+        };
+        hostiles
+            .iter()
+            .filter(|(pos, _)| g.wdist(city.pos, *pos) <= 6)
+            .map(|(_, strength)| *strength)
+            .sum()
     }
 
     pub(super) fn city_friendly_strength(g: &Game, pid: usize, cid: u32) -> f64 {

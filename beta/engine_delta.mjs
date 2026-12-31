@@ -45,6 +45,15 @@
 // a visitor of the front page has. It takes a parser of WebAssembly in the
 // browser, and was not worth that.
 //
+// A whole difference is as much to wait for as the first part a visit that
+// holds nothing plays on (beta/engine_halves.mjs): 2.0 MB of either from one
+// build of the front page to the next. So a lane that has its engine in parts
+// has two more for each of the older engines: what turns that engine into this
+// one's first part, 0.9 MB, on which the world plays, and what turns the two
+// into the engine that goes on from there, 1.4 MB. Together they are a sixth
+// more than the whole difference, which stays what a page takes that opens on
+// no baked world, and what the next build learns the old engine from.
+//
 // usage: node beta/engine_delta.mjs <lane> [site]
 //
 // <lane> is a lane as publish.sh has assembled it, before cache_bust.py;
@@ -62,14 +71,16 @@ import { promisify } from "node:util";
 import vm from "node:vm";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { FOLDER as PARTS, LIMITS, STRETCHES, comesBack, engineOf } from "./engine_halves.mjs";
 
 export const MAGIC = "CVD1";
 export const FOLDER = "assets/engine-deltas";
 export const PLACEHOLDER = "const ENGINE_DELTAS = null;";
+export const STARTS = "const ENGINE_STARTS = null;";
 
 // ------------------------------------------------------------------- bytes
 
-class Bytes {
+export class Bytes {
   constructor(room) { this.bytes = new Uint8Array(Math.max(16, room)); this.length = 0; }
   push(value) {
     if (this.length === this.bytes.length) {
@@ -299,7 +310,8 @@ export function make(old, neu) {
   return written(neu.length, old.length, steps, [ctrl, runs, data, extra, gaps].map((part) => part.done()));
 }
 
-function written(newSize, oldSize, steps, streams) {
+/// The file of a difference, from its steps and the five streams they read.
+export function written(newSize, oldSize, steps, streams) {
   const out = new Bytes(64 + streams.reduce((sum, stream) => sum + stream.length, 0));
   for (const letter of MAGIC) out.push(letter.charCodeAt(0));
   for (const number of [newSize, oldSize, steps, ...streams.map((stream) => stream.length)]) out.varint(number);
@@ -311,6 +323,22 @@ function written(newSize, oldSize, steps, streams) {
 export function split(delta) {
   const { newSize, oldSize, steps, ctrl, runs, data, extra, gaps } = parts(delta);
   return { forward: written(newSize, oldSize, steps, [ctrl, runs, data, extra, gaps.subarray(0, 0)]), gaps };
+}
+
+/// Where the new file's bytes lie in the old: `[from, to, where]` for each
+/// stretch the difference makes of one of the old file's, in order.
+export function stretches(delta) {
+  const { steps, ctrl } = parts(delta), control = reader(ctrl), found = [];
+  let to = 0, from = 0;
+  for (let n = 0; n < steps; n++) {
+    const extraBytes = control.varint(), length = control.varint(), seek = control.varint();
+    from += seek % 2 ? -((seek + 1) / 2) : seek / 2;
+    to += extraBytes;
+    if (length > 0) found.push([to, to + length, from]);
+    to += length;
+    from += length;
+  }
+  return found;
 }
 
 // ------------------------------------------------------------------ invert
@@ -453,6 +481,12 @@ export async function publish(lanePath, site, options = {}) {
   }
   const engine = new Uint8Array(fs.readFileSync(path.join(lanePath, "civvis.wasm")));
   const version = sha256(engine);
+  // What the first part has, if the lane has its engine in parts and a page
+  // that knows what to do with a difference to it.
+  const kept = path.join(lanePath, PARTS, STRETCHES);
+  const start = fs.existsSync(kept) && shim.includes(STARTS)
+    ? comesBack(engineOf(engine), new Uint8Array(fs.readFileSync(kept))) : null;
+  fs.rmSync(kept, { force: true });
 
   const lanes = (await Promise.all(LANES.map((lane) => live(site, lane)))).filter(Boolean);
   // An old engine's bytes: the live engine itself, or the live engine with
@@ -516,13 +550,52 @@ export async function publish(lanePath, site, options = {}) {
   const fetchedOlds = await Promise.all(wanted.map((from) => bytesOf(from)));
 
   const deltas = {};
+  const starts = {};
   const copies = [];
   let spent = 0;
+  // A brotli copy of a difference's own bytes, beside its `.bin.gz`, when it is
+  // smaller; `_worker.js` serves it to browsers that accept brotli and
+  // `worker.js` accepts raw CVD1 bytes directly without gunzipping. Seconds of
+  // one core each, so they are packed at the same time.
+  const brotliBeside = async (delta, name, packed) => {
+    const brotli = await brotliCompress(delta, {
+      params: {
+        [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+        [zlib.constants.BROTLI_PARAM_LGWIN]: 24,
+        [zlib.constants.BROTLI_PARAM_SIZE_HINT]: delta.length,
+      },
+    });
+    const smaller = brotli.length < packed.length;
+    if (smaller) fs.writeFileSync(path.join(folder, `${name}.bin.br`), brotli);
+    return `${packed.length.toLocaleString("en-US")} bytes` + (smaller ? ` (${brotli.length.toLocaleString("en-US")} brotli)` : "");
+  };
+  // A start is worth its files while it is clearly less than the first part as
+  // it is, which a visit takes that holds nothing.
+  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.first, { level: 6 }).length * 0.9) : 0;
+  const startFrom = async (from, old, lies) => {
+    const [first, second] = start.from(old, lies);
+    const both = new Uint8Array(old.length + start.first.length);
+    both.set(old);
+    both.set(start.first, old.length);
+    if (Buffer.compare(apply(old, first), start.first) !== 0 || Buffer.compare(apply(both, second), start.second) !== 0) {
+      throw new Error(`worker.js does not make this engine's parts from ${from.slice(0, 16)} and their differences`);
+    }
+    const sent = await Promise.all([first, second].map((delta) => gzipAsync(delta, { level: 9 })));
+    if (sent[0].length > mostToFirst) return;
+    const names = ["first", "second"].map((part) => `${from.slice(0, 16)}.${part}`);
+    names.forEach((name, at) => fs.writeFileSync(path.join(folder, `${name}.bin.gz`), sent[at]));
+    starts[from] = {
+      parts: names.map((name, at) => `${FOLDER}/${name}.bin.gz?v=${sha256(sent[at]).slice(0, 16)}`),
+      bytes: [first.length, second.length],
+    };
+    copies.push(Promise.all([first, second].map((delta, at) => brotliBeside(delta, names[at], sent[at])))
+      .then((said) => `   ${from.slice(0, 16)}: ${said[0]} to the first part, and ${said[1]} to the rest`));
+  };
   for (let idx = 0; idx < wanted.length; idx++) {
     const from = wanted[idx];
     const old = fetchedOlds[idx];
     if (!old) { say(`   ${from.slice(0, 16)}: its engine could not be had from the site`); continue; }
-    const { forward: delta, gaps } = split(make(old, engine));
+    const made = make(old, engine), { forward: delta, gaps } = split(made);
     if (sha256(apply(old, delta)) !== version) {
       throw new Error(`worker.js does not make this engine from ${from.slice(0, 16)} and its difference`);
     }
@@ -548,22 +621,12 @@ export async function publish(lanePath, site, options = {}) {
       file, v: sha256(packed).slice(0, 16), bytes: packed.length,
       gaps: { file: besideFile, v: sha256(beside).slice(0, 16) },
     };
-    // Write a brotli copy of the raw CVD1 delta beside `.bin.gz` when smaller;
-    // `_worker.js` serves it to browsers that accept brotli and `worker.js`
-    // accepts raw CVD1 bytes directly without gunzipping. Seconds of one core
-    // each, so they are packed at the same time.
-    copies.push(brotliCompress(delta, {
-      params: {
-        [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
-        [zlib.constants.BROTLI_PARAM_LGWIN]: 24,
-        [zlib.constants.BROTLI_PARAM_SIZE_HINT]: delta.length,
-      },
-    }).then((brotli) => {
-      if (brotli.length < packed.length) fs.writeFileSync(path.join(folder, `${from.slice(0, 16)}.bin.br`), brotli);
-      return `   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes` +
-        (brotli.length < packed.length ? ` (${brotli.length.toLocaleString("en-US")} brotli)` : "") +
-        `, and ${beside.length.toLocaleString("en-US")} kept for the next build`;
-    }));
+    copies.push(brotliBeside(delta, from.slice(0, 16), packed)
+      .then((said) => `   ${from.slice(0, 16)}: ${said}, and ${beside.length.toLocaleString("en-US")} kept for the next build`));
+    if (start) {
+      await startFrom(from, old, stretches(made)).catch((error) =>
+        say(`::warning title=A visit back waits for a whole difference::${from.slice(0, 16)}: ${error.message}`));
+    }
   }
   for (const line of await Promise.all(copies)) say(line);
 
@@ -579,8 +642,11 @@ export async function publish(lanePath, site, options = {}) {
     JSON.stringify({ format: MAGIC, engine: version, deltas, history }, null, 1) + "\n");
   const table = Object.fromEntries(Object.entries(deltas)
     .map(([from, entry]) => [from, `${FOLDER}/${entry.file}?v=${entry.v}`]));
-  fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, `const ENGINE_DELTAS = ${JSON.stringify(table)};`));
-  return { version, deltas, history, bytes: spent };
+  const begun = Object.keys(starts).length
+    ? JSON.stringify({ turns: [LIMITS[0]], versions: [start.first, start.second].map(sha256), from: starts }) : "null";
+  fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, () => `const ENGINE_DELTAS = ${JSON.stringify(table)};`)
+    .replace(STARTS, () => `const ENGINE_STARTS = ${begun};`));
+  return { version, deltas, starts, history, bytes: spent };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

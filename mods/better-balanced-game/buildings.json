@@ -17,6 +17,12 @@
       "culture": 4
     }
   },
+  "arena": {
+    "effects": {
+      "tourism": 3,
+      "tourism_after_conservation": null
+    }
+  },
   "armory": {
     "effects": {
       "niter_per_turn": 2
@@ -33,6 +39,10 @@
     }
   },
   "bank": {
+    "effects": {
+      "destination_route_gold": 1,
+      "origin_route_gold": 2
+    },
     "great_person_points": {
       "merchant": 2
     },
@@ -50,7 +60,8 @@
   },
   "basilikoi_paides": {
     "effects": {
-      "iron_per_turn": 2
+      "iron_per_turn": 2,
+      "science_per_unit_cost_pct": 20
     },
     "yields": {
       "production": 2
@@ -80,6 +91,9 @@
   },
   "electronics_factory": {
     "cost": 290,
+    "effects": {
+      "electricity_culture": null
+    },
     "yields": {
       "culture": 4
     }
@@ -116,10 +130,15 @@
   },
   "grand_bazaar": {
     "civic": "guilds",
+    "effects": {
+      "destination_route_gold": 1,
+      "origin_route_gold": 2
+    },
     "great_person_points": {
       "merchant": 2
     },
     "tech": null,
+    "trade_route_capacity": 1,
     "yields": {
       "gold": 6
     }
@@ -200,6 +219,11 @@
     "amenity": 1
   },
   "palgum": {
+    "effects": {
+      "farm_production": 1,
+      "fresh_water_improved_food": 1,
+      "fresh_water_tile_food": null
+    },
     "housing": 0
   },
   "prasat": {
@@ -239,7 +263,9 @@
   },
   "shipyard": {
     "effects": {
-      "coal_per_turn": 1
+      "coal_per_turn": 1,
+      "fishery_production": 1,
+      "unimproved_coast_production": 2
     }
   },
   "shopping_mall": {
@@ -268,6 +294,8 @@
   },
   "stock_exchange": {
     "effects": {
+      "destination_route_gold": 2,
+      "origin_route_gold": 4,
       "powered_gold": 12
     },
     "great_person_points": {
@@ -285,6 +313,10 @@
   "tlachtli": {
     "amenity": 1,
     "cost": 100,
+    "effects": {
+      "tourism": 3,
+      "tourism_after_conservation": null
+    },
     "regional_range": 6,
     "yields": {
       "culture": 1,
@@ -335,6 +367,13 @@
   "wat": {
     "yields": {
       "science": 3
+    }
+  },
+  "water_mill": {
+    "effects": {
+      "cereal_resource_food": null,
+      "farm_production": 1,
+      "terrace_farm_production": 1
     }
   },
   "workshop": {

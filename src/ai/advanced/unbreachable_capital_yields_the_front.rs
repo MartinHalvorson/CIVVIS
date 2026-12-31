@@ -96,15 +96,8 @@ impl AdvancedAi {
             .filter(|city| eligible(city))
             .map(|city| city.id);
         kept.or_else(|| {
-            g.cities
-                .values()
-                .filter(|city| eligible(city))
-                .min_by(|left, right| {
-                    self.campaign_city_value(g, pid, left, strategy)
-                        .total_cmp(&self.campaign_city_value(g, pid, right, strategy))
-                        .then(left.id.cmp(&right.id))
-                })
-                .map(|city| city.id)
+            let open = g.cities.values().filter(|city| eligible(city));
+            self.cheapest_campaign_city(g, pid, strategy, open)
         })
         .map(|city| (city, reading))
     }
