@@ -1,8 +1,43 @@
 //! What is kept of an empire's cities outlives a change to the empire that pays none of
 //! them, and one that pays a single city changes that city alone.
 
-use super::kept_regions_tests::{stamps, three_cities};
 use super::*;
+
+/// Seat 1 has three cities on open grassland and seat 0 one, among so many city-states.
+fn three_cities(city_states: usize) -> (Game, [u32; 3]) {
+    let mut g = Game::new_with(GameOptions {
+        barbarians: false,
+        ..GameOptions::new(2, 40, 24, 86_941, 200, city_states)
+    });
+    let everywhere: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in everywhere {
+        let mut tile = Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    g.place_city(0, (8, 4), None);
+    let cities = [(8, 12), (13, 12), (24, 12)].map(|at| g.place_city(1, at, None));
+    g.record_contact(0, 1);
+    (g, cities)
+}
+
+/// The stamp of what all of seat 1's cities share and that of each city, once what is kept
+/// of them has been brought up to date and found to be what they make.
+fn stamps(g: &Game) -> (u64, Vec<u64>) {
+    let memo = g.query_memo();
+    let told = g.public_science_and_culture_cached(1, &LentRates::of(g));
+    drop(memo);
+    assert_eq!(told, g.public_science_and_culture(1));
+    let mut clean = g.clone();
+    clean.board_written();
+    let rates = g.query_memo.public_city_rates.borrow();
+    let kept = rates.entries[1].as_ref().unwrap();
+    let cities = kept.per_city.iter().map(|&(cid, stamp, _, yields)| {
+        assert_eq!(yields, clean.city_yields(cid), "city {cid}");
+        stamp
+    });
+    (kept.stamps.shared_empire_stamp, cities.collect())
+}
 
 /// Runs `change` on seat 1's empire and says whether what its cities share changed, and
 /// which of them did. Every number kept is compared with a fresh one on both sides.
@@ -67,7 +102,7 @@ fn an_envoy_counts_when_it_is_the_first_the_third_or_the_sixth() {
     let (mut g, _) = three_cities(1);
     let minor = g.players.iter().find(|player| player.is_city_state());
     let minor = minor.unwrap().id;
-    g.place_city(minor, (32, 20), None);
+    g.place_city(minor, (18, 20), None);
     g.players[1].envoys.clear();
     g.players[1].envoys.push((minor, 0));
     for envoys in 1..=8 {
@@ -109,7 +144,7 @@ fn a_great_person_pays_nobody_but_the_suzerain_of_antananarivo() {
     let minor = g.players.iter().find(|player| player.is_city_state());
     let minor = minor.unwrap().id;
     g.players[minor].civ = "Antananarivo".into();
-    g.place_city(minor, (32, 20), None);
+    g.place_city(minor, (18, 20), None);
     g.players[1].gp_claimed.insert("engineer".into(), 1);
     g.players[1].great_people.push("great_person".into());
     let claims = |g: &mut Game| {
