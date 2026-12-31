@@ -64,7 +64,7 @@ impl AdvancedAi {
             .into_iter()
             .map(|city| g.city_yields(city).science)
             .sum::<f64>()
-            + g.player_yield_extras(seat).science
+            + g.player_science_extras(seat)
             + g.yield_correction(seat)
                 .map_or(0.0, |adjustment| adjustment.science)
     }

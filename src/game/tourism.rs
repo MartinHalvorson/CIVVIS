@@ -687,6 +687,15 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
     ten + if citizens >= 20 { twenty } else { 0.0 }
 }
 
+/// The tourists a civilization's Culture has made.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct TouristsOf {
+    /// Those who stay.
+    at_home: i64,
+    /// How many the others' Tourism draws together, more than there are or not.
+    drawn_by_all: i64,
+}
+
 impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
@@ -701,9 +710,30 @@ impl Game {
         self.starting_major_count() as f64 * self.rules.parameters.tourism_tourism_to_move_citizen
     }
 
+    pub(super) fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
+        self.visitors_among(source, target, divisor, || {
+            self.tourists_of(target).drawn_by_all
+        })
+    }
+
+    /// How many tourists `source`'s Tourism draws from `target`, before they are
+    /// cut to those it has.
+    fn tourists_drawn(&self, source: usize, target: usize, divisor: f64) -> i64 {
+        (self.tourism_pressure_against(source, target) / divisor).floor() as i64
+    }
+
+    /// [`Self::visiting_tourists_from`] where `drawn_by_all` tells how many all
+    /// civilizations draw from `target` together.
+    ///
     /// A teammate's tourists count like anybody's: only whom a side has to beat
     /// leaves its own members out (`COLLECTION_MAJOR_OPPOSING_PLAYERS`).
-    pub(super) fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
+    fn visitors_among(
+        &self,
+        source: usize,
+        target: usize,
+        divisor: f64,
+        drawn_by_all: impl FnOnce() -> i64,
+    ) -> i64 {
         if source == target
             || !self.players[source].alive
             || !self.players[target].alive
@@ -721,9 +751,7 @@ impl Game {
         if divisor <= 0.0 {
             return 0;
         }
-        let drawn =
-            |by: usize| (self.tourism_pressure_against(by, target) / divisor).floor() as i64;
-        let ours = drawn(source);
+        let ours = self.tourists_drawn(source, target, divisor);
         // A mirrored board has the host's totals and no lifetime Culture.
         if ours <= 0 || !self.observed_public_empire_stats.is_empty() {
             return ours;
@@ -732,12 +760,7 @@ impl Game {
         // civilization's share is cut to fit (`docs/FIDELITY.md`, "A
         // civilization hands out only the tourists it has").
         let made = self.tourists_made(target);
-        let all = self
-            .players
-            .iter()
-            .filter(|by| by.id != target && by.alive && by.is_major())
-            .map(|by| drawn(by.id).max(0))
-            .sum::<i64>();
+        let all = drawn_by_all();
         if all <= made {
             ours
         } else {
@@ -751,12 +774,30 @@ impl Game {
     }
 
     pub fn domestic_tourists(&self, pid: usize) -> i64 {
-        self.memo
-            .domestic_tourists
-            .remembered(pid, || self.domestic_tourists_uncached(pid))
+        self.tourists_of(pid).at_home
     }
 
-    fn domestic_tourists_uncached(&self, pid: usize) -> i64 {
+    fn tourists_of(&self, pid: usize) -> TouristsOf {
+        self.memo.tourists_of.remembered(pid, || {
+            let divisor = self.tourism_per_visitor();
+            // With the host's own totals at hand nobody's share is cut.
+            let cut = divisor > 0.0 && self.observed_public_empire_stats.is_empty();
+            let drawn_by_all = if cut {
+                (self.players.iter())
+                    .filter(|by| by.id != pid && by.alive && by.is_major())
+                    .map(|by| self.tourists_drawn(by.id, pid, divisor).max(0))
+                    .sum()
+            } else {
+                0
+            };
+            TouristsOf {
+                at_home: self.tourists_at_home(pid, divisor, drawn_by_all),
+                drawn_by_all,
+            }
+        })
+    }
+
+    fn tourists_at_home(&self, pid: usize, divisor: f64, drawn_by_all: i64) -> i64 {
         // See `foreign_tourists`: the host's own counter wins when observed.
         if let Some(observed) = self
             .observed_public_empire_stats
@@ -766,12 +807,11 @@ impl Game {
             return observed as i64;
         }
         let generated = self.tourists_made(pid);
-        let divisor = self.tourism_per_visitor();
         let visiting_elsewhere = self
             .players
             .iter()
             .filter(|source| source.id != pid && source.is_major())
-            .map(|source| self.visiting_tourists_from(source.id, pid, divisor))
+            .map(|source| self.visitors_among(source.id, pid, divisor, || drawn_by_all))
             .sum::<i64>();
         // A civilization's tourists abroad come out of its own pool, which
         // cannot go below empty: the host's counter never reads negative (0

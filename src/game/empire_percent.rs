@@ -125,6 +125,15 @@ impl Game {
             ..Yields::default()
         }
     }
+
+    /// The Science of [`Game::player_yield_extras`] without what it takes to tell
+    /// the Faith there, a census of every Great Person point.
+    pub(crate) fn player_science_extras(&self, pid: usize) -> f64 {
+        let science =
+            self.player_income_yields(pid, false).science + self.empire_percent_yields(pid).science;
+        debug_assert_eq!(science, self.player_yield_extras(pid).science);
+        science
+    }
 }
 
 #[cfg(test)]

@@ -38,6 +38,13 @@ fn a_civilization_hands_out_only_the_tourists_it_has() {
     let visitors: Vec<i64> = (0..3).map(|pid| g.foreign_tourists(pid)).collect();
     assert_eq!(visitors, [8, 12, 10]);
     assert_eq!(g.domestic_tourists(3), 0);
+    {
+        // The same where one count of all serves each of them.
+        let _memo = g.query_memo();
+        let together: Vec<i64> = (0..3).map(|pid| g.foreign_tourists(pid)).collect();
+        assert_eq!(together, visitors);
+        assert_eq!(g.domestic_tourists(3), 0);
+    }
 
     // More Culture, and the same Tourism draws more again.
     g.players[3].culture_lifetime = 6_000.0;

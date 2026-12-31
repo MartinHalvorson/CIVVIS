@@ -209,8 +209,9 @@ pub(crate) struct QueryTables {
     pub(in crate::game) wonder_effects: Table<usize, FastMap<Name, f64>>,
     /// `city_tourism`: a Trader's price for every pair of cities asks it.
     pub(in crate::game) tourism: Table<usize, Arc<[tourism::CityTourism]>>,
-    /// `domestic_tourists`: every seat's victory tracker reads every rival's.
-    pub(in crate::game) domestic_tourists: Table<usize, i64>,
+    /// `domestic_tourists` with how many all others draw: every seat's victory
+    /// tracker reads every rival's.
+    pub(in crate::game) tourists_of: Table<usize, tourism::TouristsOf>,
     /// `foreign_tourists`: cultural dominance asks it for every pair of cities a
     /// Trader might join.
     pub(in crate::game) foreign_tourists: Table<usize, i64>,
@@ -344,7 +345,7 @@ impl QueryTables {
             regional_slots: CITY | NEXT_CITY | ANY_DECK,
             wonder_effects: CITY | NEXT_CITY | ANY_DECK,
             tourism: ALL,
-            domestic_tourists: ALL,
+            tourists_of: ALL,
             foreign_tourists: ALL,
             concert_audience: ALL,
             yield_extras: ALL,
