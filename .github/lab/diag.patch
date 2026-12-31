@@ -1,73 +1,209 @@
-diff --git a/src/game/amenities.rs b/src/game/amenities.rs
-index c743036797..f1455d0915 100644
---- a/src/game/amenities.rs
-+++ b/src/game/amenities.rs
-@@ -911,6 +911,7 @@ impl Game {
-         // The split is the empire's: every city of `pid` asks for the same one.
-         let split = self.kept_luxury_split(pid).unwrap_or_else(|| {
-             let split = self.luxury_amenity_allocations_uncached(pid);
-+            self.note_split(pid, &split);
-             self.keep_luxury_split(pid, &split);
-             split
-         });
-@@ -919,6 +920,60 @@ impl Game {
-         amenities
+diff --git a/src/game/player_view.rs b/src/game/player_view.rs
+index 50fe4fe97e..a254ed0676 100644
+--- a/src/game/player_view.rs
++++ b/src/game/player_view.rs
+@@ -769,11 +769,15 @@ struct FrontierScratch {
+ }
+ 
+ thread_local! {
++    static RIVAL_PARTS: RefCell<BTreeMap<(usize, usize), (bool, &'static str, Parts)>> = const { RefCell::new(BTreeMap::new()) };
++    static RIVAL_LAST: RefCell<BTreeMap<(usize, usize), (Parts, (f64, f64), Vec<(u32, crate::rules::Yields)>)>> = const { RefCell::new(BTreeMap::new()) };
+     static FRONTIER_SCRATCH: RefCell<FrontierScratch> = RefCell::new(FrontierScratch::default());
+     static VIEW_RATES_CTX: RefCell<ViewRatesContext> = RefCell::new(ViewRatesContext::default());
+     static VIEW_RIVAL_STAMP_CTX: RefCell<ViewRivalStampCtx> = RefCell::new(ViewRivalStampCtx::default());
+ }
+ 
++type Parts = Vec<(&'static str, u64)>;
++
+ /// The thread's one `ViewRatesContext`, filled for a board and given back when
+ /// dropped, so that its lists are not allocated for every view.
+ struct LentRates(ViewRatesContext);
+@@ -4717,6 +4721,120 @@ impl Game {
+         }
      }
  
-+    fn note_split(&self, pid: usize, split: &BTreeMap<u32, i64>) {
-+        type Known = ([u64; 8], BTreeMap<u32, i64>);
-+        thread_local! {
-+            static LAST: std::cell::RefCell<BTreeMap<usize, Vec<Known>>> =
-+                const { std::cell::RefCell::new(BTreeMap::new()) };
-+        }
-+        if self.turn < 110 {
-+            return;
-+        }
-+        let now = [
-+            self.map.tiles.write_chain(),
-+            self.cities.generation(),
-+            self.cities.owner_generation(pid),
-+            self.players.epoch_beyond_sight(),
-+            self.players.seat_epoch(pid).unwrap_or(0),
-+            self.units.sight_epoch(),
-+            self.units.owner_sight_epoch(pid),
-+            self.active_trade_deals.len() as u64,
++    #[allow(clippy::too_many_arguments)]
++    fn rival_parts(
++        view: &Game,
++        pid: usize,
++        other: usize,
++        global_stamp: u64,
++        view_suzerains_stamp: u64,
++        own_rates_stamp: Option<u64>,
++        rctx: &ViewRivalStampCtx,
++        need_follower_counts: bool,
++    ) -> Vec<(&'static str, u64)> {
++        let mut parts = vec![
++            ("global", global_stamp),
++            ("suzerains", view_suzerains_stamp),
 +        ];
-+        LAST.with_borrow_mut(|all| {
-+            let known = all.entry(pid).or_default();
-+            let parts = |was: &[u64; 8]| -> usize {
-+                was.iter().zip(&now).filter(|(was, now)| was != now).count()
-+            };
-+            let best = known.iter().rev().min_by_key(|(was, _)| parts(was));
-+            if let Some((was, kept)) = best {
-+                let names = [
-+                    "tiles", "cities", "mycities", "players", "me", "units", "myunits", "deals",
-+                ];
-+                let moved: Vec<&str> = (0..8)
-+                    .filter(|&i| was[i] != now[i])
-+                    .map(|i| names[i])
-+                    .collect();
-+                let last = known.last().is_some_and(|(_, last)| last == split);
-+                eprintln!(
-+                    "LUX [own{} minor{} moved {} same{} last{}]",
-+                    u8::from(pid == self.current),
-+                    u8::from(!self.players[pid].is_major()),
-+                    if moved.is_empty() {
-+                        "nothing".to_string()
-+                    } else {
-+                        moved.join("+")
-+                    },
-+                    u8::from(kept == split),
-+                    u8::from(last)
-+                );
-+            }
-+            if known.len() >= 12 {
-+                known.remove(0);
-+            }
-+            known.push((now, split.clone()));
++        let mut part = |name: &'static str, fill: &mut dyn FnMut(&mut StampMix)| {
++            let mut h = StampMix::new(1);
++            fill(&mut h);
++            parts.push((name, h.finish()));
++        };
++        let p = &view.players[other];
++        part("handicap", &mut |h| {
++            h.u64(Self::hash_yields(view.handicap_yield_pct(other)))
 +        });
++        part("gov", &mut |h| {
++            h.bytes(p.government.as_deref().unwrap_or("-").as_bytes())
++        });
++        part("age", &mut |h| h.bytes(p.age.as_bytes()));
++        part("faith", &mut |h| {
++            h.bytes(p.pantheon.as_deref().unwrap_or("-").as_bytes());
++            h.bytes(p.religion.as_deref().unwrap_or("-").as_bytes());
++            h.usize(p.religion_beliefs.len());
++            h.usize(p.borrowed_beliefs.len());
++        });
++        part("envoys", &mut |h| {
++            for &(m, cnt) in &p.envoys {
++                h.usize(m);
++                h.u64(cnt as u64);
++            }
++        });
++        let allied = p.alliances.get(&pid).is_some_and(|al| al.ends > view.turn);
++        part("alliance", &mut |h| {
++            if let Some(al) = p.alliances.get(&pid) {
++                h.bytes(al.kind.as_bytes());
++                h.u64(al.level as i64 as u64);
++                h.bool(al.ends > view.turn);
++            }
++        });
++        let suzerain = if p.is_city_state() {
++            rctx.suzerain_of_minor[other]
++        } else {
++            None
++        };
++        part("war", &mut |h| h.u64(rctx.at_war_stamp[other].finish()));
++        part("suzwar", &mut |h| {
++            if let Some(s) = suzerain {
++                h.u64(rctx.at_war_stamp[s].finish());
++            }
++        });
++        part("suzsight", &mut |h| {
++            if let Some(s) = suzerain {
++                view.hash_a_suzerains_sight(h, s);
++            }
++        });
++        part("deals", &mut |h| h.u64(rctx.deals_stamp[other].finish()));
++        part("routes", &mut |h| h.u64(rctx.routes_stamp[other].finish()));
++        part("mystamp", &mut |h| {
++            if allied || rctx.routed_with_pid[other] {
++                h.u64(own_rates_stamp.unwrap_or(u64::MAX));
++            }
++        });
++        view.cities.with_ids_for_owner(other, |cids| {
++            part("ncities", &mut |h| h.usize(cids.len()));
++            part("garrison", &mut |h| {
++                for &cid in cids {
++                    h.bool(view.garrison_formation(&view.cities[&cid]).is_some());
++                }
++            });
++            part("pop", &mut |h| {
++                for &cid in cids {
++                    h.u64(view.cities[&cid].pop as i64 as u64);
++                }
++            });
++            part("districts", &mut |h| {
++                for &cid in cids {
++                    let c = &view.cities[&cid];
++                    h.usize(c.districts.len());
++                    h.usize(c.defending_districts.len());
++                    h.usize(c.defending_districts.iter().filter(|d| d.pillaged).count());
++                    h.bool(c.encampment_pillaged);
++                    h.bool(c.center_pillaged);
++                }
++            });
++            if need_follower_counts {
++                part("pressure", &mut |h| {
++                    for &cid in cids {
++                        for (_, amt) in &view.cities[&cid].pressure {
++                            h.u64(amt.to_bits());
++                        }
++                    }
++                });
++            }
++            part("religion", &mut |h| {
++                for &cid in cids {
++                    match view.city_religion(&view.cities[&cid]) {
++                        Some(religion) => h.bytes(religion.as_bytes()),
++                        None => h.u64(0),
++                    }
++                }
++            });
++        });
++        parts
 +    }
 +
-     /// How many of its empire's luxuries each city of `pid` is given.
-     pub(in crate::game) fn luxury_amenity_allocations_uncached(
-         &self,
+     #[allow(clippy::too_many_arguments)]
+     fn view_rival_modeled_stamp(
+         view: &Game,
+@@ -4981,6 +5099,31 @@ impl Game {
+                         rate
+                     })
+             };
++            if self.turn >= 110 {
++                let parts = Self::rival_parts(
++                    view,
++                    pid,
++                    other,
++                    ctx.global_stamp,
++                    view_suzerains_stamp,
++                    own_player_stamp,
++                    &rctx,
++                    ctx.need_follower_counts(view, other),
++                );
++                let cache = self.query_memo.public_city_rates.borrow();
++                let slot = cache.view_modeled.get(pid).and_then(Option::as_ref);
++                let gone = match slot {
++                    Some(slot) if slot.rivals.is_empty() => "reset",
++                    Some(slot) if slot.rivals.get(other).and_then(Option::as_ref).is_none() => {
++                        "land"
++                    }
++                    None => "none",
++                    _ => "",
++                };
++                RIVAL_PARTS.with_borrow_mut(|all| {
++                    all.insert((pid, other), (r_hit.is_some(), gone, parts));
++                });
++            }
+             if let Some(rate) = r_hit {
+                 if public_rate_audit_enabled() {
+                     let mut check = view.clone();
+@@ -5027,6 +5170,35 @@ impl Game {
+                     (view.public_science_and_culture(other), Vec::new())
+                 };
+                 modeled_others[out_idx].1 = rate;
++                if self.turn >= 110 {
++                    let made: Vec<(u32, crate::rules::Yields)> =
++                        (view.player_city_ids(other).into_iter())
++                            .map(|cid| (cid, view.city_yields(cid)))
++                            .collect();
++                    RIVAL_PARTS.with_borrow(|all| {
++                        let (_, gone, parts) = &all[&(pid, other)];
++                        RIVAL_LAST.with_borrow_mut(|last| {
++                            let was = last.insert((pid, other), (parts.clone(), rate, made.clone()));
++                            if let Some((was, old_rate, old_made)) = was {
++                                let moved: Vec<&str> = (parts.iter())
++                                    .filter(|part| !was.contains(part))
++                                    .map(|part| part.0)
++                                    .collect();
++                                let same_cities = made.iter().filter(|one| old_made.contains(one)).count();
++                                eprintln!(
++                                    "RIVAL [minor{} gone:{gone} moved:{} rate{} all{} cities{same_cities}/{}]",
++                                    u8::from(view.players[other].is_minor),
++                                    moved.join("+"),
++                                    u8::from(rate == old_rate),
++                                    u8::from(made == old_made),
++                                    made.len()
++                                );
++                            } else {
++                                eprintln!("RIVAL first");
++                            }
++                        });
++                    });
++                }
+                 let (kept_yields, kept_plans, kept_lux, has_kept) = if carry_yields {
+                     let rv = view.query_memo.rival_yields.borrow();
+                     let mut ky = Vec::new();
