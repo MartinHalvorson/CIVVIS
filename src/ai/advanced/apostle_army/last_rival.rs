@@ -49,6 +49,9 @@ const BREAKTHROUGH_WAVE_MIN: i32 = 12;
 /// TRIAL: how far from a unit a person's land is read, and from their cities the corps.
 const LAND_RADIUS: i32 = 8;
 
+/// TRIAL: the turns the gathered corps has to turn the majority.
+const BLITZ_TURNS: i32 = 3;
+
 /// An unpromoted Apostle's spread (`data/units.json`): its pressure and the
 /// share of every other faith's it removes.
 const SPREAD: (f64, f64) = (220.0, 0.25);
@@ -131,12 +134,13 @@ impl AdvancedAi {
     }
 
     /// TRIAL, not for merging. The land of a person we convert that `uid` keeps out of for
-    /// now, as if a soldier reached every tile of it: at war unless the corps presses them.
+    /// now, as if a soldier reached every tile of it: at war unless the corps presses them. At peace
+    /// too while the corps still gathers for the last one left.
     fn is_closed_to_us(&self, g: &Game, pid: usize, rival: usize) -> bool {
         if g.is_at_war(pid, rival) {
             return self.last_rival_to_press(g, pid) != Some(rival);
         }
-        false
+        self.gathers_for(g, pid, rival)
     }
 
     pub(super) fn closed_land(
@@ -173,6 +177,58 @@ impl AdvancedAi {
             capture_tiles,
             sea: false,
         })
+    }
+
+    /// Whether the corps round `rival`, the last one left and at peace with us, still lacks the
+    /// charges to turn its majority within [`BLITZ_TURNS`] turns. Not while too few of its
+    /// cities are known: somebody has to find them.
+    fn gathers_for(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let Some(faith) = g.players[pid].religion.as_deref() else {
+            return false;
+        };
+        let others_left = g.players.iter().any(|other| {
+            other.id != pid
+                && other.id != rival
+                && other.alive
+                && other.is_major()
+                && !g.same_team(pid, other.id)
+                && !self.religion_campaign_releases_civ(g, other.id, faith)
+        });
+        if others_left || self.religion_campaign_releases_civ(g, rival, faith) {
+            return false;
+        }
+        let cities = || g.cities.values().filter(|city| city.owner == rival);
+        let held = cities()
+            .filter(|city| g.city_religion(city) == Some(faith))
+            .count();
+        let owed = (cities().count() / 2 + 1).saturating_sub(held);
+        let mut open: Vec<(u32, Pos)> = cities()
+            .filter(|city| g.city_religion(city) != Some(faith))
+            .filter_map(|city| {
+                let rows = FlipRows::read(g, city, faith)?;
+                Some((rows.charges(SPREAD.0, SPREAD.1), city.pos))
+            })
+            .collect();
+        if owed == 0 || open.len() < owed {
+            return false;
+        }
+        open.sort_unstable();
+        open.truncate(owed);
+        let asked: u32 = open.iter().map(|(charges, _)| *charges).sum();
+        let wave: i32 = (g.units.values())
+            .filter(|unit| {
+                unit.owner == pid
+                    && matches!(unit.kind.as_str(), "missionary" | "apostle")
+                    && unit.charges > 0
+                    && unit.religion.as_deref() == Some(faith)
+                    && open
+                        .iter()
+                        .any(|(_, city)| g.wdist(unit.pos, *city) <= LAND_RADIUS)
+            })
+            .map(|unit| unit.charges.min(BLITZ_TURNS))
+            .sum();
+        let wave = wave as u32 * if held > 0 { 2 } else { 1 };
+        wave < asked
     }
 }
 
