@@ -6045,6 +6045,11 @@ to start, to make that world and to write it out, 3.5 MB of answers, and then re
   the one kept, every time.
 - It is good for one engine and one set of settings. After a new build a visit has a world of the bank as before, and
   after a change of pace one visit waits for its engine.
+- On the site it did nothing until the evening of that day. The note holds the settings, and the site's own pace is one of
+  them, but `beta/shim.js` runs before the page has said that it is the site's (`CIVVIS_PUBLISHED_SITE`, `web/index.html`).
+  So the note never fitted at the start of a visit and always did later. It now holds only what the visitor chose
+  (`openingSettings(false)`). `beta/shim_test.py` had the flag set before the shim and passed; it sets it after, as the
+  page does, and its banks name the engine pace the site's do.
 
 ### What is counted has to be what is asked (2026-12-31)
 
