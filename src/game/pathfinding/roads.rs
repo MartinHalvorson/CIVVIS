@@ -449,7 +449,7 @@ impl Game {
             let beside = neighbors.as_slice();
             let exits = tunnels.and_then(|tunnels| self.tunnel_exits(tunnels, unit, at));
             let exits = exits.as_deref().unwrap_or_default();
-            let known_prices = prices_from[at];
+            let mut known_prices = prices_from[at];
             for way in 0..beside.len() + exits.len() {
                 let through = way >= beside.len();
                 let index = if through {
@@ -457,6 +457,8 @@ impl Game {
                 } else {
                     beside[way] as usize
                 };
+                let known_price = known_prices % PRICES;
+                known_prices /= PRICES;
                 let there = &reached[index];
                 let known = there.search == search;
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
@@ -465,15 +467,6 @@ impl Game {
                 if no_better(spent + least_step) || (at != start && !ground_open(index)) {
                     continue;
                 }
-                // Most ways lead back to ground reached sooner. Read the five
-                // bits for this neighbour only once the step needs a price.
-                // Tunnel exits follow the neighbours and have no price
-                // in the word, even when the exit list is long.
-                let known_price = if through {
-                    0
-                } else {
-                    (known_prices >> (PRICE_BITS * way as u32)) % PRICES
-                };
                 let tile = &tiles[index];
                 let mut price = || {
                     let departure = *departure_slot.get_or_insert_with(|| position(from));
