@@ -1,6 +1,6 @@
 -- The watched table (src/strategies.rs, table). Only deployment players
--- enter. Its first seats go to the strongest distinct players. One goes to
--- a waiting player so even the newest rated strategy gets a turn.
+-- enter. The highest rated take the first seats. Rotate one
+-- other opponent, or two from five seats up.
 --
 -- Match the site's deal for a given seed without taking a random number
 -- from Civ VI. Lua 5.1 numbers lose precision above 2^53. Four little-endian
@@ -71,7 +71,7 @@ local siteKey = "CivvisRivalsSite1"
 local function siteTable(config, order, excluded, saved)
     local ranked, valid, dealt = {}, {}, {}
     for _, key in ipairs(siteRanks) do
-        if key == "jack" or key == "foundry" or config.enabled[key] then
+        if key == "jack" or key == "forward" or key == "foundry" or config.enabled[key] then
             ranked[#ranked+1], valid[key] = key, true
         end
     end
@@ -85,10 +85,11 @@ local function siteTable(config, order, excluded, saved)
     local draw = tableDraw(config.seed)
     local hand = {}
     for i=1,#order do hand[i] = ranked[(i-1) % #ranked + 1] end
-    -- The site also ranks the comparison players below the last
-    -- deployment row, so the last draw still consumes a word at size one.
     if #order >= 2 and #order <= #ranked then
-        hand[#order] = ranked[#order-1 + draw(#ranked-#order+1)]
+        local fixed = #order - (#order >= 5 and 2 or 1)
+        local waiting = {}
+        for i=fixed+1,#ranked do waiting[#waiting+1] = ranked[i] end
+        for i=fixed+1,#order do hand[i] = table.remove(waiting, draw(#waiting)) end
     end
     for i=#hand,2,-1 do
         local j = draw(i)

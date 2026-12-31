@@ -783,6 +783,8 @@ pub fn seat_json(row: &PlayerStrategy) -> Value {
 pub enum LiveLane {
     /// `civvis`: no contract, the agent follows whichever victory is open.
     Adaptive,
+    /// Named opening without a fixed victory.
+    Opening(&'static str),
     /// Contracted to one victory for the whole game.
     Target(VictoryTarget),
 }
@@ -793,7 +795,11 @@ impl LiveLane {
         if id == "civvis" {
             return Some(LiveLane::Adaptive);
         }
-        id.parse().ok().map(LiveLane::Target)
+        match id {
+            "expansion" => Some(LiveLane::Opening("forward")),
+            "production" => Some(LiveLane::Opening("foundry")),
+            _ => id.parse().ok().map(LiveLane::Target),
+        }
     }
 }
 
@@ -912,6 +918,7 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
 /// RunUpTheScore's plan (`civvis_orders`, `live_agent`).
 fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
     let target = match lane {
+        LiveLane::Opening(id) => return find(id),
         LiveLane::Adaptive => None,
         LiveLane::Target(target) => Some(target),
     };
@@ -941,6 +948,9 @@ pub fn live_seat_json(lane: Option<LiveLane>, level: Option<usize>, built: Optio
     let tilt = match lane {
         None => "Live agent".to_string(),
         Some(LiveLane::Adaptive) => "Live agent · whichever victory is open".to_string(),
+        Some(LiveLane::Opening(id)) => {
+            format!("Live agent · {}", find(id).map_or(id, |row| row.tilt))
+        }
         Some(LiveLane::Target(target)) => format!("Live agent · {} victory", victory(target)),
     };
     let who = match (lane, lane.and_then(live_agent)) {
@@ -1573,6 +1583,28 @@ mod tests {
         assert!(find("nobody").is_none());
     }
 
+    /// The same reference draws are checked in workshop_rivals_test.lua.
+    #[test]
+    fn site_deals_match_the_workshop_by_rank() {
+        let check = |seed, ranks: &[usize]| {
+            let actual: Vec<_> = table(ranks.len(), seed)
+                .iter()
+                .map(|row| {
+                    watched_players()
+                        .iter()
+                        .position(|p| p.id == row.id)
+                        .unwrap()
+                        + 1
+                })
+                .collect();
+            assert_eq!(actual, ranks);
+        };
+        check(0, &[1]);
+        check(1, &[1, 9]);
+        check(7, &[9, 8, 3, 1, 2]);
+        check(4294967295, &[3, 1, 9, 4, 2, 7, 5]);
+    }
+
     /// A watched table seats the strongest agents, each exactly once, and the
     /// seed decides who sits where and who has the rotating seats.
     #[test]
@@ -1739,6 +1771,8 @@ mod tests {
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),
             ("score", "CIVVIS RunUpTheScore"),
+            ("production", "CIVVIS HammerTime"),
+            ("expansion", "CIVVIS ForwardSettle"),
             ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));

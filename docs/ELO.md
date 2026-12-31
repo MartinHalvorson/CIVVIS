@@ -718,9 +718,11 @@ for. we should only have testable strategies in the elo rankings"). An
 official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
 `ADAPTIVE`): Science is MoonshotFactory, Culture CultureShock, Religion
-LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
-JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other six,
-RunUpTheScore, ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
+LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, Score RunUpTheScore
+(since 2026-12-31; the live lane played no plan of its own before), and no lane
+JackOfAllTrades. The expansion and production openings are ForwardSettle and
+HammerTime. Those nine are `elo_page.TESTABLE`. The other three, ByTheBook,
+OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
 Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
 the graph, in Firaxis play or in self-play. The record leaves them out of
@@ -821,8 +823,8 @@ The points push on top of that plan, again with Score alone: 60 of 160 seats won
 difference is more than chance (standard errors 5 and 115); the lead of 60 more
 points at turn 75 is.
 
-It is still played by name only (`strategies::BY_NAME_ONLY`): the Steam mod does not
-offer it and the watched table does not deal it.
+RunUpTheScore is available by name, in the watched rotation and in mixed
+games. Earlier live Score games keep their original attribution.
 
 **SiegeTheDay** (`siege`) has a plan of its own since 2026-12-31
 (`src/ai/advanced/friendship_waits_for_the_war.rs`), on the operator's word: "we
@@ -943,7 +945,7 @@ is published, the benchmark's games of that kind are read against it.
 ### The strategies with an AI's bonuses
 
 Operator 2026-12-30: "we should test and rank our top CIVVIS strategies at
-higher cheat levels too". The six strategies the site's Elo table lists
+higher cheat levels too". The nine strategies the site's Elo table lists
 (`strategies::RATED_WITH_BONUSES`) are rated with the bonuses Civilization VI
 hands its own AI at Lv 5 (King) to Lv 8 (Deity), one to four steps on the
 Scale of Cheating, in the four setups the table has a column for.
@@ -1514,16 +1516,13 @@ honest part: after one game it is wider than the gap between any two agents.
 
 A world nobody is playing, which is what civvis.ai opens on, is a contest
 between the agents. `Session::deal_watched_table` seats the top of the published
-ranking (`strategies::ranked`, strongest first) in every seat but one, and gives
-that one to a rated deployment agent from below the cut, drawn by the world's
-seed (`strategies::table`). Until 2026-12-24 the cut was final: HammerTime and
-SiegeTheDay never sat down at six seats, while JackOfAllTrades and ForwardSettle,
-one player since 2026-12-05, held two. A player under two names is now seated
-once, under the first. The seed also deals the agents round the seats, so none of
-them always moves first. An agent waits for its first rating, because a table
-with an unrated seat shows no opening odds. A table larger than the roster seats
-the ranking again from the top. A battlefield keeps the house fleet: the ratings were measured on whole
-games.
+ranking first. At two to four seats the world seed draws one opponent from the
+remaining strategies. At five to nine seats it draws two without replacement.
+The same seed shuffles seats, so the leader does not always move first.
+Each of the nine deployment names gets a turn, including JackOfAllTrades and
+ForwardSettle, which share a planner but have separate game records.
+Larger tables seat comparison players after all nine. A battlefield keeps the
+house fleet because the ratings were measured on whole games.
 
 Each agent plays exactly as its roster row is written, because that is what its
 rating describes. The site's experiment list (`SITE_EXPERIMENT_GENES`) therefore

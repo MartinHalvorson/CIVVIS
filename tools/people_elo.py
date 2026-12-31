@@ -147,6 +147,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from strategy_roster import AGENT_LANES
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 #: The branch the record is on (`civ6_ladder.LEDGER_BRANCH`).
@@ -174,10 +176,9 @@ KINDS = {
 #: A single player run's lane to the roster agent that plays it
 #: (`beta/elo_page.py` TWINS, `civ6_hotseat.AGENT_LANES`); any other lane is
 #: the flagship's.
-LANE_AGENTS = {"science": "moonshot", "culture": "tourist", "religious": "holy", "religion": "holy",
-               "diplomatic": "swing", "diplomacy": "swing", "domination": "siege"}
-#: The roster agents a seat in Civilization VI can play (`civ6_hotseat.AGENT_LANES`).
-CLOSERS = ("jack", "holy", "tourist", "moonshot", "siege", "swing")
+LANE_AGENTS = {lane: key for key, lane in AGENT_LANES.items()}
+LANE_AGENTS.update(religion="holy", diplomacy="swing")
+CLOSERS = tuple(AGENT_LANES)
 #: `--difficulty` as `add` takes it, to the game's own name.
 DIFFICULTIES = {"prince": "DIFFICULTY_PRINCE", "king": "DIFFICULTY_KING", "emperor": "DIFFICULTY_EMPEROR",
                 "immortal": "DIFFICULTY_IMMORTAL", "deity": "DIFFICULTY_DEITY"}

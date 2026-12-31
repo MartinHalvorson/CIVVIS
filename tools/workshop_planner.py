@@ -419,7 +419,7 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
         orders = {name: tuple(report[key][e.name][name]["orders_sha256"] for e in EVENTS) for name in names}
         for left, right in combinations(names, 2):
             same = orders[left] == orders[right]
-            # The ranked deal skips ForwardSettle because it plays Jack's plan.
+            # ForwardSettle and Jack have separate ratings for the same plan.
             if {left, right} == {"workshop:jack", "workshop:forward"}:
                 if not same:
                     raise ValueError("ForwardSettle differs from JackOfAllTrades. Review the ranked lineup.")
