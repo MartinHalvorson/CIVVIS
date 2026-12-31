@@ -712,7 +712,10 @@ impl AdvancedAi {
         charges_left: u32,
         allow_war: bool,
     ) -> i32 {
-        if (g.host_observed.is_empty() && !FlipRows::simulated(g))
+        // `quick_flip_value` pays nothing without the charges. Most cities need more than one
+        // unit has, and the rest of this is dear.
+        if !(1..=charges_left).contains(&needed)
+            || (g.host_observed.is_empty() && !FlipRows::simulated(g))
             || (!allow_war && g.is_at_war(pid, city.owner))
             || g.civ_follows_religion(city.owner, religion)
         {
