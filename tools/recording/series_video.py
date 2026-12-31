@@ -279,6 +279,17 @@ class Board:
     def civ(self, player: int) -> str:
         if player in self.minors:
             return self.minors[player].get("civ", "").replace("CIVILIZATION_", "").replace("_", " ").title()
+        name = self.major_name(player)
+        if name == "?":
+            return name
+        # Both Suleimans played Series 5 Game 4. Use the full draw in seat
+        # order so the map, standings and news agree even after one falls.
+        same = sorted(p for p in self.who if self.major_name(p) == name)
+        if len(same) < 2:
+            return name
+        return f"{name} {chr(ord('A') + same.index(player))}"
+
+    def major_name(self, player: int) -> str:
         leader, civ = self.who.get(player, ("", ""))
         return (self.labels.get(leader) or {}).get("civilization_name") or civ.replace("CIVILIZATION_", "").replace("_", " ").title() or "?"
 

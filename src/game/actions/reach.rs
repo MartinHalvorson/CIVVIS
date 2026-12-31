@@ -21,9 +21,9 @@
 //! * tiles: a tribal village, a barbarian camp, a pillage on entry. Each
 //!   writes the tile, and the tile grid's epoch drops what is kept on
 //!   the next read (`Game::kept_derivations_for`), as for any action;
-//! * a garrison: city yields and amenities read the units on the city's
-//!   own centre and its defending districts, and nothing else of any
-//!   unit. So a move that starts or ends on one drops everything;
+//! * a garrison: only a soldier of the city's owner, on the centre or
+//!   a defending district, can earn an amenity. Use the same test for
+//!   that effect as the public rates, checking both ends of the move;
 //! * first contact (`meet_everyone_in`): a meeting can hand out
 //!   an envoy and with it a suzerain's bonuses, so a move after which
 //!   any seat has met anyone new drops everything;
@@ -247,9 +247,15 @@ impl Game {
     }
 
     fn stand_in_a_garrison(&self, units: [Option<u32>; 2]) -> bool {
-        units.iter().flatten().any(|unit| {
-            let unit = self.units.get(unit);
-            unit.is_some_and(|unit| self.holds_a_garrison(unit.pos))
+        units.iter().flatten().any(|uid| {
+            self.units.get(uid).is_some_and(|unit| {
+                // A linked escort can move with a civilian. Count the whole
+                // company conservatively, as a swap can move it too.
+                self.holds_a_garrison(unit.pos)
+                    && ((self.unit_kind_is_military(unit.kind)
+                        && self.garrison_can_pay_amenities(unit.owner))
+                        || self.company_of(*uid).len() > 1)
+            })
         })
     }
 

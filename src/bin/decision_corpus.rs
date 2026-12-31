@@ -599,6 +599,7 @@ fn configure_faithful_rival(ai: &mut AdvancedAi, seed: u64, offset: usize, pace:
     ai.set_rival_races_for_the_prophet(seed, offset);
     ai.set_rival_knows_the_drawn_tree();
     ai.set_rival_leaves_fertility_rites();
+    ai.set_rival_guards_no_faith();
     ai.set_rival_scouts();
     if pace {
         ai.set_rival_city_pace(if offset == 0 { 2 } else { 0 });

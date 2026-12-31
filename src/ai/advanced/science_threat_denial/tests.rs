@@ -711,6 +711,32 @@ fn the_leading_pad_is_the_most_pressing_threats_standing_pad() {
     );
 }
 
+/// Whether there is a pad, and who threatens us with one, is told without naming the best:
+/// it must be the answer the best pad gives.
+fn assert_any_pad_tells_what_the_best_does(ai: &AdvancedAi, g: &Game) {
+    let mut threats: Vec<usize> = (ai.science_threats(g, 0).iter())
+        .map(|threat| threat.rival)
+        .collect();
+    threats.sort_unstable();
+    assert_eq!(
+        ai.science_threat_seats(g, 0)
+            .into_iter()
+            .collect::<Vec<_>>(),
+        threats
+    );
+    let stands = |pad: Pos| g.map.get(pad).is_some_and(|tile| !tile.pillaged);
+    for rival in 1..g.players.len() {
+        let best = AdvancedAi::science_denial_pad(g, 0, rival);
+        let known: Vec<_> = AdvancedAi::known_pads(g, 0, rival).collect();
+        assert_eq!(best.is_some(), !known.is_empty(), "rival {rival}");
+        assert_eq!(
+            best.is_some_and(|(_, pad)| stands(pad)),
+            known.iter().any(|(_, pad)| stands(*pad)),
+            "rival {rival}"
+        );
+    }
+}
+
 #[test]
 fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
     let (mut g, primary, other) = two_racers();
@@ -739,9 +765,12 @@ fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
     assert!(g.city_yields(primary).production > g.city_yields(backup).production);
     let mut ai = leader_reader();
     assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(primary));
+    assert_eq!(AdvancedAi::known_pads(&g, 0, 1).count(), 2);
+    assert_any_pad_tells_what_the_best_does(&ai, &g);
 
     g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
     assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(backup));
+    assert_any_pad_tells_what_the_best_does(&ai, &g);
     let home = g.player_city_ids(0)[0];
     let spy = idle_spy(&mut g, home);
     ai.advanced_spies(&mut g, 0, &conquest_on(2));
@@ -749,9 +778,11 @@ fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
 
     g.players[0].explored.remove(&spare);
     assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(other));
+    assert_any_pad_tells_what_the_best_does(&ai, &g);
     g.players[0].explored.insert(spare);
     g.map.tiles.get_mut(&spare).unwrap().pillaged = true;
     assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(other));
+    assert_any_pad_tells_what_the_best_does(&ai, &g);
     assert_eq!(
         ai.science_threats(&g, 0)[0].rival,
         1,

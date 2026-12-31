@@ -590,6 +590,60 @@ check("A4b …by the grace's name",
 check("A4b the attack never ran from the wrong plot", ops(145), "UNITOPERATION_MOVE_TO")
 UnitManager.GetMoveToPathEx, Map.GetPlotIndex = nil, nil
 
+-- Series 5 Game 9: all 69 refused walks or attacks followed by another
+-- unit in the same uninterrupted shot waited out the three-second cap.
+-- No landing can arrive if the request never went to the game.
+do
+	local cap, request = CivvisBoard.capToTurn, UnitManager.RequestOperation
+	local function pair(verb)
+		reset()
+		queue.unitOrderAt = 99
+		warrior(42, 5, 5)
+		warrior(43, 8, 8)
+		applyOrders(player, PID, 7, { row(42, verb or "MOVE_TO", 6, 5), row(43, "MOVE_TO", 9, 8) })
+		drainAt(100)
+		drainAt(100.61)
+	end
+	CivvisBoard.capToTurn = function(unit, ...)
+		if unit:GetID() == 42 then return false, "no_path" end
+		return cap(unit, ...)
+	end
+	pair()
+	CivvisBoard.capToTurn = cap
+	check("A4c a blocked walk still has its caption", named(), "42")
+	check("A4c no request reached the host", ops(42), "")
+	check("A4c the refusal is recorded", queue.stats.refusals.move_no_path, 1)
+	drainAt(101.50)
+	check("A4c keep the caption through its dwell", named(), "42")
+	drainAt(101.52)
+	check("A4c the next unit follows the dwell without a landing", named(), "42,43")
+	check("A4c the new unit still gets a lead", ops(), "")
+	drainAt(102.13)
+	check("A4c the second walk goes out once", ops(43), "UNITOPERATION_MOVE_TO")
+
+	local preview = CivvisLedger.refuseLethalPreview
+	CivvisLedger.refuseLethalPreview = function() return "lethal_host_preview" end
+	pair("ATTACK")
+	CivvisLedger.refuseLethalPreview = preview
+	check("A4c the lethal attack stays refused", queue.stats.refusals.lethal_host_preview, 1)
+	drainAt(101.52)
+	check("A4c no animation wait for the declined attack", named(), "42,43")
+
+	-- A failed call can still have sent the move. Keep its landing wait.
+	UnitManager.RequestOperation = function(unit, hash, params)
+		request(unit, hash, params)
+		error("lost the response after dispatch")
+	end
+	pair()
+	UnitManager.RequestOperation = request
+	check("A4c the host saw the uncertain order", ops(42), "UNITOPERATION_MOVE_TO")
+	drainAt(101.52)
+	check("A4c wait when dispatch was attempted", named(), "42")
+	pace.settle(PID, 42)
+	drainAt(101.55)
+	check("A4c a real arrival still releases the camera", named(), "42,43")
+end
+
 -- A5. A unit's follow-up is paced too: named, then sent; a stand-still
 -- follow-up (`CivvisPace.QUIET`) with the short lead (0.2 s) and half the
 -- floor's dwell (0.175 s).

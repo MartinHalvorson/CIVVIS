@@ -33048,14 +33048,8 @@ CivvisQueue = {
 
 CivvisQueue.reset = function(turn)
 	local q = CivvisQueue;
-	if q.count > 0 then
-		-- Leftovers from a turn that ended under us: name them, once.
-		local left = 0;
-		for _, entry in pairs(q.pending) do left = left + (#entry.rows - entry.next + 1); end
-		q.stats.refused = q.stats.refused + left;
-		q.stats.refusals.queue_turn_over = (q.stats.refusals.queue_turn_over or 0) + left;
-		CivvisQueue.report(q.turn, "turn_over");
-	end
+	-- A turn can end with orders still queued. Count each unsent row once.
+	if q.count > 0 then q.retire(q.turn, "turn_over"); end
 	q.pending = {}; q.order = {}; q.count = 0; q.watching = 0; q.turn = turn; q.ticks = 0;
 	q.lastWalkTick = nil;
 	q.warRequests = {};
@@ -35430,6 +35424,16 @@ CivvisQueue.drain = function(player, pid, turn)
 									q.departing[subject] = true;
 								end
 							else
+								-- A refused walk has no landing to wait for. The three
+								-- verbs below all go through MOVE_TO in operate, which
+								-- stamps unitOrderAt before even a throwing request.
+								-- Keep the caption dwell and the next unit's lead.
+								local pace = CivvisPace;
+								if safe and ok == false and pace.last == subject
+										and (verb == "MOVE_TO" or verb == "ATTACK" or verb == "CAPTURE")
+										and (q.unitOrderAt == nil or q.unitOrderAt < pace.lastAt) then
+									pace.last = nil;
+								end
 								q.stats.refused = q.stats.refused + 1;
 								local key = tostring(why);
 								q.stats.refusals[key] = (q.stats.refusals[key] or 0) + 1;
@@ -35879,13 +35883,17 @@ CivvisPace.lingers = function()
 	return p.busy(now) or (p.nextAt ~= nil and now < p.nextAt);
 end;
 
-CivvisQueue.giveUp = function(turn)
+CivvisQueue.retire = function(turn, why)
 	local q = CivvisQueue;
 	for subject, entry in pairs(q.pending) do
-		CivvisQueue.refuseRest(subject, entry, "queue_stalled");
+		q.refuseRest(subject, entry, "queue_" .. why);
 	end
 	q.pending = {}; q.order = {}; q.count = 0; q.watching = 0; q.reciprocal = nil;
-	CivvisQueue.report(turn, "stalled");
+	q.report(turn, why);
+end;
+
+CivvisQueue.giveUp = function(turn)
+	CivvisQueue.retire(turn, "stalled");
 end;
 
 -- --------------------------------------------------------- host-grounded board
@@ -41457,13 +41465,14 @@ CivvisQueue.noteEndTurnRequest = function(turn, now, forced)
 end;
 
 CivvisQueue.observeCongressHandback = function(turn, player)
-	if CivvisQueue.parkingClosedTurn ~= turn or CivvisQueue.congressHandoffTurn == turn then return; end
+	local q = CivvisQueue;
+	if q.parkingClosedTurn ~= turn or q.congressHandoffTurn == turn then return; end
 	-- Congress can give the local player another active segment without
 	-- incrementing the game turn. Four native T9 logs had a fresh production
 	-- frame before their stage-one popup. A lingering IsTurnActive alone
 	-- cannot reopen a just-closed turn. Require a changed native segment as
 	-- well, and reopen only production and ready peeks, not unit parking.
-	local previous = CivvisQueue.closedNativeSegment;
+	local previous = q.closedNativeSegment;
 	if type(previous) ~= "number" then return; end
 	local segment = try(function() return Game.GetCurrentTurnSegment(); end, nil);
 	if type(segment) ~= "number" or segment == previous then return; end
@@ -41472,11 +41481,20 @@ CivvisQueue.observeCongressHandback = function(turn, player)
 				or segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_2"))
 			and player:IsTurnActive() == true;
 	end, false) ~= true then return; end
-	CivvisQueue.congressHandoffTurn = turn;
-	local w = CivvisQueue.endTurnWait;
+	q.congressHandoffTurn = turn;
+	-- Series 5 Game 9, turns 114 and 134: the host closed the seat
+	-- mid-queue. Congress refused the remaining moves and a second
+	-- batch planned from an old strike. Leave the ballot and any
+	-- fresh production repair to their normal handlers.
+	if cfg.Hotseat == true and cfg.HotseatFreeForAll == true
+			and q.turn == turn and q.pendingCount() > 0 then
+		q.retire(turn, "turn_over");
+		CivvisFrames.settled = true;
+	end
+	local w = q.endTurnWait;
 	if w and w.turn == turn and w.emitted and cfg.Hotseat ~= true then
 		w.ended_at = nil;
-		if w.stall_reported then CivvisQueue.clearAiPhaseStall(w, "congress"); end
+		if w.stall_reported then q.clearAiPhaseStall(w, "congress"); end
 	end
 	emit("congress_turn_handback", { turn = turn, previous = previous, segment = segment });
 end;

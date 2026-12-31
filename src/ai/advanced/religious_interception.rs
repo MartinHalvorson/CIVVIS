@@ -5,17 +5,16 @@
 use super::*;
 
 pub(super) fn visible_home_spreaders(g: &Game, pid: usize, rival: usize, faith: &str) -> Vec<u32> {
-    let visible = g.player_visibility(pid);
     g.player_unit_ids(rival)
         .into_iter()
         .filter(|uid| {
             let unit = &g.units[uid];
             g.rules.units[unit.kind].class == "religious"
                 && unit.religion.as_deref() == Some(faith)
-                && visible.contains(&unit.pos)
                 && g.player_city_ids(pid)
                     .iter()
                     .any(|cid| g.wdist(g.cities[cid].pos, unit.pos) <= 6)
+                && g.sees(&g.player_vision_frame(pid), unit.pos)
         })
         .collect()
 }
