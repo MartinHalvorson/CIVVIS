@@ -424,6 +424,12 @@ class Colours:
         return self.given[player]
 
 
+# The film can be rendered from a small bundle without the game's rule files.
+# test_series_video checks these counts against data/techs.json and data/civics.json.
+GS_TREES = 77, 61
+RHAI_V5 = "7c2356d0-dec0-476d-9e7b-02d697dde6b2"  # AI only, tools/civ6_control/rival_mods.py
+
+
 class Board:
     """The five seats' journals put together, one board at a time."""
 
@@ -451,14 +457,18 @@ class Board:
         self.took: dict[int, int] = {}                          # player -> the turn it last took a city, whose wonders it did not build
         self.at, self.turn, self.width = 0.0, 0, 0
         self.tech_total = self.civic_total = 0
+        self.standard_trees: bool | None = None
 
     def introduce(self, event: dict) -> None:
         """Names are known from the start here; what a player does is shown once a seat has met it."""
-        # The host reveals the end of the tree late. Keep the scale fixed
-        # across the movie without sharing a player's discoveries in advance.
+        # The last era starts hidden and often never opens before the game
+        # ends. Keep the largest observed trees as a fallback for other rules.
         self.tech_total = max(self.tech_total, len(event.get("research_tree") or []))
         self.civic_total = max(self.civic_total, len(event.get("civic_tree") or []))
         if event["kind"] == "seat":
+            standard = (event.get("ruleset") == "RULESET_EXPANSION_2" and event.get("modes") == []
+                        and event.get("rival_mods") in ([], [RHAI_V5]))
+            self.standard_trees = self.standard_trees is not False and standard
             self.who[event["local_player"]] = (event.get("leader") or "", event.get("civ") or "")
         for rival in event.get("rivals") or []:
             self.who.setdefault(rival["player"], (rival.get("leader") or "", rival.get("civ") or ""))
@@ -676,9 +686,11 @@ class Board:
                 for state in self.state.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
                 if owner["player"] not in self.table.seats for u in owner.get("units") or []}
         era = max([state.get("world_era") or 0 for state in self.state.values()] or [0])
+        full = self.standard_trees is True and self.tech_total <= GS_TREES[0] and self.civic_total <= GS_TREES[1]
+        techs, civics = GS_TREES if full else (self.tech_total, self.civic_total)
         return {"turn": self.turn, "max": self.table.turns, "era": f"{ERAS[min(era, len(ERAS) - 1)]} Era", "width": self.width, "plots": plots,
                 "cityTotal": None, "diplomatic": not self.table.no_diplomacy,
-                "techTotal": self.tech_total, "civicTotal": self.civic_total,
+                "techTotal": techs, "civicTotal": civics, "fullTrees": full,
                 "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "over": None,
                 "rows": table, "units": units + list(seen.values()), "cities": [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values()],
                 "colors": {**{p: minor for p in self.minors}, **{r["id"]: r["colors"] for r in table}}}
