@@ -41,11 +41,23 @@ pub(crate) const X_FACTORS: &[&[&str]] = &[
     // The opposite: spare spreaders widen a won majority in cities that ask up to 12
     // charges, not 5. The seat holds 80 unused charges at turn 100 and 120 at turn 125.
     &["widen_more"],
+    // Drawn in `game/x_merge.rs`, which holds the finished Mars launch.
+    &["mars_waits_smart", "mars_waits_offworld"],
+    // The repair of a Spaceport goes before everything while the seat's ship flies or its
+    // laser stations are open: BBG stops the ship while the pad is pillaged.
+    &["pad_first"],
+    // Factor 12 is drawn in `game/x_merge.rs`: cities that cannot fall.
+    &["unbreakable"],
+    // The war on a space racer opens after its Expedition too: under BBG its pads still
+    // carry the ship.
+    &["war_on_a_ship"],
 ];
 /// The factors that `--turns 259` to 262 draw, and no others.
 pub(crate) const X_ORDERS: usize = 7;
 pub(crate) const X_WIDEN: usize = 8;
 pub(crate) const X_WIDEN_MORE: usize = 9;
+pub(crate) const X_PAD_FIRST: usize = 11;
+pub(crate) const X_WAR_ON_A_SHIP: usize = 13;
 
 impl AdvancedAi {
     pub fn x_set_key(&mut self, key: u64, turns: u32) {
@@ -54,6 +66,7 @@ impl AdvancedAi {
             259 | 263 => Some(&[X_ORDERS]),
             260 | 261 => Some(&[X_ORDERS, X_WIDEN]),
             262 => Some(&[X_ORDERS, X_WIDEN_MORE]),
+            264 => Some(&[X_PAD_FIRST, X_WAR_ON_A_SHIP]),
             _ => None,
         };
         if self.x_set("spies_steal") {
@@ -66,6 +79,26 @@ impl AdvancedAi {
 
     pub(super) fn x_set(&self, name: &str) -> bool {
         (0..X_FACTORS.len()).any(|factor| self.x_level(factor) == Some(name))
+    }
+
+    /// Factor 11: whether `item` repairs a Spaceport the seat's ship or its laser stations
+    /// stand on, in at most four turns.
+    pub(super) fn x_pad_first(&self, g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
+        let Item::Repair { repair, pos } = item else {
+            return false;
+        };
+        let seat = &g.players[pid];
+        *repair == "district"
+            && self.x_set("pad_first")
+            && (seat.science_projects.contains("exoplanet_expedition")
+                || seat.techs.contains(&crate::name!("offworld_mission")))
+            && g.map
+                .tiles
+                .get(pos)
+                .and_then(|tile| tile.district)
+                .is_some_and(|district| g.district_family(district) == "spaceport")
+            && g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)
+                <= 4.0 * g.city_yields(cid).production.max(1.0)
     }
 
     fn x_level(&self, factor: usize) -> Option<&'static str> {

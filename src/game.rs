@@ -17126,7 +17126,7 @@ impl Game {
                 let held = u32::try_from(launched_from)
                     .ok()
                     .and_then(|city| self.cities.get(&city))
-                    .is_some_and(|city| city.owner == pid);
+                    .is_some_and(|city| city.owner == pid && self.pad_counts(city));
                 f64::from(u8::from(held))
             }
             None => 1.0,
@@ -17145,7 +17145,7 @@ impl Game {
         }
         self.cities
             .values()
-            .filter(|city| city.owner == pid)
+            .filter(|city| city.owner == pid && self.pad_counts(city))
             .map(|city| (city, self.terrestrial_laser_stations_in(city)))
             .filter(|(city, stations)| *stations > 0 && self.city_is_powered_uncached(city))
             .map(|(_, stations)| stations)

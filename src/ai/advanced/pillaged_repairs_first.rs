@@ -118,6 +118,9 @@ impl AdvancedAi {
         cid: u32,
         item: &Item,
     ) -> bool {
+        if self.x_pad_first(g, pid, cid, item) {
+            return true;
+        }
         let science_focused = self.science_endgame_lane_committed(g, pid)
             || (g.victory_conditions.science
                 && self.active_victory_target(g) == Some(VictoryTarget::Science)
@@ -275,13 +278,17 @@ impl AdvancedAi {
             .filter(|item| match item {
                 // No soldier pillages a City Center: they take the city.
                 Item::Repair { pos, .. } => {
-                    ruin(item) || (!repairing && !Self::repair_site_threatened(g, pid, *pos))
+                    ruin(item)
+                        || (!repairing
+                            && (!Self::repair_site_threatened(g, pid, *pos)
+                                || self.x_pad_first(g, pid, cid, item)))
                 }
                 _ => false,
             })
             .min_by(|left, right| {
                 let rank = |item: &Item| match item {
                     item if ruin(item) => 0,
+                    item if self.x_pad_first(g, pid, cid, item) => 1,
                     // Fast Campus work joins the Campus priority. The
                     // launch pad and ruined center keep first claim.
                     item if needs_lasers && Self::quick_campus_repair(g, cid, item) => 2,
