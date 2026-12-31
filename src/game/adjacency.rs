@@ -14,6 +14,7 @@
 //! - `tables.rs` is what the ruleset pays for it;
 //! - `leaders.rs` is what some civilizations are paid besides;
 //! - `earned.rs` adds it all up, with a ledger for whoever asks;
+//! - `kept.rs` keeps the neighbours of the standing districts from one question to the next;
 //! - `settlement.rs` prices the plots around a city that does not exist yet.
 //!
 //! Consumers: `AdvancedAi::settle_value` (a site's district potential),
@@ -28,6 +29,7 @@ use crate::world::Tile;
 use crate::Pos;
 
 mod earned;
+mod kept;
 mod leaders;
 mod settlement;
 mod surroundings;

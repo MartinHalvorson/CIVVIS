@@ -15,7 +15,7 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use super::*;
-use crate::game::adjacency::{AdjacencyTables, Kinds, Look, PlanAssumption, Surroundings};
+use crate::game::adjacency::{AdjacencyTables, Kinds, Surroundings};
 
 impl Game {
     pub(in crate::game) fn city_defense_district_count(&self, city: &City) -> usize {
@@ -560,14 +560,11 @@ impl Game {
         let district = &tables.districts[dname];
         let plot = &tiles[index];
         let mut ys = district.own;
-        let look = || {
-            let owner = owner_city.map(|city| city.owner);
-            let look = Look::new(self, &tables.kinds, owner, PlanAssumption::default());
-            look.around(plot, self.neighbors_at(index))
-        };
-        let around = (!district.rows.is_empty()).then(look);
-        if let Some(around) = &around {
-            ys.add(self.standing_adjacency(district, plot, owner_city, around));
+        let owner = owner_city.map(|city| city.owner);
+        let ring = || self.ring_around(dname, district, index, owner);
+        let around = (!district.rows.is_empty()).then(ring);
+        if let Some(ring) = &around {
+            ys.add(self.standing_adjacency(district, plot, owner_city, ring));
         }
         let Some(city) = owner_city else {
             return ys;
@@ -582,8 +579,8 @@ impl Game {
             })
         };
         let pays = match around {
-            Some(around) => by_the_sea(around) && nan_madol(),
-            None => nan_madol() && by_the_sea(look()),
+            Some(ring) => by_the_sea(ring.around) && nan_madol(),
+            None => nan_madol() && by_the_sea(ring().around),
         };
         if pays && !city.sunk_land.is_inland_to_nan_madol(plot.pos) {
             // BBG excludes specific families, including their replacements.

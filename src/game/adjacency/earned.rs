@@ -1,6 +1,7 @@
 //! What a district is paid for its neighbours: by the rules of its own, and by
 //! its owner's leader, Wonders, pantheon, Governors and policy cards.
 
+use super::kept::Ring;
 use super::leaders::{LeaderAdjacency, GAUL_MINE};
 use super::surroundings::{Kinds, Look, Surroundings};
 use super::tables::{AdjacencyFamily, AdjacencyRows, AdjacencyTables, DistrictPay};
@@ -111,6 +112,15 @@ impl<'a> Earned<'a> {
                 raw: bonus,
             });
         }
+    }
+}
+
+impl AdjacencyRows {
+    /// What the neighbours pay by these rules alone.
+    pub(super) fn pay(&self, around: &Surroundings, exclude_river: bool) -> Yields {
+        let mut earned = Earned::default();
+        earned.rows(self, around, exclude_river);
+        earned.total
     }
 }
 
@@ -282,11 +292,14 @@ impl Game {
         district: &DistrictPay,
         plot: &Tile,
         city: Option<&City>,
-        around: &Surroundings,
+        ring: &Ring,
     ) -> Yields {
-        let mut earned = Earned::default();
+        let mut earned = Earned {
+            total: ring.pays,
+            lines: None,
+        };
         let payee = city.map_or(Payee::Nobody, Payee::City);
-        self.earn_adjacency(district, plot, payee, around, &mut earned);
+        self.earn_besides_its_rows(district, plot, payee, &ring.around, &mut earned);
         if let Some(city) = city {
             // The row asks about the city: the Dockyard's own tile is water,
             // which no continent holds.
@@ -314,6 +327,19 @@ impl Game {
             .pid()
             .is_some_and(|pid| LeaderAdjacency::excludes_river_gold(self, pid, district.family));
         earned.rows(&district.rows, around, exclude_river);
+        self.earn_besides_its_rows(district, plot, payee, around, earned);
+    }
+
+    /// What `district` earns by the rules of its owner, after its own rows.
+    #[inline]
+    fn earn_besides_its_rows(
+        &self,
+        district: &DistrictPay,
+        plot: &Tile,
+        payee: Payee,
+        around: &Surroundings,
+        earned: &mut Earned,
+    ) {
         let (Some(family), Some(pid)) = (district.family, payee.pid()) else {
             return;
         };

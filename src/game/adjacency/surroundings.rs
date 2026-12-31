@@ -319,6 +319,11 @@ impl NeighborKinds {
         Kinds::of_key(key).or_else(district).unwrap_or_default()
     }
 
+    /// Whether `resource` pays its neighbours, and only those who have found it.
+    pub(super) fn may_be_unseen(&self, resource: Name) -> bool {
+        (self.resources.get_interned(resource)).is_some_and(|deposit| deposit.hidden)
+    }
+
     /// What `tile` is by its terrain and its feature.
     #[inline]
     pub(in crate::game) fn ground(&self, tile: &Tile) -> Kinds {
