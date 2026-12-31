@@ -238,7 +238,7 @@ impl<'g> EmpireAmenities<'g> {
 
     fn paid_by_buildings(&self, city: &City) -> f64 {
         let (game, names) = (self.game, self.names);
-        let (mut paid, mut governed, mut geothermal) = (0.0, 0.0, 0.0);
+        let (mut paid, mut geothermal) = (0.0, 0.0);
         for building in &city.buildings {
             let Some(row) = self.tables.buildings.get_interned(*building) else {
                 continue;
@@ -257,12 +257,9 @@ impl<'g> EmpireAmenities<'g> {
             if row.powered != 0.0 && game.city_is_powered(city) {
                 paid += row.powered;
             }
-            governed += row.governor;
             geothermal += row.geothermal;
         }
-        if governed != 0.0 && game.city_governor_titles(city) >= 1 {
-            paid += governed;
-        }
+        paid += game.paid_to_a_governed_city(city, names.governor_city_amenity);
         // The Thermal Bath's own: `CITY_HAS_X_FEATURE_TYPE`.
         let has_fissure = || {
             let fissure = |tile: &Tile| tile.feature == Some(names.geothermal_fissure);

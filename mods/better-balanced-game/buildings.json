@@ -25,6 +25,13 @@
       "general": 2
     }
   },
+  "audience_chamber": {
+    "effects": {
+      "governor_city_amenity": 1,
+      "governor_city_food": 3,
+      "governor_city_housing": 3
+    }
+  },
   "bank": {
     "great_person_points": {
       "merchant": 2
@@ -101,6 +108,12 @@
       "food": 5
     }
   },
+  "foreign_ministry": {
+    "effects": {
+      "envoys": 2,
+      "influence_points": 2
+    }
+  },
   "grand_bazaar": {
     "civic": "guilds",
     "great_person_points": {
@@ -120,6 +133,11 @@
     "cost": 320,
     "effects": {
       "aluminum_per_turn": 1
+    }
+  },
+  "intelligence_agency": {
+    "effects": {
+      "spy_production_pct": 50
     }
   },
   "lighthouse": {

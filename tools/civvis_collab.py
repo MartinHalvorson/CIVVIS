@@ -5419,7 +5419,7 @@ def start_task(args: argparse.Namespace) -> int:
               "fleet account (this clone only; the machine's own identity is untouched)")
     install_push_guard(root)
     # The task needs a fresh origin/main and the usual safeguards on main.
-    # Only manual and scheduled refreshes need to inspect every agent's files.
+    # Only a refresh somebody asked for needs to inspect every agent's files.
     report = refresh_repository(root, wait_seconds=30.0, check_other_changes=False)
     dirty_main = report.get("main_dirty")
     failure = (
@@ -7091,6 +7091,11 @@ def refresh_command(args: argparse.Namespace) -> int:
         root,
         wait_seconds=0.0 if args.scheduled else 30.0,
         scheduled=bool(args.scheduled),
+        # Nobody reads what the timer finds in other worktrees' files: `doctor`
+        # takes only their distances from it. On a 4 GB laptop with Civ VI open,
+        # 26 of these scans ran for over ten minutes and a round took three
+        # times as long.
+        check_other_changes=not args.scheduled,
     )
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
