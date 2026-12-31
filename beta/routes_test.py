@@ -41,6 +41,18 @@ class Routes(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(runs_the_worker(path))
 
+    def test_a_page_left_without_its_engine_does_not_run_the_worker(self):
+        # `shim.js` answers these in the page. One that never got it asks the
+        # site for the first three every two seconds and for the last every
+        # five, for as long as it is open. On 2026-12-31 a few such test pages
+        # had spent half of the day's runs by noon UTC.
+        shim = (BETA / "shim.js").read_text(encoding="utf-8")
+        engine = re.findall(r'"(/[^"]+)"', re.search(r"const ENGINE_ROUTES = new Set\(\[(.*?)\]\);", shim, re.S).group(1))
+        for path in ("/state", "/rules", "/gene-program", "/machine-metrics"):
+            with self.subTest(path=path):
+                self.assertIn(path, engine)
+                self.assertFalse(runs_the_worker(path))
+
     def test_what_every_site_is_asked_for_does_not_run_the_worker(self):
         # A crawler reads robots.txt before each visit and the page list after
         # it; a phone asks for an icon when a page is shared or kept; a scanner
