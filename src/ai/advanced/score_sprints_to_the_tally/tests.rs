@@ -333,6 +333,8 @@ fn the_reserve_stays_in_the_bank() {
 #[test]
 fn the_mid_game_shopping_buys_points_and_leaves_a_builder_alone() {
     let (mut game, city) = late_city();
+    // The setting names Online turns.
+    game.game_speed = crate::setup::GameSpeed::Online;
     game.turn = 60;
     let (cheapest, price) = cheapest_gold_building(&mut game);
     let builder = Item::Unit {
