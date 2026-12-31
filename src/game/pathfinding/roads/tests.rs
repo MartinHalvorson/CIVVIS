@@ -267,6 +267,43 @@ fn a_road_over_water_says_the_turn_it_arrives() {
     assert_eq!(march(&mut g, uid, to), Some(road.last().unwrap().1 + 1));
 }
 
+/// With no movement left the same road opens tomorrow. Even across a
+/// shore only the first night is extra, including in the search's price.
+#[test]
+fn an_exhausted_scout_waits_one_night_before_setting_out() {
+    let (mut g, start) = plains();
+    let to = (start.0 + 5, start.1);
+    for tile in g.map.tiles.values_mut() {
+        if tile.pos.0 > start.0 && tile.pos.0 < to.0 {
+            tile.terrain = crate::name!("coast");
+        }
+    }
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    let uid = g.spawn_test_unit("scout", 0, start);
+    rest(&mut g, uid);
+    let first = g.map.tiles.index_of(start).unwrap();
+    let goal = g.map.tiles.index_of(to).unwrap();
+    let price = || {
+        ROADS.with_borrow(|roads| {
+            assert!(roads.came_to(goal));
+            roads.reached[goal].spent
+        })
+    };
+    let now = g.route_preview(uid, to).unwrap();
+    let rested = price();
+    assert!(g.rules.is_water(&g.map.tiles[&now[0].0]));
+    assert!(g.unit_base_max_moves_at(uid, now[0].0) < g.unit_max_moves(uid));
+    g.forget_road(uid);
+    g.units.get_mut(&uid).unwrap().moves_left = 0.0;
+    let later = g.route_preview(uid, to).unwrap();
+    assert_eq!(
+        later,
+        now.into_iter().map(|(p, t)| (p, t + 1)).collect::<Vec<_>>()
+    );
+    let day = ROADS.with_borrow(|roads| roads.reached[first].spent);
+    assert_eq!(price() - rested, day);
+}
+
 #[test]
 fn a_search_ends_where_open_ground_gives_a_chariot_more_movement() {
     let (mut g, start) = plains();

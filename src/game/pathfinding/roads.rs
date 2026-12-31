@@ -270,11 +270,11 @@ impl Game {
         ground: &RoadGround<'_>,
         roads: &mut Roads,
     ) -> Option<Vec<Pos>> {
-        let uid = unit.id;
         let board = self.map.tiles.state_id();
         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
         let tiles = self.map.tiles.values().as_slice();
         let tables = movement::movement_tables(&self.rules);
+        let traversal = self.unit_traversal_for(unit, tables);
         let terms = self.step_terms(unit);
         let position = self.step_on_tile(unit);
         let (mut allowance, one_on_all_ground) = self.flood_allowance_and_reach(unit);
@@ -338,12 +338,6 @@ impl Game {
         } else {
             0
         };
-        let dry_fast_whole =
-            if one_on_all_ground && unit.host_embarked.is_none() && on_all_ground[0] != 0 {
-                on_all_ground[0]
-            } else {
-                0
-            };
         let mut room_on = |at: movement::StepPosition<'_>| {
             let kept = &mut on_all_ground[usize::from(at.embarked)];
             if *kept == 0 || !one_on_all_ground {
@@ -402,25 +396,26 @@ impl Game {
             }
             let steps = roads.reached[at].steps + 1;
             let used = if spent < day { spent } else { spent % day };
-            let left = if used == 0 { 0 } else { day - used };
-            let night = spent + left;
-            let mut departure_slot = None;
+            let departure = position(from);
             let whole = if fixed_whole != 0 {
                 fixed_whole
-            } else if dry_fast_whole != 0 && !tables.is_water(from) {
-                dry_fast_whole
             } else {
-                room_on(*departure_slot.insert(position(from)))
+                room_on(departure)
             };
-            // No way on from here spends less than this, so a tile already reached for that
-            // or less is passed over before its step is priced.
+            // An earlier arrival always wins. Ties still have to compare step counts.
             let least_step = if from.road == 0 {
                 whole.min(ONE_MOVE)
             } else {
                 1
             };
+            // At the end of a turn every exit has to wait for tomorrow. Charge
+            // that wait once, before deciding which neighbours still need a price.
+            let night = spent + (day - used);
+            let left = if used == 0 { whole } else { day - used };
+            let earliest = (night - left).max(spent + least_step);
             let mut facility = None;
-            let mut from_step_flags = None;
+            let dry_river = from.river_edges != [false; 6] && !tables.is_water(from);
+            let ggb = from.wonder == Some(tables.golden_gate_bridge);
             let from_has_cliffs = at != start && from.cliff_edges != [false; 6];
             let uncached;
             let neighbors = match adjacent {
@@ -450,22 +445,15 @@ impl Game {
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
                 // The way back to a tile already reached sooner needs
                 // neither a border check nor another price for its terrain.
-                if no_better(spent + least_step) || (at != start && !ground_open(index)) {
+                if no_better(earliest) || (at != start && !ground_open(index)) {
                     continue;
                 }
                 let tile = &tiles[index];
                 let mut price = || {
-                    let departure = *departure_slot.get_or_insert_with(|| position(from));
                     let arrival = position(tile);
                     let price = quarters(if through {
                         self.trip_price(&terms, from, tile)
                     } else {
-                        let (dry_river, ggb) = *from_step_flags.get_or_insert_with(|| {
-                            (
-                                from.river_edges != [false; 6] && !tables.is_water(from),
-                                from.wonder == Some(tables.golden_gate_bridge),
-                            )
-                        });
                         self.price_step_for_flood(
                             &terms,
                             tables,
@@ -492,29 +480,22 @@ impl Game {
                     }
                     (cost, shore)
                 };
-                let (night, left) = if left == 0 || (left < cost && left < whole) {
+                let (night, left) = if left < cost && left < whole {
                     // Tomorrow, with all of its movement.
                     (night + day, whole)
                 } else {
                     (night, left)
                 };
-                if no_better(night - left.saturating_sub(cost)) {
-                    continue;
-                }
-                // No tile leaves a unit more than it would have there after a night, and one
-                // that goes aboard or ashore pays for that out of what it would have there.
+                let remaining = left.saturating_sub(cost);
                 let pays_for_shore = shore && terms.amphibious <= 0.0 && !terms.ignores_shores;
                 let left = if pays_for_shore {
                     left.min(room_on(position(tile))).saturating_sub(cost)
-                } else if left <= cost + ONE_MOVE {
-                    left.saturating_sub(cost)
+                } else if remaining <= ONE_MOVE {
+                    remaining
+                } else if one_on_all_ground && !shore {
+                    remaining.min(whole)
                 } else {
-                    let room = if one_on_all_ground && !shore {
-                        whole
-                    } else {
-                        room_on(position(tile))
-                    };
-                    (left - cost).min(room)
+                    remaining.min(room_on(position(tile)))
                 };
                 let after = night - left;
                 debug_assert!(after >= spent + least_step && (left > 0 || after > least));
@@ -522,7 +503,9 @@ impl Game {
                     continue;
                 }
                 let open = if at == start {
-                    let steps = self.can_enter_neighbor(uid, from.pos, tile.pos);
+                    let steps = self.entry_at_neighbor_resolved(
+                        unit, traversal, tables, from.pos, index, tile, false,
+                    ) == Entry::Stop;
                     let ground = ground_open(index);
                     roads.first_step_off_ground |= steps && !ground;
                     steps
