@@ -1598,7 +1598,7 @@ impl Game {
         count
     }
 
-    pub(crate) fn boost_progress(&self, pid: usize, b: &crate::rules::BoostSpec) -> (i64, i64) {
+    pub fn boost_progress(&self, pid: usize, b: &crate::rules::BoostSpec) -> (i64, i64) {
         with_cached_boost_rules(&self.rules, |cached| {
             if let Some(parsed) = cached.by_trigger.get(b.trigger.as_str()) {
                 self.boost_progress_single(pid, b.count, parsed, &cached.unit_flags)

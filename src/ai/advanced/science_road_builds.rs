@@ -317,7 +317,7 @@ impl AdvancedAi {
     /// A queue head part 2 never displaces: what the Theater claim would keep,
     /// and anything of the Campus, Spaceport, Government Plaza, or Power Plant
     /// chain.
-    fn science_road_head_may_defer(
+    pub(super) fn science_road_head_may_defer(
         g: &Game,
         pid: usize,
         cid: u32,
@@ -370,6 +370,9 @@ impl AdvancedAi {
     ) -> bool {
         if self.rival_rules_frozen {
             return false;
+        }
+        if plan.threatened_city != Some(cid) && self.a_boost_keeps_the_queue(g, pid, cid, item) {
+            return true;
         }
         let ext = self.plays_planning_rules();
         if !self.science_road_builds_active(g, pid)

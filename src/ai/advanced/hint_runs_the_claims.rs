@@ -218,6 +218,9 @@ impl AdvancedAi {
         // road technology's Eureka counts, on a Science seat. Exact no-op
         // while the gene is off. See `advanced/science_road_builds.rs`.
         self.claim_science_road_builds(g, pid, plan);
+        // Among ten or more on Science: everything else a boost within reach
+        // counts, two or three at once. See `advanced/big_table_boosts.rs`.
+        self.claim_boosts_at_a_big_table(g, pid, plan);
         // `culture-digs-every-site`: the Museum city's Archaeologist, after
         // the Culture claims, and while the war holds the economy's claims
         // too (a threatened city and a military head at war keep their

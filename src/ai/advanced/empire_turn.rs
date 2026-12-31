@@ -623,6 +623,7 @@ impl AdvancedAi {
             self.fund_domination_upgrades(g, pid, plan);
             self.fund_timing_push_upgrades(g, pid, plan);
         }
+        self.upgrade_into_a_boost(g, pid);
         self.modernize_science_core(g, pid);
         // Modernization normally waits until after every purchase. A defender
         // that did not choose the declaration timing gets the wartime upgrade
