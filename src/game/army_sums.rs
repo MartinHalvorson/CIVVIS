@@ -164,14 +164,17 @@ mod tests {
         assert_eq!(strength(&game, 0), whole);
     }
 
-    /// The league's Corps are worth more once their owner has Mobilization.
+    /// In the league the Zulu's Corps are worth more once they have Mobilization.
     #[test]
     fn the_strength_of_a_corps_follows_its_owners_civics() {
         let (mut game, uid) = board();
         game.base_ruleset = BaseRuleset::Bbg;
+        game.players[0].civ = "Zulu".to_string();
         game.units.update_in_place(&uid, |unit| unit.formation = 1);
         let before = strength(&game, 0);
         game.players[0].civics.insert(crate::name!("mobilization"));
         assert!(strength(&game, 0) > before);
+        game.players[0].civ = "Rome".to_string();
+        assert_eq!(strength(&game, 0), before);
     }
 }
