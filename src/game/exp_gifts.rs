@@ -26,7 +26,10 @@
 //!
 //! - bit 14, Scout: no gift. The capital builds a second Scout right after its first.
 //!
-//! This version deals only bits 11, 13 and 14.
+//! - bit 15, Library claim: no gift. A Science seat builds the Great Library as soon
+//!   as it can (`ai/advanced/great_library_claim.rs`).
+//!
+//! This version deals only bits 11, 13, 14 and 15.
 use super::*;
 
 const AMENITIES: &str = "exp_gift_amenities";
@@ -45,8 +48,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only the swaps, the duplicates and the Scout are dealt in this version.
-        (x ^ (x >> 31)) & (2048 | 8192 | 16384)
+        // Only the swaps, the duplicates, the Scout and the claim are dealt here.
+        (x ^ (x >> 31)) & (2048 | 8192 | 16384 | 32768)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -149,6 +152,12 @@ impl Game {
             .filter(|unit| self.units[unit].kind == "scout")
             .count();
         told.insert("scouts".to_string(), scouts as f64);
+        let library = (self.player_city_ids(pid).iter()).any(|city| {
+            self.cities[city]
+                .wonders
+                .contains_key(&crate::name!("great_library"))
+        });
+        told.insert("library".to_string(), f64::from(u8::from(library)));
         told.insert("idle_luxuries".to_string(), idle);
         told.insert("idle_duplicates".to_string(), idle_dupes);
         // Luxuries it could swap away today, and the kinds it could get for them.
@@ -184,6 +193,7 @@ impl Game {
             (12, "exp_retain"),
             (13, "exp_dupes"),
             (14, "exp_scout"),
+            (15, "exp_librule"),
         ] {
             if bits >> bit & 1 == 1 && !self.players[pid].counters.contains_key(name) {
                 self.players[pid].counters.insert(name.to_string(), 1);
