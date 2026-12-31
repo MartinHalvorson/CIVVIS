@@ -1,0 +1,69 @@
+diff --git a/src/ai/advanced/science_power_fuel.rs b/src/ai/advanced/science_power_fuel.rs
+index e321411680..79d1b410cb 100644
+--- a/src/ai/advanced/science_power_fuel.rs
++++ b/src/ai/advanced/science_power_fuel.rs
+@@ -91,7 +91,11 @@ impl AdvancedAi {
+                     .values()
+                     .filter(|city| city.owner == pid)
+                     .any(|city| {
+-                        if !active_district(g, city, crate::name!("industrial_zone")) {
++                        if city
++                            .pillaged_buildings
++                            .contains(&crate::name!("coal_power_plant"))
++                            || !active_district(g, city, crate::name!("industrial_zone"))
++                        {
+                             return false;
+                         }
+                         // Another plant cannot use Coal. Never buy a conversion here.
+@@ -158,7 +162,11 @@ impl AdvancedAi {
+                 .values()
+                 .filter(|city| city.owner == pid)
+                 .any(|city| {
+-                    if !active_district(g, city, crate::name!("industrial_zone")) {
++                    if city
++                        .pillaged_buildings
++                        .contains(&crate::name!("oil_power_plant"))
++                        || !active_district(g, city, crate::name!("industrial_zone"))
++                    {
+                         return false;
+                     }
+                     let has_oil_plant = city.buildings.contains(&crate::name!("oil_power_plant"));
+diff --git a/src/ai/advanced/science_power_fuel/tests.rs b/src/ai/advanced/science_power_fuel/tests.rs
+index 99c43ea6cf..d2cfd0d7eb 100644
+--- a/src/ai/advanced/science_power_fuel/tests.rs
++++ b/src/ai/advanced/science_power_fuel/tests.rs
+@@ -358,3 +358,34 @@ fn another_plant_or_an_active_project_can_supply_power_without_coal() {
+         "Logistics powers the first city"
+     );
+ }
++
++fn check_plant_repair(plant: Name, resource: &str) {
++    let (mut g, ai) = board();
++    let first = g.player_city_ids(0)[0];
++    let city = g.cities.get_mut(&first).unwrap();
++    city.buildings.push(plant);
++    city.pillaged_buildings.insert(plant);
++    g.board_written();
++    assert_eq!(ai.science_power_fuel_plan(&g, 0), (vec![], None));
++
++    g.cities
++        .get_mut(&first)
++        .unwrap()
++        .pillaged_buildings
++        .remove(&plant);
++    g.board_written();
++    let (orders, refill) = ai.science_power_fuel_plan(&g, 0);
++    assert_eq!(orders.len(), 1);
++    assert_eq!(orders[0].resource_id, resource);
++    assert!(refill.is_none());
++}
++
++#[test]
++fn the_coal_plant_needs_repair_even_when_the_district_is_intact() {
++    check_plant_repair(crate::name!("coal_power_plant"), "coal");
++}
++
++#[test]
++fn the_oil_plant_needs_repair_even_when_the_district_is_intact() {
++    check_plant_repair(crate::name!("oil_power_plant"), "oil");
++}

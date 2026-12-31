@@ -2,7 +2,7 @@ CIVVIS live status: origin/ledger f4f17e6b (fetched), through 2026-12-31T07:58:0
 window: the last 7 UTC days of the ledger (2026-12-25); setup: 1 CIVVIS + 5 AI rivals, 6P Continents.lua
 counted: 75 games (a game counts once, by its best run); 9 outside the setup; 1 launches never finished
 live screen, newest 20 games: border-cities-wall-against-the-stronger on 10 off 10 (python3 tools/live_screen.py read)
-live screen health: UNDERFILLED 1/4 slots (3 open); 3 queued orthogonal (21 eligible); ready: shooters-man-the-capital, tribute-and-friendship-land, luxury-asks-pay-in-strategics-2; scoreboard fresh (70m old)
+live screen health: UNDERFILLED 1/4 slots (3 open); 3 queued orthogonal (21 eligible); ready: shooters-man-the-capital, tribute-and-friendship-land, luxury-asks-pay-in-strategics-2; scoreboard fresh (1.5h old)
 
 Win rate by level  (par = equal odds, 1 in players; 95% Wilson interval)
   level          wins/games   rate        95%   par  vs par
@@ -113,8 +113,8 @@ Live host throughput (every finished game in the window, any setup)
 
 Gene backlog
   registry rows: 901 (OptIn 827, HostOnly 35, Repair 33, Production 6)
-  default on (gene ledger deployment genome): 460 (OptIn 434, Repair 21, Production 5); the live seat's default genome, host-only and repair rows included: 490
-  deploy/live-force-on.txt: 432 tags; 167 opt-ins it adds, 261 already on by default, 4 held live rows it restores, 0 not in the registry
+  default on (gene ledger deployment genome): 462 (OptIn 436, Repair 21, Production 5); the live seat's default genome, host-only and repair rows included: 492
+  deploy/live-force-on.txt: 432 tags; 165 opt-ins it adds, 263 already on by default, 4 held live rows it restores, 0 not in the registry
   deploy/lane-force-on/culture.txt: 26 tags for a seat assigned the culture lane, on top of the force-on list; 6 already in deploy/live-force-on.txt, 14 already on by default, 0 not in the registry
   deploy/lane-force-on/diplomatic.txt: 12 tags for a seat assigned the diplomatic lane, on top of the force-on list; 9 already in deploy/live-force-on.txt, 9 already on by default, 0 not in the registry
   deploy/lane-force-on/domination.txt: 6 tags for a seat assigned the domination lane, on top of the force-on list; 0 already in deploy/live-force-on.txt, 2 already on by default, 0 not in the registry
