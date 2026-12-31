@@ -193,6 +193,15 @@ fn the_leagues_districts_house_feed_and_teach_otherwise() {
             g.players[0].techs.insert(crate::name!("iron_working"));
             g.players[0].civics.insert(crate::name!("drama_poetry"));
             g.cities.get_mut(&own[0]).unwrap().pop = 10;
+            // Gaul's districts keep off the City Center, so the land reaches further.
+            let (center, land) = (g.cities[&own[0]].pos, g.cities[&own[0]].owned_tiles.clone());
+            let ring: Vec<Pos> = g.map.tiles.keys().copied().collect();
+            for at in ring {
+                if g.wdist(center, at) == 2 && !land.contains(&at) {
+                    g.map.tiles.get_mut(&at).unwrap().owner_city = Some(own[0]);
+                    g.cities.get_mut(&own[0]).unwrap().owned_tiles.push(at);
+                }
+            }
             for at in g.cities[&own[0]].owned_tiles.clone() {
                 g.map.tiles.get_mut(&at).unwrap().hills = true;
             }
