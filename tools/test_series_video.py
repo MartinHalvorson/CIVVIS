@@ -50,6 +50,29 @@ def journal(folder, *rows):
 
 
 class Cut(unittest.TestCase):
+    def test_highlight_space_uses_selected_time_at_double_rate_including_cards(self):
+        spans = [(11, 121), (22000, 22500)]
+        cards = [{"kind": kind} for kind in ("before", "settings", "lineup", "after")]
+        # 610 seconds of play, 36 in the opening and record, two recaps of 12.
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for single, copies in ((True, 1.2), (False, 2)):
+                work = folder / "video"
+                work.mkdir(exist_ok=True)
+                prior = work / "plan.json"
+                prior.write_text("previous cut")
+                need = 3_000_000_000 + copies * 670 * 16_000_000 / 8
+                with patch.object(video.shutil, "disk_usage", return_value=SimpleNamespace(free=need - 1)):
+                    with self.assertRaisesRegex(SystemExit, "GB free"):
+                        video.prepare_video(work, spans, one_copy=single, highlights=True, cards=cards, recaps=2)
+                    self.assertEqual(prior.read_text(), "previous cut")
+                with patch.object(video.shutil, "disk_usage", return_value=SimpleNamespace(free=need)):
+                    with self.assertRaisesRegex(SystemExit, "GB free"):
+                        video.prepare_video(work, [(0, 22500)], one_copy=single)
+                    self.assertTrue(prior.exists())
+                    video.prepare_video(work, spans, one_copy=single, highlights=True, cards=cards, recaps=2)
+                    self.assertEqual(list(work.iterdir()), [])
+
     def test_highlights_only_replay_the_map_changes_up_to_each_selected_picture(self):
         store = video.Highlights()
         town = {"x": 5, "y": 2, "owner": "Rome"}
