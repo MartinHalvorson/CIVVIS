@@ -514,7 +514,7 @@ fn kept_rates_follow_every_change_of_the_ground() {
             1 => {
                 let kind = pick(
                     &mut rng,
-                    &["woods", "jungle", "marsh", "geothermal_fissure"],
+                    &["forest", "jungle", "marsh", "geothermal_fissure"],
                 );
                 let grows = rng.below(2) == 0;
                 g.map.tiles.get_mut(&at).unwrap().feature = grows.then_some(kind);
