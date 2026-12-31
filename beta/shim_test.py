@@ -92,11 +92,25 @@ window.engineSays = new URL(location.href).searchParams.has("patched")
 // What an engine still arriving says of its download: the test reports how
 // many of its bytes are in, and each thread hears it as its own.
 window.workers = [];
+window.codeAsked = [];
+// `?reads=MS`: how long this browser takes to read what it keeps.
+if (new URL(location.href).searchParams.has("reads")) {
+  const match = Cache.prototype.match, ms = Number(new URL(location.href).searchParams.get("reads"));
+  Cache.prototype.match = function (...what) { return new Promise((done) => setTimeout(done, ms)).then(() => match.apply(this, what)); };
+}
+window.codeAfter = Number(new URL(location.href).searchParams.get("behind"));
+// `?soon=1`: what the page does eight seconds on (the next visit's world), it
+// does at once.
+if (new URL(location.href).searchParams.has("soon")) {
+  const later = window.setTimeout;
+  window.setTimeout = (run, ms, ...more) => later(run, ms === 8000 ? 10 : ms, ...more);
+}
 window.engineTells = (loading) => window.workers.forEach((worker) =>
   worker.onmessage && worker.onmessage({ target: worker, data: { loading: { attempt: 0, ...loading } } }));
 window.engineLoads = (bytes) => window.engineTells({ bytes });
 window.Worker = class {
   constructor() { this.onmessage = null; this.onerror = null; window.workers.push(this); }
+  terminate() { this.gone = true; }
   postMessage(message) {
     if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
     if (message.engineHeld) { engineHeldTold.push(message.engineHeld); return; }
@@ -104,6 +118,24 @@ window.Worker = class {
       // What the thread says when a world may play on the first part.
       if (!message.engineHalves.held) window.engineSays = { attempt: 0, done: true };
       engineHalvesTold.push(message.engineHalves);
+      return;
+    }
+    // An engine's code, for another: none while the rest of it is on its way
+    // (`codeAfter`: how many times it is asked for before it is all there).
+    if (message.fork === "leave" && message.code) {
+      codeAsked.push(message.idle);
+      const answer = window.codeAfter-- > 0 ? null : { module: "the engine's code" };
+      setTimeout(() => this.onmessage({ target: this, data: { id: message.id, ok: true, answer } }), 0);
+      return;
+    }
+    // And that other one, which is asked for a world of its own.
+    if (message.fork === "fresh" && message.module) this.made = { module: message.module, asked: [] };
+    else if (this.made) {
+      this.made.asked.push([message.method, message.path, message.body, message.seed]);
+      const said = message.path === "/rules" ? { rules_of: message.seed }
+        : { seed: message.seed, turn: 1, frame_sequence: 0, spectate: true, ahead: true, map: { tiles: [{}, {}, {}] } };
+      const answer = new TextEncoder().encode(JSON.stringify(said));
+      setTimeout(() => this.onmessage({ target: this, data: { id: message.id, ok: true, answer } }), 0);
       return;
     }
     // An error in the engine (`stopOn`: the path it happens on, once) ends it:
@@ -466,7 +498,7 @@ BAKED_SEED = 424242
 
 
 #: What a visit leaves in the browser for the visit after it.
-KEPT_BY_A_VISIT = ("civvis-watch-pace", "civvis-between-game-countdown", "civvis-engine-seen", "civvis-engine-parts")
+KEPT_BY_A_VISIT = ("civvis-watch-pace", "civvis-between-game-countdown", "civvis-engine-seen", "civvis-engine-parts", "civvis-next-world")
 #: A page of this server that runs no shim (`main` writes it).
 NOTHING = "nothing.html"
 
@@ -695,6 +727,137 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     # And no file is on its way that the page should hold anything for.
     assert dev.evaluate("window.CIVVIS_WORLD_FILE === undefined")
     dev.evaluate("window.releaseRuntime(), true")
+
+
+def check_a_visit_back_draws_the_world_made_ahead(dev, port: int) -> None:
+    """A visit has the opening of a new world made by a second engine and keeps
+    it; the next one draws that at once and asks its engine to make the same.
+    It is drawn once, by the engine and on the settings it was made with, and
+    a visit that finds none opens as it did."""
+    note = "JSON.parse(localStorage.getItem('civvis-next-world'))"
+    opening = "fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json())"
+
+    def visit(name: str, more: str = "", page: str = "baked") -> None:
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/{page}.html?site=1&visit={name}{more}"})
+        until(f"location.href.includes('visit={name}') && !!window.__civvisBeta", name)
+
+    def until(what: str, name: str) -> None:
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                if dev.evaluate(what):
+                    return
+            except Exception:
+                pass
+            time.sleep(0.05)
+        raise AssertionError(f"{name}: never {what}")
+
+    def made(name: str, more: str = "") -> int:
+        """A visit that leaves a world for the next, and that world's seed."""
+        visit(name, "&soon=1" + more)
+        dev.evaluate("fetch('/rules'), true")
+        until("!!window.__civvisBeta.nextWorld", name)
+        report = dev.evaluate("window.__civvisBeta.nextWorld")
+        assert report.get("seed") == dev.evaluate(note)["seed"], (name, report)
+        return report["seed"]
+
+    # A first visit: the engine is whole at the third time of asking.
+    forget_the_visits_before(dev, port)
+    seed = made("ahead", "&behind=2")
+    assert dev.evaluate("window.codeAsked") == [True] * 3, dev.evaluate("window.codeAsked")
+    makers = dev.evaluate("window.workers.filter((one) => one.made).map((one) => ({...one.made, gone: one.gone === true}))")
+    settings = {"ms": 0, "between_game_countdown_ms": 5000}
+    assert len(makers) == 1 and makers[0]["module"] == "the engine's code" and makers[0]["gone"], makers
+    assert [(method, path, json.loads(body or "null"), of) for method, path, body, of in makers[0]["asked"]] == [
+        ("POST", "/pace", {**settings, "state": False}, seed),
+        ("GET", "/state?painted=&viewer=ahead&think=0&planet=1", None, seed), ("GET", "/rules", None, seed)], makers
+    assert seed != BAKED_SEED and set(dev.evaluate("window.workerSeeds")) == {BAKED_SEED}, dev.evaluate("window.workerSeeds")
+
+    # The next visit's engine is still starting, and its world is there.
+    visit("drawn", "&cold=1")
+    assert dev.evaluate(note) is None, "a world is drawn once"
+    drawn = dev.evaluate(opening)
+    assert drawn["ahead"] is True and drawn["seed"] == seed, drawn
+    assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"rules_of": seed}
+    assert dev.evaluate("window.CIVVIS_WORLD_FILE.then(() => 'in')") == "in"
+    calls = dev.evaluate("window.workerCalls")
+    assert calls == ["/runtime", "/pace", f"/state?painted=&viewer=x&think=0&planet=1&baked={seed}:1:0:0"], calls
+    assert set(dev.evaluate("window.workerSeeds")) == {seed}, dev.evaluate("window.workerSeeds")
+    assert dev.evaluate("[window.CIVVIS_ENGINE_AWAITED, window.CIVVIS_ENGINE_LOADING]") == [True, True]
+    dev.evaluate("window.releaseRuntime(), true")
+    until("window.__civvisBeta.ready", "drawn")
+    # The answer of the engine is how long that world is, not its file.
+    report = dev.evaluate("window.__civvisBeta")
+    assert report["fullMapTiles"] == 3 and report["fullMapBytes"] == len(json.dumps(
+        {key: drawn[key] for key in ("seed", "turn", "frame_sequence", "spectate", "ahead", "map")}, separators=(",", ":"))), report
+
+    def from_the_engine(name: str, more: str = "") -> None:
+        """A visit that draws nothing ahead of its engine."""
+        visit(name, "&cold=1" + more)
+        dev.evaluate("fetch('/rules'), true")
+        time.sleep(0.2)
+        assert dev.evaluate("[window.CIVVIS_WORLD_FILE, window.CIVVIS_ENGINE_AWAITED, window.__civvisBeta.opening].every((one) => one == null)"), name
+
+    # Nor is there one for the visit after, which was not given the time.
+    from_the_engine("after")
+
+    # Made for another engine, or at another pace, it is not this visit's.
+    seed = made("again")
+    for name, edit in (("otherengine", "{...note, engine: note.engine + '?v=1'}"), ("otherpace", "{...note, settings: '{}'}"),
+                       ("noseed", "{...note, seed: 'x'}"), ("nothing", "7")):
+        kept = json.dumps(dev.evaluate(note))
+        dev.evaluate(f"(() => {{ const note = {kept}; localStorage.setItem('civvis-next-world', JSON.stringify({edit})); return true; }})()")
+        from_the_engine(name)
+        dev.evaluate(f"localStorage.setItem('civvis-next-world', {json.dumps(kept)}), true")
+    # A link that names its world leaves it for a visit that names none.
+    from_the_engine("named", "&game=31")
+    assert dev.evaluate(note)["seed"] == seed
+    # The file is of another world, or gone: the engine answers in its place.
+    for name, change in (("anotherworld", "async (kept) => { const [file] = await kept.keys(), text = await (await kept.match(file)).text(); "
+                          "await kept.put(file, new Response(text.replace('\"seed\":', '\"seed\":1'))); }"),
+                         ("gone", "async (kept) => { for (const file of await kept.keys()) await kept.delete(file); }")):
+        dev.evaluate(f"caches.open('civvis-next-world').then({change}).then(() => true)")
+        kept = json.dumps(dev.evaluate(note))
+        visit(name, "&cold=1")
+        dev.evaluate(f"window.drawn = {opening}, true")
+        time.sleep(0.3)
+        dev.evaluate("window.releaseRuntime(), true")
+        assert dev.evaluate("window.drawn")["seed"] == 7 and dev.evaluate("window.__civvisBeta.opening == null"), name
+        dev.evaluate(f"localStorage.setItem('civvis-next-world', {json.dumps(kept)}), true")
+
+    # The engine may answer first: the file is waited for, though not for ever.
+    # A world that has been changed, or played on, is the engine's to say.
+    seed = made("onceagain")
+    kept = json.dumps(dev.evaluate(note))
+    for name, more, before, drawn in (("slowtoread", "&reads=400", "", seed), ("neverread", "&reads=2500", "", 7),
+                                      ("changed", "", "await fetch('/new', {method: 'POST', body: '{}'});", 7),
+                                      ("playedon", "", f"await fetch('/state?have={seed}:1:0:0');", 7),
+                                      ("onlyread", "", "await fetch('/live-pause'); await fetch('/spectator-status', {method: 'POST', body: '{\"paused\":false}'});", seed)):
+        dev.evaluate(f"localStorage.setItem('civvis-next-world', {json.dumps(kept)}), true")
+        visit(name, more)
+        dev.evaluate("fetch('/machine-metrics'), true")
+        until("window.__civvisBeta.ready", name)
+        time.sleep(0.05 if more else 0.3)
+        assert dev.evaluate(f"(async () => {{ {before} return {opening}; }})()")["seed"] == drawn, name
+
+    # One world is kept, and none is made while there is one, nor on a page
+    # that opens on a world of its own.
+    dev.evaluate("localStorage.removeItem('civvis-next-world'), true")
+    made("one")
+    dev.evaluate("localStorage.removeItem('civvis-next-world'), true")
+    made("two", "&game=5")
+    assert dev.evaluate("caches.open('civvis-next-world').then((kept) => kept.keys()).then((all) => all.length)") == 1
+    for name, more, page in (("three", "&game=5", "baked"), ("ofitsown", "&mode=play", "mode")):
+        if page == "mode":
+            dev.evaluate("localStorage.removeItem('civvis-next-world'), true")
+        visit(name, "&soon=1" + more, page)
+        dev.evaluate("fetch('/rules'), true")
+        until("window.__civvisBeta.ready", name)
+        time.sleep(0.3)
+        assert dev.evaluate("[window.codeAsked.length, window.workers.length]") == [0, 1], name
+    forget_the_visits_before(dev, port)
+    dev.evaluate("caches.delete('civvis-next-world').then(() => true)")
+    print("a visit back draws the world the visit before had made for it, once; its engine makes the same one.")
 
 
 #: The world a simulator page of its own opens on, baked: the AI Debugger's,
@@ -1890,6 +2053,7 @@ def main() -> int:
         check_a_page_that_is_left_writes_nothing(dev, port)
         check_the_curtain_waits_for_the_page_s_own_scripts(dev, port)
         check_a_first_visit_draws_a_baked_opening(dev, port)
+        check_a_visit_back_draws_the_world_made_ahead(dev, port)
         check_a_mode_page_draws_its_baked_world(dev, port)
         check_a_world_stands_still_until_its_engine_plays_it(dev, port, build)
         check_a_browser_holding_an_older_engine_patches_it(dev, port)

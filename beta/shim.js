@@ -1348,6 +1348,80 @@
     return { cells, corners, frequency, scale };
   }
   // </globe-grid>
+  // ------------------------------------------------- the next visit's world
+  //
+  // A browser that holds this build's engine draws no world of the bank: every
+  // world it opens on is a new one. But it had to wait for the engine to start,
+  // make that world and write 3.5 MB of answers, and the page to read them, and
+  // so a visit back showed its world later than a first visit did (512 ms
+  // against 360 on a fast computer; on a slow one 1.8 s against 1.1:
+  // 2026-12-31). So a visit makes the next one's world as well: some time after
+  // its own is playing, a second engine on a thread of its own is asked for
+  // the opening of a new seed, exactly as this page asked, and the answers are
+  // kept in the browser (Cache Storage). The next visit draws that world at
+  // once, while its engine makes the same one, as a first visit does with a
+  // world of the bank. It is taken once: the visit after has another.
+  //
+  // It is good for this engine and these settings only, which its note says
+  // (`NEXT_WORLD_KEY`), and the seed in the answers is held against the note's.
+  const NEXT_WORLD_KEY = "civvis-next-world";
+  const NEXT_WORLD_AFTER_MS = 8000;
+  const NEXT_WORLD_READ_MS = 1000; // how long its file may still take once the engine has answered
+  const nextWorldUrl = (seed) => new URL(`next-world/${seed}.json${new URL(WASM_URL).search}`, here).href;
+  const nextWorldNote = (seed) => ({ engine: WASM_URL, settings: JSON.stringify(openingSettings()), seed });
+  function nextWorldNoted() {
+    try {
+      const { engine, settings, seed } = JSON.parse(localStorage.getItem(NEXT_WORLD_KEY)) || {};
+      const now = nextWorldNote(seed);
+      return engine === now.engine && settings === now.settings && Number.isSafeInteger(seed) && seed > 0 ? seed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function worldAhead() {
+    const seed = typeof caches === "object" ? nextWorldNoted() : null;
+    if (seed === null) return null;
+    try { localStorage.removeItem(NEXT_WORLD_KEY); } catch (_) { return null; }
+    const read = caches.open(NEXT_WORLD_KEY).then((kept) => kept.match(nextWorldUrl(seed)))
+      .then((file) => file ? file.json() : null)
+      .then((opening) => opening && opening.rules && opening.state && opening.state.seed === seed ? opening : null)
+      .catch(() => null);
+    window.CIVVIS_WORLD_FILE = read.then(() => {});
+    return { seed, read, left: new Set(["state", "rules"]), view: null, ahead: true };
+  }
+  async function makeNextWorld() {
+    if (nextWorldNoted() !== null) return;
+    const began = performance.now();
+    const code = await tell(worker, { fork: "leave", idle: true, code: true, wasmUrl: WASM_URL }, [], "/forks", true);
+    // The rest of this one is still on its way (`worker.js`, "leave").
+    if (!code) { nextWorldTimer = null; nextWorldSoon(); return; }
+    const maker = new Worker(ENGINE_SCRIPT);
+    maker.onmessage = answered;
+    maker.onerror = () => release(maker, "the next world's engine stopped");
+    try {
+      const seed = Math.floor(Math.random() * 0xffffffff) + 1, note = nextWorldNote(seed);
+      const asks = (method, path, body = "") => tell(maker, { method, path, body, wasmUrl: WASM_URL, seed }, [], path, true);
+      const [, , state, rules] = await Promise.all([
+        tell(maker, { fork: "fresh", module: code.module }, [], "/forks", true),
+        asks("POST", "/pace", JSON.stringify({ ...JSON.parse(note.settings), state: false })),
+        asks("GET", "/state?painted=&viewer=ahead&think=0&planet=1"),
+        asks("GET", "/rules"),
+      ]);
+      await caches.delete(NEXT_WORLD_KEY);
+      const file = new Blob(['{"state":', state, ',"rules":', rules, `,"state_bytes":${state.byteLength}}`], { type: "application/json" });
+      await (await caches.open(NEXT_WORLD_KEY)).put(nextWorldUrl(seed), new Response(file));
+      localStorage.setItem(NEXT_WORLD_KEY, JSON.stringify(note));
+      report.nextWorld = { seed, bytes: file.size, ms: Math.round(performance.now() - began) };
+    } finally {
+      meters.delete(maker);
+      release(maker, "the next world is made");
+    }
+  }
+  let nextWorldTimer = null;
+  function nextWorldSoon() {
+    if (nextWorldTimer !== null || !OPENING_BANK || PANE !== null || PAGE_MODE !== null || OPENING_PRESET !== null || LOCAL_DESKTOP_HOST || typeof caches !== "object") return;
+    nextWorldTimer = setTimeout(() => makeNextWorld().catch((error) => { report.nextWorld = { error: String(error.message || error) }; }), NEXT_WORLD_AFTER_MS);
+  }
   let baked = (() => {
     if (!OPENING_BANK || PANE !== null) return null;
     let world = null;
@@ -1360,7 +1434,7 @@
     if (world === null) return null;
     if (new URL(window.location.href).searchParams.has("game")) return null;
     if (typeof DecompressionStream !== "function") return null;
-    if (ENGINE_KEPT) return null;
+    if (ENGINE_KEPT) return world === OPENING_BANK ? worldAhead() : null;
     // The engine keeps its own pace when the shim names none (off the
     // published site), and the bank records which that is. A page with a
     // world of its own names no pace at all, and its world was baked so.
@@ -1478,16 +1552,18 @@
   // turn on a copy of the world: a file has none, and what the engine answers
   // beside a file is read by nobody. The first turn's own answer brings them.
   const withoutPaths = (target) => target.replace(/&paths=\d+/, "");
-  // The engine's answer or the baked one, whichever comes first. When the
+  // The engine's answer or the baked one, whichever comes first. (A world made
+  // ahead is on this computer: its file is waited for, as it is less to read
+  // than the engine's answer, which would still have to be written.) When the
   // opening file wins, the page has its rules and map. Ask the engine to
   // remember the tiles for the next turn. The publish check still compares
   // both worlds whole. The gene program comes separately from the engine.
   function askOpening(method, target, body) {
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
-    const {read, view} = baked;
+    const {read, view, ahead} = baked;
     const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, withoutPaths(target), body) : null;
-    const ready = check ? check.then(() => null, () => null) : engineCame;
+    const ready = check ? check.then(() => null, () => null) : ahead ? engineCame.then(() => sleep(NEXT_WORLD_READ_MS)) : engineCame;
     return Promise.race([read, ready]).then((opening) => {
       if (!opening) return check || ask(method, target, body);
       if (name !== "state") return opening[name];
@@ -2220,7 +2296,10 @@
   async function serve(method, target, body) {
     const path = target.split("?")[0];
     const parsed = body ? safeParse(body) : {};
-    if (!keepsReadAhead(method, path, parsed)) { dropAhead(false); endPausedHolds(); }
+    const changes = !keepsReadAhead(method, path, parsed);
+    if (changes) { dropAhead(false); endPausedHolds(); }
+    // An opening is of the world as it was made, and that one plays from here.
+    if (changes || /[?&]have=/.test(target)) baked = null;
 
     // The routes that need storage the engine cannot reach.
     if (method === "GET" && path === "/saves") {
@@ -2876,7 +2955,7 @@
     .then(() => engineCanPlay)
     .then(() => {
       engineAnswered();
-      baked = null;
+      nextWorldSoon();
     })
     .catch((error) => {
       report.error = String(error.message || error);

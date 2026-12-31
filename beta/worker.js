@@ -832,8 +832,12 @@ function adopt(module, memory) {
 }
 
 // The same engine from its beginning, with no world in it: what a page asks
-// for when the one it had has stopped. Nothing is downloaded or compiled.
-function afresh() {
+// for when the one it had has stopped. Nothing is downloaded or compiled. A
+// thread that has no engine is handed another's `module` for it, which is
+// that engine's code as far as it is compiled (`shim.js`, "the next visit's
+// world").
+function afresh(module) {
+  if (module) compiled = module;
   ready = (async () => {
     if (behind) {
       behind.waiting = true;
@@ -948,7 +952,7 @@ self.onmessage = async (event) => {
       return;
     }
     if (fork === "fresh") {
-      await afresh();
+      await afresh(event.data.module);
       self.postMessage({ id, ok: true, answer: null });
       return;
     }
@@ -980,6 +984,11 @@ self.onmessage = async (event) => {
       // everything asked meanwhile would wait for that as well.
       if (behind && event.data.idle) {
         self.postMessage({ id, ok: true, answer: null });
+        return;
+      }
+      // Only its code, for another engine from the beginning.
+      if (event.data.code) {
+        self.postMessage({ id, ok: true, answer: { module: compiled } });
         return;
       }
       // A copy is a copy of all of it.

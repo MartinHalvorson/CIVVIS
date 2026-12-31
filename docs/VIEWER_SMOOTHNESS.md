@@ -2707,7 +2707,9 @@ thread. Measured and left:
   processors and 0.27 s with two, and every turn after it about 0.1 s later
   (the figures are in #9712).
 - A baked world on a repeat visit, as a first visit has: seen 0.12 to 0.3 s
-  sooner, but one of the build's 8 worlds in place of a new one.
+  sooner, but one of the build's 8 worlds in place of a new one. (Since
+  2026-12-31 it has a new one, made ahead: "A visit back opens on a world made
+  ahead", below.)
 
 ## The minimap projected each corner three times (2026-12-08)
 
@@ -6013,6 +6015,36 @@ On a slow computer that is half a second, and all the while the line had been bu
 - Closed: telling Chrome which functions to compile ahead (`metadata.code.compilation_priority`). In Chrome 159 it is
   behind a flag and the section did nothing; compiled ahead, the wait from the last byte to the first move was half.
 - Closed: a fourth stage to turn 4 (30 KB more by turn 10, and one more engine to compile for).
+
+### A visit back opens on a world made ahead (2026-12-31)
+
+A browser that held the engine showed its world later than one that had never been here: 512 ms against 360. A first
+visit draws a world of the bank while its engine starts. A visit back is owed a new world, so it waited for the engine
+to start, to make that world and to write it out, 3.5 MB of answers, and then read them.
+
+- Now each visit makes the next one's world. Eight seconds after its own plays, a second engine on a thread of its own
+  is asked for the opening of a new seed as the page asks for its own, and the answers go into Cache Storage. The next
+  visit draws them at once, and its engine makes the same world and plays it on. That one makes another.
+- The second engine is handed the first one's compiled code (`fork: "leave"` with `code`, `fork: "fresh"` with
+  `module`, `beta/worker.js`), so nothing is downloaded or compiled again. It is at work for 0.15 to 0.25 s, on a
+  slowed computer up to 0.7, and is then let go. No frame of the page took more than 50 ms meanwhile. In the background
+  class the longest frame was as long as before, and the frames of those four seconds came 0.2 s later in all.
+- The second to the fourth visit of one browser, in ms from the navigation, medians of six to nine:
+
+  | | world drawn, before | now | turn 2, before | now | turn 10, before | now |
+  |---|---:|---:|---:|---:|---:|---:|
+  | as it is | 530 | 254 | 621 | 577 | 829 | 761 |
+  | the page at 1/4 | 1,109 | 967 | 1,239 | 1,142 | 1,806 | 1,702 |
+  | the page at 1/7 | 1,799 | 1,785 | 2,071 | 2,047 | 3,072 | 2,998 |
+  | the whole browser in macOS's background class | 1,806 | 767 | 2,075 | 1,611 | 5,699 | 5,113 |
+
+- At 1/7 it is the page's own scripts that are waited for, and the engine, which that setting does not slow, has
+  answered before them. A world made ahead is drawn all the same (`ahead` in `askOpening`): its file is on this
+  computer, and the engine's answer would be as much to read and has still to be written.
+- The world drawn is the engine's own. On eight visits with `?opening=check` the engine's whole answer was the same as
+  the one kept, every time.
+- It is good for one engine and one set of settings. After a new build a visit has a world of the bank as before, and
+  after a change of pace one visit waits for its engine.
 
 ### What is counted has to be what is asked (2026-12-31)
 

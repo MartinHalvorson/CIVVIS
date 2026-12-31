@@ -375,6 +375,24 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.deepEqual(copy.fetched, []);
 }
 
+// Its code alone, for another engine from the beginning (`shim.js`, "the next
+// visit's world"): none while the rest is on its way, and nothing waits for it.
+{
+  const rest = later(), one = thread({ "first.wasm": first, "second.wasm": rest.promise });
+  one.say({ engineHalves: parts() });
+  await one.answer();
+  const code = () => one.post({ fork: "leave", idle: true, code: true });
+  assert.deepEqual([(await code()).answer, (await one.answer()).n], [null, 2]);
+  rest.done(second);
+  while (!one.told.some((told) => told.held)) await new Promise((done) => setTimeout(done, 5));
+  const { ok, answer } = await code(), other = thread({});
+  assert.deepEqual([ok, Object.keys(answer)], [true, ["module"]], "and none of its memory");
+  const made = other.post({ fork: "fresh", module: answer.module }), asked = other.answer(LONG);
+  assert.ok((await made).ok);
+  assert.deepEqual([await asked, await other.answer(), await one.answer()], [{ k: "R", n: 1 }, { k: "C", n: 2 }, { k: "C", n: 3 }]);
+  assert.deepEqual([other.fetched, other.made], [[], []], "nothing is downloaded or compiled for it");
+}
+
 // Both parts in the browser's cache: no start on one of them.
 {
   const one = thread({ "first.wasm": first, "second.wasm": second });
