@@ -1629,8 +1629,12 @@ impl Game {
             if let Some(city) = owner_city_obj {
                 let owner = city.owner;
                 bump_owner(owner, &mut touched_owner_mask, &mut land.owner_tile_epoch);
-                if is_shared_district || is_power_tile || is_national_park || tile.wonder.is_some()
-                {
+                // On a view a rival's city has its center and its forts, and nothing it could
+                // share stands there.
+                let has_it =
+                    city.owned_tiles.len() > 1 || city.districts.values().any(|&at| at == tile.pos);
+                let shares = is_shared_district || is_power_tile || tile.wonder.is_some();
+                if is_national_park || has_it && shares {
                     bump_owner(
                         owner,
                         &mut touched_shared_mask,
@@ -1892,9 +1896,13 @@ impl Game {
             h.u64(0);
         }
         h.usize(player.envoys.len());
+        // Cities are paid for the first, the third and the sixth. What each one more pays
+        // goes to the empire, and who leads a city-state is told apart.
+        let paid = |sent: i64| [1, 3, 6].iter().filter(|&&at| sent >= at).count();
         for &(m, cnt) in &player.envoys {
             h.usize(m);
-            h.u64(cnt as u64);
+            h.usize(paid(cnt));
+            h.usize(paid(self.envoys_at(other, m)));
         }
         if player.mass_driver_site.is_some()
             || player.mass_driver_ore.is_some()
@@ -3626,7 +3634,6 @@ impl Game {
         let view_names = ViewNames::get();
         let spaceport = view_names.spaceport;
         let encampment = view_names.encampment;
-        let tf_table = TerrainFlagsTable::get(&self.rules);
         let mut pending_border_cids: Vec<(u32, Option<usize>)> = Vec::new();
         let mut pending_border_tiles: Vec<(usize, Pos, Option<usize>)> = Vec::new();
         let mut pending_major_borders: Vec<(usize, Pos, bool)> = Vec::new();
@@ -3860,8 +3867,7 @@ impl Game {
                     if want_closed_border != had_closed {
                         pending_closed_borders.push((idx, pos, want_closed_border));
                     }
-                    // A Stadium that pays the Rinks beside it changes nothing on its tile.
-                    let same = new_tile.same_contents(prev) && !self.tells_a_rink(&new_tile);
+                    let same = new_tile.same_contents(prev);
                     let another_city =
                         city_changed(prev.owner_city) || city_changed(new_tile.owner_city);
                     if same && !another_city {

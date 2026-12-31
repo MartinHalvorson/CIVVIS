@@ -628,21 +628,29 @@ fn modelled(g: &Game) -> ((f64, f64), Vec<(u32, u64)>) {
     )
 }
 
-/// The same of what a player sees of them.
+/// A view shows how many live in a rival's city and the ground it stands on, not its land.
 #[test]
-fn a_view_follows_every_change_of_a_rivals_ground() {
+fn a_view_follows_every_change_of_a_rivals_cities() {
     let (mut g, _, away, _) = board();
     let sister = two_sisters(&mut g, away);
     watched(&mut g, [away, sister]);
     let mut rng = crate::rng::Rng::new(20_270_101);
     let (mut changed, mut before) = (0, (0.0, 0.0));
-    for _ in 0..400 {
-        change_the_ground(&mut g, &mut rng, away, sister);
+    for _ in 0..300 {
+        let city = [away, sister][rng.below(2)];
+        match rng.below(3) {
+            0 => g.cities.get_mut(&city).unwrap().pop = 1 + rng.below(16) as i32,
+            1 => {
+                let center = g.cities[&city].pos;
+                g.map.tiles.get_mut(&center).unwrap().disaster_science += 1;
+            }
+            _ => change_the_ground(&mut g, &mut rng, away, sister),
+        }
         let (now, _) = modelled(&g);
         changed += usize::from(now != before);
         before = now;
     }
-    assert!(changed > 20, "fixture: {changed} changes");
+    assert!(changed > 100, "fixture: {changed} changes");
 }
 
 #[test]
@@ -669,20 +677,6 @@ fn a_view_keeps_a_rivals_city_while_its_sister_grows() {
     g.route_ways[0].share += 1;
     let (_, later) = modelled(&g);
     assert_eq!(later, now);
-}
-
-#[test]
-fn a_view_pays_a_rivals_rink_for_the_viewers_own_stadium() {
-    let (mut g, home, away, _) = board();
-    let kind = "entertainment_complex";
-    let (plot, _) = next_door(&mut g, away, home, kind, &["arena", "zoo"]);
-    g.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("ice_hockey_rink"));
-    watched(&mut g, [away, away]);
-    let ((_, before), _) = modelled(&g);
-    let stadium = crate::name!("stadium");
-    assert!(g.complete_item(0, home, &Item::Building { building: stadium }));
-    let ((_, paid), _) = modelled(&g);
-    assert!(paid > before, "{before} {paid}");
 }
 
 #[test]
