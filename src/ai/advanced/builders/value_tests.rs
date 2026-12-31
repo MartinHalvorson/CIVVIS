@@ -372,7 +372,8 @@ fn planning_builder_prices_city_park_amenity_housing_and_adjacent_appeal() {
 #[test]
 fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
     let mut game = Game::new(2, 32, 20, 88_214, 70, 0);
-    let mut ais: Vec<AdvancedAi> = (0..2).map(|_| AdvancedAi::new()).collect();
+    let seats = 0..game.players.len();
+    let mut ais: Vec<AdvancedAi> = seats.map(|_| AdvancedAi::new()).collect();
     for ai in &mut ais {
         ai.enable_builders_improve_the_worked_for_production();
     }
