@@ -98,14 +98,12 @@ impl AdvancedAi {
     }
 
     /// The turn on which this seat wants its war on `other`, as things stand.
-    /// `None` for whoever is no rival it could attack.
+    /// `None` for whoever is no rival it could attack. A war the other one began
+    /// changes nothing: before the seat wants it, peace and a friendship are welcome.
     fn turn_of_the_war(&self, g: &Game, pid: usize, other: usize) -> Option<f64> {
         let order = self.order_of_wars(g, pid);
         let place = order.iter().position(|rival| *rival == other)?;
         let now = f64::from(g.turn);
-        if g.is_at_war(pid, other) {
-            return Some(now);
-        }
         let turns = |standard: u32| f64::from(g.standard_duration(standard));
         let theirs = self.steady_rival_power(g, other).max(1.0);
         let short = (WAR_POWER - g.military_power(pid) / theirs).max(0.0);
@@ -116,7 +114,9 @@ impl AdvancedAi {
         let fighting = fighting.count();
         let one_war = turns(WAR_STANDARD_TURNS);
         let this_war = match self.major_war_since {
-            Some(since) if fighting > 0 => (one_war - (now - f64::from(since))).max(0.0),
+            Some(since) if fighting > 0 && !g.is_at_war(pid, other) => {
+                (one_war - (now - f64::from(since))).max(0.0)
+            }
             _ => 0.0,
         };
         let queue = this_war + one_war * place.saturating_sub(fighting) as f64;

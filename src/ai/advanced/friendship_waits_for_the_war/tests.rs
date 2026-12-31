@@ -89,7 +89,7 @@ fn the_next_target_is_let_go_as_the_war_nears_its_end() {
     let (first, second) = targets(&ai, &game);
     game.at_war.insert((0, first));
     ai.major_war_since = Some(130);
-    assert_eq!(ai.turn_of_the_war(&game, 0, first), Some(130.0));
+    assert!(ai.war_comes_before_a_pact_ends(&game, 0, first));
     assert!(!ai.war_comes_before_a_pact_ends(&game, 0, second));
     game.turn = 145;
     assert!(ai.war_comes_before_a_pact_ends(&game, 0, second));
@@ -120,6 +120,18 @@ fn no_friend_is_refused_for_a_war_it_will_not_be_there_to_fight() {
     let taken = game.player_city_ids(first)[0];
     game.cities.get_mut(&taken).unwrap().owner = 0;
     assert_eq!(ai.turn_conquest_is_given_up(&game, 0), None);
+}
+
+/// An early war somebody else began ends in a friendship if they offer one.
+#[test]
+fn an_attacker_it_did_not_want_to_fight_yet_may_become_a_friend() {
+    let mut game = table([9, 3, 3]);
+    game.turn = 40;
+    let mut ai = conqueror();
+    let (first, _) = targets(&ai, &game);
+    game.at_war.insert((0, first));
+    ai.major_war_since = Some(38);
+    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, first));
 }
 
 #[test]
