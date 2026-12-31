@@ -48,6 +48,7 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
 .r small{font-size:14px;color:#bfd1dd}.c strong{color:#ffe07a;font-size:13px}
 .r em.winner{color:#ffe07a;font-weight:700}
 .r small.eta{color:var(--tone)}
+.r small.stalled{color:#ffaf86;font-weight:800}
 .r:has(.eta){gap:4px}
 .r:has(.eta) em.long{font-size:14px;letter-spacing:-.3px}
 .meters{position:absolute;left:15px;right:0;bottom:0;display:flex;gap:6px}
@@ -366,9 +367,11 @@ function tracker(s) {
     const flight = ratio(r.distance, r.goal);
     const dots = Array.from({length: 4}, (_, i) => i < r.launches ? '<i class="on"></i>' : '<i></i>').join('');
     const race = flying ? meter(flight) : r.launches == null ? meter(null) : '<span class="dots">' + dots + '</span>';
-    const speed = r.speed == null ? '' : '<small>+' + num(r.speed) + ' ly/t</small>';
+    const speed = r.speed == null ? '' : '<small>' + (r.speed > 0 ? '+' : '') + num(r.speed) + ' ly/t</small>';
     // At the speed reported this turn. Extra lasers and power cuts can change it.
-    const arrival = flight != null && r.speed > 0 ? pace((r.goal - r.distance) / r.speed) : '';
+    const stalled = r.speed === 0 && flight > 0 && flight < 1;
+    const arrival = stalled ? '<small class="eta stalled">Stalled</small>'
+      : flight != null && r.speed > 0 ? pace((r.goal - r.distance) / r.speed) : '';
     const target = flight == null ? '' : '/' + num(r.goal);
     const distance = r.distance == null ? 'Expedition' : num(r.distance) + target + ' ly';
     const stage = r.spaceMilestone ? esc(r.spaceMilestone) + ' ' : '';
