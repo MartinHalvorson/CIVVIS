@@ -319,6 +319,25 @@ when a fresh compilation is intended. The two compilers may produce different
 page hashes even from identical sources. Both paths still require the build,
 verification and live site check before a Steam upload.
 
+### Keeping those pages when only a script changed
+
+A release branch can change `CivvisSoloEmbedded.lua` after GitHub tested the
+pages. The script is among the planner's inputs, so the certificate no longer
+fits, although no page is made from it. Do not build other pages for that: the
+tests in Civ VI and the comparison with the site were made with GitHub's. Test
+those again in the release checkout:
+
+```sh
+git worktree add --detach /tmp/CivvisTested "$RUN_COMMIT"
+python3 tools/workshop_retest.py "$RUN_ID" --checkout /tmp/CivvisTested > /tmp/CivvisPlannerReport.json
+```
+
+The import above runs in the second checkout. The tool then compares every input
+of the planner there and here, and stops with the names of the files if anything
+but that script differs. It plays all recordings with GitHub's pages against the
+native engine and the Wasm built here, and their orders must be the ones GitHub
+got. For version 19 one of 3,212 inputs differed.
+
 ### What the build checks
 
 1. Enumerate deployed planner IDs and handles from the compiled worker. Check

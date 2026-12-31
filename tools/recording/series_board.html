@@ -173,6 +173,11 @@ function drawKey(g, key) {
   }
 }
 
+function labelConnector({x, y}, [l, t, w, h]) {
+  const X = Math.min(l + w - 10, Math.max(l + 10, x)), Y = t > y ? t : t + h;
+  return {X, Y, span: [Math.min(x, X), Math.min(y, Y), Math.abs(x - X), Math.abs(y - Y)]};
+}
+
 function civLabels(sites, at, g, height) {
   const {width} = g.canvas, pins = [], labels = [];
   for (const {row, home} of sites) {
@@ -194,11 +199,15 @@ function civLabels(sites, at, g, height) {
           if (cost >= distance) continue;
           const box = [left, top, w, h];
           if (labels.some(l => overlaps(l.box, box, 9)) || pins.some(p => overlaps([p.x, p.y, 0, 0], box, 12))) continue;
-          best = box; distance = cost;
+          // Check both directions. Keep a crowded fallback if no clear route fits.
+          const line = labelConnector(pin, box);
+          const blocked = labels.some(l => overlaps(line.span, l.box, 7) || overlaps(l.line.span, box, 7));
+          const score = cost + (blocked ? width + height : 0);
+          if (score < distance) { best = {...pin, box, line}; distance = score; }
         }
       }
     }
-    if (best) labels.push({...pin, box: best});
+    if (best) labels.push(best);
   }
   return labels;
 }
@@ -211,8 +220,7 @@ function labelInk(colour) {
 }
 
 function drawCivs(g, labels) {
-  for (const {row, x, y, box: [l, t, w, h]} of labels) {
-    const X = Math.min(l + w - 10, Math.max(l + 10, x)), Y = t > y ? t : t + h;
+  for (const {row, x, y, line: {X, Y}} of labels) {
     g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y);
     g.lineWidth = 7; g.strokeStyle = '#07101e'; g.stroke();
     g.lineWidth = 3.5; g.strokeStyle = '#fff'; g.stroke();
@@ -271,7 +279,8 @@ function drawMap(s) {
   }
   const font = '700 31px "Avenir Next",Arial';
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const labels = civLabels(sites, at, g, height), put = labels.flatMap(l => [l.box, [l.x - 10, l.y - 10, 20, 20]]);
+  const labels = civLabels(sites, at, g, height);
+  const put = labels.flatMap(l => [l.box, l.line.span, [l.x - 10, l.y - 10, 20, 20]]);
   const F = 20, r = Math.max(5, R * .62);
   for (const c of s.cities) {
     const [X, Y] = at(c.x, c.y), k = s.colors[c.o] || ['#ddd', '#222'];
@@ -306,8 +315,10 @@ function tracker(s) {
   const stat = n => '<small>' + num(n) + '</small>';
   const pace = turns => !s.over && turns > 0 && turns < 100
     ? '<small class="eta">~' + Math.ceil(turns) + 't</small>' : '';
-  const share = n => s.cityTotal > 0 && n != null && n <= s.cityTotal
-    ? stat(n) + '<small>' + num(100 * n / s.cityTotal) + '%</small>' : stat(n);
+  // The numerator is live. The denominator comes from the last completed round.
+  const cityShare = n => n <= s.cityTotal ? ratio(n, s.cityTotal) : null;
+  const share = n => cityShare(n) == null ? stat(n)
+    : stat(n) + '<small>≈' + num(100 * cityShare(n)) + '%</small>';
   const most = key => Math.max(1, ...rows.map(r => r[key] ?? 0));
 
   function lane(kind, title, tone, hint, detail) {
@@ -374,12 +385,12 @@ function tracker(s) {
     if (r.faiths == null) return;
     const progress = ratio(r.converted, r.religionTarget);
     return [[progress, r.faiths], share(r.faiths) + num(r.converted) + '/' + num(r.religionTarget),
-            meter(ratio(r.faiths, s.cityTotal)) + meter(progress), progress >= 1];
+            meter(cityShare(r.faiths)) + meter(progress), progress >= 1];
   });
   const domination = lane('Domination', 'DOMINATION', '#ff8880', 'CITIES · CAPITALS', r => {
     if (r.capitals == null) return;
     return [[r.capitals, r.city, r.mil], share(r.city) + num(r.capitals) + '/' + s.rows.length,
-            meter(ratio(r.city, s.cityTotal)) + meter(r.capitals / s.rows.length), r.capitals >= s.rows.length];
+            meter(cityShare(r.city)) + meter(r.capitals / s.rows.length), r.capitals >= s.rows.length];
   });
   const points = (key, max) => r => r[key] == null ? null : [[r[key]], num(r[key]), meter(r[key] / max), r[key] >= max];
   const score = lane('Score', 'SCORE', '#ffe07a', 'TURN ' + s.turn + '/' + s.max, points('score', most('score')));

@@ -6,11 +6,23 @@
 //! strategy carries it and no genome draws it. Every other strategy, and a seat
 //! merely assigned Score, plays exactly as before.
 //!
-//! It is in force only where Score is the one victory open
-//! ([`AdvancedAi::only_the_count_ends`]). With every victory open all 240 tables
-//! (120 maps, each played twice) ended before the limit, half of them by turn
-//! 162, and the war was never paid back: 2 games won against 11 for the same
-//! seat without the plan.
+//! The first part is the same whatever can win. From [`POINTS_SHOP_STANDARD`]
+//! standard turns the queues, Gold and Faith go to the cheapest points
+//! ([`AdvancedAi::points_shopping`]), mostly wonders and districts. At turn 75 of
+//! 250 that puts it about 60 points ahead of the four other strategies of a
+//! six-player table and 80 ahead in a duel, where it was level without it. At six
+//! seats it costs about 5 games of 100, and in duels none that could be told from
+//! chance: the points are what this strategy is for. `docs/ELO.md` has the tables.
+//!
+//! What follows depends on the victories open:
+//!
+//! - **Only Score** ([`AdvancedAi::only_the_count_ends`]): the war for cities and
+//!   the last sprint, below. With every victory open all 240 tables (120 maps,
+//!   each played twice) ended before the limit, half of them by turn 162, and the
+//!   war was never paid back: 2 games won against 11 for the same seat without it.
+//! - **Any other**: at [`POINTS_TURN_SHARE`] of the clock the seat turns to a
+//!   victory ([`AdvancedAi::turn_to_a_victory`]). A seat that never turned won 3
+//!   to 5 of 100 six-player games and 20 to 26 of 100 duels.
 //!
 //! ## Why
 //!
@@ -49,6 +61,16 @@ use super::*;
 /// of 250. Opened at turn 90 or 120 it scored less (80 maps, and 80 and 120).
 pub(crate) const POINTS_WAR_SHARE: f64 = 0.42;
 
+/// The standard turn from which the seat shops for points: turn 60 of 250.
+const POINTS_SHOP_STANDARD: u32 = 90;
+
+/// How far ahead that shopping looks, in turns.
+pub(super) const POINTS_SHOP_TURNS: u32 = 12;
+
+/// The share of the clock after which the seat turns to a victory: turn 80 of
+/// 250.
+const POINTS_TURN_SHARE: f64 = 0.32;
+
 /// What a rival as strong as us adds to the tiles between us when the prey is
 /// chosen, and the most its strength can add, in multiples of ours.
 const PREY_POWER_TILES: f64 = 10.0;
@@ -58,9 +80,44 @@ const PREY_POWER_CAP: f64 = 3.0;
 const PREY_UNSEEN_TILES: i32 = 40;
 
 impl AdvancedAi {
-    /// Play RunUpTheScore's plan. See the module.
+    /// Play RunUpTheScore's plan. See the module. The plan carries
+    /// `score-seat-fills-its-district-slots`, which no genome has on: in 40,000
+    /// recorded games that drew every rule at random it was worth 56 points to a
+    /// Score seat (standard error 3), on top of the 59 of its wonder race.
     pub fn play_for_points(&mut self) {
         self.plays_for_points = true;
+        self.enable_score_seat_fills_its_district_slots();
+    }
+
+    /// Whether the seat shops for the cheapest points: from
+    /// [`POINTS_SHOP_STANDARD`] until the seat turns to a victory or goes to war.
+    pub(super) fn points_shopping(&self, g: &Game) -> bool {
+        self.plays_for_points
+            && self.victory_target == Some(VictoryTarget::Score)
+            && !g.is_arena()
+            && g.turn >= g.standard_duration(POINTS_SHOP_STANDARD)
+    }
+
+    /// A queue that shopping leaves alone: a civilian at its head, or a soldier
+    /// while the empire has fewer of them than cities. A Campus or a Workshop is
+    /// not spared: at 640 tables that seated both, sparing them won no more games.
+    pub(super) fn points_shopping_leaves(g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(Item::Unit { unit } | Item::Formation { unit, .. }) = g.cities[&cid].queue.first()
+        else {
+            return false;
+        };
+        let soldier = |kind: &Name| {
+            g.rules
+                .units
+                .get(kind)
+                .is_some_and(|spec| spec.class == "military")
+        };
+        !soldier(unit)
+            || g.units
+                .values()
+                .filter(|other| other.owner == pid && soldier(&other.kind))
+                .count()
+                < g.player_city_ids(pid).len()
     }
 
     /// Whether Score is the one victory open, so the game runs to its limit.
@@ -104,6 +161,47 @@ impl AdvancedAi {
                g.turn, g.max_turns);
         self.points_war_is_on = true;
         self.retarget(VictoryTarget::Domination);
+    }
+
+    /// The victory the seat turns to. In a duel the one a stalled conquest takes
+    /// there ([`Self::stalled_duel_lane`]), else the first of these that is open.
+    ///
+    /// Science named at turn 75 won 22 of 100 six-player games with every victory
+    /// open, 32 with Diplomacy closed and 36 with Religion closed too; the victory
+    /// that looked nearest 12, 16 and 27, and Culture 8, 3 and 0 (160, 120 and 120
+    /// seats). Diplomacy, where it is open, was level with Science in games won and
+    /// kept less of the lead.
+    fn points_victory(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+        let open = |victory: &VictoryTarget| g.victory_conditions.is_enabled(victory.as_str());
+        self.stalled_duel_lane(g, pid).filter(open).or_else(|| {
+            [
+                VictoryTarget::Science,
+                VictoryTarget::Diplomacy,
+                VictoryTarget::Culture,
+            ]
+            .into_iter()
+            .find(open)
+        })
+    }
+
+    /// See the module: from [`POINTS_TURN_SHARE`] of the clock the seat plays for
+    /// a victory. It stays with Score where only Religion or Domination is open
+    /// beside it. Runs once a turn, before the turn reads its target.
+    pub(super) fn turn_to_a_victory(&mut self, g: &Game, pid: usize) {
+        let clock = g.max_turns.min(g.game_speed.turn_limit());
+        if !self.plays_for_points
+            || self.victory_target != Some(VictoryTarget::Score)
+            || g.is_arena()
+            || f64::from(g.turn) < POINTS_TURN_SHARE * f64::from(clock)
+        {
+            return;
+        }
+        let Some(victory) = self.points_victory(g, pid) else {
+            return;
+        };
+        think!(self.journal(), Strategy, Strategy, "Turning the points on {}", victory.as_str();
+               "turn {} of {}: another victory ends the game before the count", g.turn, clock);
+        self.retarget(victory);
     }
 
     /// Whether `other` is the neighbour the war is meant for, so no friendship

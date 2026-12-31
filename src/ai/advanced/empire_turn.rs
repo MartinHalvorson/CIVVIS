@@ -255,6 +255,7 @@ impl AdvancedAi {
         self.take_the_weak_neighbour(g, pid);
         // RunUpTheScore's war for cities: see `advanced/runs_up_the_score.rs`.
         self.go_to_war_for_points(g);
+        self.turn_to_a_victory(g, pid);
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);

@@ -212,6 +212,22 @@ impl AdvancedAi {
             .collect()
     }
 
+    fn kinds_of(g: &Game, units: &[u32]) -> Vec<Name> {
+        units.iter().map(|uid| g.units[uid].kind).collect()
+    }
+
+    /// The units after the one at `index` that are of its kind. No others ever join it.
+    fn alike_after<'a>(
+        index: usize,
+        units: &'a [u32],
+        kinds: &'a [Name],
+    ) -> impl Iterator<Item = u32> + 'a {
+        let later = units[index + 1..].iter().zip(&kinds[index + 1..]);
+        later
+            .filter(move |(_, kind)| **kind == kinds[index])
+            .map(|(&uid, _)| uid)
+    }
+
     pub(super) fn planning_combine_formations(&self, g: &mut Game, pid: usize, native_rules: bool) {
         let city_count = g.player_city_ids(pid).len();
         let ordinary_reserve = (city_count + 3).clamp(5, 7);
@@ -232,8 +248,9 @@ impl AdvancedAi {
 
         let focus = self.planning_formation_focus(g, pid);
         let mut pairs = Vec::new();
+        let kinds = Self::kinds_of(g, &military);
         for (index, &unit) in military.iter().enumerate() {
-            for &with in &military[index + 1..] {
+            for with in Self::alike_after(index, &military, &kinds) {
                 if self.combination_refused(unit, with) {
                     continue;
                 }
@@ -299,8 +316,9 @@ impl AdvancedAi {
             })
             .collect();
         let mut nearby = Vec::new();
+        let kinds = Self::kinds_of(g, &remaining);
         for (index, &first) in remaining.iter().enumerate() {
-            for &second in &remaining[index + 1..] {
+            for second in Self::alike_after(index, &remaining, &kinds) {
                 let Some(tier) = self.planning_pair_could_combine(g, pid, first, second) else {
                     continue;
                 };

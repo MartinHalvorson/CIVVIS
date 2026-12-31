@@ -156,6 +156,18 @@ promoted.** Against scripted play the waiting one reads +0.012 (z 1.5) and +0.01
 than the heuristic does (AUC 0.599 against 0.586). A first try with one rollout
 a build and 56 maps never overrode anything.
 
+### Every repeat rolls its own dice (2026-12-31)
+
+`--rollout-repeats R` gave each repeat other dice for the rivals' declarations and their
+soldiers only. The board kept its own, so fights, villages and Barbarian camps fell out the
+same way in every repeat and the mean over them kept that luck. On Religion games at Deity
+the worth of a build against the scripted one agreed between two such repeats at a
+correlation of 0.43 (24 games). With other dice for the board too it is 0.09 (50 games):
+most of what looked like agreement was one roll of the dice counted twice. From repeat 1 on
+the board now rolls its own, the same for every candidate of the repeat. Payoff spreads and
+variance ratios measured before this date, those of Round 5 above among them, understate the noise.
+`--rollout-repeats 1` plays as before.
+
 ## 2. Reproducibility Commands (Round 5)
 
 ```bash

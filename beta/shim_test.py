@@ -1138,14 +1138,15 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
     print("a browser holding an older engine says so to the engine's thread; the whole engine is noted once it is in the cache.")
 
 
-#: This build's engine in two parts, and an older build's as a browser holds them.
+#: This build's engine in parts.
 PARTS = {"first": "assets/engine-halves/0123456789abcdef.wasm?v=01", "second": "assets/engine-halves/fedcba9876543210.wasm?v=fe",
-         "bytes": [9_000_000, 6_000_000]}
+         "third": "assets/engine-halves/00112233445566ff.wasm?v=00", "fourth": "assets/engine-halves/ff66554433221100.wasm?v=ff",
+         "bytes": [9_000_000, 1_500_000, 500_000, 4_000_000], "turns": [30, 50, 100]}
 
 
-def stage_an_engine_in_two_parts(stage: pathlib.Path) -> None:
+def stage_an_engine_in_parts(stage: pathlib.Path) -> None:
     """The harness with the baked world and the difference from an older
-    engine, its shim carrying the engine in two parts as well, as
+    engine, its shim carrying the engine in parts as well, as
     `engine_halves.mjs` leaves a published lane."""
     shim = (stage / "shim-delta.js").read_text(encoding="utf-8")
     placeholder = "const ENGINE_HALVES = null;"
@@ -1156,14 +1157,16 @@ def stage_an_engine_in_two_parts(stage: pathlib.Path) -> None:
         HARNESS.replace('<script src="shim.js">', '<script src="shim-parts.js">'), encoding="utf-8")
 
 
-def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> None:
-    """A browser that holds no engine names the two parts to the engine's
-    thread, says how the first comes on, and plays on it with nothing said of
-    the second, unless something waits for that. Both in, they are what the
-    browser holds: the next visit takes them from its cache, and a later
-    build's engine is made from them."""
+def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
+    """A browser that holds no engine names the parts to the engine's thread,
+    says how the first comes on, and plays on it with nothing said of the
+    others, unless something waits for them. All in, they are what the browser
+    holds: the next visit takes them from its cache, and a later build's engine
+    is made from them."""
     site = f"http://127.0.0.1:{port}"
-    first, second = (f"{site}/{PARTS[part]}" for part in ("first", "second"))
+    names = ("first", "second", "third", "fourth")
+    parts = [f"{site}/{PARTS[part]}" for part in names]
+    noted = dict(zip(names, parts))
     seen, kept = ("localStorage.getItem('civvis-engine-seen')", "JSON.parse(localStorage.getItem('civvis-engine-parts'))")
     told = lambda: (dev.evaluate("window.engineHalvesTold"), dev.evaluate("window.engineFromTold"))
 
@@ -1188,7 +1191,7 @@ def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> N
 
     forget_the_visits_before(dev, port)
     visit("parts")
-    assert told() == ([{"first": first, "second": second, "bytes": PARTS["bytes"], "held": False}], []), told()
+    assert told() == ([{"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "held": False}], []), told()
     # Its world is drawn, and the engine is what it waits for. The share that
     # is in is the first part's: the build's manifest says the whole engine's
     # size.
@@ -1199,21 +1202,26 @@ def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> N
     dev.evaluate("window.releaseRuntime(), true")
     until("window.__civvisBeta.ready", True, "the engine answers on its first part")
     assert dev.evaluate(note) is None and dev.evaluate(seen) is None and dev.evaluate(kept) is None
-    # The second comes on behind the playing world, and nothing is said of it.
+    # The others come on behind the playing world, and nothing is said of them.
     dev.evaluate("window.engineTells({ behind: true, bytes: 1500000, of: 6000000 }), true")
     time.sleep(1.2)
     assert dev.evaluate(note) is None, dev.evaluate(note)
     # Something the visitor did waits for it.
     dev.evaluate("window.engineTells({ behind: true, wanted: true }), true")
-    until(note, "Loading the rest of the game engine · 25%", "the note while something waits for the second part")
+    until(note, "Loading the rest of the game engine · 25%", "the note while something waits for the rest")
+    # The world had only to wait for the next of them, and goes on.
+    dev.evaluate("window.engineTells({ behind: true, wanted: false }), true")
+    assert dev.evaluate(note) is None, dev.evaluate(note)
+    dev.evaluate("window.engineTells({ behind: true, wanted: true }), true")
+    until(note, "Loading the rest of the game engine · 25%", "the note when something waits again")
     dev.evaluate("window.engineTells({ behind: true, bytes: 3000000, of: 6000000 }), true")
     assert dev.evaluate(note) == "Loading the rest of the game engine · 50%", dev.evaluate(note)
     dev.evaluate("window.engineTells({ behind: true, held: true }), true")
     assert dev.evaluate(note) is None, dev.evaluate(note)
-    assert dev.evaluate(kept) == {"whole": f"{site}/civvis.wasm", "first": first, "second": second}, dev.evaluate(kept)
+    assert dev.evaluate(kept) == {"whole": f"{site}/civvis.wasm", **noted}, dev.evaluate(kept)
     assert dev.evaluate(seen) is None, dev.evaluate(seen)
 
-    # The next visit has both in its cache, and opens on a world of its own.
+    # The next visit has them in its cache, and opens on a world of its own.
     visit("partsagain")
     assert [parts["held"] for parts in told()[0]] == [True] and told()[1] == [], told()
     assert not (dev.evaluate("window.__civvisBeta.opening") or {}).get("baked"), dev.evaluate("window.__civvisBeta.opening")
@@ -1224,16 +1232,24 @@ def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> N
     dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(older))}), true")
     visit("partsolder")
     assert told()[1] == [{"held": [older["first"], older["second"]], "delta": f"{site}/{OLDER_DELTA}"}], told()
+    # So are three, or four, of a build that had as many.
+    for name in ("third", "fourth"):
+        older[name] = f"{site}/{name}.wasm"
+        dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(older))}), true")
+        visit(f"partsolder{name}")
+        assert told()[1] == [{"held": [older[part] for part in names if part in older], "delta": f"{site}/{OLDER_DELTA}"}], told()
     # Should that fail, this build's are taken as on a first visit.
     assert [parts["held"] for parts in told()[0]] == [False], told()
 
-    # This engine cut for other worlds is two files this browser has not got.
-    forget_the_visits_before(dev, port)
-    other = {"whole": f"{site}/civvis.wasm", "first": f"{site}/a.wasm", "second": second}
-    dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(other))}), true")
-    visit("partscut")
-    assert [parts["held"] for parts in told()[0]] == [False] and told()[1] == [], told()
-    # A second part that was not to be had, and the whole engine in its place.
+    # This engine cut for other worlds, or in fewer, is files this browser has
+    # not got.
+    fewer = lambda count: {name: noted[name] for name in names[:count]}
+    for name, other in (("partscut", {**noted, "first": f"{site}/a.wasm"}), ("partsintwo", fewer(2)), ("partsinthree", fewer(3))):
+        forget_the_visits_before(dev, port)
+        dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps({'whole': f'{site}/civvis.wasm', **other}))}), true")
+        visit(name)
+        assert [parts["held"] for parts in told()[0]] == [False] and told()[1] == [], told()
+    # A part that was not to be had, and the whole engine in its place.
     dev.evaluate("window.engineTells({ behind: true, held: true, whole: true }), true")
     assert dev.evaluate(seen) == f"{site}/civvis.wasm", dev.evaluate(seen)
 
@@ -1254,7 +1270,7 @@ def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> N
     visit("partswhole")
     assert told() == ([], []), told()
     forget_the_visits_before(dev, port)
-    print("a browser holding no engine takes it in two parts, plays on the first, and holds the engine when it has both.")
+    print("a browser holding no engine takes it in parts, plays on the first, and holds the engine when it has them all.")
 
 
 def check_no_answer_waits_for_the_build_manifest(dev, port: int, build: pathlib.Path) -> None:
@@ -1510,7 +1526,7 @@ def main() -> int:
     stage_a_modes_baked_world(stage)
     stage_a_watched_world_ahead_of_its_engine(stage)
     stage_engine_differences(stage)
-    stage_an_engine_in_two_parts(stage)
+    stage_an_engine_in_parts(stage)
 
     port = free_port()
     # One thread a request: a held build.json must not hold everything else.
@@ -1790,7 +1806,7 @@ def main() -> int:
         check_a_mode_page_draws_its_baked_world(dev, port)
         check_a_world_stands_still_until_its_engine_plays_it(dev, port, build)
         check_a_browser_holding_an_older_engine_patches_it(dev, port)
-        check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port)
+        check_a_browser_holding_no_engine_takes_it_in_parts(dev, port)
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)
         check_a_world_goes_on_past_an_engine_that_stopped(dev, port)

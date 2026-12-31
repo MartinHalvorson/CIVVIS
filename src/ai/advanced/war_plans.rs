@@ -442,6 +442,8 @@ impl AdvancedAi {
         }
         let mut best: Option<(f64, NuclearWarGoal)> = None;
         let mut pressures = Vec::new();
+        let launchers = std::cell::LazyCell::new(|| g.wmd_launchers(pid, false));
+        let fusion_launchers = std::cell::LazyCell::new(|| g.wmd_launchers(pid, true));
         for rival in g.players.iter().filter(|rival| {
             rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
         }) {
@@ -474,11 +476,11 @@ impl AdvancedAi {
                 // would strand the Fusion half of a useful counter-program.
                 .filter_map(|city| {
                     let standard = g
-                        .wmd_can_reach(pid, city.pos, false)
+                        .wmd_can_reach(&launchers, city.pos, false)
                         .then(|| self.nuclear_target_value(g, pid, city.pos, false, &mut pressures))
                         .flatten();
                     let thermonuclear = g
-                        .wmd_can_reach(pid, city.pos, true)
+                        .wmd_can_reach(&fusion_launchers, city.pos, true)
                         .then(|| self.nuclear_target_value(g, pid, city.pos, true, &mut pressures))
                         .flatten();
                     let priority = standard
@@ -528,6 +530,27 @@ impl AdvancedAi {
             }
         }
         best.map(|(_, goal)| goal)
+    }
+
+    /// The one of `cities` with the lowest [`Self::campaign_city_value`]. Each is valued once,
+    /// and one alone not at all.
+    pub(super) fn cheapest_campaign_city<'a>(
+        &self,
+        g: &Game,
+        pid: usize,
+        strategy: GrandStrategy,
+        mut cities: impl Iterator<Item = &'a crate::game::City>,
+    ) -> Option<u32> {
+        let first = cities.next()?;
+        let Some(second) = cities.next() else {
+            return Some(first.id);
+        };
+        [first, second]
+            .into_iter()
+            .chain(cities)
+            .map(|city| (self.campaign_city_value(g, pid, city, strategy), city.id))
+            .min_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)))
+            .map(|(_, city)| city)
     }
 
     /// Lower is a better operational objective. Unlike a nearest-city rule,

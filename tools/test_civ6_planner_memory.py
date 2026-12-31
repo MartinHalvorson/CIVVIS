@@ -239,8 +239,13 @@ class Memory(unittest.TestCase):
         collectgarbage=function(what) if what=="step" then error("not here") end return 1 end
         M.sweep(tick)
         collectgarbage=collect
-        -- A new seat starts with what the others came to need.
-        assert(M.new().room==112*page)
+        -- The next seat can use the same headroom without copying a table.
+        local e=M.new()
+        assert(e.room==d.room and e.size==2 and #made==4)
+        assert(M.grow(e,114)==2 and M.fit(e,tick)==e and #made==4)
+        assert(M.load32(e,100*65536-4)==0 and M.load32(d,100*65536-4)==99)
+        -- Even a seat that still fits teaches the next one how much to ask for.
+        assert(M.fit(d,tick)==d and M.new().room==(116+24)*page)
         """
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 

@@ -62,27 +62,30 @@
   // engine, patched"), or downloads it as before if it cannot.
   const ENGINE_SEEN_KEY = "civvis-engine-seen";
   const ENGINE_DELTAS = null;
-  // And the engine in two parts, for a browser that holds none: a world plays
-  // from the moment the first is in, seven tenths of the download
-  // (`worker.js`, "an engine in two parts"; beta/engine_halves.mjs makes them
-  // and writes their addresses and sizes over the `null`). A browser that has
-  // both has the engine they are parts of, noted beside the other key as
-  // `{whole, first, second}`: the engine's address and the parts'.
+  // And the engine in parts, for a browser that holds none: a world plays from
+  // the moment the first is in, little more than two fifths of the download
+  // (`worker.js`, "an engine in parts"; beta/engine_halves.mjs makes them and
+  // writes their addresses, their sizes and how far each goes over the
+  // `null`). A browser that has them all has the engine they are parts of,
+  // noted beside the other key as `{whole, first, second, third, fourth}`: the
+  // engine's address and the parts'. A build from before 2026-12-31 had two,
+  // and one of that morning three.
   const ENGINE_PARTS_KEY = "civvis-engine-parts";
   const ENGINE_HALVES = null;
+  const partsNamed = (table) => [table.first, table.second, table.third, table.fourth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
     const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
     let parts = null;
     try { parts = JSON.parse(kept(ENGINE_PARTS_KEY)); } catch (_) {}
-    const said = parts && [parts.whole, parts.first, parts.second].every((url) => typeof url === "string");
+    const said = parts && [parts.whole, parts.first, parts.second, ...partsNamed(parts)].every((url) => typeof url === "string");
     return { whole: kept(ENGINE_SEEN_KEY), parts: said ? parts : null };
   })();
   // This build's engine is in the browser's cache already, whole or in the
-  // two parts this build has it in: the same engine cut for other worlds is
-  // two other files.
-  const ENGINE_CUT = ENGINE_HALVES && ["first", "second"].map((part) => new URL(ENGINE_HALVES[part], here).href);
+  // parts this build has it in: the same engine cut for other worlds is other
+  // files.
+  const ENGINE_CUT = ENGINE_HALVES && partsNamed(ENGINE_HALVES).map((part) => new URL(part, here).href);
   const ENGINE_IN_PARTS = Boolean(ENGINE_CUT && ENGINE_HELD.parts && ENGINE_HELD.whole !== WASM_URL &&
-    [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ENGINE_HELD.parts.first, ENGINE_HELD.parts.second].join());
+    [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ...partsNamed(ENGINE_HELD.parts)].join());
   const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_IN_PARTS;
   const ENGINE_FROM = (() => {
     if (!ENGINE_DELTAS || ENGINE_KEPT) return null;
@@ -97,7 +100,7 @@
       }
     };
     const { whole, parts } = ENGINE_HELD;
-    return made(whole, whole) || (parts && made(parts.whole, [parts.first, parts.second]));
+    return made(whole, whole) || (parts && made(parts.whole, partsNamed(parts)));
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -1346,17 +1349,17 @@
     const view = world !== OPENING_BANK && modeEyes(PAGE_MODE) && Number.isSafeInteger(world.view) ? world.view : null;
     return { seed: Number(seed), read, left: new Set(["state", "rules"]), view };
   })();
-  // The engine's two parts, for a visit that has none of it: said to its
-  // thread before it is first asked for anything. The first part is made for
-  // the bank's worlds (beta/engine_halves.mjs), so only a visit that opens on
-  // one of them starts on it: most others would stop for the second part within
-  // a few turns, and the two together are 6% more than the engine. Nor does
+  // The engine's parts, for a visit that has none of it: said to its thread
+  // before it is first asked for anything. The first part is made for the
+  // bank's worlds (beta/engine_halves.mjs), so only a visit that opens on one
+  // of them starts on it: most others would stop for the rest within a few
+  // turns, and the parts together are 14% more than the engine. Nor does
   // Moneyball, which plays its columns' futures on copies of the engine before
   // it shows its first figure, and a copy takes all of it.
   const ENGINE_PARTS = (() => {
     if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
     if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
-    return { first: ENGINE_CUT[0], second: ENGINE_CUT[1], bytes: ENGINE_HALVES.bytes, held: ENGINE_IN_PARTS };
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, held: ENGINE_IN_PARTS };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   // One file of the bank: gzip the page decodes itself, so it reads the same
@@ -2635,8 +2638,8 @@
   // visible. center of screen when that needs to happen").
   const ENGINE_NOTE_DELAY_MS = 800;
   let engineLoad = null;
-  // How the second of the engine's two parts comes on, and whether something
-  // the visitor did waits for it (`worker.js`, "an engine in two parts").
+  // How the rest of the engine comes on behind its first part, and whether the
+  // world waits for it (`worker.js`, "an engine in parts").
   let engineRest = null;
   let engineWanted = false;
   let engineNote = null;
@@ -2730,24 +2733,26 @@
     }
     engineSay();
   }
-  // The world plays on the first part, and the second comes in behind it with
-  // nothing said, unless something was asked that waits for it.
+  // The world plays on the first part, and the others come in behind it with
+  // nothing said, unless something was asked that waits for them.
   function engineRestLoading(loading) {
     report.rest = loading;
     if (loading.wanted) {
       report.restWanted = true;
       engineWanted = true;
       engineNoteSoon();
-    } else {
+    } else if (loading.wanted === undefined) {
       engineRest = loading;
     }
-    if (loading.held) {
+    if (loading.held || loading.wanted === false) {
       engineWanted = false;
       if (report.ready) dropEngineNote();
-      // `whole`: the second part was not to be had, and the engine came whole.
+    }
+    if (loading.held) {
+      // `whole`: a part was not to be had, and the engine came whole.
       if (loading.whole) engineHeld();
-      const { first, second } = ENGINE_PARTS;
-      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second })); } catch (_) {}
+      const [first, second, third, fourth] = ENGINE_PARTS.parts;
+      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth })); } catch (_) {}
     }
     engineSay();
   }
