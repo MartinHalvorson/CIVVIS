@@ -1973,6 +1973,34 @@ the league table they fell from 25.9% to 10.5%. Culture seats gain, with fewer b
 (6.3% to 16.8%). Seven to nine players were not played and keep the old rules, as do
 live boards, teams and every level above Prince.
 
+### A Science seat at a league table of ten takes the Colosseum early (2026-12-31)
+
+The league pays a city 8% more of every yield but Food at three spare Amenities and 16%
+at five, and the Colosseum gives two to every city within six tiles. Its best players
+have it by about turn 50; at our tables it stood in 52 games of 100 by turn 80. Given
+free to half the seats on turn 58, it was worth 12.5 wins of 100 to a seat on Science or
+without a victory of its own (500 maps, z 6.8), the most of eight Wonders.
+
+So a seat on Science takes Games and Recreation right after its first government, has the
+city that weighs best on reach and speed build the Entertainment Complex, the Arena and the
+Wonder, and lets Builders clear Woods into it (`advanced/league_colosseum.rs`). One seat can
+own it, so one Science or free seat a table was dealt the rule and compared with the others
+at the same table. `gene_screen --table-mix cpl:100`, goals dealt evenly:
+
+| Version | Maps | More wins of 100 | z |
+|---|---:|---:|---:|
+| Without the civic and the Woods | 1,000 | +2.1 | 1.1 |
+| As it ships | 1,000 | **+4.8** | 2.9 |
+
+It held the Wonder on turn 80 in 64 games of 100 and on turn 60 in 8, still later than the
+league's best. Its cities stood three steps higher in Amenities on turn 100, with 3% more
+Production and 4% more Science. Where several seats have the rule they race each other for
+it, and that was not played apart. The Oracle (-2.5) and the Great Library (+3.7, z 2.0),
+claimed in the same way, missed their marks and were left out. Stock rules, smaller tables,
+other goals, teams and levels above Prince were not played and keep what they had. A live
+league game with ten players on level terms plays the rule too, though all of this was
+measured in simulated ones.
+
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
 The rules above and below this section kept an assigned Science or Diplomacy seat on its
