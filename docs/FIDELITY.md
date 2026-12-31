@@ -15828,8 +15828,15 @@ orders no computer player picks. In four games of 150 turns, with some 70 kinds 
 Each offer now asks the function that the order itself asks. The save check found one more:
 
 - 🟢 An Oppidum that the rising sea took left its strength behind in the city's record.
-- 🟡 In 2 of the 72 games one unit was gone a round later in the game that played on and not in
-  the one that was loaded (seeds 75045 at turn 200, 75051 at turn 120). The cause is not found.
+- 🟢 Two games differed by one unit a round after a reload (seed 75045 at turn 200 and
+  75051 at turn 120). A storm rolled for units in arrival order, which a save did not
+  keep. Since [#11277](https://civvis.ai/github/pull/11277) units on a tile stand in
+  order of their IDs, including after a reload (`src/game/pos_map.rs`). On 2026-12-31
+  both seeds reached turn 205 with five save comparisons each and no differences.
+
+The checker rotates the save among players every 40 turns. If that player is out,
+another takes the check. Each surviving seat passes at most once on both boards.
+The game line reports `saves_checked` so a missed check is visible.
 
 ## A full stockpile stays full while its income covers the fuel (2026-12-27)
 
