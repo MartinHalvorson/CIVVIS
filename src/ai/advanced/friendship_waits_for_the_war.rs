@@ -27,12 +27,19 @@
 //! The war first: no pact. The pact first: sign it, because until then a friend
 //! cannot attack either. So the first target is let go some twenty turns before
 //! its war, and the others are kept as friends until that war is nearly done.
+//!
+//! A war is wanted only while there is time to fight it. Where other victories are
+//! open the seat gives conquest up at turn 75, or about turn 120 in a live game
+//! (`stalled_conquest_takes_science.rs`), before its first war could be over, so it
+//! refuses nobody there unless it holds a rival's capital. Keeping the plan after
+//! that hand-over was tried and won 43 games of 160 where the same seat without it
+//! won 44.
 
 use super::*;
 
 /// The share of the clock from which its wars take cities: turn 120 of 250.
 /// Before turn 80 only 6 of 137 took one, whatever the odds. Planned for turn 105
-/// instead, it won 6 games where 120 won 9 (the same 39 maps).
+/// instead, it won 14 games where 120 won 18 (the same 75 maps).
 const WARS_PAY_SHARE: f64 = 0.48;
 
 /// The army it wants, in multiples of theirs. In wars opened at turns 120 to 159
