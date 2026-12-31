@@ -199,6 +199,14 @@ impl AdvancedAi {
         let Some(victory) = self.points_victory(g, pid) else {
             return;
         };
+        // EXPERIMENT: with two rivals or more, no victory is named and the seat
+        // chooses as JackOfAllTrades does.
+        if self.points_free && self.stalled_duel_lane(g, pid).is_none() {
+            think!(self.journal(), Strategy, Strategy, "Choosing a victory freely";
+                   "turn {} of {}", g.turn, clock);
+            self.adapt();
+            return;
+        }
         think!(self.journal(), Strategy, Strategy, "Turning the points on {}", victory.as_str();
                "turn {} of {}: another victory ends the game before the count", g.turn, clock);
         self.retarget(victory);

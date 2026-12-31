@@ -436,6 +436,7 @@ impl PlayerStrategy {
                     row: self,
                     target: None,
                     switches: Vec::new(),
+                    points_free: false,
                 };
                 let ai = named
                     .planner()
@@ -492,7 +493,7 @@ pub fn find(name: &str) -> Option<&'static PlayerStrategy> {
 /// by.
 pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
     let named = Named::parse(name)?;
-    if named.target.is_none() && named.switches.is_empty() {
+    if named.target.is_none() && named.switches.is_empty() && !named.points_free {
         return Ok((named.row.build(), named.row.id.to_string()));
     }
     Ok((Box::new(named.planner()?), named.written()))
@@ -540,6 +541,7 @@ struct Named<'a> {
     row: &'a PlayerStrategy,
     target: Option<VictoryTarget>,
     switches: Vec<(&'static crate::ai::Gene, bool)>,
+    points_free: bool,
 }
 
 impl Named<'_> {
@@ -556,6 +558,7 @@ impl Named<'_> {
             .map(|target| target.parse::<VictoryTarget>())
             .transpose()?;
         let mut switches: Vec<(&'static crate::ai::Gene, bool)> = Vec::new();
+        let mut points_free = false;
         let mut rest = &name[start..];
         while let Some(on) = rest.chars().next().map(|c| c == '+') {
             let body = &rest[1..];
@@ -563,6 +566,11 @@ impl Named<'_> {
             let tag = body[..end].trim();
             rest = &body[end..];
             if tag.is_empty() {
+                continue;
+            }
+            // EXPERIMENT.
+            if tag == "points-free" {
+                points_free = true;
                 continue;
             }
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -578,6 +586,7 @@ impl Named<'_> {
             row,
             target,
             switches,
+            points_free,
         })
     }
 
@@ -611,6 +620,7 @@ impl Named<'_> {
             OwnPlan::Points => ai.play_for_points(),
             OwnPlan::Conquest => ai.plan_wars_around_pacts(),
         }
+        ai.points_free = self.points_free;
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
             (gene.enable)(&mut ai);
