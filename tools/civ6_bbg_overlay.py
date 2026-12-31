@@ -48,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_buildings as structures  # noqa: E402
 import civ6_bbg_cities as cities  # noqa: E402
 import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
@@ -2394,7 +2395,13 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         for row in modded.rows("Buildings") if fidelity.truthy(row.get("IsWonder"))
     }
     problems += wonders.census(stock.tables, modded.tables, named, wonder_rows)
-    written: dict[str, int] = {"Religious buildings": 10, "Wonder grants": len(wonder_rows)}
+    structure_rows = structures.apply(
+        modded.tables,
+        *(ours.file(name) for name in ("buildings", "districts", "techs", "tree_effects")),
+    )
+    problems += structures.census(stock.tables, modded.tables, named, structure_rows)
+    written: dict[str, int] = {"Religious buildings": 10, "Wonder grants": len(wonder_rows),
+                               "Building and district grants": len(structure_rows)}
     districts = ours.file("districts")
     written["Stave Church"] = 2
     if district_economy_matches(modded.tables, districts):

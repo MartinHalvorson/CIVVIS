@@ -12,6 +12,11 @@ use super::*;
 pub(super) struct BuildingTileYields {
     cereal_resource_food: f64,
     fresh_water_tile_food: f64,
+    /// On fresh water under any improvement but a Farm: the league's Palgum.
+    fresh_water_improved_food: f64,
+    farm_production: f64,
+    terrace_farm_production: f64,
+    fishery_production: f64,
     coast_tile: Yields,
     unimproved_coast_production: f64,
     coastal_resource_production: f64,
@@ -34,6 +39,10 @@ impl BuildingTileYields {
         Some(match effect {
             "cereal_resource_food" => &mut self.cereal_resource_food,
             "fresh_water_tile_food" => &mut self.fresh_water_tile_food,
+            "fresh_water_improved_food" => &mut self.fresh_water_improved_food,
+            "farm_production" => &mut self.farm_production,
+            "terrace_farm_production" => &mut self.terrace_farm_production,
+            "fishery_production" => &mut self.fishery_production,
             "coast_tile_food" => &mut self.coast_tile.food,
             "coast_tile_gold" => &mut self.coast_tile.gold,
             "unimproved_coast_production" => &mut self.unimproved_coast_production,
@@ -61,6 +70,10 @@ impl BuildingTileYields {
     fn add(&mut self, other: &Self) {
         self.cereal_resource_food += other.cereal_resource_food;
         self.fresh_water_tile_food += other.fresh_water_tile_food;
+        self.fresh_water_improved_food += other.fresh_water_improved_food;
+        self.farm_production += other.farm_production;
+        self.terrace_farm_production += other.terrace_farm_production;
+        self.fishery_production += other.fishery_production;
         self.coast_tile.add(other.coast_tile);
         self.unimproved_coast_production += other.unimproved_coast_production;
         self.coastal_resource_production += other.coastal_resource_production;
@@ -77,6 +90,7 @@ impl BuildingTileYields {
     fn ashore(&self) -> Self {
         Self {
             coast_tile: Yields::default(),
+            fishery_production: 0.0,
             unimproved_coast_production: 0.0,
             coastal_resource_production: 0.0,
             coast_resource_science: 0.0,
@@ -490,7 +504,9 @@ impl Game {
             }
             _ => None,
         };
-        let watered = |buildings: &BuildingTileYields| buildings.fresh_water_tile_food != 0.0;
+        let watered = |buildings: &BuildingTileYields| {
+            buildings.fresh_water_tile_food != 0.0 || buildings.fresh_water_improved_food != 0.0
+        };
         Wanted {
             partner,
             sea_resources: !tile.pillaged && tile.improvement == Some(names.fishery),
@@ -888,8 +904,20 @@ impl Game {
         if tables.is_cereal(tile.resource) {
             yields.food += buildings.cereal_resource_food;
         }
+        let improvement = tile.improvement.filter(|_| !tile.pillaged);
+        let farm = improvement == Some(CityYieldNames::get().farm);
         if tile.has_river() || beside.fresh_water {
             yields.food += buildings.fresh_water_tile_food;
+            if improvement.is_some() && !farm {
+                yields.food += buildings.fresh_water_improved_food;
+            }
+        }
+        if farm {
+            yields.production += buildings.farm_production;
+        } else if improvement == Some(crate::name!("terrace_farm")) {
+            yields.production += buildings.terrace_farm_production;
+        } else if improvement == Some(CityYieldNames::get().fishery) {
+            yields.production += buildings.fishery_production;
         }
         if terrain & WYT_T_COAST_OR_LAKE != 0 {
             yields.add(buildings.coast_tile);
