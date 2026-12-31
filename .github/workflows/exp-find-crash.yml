@@ -1,0 +1,31 @@
+name: exp-find-crash
+# TEMPORARY, on this branch only: which of compare_games.py's games crashes `main`, and where.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/find-crash.txt']
+permissions:
+  contents: read
+jobs:
+  crash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1, sparse-checkout: .github/lab, path: lab}
+      - run: cp -r lab/.github/lab "$RUNNER_TEMP/lab"; rm -rf lab
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --features developer-tools --profile ci --bin gene_screen
+      - run: read -r seed games < "$RUNNER_TEMP/lab/find-crash.txt"; python3 "$RUNNER_TEMP/lab/find_crash.py" target/ci/gene_screen "$seed" "$games"
