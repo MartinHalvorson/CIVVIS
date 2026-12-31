@@ -522,7 +522,8 @@ impl AdvancedAi {
 
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
-        if !self.stalled_conquest_takes_science
+        if self.conquers_for_points()
+            || !self.stalled_conquest_takes_science
             || self.victory_target != Some(VictoryTarget::Domination)
             || self.on_a_neighbour_campaign()
         {
