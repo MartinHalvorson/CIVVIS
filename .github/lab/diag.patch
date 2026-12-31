@@ -88,10 +88,10 @@ index dfa04bde58..000da4a5db 100644
      }
  
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 62237084f7..631e07a8f8 100644
+index 62237084f7..022e6ae5a5 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -690,6 +690,55 @@ fn public_rate_audit_enabled() -> bool {
+@@ -690,6 +690,65 @@ fn public_rate_audit_enabled() -> bool {
  #[derive(Clone, Copy)]
  struct StampMix(u64);
  
@@ -118,10 +118,16 @@ index 62237084f7..631e07a8f8 100644
 +    pub fn missed(name: &str, kind: u8, of: u64, old: u64, new: u64, weight: u64) {
 +        SEEN.with(|seen| {
 +            let seen = seen.borrow();
-+            let (Some(a), Some(b)) = (seen.get(&(kind, of, old)), seen.get(&(kind, of, new))) else {
++            let (Some(a), Some(b)) = (seen.get(&(kind, of, old)), seen.get(&(kind, of, new)))
++            else {
 +                return count(&format!("{name} unknown"), weight);
 +            };
-+            let changed: Vec<&str> = a.iter().zip(b).filter(|(a, b)| a.1 != b.1).map(|(a, _)| a.0).collect();
++            let changed: Vec<&str> = a
++                .iter()
++                .zip(b)
++                .filter(|(a, b)| a.1 != b.1)
++                .map(|(a, _)| a.0)
++                .collect();
 +            count(&format!("{name} all"), weight);
 +            for part in &changed {
 +                count(&format!("{name} part {part}"), weight);
@@ -140,14 +146,18 @@ index 62237084f7..631e07a8f8 100644
 +
 +fn mixed(what: impl serde::Serialize) -> u64 {
 +    let mut h = StampMix::new(1);
-+    h.bytes(serde_json::to_string(&what).expect("a stamp part").as_bytes());
++    h.bytes(
++        serde_json::to_string(&what)
++            .expect("a stamp part")
++            .as_bytes(),
++    );
 +    h.finish()
 +}
 +
  impl StampMix {
      #[inline]
      fn new(seed: u64) -> Self {
-@@ -2474,6 +2523,33 @@ impl Game {
+@@ -2474,6 +2533,33 @@ impl Game {
                      }
                  }
                  let csig = ch.finish();
@@ -181,14 +191,32 @@ index 62237084f7..631e07a8f8 100644
                  out_city_sigs.push((cid, csig));
                  full_fold.u64(csig);
              }
-@@ -2647,6 +2723,56 @@ impl Game {
+@@ -2647,6 +2733,91 @@ impl Game {
              shared_cities_stamp,
              cities_stamp,
          );
 +        let player = &self.players[other];
 +        let tf = TerrainFlagsTable::get(&self.rules);
-+        let techs: Vec<_> = player.techs.iter().filter(|t| tf.tech_affects_yields.get(t.id() as usize).copied().unwrap_or(false)).collect();
-+        let civics: Vec<_> = player.civics.iter().filter(|t| tf.civic_affects_yields.get(t.id() as usize).copied().unwrap_or(false)).collect();
++        let techs: Vec<_> = player
++            .techs
++            .iter()
++            .filter(|t| {
++                tf.tech_affects_yields
++                    .get(t.id() as usize)
++                    .copied()
++                    .unwrap_or(false)
++            })
++            .collect();
++        let civics: Vec<_> = player
++            .civics
++            .iter()
++            .filter(|t| {
++                tf.civic_affects_yields
++                    .get(t.id() as usize)
++                    .copied()
++                    .unwrap_or(false)
++            })
++            .collect();
 +        let suzerain = ctx.suzerain_of_minor[other];
 +        let mut allies = StampMix::new(3);
 +        for (&partner, alliance) in &player.alliances {
@@ -207,38 +235,55 @@ index 62237084f7..631e07a8f8 100644
 +        }
 +        let mut abroad = StampMix::new(6);
 +        self.stamp_works_abroad(&mut abroad, other);
-+        why::saw(0, other as u64, shared_empire_stamp, vec![
-+            ("world", ctx.global_stamp),
-+            ("tiles_global", global_tile_epoch),
-+            ("tiles_shared", owner_shared_tile_epoch),
-+            ("suzerain", suzerain.map_or(u64::MAX, |s| s as u64)),
-+            ("war", ctx.at_war_stamp[other].finish()),
-+            ("suzerain_war", suzerain.map_or(0, |s| ctx.at_war_stamp[s].finish())),
-+            ("suzerain_sight", sight.finish()),
-+            ("suzerained", ctx.suzerained_stamp[other].finish()),
-+            ("deals", ctx.deals_stamp[other].finish()),
-+            ("cities_shared", shared_cities_stamp),
-+            ("player", player_stamp),
-+            ("p_era", self.player_era(other) as u64),
-+            ("p_techs", mixed(techs)),
-+            ("p_civics", mixed(civics)),
-+            ("p_gov", gov.finish()),
-+            ("p_age", mixed((&player.age, &player.dedications, &player.pantheon))),
-+            ("p_envoys", mixed(&player.envoys)),
-+            ("p_abroad", abroad.finish()),
-+            ("p_weariness", self.war_weariness_stamp(other)),
-+            ("p_bankrupt", mixed(player.bankruptcy_amenity_penalty)),
-+            ("p_food_bias", player.citizen_food_bias.to_bits()),
-+            ("p_directives", player.city_directives.len() as u64),
-+            ("p_people", mixed((player.great_people.len().min(15), &player.gp_claimed))),
-+            ("p_works", mixed(&player.great_work_pieces)),
-+            ("p_governors", mixed((&player.governors, &player.governor_roster))),
-+            ("p_allies", allies.finish()),
-+        ]);
++        why::saw(
++            0,
++            other as u64,
++            shared_empire_stamp,
++            vec![
++                ("world", ctx.global_stamp),
++                ("tiles_global", global_tile_epoch),
++                ("tiles_shared", owner_shared_tile_epoch),
++                ("suzerain", suzerain.map_or(u64::MAX, |s| s as u64)),
++                ("war", ctx.at_war_stamp[other].finish()),
++                (
++                    "suzerain_war",
++                    suzerain.map_or(0, |s| ctx.at_war_stamp[s].finish()),
++                ),
++                ("suzerain_sight", sight.finish()),
++                ("suzerained", ctx.suzerained_stamp[other].finish()),
++                ("deals", ctx.deals_stamp[other].finish()),
++                ("cities_shared", shared_cities_stamp),
++                ("player", player_stamp),
++                ("p_era", self.player_era(other) as u64),
++                ("p_techs", mixed(techs)),
++                ("p_civics", mixed(civics)),
++                ("p_gov", gov.finish()),
++                (
++                    "p_age",
++                    mixed((&player.age, &player.dedications, &player.pantheon)),
++                ),
++                ("p_envoys", mixed(&player.envoys)),
++                ("p_abroad", abroad.finish()),
++                ("p_weariness", self.war_weariness_stamp(other)),
++                ("p_bankrupt", mixed(player.bankruptcy_amenity_penalty)),
++                ("p_food_bias", player.citizen_food_bias.to_bits()),
++                ("p_directives", player.city_directives.len() as u64),
++                (
++                    "p_people",
++                    mixed((player.great_people.len().min(15), &player.gp_claimed)),
++                ),
++                ("p_works", mixed(&player.great_work_pieces)),
++                (
++                    "p_governors",
++                    mixed((&player.governors, &player.governor_roster)),
++                ),
++                ("p_allies", allies.finish()),
++            ],
++        );
          let resolved = OwnerRatesStamp {
              stamp,
              shared_empire_stamp,
-@@ -2887,6 +3013,59 @@ impl Game {
+@@ -2887,6 +3058,67 @@ impl Game {
          });
      }
  
@@ -279,7 +324,11 @@ index 62237084f7..631e07a8f8 100644
 +            why::missed("turncity", 1, u64::from(cid), sig, now, 1);
 +            return Some((yields, false));
 +        }
-+        let share = self.luxury_amenity_allocations_uncached(pid).get(&cid).copied().unwrap_or(0);
++        let share = self
++            .luxury_amenity_allocations_uncached(pid)
++            .get(&cid)
++            .copied()
++            .unwrap_or(0);
 +        if lux != Some(share) {
 +            why::count("turn luxury", 1);
 +            return Some((yields, false));
@@ -288,7 +337,11 @@ index 62237084f7..631e07a8f8 100644
 +        Some((yields, true))
 +    }
 +
-+    pub(super) fn why_was(&self, guess: Option<(crate::rules::Yields, bool)>, is: crate::rules::Yields) {
++    pub(super) fn why_was(
++        &self,
++        guess: Option<(crate::rules::Yields, bool)>,
++        is: crate::rules::Yields,
++    ) {
 +        if let Some((kept, proven)) = guess {
 +            let same = Self::hash_yields(kept) == Self::hash_yields(is);
 +            why::count(&format!("turn proven {proven} same {same}"), 1);
@@ -298,12 +351,18 @@ index 62237084f7..631e07a8f8 100644
      fn public_science_and_culture_cached(
          &self,
          other: usize,
-@@ -2897,8 +3076,21 @@ impl Game {
+@@ -2897,8 +3129,34 @@ impl Game {
              return self.with_empire_percent(other, extras.science, extras.culture);
          }
          let mut city_sigs: Vec<(u32, u64)> = Vec::new();
-+        let old = self.query_memo.public_city_rates.borrow().entries.get(other)
-+            .and_then(Option::as_ref).map(|entry| entry.stamps.shared_empire_stamp);
++        let old = self
++            .query_memo
++            .public_city_rates
++            .borrow()
++            .entries
++            .get(other)
++            .and_then(Option::as_ref)
++            .map(|entry| entry.stamps.shared_empire_stamp);
          let (stamps, full_hit, shared_hit) =
              self.resolve_owner_rates_stamp(other, ctx, &mut city_sigs);
 +        let held = self.cities.with_ids_for_owner(other, |cids| cids.len()) as u64;
@@ -313,14 +372,21 @@ index 62237084f7..631e07a8f8 100644
 +        } else if shared_hit {
 +            why::count("rival partial", held);
 +        } else if let Some(old) = old {
-+            why::missed("rival", 0, other as u64, old, stamps.shared_empire_stamp, held);
++            why::missed(
++                "rival",
++                0,
++                other as u64,
++                old,
++                stamps.shared_empire_stamp,
++                held,
++            );
 +        } else {
 +            why::count("rival nothing_kept", held);
 +        }
          if full_hit {
              let cached = {
                  let cache = self.query_memo.public_city_rates.borrow();
-@@ -2991,6 +3183,11 @@ impl Game {
+@@ -2991,6 +3249,11 @@ impl Game {
                                          }
                                          (cid, csig, cur_lux, Some(prev.3))
                                      } else {
@@ -332,22 +398,28 @@ index 62237084f7..631e07a8f8 100644
                                          (cid, csig, cur_lux, None)
                                      }
                                  })
-@@ -3684,6 +3881,14 @@ impl Game {
+@@ -3684,6 +3947,20 @@ impl Game {
                              .unseen_border_cids
                              .iter()
                              .all(|&(cid, owner)| self.cities.owner_of(cid) == owner);
 +                    if !base_matches {
-+                        why::count(&format!(
-+                            "view base rules {} locked {} borders {}",
-+                            cached.rules_ptr == rules_ptr,
-+                            *cached.locked_resources == *locked,
-+                            cached.unseen_border_cids.iter().all(|&(cid, owner)| self.cities.owner_of(cid) == owner),
-+                        ), 1);
++                        why::count(
++                            &format!(
++                                "view base rules {} locked {} borders {}",
++                                cached.rules_ptr == rules_ptr,
++                                *cached.locked_resources == *locked,
++                                cached
++                                    .unseen_border_cids
++                                    .iter()
++                                    .all(|&(cid, owner)| self.cities.owner_of(cid) == owner),
++                            ),
++                            1,
++                        );
 +                    }
                      if base_matches && cached.diplomacy_borders_stamp != diplomacy_borders_stamp {
                          // Diplomacy changes only alter `closed_borders` for existing
                          // foreign unseen-city border tiles, never `view_tiles`.
-@@ -3774,6 +3979,7 @@ impl Game {
+@@ -3774,6 +4051,7 @@ impl Game {
              }
          }
  
@@ -355,7 +427,7 @@ index 62237084f7..631e07a8f8 100644
          let FreshRedactedViewTiles {
              mut res,
              unseen_border_cids,
-@@ -3937,12 +4143,21 @@ impl Game {
+@@ -3937,12 +4215,21 @@ impl Game {
          let src_written = self
              .map
              .tiles
@@ -379,7 +451,7 @@ index 62237084f7..631e07a8f8 100644
              return None;
          }
          let src_tiles = self.map.tiles.values().as_slice();
-@@ -3993,6 +4208,7 @@ impl Game {
+@@ -3993,6 +4280,7 @@ impl Game {
                          if idx < src_tiles.len() {
                              dirty_indices.push(idx);
                              if dirty_indices.len() > 512 {
@@ -387,7 +459,7 @@ index 62237084f7..631e07a8f8 100644
                                  return false;
                              }
                          }
-@@ -4010,6 +4226,7 @@ impl Game {
+@@ -4010,6 +4298,7 @@ impl Game {
                          if idx < src_tiles.len() {
                              dirty_indices.push(idx);
                              if dirty_indices.len() > 512 {
@@ -395,7 +467,7 @@ index 62237084f7..631e07a8f8 100644
                                  return false;
                              }
                          }
-@@ -4019,9 +4236,11 @@ impl Game {
+@@ -4019,9 +4308,11 @@ impl Game {
              let has_cached_wonders = !cached.tile_wonder_indices.is_empty();
              for &(_, _, pos_opt) in src_written.iter() {
                  let Some(pos) = pos_opt else {
@@ -407,7 +479,7 @@ index 62237084f7..631e07a8f8 100644
                      return false;
                  };
                  if !wonders_dirty
-@@ -4036,6 +4255,7 @@ impl Game {
+@@ -4036,6 +4327,7 @@ impl Game {
              }
              for &pos in mem_written.iter() {
                  let Some(idx) = self.map.tiles.index_of(pos) else {
@@ -415,17 +487,20 @@ index 62237084f7..631e07a8f8 100644
                      return false;
                  };
                  dirty_indices.push(idx);
-@@ -4051,7 +4271,9 @@ impl Game {
+@@ -4051,7 +4343,12 @@ impl Game {
              }
              dirty_indices.sort_unstable();
              dirty_indices.dedup();
-+            why::count(&format!("view dirty {}", dirty_indices.len().next_power_of_two()), dirty_indices.len() as u64);
++            why::count(
++                &format!("view dirty {}", dirty_indices.len().next_power_of_two()),
++                dirty_indices.len() as u64,
++            );
              if dirty_indices.len() > 512 {
 +                why::count("view false_6", 1);
                  return false;
              }
  
-@@ -4086,6 +4308,7 @@ impl Game {
+@@ -4086,6 +4383,7 @@ impl Game {
                          (tile, false, remembered_owner)
                      } else {
                          if !prev_unknown {
@@ -433,7 +508,7 @@ index 62237084f7..631e07a8f8 100644
                              return false;
                          }
                          // An unexplored tile written under fog remains unknown with its
-@@ -4199,6 +4422,7 @@ impl Game {
+@@ -4199,6 +4497,7 @@ impl Game {
                      }
                      let now_unknown = new_tile.terrain == unknown_terrain;
                      if !prev_unknown && now_unknown {
@@ -441,7 +516,7 @@ index 62237084f7..631e07a8f8 100644
                          return false;
                      }
                      let foreign_involved = prev.owner_city.is_some_and(|cid| !was_own_city(cid))
-@@ -4243,6 +4467,7 @@ impl Game {
+@@ -4243,6 +4542,7 @@ impl Game {
                          continue;
                      }
                      if patches.len() >= 256 || cached.view_tiles.index_of(pos) != Some(idx) {
@@ -449,7 +524,7 @@ index 62237084f7..631e07a8f8 100644
                          return false;
                      }
                      if !delta_force_global
-@@ -4351,6 +4576,7 @@ impl Game {
+@@ -4351,6 +4651,7 @@ impl Game {
                      });
                      if !patched {
                          std::mem::swap(&mut view.map.tiles, &mut cached.view_tiles);
@@ -457,6 +532,311 @@ index 62237084f7..631e07a8f8 100644
                          return false;
                      }
                      cached.view_tiles = view.map.tiles.clone();
+@@ -4706,6 +5007,7 @@ impl Game {
+         }
+         let slot = cache.view_modeled[pid].get_or_insert_with(CachedViewModeled::default);
+         let reset_all = |slot: &mut CachedViewModeled, cur_chain: u64| {
++            why::count("vdrop all", slot.rivals.iter().flatten().count() as u64);
+             slot.rivals.clear();
+             slot.last_view_tiles_chain = cur_chain;
+         };
+@@ -4804,6 +5106,9 @@ impl Game {
+                 for city in [owner_city_obj, old_owner_city_obj].into_iter().flatten() {
+                     if city.owner != pid {
+                         if let Some(entry) = slot.rivals.get_mut(city.owner) {
++                            if entry.is_some() {
++                                why::count("vdrop owner", 1);
++                            }
+                             *entry = None;
+                         }
+                     }
+@@ -4836,6 +5141,16 @@ impl Game {
+                             .any(|cid| view.wdist_capped(view.cities[cid].pos, pos, 5) <= 5)
+                     });
+                     if nearby {
++                        let near = view.cities.with_ids_for_owner(other, |cids| {
++                            let to = |c: &u32| view.wdist_capped(view.cities[c].pos, pos, 5);
++                            cids.iter().map(to).min().unwrap_or(9)
++                        });
++                        let whose = if tile.owner_city.is_some() {
++                            "owned"
++                        } else {
++                            "free"
++                        };
++                        why::count(&format!("vdrop near {near} {whose}"), 1);
+                         *entry = None;
+                     }
+                 }
+@@ -4902,9 +5217,9 @@ impl Game {
+         rctx: &ViewRivalStampCtx,
+         need_follower_counts: bool,
+     ) -> u64 {
+-        let mut h = StampMix::new(global_stamp);
+-        h.usize(other);
+-        h.u64(view_suzerains_stamp);
++        let mut parts: Vec<(&'static str, u64)> = vec![("world", global_stamp)];
++        parts.push(("suzerains", view_suzerains_stamp));
++        let mut h = StampMix::new(0);
+         let handicap_hash = if !view.seat_cheat_levels.is_empty() {
+             Self::hash_yields(view.handicap_yield_pct(other))
+         } else if !view.takes_handicap(other) || view.is_human_seat(other) {
+@@ -4920,6 +5235,8 @@ impl Game {
+             }
+         };
+         h.u64(handicap_hash);
++        parts.push(("handicap", h.finish()));
++        h = StampMix::new(0);
+         let p = &view.players[other];
+         h.bytes(p.civ.as_bytes());
+         h.bool(p.alive);
+@@ -4956,11 +5273,15 @@ impl Game {
+             let faith = view.majority_religion_of(other).unwrap_or_default();
+             h.bytes(faith.as_bytes());
+         }
++        parts.push(("seat", h.finish()));
++        h = StampMix::new(0);
+         h.usize(p.envoys.len());
+         for &(m, cnt) in &p.envoys {
+             h.usize(m);
+             h.u64(cnt as u64);
+         }
++        parts.push(("envoys", h.finish()));
++        h = StampMix::new(0);
+         let mut allied_or_routed_with_pid = rctx.routed_with_pid[other];
+         if let Some(al) = p.alliances.get(&pid) {
+             let active = al.ends > view.turn;
+@@ -4973,6 +5294,8 @@ impl Game {
+         } else {
+             h.u64(0);
+         }
++        parts.push(("alliance", h.finish()));
++        h = StampMix::new(0);
+         let suzerain = if p.is_city_state() {
+             rctx.suzerain_of_minor[other]
+         } else {
+@@ -4984,8 +5307,14 @@ impl Game {
+             h.u64(rctx.at_war_stamp[s].finish());
+             view.hash_a_suzerains_sight(&mut h, s);
+         }
++        parts.push(("war", h.finish()));
++        h = StampMix::new(0);
+         h.u64(rctx.deals_stamp[other].finish());
++        parts.push(("deals", h.finish()));
++        h = StampMix::new(0);
+         h.u64(rctx.routes_stamp[other].finish());
++        parts.push(("routes", h.finish()));
++        h = StampMix::new(0);
+         if allied_or_routed_with_pid {
+             h.u64(own_rates_stamp.unwrap_or(u64::MAX));
+             if own_rates_stamp.is_none() {
+@@ -4993,15 +5322,39 @@ impl Game {
+                 h.u64(view.cities.generation());
+             }
+         }
++        parts.push(("own_rates", h.finish()));
++        h = StampMix::new(0);
++        let mut fort = StampMix::new(0);
++        let mut pops = StampMix::new(0);
++        let mut faiths = StampMix::new(0);
++        let mut held = StampMix::new(0);
+         view.cities.with_ids_for_owner(other, |cids| {
+-            h.usize(cids.len());
++            held.usize(cids.len());
+             for &cid in cids {
+                 let c = &view.cities[&cid];
++                held.u64(u64::from(cid));
++                pops.u64(c.pop as i64 as u64);
++                fort.bool(view.garrison_formation(c).is_some());
++                if need_follower_counts {
++                    for amt in c.pressure.values() {
++                        faiths.u64(amt.to_bits());
++                    }
++                }
+                 Self::hash_view_public_city(view, &mut h, c, need_follower_counts);
+-                h.bool(view.garrison_formation(c).is_some());
+             }
+         });
+-        h.finish()
++        parts.push(("cities_held", held.finish()));
++        parts.push(("garrison", fort.finish()));
++        parts.push(("pop", pops.finish()));
++        parts.push(("pressure", faiths.finish()));
++        parts.push(("cities_all", h.finish()));
++        let mut all = StampMix::new(other as u64);
++        for part in &parts {
++            all.u64(part.1);
++        }
++        let stamp = all.finish();
++        why::saw(2, (pid * 64 + other) as u64, stamp, parts);
++        stamp
+     }
+ 
+     #[inline(never)]
+@@ -5155,6 +5508,23 @@ impl Game {
+                         rate
+                     })
+             };
++            {
++                let held = view.cities.with_ids_for_owner(other, |c| c.len()) as u64;
++                let cache = self.query_memo.public_city_rates.borrow();
++                let old = (cache.view_modeled.get(pid).and_then(Option::as_ref))
++                    .and_then(|vm| vm.rivals.get(other))
++                    .and_then(Option::as_ref)
++                    .map(|e| e.stamp);
++                why::count("vrival asked", held);
++                match old {
++                    _ if r_hit.is_some() => why::count("vrival hit", held),
++                    None => why::count("vrival dropped_or_first", held),
++                    Some(old) if old == r_stamp => why::count("vrival not_kept", held),
++                    Some(old) => {
++                        why::missed("vrival", 2, (pid * 64 + other) as u64, old, r_stamp, held)
++                    }
++                }
++            }
+             if let Some(rate) = r_hit {
+                 if public_rate_audit_enabled() {
+                     let mut check = view.clone();
+diff --git a/src/game/player_view/own_city_bridge.rs b/src/game/player_view/own_city_bridge.rs
+index d819b8aa72..e506ffdfc5 100644
+--- a/src/game/player_view/own_city_bridge.rs
++++ b/src/game/player_view/own_city_bridge.rs
+@@ -34,13 +34,16 @@ impl<'a> OwnCityBridge<'a> {
+         walks_posts: bool,
+         luxuries: Option<&BTreeMap<u32, i64>>,
+     ) -> Option<Self> {
++        let held = board.cities.with_ids_for_owner(pid, |c| c.len()) as u64;
+         if hidden_unit_at_home || board.game_mode("monopolies") {
++            super::why::count("own none hidden_unit", held);
+             return None;
+         }
+         // What an alliance pays a city comes with a Trade Route, and each city
+         // is asked about those. Only the Economic one's third level reaches
+         // further: it shares what the ally earns as a Suzerain.
+         if board.alliance_partner(pid, "economic", 3).is_some() {
++            super::why::count("own none economic", held);
+             return None;
+         }
+         for minor in board.players.iter().filter(|m| m.is_city_state()) {
+@@ -49,6 +52,7 @@ impl<'a> OwnCityBridge<'a> {
+             // and pays for its Envoys there.
+             let unseen_fall = minor.alive != view.players[minor.id].alive;
+             if (led == Some(pid) || seen_led == Some(pid)) && (led != seen_led || unseen_fall) {
++                super::why::count("own none suzerain", held);
+                 return None;
+             }
+             let envoys = board.envoys_at(pid, minor.id);
+@@ -57,6 +61,7 @@ impl<'a> OwnCityBridge<'a> {
+                     && (unseen_fall
+                         || board.is_at_war(pid, minor.id) != view.is_at_war(pid, minor.id)))
+             {
++                super::why::count("own none envoys", held);
+                 return None;
+             }
+         }
+@@ -70,7 +75,10 @@ impl<'a> OwnCityBridge<'a> {
+                 let range = wonder.and_then(|w| w.effects.get("improvement_amenity_range"));
+                 Some((temple, range.map_or(0, |range| *range as i32)))
+             }
+-            _ => return None,
++            _ => {
++                super::why::count("own none temple", held);
++                return None;
++            }
+         };
+         Some(Self {
+             board,
+@@ -98,6 +106,10 @@ impl<'a> OwnCityBridge<'a> {
+     ) {
+         let share = |split: &BTreeMap<u32, i64>, cid| split.get(&cid).copied().unwrap_or(0);
+         for ((&cid, &yields), known) in cities.iter().zip(observed).zip(known) {
++            super::why::count("own asked", 1);
++            if known.is_none() && share(&self.luxuries, cid) != share(view_luxuries, cid) {
++                super::why::count("own city luxury", 1);
++            }
+             if known.is_some()
+                 || share(&self.luxuries, cid) != share(view_luxuries, cid)
+                 || !self.pays_the_same(view, cid)
+@@ -129,6 +141,9 @@ impl<'a> OwnCityBridge<'a> {
+         });
+         // Reyna is paid for the routes that only cross her city, and the view
+         // leaves out those the player does not see.
++        if foreign_route {
++            super::why::count("own city route", 1);
++        }
+         if foreign_route || board.foreign_routes_through(city) != view.foreign_routes_through(city)
+         {
+             return false;
+@@ -145,6 +160,41 @@ impl<'a> OwnCityBridge<'a> {
+         let mut same = |index: usize| {
+             let (word, bit) = (index / 64, 1 << (index % 64));
+             if same_tiles[word] & bit == 0 {
++                if !self.shows(&tiles[index], &seen[index]) {
++                    let (t, v) = (&tiles[index], &seen[index]);
++                    let home = t.owner_city.and_then(|c| board.cities.owner_of(c));
++                    let whose = match home {
++                        None => "nobody's",
++                        Some(o) if o == pid => "own",
++                        Some(_) => "foreign",
++                    };
++                    let mut what = Vec::new();
++                    if t.improvement != v.improvement {
++                        what.push("improvement");
++                    }
++                    if t.pillaged != v.pillaged {
++                        what.push("pillaged");
++                    }
++                    if t.district != v.district {
++                        what.push("district");
++                    }
++                    if t.owner_city != v.owner_city {
++                        what.push("owner");
++                    }
++                    if t.feature != v.feature {
++                        what.push("feature");
++                    }
++                    if t.resource != v.resource {
++                        what.push("resource");
++                    }
++                    if t.road != v.road {
++                        what.push("road");
++                    }
++                    if t.wonder != v.wonder {
++                        what.push("wonder");
++                    }
++                    super::why::count(&format!("own tile {whose} {}", what.join("+")), 1);
++                }
+                 if !self.shows(&tiles[index], &seen[index])
+                     || self.pays_by_unseen_buildings(&tiles[index])
+                 {
+@@ -161,6 +211,7 @@ impl<'a> OwnCityBridge<'a> {
+             built.all(|at| board.map.tiles.index_of(*at).is_some_and(&mut same))
+         };
+         if board.city_has_palace(city) && !same_abroad() {
++            super::why::count("own city abroad", 1);
+             return false;
+         }
+         let mut same_land = |at: &Pos| {
+@@ -170,9 +221,18 @@ impl<'a> OwnCityBridge<'a> {
+                     && !self.reached_by_an_unshared_temple(*at, &tiles[index])
+             })
+         };
+-        city.owned_tiles.iter().all(&mut same_land)
++        let same = city.owned_tiles.iter().all(&mut same_land)
+             && (city.districts.0.iter()).all(|(_, at)| at.iter().all(&mut same_land))
+-            && city.wonders.values().all(&mut same_land)
++            && city.wonders.values().all(&mut same_land);
++        super::why::count(
++            if same {
++                "own city same"
++            } else {
++                "own city land"
++            },
++            1,
++        );
++        same
+     }
+ 
+     /// Whether `seen` is `tile` as its city's owner sees it. A resource the
 diff --git a/src/game/turn.rs b/src/game/turn.rs
 index 7e750eb694..521609d6b0 100644
 --- a/src/game/turn.rs
