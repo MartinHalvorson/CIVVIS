@@ -159,6 +159,15 @@ class Cut(unittest.TestCase):
         self.assertEqual([e["text"] for e in seen[18]], ["18"])
         self.assertEqual(video.brief_holds([(2.1, 3)], actions), {})
 
+    def test_short_hold_keeps_two_french_scouts_separate(self):
+        moves = [(1, [61, 29], [61, 28]), (3, [62, 23], [63, 24])]
+        actions = [(t, {"pid": 6, "turn": 76, "text": "Scout moves 1 tile", "from": start, "to": end})
+                   for t, start, end in moves]
+        seen = video.brief_holds([(0, 4.2)], actions)
+        self.assertEqual(seen[1], [actions[0][1]])
+        self.assertEqual(seen[3], [e for t, e in actions])
+        self.assertIsNone(seen[7])
+
     def test_cut_inside_a_camera_gap_uses_the_last_picture_and_then_returns_to_full_size(self):
         panels = [{"wall": 106., "picture": "journal", "orders": True}, {"wall": 165., "picture": "board"}]
         made = video.pieces([(140., 145.), (160., 170.), (180., 190.)], [(100., 200., Path("film.mp4"))], panels, [(105., 165.)])
@@ -755,6 +764,22 @@ const civ = (id, name) => ({id, name, met: true, gone: false});
 const labels = (rows, cities) => civLabels(civSites({rows, cities}), (x, y) => [x, y], g, g.canvas.height);
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_notices_distinguish_the_tiles_and_omit_unknown_destinations(self):
+        self.check_map("""
+const move = {pid: 6, turn: 76, text: 'Scout moves 1 tile'};
+const list = news({rows: [civ(6, 'France')], notices: [
+  {...move, from: [61, 29], to: [61, 28]}, {...move, from: [62, 23], to: [63, 24]}
+]});
+assert.equal(list.split('France · Scout moves 1 tile').length, 3);
+assert.ok(list.includes('62, 23 → 63, 24'));
+assert.ok(list.indexOf('61, 29 → 61, 28') > list.indexOf('62, 23 → 63, 24'));
+assert.equal(orderTiles({from: [4, 0], to: [-1, -1]}), '4, 0');
+assert.equal(orderTiles({from: [4, 0], to: [4, 0]}), '4, 0');
+assert.equal(orderTiles({from: [-1, -1], to: [4, 0]}), '');
+assert.equal(orderTiles({from: [2, '<'], to: [4, 0]}), '');
+assert.equal(orderTiles({}), '');
+""")
 
     def test_change_of_goal_keeps_the_new_plan_in_the_tracker_color(self):
         self.check_map("""
