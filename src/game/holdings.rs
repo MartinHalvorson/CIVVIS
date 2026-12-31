@@ -232,7 +232,7 @@ impl Game {
         stamp = self.cities.with_ids_for_owner(seat, |cities| {
             let keepsakes = cities.iter().map(|city| &self.cities[city].keepsakes);
             let sent = keepsakes.filter(|kept| kept.may_keep_luxuries());
-            sent.flat_map(CityKeepsakes::luxuries)
+            sent.flat_map(|kept| kept.luxuries())
                 .fold(stamp.with(END), with_copies)
         });
         stamp = stamp.with(END);
@@ -263,7 +263,7 @@ impl Game {
         stamp = stamp.with(u64::from(buenos_aires));
         let clients = self.client_luxuries.iter();
         for (_, clients) in clients.filter(|(suzerain, _)| *suzerain == seat) {
-            for kind in clients {
+            for kind in clients.iter() {
                 stamp = stamp.with(u64::from(kind.id()));
             }
         }
