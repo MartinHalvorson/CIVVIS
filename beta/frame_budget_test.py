@@ -1315,6 +1315,37 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["centerCalls"], 1)
         self.assertTrue(out["same"])
 
+    def test_the_ground_under_the_units_is_found_once_a_turn(self):
+        out = node(
+            "let planetFrameCellStamp = 0, keyCalls = 0;\n"
+            "const key = p => { keyCalls++; return `${p[0]},${p[1]}`; };\n"
+            "const c0 = {}, c1 = {}, t0 = {pos: [0, 0]}, t1 = {pos: [1, 0]};\n"
+            "let PLANET = {cells: new Map([['0,0', c0], ['1,0', c1]])};\n"
+            "const TMAP = new Map([['0,0', t0], ['1,0', t1]]);\n"
+            "let indexedTiles = [t0, t1];\n"
+            + function("app.js", "planetFrameCellIndex") + "\n}\n"
+            + "let planetUnitGroundsOf = {units: null};\n"
+            + function("app.js", "planetUnitGrounds") + "\n}\n"
+            "const units = [{pos: [1, 0]}, {pos: [0, 0]}, {pos: [9, 9]}];\n"
+            "const seen = [], frame = drawn => {\n"
+            "  const idx = planetFrameCellIndex(drawn, () => null, cell => cell === c1 ? null : {x: 1, y: 2, z: 0.9});\n"
+            "  const grounds = planetUnitGrounds(units), before = keyCalls;\n"
+            "  // By cell and tile, what its key finds: a drawn tile's entry, one asked for, and none.\n"
+            "  const same = units.map((unit, i) => idx.standing(grounds.cells[i], grounds.stands[i]) === idx.center(key(unit.pos)));\n"
+            "  keyCalls = before; seen.push(same); return grounds; };\n"
+            "const first = frame([]), drawn = frame([{cell: c1, center: {x: 5, y: 5, z: 1}}]), once = keyCalls;\n"
+            "const held = first === drawn && planetUnitGrounds(units) === first;\n"
+            "// A new turn's tiles under the same list, another world, another list.\n"
+            "const fresh = {pos: [0, 0]}; TMAP.set('0,0', fresh); indexedTiles = [fresh, t1];\n"
+            "const tiles = planetUnitGrounds(units).stands[1] === fresh;\n"
+            "PLANET = {cells: new Map()}; const world = planetUnitGrounds(units).cells[0] === undefined;\n"
+            "const list = planetUnitGrounds([units[1]]).stands.length;\n"
+            "console.log(JSON.stringify({seen, once, held, tiles, world, list}));\n"
+        )
+        self.assertEqual(out["seen"], [[True] * 3] * 2)
+        self.assertEqual(out["once"], 3)
+        self.assertEqual([out["held"], out["tiles"], out["world"], out["list"]], [True, True, True, 1])
+
     def test_active_movement_tails_resolve_cells_once_per_turn(self):
         stand_in = (
             "let UNIT_TAIL_TURNS = 3;\n"

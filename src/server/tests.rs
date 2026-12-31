@@ -8112,8 +8112,12 @@ fn strategic_units_use_a_complete_civ6_icon_atlas() {
     assert!(
         EMBEDDED_INDEX.contains("drawUnitPictogram(u.type, seat.x, seat.y, seat.size, tokenInk)")
     );
-    assert!(EMBEDDED_INDEX
-        .contains("drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk)"));
+    // The globe's flag shows the unit's own type unless it is told another,
+    // which only the pictures of flags too small to show one are.
+    assert!(EMBEDDED_INDEX.contains(
+        "function drawPlanetUnitFlag(unit, x, y, r, outline, style = civ6UnitFlagStyle(unit), type = unit.type) {"
+    ));
+    assert!(EMBEDDED_INDEX.contains("drawUnitPictogram(type, seat.x, seat.y, seat.size, tokenInk)"));
     assert!(
         EMBEDDED_INDEX.contains("drawUnitPictogram(d.type, seat.x, seat.y, seat.size, tokenInk)")
     );
