@@ -53,6 +53,41 @@ fn replans_find_retirements_in_the_embedded_word_index() {
 }
 
 #[test]
+fn a_disband_moves_with_the_board_when_the_previous_turn_is_cut() {
+    use crate::mirror::{
+        append_embedded_events, compact_embedded_history, embedded_ledger_state, EVENTS_READ,
+    };
+
+    let path = std::path::Path::new("/seat/disband.jsonl");
+    let old = board(108, 0).replace("\"units\":[]", "\"gold\":88,\"units\":[]");
+    let current = board(109, 1);
+    let prior = retired(7, "SPEARMAN").replace("\"turn\":109", "\"turn\":108");
+    let log = format!("{prior}\n{old}\n{}\n{current}\n", retired(9, "ARCHER"));
+    append_embedded_events(path, &log, true);
+    let text = || EVENTS_READ.with_borrow(|slot| slot.as_ref().unwrap().text.clone());
+    let kinds = |raw: &str| {
+        let start = raw.find(&current).unwrap();
+        read(raw, start, start + current.len(), 109).kinds
+    };
+    let whole = text();
+    let at = whole.find(&old).unwrap();
+    embedded_ledger_state(
+        &whole,
+        at,
+        at + old.len(),
+        serde_json::from_str(&old).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(kinds(&whole), ["UNIT_ARCHER"]);
+    compact_embedded_history(109, &mut []);
+    let cut = text();
+    assert!(!cut.contains("\"gold\":88"));
+    assert!(cut.find(&current).unwrap() < whole.find(&current).unwrap());
+    assert_eq!(kinds(&cut), kinds(&whole));
+    append_embedded_events(path, "", true);
+}
+
+#[test]
 fn only_our_accepted_military_disbands_before_this_board_count() {
     let folder = std::env::temp_dir().join(format!("civvis-retirements-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
