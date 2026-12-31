@@ -637,6 +637,7 @@ struct ViewRatesContext {
     routes_stamp: Vec<StampMix>,
     city_routes_stamp: crate::fast_map::FastMap<u32, StampMix>,
     dest_route_hash: crate::fast_map::FastMap<u32, u64>,
+    posts_hash: crate::fast_map::FastMap<usize, u64>,
     has_outgoing_route: Vec<bool>,
     gov_policy_hash: Vec<Option<u64>>,
 }
@@ -999,6 +1000,7 @@ impl ViewRatesContext {
         if !game.routes.is_empty() {
             let loc_stamp = game.cities.location_stamp();
             self.dest_route_hash.clear();
+            self.posts_hash.clear();
             for r in &game.routes {
                 let orig_owner = game.cities.get(&r.origin).map(|c| c.owner);
                 let dest_city = game.cities.get(&r.dest);
@@ -1030,6 +1032,16 @@ impl ViewRatesContext {
                     bh.usize(science);
                     bh.usize(culture);
                     bh.u64(game.emergency_route_production(r.owner, host).to_bits());
+                    // Allies pay each other along their routes, by the kind of alliance.
+                    for (one, other) in [(r.owner, host), (host, r.owner)] {
+                        bh.bool(game.are_allied(one, other));
+                        let alliance = game.alliance_with(one, other);
+                        bh.bytes(
+                            alliance
+                                .map_or("", |alliance| alliance.kind.as_str())
+                                .as_bytes(),
+                        );
+                    }
                 }
                 let base_h = bh.finish();
                 let owner_gov_h = if (t1.is_some() || t2.is_some()) && r.owner < n {
@@ -1073,6 +1085,9 @@ impl ViewRatesContext {
                 } else {
                     0
                 };
+                // A Trading Post pays only the routes that pass through its city.
+                let posts_h = *(self.posts_hash.entry(r.owner))
+                    .or_insert_with(|| game.trading_posts_stamp(r.owner));
                 // Per-city route stamp so adding/modifying a route only
                 // invalidates the origin and destination cities, not siblings.
                 {
@@ -1083,6 +1098,7 @@ impl ViewRatesContext {
                     orig_slot.u64(base_h);
                     orig_slot.u64(dest_h);
                     orig_slot.u64(loc_stamp);
+                    orig_slot.u64(posts_h);
                     if orig_owner.is_some_and(|oo| oo != r.owner) {
                         orig_slot.u64(owner_gov_h);
                     }
@@ -1107,6 +1123,9 @@ impl ViewRatesContext {
                     }
                     if dest_owner.is_some_and(|do_| do_ != p) {
                         self.routes_stamp[p].u64(dest_h);
+                    }
+                    if r.owner == p || orig_owner == Some(p) {
+                        self.routes_stamp[p].u64(posts_h);
                     }
                 }
             }
@@ -1935,6 +1954,19 @@ impl Game {
         }
     }
 
+    /// The foreign cities where `pid`'s Traders left a post.
+    fn trading_posts_stamp(&self, pid: usize) -> u64 {
+        let mut h = StampMix::new(0x706f_7374_3031);
+        let counters = &self.players[pid].counters;
+        if counters.has_trading_post_rules() {
+            counters.for_each_rule_in_range("trading_post_city:", "trading_post_city;", |k, v| {
+                h.bytes(k.as_bytes());
+                h.u64(v as u64);
+            });
+        }
+        h.finish()
+    }
+
     #[inline(never)]
     fn public_city_rates_player_stamp(&self, other: usize) -> (u64, u64) {
         let mut h = StampMix::new(0x7073_7461_6d70);
@@ -1980,10 +2012,14 @@ impl Game {
         } else {
             h.u64(0);
         }
+        // A city-state pays by whether it has 1, 3 or 6 Envoys, a Governor's among them.
+        // Who leads there is with the city-states an empire is Suzerain of.
+        let tier = |envoys: i64| [1, 3, 6].iter().filter(|&&step| envoys >= step).count();
         h.usize(player.envoys.len());
         for &(m, cnt) in &player.envoys {
             h.usize(m);
-            h.u64(cnt as u64);
+            h.usize(tier(cnt));
+            h.usize(tier(self.envoys_at(other, m)));
         }
         if player.mass_driver_site.is_some()
             || player.mass_driver_ore.is_some()
@@ -2003,7 +2039,6 @@ impl Game {
         }
         h.u64(0xdead_0005);
         self.stamp_works_abroad(&mut h, other);
-        h.u64(self.war_weariness_stamp(other));
         h.u64(player.bankruptcy_amenity_penalty as u64);
         h.u64(player.citizen_food_bias.to_bits());
         // Keep `city_directives.len()` in the shared stamp so `own_settings_stamp`
@@ -2011,6 +2046,8 @@ impl Game {
         // while per-city directive/lock/focus payloads live in per-city `city_sig`.
         h.usize(player.city_directives.len());
         let mut pch = StampMix::new(0x7063_7365_3031);
+        // What each city loses to it is in the city's own stamp.
+        pch.u64(self.war_weariness_stamp(other));
         pch.usize(player.city_directives.len());
         for (&cid, dir) in &player.city_directives {
             pch.u64(u64::from(cid));
@@ -2056,12 +2093,13 @@ impl Game {
             pch.u64(u64::from(cid));
             pch.u64(pwr.to_bits());
         }
-        h.usize(player.great_people.len().min(15));
-        h.usize(player.gp_claimed.len());
-        for (kind, &cnt) in &player.gp_claimed {
-            h.bytes(kind.as_bytes());
-            h.u64(cnt as u64);
+        // How many Great People came pays only the Suzerain of Antananarivo, and which were
+        // claimed pays only an empire that keeps no list of its Great Works.
+        if self.grants_city_state_unique_bonus(other, "Antananarivo") {
+            h.usize(player.great_people.len().min(15));
         }
+        h.bool(player.gp_claimed.is_empty());
+        h.u64(player.gp_claimed.get("artist").copied().unwrap_or(0) as u64);
         h.usize(player.great_work_pieces.len());
         for piece in &player.great_work_pieces {
             h.bytes(piece.kind.as_bytes());
@@ -2109,16 +2147,6 @@ impl Game {
                         h.u64(v as u64);
                     });
             }
-            if player.counters.has_trading_post_rules() {
-                player.counters.for_each_rule_in_range(
-                    "trading_post_city:",
-                    "trading_post_city;",
-                    |k, v| {
-                        h.bytes(k.as_bytes());
-                        h.u64(v as u64);
-                    },
-                );
-            }
         }
         h.u64(0xdead_0007);
 
@@ -2140,14 +2168,15 @@ impl Game {
                 h.bytes(promo.as_bytes());
             }
         }
-        // An ally's religion is in the stamp of the world. Its government and cards pay
-        // only along a Trade Route, and are in the stamp of each route it owns.
-        h.usize(player.alliances.len());
+        // An ally's religion is in the stamp of the world. What allies pay along a Trade
+        // Route, their governments and cards among it, is in the stamp of each route.
+        // Anywhere else an alliance pays only from its third level.
+        h.bool(player.alliances.is_empty());
         for (&partner, alliance) in &player.alliances {
-            h.usize(partner);
-            h.bytes(alliance.kind.as_bytes());
-            h.bool(alliance.ends > self.turn);
-            h.u64(alliance.level as i64 as u64);
+            if alliance.ends > self.turn && alliance.level >= 3 {
+                h.usize(partner);
+                h.bytes(alliance.kind.as_bytes());
+            }
         }
         (h.finish(), pch.finish())
     }
@@ -2189,6 +2218,7 @@ impl Game {
         }
         self.districts_paying_elsewhere(other, |fact| shared_h.u64(fact));
         self.cities.with_ids_for_owner(other, |cids| {
+            let weary = self.war_weariness_losses(other, cids.iter().map(|cid| &self.cities[cid]));
             shared_h.usize(cids.len());
             out_city_sigs.reserve(cids.len());
             for &cid in cids {
@@ -2260,6 +2290,7 @@ impl Game {
                 ch.u64(cache.city_tile_epoch.get(&cid).copied().unwrap_or(0));
                 self.regional_buildings_reaching(c, |fact| ch.u64(fact));
                 ch.bool(self.city_is_powered(c));
+                ch.u64(super::war_weariness::loss_of(&weary, cid) as u64);
 
                 ch.usize(c.buildings.len());
                 for &b in &c.buildings {
@@ -5849,6 +5880,9 @@ mod public_yield_tests;
 
 #[cfg(test)]
 mod kept_rates_tests;
+
+#[cfg(test)]
+mod kept_empire_tests;
 
 #[cfg(test)]
 mod kept_regions_tests;

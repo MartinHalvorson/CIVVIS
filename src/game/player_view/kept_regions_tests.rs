@@ -3,12 +3,11 @@
 
 use super::*;
 
-/// Seat 1 has a Factory and a Zoo in the first of its three cities. They reach the second
-/// and not the third.
-fn board() -> (Game, [u32; 3]) {
+/// Seat 1 has three cities on open grassland and seat 0 one, among so many city-states.
+pub(super) fn three_cities(city_states: usize) -> (Game, [u32; 3]) {
     let mut g = Game::new_with(GameOptions {
         barbarians: false,
-        ..GameOptions::new(2, 40, 24, 86_941, 200, 0)
+        ..GameOptions::new(2, 40, 24, 86_941, 200, city_states)
     });
     let everywhere: Vec<Pos> = g.map.tiles.keys().copied().collect();
     for pos in everywhere {
@@ -18,6 +17,14 @@ fn board() -> (Game, [u32; 3]) {
     }
     g.place_city(0, (8, 4), None);
     let cities = [(8, 12), (13, 12), (24, 12)].map(|at| g.place_city(1, at, None));
+    g.record_contact(0, 1);
+    (g, cities)
+}
+
+/// The first of seat 1's cities has a Factory and a Zoo. They reach the second and not the
+/// third.
+fn board() -> (Game, [u32; 3]) {
+    let (mut g, cities) = three_cities(0);
     let works = cities[0];
     let plots = g.nbrs(g.cities[&works].pos);
     for ((district, building), &plot) in [
@@ -33,16 +40,16 @@ fn board() -> (Game, [u32; 3]) {
         city.districts.insert(district, plot);
         city.buildings.push(Name::new(building));
     }
-    g.record_contact(0, 1);
     (g, cities)
 }
 
 /// The stamp of what all of seat 1's cities share and that of each city, once what is kept
 /// of them has been brought up to date and found to be what they make.
-fn stamps(g: &Game) -> (u64, Vec<u64>) {
+pub(super) fn stamps(g: &Game) -> (u64, Vec<u64>) {
     let memo = g.query_memo();
-    g.public_science_and_culture_cached(1, &LentRates::of(g));
+    let told = g.public_science_and_culture_cached(1, &LentRates::of(g));
     drop(memo);
+    assert_eq!(told, g.public_science_and_culture(1));
     let mut clean = g.clone();
     clean.board_written();
     let rates = g.query_memo.public_city_rates.borrow();
