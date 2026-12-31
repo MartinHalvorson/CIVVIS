@@ -58,10 +58,17 @@ python3 tools/recording/series_video.py TAG --series 5 --game 7 --score 3-3 --mi
 The turn box shows **Series 5 Game 7** in this example. Keep both numbers
 when a game resumes from a save. The score beside them changes at the result.
 
-For a live Global View, write `{"label":"Series 5 Game 7"}` to a file in the
-mirror's folder using the same two numbers. Set `CIVVIS_TOURNAMENT_FILE`
-to its path for the follower process. The turn box shows that label on
-the Mode row. Use a separate file per match so other tables keep their own names.
+`tools/ops/series5.sh` writes `series-label.json` beside each table's
+`table.json`, including when a game continues from a save. The live viewer
+reads the label on the Mode row of the turn box. It follows the seat through
+a link or reads the Global View in `mirror-global/runs/TAG-global`.
+The same tag prefix can appear in several series, so the launcher supplies
+both numbers.
+
+For a separate live viewer with its own label, write
+`{"label":"Series 5 Game 7"}` in the mirror's folder and set
+`CIVVIS_TOURNAMENT_FILE` to its path for that follower process. That setting
+takes precedence. Other viewers keep their own labels.
 
 `--score` is the series before the game, CIVVIS first. The second line makes only the
 first minutes, to look at. The video goes to `Desktop/Series 5` under the series' title,

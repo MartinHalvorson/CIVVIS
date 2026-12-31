@@ -42,6 +42,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from civ6_control import game_speed, live_pause, mirror_sync
 from victory_state import apply_game_result
@@ -748,6 +749,32 @@ def server_log_reason():
     return f"no reason recorded in {path}"
 
 
+def viewer_environment(run_dir):
+    """Give only this server its table's turn-box label. None inherits the
+    follower's environment, including an operator's explicit file if set."""
+    if "CIVVIS_TOURNAMENT_FILE" in os.environ:
+        return None
+    run = Path(os.path.realpath(run_dir))
+    table = run.parent
+    if run.name.endswith("-global") and table.parts[-2:] == ("mirror-global", "runs"):
+        table = table.parent.parent
+    # A seat can be reached through a link. Check both names so a copied
+    # label cannot follow another game or another part of the same game.
+    if not re.fullmatch(re.escape(table.name) + r"-(?:p[0-9]+|global)", run.name):
+        return None
+    path = table / "series-label.json"
+    try:
+        mode = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(mode, dict) or mode.get("tag") != table.name:
+        return None
+    label = mode.get("label")
+    if not isinstance(label, str) or not re.fullmatch(r"Series [1-9][0-9]* Game [1-9][0-9]*", label):
+        return None
+    return dict(os.environ, CIVVIS_TOURNAMENT_FILE=str(path))
+
+
 def start_visible_server(run_dir, players, keep_reporting=None):
     """The window the operator is actually looking at.
 
@@ -787,6 +814,7 @@ def start_visible_server(run_dir, players, keep_reporting=None):
          # it: the throwaway rebuild server in `rebuild` is never on screen.
          "--live-pause"],
         cwd=RIG, stdout=out, stderr=subprocess.STDOUT,
+        env=viewer_environment(run_dir),
         start_new_session=True,
     )
     for _ in range(60):
