@@ -359,6 +359,9 @@ impl BasicAi {
             self.deck_reads_player_income,
             queue_changed,
             &|board: &Game| {
+                if self.x_orders(board, pid) {
+                    return Some((crate::name!("religious_orders"), 1e6));
+                }
                 self.retainers_coming_garrison_bonus(
                     board,
                     pid,

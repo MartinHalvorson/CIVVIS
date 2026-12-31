@@ -1859,6 +1859,8 @@ struct TraceSample {
     /// and those fewer than half of whose cities are.
     #[serde(default)]
     spread_left: i64,
+    /// Whether Religious Orders is in the deck.
+    holds_orders: bool,
     #[serde(default)]
     unseen_majors: usize,
     #[serde(default)]
@@ -2025,6 +2027,7 @@ impl TraceSample {
                     .count()
             }),
             walled,
+            holds_orders: g.players[pid].policies.iter().any(|card| *card == "religious_orders"),
             spread_left: g
                 .units
                 .values()
@@ -11698,6 +11701,7 @@ mod tests {
             majors_following: 0,
             walled: 0,
             spread_left: 0,
+            holds_orders: false,
             unseen_majors: 0,
             short_majors: 0,
             race_techs: 0,

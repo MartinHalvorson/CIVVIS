@@ -205,6 +205,15 @@ impl AdvancedAi {
 
     /// Whether the card in the seat gives it up to the one that asks.
     fn gives_way(&self, g: &Game, now: &Outlook, deck: &Deck, pass: &Pass, claim: &Claim) -> bool {
+        if self.base.x_orders(g, now.pid) {
+            if claim.current == "religious_orders" {
+                return false;
+            }
+            if claim.card == "religious_orders" {
+                return claim.current != "simultaneum"
+                    && g.rules.policies[&claim.current].slot == "economic";
+            }
+        }
         if Self::outearns_the_claim(now, deck, claim.card, claim.current) {
             return false;
         }

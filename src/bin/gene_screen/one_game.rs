@@ -369,7 +369,7 @@ impl<'a> Table<'a> {
         }
         plan.give(&mut ai);
         if self.profile.turns != 257 {
-            ai.x_set_key(auto_arm_key(self.seed, index));
+            ai.x_set_key(auto_arm_key(self.seed, index), self.profile.turns);
         }
         if let Some(&permille) = AUTO_ARMS_OFF.get() {
             ai.set_auto_arms_off(auto_arm_key(self.seed, index), permille);

@@ -29,11 +29,18 @@ pub(crate) const X_FACTORS: &[&[&str]] = &[
     // that exist and are off at this table: Spies that wait for a launch steal Eurekas, and
     // the road to Rocketry is walked in the order its Eurekas land.
     &["boost_all", "spies_steal", "road_order"],
+    // Religious Orders (+50% on every spread abroad) keeps a seat from the first spreader
+    // on. It adds no yield, so the review of the deck prices it at nothing: the filmed
+    // Religion seats held it on 17 of 49, 24 of 86 and 30 of 76 turns.
+    &["orders_hold"],
 ];
+/// The factor that `--turns 259` draws, alone.
+pub(crate) const X_ORDERS: usize = 7;
 
 impl AdvancedAi {
-    pub fn x_set_key(&mut self, key: u64) {
+    pub fn x_set_key(&mut self, key: u64, turns: u32) {
         self.base.x_key = Some(key);
+        self.base.x_only = (turns == 259).then_some(X_ORDERS);
         if self.x_set("spies_steal") {
             self.enable_racer_spies_steal_while_they_wait();
         }
@@ -230,7 +237,23 @@ impl AdvancedAi {
 }
 
 impl BasicAi {
+    /// Whether this founder drew Religious Orders for good and has charges to spend.
+    pub(crate) fn x_orders(&self, g: &Game, pid: usize) -> bool {
+        self.x_level(X_ORDERS).is_some()
+            && g.players[pid].religion.is_some()
+            && g.player_unit_ids(pid)
+                .iter()
+                .map(|uid| &g.units[uid])
+                .filter(|unit| matches!(unit.kind.as_str(), "apostle" | "missionary"))
+                .map(|unit| unit.charges)
+                .sum::<i32>()
+                >= 3
+    }
+
     pub(crate) fn x_level(&self, factor: usize) -> Option<&'static str> {
+        if self.x_only.is_some_and(|only| only != factor) {
+            return None;
+        }
         let mut h = self.x_key? ^ 0x51_7C_C1_B7;
         for byte in format!("fac{factor}").bytes() {
             h = (h ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3);
