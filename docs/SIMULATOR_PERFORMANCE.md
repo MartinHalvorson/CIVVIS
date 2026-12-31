@@ -6507,6 +6507,7 @@ flat maps and on the globe, line for line.
 | whether a land road exists is asked of the kept land areas first (#13245) | -0.54% |
 | ground without a way out is searched once, a unit's two strengths come from one question (#13433) | -0.53% |
 | what an empire's government and Wonders give is asked once (#13273) | -0.53% |
+| an empire's Luxuries and the plots that may pay Amenities are kept with its land (#13472) | -0.50% |
 | a view changes in place when a city is founded or captured (#13228) | -0.5% |
 | demand for Power reads only the buildings that need some (#13235) | -0.47% |
 | what a city's citizens can work is kept until its ground changes (#13412) | -0.44% |
@@ -6555,6 +6556,11 @@ The first two were built and played the same; the others were only counted.
 - Whole roads kept for any board where the ground, the rules and the unit are the same:
   4,102 of 58,739 searches, but only 4% of the tiles looked at. Searches that find
   nothing look at 12% of them, and closed ground is what is kept now (#13433).
+- A rival's kept numbers on a view, city by city (#13470): +0.13%, of which 0.23% is the
+  copy of a `Game` that grew past 8,192 bytes. A rival's city on a view lists its center
+  alone, so working it out costs about 9,000 instructions and checking it 4,000. With
+  it, 2 of 120 random games played with the checks on met a stale number, and without
+  it none more than before; four checked late games had not shown it.
 
 ⚠ A kept answer that is compared before each use pays only if it is dear and seldom
 thrown out. The list of tiles a city can work (#13412) cost 0.46% at first and saves
