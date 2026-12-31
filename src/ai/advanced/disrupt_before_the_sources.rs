@@ -86,8 +86,10 @@ impl AdvancedAi {
     /// raised a green Spy's long odds before Mars. The common step was
     /// 25.4% to 49.6%. Once Mars lands the expedition can beat that delay.
     /// Check this before the seen-pad order as well as the training step.
-    /// Falling behind on our own victory plan says nothing about when this
-    /// rival will reach Mars. Keep using their launches and the Spy's menu.
+    /// A seat far behind on its own plan can still afford that preparation
+    /// at the satellite stage. Keep its immediate response from the Moon
+    /// landing on. In Series 5 Game 6 the rival launched four turns after
+    /// the second Spy arrived, too soon to prepare and then disrupt.
     pub(super) fn spy_prepares_before_mars(&self, g: &Game, spy: u32, legal: &[Action]) -> bool {
         if !self.disrupt_before_the_sources_active(g) || !g.victory_conditions.science {
             return false;
@@ -117,6 +119,9 @@ impl AdvancedAi {
             return false;
         };
         let completed = &g.players[city.owner].science_projects;
+        if self.lane_lost && completed.contains("launch_moon_landing") {
+            return false;
+        }
         let offered = |kind: &str, pos| {
             legal.iter().any(|action| {
                 matches!(action, Action::SpyMission { spy: id, mission, target }
@@ -437,23 +442,26 @@ mod tests {
     }
 
     #[test]
-    fn a_spy_still_prepares_when_its_own_victory_plan_has_fallen_behind() {
-        // Series 5 Game 6. The first spy sent here on turn 131 and its
-        // replacement on turn 137 both died at 25.4 percent. The rival
-        // had a satellite, then the Moon landing. Sources cost no more
-        // time than one attempt and were certain on both menus.
+    fn a_trailing_seat_can_still_prepare_before_the_moon() {
+        // Series 5 Game 6. At the same Spaceport on turns 131 and 137,
+        // two rookies each had a 25.4 percent chance. Only the first
+        // had time to prepare. The expedition took off on turn 141.
         for seen in [false, true] {
-            for moon in [false, true] {
+            for (behind, moon, expected) in [
+                (true, false, "gain_sources"),
+                (true, true, "disrupt_rocketry"),
+                (false, true, "gain_sources"),
+            ] {
                 let (mut g, spy, mut ai) = quoted_pad();
                 ai.seen_pad_starts_the_denial = seen;
-                ai.lane_lost = true;
+                ai.lane_lost = behind;
                 if moon {
                     g.players[1]
                         .science_projects
                         .insert("launch_moon_landing".into());
                 }
                 ai.advanced_spies(&mut g, 0, &conquest_on(1));
-                assert_eq!(mission(&g, spy).as_deref(), Some("gain_sources"));
+                assert_eq!(mission(&g, spy).as_deref(), Some(expected));
             }
         }
     }
