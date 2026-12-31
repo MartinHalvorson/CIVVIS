@@ -185,6 +185,25 @@ impl AdvancedAi {
         self.retarget(VictoryTarget::Domination);
     }
 
+    /// The victory the points are turned on. In a duel the one a stalled conquest
+    /// takes there ([`Self::stalled_duel_lane`]). Else Science: named at turn 75 of
+    /// 250 it won 23 of 100 six-player games with every victory open, 32 with
+    /// Diplomacy closed and 36 with Religion closed too (160, 120 and 120 seats),
+    /// where the seat that never turned won 3 to 5. Diplomacy won 22 where it is
+    /// open, Culture 8, 3 and 0.
+    fn points_victory(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+        let open = |victory: &VictoryTarget| g.victory_conditions.is_enabled(victory.as_str());
+        self.stalled_duel_lane(g, pid).filter(open).or_else(|| {
+            [
+                VictoryTarget::Science,
+                VictoryTarget::Diplomacy,
+                VictoryTarget::Culture,
+            ]
+            .into_iter()
+            .find(open)
+        })
+    }
+
     /// EXPERIMENT: from the knob's turn the seat leaves the count for a victory.
     pub(super) fn turn_to_a_victory(&mut self, g: &Game, pid: usize) {
         let Some((share, lane)) = self.points_turn else {
@@ -209,6 +228,7 @@ impl AdvancedAi {
             's' => Some(VictoryTarget::Science),
             'c' => Some(VictoryTarget::Culture),
             'd' => Some(VictoryTarget::Diplomacy),
+            'r' => self.points_victory(g, pid),
             _ => Self::victory_clocks(g, pid)
                 .into_iter()
                 .filter(|road| {

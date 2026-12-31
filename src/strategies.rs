@@ -576,7 +576,7 @@ impl Named<'_> {
             if tag.is_empty() {
                 continue;
             }
-            // EXPERIMENT: `turn-<online turn>-<s|c|d|n>`.
+            // EXPERIMENT: `turn-<online turn>-<s|c|d|n|r>`.
             if let Some((at, lane)) = tag.strip_prefix("turn-").and_then(|t| t.split_once('-')) {
                 let at: f64 = at.parse().map_err(|_| format!("no turn {tag}"))?;
                 points_turn = lane.chars().next().map(|lane| (at / 250.0, lane));
