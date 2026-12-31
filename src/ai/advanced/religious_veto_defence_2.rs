@@ -53,14 +53,35 @@ impl AdvancedAi {
         self.religious_veto_defence || self.religious_veto_defence_2
     }
 
-    /// Whether `religious-veto-defence-2` opens the counterweight defense to
-    /// this seat's non-Religion lane because a rival religion has engaged our
-    /// veto (`stake >= RELIGIOUS_VETO_STAKE_FLOOR`).
-    pub(crate) fn religious_veto_v2_counterweight_lane(&self, g: &Game, pid: usize) -> bool {
+    /// The same lanes use the veto for purchases and for each later charge.
+    pub(super) fn veto_counterweight_enabled(&self, g: &Game) -> bool {
         self.religious_veto_defence_2
             && g.victory_conditions.religious
             && self.active_victory_target(g) != Some(VictoryTarget::Religion)
-            && self.religious_veto_engaged(g, pid).is_some()
+    }
+
+    pub(super) fn religious_veto_v2_counterweight_lane(&self, g: &Game, pid: usize) -> bool {
+        self.veto_counterweight_enabled(g) && self.religious_veto_engaged(g, pid).is_some()
+    }
+
+    /// World Rankings counts unnamed converts too. The veto scores the
+    /// defending seat separately and the founder need not convert itself.
+    /// Remove each from the numerator only if it follows this faith.
+    pub(super) fn public_conversions_elsewhere(
+        &self,
+        g: &Game,
+        pid: usize,
+        founder: usize,
+        faith: &str,
+    ) -> Option<(usize, usize)> {
+        if !self.religious_veto_defence_2 || !g.victory_conditions.religious || founder == pid {
+            return None;
+        }
+        let (converted, living) = g.religious_conversion_from_host(founder)?;
+        let others = living.checked_sub(2)?;
+        let excluded = usize::from(g.civ_follows_religion(pid, faith))
+            + usize::from(g.civ_follows_religion(founder, faith));
+        Some((converted.saturating_sub(excluded).min(others), others))
     }
 
     /// Active home patrol and interception for an idle Inquisitor under

@@ -974,3 +974,27 @@ fn a_world_played_to_its_last_civ_tells_the_survivor_that_it_is() {
         "its city is still to take"
     );
 }
+
+/// No rule reads what a city-state makes, so a view does not work it out. It still says
+/// that it holds not all of its cities.
+#[test]
+fn a_view_rates_the_civilizations_it_has_met_and_no_city_state() {
+    let mut game = Game::new_full(2, 40, 24, 86_943, 200, 1, false);
+    let state = game.players.iter().position(|p| p.is_city_state()).unwrap();
+    for pid in [1, state] {
+        if game.player_city_ids(pid).is_empty() {
+            let settler = game.player_unit_ids(pid)[0];
+            game.found_city_for(pid, game.units[&settler].pos, None);
+        }
+        game.record_contact(0, pid);
+        assert!(game.public_science_and_culture(pid).0 > 0.0);
+    }
+    let view = game.player_decision_view(0);
+    assert_eq!(view.yield_correction(state), Some(Yields::default()));
+    let unseen = view.yield_correction(1).unwrap();
+    let (science, culture) = game.public_science_and_culture(1);
+    let (known_science, known_culture) = view.public_science_and_culture(1);
+    assert!(unseen.science > 0.0);
+    assert_eq!(unseen.science, science - known_science);
+    assert_eq!(unseen.culture, culture - known_culture);
+}

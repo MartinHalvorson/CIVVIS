@@ -983,6 +983,158 @@ fn atomic_censorship_slots_proactively_without_private_rival_civics() {
         .is_empty());
 }
 
+/// Canada sent a Trader to Egypt on turn 88 of Deity 030424Z. Egypt had
+/// 6 of 49 visitors, 160 domestic tourists and 268 Tourism. The route was
+/// still active at Egypt's Culture victory on turn 111.
+fn canada_and_egypt() -> (Game, AdvancedAi) {
+    let mut g = board();
+    g.world_era = 3;
+    g.turn = 88;
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.get_mut(&0).unwrap().domestic_tourists = Some(7);
+    stats.get_mut(&2).unwrap().domestic_tourists = Some(48);
+    let egypt = stats.get_mut(&1).unwrap();
+    egypt.foreign_tourists = Some(6);
+    egypt.domestic_tourists = Some(160);
+    egypt.culture_tourists_required = Some(49);
+    egypt.culture_turns_to_victory = Some(-1.0);
+    Arc::make_mut(&mut g.observed_tourism_per_turn).insert(1, 268.0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.culture_reads_the_engine_clock = true;
+    (g, ai)
+}
+
+#[test]
+fn a_trader_can_avoid_a_runaway_before_the_engine_has_a_finish_date() {
+    let (mut g, ai) = canada_and_egypt();
+    let origin = g.player_city_ids(0)[0];
+    let egypt = g.player_city_ids(1)[0];
+    let alternative = g.player_city_ids(2)[0];
+    let menu = Arc::make_mut(&mut g.observed_route_options);
+    for (dest, gold) in [(egypt, 12.0), (alternative, 10.0)] {
+        menu.insert(
+            (origin, dest),
+            crate::rules::Yields {
+                gold,
+                production: 1.0,
+                ..Default::default()
+            },
+        );
+    }
+    let choose = |ai: &AdvancedAi, g: &Game| {
+        ai.best_trade_route_destination(g, 0, origin, GrandStrategy::Diplomacy)
+            .unwrap()
+            .1
+    };
+    let mut off = ai.clone();
+    off.culture_reads_the_engine_clock = false;
+    assert_eq!(choose(&off, &g), egypt);
+    assert_eq!(choose(&ai, &g), alternative);
+    assert_eq!(ai.culture_open_borders_threats(&g, 0), BTreeSet::from([1]));
+    assert!(ai.is_culture_open_borders_threat(&g, 0, 1));
+    assert!(!off.is_culture_open_borders_threat(&g, 0, 1));
+    assert!(ai.culture_leader_bars_pact(&g, 0, 1));
+    assert!(!off.culture_leader_bars_pact(&g, 0, 1));
+    // Other responses still read the ordinary pressure.
+    assert_eq!(ai.rival_culture_pressures(&g)[&1], 12);
+    assert!(ai.culture_trade_threats(&g, 0).is_empty());
+    assert_eq!(ai.culture_defense_urgency(&g, 0), 0.0);
+    assert!(ai.culture_route_bonus(&g, 0, 1, GrandStrategy::Culture) > 0.0);
+    Arc::make_mut(&mut g.observed_route_options).remove(&(origin, alternative));
+    assert_eq!(choose(&ai, &g), egypt, "the only route remains usable");
+}
+
+#[test]
+fn detouring_around_egypt_keeps_the_treasury_solvent() {
+    let (mut g, ai) = canada_and_egypt();
+    g.players[0].gold = 0.0;
+    g.players[0].gold_per_turn = -9.3;
+    let origin = g.player_city_ids(0)[0];
+    let egypt = g.player_city_ids(1)[0];
+    let cardiff = g.player_city_ids(2)[0];
+    g.players[2].is_minor = true;
+    let home = g.found_city_for(0, (14, 10), None);
+    let menu = Arc::make_mut(&mut g.observed_route_options);
+    for (dest, gold, production) in [(egypt, 12.0, 1.0), (cardiff, 13.0, 0.0), (home, 0.0, 8.0)] {
+        menu.insert(
+            (origin, dest),
+            crate::rules::Yields {
+                gold,
+                production,
+                ..Default::default()
+            },
+        );
+    }
+    let detour = |g: &Game| {
+        ai.solvent_route_past_culture_leader(g, 0, origin, GrandStrategy::Expansion)
+            .map(|(_, city)| city)
+    };
+    assert_eq!(detour(&g), Some(cardiff));
+    let refused = (g.cities[&origin].pos, g.cities[&cardiff].pos);
+    Arc::make_mut(&mut g.blocked_trade_routes).insert(refused);
+    assert_eq!(detour(&g), Some(egypt));
+    g.players[0].gold = 10.0;
+    assert_eq!(detour(&g), None);
+    g.players[0].gold = 0.0;
+    Arc::make_mut(&mut g.observed_route_options).remove(&(origin, egypt));
+    assert_eq!(detour(&g), None);
+}
+
+#[test]
+fn early_tourism_defense_requires_an_observed_lead_and_a_real_opponent() {
+    let (g, ai) = canada_and_egypt();
+    let guarded = |ai: &AdvancedAi, g: &Game| {
+        let route = ai.culture_route_bonus(g, 0, 1, GrandStrategy::Science) < 0.0;
+        assert_eq!(route, ai.is_culture_open_borders_threat(g, 0, 1));
+        assert_eq!(route, ai.culture_open_borders_threats(g, 0).contains(&1));
+        route
+    };
+    assert!(guarded(&ai, &g));
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!guarded(&frozen, &g));
+    assert!(!guarded(&AdvancedAi::legacy(), &g));
+    let changes: [fn(&mut Game); 7] = [
+        |g| g.world_era = 2,
+        |g| g.victory_conditions.culture = false,
+        |g| g.players[1].alive = false,
+        |g| g.players[1].is_minor = true,
+        |g| {
+            g.players[0].met.remove(&1);
+        },
+        |g| {
+            g.players[0].team = Some(1);
+            g.players[1].team = Some(1);
+        },
+        |g| {
+            Arc::make_mut(&mut g.observed_tourism_per_turn).remove(&1);
+        },
+    ];
+    for change in changes {
+        let mut quiet = g.clone();
+        change(&mut quiet);
+        assert!(!guarded(&ai, &quiet));
+    }
+    for (foreign, domestic, required, eta) in [
+        (5, 160, Some(49), Some(-1.0)),
+        (6, 95, Some(49), Some(-1.0)),
+        (6, 160, Some(80), Some(-1.0)),
+        (6, 160, Some(16), Some(-1.0)),
+        (6, 160, None, Some(-1.0)),
+        (6, 160, Some(49), None),
+    ] {
+        let mut quiet = g.clone();
+        let rival = Arc::make_mut(&mut quiet.observed_public_empire_stats)
+            .get_mut(&1)
+            .unwrap();
+        rival.foreign_tourists = Some(foreign);
+        rival.domestic_tourists = Some(domestic);
+        rival.culture_tourists_required = required;
+        rival.culture_turns_to_victory = eta;
+        assert!(!guarded(&ai, &quiet));
+    }
+}
+
 #[test]
 fn culture_open_borders_hygiene_follows_industrial_thresholds() {
     let mut g = board();
