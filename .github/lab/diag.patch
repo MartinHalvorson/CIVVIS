@@ -1,94 +1,45 @@
 diff --git a/src/game/trade_routes/range.rs b/src/game/trade_routes/range.rs
-index 3c9eba4..874ee6a 100644
+index 8229b3e..df7c75b 100644
 --- a/src/game/trade_routes/range.rs
 +++ b/src/game/trade_routes/range.rs
-@@ -88,6 +88,8 @@ pub(in crate::game) struct Way {
- /// The cities a Trader reaches, each with the way there.
- type TradeWays = Arc<BTreeMap<Pos, Way>>;
- 
-+thread_local!(static DIAG_TRAIL: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) });
-+
- /// By tile index, the tiles that tunnels lead to from there.
- type Trips = BTreeMap<usize, Vec<usize>>;
- 
-@@ -109,6 +111,7 @@ pub(in crate::game) struct TradeReaches {
-     least: Vec<[u8; 2]>,
-     /// By player and origin: the range it was worked out for, and the cities.
-     kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>,
-+    shadow: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays, Vec<u32>)>,
- }
- 
- impl Game {
-@@ -157,10 +160,12 @@ impl Game {
-             to_a_city,
-             least,
-             kept,
-+            shadow,
-             ..
-         } = &mut *reaches;
-         if let Some((of, cities)) = kept.get(&(pid, origin)) {
-             if *of == range {
-+                eprintln!("TR hit");
-                 return Arc::clone(cities);
-             }
-         }
-@@ -172,6 +177,16 @@ impl Game {
-         }
-         let cities = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
-         let cities = Arc::new(cities);
-+        let mut stood = DIAG_TRAIL.with(|t| std::mem::take(&mut *t.borrow_mut()));
-+        let walked = stood.len();
-+        stood.sort_unstable();
-+        stood.dedup();
-+        match shadow.get(&(pid, origin)) {
-+            Some((of, was, _)) if *of == range => eprintln!("TR spared same {} tiles {} walked {walked} posts {}", *was == cities, stood.len(), range.posts.len()),
-+            Some(_) => eprintln!("TR range tiles {} walked {walked}", stood.len()),
-+            None => eprintln!("TR search tiles {} walked {walked} posts {}", stood.len(), range.posts.len()),
-+        }
-+        shadow.insert((pid, origin), (range.clone(), Arc::clone(&cities), stood));
-         kept.insert((pid, origin), (range, Arc::clone(&cities)));
-         cities
-     }
-@@ -357,14 +372,17 @@ impl Game {
-             to_a_city,
-             least,
-             kept,
-+            shadow,
-         } = reaches;
-         let written = tiles.single_writes_since_state(*state);
-         if ground.len() == tiles.len() && written.is_some_and(|written| written.is_empty()) {
-             return;
-         }
-+        let mut changed: Vec<(u32, u8, u8)> = Vec::new();
-         let mut read = |index: usize, ground: &mut Vec<u8>| {
-             let found = self.trade_ground(index);
-             if ground[index] != found {
-+                changed.push((index as u32, ground[index], found));
-                 if (ground[index] ^ found) & CITY != 0 {
-                     to_a_city.clear();
-                 }
-@@ -387,6 +405,16 @@ impl Game {
-                 }
-             }
-         }
-+        if !changed.is_empty() {
-+            let cost_only = changed.iter().all(|(_, a, b)| (a ^ b) & (CITY | WATER | MEETS | OPEN | PORTAL) == 0);
-+            let before = shadow.len();
-+            if cost_only {
-+                shadow.retain(|_, (_, _, stood)| changed.iter().all(|(at, ..)| stood.binary_search(at).is_err()));
-+            } else {
-+                shadow.clear();
-+            }
-+            eprintln!("TR change {} cost-only {cost_only} held {before} left {}", changed.len().min(9999), shadow.len());
-+        }
-         *state = tiles.state_id();
-         let now = self.tunnels();
-         if now.as_ref().map(Arc::as_ptr) != tunnels.as_ref().map(Arc::as_ptr) {
-@@ -635,6 +663,7 @@ impl Game {
+@@ -563,6 +563,7 @@ impl Game {
+         let mut here = Vec::new();
+         let mut in_turn: Vec<u64> = Vec::new();
+         let mut spent = 0;
++        let mut last_found = 0usize;
+         while piles.iter().any(|pile| !pile.is_empty()) {
+             here.clear();
+             std::mem::swap(&mut here, &mut piles[spent % (DEAREST + 1)]);
+@@ -583,6 +584,7 @@ impl Game {
+                     cities
+                         .entry(tiles.values().as_slice()[stands].pos)
+                         .or_insert_with(|| {
++                            last_found = trail.len();
+                             let steps = way_back(&trail, stood);
+                             let pos = |&at: &u32| tiles.values().as_slice()[at as usize].pos;
+                             Way {
+@@ -650,6 +652,24 @@ impl Game {
              }
              spent += 1;
          }
-+        DIAG_TRAIL.with(|t| t.borrow_mut().extend(trail.iter().map(|(at, _)| *at)));
++        let furthest = i32::from(range.water.unwrap_or(0).max(LAND_RANGE));
++        let origin_pos = tiles.values().as_slice()[origin].pos;
++        let mut reached = vec![origin_pos];
++        let mut left: Vec<Pos> = range.posts.iter().map(|id| self.cities[id].pos).collect();
++        let mut asked = 0;
++        while asked < reached.len() {
++            let from = reached[asked];
++            asked += 1;
++            left.retain(|&post| {
++                let near = self.wdist(from, post) <= furthest;
++                if near { reached.push(post); }
++                !near
++            });
++        }
++        let within = |city: &City| city.pos != origin_pos && reached.iter().any(|&from| self.wdist(from, city.pos) <= furthest);
++        let could = self.cities.values().filter(|city| within(city)).count();
++        let pops: usize = trail.len();
++        eprintln!("TS found {} could {could} all {} walked {pops} last {last_found} trips {} turn {} sails {} posts {}", cities.len(), self.cities.len() - 1, trips.len(), self.turn, range.water.is_some(), range.posts.len());
          cities
      }
  }
