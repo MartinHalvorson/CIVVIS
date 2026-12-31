@@ -290,6 +290,8 @@ can decline an order.
 Macedon won Game 12 by Science on turn 173, extending RHAI's lead to 7–5.
 The game ran without a reload. The camera froze for 11 seconds on turn 1.
 The video identifies the two Warrior orders from Japan and Inca in that gap.
+On turn 111, it also marks two Scottish Builder moves during a
+1.43-second gap between frames.
 
 On turn 151, Congress returned control to Sumeria and Rome after they had
 played. Civ VI refused four unit orders and two city strikes. It reported
