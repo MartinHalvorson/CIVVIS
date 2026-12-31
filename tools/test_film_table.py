@@ -94,7 +94,8 @@ class FilmTableTest(unittest.TestCase):
 
     def test_a_game_that_cannot_be_filmed_does_not_start(self):
         started = self.root / "started"
-        command = ["g1", "--films", str(self.root / "films"), "--", sys.executable, "-c",
+        # --stay: a test never makes a screen on the computer it runs on.
+        command = ["g1", "--films", str(self.root / "films"), "--stay", "--runs", str(self.root), "--", sys.executable, "-c",
                    f"open({str(started)!r}, 'w')", "--watch"]
         with mock.patch.multiple(film_table, recorder=lambda _: self.program, game_pid=lambda: None):
             with mock.patch.dict(os.environ, FILM_CHECK="6"):
@@ -103,6 +104,42 @@ class FilmTableTest(unittest.TestCase):
             self.assertFalse(started.exists())
             self.assertEqual(film_table.main(command[:3] + ["--room-gb", "0"] + command[3:]), 0)
         self.assertTrue(started.exists())
+
+    def test_the_window_may_move_only_once_a_turn_is_played_and_the_screen_goes_with_the_film(self):
+        heard = self.root / "heard"
+        # Stands in for film_display.m: writes what it is told and ends with its standard input or on SIGTERM.
+        stand_in = [sys.executable, "-c", f"import sys\nfor line in sys.stdin: open({str(heard)!r}, 'a').write(line)"]
+        run = self.root / "run"
+        run.mkdir()
+        screen = film_table.Screen(stand_in, self.out / "screen.log", lambda: film_table.in_play(run))
+        self.addCleanup(screen.close)
+        screen.look()
+        (run / "events.jsonl").write_text('{"kind":"seat_watch_armed"}\n')
+        screen.look()
+        self.assertFalse(screen.told)
+        (run / "events.jsonl").write_text('{"kind":"seat_watch_armed"}\n{"kind":"watch_seat_begin","turn":1}\n')
+        film_table.play(self.table(), self.program, self.out, find=lambda: 41, pause=.01, after=0, screen=screen)
+        self.assertTrue(screen.told)
+        self.assertIsNotNone(screen.on.poll())
+
+    def test_a_computer_without_the_screen_films_as_before(self):
+        for command in ([str(self.root / "missing")], [sys.executable, "-c", "raise SystemExit(1)"]):
+            screen = film_table.Screen(command, self.out / "screen.log")
+            if screen.on is not None:
+                screen.on.wait(30)
+            self.assertEqual(film_table.play(self.table(3), self.program, self.out, find=lambda: 41, pause=.01, after=0, screen=screen), 3)
+            self.assertIsNone(screen.on)
+
+    def test_the_games_own_logs_of_this_table_are_kept_with_its_run(self):
+        logs, run = self.root / "Logs", self.root / "run"
+        logs.mkdir()
+        for name, at in (("City_BuildQueue", 200), ("CombatLog", 50), ("AI_Tactical", 200)):
+            (logs / f"{name}.csv").write_text(name)
+            os.utime(logs / f"{name}.csv", (at, at))
+        self.assertEqual(film_table.keep_logs(run, 100, logs), 0)
+        run.mkdir()
+        self.assertEqual(film_table.keep_logs(run, 100, logs), 1)
+        self.assertEqual([p.name for p in (run / "game-logs").iterdir()], ["City_BuildQueue.csv"])
 
     def test_a_table_with_its_cover_on_is_refused(self):
         with self.assertRaises(SystemExit):
