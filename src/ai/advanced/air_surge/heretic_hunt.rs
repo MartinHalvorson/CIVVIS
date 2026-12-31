@@ -239,7 +239,7 @@ impl AdvancedAi {
                             break;
                         }
                         let hp = f64::from(cur.hp);
-                        if super::super::battle_planner::strike_danger(g, pid, step, uid)
+                        if self.danger_field(g, pid, true).danger(step, uid)
                             >= hp * HUNTER_DANGER_SHARE
                         {
                             break;

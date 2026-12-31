@@ -120,6 +120,20 @@ impl AmenityNames {
         })
     }
 
+    /// The effects by which a policy card pays Amenities.
+    fn paid_by_cards(&self) -> [Name; 8] {
+        [
+            self.city_amenities,
+            self.stadium_amenity,
+            self.large_city_amenity,
+            self.amenity_at_1_district,
+            self.garrison_amenity,
+            self.amenity_at_2_districts,
+            self.amenity_at_3_districts,
+            self.governor_amenity,
+        ]
+    }
+
     /// `Resources.Happiness` is 6 on these three rows and 4 on every other
     /// luxury.
     fn serves_six_cities(&self, luxury: Name) -> bool {
@@ -289,6 +303,31 @@ impl Game {
         }
         player.governor_roster.iter().find_map(|(&name, state)| {
             (state.city == Some(cid) && self.turn >= state.disabled_until).then_some(name)
+        })
+    }
+
+    /// What the empire's buildings pay `city` for the Governor established there.
+    ///
+    /// The Audience Chamber: `GOV_TALL_HOUSING_BUFF` and `GOV_TALL_AMENITY_BUFF` go to
+    /// all of the player's cities (`COLLECTION_PLAYER_CITIES`) that have a Governor
+    /// (`CITY_HAS_GOVERNOR_REQUIREMENTS`), not only to the one with the Plaza.
+    pub(super) fn paid_to_a_governed_city(&self, city: &City, effect: Name) -> f64 {
+        if self.city_governor_titles(city) == 0 {
+            return 0.0;
+        }
+        self.cities.with_ids_for_owner(city.owner, |ids| {
+            ids.iter()
+                // A projected city may hold a building the stored one does not.
+                .map(|id| {
+                    if *id == city.id {
+                        city
+                    } else {
+                        &self.cities[id]
+                    }
+                })
+                .filter(|source| !source.buildings.is_empty())
+                .map(|source| self.city_building_effect(source, effect))
+                .fold(0.0, |all, one| all + one)
         })
     }
 
@@ -1150,6 +1189,23 @@ impl Game {
         self.rules
             .parameters
             .happiness_at(self.city_amenity_surplus(city))
+    }
+
+    /// The policy effects that move a city's yields only through the count of
+    /// its Amenities.
+    pub(crate) fn effects_on_amenities_alone() -> [Name; 8] {
+        AmenityNames::get().paid_by_cards()
+    }
+
+    /// Whether a city's yields and its growth are the same at two surpluses of
+    /// Amenities: on one row of `Happinesses`, and on one side of each limit
+    /// that something asks about besides (growth in the citizens' plan, the
+    /// Euphoric cities of a government, Anacaona's Gold).
+    pub(crate) fn yields_alike_at(&self, one: i64, other: i64) -> bool {
+        const LIMITS: [i64; 4] = [-2, 3, 5, super::city::EUPHORIC_AMENITIES];
+        let row = |surplus| std::ptr::from_ref(self.rules.parameters.happiness_at(surplus));
+        let side = |limit: &i64| (one >= *limit) == (other >= *limit);
+        one == other || (row(one) == row(other) && LIMITS.iter().all(side))
     }
 
     pub(super) fn amenity_yield_mult(&self, city: &City) -> f64 {

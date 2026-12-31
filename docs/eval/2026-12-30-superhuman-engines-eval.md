@@ -8,8 +8,8 @@
 - `victory-clock-critical-path` (`src/ai/advanced/victory_clock_critical_path.rs`)
 - `simultaneous-turn-initiative` (`src/ai/advanced/simultaneous_initiative.rs`)
 
-Before promoting any of them into `deploy/`, each rule was evaluated across three
-calibrated arenas: whole 250-turn six-player Deity Science games against five
+The exploratory screens used three settings. They included 250-turn
+six-player Deity Science games against five
 live-combat RHAI chairs (`rhai-5-live-science`, 64 paired maps, seeds
 `92100000..92100063`), two-player Deity Pangaea Domination duels against a
 handicapped RHAI rival (`deity-duel-domination`, 64 paired maps, seeds
@@ -97,17 +97,33 @@ Re-testing the **post-tuning compound bundle** (`siege-assault-turn-solver` +
   with cities lost at t100 **-0.02** (`0.38 -> 0.36`) and win rate statistically
   neutral on the peaceful Science lane (`53.1%` vs `54.7%`, `z = -0.38`).
 
-## 4. Deployment decisions
+## 4. What these games support
 
-- **`deploy/large-table-force-on.txt` (8+ player tables & Series 5):** promote
-  all four positive ten-seat rules — `simultaneous-turn-initiative`,
+Keep the five rules opt-in. The tactical pair took more cities, but won
+34 of 64 Science games against 35 for the baseline. The second Science run
+reused the original maps. The 480 CPL seats shared 48 games, and the largest
+positive win statistic for any of these rules was z = 0.84. Neither the
+individual rules nor the pair have the required win confirmation.
+
+The Hot Seat and large-table defaults therefore return to the lists before
+#13108. The four sequential rules remain available on the live screen.
+Before enabling a rule by default, use the [paired confirmation procedure](../DEITY_GENE_SCREEN.md)
+on fresh maps for both `rhai-5-live-whole` and `rhai-5-live-science`.
+Each affected shape needs two blocks of at least 150 maps and a
+`confirmed-helps` result. Check simultaneous initiative on a simultaneous
+table as well, since a sequential turn cannot exercise that rule.
+
+### Original deployment in #13108 (superseded)
+
+- **`deploy/large-table-force-on.txt` (8+ player tables & Series 5):** enabled
+  four ten-seat rules — `simultaneous-turn-initiative`,
   `timing-push-upgrade-wave`, `siege-assault-turn-solver`, and
   `magnus-chop-and-cluster-diamonds`.
-- **`deploy/hotseat-force-on.txt` (Hot Seat & Single Player):** promote the
-  verified super-additive tactical pair `siege-assault-turn-solver` and
+- **`deploy/hotseat-force-on.txt` (Hot Seat & Single Player):** enabled the
+  tactical pair `siege-assault-turn-solver` and
   `timing-push-upgrade-wave`.
 - **`deploy/live-screen-rules.txt` (six-player live Civ 6 ladder A/B menu):**
-  register `siege-assault-turn-solver`, `timing-push-upgrade-wave`,
+  registered `siege-assault-turn-solver`, `timing-push-upgrade-wave`,
   `magnus-chop-and-cluster-diamonds`, and the tuned
   `victory-clock-critical-path` with their exact decision categories so live
   Deity games measure each rule orthogonally before six-player `live-force-on`

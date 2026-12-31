@@ -3319,7 +3319,7 @@ fn modded_unit_names_avoid_unique_suffix_collisions_and_stand_ins_cover_all_comb
         ("PROMOTION_CLASS_AIR_BOMBER", 85.0, 0.0, "bomber"),
     ] {
         assert_eq!(
-            stand_ins::of_class(&rules, class, combat, ranged),
+            stand_ins::of_class(&rules, class, combat, ranged, None),
             Some(expected),
             "{class}"
         );
@@ -3846,20 +3846,20 @@ fn modded_policy_prefix_does_not_alias_stock_policy() {
 fn stand_ins_match_siege_bombard_ranged_cavalry_and_melee_with_shot() {
     let rules = crate::rules::Rules::shipped();
     assert_eq!(
-        stand_ins::of_class(&rules, "PROMOTION_CLASS_SIEGE", 25.0, 35.0),
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_SIEGE", 25.0, 35.0, None),
         Some("catapult"),
         "low-bombard siege unit must not collapse to rocket_artillery"
     );
     assert_eq!(
-        stand_ins::of_class(&rules, "PROMOTION_CLASS_AIR_BOMBER", 0.0, 85.0),
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_AIR_BOMBER", 0.0, 85.0, None),
         Some("bomber")
     );
     assert_eq!(
-        stand_ins::of_class(&rules, "PROMOTION_CLASS_RANGED_CAVALRY", 15.0, 25.0),
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_RANGED_CAVALRY", 15.0, 25.0, None),
         Some("saka_horse_archer")
     );
     assert_eq!(
-        stand_ins::of_class(&rules, "PROMOTION_CLASS_MELEE", 35.0, 25.0),
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_MELEE", 35.0, 25.0, None),
         Some("swordsman"),
         "melee unit with modded ranged attack must compare combat strength, not 0.0"
     );

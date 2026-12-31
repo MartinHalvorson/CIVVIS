@@ -101,14 +101,23 @@ impl Game {
         if !self.players[city.owner].is_major() {
             return 0.0;
         }
-        city.buildings
-            .iter()
-            .filter(|building| {
-                !city.pillaged_buildings.contains(*building)
-                    && self.building_district_is_active(city, building)
-            })
-            .map(|building| self.rules.buildings[building].power)
-            .sum::<f64>()
+        // Most buildings ask for none, so what they ask is read before their state.
+        let asked = |building: &Name| {
+            let power = self
+                .rules
+                .buildings
+                .get(building)
+                .map_or(0.0, |it| it.power);
+            let stands = power != 0.0
+                && !city.pillaged_buildings.contains(building)
+                && self.building_district_is_active(city, building);
+            if stands {
+                power
+            } else {
+                0.0
+            }
+        };
+        city.buildings.iter().map(asked).sum::<f64>()
             + TERRESTRIAL_LASER_POWER * self.terrestrial_laser_stations_in(city) as f64
     }
 

@@ -3547,6 +3547,14 @@ abroad stop being paid for it.
 is established. The 8 a Governor brings come on arrival: in both clean cases logged,
 the city gained 8 that turn, not 10. CIVVIS gave 10.
 
+**Its Housing and Amenities go to every governed city (2026-12-30).** `GOV_TALL_HOUSING_BUFF`
+and `GOV_TALL_AMENITY_BUFF` are paid to all of the player's cities
+(`COLLECTION_PLAYER_CITIES`) with an established Governor. CIVVIS paid them only in the city
+with the Plaza, and took the 2 Loyalty from every city without a Governor. Games played
+before this say nothing about what the building is worth. In a league game it pays
+3 Housing, 1 Amenity and 3 Food, the Foreign Ministry adds 2 Envoys and 2 Influence Points
+a turn, and the Intelligence Agency trains Spies 50% faster.
+
 ## A soldier in the Encampment garrisons the city (2026-12-25)
 
 "Cities with a garrisoned unit" is `REQUIREMENT_CITY_HAS_GARRISON_UNIT` for

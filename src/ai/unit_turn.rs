@@ -3933,7 +3933,7 @@ impl BasicAi {
             .units
             .values()
             .filter_map(|other| {
-                if other.owner == pid || !g.is_at_war(pid, other.owner) {
+                if other.owner == pid {
                     return None;
                 }
                 let value = match other.kind.as_str() {
@@ -3948,6 +3948,9 @@ impl BasicAi {
                     }
                     _ => return None,
                 };
+                if !g.is_at_war(pid, other.owner) {
+                    return None;
+                }
                 if let Some(home) = minor_gate {
                     if home.is_none_or(|home| g.wdist(home, other.pos) > MINOR_DEFENSE_RADIUS) {
                         return None;

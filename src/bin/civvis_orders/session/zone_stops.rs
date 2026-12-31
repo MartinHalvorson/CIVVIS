@@ -278,12 +278,15 @@ fn check_receipts(
     if seat["ctx"] != "agent" || seat["local_player"] != now.seat.local_player {
         return None;
     }
-    for line in raw[*lo..*hi].lines().filter(|l| {
-        l.contains("\"unit\"")
-            || l.contains("\"seat\"")
-            || l.contains("\"order_refused\"")
-            || l.contains("\"combat\"")
-    }) {
+    // The rows of the map are long, and `memmem` has a form for Lua.
+    let witnesses = ["unit", "seat", "order_refused", "combat"].map(|name| format!("\"{name}\""));
+    let witnesses = witnesses.each_ref().map(memchr::memmem::Finder::new);
+    let tells = |line: &&str| {
+        witnesses
+            .iter()
+            .any(|name| name.find(line.as_bytes()).is_some())
+    };
+    for line in raw[*lo..*hi].lines().filter(tells) {
         let ev: Value = serde_json::from_str(line).ok()?;
         let id = match ev["kind"].as_str()? {
             "seat" => return None,

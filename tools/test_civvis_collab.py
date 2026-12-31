@@ -1549,6 +1549,16 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(mutating_commands, [])
             self.assertEqual(self.git(root, "rev-parse", "HEAD"), head)
 
+    def test_only_a_refresh_somebody_asked_for_scans_other_worktrees(self):
+        for scheduled in (True, False):
+            with self.subTest(scheduled=scheduled), \
+                    mock.patch.object(collab, "repo_root", return_value=Path("/repo")), \
+                    mock.patch.object(collab, "refresh_repository", return_value={"skipped": "x"}) as refresh, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                collab.refresh_command(collab.argparse.Namespace(repo=None, scheduled=scheduled, json=False))
+            self.assertIs(refresh.call_args.kwargs["scheduled"], scheduled)
+            self.assertIs(refresh.call_args.kwargs["check_other_changes"], not scheduled)
+
     def test_macos_service_runs_the_automatic_main_refresh_command(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "repo"

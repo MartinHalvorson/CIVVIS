@@ -190,7 +190,7 @@ fn visible_native_siege_buys_a_shooter_without_stopping_the_settler() {
     let (mut g, mut ai, frontier, _) = native_frontier_approach();
     let hold = g.cities[&frontier].queue.clone();
     assert_eq!(
-        ai.native_prewar_shooter_city(&g, 0, &g.player_visibility(0), 230.0),
+        ai.native_prewar_shooter_city(&g, 0, &g.player_vision_frame(0), 230.0),
         Some(frontier)
     );
     assert!(ai.threatened_city_defender_purchase(&mut g, 0, None));
@@ -309,7 +309,7 @@ fn wartime_fallback_keeps_the_capital_safe_and_needs_a_visible_supported_capture
             "peace" => {
                 g.at_war.clear();
                 assert_eq!(
-                    ai.native_unguarded_frontier(&g, 0, &g.player_visibility(0)),
+                    ai.native_unguarded_frontier(&g, 0, &g.player_vision_frame(0)),
                     None
                 );
                 continue;

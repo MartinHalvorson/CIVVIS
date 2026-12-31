@@ -184,6 +184,8 @@ impl Game {
         if building == "intelligence_agency" {
             self.grant_spy(pid, cid);
         }
+        // The league's Foreign Ministry: `FOREIGN_MINISTRY_ENVOYS`.
+        self.players[pid].envoys_free += effect("envoys") as i64;
         for _ in 0..effect("missionaries") as usize {
             self.place_new_unit("missionary", pid, self.cities[&cid].pos);
         }
