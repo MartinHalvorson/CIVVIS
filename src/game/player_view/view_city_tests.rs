@@ -2,6 +2,7 @@
 //! city's tiles in place.
 use super::*;
 use crate::rng::Rng;
+use serde_json::Value;
 
 /// All that is kept of `pid`'s last view beside the view itself.
 fn kept(game: &Game, pid: usize) -> impl PartialEq + std::fmt::Debug {
@@ -32,6 +33,24 @@ fn kept(game: &Game, pid: usize) -> impl PartialEq + std::fmt::Debug {
     )
 }
 
+/// Where two documents differ, and what each says there.
+fn compare(one: &Value, other: &Value, at: &str, differing: &mut Vec<String>) {
+    match (one, other) {
+        (Value::Object(one), Value::Object(other)) if one.keys().eq(other.keys()) => {
+            for (key, value) in one {
+                compare(value, &other[key], &format!("{at}/{key}"), differing);
+            }
+        }
+        (Value::Array(one), Value::Array(other)) if one.len() == other.len() => {
+            for (index, (one, other)) in one.iter().zip(other).enumerate() {
+                compare(one, other, &format!("{at}/{index}"), differing);
+            }
+        }
+        _ if one != other => differing.push(format!("{at}: {one} and {other}")),
+        _ => {}
+    }
+}
+
 /// Four AIs play, and between their turns cities are captured, and kept or razed. Every
 /// view, changed in place, is the one a board without a kept view builds.
 #[test]
@@ -39,8 +58,7 @@ fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
     let mut game = Game::new_with(GameOptions::new(4, 32, 22, 90_003, 400, 4));
     let mut ais = crate::ai::AdvancedAi::fleet(&game);
     let mut rng = Rng::new(90_004);
-    let mut last: Vec<Option<(crate::world::TileGrid, Vec<(u32, usize)>)>> =
-        vec![None; game.players.len()];
+    let mut last: [Option<(crate::world::TileGrid, Vec<_>)>; 4] = Default::default();
     let (mut in_place, mut captured, mut razed) = (0, 0, 0);
     while game.turn < 70 && game.winner.is_none() {
         let pid = game.current;
@@ -86,9 +104,13 @@ fn a_view_that_follows_its_cities_is_the_one_built_from_scratch() {
                 game.turn
             );
             if seat == pid && game.turn % 4 == 0 {
+                let [from_scratch, followed] =
+                    [&fresh, &view].map(|view| serde_json::to_value(view).unwrap());
+                let mut differing = Vec::new();
+                compare(&from_scratch, &followed, "", &mut differing);
                 assert!(
-                    serde_json::to_value(&fresh).unwrap() == serde_json::to_value(&view).unwrap(),
-                    "seat {seat} on turn {}",
+                    differing.is_empty(),
+                    "seat {seat} on turn {}: {differing:?}",
                     game.turn
                 );
             }
