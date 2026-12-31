@@ -24,6 +24,10 @@
 //! each (2026-12-27). There the bridge says so before each look
 //! ([`AdvancedAi::expect_standing_production`]), and the first look of a turn
 //! always plans in full. The live ladder's seat plans every look in full.
+//!
+//! Until 2026-12-30 the bridge said so only for a plan named `workshop:NAME`. New
+//! Single Player games send plain victories, so their rivals weighed production in
+//! every look. Any seat the computer plays keeps it now, whatever its plan is called.
 
 use super::*;
 
