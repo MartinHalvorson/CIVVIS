@@ -11,7 +11,7 @@ local turn, now, sent, scanned, opened, reads, started, ticks
 local segment, active, handbacks
 local STAGE_1, STAGE_2 = -1255512453, 882149180
 local player = {IsTurnActive = function() return active; end};
-local closed = {}
+local closed, reports = {}, {}
 local queue = {startPendingTimescale = function() end, timescaleBlock = function() end,
                checkTimescaleClock = function() end};
 local frame = {productionRepairs = 0, PRODUCTION_HOLD_SECONDS = 1,
@@ -41,6 +41,7 @@ local env = setmetatable({
         fn({GetBuildQueue = function() return {GetCurrentProductionTypeHash = function() return 0; end}; end});
     end,
     emit = function(kind, row)
+        if kind == "orders_queue" then reports[#reports + 1] = row; end
         if kind == "end_turn_wait" then closed[#closed + 1] = row; end
         if kind == "congress_turn_handback" then handbacks = handbacks + 1; end
     end,
@@ -49,6 +50,12 @@ local env = setmetatable({
     CivvisTrade = {pollPeace = function() end},
 }, {__index = _G});
 local code = table.concat({
+    extract("(CivvisQueue%.reset = function%(.-\nend;)"),
+    extract("(CivvisQueue%.dropWatch = function%(.-\nend;)"),
+    extract("(CivvisQueue%.refuseRest = function%(.-\nend;)"),
+    extract("(CivvisQueue%.report = function%(.-\nend;)"),
+    extract("(CivvisQueue%.giveUp = function%(.-\nend;)"),
+    extract("(CivvisQueue%.pendingCount = function%(.-end;)"),
     extract("(CivvisFrames%.repairProduction = function%(.-\nend;)"),
     extract("(CivvisQueue%.onLocalTurnEnd = function%(.-\nend;)"),
     source:match("(CivvisQueue%.observeCongressHandback = function%(.-\nend;)")
@@ -137,4 +144,66 @@ assert(frame.repairProduction({}, 0, turn) and opened == 1, "an earlier turn's r
 reset();
 sent = "unreadable"; queue.endTurnSubmittedTurn, queue.endTurnSubmittedAt = turn, now;
 assert(frame.repairProduction({}, 0, turn) and opened == 1, "unknown native evidence must not suppress production");
+
+-- Series 5 Game 9, seat 3, turns 114 and 134. The host closed the
+-- movement segment mid-queue. Congress opened again on the same turn.
+-- A spent strike then asked for another combat frame on the ballot.
+local function interrupted()
+    reset()
+    frame.settled, frame.strikes = false, 1
+    queue.turn, queue.ticks, queue.count, queue.watching = turn, 45, 3, 1
+    queue.stats = {applied = 8, refused = 1, refusals = {MOVE_TO = 1}, queued = 12}
+    queue.pending = {
+        [4] = {rows = {{}, {}, {}}, next = 2},
+        [5] = {rows = {{}}, next = 1},
+        [6] = {rows = {}, next = 1},
+    }
+    queue.order, queue.reciprocal = {4, 5, 6}, {}
+    queue.onLocalTurnEnd()
+end
+
+env.cfg.Hotseat, env.cfg.HotseatFreeForAll = true, true
+interrupted()
+queue.observeCongressHandback(turn, player)
+segment = 33
+queue.observeCongressHandback(turn, player)
+segment, active = STAGE_1, false
+queue.observeCongressHandback(turn, player)
+assert(#reports == 0 and queue.pendingCount() == 4 and not frame.settled)
+active = true
+queue.observeCongressHandback(turn, player)
+assert(handbacks == 1 and #reports == 1 and reports[1].why == "turn_over",
+       "Congress closes the interrupted queue once")
+assert(reports[1].applied == 8 and reports[1].refused == 4 and reports[1].queued == 12
+       and reports[1].refusals.queue_turn_over == 3 and reports[1].refusals.MOVE_TO == 1,
+       "only unsent rows count, excluding the walk under observation")
+assert(queue.pendingCount() == 0 and next(queue.pending) == nil and #queue.order == 0
+       and queue.reciprocal == nil and frame.settled, "no old orders or strike frame at the ballot")
+assert(queue.congressHandoffTurn == turn and frame.repairProduction(player, 0, turn) and opened == 1,
+       "the ballot and fresh production are still available")
+queue.observeCongressHandback(turn, player)
+queue.reset(turn + 1)
+assert(#reports == 1 and queue.stats.refused == 0 and queue.turn == turn + 1,
+       "the next turn starts clean without double counting")
+
+interrupted()
+env.cfg.HotseatFreeForAll = false
+segment = STAGE_2
+queue.observeCongressHandback(turn, player)
+assert(#reports == 1 and queue.pendingCount() == 4 and not frame.settled,
+       "other seat modes are unchanged")
+queue.reset(turn + 1)
+assert(#reports == 2 and reports[2].turn == turn and reports[2].why == "turn_over"
+       and reports[2].refusals.queue_turn_over == 3 and reports[2].refused == 4,
+       "normal rollover still accounts for each unsent order once")
+
+interrupted()
+env.cfg.HotseatFreeForAll = true
+queue.giveUp(turn)
+assert(#reports == 3 and reports[3].why == "stalled" and reports[3].refusals.queue_stalled == 3)
+segment = STAGE_2
+queue.observeCongressHandback(turn, player)
+assert(#reports == 3 and not frame.settled and handbacks == 1,
+       "an empty queue needs no intervention")
+
 print("closed native production and ready peeks: all checks passed");
