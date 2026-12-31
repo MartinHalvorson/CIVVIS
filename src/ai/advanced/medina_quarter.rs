@@ -165,7 +165,34 @@ impl AdvancedAi {
             .count()
     }
 
+    /// EXPERIMENT, by the coin `exp_medina`: in the league's rules the card houses one
+    /// citizen for each specialty district, and three more a city won 8.2 of 100. So a
+    /// Science or free seat plays it from one and a half districts a city on, however many are full.
+    fn league_medina_districts(&self, g: &Game, pid: usize) -> Option<usize> {
+        let player = &g.players[pid];
+        let card = crate::name!("medina_quarter");
+        if !player.counters.contains_key("exp_medina")
+            || !self.plays_the_league_space_race(g, pid)
+            || !(player.policies.contains(&card) || g.available_policies(pid).contains(&card))
+        {
+            return None;
+        }
+        let cities = g.player_city_ids(pid);
+        let districts: usize = (cities.iter())
+            .map(|cid| {
+                let city = &g.cities[cid];
+                (1..=city.districts.len())
+                    .take_while(|&n| g.city_has_active_specialty_districts(city, n))
+                    .count()
+            })
+            .sum();
+        (!cities.is_empty() && districts * 2 >= cities.len() * 3).then_some(districts)
+    }
+
     pub(super) fn medina_quarter_wanted(&self, g: &Game, pid: usize) -> Option<usize> {
+        if let Some(districts) = self.league_medina_districts(g, pid) {
+            return Some(districts);
+        }
         if !self.medina_quarter_houses_the_districts {
             return None;
         }
@@ -213,7 +240,27 @@ impl AdvancedAi {
     /// `medina-spares-the-lane-multipliers`: variant of
     /// [`Self::medina_quarter_may_displace`] that also protects core
     /// victory-lane multipliers and Amenity cards while the gene is on.
-    pub(super) fn medina_quarter_may_displace_for(&self, g: &Game, current: &str) -> bool {
+    pub(super) fn medina_quarter_may_displace_for(
+        &self,
+        g: &Game,
+        pid: usize,
+        current: &str,
+    ) -> bool {
+        // EXPERIMENT: by its coin the card takes the slot of a small Economic card alone.
+        if g.players[pid].counters.contains_key("exp_medina")
+            && self.plays_the_league_space_race(g, pid)
+        {
+            return [
+                "urban_planning",
+                "town_charters",
+                "serfdom",
+                "caravansaries",
+                "colonization",
+                "triangular_trade",
+                "public_works",
+            ]
+            .contains(&current);
+        }
         Self::medina_quarter_may_displace(g, current)
             && !(self.medina_spares_the_lane_multipliers
                 && MEDINA_QUARTER_LANE_SPARES.contains(&current))

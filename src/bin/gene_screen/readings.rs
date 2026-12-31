@@ -449,6 +449,7 @@ impl<'a> Readings<'a> {
             "exp_points_zone",
             "exp_points_gold",
             "exp_sites",
+            "exp_medina",
             "exp_liang",
             "exp_liang_first",
             "exp_park:titles",

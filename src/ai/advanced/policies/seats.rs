@@ -300,7 +300,8 @@ impl AdvancedAi {
         // victory-lane multipliers and Amenity cards.
         if deck.medina.is_some() && claim.card == "medina_quarter" {
             return Some(
-                self.medina_quarter_may_displace_for(g, current) && !deck.is_spoken_for(current),
+                self.medina_quarter_may_displace_for(g, now.pid, current)
+                    && !deck.is_spoken_for(current),
             );
         }
         // `medina-spares-the-lane-multipliers`: a desired core

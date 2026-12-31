@@ -375,7 +375,7 @@ fn medina_spares_lane_multipliers_and_lets_them_reclaim_its_slot() {
         "civil_prestige",
         "liberalism",
     ] {
-        assert!(ai.medina_quarter_may_displace_for(&game, card));
+        assert!(ai.medina_quarter_may_displace_for(&game, 0, card));
         assert!(!ai.lane_multiplier_reclaims_medina_quarter(card, "medina_quarter"));
     }
 
@@ -395,7 +395,7 @@ fn medina_spares_lane_multipliers_and_lets_them_reclaim_its_slot() {
         "new_deal",
     ] {
         assert!(
-            !ai.medina_quarter_may_displace_for(&game, card),
+            !ai.medina_quarter_may_displace_for(&game, 0, card),
             "{card} must be spared"
         );
         assert!(
@@ -403,6 +403,37 @@ fn medina_spares_lane_multipliers_and_lets_them_reclaim_its_slot() {
             "{card} may reclaim medina_quarter"
         );
     }
-    assert!(ai.medina_quarter_may_displace_for(&game, "insulae"));
-    assert!(ai.medina_quarter_may_displace_for(&game, "town_charters"));
+    assert!(ai.medina_quarter_may_displace_for(&game, 0, "insulae"));
+    assert!(ai.medina_quarter_may_displace_for(&game, 0, "town_charters"));
+}
+
+/// By its coin a Science seat at a league table plays the card for its districts, in the
+/// slot of a small Economic card and never of Natural Philosophy.
+#[test]
+fn in_the_league_the_coin_plays_it_for_the_districts() {
+    let mut options = crate::game::GameOptions::new(10, 76, 48, 713_019, 250, 0);
+    options.barbarians = false;
+    options.base_ruleset = crate::setup::BaseRuleset::CplPractice;
+    let mut game = Game::new_with(options);
+    for (_, tile) in game.map.tiles.iter_mut() {
+        tile.terrain = crate::name!("grassland");
+        (tile.hills, tile.feature, tile.resource) = (false, None, None);
+    }
+    let city = game.found_city_for(0, (5, 4), None);
+    game.players[0].government = Some("monarchy".to_string());
+    game.players[0]
+        .civics
+        .insert(crate::name!("medieval_faires"));
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    (game.players[0].counters).insert("exp_medina".to_string(), 1);
+    crate::game::install_test_district(&mut game, city, "campus");
+    assert_eq!(ai.medina_quarter_wanted(&game, 0), None, "one is too few");
+    crate::game::install_test_district(&mut game, city, "commercial_hub");
+    assert_eq!(ai.medina_quarter_wanted(&game, 0), Some(2));
+    assert!(ai.medina_quarter_may_displace_for(&game, 0, "town_charters"));
+    assert!(!ai.medina_quarter_may_displace_for(&game, 0, "natural_philosophy"));
+    let culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert_eq!(culture.medina_quarter_wanted(&game, 0), None);
+    game.players[0].counters.remove("exp_medina");
+    assert_eq!(ai.medina_quarter_wanted(&game, 0), None);
 }
