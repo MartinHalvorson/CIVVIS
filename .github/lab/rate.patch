@@ -1,8 +1,8 @@
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 50fe4fe97e..3c739f0e1f 100644
+index 50fe4fe97e..1d4a4a935d 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -1226,7 +1226,134 @@ fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -
+@@ -1226,7 +1226,162 @@ fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -
      }
  }
  
@@ -42,11 +42,39 @@ index 50fe4fe97e..3c739f0e1f 100644
 +
  impl Game {
 +    #[inline(never)]
-+    fn rate_diag_note(&self, pid: usize, by: &'static str) {
-+        if public_rate_audit_enabled() {
-+            let board = self.clone();
-+            RATE_DIAG.with(|kept| kept.borrow_mut().insert(pid, (by, board)));
++    fn rate_diag_note(&self, pid: usize, by: &'static str, stored: &[(u32, crate::rules::Yields)]) {
++        if !public_rate_audit_enabled() {
++            return;
 +        }
++        let board = self.clone();
++        let mut wrong = false;
++        for &(cid, kept) in stored {
++            let mut notes = super::notes::CityNotes::default();
++            let fresh = board.city_yields_noted(cid, None, true, &mut notes);
++            if format!("{kept:?}") != format!("{fresh:?}") {
++                wrong = true;
++                eprintln!("DIAG WRONG AS STORED by {by} turn {} current {} city {cid} of {pid}: stored {kept:?} fresh {fresh:?}", self.turn, self.current);
++                eprintln!(
++                    "DIAG  in this scope afresh {:?}",
++                    self.city_yields_uncached(cid)
++                );
++            }
++        }
++        if wrong {
++            self.rate_diag_tell(pid);
++            eprintln!(
++                "DIAG at {}",
++                std::backtrace::Backtrace::force_capture()
++                    .to_string()
++                    .lines()
++                    .filter(|line| line.contains("civvis"))
++                    .take(60)
++                    .collect::<Vec<_>>()
++                    .join(" | ")
++            );
++            panic!("a wrong rate is stored");
++        }
++        RATE_DIAG.with(|kept| kept.borrow_mut().insert(pid, (by, board)));
 +    }
 +
 +    #[inline(never)]
@@ -137,15 +165,20 @@ index 50fe4fe97e..3c739f0e1f 100644
      /// `rules` plus the synthetic unknown terrain the decision view needs.
      /// Every seat builds a view every turn, and adding that one terrain to a
      /// private copy deep-cloned the whole ruleset each time. Changed rules are
-@@ -2813,6 +2940,7 @@ impl Game {
+@@ -2813,6 +2968,12 @@ impl Game {
          own_cities: &[u32],
          own_yields: &[crate::rules::Yields],
      ) {
-+        self.rate_diag_note(pid, "own");
++        let stored: Vec<(u32, crate::rules::Yields)> = own_cities
++            .iter()
++            .copied()
++            .zip(own_yields.iter().copied())
++            .collect();
++        self.rate_diag_note(pid, "own", &stored);
          let amenities = self.capture_memo_amenities(pid, own_cities);
          let lux_ref = lux_opt.or_else(|| amenities.as_ref().map(|(_, l)| l));
          let per_city: Vec<PerCityYieldRecord> = own_cities
-@@ -2879,6 +3007,11 @@ impl Game {
+@@ -2879,6 +3040,11 @@ impl Game {
              if let Some(cached) = cached {
                  if public_rate_audit_enabled() {
                      let fresh = self.public_science_and_culture(other);
@@ -157,11 +190,26 @@ index 50fe4fe97e..3c739f0e1f 100644
                      assert_eq!(
                          (cached.0.to_bits(), cached.1.to_bits()),
                          (fresh.0.to_bits(), fresh.1.to_bits()),
-@@ -2905,6 +3038,7 @@ impl Game {
+@@ -2905,6 +3071,22 @@ impl Game {
              culture += y.culture;
          }
          (science, culture) = self.with_empire_percent(other, science, culture);
-+        self.rate_diag_note(other, "asked");
++        let stored: Vec<(u32, crate::rules::Yields)> = cids
++            .iter()
++            .copied()
++            .zip(yields_vec.iter().copied())
++            .collect();
++        self.rate_diag_note(
++            other,
++            if full_hit {
++                "asked, full hit"
++            } else if shared_hit {
++                "asked, shared hit"
++            } else {
++                "asked afresh"
++            },
++            &stored,
++        );
          let amenities = self.capture_memo_amenities(other, &cids);
          let lux_from_memo = self.memo.lux_alloc.get(&other);
          let lux_ref = amenities

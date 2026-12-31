@@ -5,3 +5,4 @@ seed 17: #13273 with the fix of #13281, every city against a full reading
 57 120 at 5f3ab77f55, audits on
 57 120 2158512 at 5f3ab77f55, what changed under a full hit
 again, with what each source pays
+again, checked as it is stored
