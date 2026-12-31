@@ -147,3 +147,54 @@ fn the_persons_faith_is_answered_at_once() {
     g.victory_conditions = VictoryConditions::parse("science,culture,score").unwrap();
     assert!(!reads(&g, 0).fights_the_converter());
 }
+
+/// Seat 0 of `players`, once it has opened and met the person, seat 1, and the last
+/// seat, which founded Islam.
+fn beside_a_founder(players: usize) -> (Game, AdvancedAi) {
+    let mut g = table(players);
+    for pid in 0..players {
+        g.found_city_for(pid, (4 + pid as i32 * 8, 8), None);
+    }
+    g.players[players - 1].religion = Some("Islam".into());
+    g.record_contact(0, 1);
+    g.record_contact(0, players - 1);
+    let mut ai = opened(&g, 0);
+    g.turn = 40;
+    ai.reads_the_table(&g, 0);
+    (g, ai)
+}
+
+#[test]
+fn up_to_four_leave_the_crusade_of_a_free_seat_alone() {
+    for players in [3, 4] {
+        let (mut g, mut ai) = beside_a_founder(players);
+        let founder = players - 1;
+        assert!(ai.is_our_tables_faith(&g, founder), "{players} players");
+        assert!(!ai.answers_the_faith_of(&g, 0, founder));
+        assert!(!ai.faith_war_v2_bars_pact(&g, 0, founder));
+        // The person's faith is answered as before.
+        g.players[1].religion = Some("Orthodoxy".into());
+        ai.reads_the_table(&g, 0);
+        assert!(!ai.is_our_tables_faith(&g, 1));
+        assert!(ai.answers_the_faith_of(&g, 0, 1));
+        assert!(!ai.answers_the_faith_of(&g, 0, founder));
+    }
+}
+
+#[test]
+fn a_named_founder_and_one_among_computers_are_answered() {
+    let (mut g, mut ai) = beside_a_founder(4);
+    ai.line_up = vec![SeatPlan::Free; 4];
+    ai.line_up[1] = SeatPlan::Unknown;
+    assert!(ai.is_our_tables_faith(&g, 3), "announced as free");
+    ai.line_up[3] = SeatPlan::PlaysFor(VictoryTarget::Religion);
+    assert!(!ai.is_our_tables_faith(&g, 3), "a named player");
+    assert!(ai.answers_the_faith_of(&g, 0, 3));
+    ai.line_up.clear();
+    g.human_seats.clear();
+    assert!(!ai.is_our_tables_faith(&g, 3), "nobody at the table");
+    // A larger table never answered it, and nothing else changes there.
+    let (g, ai) = beside_a_founder(5);
+    assert!(!ai.is_our_tables_faith(&g, 4));
+    assert!(!ai.answers_the_faith_of(&g, 0, 4));
+}

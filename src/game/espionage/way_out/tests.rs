@@ -149,7 +149,7 @@ fn a_computer_picks_at_random_and_silence_means_on_foot() {
         }
     }
     assert!(home > 0);
-    let left = |key: &String| key.starts_with("spy_on_the_run");
+    let left = |key: &str| key.starts_with("spy_on_the_run");
     assert!(!game.players[0].counters.keys().any(left));
 }
 

@@ -261,7 +261,8 @@ fn a_seats_notes_outlive_the_view_it_planned_on() {
         ais[pid].take_turn(&mut game, pid);
     }
     let planned: Vec<String> = (0..4)
-        .flat_map(|pid| game.players[pid].counters.notes().keys().cloned())
+        .flat_map(|pid| game.players[pid].counters.notes().keys())
+        .map(|key| key.to_string())
         .filter(|key| !key.starts_with("player:"))
         .collect();
     assert!(

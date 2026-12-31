@@ -328,7 +328,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         id: "tally",
         handle: "RunUpTheScore",
         tilt: "Score",
-        blurb: "Plays for the highest score at the turn limit. If only Score can win, it also takes a neighbour's cities.",
+        blurb: "Runs up the score first, then goes for Science. If only Score can win, it takes a neighbour's cities instead.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Score),
         plan: OwnPlan::Points,
@@ -404,7 +404,9 @@ pub const ROSTER: &[PlayerStrategy] = &[
 ///
 /// `tally` is rated and plays live since 2026-12-31 (operator, 2026-12-30:
 /// "make sure we add this into all of our rotations and relevant elo tables
-/// too"). It waits here for the mod's lineup, which has to offer it first.
+/// too"). It waits here for the Steam mod, which has to offer it on the day the
+/// watched table deals it. Before that day it never turned to a victory and won 3
+/// to 5 of 100 games with every victory open.
 pub const BY_NAME_ONLY: &[&str] = &["tally"];
 
 impl PlayerStrategy {

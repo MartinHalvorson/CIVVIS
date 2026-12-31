@@ -276,6 +276,10 @@ impl AdvancedAi {
             && g.victory_conditions.diplomatic
             && matches!(item, Item::Wonder { .. })
             && super::diplo_wonder_claim::diplomatic_points(g, item) > 0.0;
+        // `advanced/league_colosseum.rs`: the Colosseum on the same terms, and
+        // however short the rest of it is.
+        let colosseum = self.chops_for_the_colosseum(g, pid, item);
+        let diplo_wonder = diplo_wonder || colosseum;
         // `chop-feeds-the-space-race` (or large No-Barbarians planning parity)
         // runs the space-race leg alone; without it or the whole errand on,
         // `diplo-wonder-takes-the-chops` alone leaves a space-race build to
@@ -291,7 +295,7 @@ impl AdvancedAi {
         if remaining <= per_turn {
             return None;
         }
-        if !space_race && remaining < LONG_BUILD_TURNS * per_turn.max(1.0) {
+        if !space_race && !colosseum && remaining < LONG_BUILD_TURNS * per_turn.max(1.0) {
             return None;
         }
         Some(LongBuild {
@@ -522,6 +526,7 @@ impl AdvancedAi {
         if !self.chop_feeds_the_long_build
             && !self.space_race_chop_active(g)
             && !self.diplo_wonder_takes_the_chops
+            && !self.wants_the_league_colosseum(g, pid)
         {
             return None;
         }

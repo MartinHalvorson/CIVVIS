@@ -236,6 +236,31 @@ class TheKey(Fixture):
         self.assertIn("CIVVIS_COMMIT", stamped)
 
 
+class TheFinishedEngine(Fixture):
+    """What is kept of an engine after its checks, wasm-opt and its hints."""
+
+    def test_another_script_or_setting_is_another_finished_engine(self):
+        raw, checks, hints = (self.tree / one for one in ("raw.wasm", "checks.mjs", "hints.mjs"))
+        raw.write_bytes(b"\0asm\x01\0\0\0")
+        checks.write_text("1")
+        hints.write_text("1")
+
+        def key(**env):
+            return engine_cache.post_key(raw, hints, {"PATH": os.environ["PATH"], **env}, checks)
+
+        first = key()
+        self.assertEqual(key(), first)
+        self.assertNotEqual(key(CIVVIS_ENGINE_CHECKS="0"), first)
+        checks.write_text("2")
+        second = key()
+        self.assertNotEqual(second, first)
+        hints.write_text("2")
+        self.assertNotEqual(key(), second)
+        said = subprocess.run([sys.executable, str(TOOL), "--post-key", str(raw)], capture_output=True, text=True, check=True).stdout.strip()
+        with_ours = engine_cache.post_key(raw, TOOL.with_name("engine_hints.mjs"), dict(os.environ), TOOL.with_name("engine_checks.mjs"))
+        self.assertEqual(said, with_ours)
+
+
 class BuiltOnce(Fixture):
     def test_the_first_run_builds_and_keeps_and_the_second_takes_what_was_kept(self):
         first = self.run_tool(env={"CIVVIS_COMMIT": self.commit})

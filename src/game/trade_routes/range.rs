@@ -273,6 +273,15 @@ impl Game {
         self.way_gold(dest, self.route_share(origin, dest.id))
     }
 
+    /// The Gold of the way a route of `pid`'s on the road took. A board that does not know
+    /// the way, one that mirrors a host or an old save, looks for the one to take now.
+    pub(super) fn taken_way_gold(&self, pid: usize, origin: &City, dest: &City) -> f64 {
+        match self.kept_way(origin.id, dest.id) {
+            Some(way) => self.way_gold(dest, way.share),
+            None => self.offered_way_gold(pid, origin, dest),
+        }
+    }
+
     /// The share the way of that route has now.
     pub(in crate::game) fn route_share(&self, origin: u32, dest: u32) -> u16 {
         self.kept_way(origin, dest).map_or(0, |way| way.share)
@@ -512,18 +521,10 @@ impl Game {
         let mut posts = Vec::new();
         if self.civ_effect(pid, crate::name!("free_trading_posts")) > 0.0 {
             posts = self.player_city_ids(pid);
-        } else if self.players[pid].counters.has_trading_post_rules() {
-            self.players[pid].counters.for_each_rule_in_range(
-                "trading_post_city:",
-                "trading_post_city;",
-                |key, _| {
-                    let id = key["trading_post_city:".len()..].parse().unwrap_or(0);
-                    let open = |city: &City| !self.is_at_war(pid, city.owner);
-                    if self.cities.get(&id).is_some_and(open) {
-                        posts.push(id);
-                    }
-                },
-            );
+        } else {
+            let open = |city: &City| !self.is_at_war(pid, city.owner);
+            let held = self.players[pid].counters.trading_posts().iter();
+            posts.extend(held.filter(|id| self.cities.get(id).is_some_and(open)));
         }
         TraderRange {
             water: sails.then_some(water),

@@ -733,12 +733,46 @@ each one from its first rating run on, and the game's own lists of agents (below
 roster. A strategy joins the tables the day a seat in Civilization VI is
 rated as it, which is a row in `TWINS`.
 
-**RunUpTheScore** (`tally`, 2026-12-30) plays for the highest score at the turn
-limit, on the deployment genome as it is. Where Score is the only victory open it
-has a plan of its own (`src/ai/advanced/runs_up_the_score.rs`): it builds in peace
-but befriends every neighbour except one, goes to war for that one's cities from
-turn 105 of 250, and spends the last 20 turns on what scores. 160 tables of six
-on 80 new maps, each played twice with the seats moved, Prince, Online, 250
+**RunUpTheScore** (`tally`, 2026-12-30) runs up the score for the first part of
+the game and then plays for whatever ends it
+(`src/ai/advanced/runs_up_the_score.rs`), on the deployment genome as it is. It
+fills every district slot, and from turn 60 of 250 its queues, Gold and Faith go
+to the cheapest points, mostly wonders and districts. What comes next depends on
+the victories open:
+
+- **Another victory is open:** at turn 80 it turns to Science, or to Diplomacy or
+  Culture where Science is closed. In a duel it takes the victory a stalled
+  conquest takes there: Diplomacy, or Culture with Religion closed.
+- **Only Score is open:** it befriends every neighbour except one, goes to war for
+  that one's cities from turn 105, and spends the last 20 turns on what scores.
+
+Prince, Online, 250 turns, on Continents at six seats and on Pangaea in duels. The
+lead is its score less the mean of the other strategies at the table:
+
+| Table | Plan | Seats | Lead at turn 75 | Lead at turn 100 | Wins |
+| --- | --- | --- | --- | --- | --- |
+| Six seats, every victory open | Never turns | 160 | +5 | +44 | 3% |
+|  | Science at turn 75 | 320 | 0 | -2 | 22% |
+|  | **As it plays now** | 640 | +61 | +65 | 17% |
+| Six seats, Diplomacy closed | Never turns | 120 | +7 | +41 | 5% |
+|  | Science at turn 75 | 280 | +8 | +15 | 24% |
+|  | **As it plays now** | 480 | +60 | +59 | 19% |
+| Duel, every victory open | Never turns | 140 | +11 | +67 | 26% |
+|  | Its victory at turn 75 | 308 | +16 | +32 | 52% |
+|  | **As it plays now** | 168 | +84 | +106 | 52% |
+| Duel, Religion closed | Never turns | 120 | -3 | +74 | 20% |
+|  | Its victory at turn 75 | 288 | 0 | +22 | 62% |
+|  | **As it plays now** | 168 | +75 | +94 | 63% |
+
+The first two rows of each group are the same strategy without the points push,
+partly on other maps than the third. At six seats the push costs about 5 games of
+100 against turning to Science at turn 75 without it (standard error 2). It is kept
+because a high score is what this strategy is for. Turning at turn 100 instead
+won 5 games of 100 fewer than at turn 75 (standard error 1.4), and Culture won 0 to
+8 of 100.
+
+With Score alone, before the points push of 2026-12-31: 160 tables of six on
+80 new maps, each played twice with the seats moved, Prince, Online, 250
 turns, Score alone:
 
 | Seat | Its wins | Its mean score |
@@ -764,14 +798,13 @@ At smaller tables, Score alone again, against the same seat without the plan:
 The gain in wins is 9 points at four seats (standard error 6, so it may be
 chance) and 10 at two (standard error 5).
 
-With any other victory open the plan is off and it plays as it did before it had
-one: 12 wins in 300 seats over 600 tables with every victory open (4%, all
-Science), though it had the highest score at the table in 51% of them. No such
-table was settled on score. The plan was tried there and lost games: 2 wins in
-240 tables against 11 for the same seat without it, because every one of them
-ended before the limit. That is why it is played by name only
-(`strategies::BY_NAME_ONLY`): the Steam mod does not offer it and the watched
-table does not deal it.
+The points push on top of that plan, again with Score alone: 60 of 160 seats won
+(38%) against 45 of 160 without it (28%), and 97 points more at the end. Neither
+difference is more than chance (standard errors 5 and 115); the lead of 60 more
+points at turn 75 is.
+
+It is still played by name only (`strategies::BY_NAME_ONLY`): the Steam mod does not
+offer it and the watched table does not deal it.
 
 **SiegeTheDay** (`siege`) has a plan of its own since 2026-12-31
 (`src/ai/advanced/friendship_waits_for_the_war.rs`), on the operator's word: "we

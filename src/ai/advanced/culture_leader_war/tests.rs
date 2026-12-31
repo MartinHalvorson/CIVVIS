@@ -681,3 +681,25 @@ fn large_nobarb_non_culture_cultural_alliance_prefers_low_tourism_friend() {
         "non-Culture Science seat should pick quiet friend 2 over high-Tourism friend 1 for secondary Cultural Alliance"
     );
 }
+
+#[test]
+fn a_crusader_opens_no_war_over_the_culture_race_of_a_person() {
+    let mut g = board(4);
+    tourists(&mut g, 30, 40);
+    g.human_seats = [1].into();
+    g.victory_conditions.religious = true;
+    let mut ai = seat();
+    ai.victory_target = Some(VictoryTarget::Religion);
+    assert_eq!(ai.culture_leader_race(&g, 0, 1), Some(75), "no faith yet");
+    g.players[0].religion = Some("Islam".into());
+    assert!(ai.converts_a_person(&g, 0, 1));
+    assert_eq!(ai.culture_leader_race(&g, 0, 1), None);
+    assert!(
+        !ai.culture_leader_bars_pact(&g, 0, 1),
+        "they may be friends"
+    );
+    // The seats beside it fight, and it fights a computer.
+    assert_eq!(seat().culture_leader_race(&g, 0, 1), Some(75));
+    g.human_seats.clear();
+    assert_eq!(ai.culture_leader_race(&g, 0, 1), Some(75));
+}
