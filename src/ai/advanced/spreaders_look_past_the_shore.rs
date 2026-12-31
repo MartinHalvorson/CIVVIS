@@ -27,7 +27,6 @@
 //! along the same land was found later.
 
 use super::*;
-use crate::game::TraversalClass;
 
 /// How far around a goal the unseen tiles count for it.
 const REVEAL_RADIUS: i32 = 5;
@@ -38,106 +37,57 @@ const FAN_OUT: i32 = 7;
 /// How many goals are tried for a route.
 const ROUTE_TRIES: usize = 6;
 
+/// Only the local fog score is common to the corps. Entry, danger, crowding,
+/// distance and route order must still be decided afresh for each spreader.
+#[inline]
 fn unseen_around(g: &Game, goal: Pos) -> i32 {
-    g.map.disk_count(goal, REVEAL_RADIUS, |pos| {
-        g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
-    }) as i32
-}
+    let count = || {
+        g.map.disk_count(goal, REVEAL_RADIUS, |pos| {
+            g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
+        }) as i32
+    };
 
-/// Only the water beside the fog matters here. Entry into a water tile
-/// depends on the terrain, its features, the rules and the movement class.
-/// The city exception in `class_can_enter` applies only to dry land.
-fn water_edge(g: &Game, class: TraversalClass) -> impl Iterator<Item = Pos> + '_ {
-    g.map
-        .tiles
-        .values()
-        .filter(move |tile| tile.assumed_navigable && g.rules.is_unknown(tile))
-        .map(|tile| tile.pos)
-        .filter(move |goal| {
-            g.nbrs(*goal).into_iter().any(|shore| {
-                g.map
-                    .get(shore)
-                    .is_some_and(|tile| g.rules.is_water(tile) && g.class_can_enter(class, shore))
-            })
-        })
-}
+    // A Workshop endgame made 191 sea searches in 15 frames, counting
+    // 21,429 disks for 1,678 distinct centres within those frames. Keep
+    // only the last flat board. The grid's unique write ID distinguishes
+    // branches edited at the same epoch. The weak reference keeps the
+    // rules address unambiguous without retaining a game or its tiles.
+    #[cfg(any(test, feature = "embedded-orders"))]
+    {
+        use crate::world::Topology;
+        use std::sync::{Arc, Weak};
 
-/// A Workshop endgame made 191 searches in 15 frames. Keep the edge
-/// for one board and movement class, counting the fog around each goal
-/// only after a unit finds it safe. Danger, spacing, distance and routes
-/// can all change while the ground stays the same.
-fn visit_water_edge(g: &Game, class: TraversalClass, mut visit: impl FnMut(Pos, &mut Option<i32>)) {
-    use crate::world::Topology;
-
-    struct Shore {
-        board: (u64, i32, i32, Topology),
-        class: TraversalClass,
-        rules: u64,
-        edge: Vec<(Pos, Option<i32>)>,
-    }
-    thread_local! {
-        static LAST: RefCell<Option<Shore>> = const { RefCell::new(None) };
-    }
-    let map = &g.map;
-    // A globe's name says which solid it is cut from and how finely.
-    let named = matches!(
-        map.topology,
-        Topology::Cylinder | Topology::Rectangle | Topology::Globe(_) | Topology::Solid(..)
-    );
-    if named && map.portal_zones().is_none() && map.tiles.state_id() != 0 {
-        return LAST.with_borrow_mut(|last| {
-            // Equal epochs can belong to sibling maps with different edits.
-            let board = (map.tiles.state_id(), map.width, map.height, map.topology);
-            let rules = g.rules.id();
-            let shore = match last {
-                Some(old) if old.board == board && old.class == class && old.rules == rules => old,
-                slot => slot.insert(Shore {
-                    board,
-                    class,
-                    rules,
-                    edge: water_edge(g, class).map(|goal| (goal, None)).collect(),
-                }),
-            };
-            for (goal, score) in &mut shore.edge {
-                visit(*goal, score);
+        #[derive(Default)]
+        struct Shore {
+            board: (u64, i32, i32, Topology),
+            rules: Weak<crate::rules::Rules>,
+            scores: Vec<Option<i32>>,
+        }
+        thread_local! {
+            static LAST: RefCell<Shore> = RefCell::new(Shore::default());
+        }
+        let map = &g.map;
+        if matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
+            && map.sphere().is_none()
+            && map.portal_zones().is_none()
+            && map.tiles.state_id() != 0
+        {
+            if let Some(index) = map.tiles.index_of(goal) {
+                return LAST.with(|last| {
+                    let mut shore = last.borrow_mut();
+                    let board = (map.tiles.state_id(), map.width, map.height, map.topology);
+                    if shore.board != board || shore.rules.as_ptr() != Arc::as_ptr(&g.rules) {
+                        shore.board = board;
+                        shore.rules = Arc::downgrade(&g.rules);
+                        shore.scores.clear();
+                        shore.scores.resize(map.tiles.len(), None);
+                    }
+                    *shore.scores[index].get_or_insert_with(count)
+                });
             }
-        });
+        }
     }
-    for goal in water_edge(g, class) {
-        visit(goal, &mut None);
-    }
-}
-
-/// Keep the same first six entries as a full sort, including the
-/// position tie-break. Only these are ever tried for a route.
-fn ranked_edge(
-    g: &Game,
-    pid: usize,
-    class: TraversalClass,
-    origin: Pos,
-    taken: &[Pos],
-    threats: &[BarbarianCaptureThreat],
-) -> Vec<(bool, i32, Pos)> {
-    let mut best = Vec::with_capacity(ROUTE_TRIES);
-    visit_water_edge(g, class, |goal, score| {
-        if AdvancedAi::religious_tile_in_reach(g, pid, goal, threats) {
-            return;
-        }
-        let unseen = *score.get_or_insert_with(|| unseen_around(g, goal));
-        let cost = g.wdist(origin, goal) - unseen;
-        // When even a free goal loses, skip checking every other spreader.
-        if best.len() == ROUTE_TRIES && (false, cost, goal) >= best[ROUTE_TRIES - 1] {
-            return;
-        }
-        let crowded = taken.iter().any(|other| g.wdist(*other, goal) < FAN_OUT);
-        let rank = (crowded, cost, goal);
-        let at = best.partition_point(|kept| *kept < rank);
-        if at < ROUTE_TRIES {
-            best.truncate(ROUTE_TRIES - 1);
-            best.insert(at, rank);
-        }
-    });
-    best
+    count()
 }
 
 impl AdvancedAi {
@@ -160,9 +110,30 @@ impl AdvancedAi {
             let others = goals.iter().filter(|(other, _)| **other != uid);
             others.map(|(_, goal)| *goal).collect()
         };
-        ranked_edge(g, pid, class, origin, &taken, threats)
-            .into_iter()
+        let mut edge: Vec<(bool, i32, Pos)> = g
+            .map
+            .tiles
+            .values()
+            .filter(|tile| tile.assumed_navigable && g.rules.is_unknown(tile))
+            .map(|tile| tile.pos)
+            .filter(|goal| {
+                g.nbrs(*goal).into_iter().any(|shore| {
+                    g.map.get(shore).is_some_and(|tile| {
+                        g.rules.is_water(tile) && g.class_can_enter(class, shore)
+                    })
+                })
+            })
+            .filter(|goal| !Self::religious_tile_in_reach(g, pid, *goal, threats))
+            .map(|goal| {
+                let unseen = unseen_around(g, goal);
+                let crowded = taken.iter().any(|other| g.wdist(*other, goal) < FAN_OUT);
+                (crowded, g.wdist(origin, goal) - unseen, goal)
+            })
+            .collect();
+        edge.sort();
+        edge.into_iter()
             .map(|(_, _, goal)| goal)
+            .take(ROUTE_TRIES)
             .find(|goal| g.route_step(uid, *goal, 1).is_some())
     }
 

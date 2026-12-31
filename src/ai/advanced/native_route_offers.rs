@@ -14,32 +14,19 @@ use crate::game::{City, Game, MIRRORED_SEAT};
 /// The host menu predates this plan. A route assigned to another Trader in
 /// the meantime, a refusal, or an embargo can invalidate a quoted pair.
 pub(super) fn destinations(g: &Game, pid: usize, origin: u32) -> impl Iterator<Item = &City> {
-    offered_or_all(g, pid, origin, g.trade_route_destinations(pid, origin))
-        .map(|city| &g.cities[&city])
-}
-
-/// A quoted pair already passes the range test. Asking for every route
-/// before filtering to these pairs can trace a path across the whole map
-/// for a destination we will discard. The menu and the city roster both
-/// visit destinations in increasing city ID order.
-fn offered_or_all<'a>(
-    g: &'a Game,
-    pid: usize,
-    origin: u32,
-    mut all: impl Iterator<Item = u32> + 'a,
-) -> impl Iterator<Item = u32> + 'a {
     let offers = if pid == MIRRORED_SEAT {
         g.route_offers_from(origin)
     } else {
         Vec::new()
     };
-    let mut current = offers
-        .into_iter()
-        .map(|(dest, _)| dest)
-        .filter(move |&dest| g.can_establish_trade_route(pid, origin, dest))
-        .peekable();
-    let use_menu = current.peek().is_some();
-    std::iter::from_fn(move || if use_menu { current.next() } else { all.next() })
+    let prefer_offers = offers
+        .iter()
+        .any(|&(dest, _)| g.can_establish_trade_route(pid, origin, dest));
+    g.trade_route_destinations(pid, origin)
+        .filter(move |&city| {
+            !prefer_offers || offers.binary_search_by_key(&city, |&(dest, _)| dest).is_ok()
+        })
+        .map(|city| &g.cities[&city])
 }
 
 #[cfg(test)]

@@ -90,14 +90,13 @@ struct Layout {
 }
 
 const ROWS: usize = 128;
-const COLUMNS: i32 = 256;
 
 // Bound the cost of a sparse or malformed export independently of its
 // advertised dimensions. Larger maps use an ordered lookup for coordinates
 // beyond this rectangle. Never wrap one row into another. A slot's number
 // follows the order of the coordinates.
 fn slot((x, y): Pos) -> Option<usize> {
-    if (0..COLUMNS).contains(&x) && (0..ROWS as i32).contains(&y) {
+    if (0..256).contains(&x) && (0..ROWS as i32).contains(&y) {
         Some(x as usize * ROWS + y as usize)
     } else {
         None
@@ -186,25 +185,6 @@ impl PlotIndex {
 
     pub(super) fn get(&self, pos: &Pos) -> Option<&Plot> {
         self.known(pos).map(Known::plot)
-    }
-
-    /// The known plots of one row from west to east. A city's owned tiles
-    /// follow this order, unlike the column order of a regular index scan.
-    pub(super) fn row(&self, y: i32, width: i32) -> impl Iterator<Item = (i32, &Plot)> {
-        let columns = if (0..ROWS as i32).contains(&y) {
-            width.clamp(0, COLUMNS)
-        } else {
-            0
-        };
-        let slots = self.layout.slots.get(y as usize..).unwrap_or_default();
-        let inside = slots
-            .iter()
-            .step_by(ROWS)
-            .take(columns as usize)
-            .enumerate()
-            .filter_map(|(x, &slot)| Some((x as i32, self.plots[slot.checked_sub(1)?].plot())));
-        // On a larger map the rest of this row uses the outlying index.
-        inside.chain((columns..width).filter_map(move |x| self.get(&(x, y)).map(|plot| (x, plot))))
     }
 
     pub(super) fn get_mut(&mut self, pos: &Pos) -> Option<&mut Plot> {

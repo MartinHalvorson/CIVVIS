@@ -2477,19 +2477,6 @@ impl AdvancedAi {
         // See `advanced/spy_patience_reads_the_host.rs`.
         self.release_spent_spy_patience(g, pid);
         let patience_before = self.spy_orders_until.clone();
-        let ids: Vec<u32> = g
-            .spies
-            .values()
-            .filter(|spy| spy.owner == pid)
-            .map(|spy| spy.id)
-            .collect();
-        if ids.is_empty() {
-            // No posting can use a ranking of the world's launch sites. Still
-            // retire old refusals and record the patience that survived above.
-            self.every_pad_drop_refused(g, pid, &mut BTreeSet::new());
-            self.note_spy_order_turns(g, &patience_before);
-            return;
-        }
         // `science-threat-denial`: the threat model walks every rival's
         // cities, so it is read once for the whole pass rather than per
         // candidate city or per candidate mission. Both are empty when the
@@ -2561,6 +2548,12 @@ impl AdvancedAi {
             }
             seen_pad_racers.retain(|entry| !entry.pads.is_empty());
         }
+        let ids: Vec<u32> = g
+            .spies
+            .values()
+            .filter(|spy| spy.owner == pid)
+            .map(|spy| spy.id)
+            .collect();
         let infiltrated_cities: BTreeSet<u32> = g
             .spies
             .values()

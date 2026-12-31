@@ -111,7 +111,7 @@ do
     -- has doubled since, moves to one with room for the next turns.
     function M.fit(m,tick)
         local size = m.size
-        if size+24>first then first = size+24 end      -- for the seats to come
+        if size+12>first then first = size+12 end      -- for the seats to come
         if not m.room or m.room>=(size+8)*page then return m end
         local t = M.exact((size+24)*page)
         if not t then return m end
