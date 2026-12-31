@@ -41,6 +41,8 @@ struct Plan {
     before: Option<Box<AdvancedAi>>,
     notes: Option<crate::game::Counters>,
     ground: Ground,
+    /// `minors`: planned before the city-states moved.
+    early: bool,
 }
 
 /// What a plan rests on: `adopt` compares it with the board of the turn.
@@ -352,11 +354,37 @@ pub(super) fn plan(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) 
     if !told("fresh") && !told("person") {
         plan_now(ai, game, pid, turn);
     }
+    // `minors`: the early boards are of the time before the city-states and barbarians
+    // move, when the last major has had its turn.
+    let major = |id: usize| game.players[id].alive && game.players[id].is_major();
+    if told("minors") && major(pid) && !(pid + 1..game.players.len()).any(major) {
+        game.flush_deferred_visibility_if_pending();
+        CLOSED.set(Some(game.clone()));
+    }
+}
+
+/// `calm=N`: whether nothing hostile stands within N tiles of what the seat owns.
+fn calm(view: &Game, pid: usize) -> bool {
+    let far = SWITCHES.get().and_then(|given| {
+        (given.iter()).find_map(|one| one.strip_prefix("calm=")?.parse::<i32>().ok())
+    });
+    let Some(far) = far else { return true };
+    let own = |pos: Pos| {
+        (view.units.values())
+            .filter(|unit| unit.owner == pid)
+            .map(|unit| unit.pos)
+            .chain((view.cities.values()).filter(|city| city.owner == pid).map(|city| city.pos))
+            .any(|own| crate::hex::distance(own, pos) <= far)
+    };
+    !(view.units.values())
+        .any(|unit| unit.owner != pid && view.is_at_war(pid, unit.owner) && own(unit.pos))
 }
 
 thread_local! {
     /// `person`: the board as player 0's turn opened. A game stays on its thread.
     static OPENED: std::cell::RefCell<Option<Game>> = const { std::cell::RefCell::new(None) };
+    /// `minors`: the board as the last major's turn closed.
+    static CLOSED: std::cell::RefCell<Option<Game>> = const { std::cell::RefCell::new(None) };
 }
 
 fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
@@ -386,6 +414,19 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     } else {
         Some(game.player_decision_view(pid))
     };
+    let mut early = false;
+    if told("minors") {
+        let before = CLOSED.with_borrow(|board| {
+            board
+                .as_ref()
+                .filter(|board| board.turn + 1 == game.turn)
+                .map(|board| board.player_decision_view(pid))
+        });
+        if let Some(before) = before.filter(|before| calm(before, pid)) {
+            view = Some(before);
+            early = true;
+        }
+    }
     let Some(mut view) = view.take() else {
         return;
     };
@@ -553,6 +594,7 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         before,
         notes: kept_notes,
         ground,
+        early,
     });
 }
 
@@ -603,6 +645,17 @@ pub(super) fn play(
         };
         drop(now);
         count_ground(why.unwrap_or("adopted"), game.turn);
+        if told("minors") {
+            count_ground(
+                match (plan.early, why.is_some()) {
+                    (true, false) => "early, held",
+                    (true, true) => "early, broken",
+                    (false, false) => "opened, held",
+                    (false, true) => "opened, broken",
+                },
+                game.turn,
+            );
+        }
         if why.is_some() {
             *ai = *memory;
             return 0;
@@ -1039,7 +1092,7 @@ fn count_ground(what: &'static str, turn: u32) {
     let Ok(mut seen) = SEEN.lock() else { return };
     *seen.entry((turn / 50, what)).or_default() += 1;
     let total: u32 = seen.values().sum();
-    if total.is_multiple_of(20_000) {
+    if total.is_multiple_of(5_000) {
         eprintln!("AHEAD {seen:?}");
     }
 }
