@@ -95,6 +95,23 @@ function chooseTacticsFog(on) {
 // The engine keeps the setting (`/fog-honest`, `Session::set_fog_honest`) for
 // the tools and tests that compare the two.
 document.getElementById("specspeed").onchange = event => chooseWatchPace(event.currentTarget.value);
+// ---- A shut section has no body until the page has opened
+//
+// The stylesheet leaves the bodies of the deck's shut sections out for as long
+// as a section is not `findable`, so that what a browser asks of a page as it
+// loads does not lay them out (docs/VIEWER_SMOOTHNESS.md, 2026-12-31). Then,
+// or as soon as somebody goes looking for words, each is as it always was.
+const SECTIONS_FINDABLE_AFTER_MS = 15000;
+function makeSectionsFindable() {
+  window.removeEventListener("keydown", findableOnSearch, true);
+  for (const section of document.querySelectorAll(SIDEBAR_SECTIONS)) section.classList.add("findable");
+}
+function findableOnSearch(event) {
+  if (event.key === "F3" || ((event.ctrlKey || event.metaKey) && /^[fg]$/i.test(event.key))) makeSectionsFindable();
+}
+addEventListener("keydown", findableOnSearch, true);
+addEventListener("load", () => setTimeout(makeSectionsFindable, SECTIONS_FINDABLE_AFTER_MS), {once:true});
+
 // ---- The turn buttons: -era, -10, -1, +1, +10, +era
 //
 // Operator 2026-12-30: "buttons for moving forward and backward the
