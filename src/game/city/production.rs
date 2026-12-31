@@ -626,15 +626,14 @@ impl Game {
             return 0.0;
         }
         let civics = &self.players[city.owner].civics;
-        let known = [
+        let named = [
             crate::name!("mercenaries"),
             crate::name!("nationalism"),
             crate::name!("mobilization"),
             crate::name!("ideology"),
-        ]
-        .iter()
-        .filter(|civic| civics.contains(*civic));
-        each * known.count() as f64
+        ];
+        let known = named.iter().filter(|civic| civics.contains(*civic)).count();
+        each * known as f64
     }
 
     pub(in crate::game) fn formation_discount_pct(&self, city: &City, naval: bool) -> f64 {
