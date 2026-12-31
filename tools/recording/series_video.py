@@ -42,7 +42,6 @@ OPENING, ENDING = 90.0, 14.0
 LEVELS = {"SETTLER": 1, "CHIEFTAIN": 2, "WARLORD": 3, "PRINCE": 4, "KING": 5, "EMPEROR": 6, "IMMORTAL": 7, "DEITY": 8}
 WINS = {"VICTORY_TECHNOLOGY": "Science", "VICTORY_CONQUEST": "Domination", "VICTORY_RELIGIOUS": "Religious",
         "VICTORY_CULTURE": "Culture", "VICTORY_DIPLOMATIC": "Diplomatic", "VICTORY_SCORE": "Score"}
-PLANS = {"holy": "religion", "tourist": "culture", "moonshot": "science", "siege": "domination", "jack": "flexible", "swing": "diplomacy"}
 ERAS = ["Ancient", "Classical", "Medieval", "Renaissance", "Industrial", "Modern", "Atomic", "Information", "Future"]
 LAUNCHES = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
 WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn", "defeat"}
@@ -203,6 +202,24 @@ def video_time(made: list[dict], moment: float) -> float:
 
 # ---------------------------------------------------------------- the game's log
 
+def opening_goal(run: Path, seat: int) -> str | None:
+    """The first plan can differ from the handle. CultureShock can start on Science."""
+    folder = run / f"{run.name}-p{seat}"
+    try:
+        with (folder / "decisions.jsonl").open("rb") as log:
+            packet = json.loads(log.readline())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(packet, dict) or packet.get("run") != folder.name:
+        return None
+    decision = packet.get("decision")
+    if not isinstance(decision, dict) or decision.get("turn") != 1:
+        return None
+    report = decision.get("victory_portfolio")
+    goal = report.get("primary") if isinstance(report, dict) else None
+    return next((name for name in WINS.values() if goal == name.lower()), None)
+
+
 class Table:
     """Who played, and how it ended."""
 
@@ -218,6 +235,7 @@ class Table:
             if key in table and first.get(key) is not None and first[key] != table[key]:
                 raise ValueError(f"summary disagrees with table.json on {key}")
         self.agents = dict(zip(self.seats, table["agents"]))
+        self.opening_goals = {p: opening_goal(runs[0], p) for p in self.seats}
         self.ffa = table.get("free_for_all", first.get("free_for_all", True))
         self.turns = int(first.get("max_turns") or table["max_turns"])
         self.speed = str(table["speed"]).replace("GAMESPEED_", "").title()
@@ -228,7 +246,11 @@ class Table:
         self.check_lobby(runs[0] / "hotseat.log")
         self.rival = rival or self.release(first.get("rival_mods_active") or first.get("rival_mods") or [])
         self.revision = str(first.get("revision") or "")
-        day = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cs", self.revision or "HEAD"], capture_output=True, text=True).stdout.strip()
+        # The renderer may be many revisions newer than the game.
+        day = ""
+        if self.revision:
+            day = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cs", self.revision],
+                                 capture_output=True, text=True).stdout.strip()
         self.day = (day or str(first.get("started") or "")[:10]).replace("-", "")
         names = {int(seat): name for seat, name in (table.get("names") or {}).items()}
         self.handles = {p: names.get(p, self.agents[p].title()).removeprefix("CIVVIS ") for p in self.seats}
@@ -714,7 +736,11 @@ def clock(seconds: float) -> str:
 
 def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[float, str]], after: tuple[int, int], interruptions=()) -> str:
     before = args.score
-    ours = [f"- {table.players[p]}, {PLANS.get(table.agents[p], table.agents[p])} plan  ·  {board.civ(p)}, {board.leader(p)}" for p in table.seats]
+    ours = []
+    for p in table.seats:
+        goal = table.opening_goals[p]
+        plan = f", initially pursuing a {goal} victory" if goal else ""
+        ours.append(f"- {table.players[p]}{plan}  ·  {board.civ(p)}, {board.leader(p)}")
     theirs = [f"- {table.players[p]}  ·  {board.civ(p)}, {board.leader(p)}" for p in range(table.count) if p not in table.seats]
     lines = [title, "", f"Game {args.game} opens with the series at CIVVIS {before[0]} – {before[1]} RHAI.",
              f"{table.count} civilizations, each for itself. The winner earns one point for its mod.", "",
