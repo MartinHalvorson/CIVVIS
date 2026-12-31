@@ -154,6 +154,38 @@ class Cut(unittest.TestCase):
 
 
 class Names(unittest.TestCase):
+    def test_unmet_opponent_on_the_setup_card_from_the_checked_native_draw(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp)
+            board = video.Board(table(logs))
+            for p in (0, 2):
+                board.who[p] = LEADERS[p]
+            file = logs / "StartingPlayers.json"
+            draw = [(p, *pair) for p, pair in enumerate(LEADERS)]
+            file.write_text(json.dumps(draw))
+            video.game_roster(board, logs)
+            self.assertNotIn(1, board.who, "the turn-one statistics must agree too")
+            stats = logs / "Player_Stats.csv"
+            correct = "Game Turn, Player\n" + "".join(f"1, {civ}\n" for _, civ in LEADERS)
+            stats.write_text(correct.replace("GERMANY", "POLAND"))
+            with self.assertRaisesRegex(ValueError, "statistics"):
+                video.game_roster(board, logs)
+            stats.write_text(correct)
+            for bad in (draw[:-1], draw + [(1, *LEADERS[0])], [(0, *LEADERS[1]), *draw[1:]]):
+                file.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    video.game_roster(board, logs)
+            self.assertNotIn(1, board.who)
+            file.write_text(json.dumps(draw))
+            video.game_roster(board, logs)
+            self.assertEqual(board.who, dict(enumerate(LEADERS)))
+            self.assertEqual(board.civ(1), "Germany")
+            self.assertEqual(board.leader(1), "Ludwig II")
+            board.who[1] = ("LEADER_BARBAROSSA", "CIVILIZATION_GERMANY")
+            with self.assertRaisesRegex(ValueError, "observed player"):
+                video.game_roster(board, logs)
+            self.assertEqual(board.who[1][0], "LEADER_BARBAROSSA")
+
     def test_description_reports_the_first_goal_even_when_the_player_switches(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

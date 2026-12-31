@@ -35,6 +35,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -175,7 +176,20 @@ def keep_logs(run: Path, since: float, logs: Path = GAME_LOGS) -> int:
     for path in fresh:
         (run / "game-logs").mkdir(exist_ok=True)
         shutil.copy2(path, run / "game-logs" / path.name)
-    return len(fresh)
+    # A major can be eliminated without meeting a CIVVIS seat. Preserve
+    # the resolved draw for the movie, outside all the players' journals.
+    core = logs / "GameCore.log"
+    if not core.is_file() or core.stat().st_mtime < since:
+        return len(fresh)
+    pattern = (r"Player (\d+): Civilization - (CIVILIZATION_[A-Z0-9_]+) \(-?\d+\)\s+"
+               r"Leader - (LEADER_[A-Z0-9_]+) \(-?\d+\), - Level - CIVILIZATION_LEVEL_FULL_CIV\b")
+    players = {(int(seat), leader, civ) for seat, civ, leader in re.findall(pattern, core.read_text(errors="replace"))}
+    if not players:
+        return len(fresh)
+    saved = run / "game-logs" / "StartingPlayers.json"
+    saved.parent.mkdir(exist_ok=True)
+    saved.write_text(json.dumps(sorted(players), indent=2) + "\n")
+    return len(fresh) + 1
 
 
 def check(program: Path, out: Path, room_gb: float = ROOM_GB) -> None:
