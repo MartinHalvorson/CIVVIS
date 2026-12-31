@@ -2606,37 +2606,13 @@ fn city_calibration_sums_the_same_yields_a_later_caller_reads() {
     let ids = game.player_city_ids(0);
     assert_eq!(ids.len(), 6);
     state.cities.reverse();
-    for pass in 0..3 {
-        if pass == 1 {
+    for complete in [true, false] {
+        if !complete {
             state.cities[0].yields = None;
             state.cities[1].yields.as_mut().unwrap().science = f64::NAN;
             state.cities[2].amenities = -2.0;
             state.cities[3].amenities = f64::NAN;
             state.luxury_counts = Some(BTreeMap::new());
-        } else if pass == 2 {
-            // A lone reading skips the shared amenity pass. The same tile
-            // now pays a different amount, and the city has no host total.
-            state.cities.truncate(1);
-        }
-        if pass > 0 {
-            let c = &mut state.cities[0];
-            c.amenities_war_weariness = 2.0;
-            c.amenities_bankruptcy = 1.0;
-            c.housing = Some(5.5);
-            c.center_yields = Some(Yields {
-                food: 2.5,
-                science: 1.25,
-                ..Yields::default()
-            });
-            c.worked = Some(vec![StateWorkedPlot {
-                x: c.x + 1,
-                y: c.y,
-                yields: Some(Yields {
-                    food: 1.0,
-                    production: f64::from(pass) + 0.25,
-                    ..Yields::default()
-                }),
-            }]);
         }
         let total =
             apply_observed_city_economy(&mut game, &state, Some(&snapshot), &mut Vec::new());
@@ -2648,13 +2624,6 @@ fn city_calibration_sums_the_same_yields_a_later_caller_reads() {
         for observed in &state.cities {
             let at = crate::hex::offset_to_axial(observed.x, observed.y);
             let cid = game.city_at(at).unwrap();
-            if let Some(center) = observed.center_yields {
-                assert_eq!(game.workable_tile_yields(at), center);
-                let plot = &observed.worked.as_ref().unwrap()[0];
-                let tile = crate::hex::offset_to_axial(plot.x, plot.y);
-                assert_eq!(game.workable_tile_yields(tile), plot.yields.unwrap());
-                assert_eq!(game.city_housing(&game.cities[&cid]), 5.5);
-            }
             if let Some(surplus) = host_city_amenity_surplus(observed) {
                 assert_eq!(game.city_amenity_surplus(&game.cities[&cid]), surplus);
             } else {

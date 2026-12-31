@@ -74,7 +74,6 @@ on:
       - src/mirror/climate_history.rs
       - src/mirror/embedded*.rs
       - src/mirror/embedded_history/**
-      - src/mirror/state.rs
       - src/obs.rs
       - src/obs/map_tiles.rs
       - src/pools.rs

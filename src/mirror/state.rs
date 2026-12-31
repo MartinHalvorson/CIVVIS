@@ -18,15 +18,6 @@
 
 use super::*;
 
-// The Workshop keeps the original rows to check the orders it gave on each
-// board. The desktop reader has the log and does not take this extra copy.
-#[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
-mod frame_rows;
-#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-use frame_rows::FrameRows;
-#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-type FrameRows<T> = Vec<T>;
-
 /// Accept a production field that is EITHER a type name or Civilization VI's raw hash.
 ///
 /// ⚠⚠ THIS GUARD IS NOT HYPOTHETICAL — its absence was measured. Typing `producing`
@@ -2656,18 +2647,18 @@ pub struct StateSnapshot {
     #[serde(default)]
     pub governors: Option<Vec<StateGovernor>>,
     #[serde(default)]
-    pub cities: FrameRows<StateCity>,
+    pub cities: Vec<StateCity>,
     #[serde(default)]
-    pub units: FrameRows<StateUnit>,
+    pub units: Vec<StateUnit>,
     /// Routes currently travelling for this seat.  The control mod gets these
     /// from each of our cities' `GetOutgoingRoutes()`; routes belonging to a
     /// rival remain hidden just as their unseen units do.
     #[serde(default)]
     pub trade_routes: Vec<StateTradeRoute>,
     #[serde(default)]
-    pub rivals: FrameRows<StateRival>,
+    pub rivals: Vec<StateRival>,
     #[serde(default)]
-    pub minors: FrameRows<StateMinor>,
+    pub minors: Vec<StateMinor>,
     /// City-states this seat met that have since been destroyed
     /// (`CivvisGoneCityStates.count`). `minors` carries only alive, met
     /// city-states while the board reserves a seat for every configured one

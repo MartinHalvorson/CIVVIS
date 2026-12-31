@@ -8,79 +8,10 @@
 //! 2026-12-30). So the board keeps the figure, and works the correction out for whoever
 //! still asks for it.
 use super::*;
-use crate::fast_map::FastMap;
 use std::sync::OnceLock;
 
 #[cfg(test)]
 mod tests;
-
-/// Inputs measured on one board while calibrating the host's own cities.
-/// Only the uncorrected plots, local supply and luxury split carry over.
-/// A city's totals must wait for all three host corrections.
-#[derive(Default)]
-pub(crate) struct MeasuredCityInputs {
-    plots: FastMap<Pos, Yields>,
-    local: FastMap<u32, i64>,
-    split: FastMap<usize, BTreeMap<u32, i64>>,
-}
-
-impl Game {
-    /// Tile corrections, weariness, debt, available luxuries and city readings
-    /// do not enter the raw yield of a tile. Apply the correction to that
-    /// yield in the usual order when the city actually works it.
-    pub(crate) fn take_measured_plots(&self) -> MeasuredCityInputs {
-        let mut inputs = MeasuredCityInputs::default();
-        if let Some(mut plots) = self.memo.tile_yields.entries() {
-            inputs.plots = std::mem::take(&mut *plots);
-        }
-        inputs
-    }
-}
-
-impl MeasuredCityInputs {
-    /// After weariness and luxury counts are known. Neither the city's
-    /// amenity adjustment (added after the split) nor housing changes these.
-    pub(crate) fn take_amenities(&mut self, game: &Game) {
-        if let Some(mut local) = game.memo.amenities.entries() {
-            self.local = std::mem::take(&mut *local);
-        }
-        if let Some(mut split) = game.memo.lux_alloc.entries() {
-            self.split = std::mem::take(&mut *split);
-        }
-    }
-
-    /// Spend the readings in just the final pass of this calibration.
-    pub(crate) fn for_city_totals(self, game: &Game) -> QueryMemo<'_> {
-        if city::audits_every_game() {
-            let _audit = game.query_memo();
-            for (&pos, &raw) in &self.plots {
-                assert_eq!(raw, game.modeled_tile_yields(pos), "plot {pos:?}");
-            }
-            for (&cid, &supply) in &self.local {
-                assert_eq!(
-                    supply,
-                    game.city_local_amenities(&game.cities[&cid]),
-                    "city {cid}"
-                );
-            }
-            for (&pid, split) in &self.split {
-                assert_eq!(
-                    *split,
-                    game.luxury_amenity_allocations_uncached(pid),
-                    "player {pid}"
-                );
-            }
-        }
-        let memo = game.query_memo();
-        if memo.is_outermost() {
-            let tables = &game.memo;
-            *tables.tile_yields.entries().unwrap() = self.plots;
-            *tables.amenities.entries().unwrap() = self.local;
-            *tables.lux_alloc.entries().unwrap() = self.split;
-        }
-        memo
-    }
-}
 
 /// The figures of a seat's top bar that the host told, with everything the seat collects.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

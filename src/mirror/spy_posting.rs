@@ -49,7 +49,7 @@ pub(super) fn city_of(game: &Game, state: &StateSnapshot, uid: u32, pos: Pos) ->
         return game.city_at(pos);
     };
     let local = usize::try_from(state.seat.local_player).ok()?;
-    let (cities, minor): (&[super::StateCity], bool) = if observed.player == local {
+    let (cities, minor) = if observed.player == local {
         (&state.cities, false)
     } else if let Some(rival) = state
         .rivals

@@ -7,10 +7,9 @@
 //! or a deal can touch.
 //!
 //! **An order to a city** reaches no other seat's. `do_produce` writes the city's queue and banked
-//! progress, the seat's strategic resource commitments, and for a district or wonder a foundation, which the
+//! progress, the seat's strategic resource commitments, and for a district a foundation, which the
 //! tile grid's epoch reports by itself. A city's own yields do read its queue: the citizen plan, a
-//! running project, the envoy bonus. Starting or stopping Industrial Zone Logistics can power a
-//! Factory serving other cities. Carnival changes local amenities and thus which cities get luxuries.
+//! running project, the envoy bonus.
 //!
 //! **An ordinary step** keeps everything, unless it did one of the few things a step can do to a
 //! city. A seat moves units far more often than it does anything else: of 35,303 major actions in
@@ -21,9 +20,9 @@
 //! * tiles: a tribal village, a barbarian camp, a pillage on entry. Each
 //!   writes the tile, and the tile grid's epoch drops what is kept on
 //!   the next read (`Game::kept_derivations_for`), as for any action;
-//! * a garrison: only a soldier of the city's owner, on the centre or
-//!   a defending district, can earn an amenity. Use the same test for
-//!   that effect as the public rates, checking both ends of the move;
+//! * a garrison: city yields and amenities read the units on the city's
+//!   own centre and its defending districts, and nothing else of any
+//!   unit. So a move that starts or ends on one drops everything;
 //! * first contact (`meet_everyone_in`): a meeting can hand out
 //!   an envoy and with it a suzerain's bonuses, so a move after which
 //!   any seat has met anyone new drops everything;
@@ -86,7 +85,7 @@ impl Watch {
     fn meanwhile(&self) -> ActionReach {
         match self {
             Watch::Reaches(reach) => *reach,
-            Watch::Order { city, .. } => ActionReach::Production(*city),
+            Watch::Order { city, .. } => ActionReach::OwnCity(*city),
             Watch::Land { .. } => ActionReach::OwnCities,
             Watch::Card | Watch::Step { .. } | Watch::Blow { .. } | Watch::Close { .. } => {
                 ActionReach::UnitOnly
@@ -252,15 +251,9 @@ impl Game {
     }
 
     fn stand_in_a_garrison(&self, units: [Option<u32>; 2]) -> bool {
-        units.iter().flatten().any(|uid| {
-            self.units.get(uid).is_some_and(|unit| {
-                // A linked escort can move with a civilian. Count the whole
-                // company conservatively, as a swap can move it too.
-                self.holds_a_garrison(unit.pos)
-                    && ((self.unit_kind_is_military(unit.kind)
-                        && self.garrison_can_pay_amenities(unit.owner))
-                        || self.company_of(*uid).len() > 1)
-            })
+        units.iter().flatten().any(|unit| {
+            let unit = self.units.get(unit);
+            unit.is_some_and(|unit| self.holds_a_garrison(unit.pos))
         })
     }
 
@@ -273,22 +266,9 @@ impl Game {
     }
 
     fn watch_order(&self, pid: usize, city: u32, item: &Item) -> Watch {
-        // Check both ends of the change. A project that only converts production
-        // or pays on completion has no effect on other cities while it runs.
-        let wider_project = |item: &Item| {
-            let Item::Project { project } = item else {
-                return false;
-            };
-            self.rules.projects.get(project).is_none_or(|spec| {
-                spec.full_power_while_active
-                    || !spec.effects.is_empty()
-                    || spec.requires_resource.is_some()
-            })
-        };
         let building = self.cities.get(&city).and_then(|held| held.queue.first());
-        if matches!(item, Item::District { .. } | Item::Wonder { .. })
-            || wider_project(item)
-            || building.is_some_and(wider_project)
+        if matches!(item, Item::District { .. } | Item::Project { .. })
+            || matches!(building, Some(Item::Project { .. }))
         {
             return Watch::Reaches(ActionReach::OwnCities);
         }
@@ -378,7 +358,7 @@ impl Game {
                 }
             }
             Watch::Order { city, stock } if self.stock_stamp(pid) == stock => {
-                ActionReach::Production(city)
+                ActionReach::OwnCity(city)
             }
             Watch::Order { .. } => ActionReach::OwnCities,
             Watch::Blow { others, own } if done => match self.blow_stamps(pid) {

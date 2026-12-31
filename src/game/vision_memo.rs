@@ -997,9 +997,10 @@ impl Game {
     }
 
     /// Read one pid's exact frame signature, rebuilding it only after a
-    /// conservative input changes. Keep the sources on the board alone.
-    /// The mirrored seat folds in the plots the host reports on every read,
-    /// since `host_observed` has no mutation epoch.
+    /// conservative input changes. `host_observed` is an externally writable
+    /// `Arc<BTreeSet<_>>` with no mutation epoch. Keep a populated mirrored
+    /// seat out of this memo. The embedded planner can still reuse the
+    /// final fold when the identical observed set is alive and unchanged.
     /// Like [`Self::with_vision_input_stamp`], also forwarding the computed
     /// `vision_geometry_stamp()` so callers that miss the frame cache reuse
     /// the exact geometry stamp without recomputing it.
@@ -1018,49 +1019,47 @@ impl Game {
         read: impl FnOnce(u64, u64) -> R,
     ) -> R {
         let mut local_city_stamps = None;
-        let key = if let Some(slot) = shared.as_deref_mut() {
-            let players_epoch = self.players.epoch_beyond_sight();
-            let cities_gen = self.cities.generation();
-            let tiles_epoch = self.map.tiles.epoch();
-            match slot {
-                Some(p)
-                    if p.players_epoch == players_epoch
-                        && p.cities_gen == cities_gen
-                        && p.tiles_epoch == tiles_epoch =>
-                {
-                    p.key
-                }
-                _ => {
-                    let mut city_stamps = None;
-                    let key = self.vision_input_memo_key_with_city_stamps(&mut city_stamps);
+        let use_memo_key = pid != MIRRORED_SEAT || self.host_observed.is_empty();
+        let key = if use_memo_key {
+            if let Some(slot) = shared.as_deref_mut() {
+                let players_epoch = self.players.epoch_beyond_sight();
+                let cities_gen = self.cities.generation();
+                let tiles_epoch = self.map.tiles.epoch();
+                let need_rebuild = slot.as_ref().is_none_or(|p| {
+                    p.players_epoch != players_epoch
+                        || p.cities_gen != cities_gen
+                        || p.tiles_epoch != tiles_epoch
+                });
+                if need_rebuild {
+                    let mut cs = None;
+                    let k = self.vision_input_memo_key_with_city_stamps(&mut cs);
                     *slot = Some(PrecomputedVisionKey {
                         players_epoch,
                         cities_gen,
                         tiles_epoch,
-                        key,
-                        city_stamps,
+                        key: k,
+                        city_stamps: cs,
                     });
-                    key
                 }
+                slot.as_ref().map(|p| p.key)
+            } else {
+                Some(self.vision_input_memo_key_with_city_stamps(&mut local_city_stamps))
             }
         } else {
-            self.vision_input_memo_key_with_city_stamps(&mut local_city_stamps)
+            None
         };
-        let finish = |base| {
-            let stamp = if pid == MIRRORED_SEAT && !key.arena_no_fog {
-                observed::extend(base, &self.host_observed, &self.map.tiles)
-            } else {
-                base
-            };
-            read(stamp, key.geometry)
-        };
-        if let Some(stamp) = self.matching_vision_input_stamp(pid, key) {
-            return finish(stamp);
+        if let Some(key) = key {
+            if let Some(stamp) = self.matching_vision_input_stamp(pid, key) {
+                return read(stamp, key.geometry);
+            }
         }
-        if key.arena_no_fog {
-            let stamp = vision_key(&[key.geometry, pid as u64, 1, 0]);
-            self.store_vision_input_stamp(pid, key, stamp, 0, true);
-            return finish(stamp);
+        let geometry = key.map_or_else(|| self.vision_geometry_stamp(), |k| k.geometry);
+        if self.is_arena() && !self.tactics.fog {
+            let stamp = vision_key(&[geometry, pid as u64, 1, 0]);
+            if let Some(key) = key {
+                self.store_vision_input_stamp(pid, key, stamp, 0, true);
+            }
+            return read(stamp, geometry);
         }
         let city_stamps = local_city_stamps
             .or_else(|| {
@@ -1070,10 +1069,16 @@ impl Game {
                     .and_then(|p| p.city_stamps.clone())
             })
             .unwrap_or_else(|| self.cities.vision_stamps());
+        let diplomacy = key.map_or_else(
+            || self.diplomacy_epoch_with_city_stamps(&city_stamps),
+            |k| k.diplomacy,
+        );
         let (stamp, units_epoch, solo_viewer) =
-            self.vision_input_stamp_with_geometry(pid, key.geometry, key.diplomacy, &city_stamps);
-        self.store_vision_input_stamp(pid, key, stamp, units_epoch, solo_viewer);
-        finish(stamp)
+            self.vision_input_stamp_with_geometry(pid, geometry, diplomacy, &city_stamps);
+        if let Some(key) = key {
+            self.store_vision_input_stamp(pid, key, stamp, units_epoch, solo_viewer);
+        }
+        read(stamp, geometry)
     }
 
     pub(super) fn with_vision_input_stamp<R>(&self, pid: usize, read: impl FnOnce(u64) -> R) -> R {
@@ -1127,6 +1132,9 @@ impl Game {
             self.is_arena() as u64,
             self.tactics.fog as u64,
         ]);
+        if self.is_arena() && !self.tactics.fog {
+            return (stamp, 0, true);
+        }
         let mut by_owner: Option<Arc<Vec<Vec<u32>>>> = None;
         let trivially_solo = !self.may_be_a_suzerain(pid)
             && self.players.get(pid).is_some_and(|player| {
@@ -1141,7 +1149,7 @@ impl Game {
                     .active_emergencies
                     .iter()
                     .any(|emergency| emergency.shares_sight_with(pid, self.turn)));
-        if trivially_solo {
+        let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
             let units_epoch = self.kept_sight_epoch(pid);
             let stamp = vision_key(&[stamp, 1]);
             let unit_stamp = self.unit_vision_stamp_for_viewer(pid, &mut by_owner);
@@ -1170,7 +1178,11 @@ impl Game {
                 }
                 (stamp, units_epoch, solo_viewer)
             })
+        };
+        if pid == MIRRORED_SEAT {
+            stamp = observed::extend(stamp, &self.host_observed);
         }
+        (stamp, units_epoch, solo_viewer)
     }
 
     #[cfg(test)]

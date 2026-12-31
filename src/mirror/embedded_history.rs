@@ -50,51 +50,15 @@ pub(super) struct History {
 struct Decoded {
     range: (usize, usize),
     state: Box<super::StateSnapshot>,
-    // Consumed when the board first joins the ledger or is cut down.
-    record: Option<Box<Record>>,
     // The current opening is evidence on two consecutive turns.
     receipt: Option<Value>,
     /// Its row has been cut down, so it cannot be decoded again.
     cut: bool,
 }
 
-/// The planner reads the board first. The order ledger and the reader
-/// retiring this row will want a few of its fields in their original form.
-pub(super) fn read_requested(
-    raw: &str,
-    range: (usize, usize),
-    turn: u32,
-) -> Option<super::StateSnapshot> {
-    let line = &raw[range.0..range.1];
-    #[cfg(any(test, feature = "embedded-orders"))]
-    let pair = if line.len() < 32 * 1024 {
-        // On small opening boards learning a second set of fields costs
-        // more checkpoints than it saves. Leave the receipt for the ledger.
-        super::json_tape::read(line).map(|state| (state, None))
-    } else {
-        super::json_tape::read_pair::<super::StateSnapshot, Record>(line)
-    };
-    #[cfg(not(any(test, feature = "embedded-orders")))]
-    let pair = None;
-    let (state, record) = match pair {
-        Some(pair) => pair,
-        None => (super::state_from_text(line).ok()?, None),
-    };
-    if state.turn != turn {
-        return None;
-    }
-    remember_board(raw, range, &state, record);
-    Some(state)
-}
-
 /// Keep the exported frame before seat identity, memory and menu carry-over
 /// are attached. Receipt checks need this raw board, not the planning board.
-fn remember_board(
-    raw: &str,
-    range: (usize, usize),
-    state: &super::StateSnapshot,
-    record: Option<Record>,
-) {
+pub(super) fn remember(raw: &str, range: (usize, usize), state: &super::StateSnapshot) {
     EVENTS_READ.with_borrow_mut(|slot| {
         let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) else {
             return;
@@ -109,7 +73,6 @@ fn remember_board(
         recent.push_back(Decoded {
             range,
             state: Box::new(state.clone()),
-            record: record.map(Box::new),
             receipt: None,
             cut: false,
         });
@@ -151,11 +114,7 @@ pub fn embedded_cached_state(
         let receipt = if let Some(receipt) = &history.decoded[i].receipt {
             receipt.clone()
         } else {
-            let record = history.decoded[i]
-                .record
-                .take()
-                .map(|b| *b)
-                .or_else(|| serde_json::from_str::<Record>(&raw[start..end]).ok())?;
+            let record = serde_json::from_str::<Record>(&raw[start..end]).ok()?;
             let receipt = (record.board() == Some(turn)).then(|| record.receipt())?;
             history.queue(start, end, turn, Some(record));
             receipt
@@ -538,7 +497,6 @@ impl EventsRead {
                 .iter_mut()
                 .find(|board| board.start == start)
                 .and_then(|board| board.record.take())
-                .or_else(|| board.record.take().map(|record| *record))
                 .or_else(|| serde_json::from_str::<Record>(line).ok())
                 .filter(|record| record.board() == Some(turn));
             let Some(record) = record else {

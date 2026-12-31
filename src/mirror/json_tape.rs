@@ -64,23 +64,6 @@ thread_local! {
 
 /// The value in `text`, or `None` where only the text itself will do.
 pub(super) fn read<T: DeserializeOwned>(text: &str) -> Option<T> {
-    on_tape(text, |reader| T::deserialize(reader).ok())
-}
-
-/// Read two projections of the same object without scanning its bytes again.
-/// A failure of the second reader leaves the first result intact.
-pub(super) fn read_pair<T: DeserializeOwned, U: DeserializeOwned>(
-    text: &str,
-) -> Option<(T, Option<U>)> {
-    on_tape(text, |reader| {
-        let start = reader.words.clone();
-        let first = T::deserialize(&mut *reader).ok()?;
-        reader.words = start;
-        Some((first, U::deserialize(reader).ok()))
-    })
-}
-
-fn on_tape<T>(text: &str, read: impl FnOnce(&mut Reader<'_>) -> Option<T>) -> Option<T> {
     KEPT.with(|kept| {
         let Kept { tape, names } = &mut *kept.try_borrow_mut().ok()?;
         // A board has more than six bytes for every word. The rows of a map
@@ -92,22 +75,17 @@ fn on_tape<T>(text: &str, read: impl FnOnce(&mut Reader<'_>) -> Option<T>) -> Op
             *tape = Vec::new();
             tape.resize(room + room / 8, 0);
         }
-        read(&mut reader(text, tape, names)?)
+        read_with(text, tape, names)
     })
 }
 
-#[cfg(test)]
 fn read_with<T: DeserializeOwned>(text: &str, tape: &mut [u32], names: &mut Names) -> Option<T> {
-    T::deserialize(&mut reader(text, tape, names)?).ok()
-}
-
-fn reader<'t>(text: &'t str, tape: &'t mut [u32], names: &'t mut Names) -> Option<Reader<'t>> {
     let words = lay(text.as_bytes(), tape, names.text.as_bytes());
     let (&new, words) = tape.get(..words)?.split_first()?;
     let (words, new) = words.split_at_checked(words.len().checked_sub(2 * new as usize)?)?;
     names.learn(text, new.as_chunks().0)?;
     let words = words.iter();
-    Some(Reader { text, words, names })
+    T::deserialize(&mut Reader { text, words, names }).ok()
 }
 
 /// Put the tokens of `text` on the tape: how many of its names are new, the
