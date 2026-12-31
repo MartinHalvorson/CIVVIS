@@ -120,7 +120,13 @@ fn a_turn_starts_with_what_still_holds() {
     g.players[1].city_power.insert(cities[0], 20.0);
     assert_eq!(taken_over(&g), [cities[2]]);
 
-    // The turn is the one of a board that kept nothing.
+    // The turn is the one of a board that kept nothing, though the first city grows in it
+    // and takes a plot, after which the third is asked for once more.
+    let first = g.cities.get_mut(&cities[0]).unwrap();
+    first.food = 1_000.0;
+    first.border_culture = 1_000.0;
+    let (pop, plots) = (first.pop, first.owned_tiles.len());
+    assert_eq!(taken_over(&g), [cities[2]]);
     let mut clean = g.clone();
     clean.board_written();
     let cities_of = |g: &mut Game| {
@@ -132,4 +138,9 @@ fn a_turn_starts_with_what_still_holds() {
         (paid, cities)
     };
     assert_eq!(cities_of(&mut g), cities_of(&mut clean));
+    let first = &g.cities[&cities[0]];
+    assert!(
+        first.pop > pop && first.owned_tiles.len() > plots,
+        "fixture"
+    );
 }

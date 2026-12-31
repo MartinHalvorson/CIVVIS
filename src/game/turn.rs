@@ -62,6 +62,8 @@ struct CarriedAnswers {
     tables: QueryTables,
     /// What cities make by the numbers kept from the last view of their empire.
     yields: Vec<(u32, Yields)>,
+    /// Whether some of those numbers held when they were last asked for.
+    some_hold: bool,
 }
 
 impl CarriedAnswers {
@@ -370,6 +372,7 @@ impl Game {
             m.forget();
             let _memo = self.query_memo();
             m.yields = self.kept_yields_that_hold(pid);
+            m.some_hold = !m.yields.is_empty();
             self.memo.swap(&m.tables, NEXT_CITY);
             m.good = true;
             Some(m)
@@ -801,13 +804,17 @@ impl Game {
             self.cities[&cid].pop
         };
         let (ys, surplus) = if let Some(saved) = carried.as_deref_mut() {
-            let reused = saved.good;
+            let reused = saved.good || saved.some_hold;
             let (ys, surplus) = {
                 let _memo = self.city_yields_query_memo();
-                if reused {
+                if saved.good {
                     self.memo.swap(&saved.tables, NEXT_CITY);
                     let kept = saved.yields.iter().filter(|(city, _)| *city == cid);
                     self.memo.yields.keep_all(kept.copied());
+                } else if saved.some_hold {
+                    // The last city's turn changed the board: ask what that left standing.
+                    saved.yields = self.kept_yields_that_hold(pid);
+                    saved.some_hold = !saved.yields.is_empty();
                 }
                 let result = self.city_turn_yields(pid, cid);
                 self.memo.swap(&saved.tables, NEXT_CITY);
