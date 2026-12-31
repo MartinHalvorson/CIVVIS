@@ -612,9 +612,19 @@ fn listening_posts_and_city_state_scandals_change_diplomatic_information() {
     assert_eq!(game.diplomatic_visibility(0, 1), 2.0);
     game.spies.remove(&second_id);
 
+    // Civ VI refused all 11 scandals where the Spy's own civilization alone had Envoys, and
+    // none of 10 where another had some.
     game.players[0].envoys.push((minor, 3));
-    game.players[1].envoys.push((minor, 7));
     let city_state = game.player_city_ids(minor)[0];
+    let offered = |game: &Game| {
+        let menu = game.spy_operation_actions(&game.spies[&spy_id], &game.cities[&city_state]);
+        menu.iter().any(|action| {
+            matches!(action, Action::SpyMission { mission, .. } if mission == "fabricate_scandal")
+        })
+    };
+    assert!(!offered(&game));
+    game.players[1].envoys.push((minor, 7));
+    assert!(offered(&game));
     let scandal = SpyMission {
         kind: "fabricate_scandal".to_string(),
         city: city_state,
