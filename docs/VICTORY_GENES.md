@@ -2000,11 +2000,11 @@ Production and 4% more Science. As it ships, every Science and free seat of a ta
 rule and they race each other for it. 200 new maps were played on main and with the rule:
 those seats stood 2.6 steps higher in Amenities a table on turn 80 (z 6.5), and one of them
 won 62 games of 100 with it and 66 without (error 3.4, z -1.2). So the rule helps a seat
-against others that lack it; for the group no gain shows, and no sure loss. The Oracle (-2.5) and the Great Library (+3.7, z 2.0),
-claimed in the same way, missed their marks and were left out. Stock rules, smaller tables,
-other goals, teams and levels above Prince were not played and keep what they had. A live
-league game with ten players on level terms plays the rule too, though all of this was
-measured in simulated ones.
+against others that lack it; for the group no gain shows, and no sure loss. The Oracle
+(-2.5) and the Great Library (+3.7, z 2.0), claimed in the same way, missed their marks
+and were left out. Stock rules, smaller tables, other goals, teams and levels above
+Prince were not played and keep what they had. A live league game with ten players on
+level terms plays the rule too, though all of this was measured in simulated ones.
 
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
