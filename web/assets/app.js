@@ -1067,25 +1067,16 @@ let SHOW_ARTIFACT_SITES = localStorage.getItem("civvis-show-artifact-sites") ===
 // Space-race flights and satellites are on unless a viewer explicitly turns
 // their animated visual effects off. The completed mission remains in state.
 let SHOW_ROCKET_ANIMATIONS = localStorage.getItem("civvis-show-rocket-animations") !== "0";
-// How many turns each unit's walked tile route stays traced on the map.
-// This ages in game time rather than on the wall clock, so at any watch pace
-// the map shows where the last N turns of movement actually went — which is
-// what keeps who-went-where readable at Lightning and Blitz, where a step
-// resolves faster than an eye can find the token that took it. The routes
-// ride in on `state.unit_move_trails` — the engine's walked-route ledger —
-// so they are the executed tiles, not a guess reconstructed from a board
-// diff.
+// Each side of a unit's route has its own span. A missing choice means
+// one turn, while a chosen zero turns that side off.
 const UNIT_TAIL_TURNS_STORAGE_KEY = "civvis-unit-tail-turns";
+const UNIT_FUTURE_TURNS_STORAGE_KEY = "civvis-unit-future-turns";
 const UNIT_TAIL_TURNS_MAX = 5;
-let UNIT_TAIL_TURNS = (() => {
-  // `Number(null)` is 0, so a fresh browser must be told apart from a saved
-  // "no tail" — the first visit starts on one turn of tail, not off.
-  const saved = localStorage.getItem(UNIT_TAIL_TURNS_STORAGE_KEY);
-  if (saved === null) return 1;
-  const turns = Number(saved);
-  return Number.isInteger(turns) && turns >= 0 && turns <= UNIT_TAIL_TURNS_MAX
-    ? turns : 1;
-})();
+function unitPathTurns(value) {
+  const turns = Number(value ?? 1);
+  return Number.isInteger(turns) && turns >= 0 && turns <= UNIT_TAIL_TURNS_MAX ? turns : 1;
+}
+let UNIT_TAIL_TURNS = 1;
 // A brief coast makes direct drags feel physical; reduced-motion still takes
 // precedence, and a viewer can opt out here without changing system settings.
 const WORLD_PAN_INERTIA_STORAGE_KEY = "civvis-world-pan-inertia";
@@ -6685,7 +6676,7 @@ const DISPLAY_RESOURCE_CAP_VALUES = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 const DISPLAY_RESOURCE_CAP_DEFAULT = 70;
 const DISPLAY_CPU_GUIDANCE_CONTROLS = [
   "performancepreset", "renderresolution", "yieldchk", "reschk",
-  "resourcedisplay", "rocketanimchk", "unittail",
+  "resourcedisplay", "rocketanimchk",
 ];
 const DISPLAY_MEMORY_GUIDANCE_CONTROLS = [
   "performancepreset", "renderresolution", "resourcedisplay", "reset-overlay-layout",
@@ -8321,8 +8312,9 @@ function paintedQuery() {
   return (paintedFrame === null ? "?painted="
     : `?painted=${paintedFrame.turn}&world=${paintedFrame.seed}` +
       `&finished=${paintedFrame.finished ? 1 : 0}&frame=${paintedFrame.sequence}`) +
-      who + held + thinking;
+      who + held + thinking + `&paths=${UNIT_FUTURE_TURNS}`;
 }
+let UNIT_FUTURE_TURNS = 1;
 // One published boundary, one frame on the glass.
 //
 // The server holds a finished turn until this page acknowledges painting it,
@@ -8454,7 +8446,7 @@ function completeTurn() {
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
   try {
-    if (samePausedSnapshot(state, st)) { specFetch(); return; }
+    if (samePausedSnapshot(state, st) && state.unit_future_turns === st.unit_future_turns) { specFetch(); return; }
     const rest = heldFinishedWorld(state, st);
     if (rest) { specRestUntil = performance.now() + rest; return; }
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
@@ -8899,6 +8891,14 @@ async function setPace(opts) {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(opts) });
     if (change) pauseAtRead.set(frame, change);
+    // A pace reply has no preview. Keep the one for this exact frame,
+    // including when the page sets its countdown on the opening turn.
+    if (state?.unit_future_paths && frame.seed === state.seed && frame.turn === state.turn &&
+        frame.current === state.current && frame.view_player === state.view_player &&
+        stateFrameSequence(frame) === stateFrameSequence(state)) {
+      frame.unit_future_turns = state.unit_future_turns;
+      frame.unit_future_paths = state.unit_future_paths;
+    }
     render(frame);
   } catch (e) {
     // The next poll can recover the actual pause setting on failure.
@@ -15841,7 +15841,8 @@ function clearPlanetGpuSurface(gpu, centerX, centerY, radius) {
 }
 
 function planetGpuColor(tile, visible, spectator) {
-  const base = rgbOf(tileGroundColor(tile, "#4b5960"));
+  // The simple globe has no separate ice layer over its ocean.
+  const base = rgbOf(tile.feature === "ice" ? "#e2f0f4" : tileGroundColor(tile, "#4b5960"));
   let color = spectator || visible.has(key(tile.pos))
     ? base : base.map(channel => channel * .30);
   if (tile.owner !== null && tile.owner !== undefined) {
@@ -16300,10 +16301,9 @@ function planetGpuMapFaceEntries(map, geometry, box = null) {
 // marks, in its order, through its own painters.
 function planetGpuMapPaintGround(entries, frame) {
   const {scale, radius, visible, spectator} = frame;
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
     drawPlanetStrategicVolcanicSoil(entries, visible, spectator);
-    drawPlanetIceSheets(entries, visible, spectator);
-  }
+  drawPlanetIceSheets(entries, visible, spectator);
   drawPlanetGroundWash(entries, false);
   if (radius >= SKY_MARKERS)
     drawPlanetSurveyGrid(entries, scale, entry => entry.magnification);
@@ -22479,10 +22479,9 @@ function drawPlanetGroundInk(cells, scale, radius, visible, spectator, empire) {
   // Volcanic Soil is ground rather than an icon. Like the flat strategic map,
   // it goes on top of its terrain but below territory, the survey grid, and
   // every piece of constructed or natural detail.
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
     drawPlanetStrategicVolcanicSoil(cells, visible, spectator);
-    drawPlanetIceSheets(cells, visible, spectator);
-  }
+  drawPlanetIceSheets(cells, visible, spectator);
 
   drawPlanetGroundWash(cells, empire);
   if (!empire && radius >= SKY_MARKERS) drawPlanetSurveyGrid(cells, scale);
@@ -22583,7 +22582,14 @@ function drawPlanetIceSheets(cells, visible, spectator) {
     const {tile, cell, points, center} = entry;
     if (tile.feature !== "ice" || points.length < 3) continue;
     const inradius = planetCellInradius(entry);
-    if (inradius < 1.5) continue;
+    const corners = points.map(point => [point.x, point.y]);
+    const alpha = planetStrategicAlpha(entry, visible, spectator);
+    // Distant cells and slivers at the limb still form a continuous cap.
+    // Fill the face alone when even the outline would dwarf it.
+    if (inradius < 1.5) {
+      sheets.push({shape:{sheet:corners}, unit:0, alpha});
+      continue;
+    }
     const linked = [], share = [];
     for (let side = 0; side < points.length; side++) {
       const neighbor = TMAP.get(cell.nbrs[side]);
@@ -22592,12 +22598,12 @@ function drawPlanetIceSheets(cells, visible, spectator) {
       share.push(hash2(id * 41 + 3, id * 47 + 11));
     }
     sheets.push({
-      shape:iceSheetGeometry(points.map(point => [point.x, point.y]), [center.x, center.y],
+      shape:iceSheetGeometry(corners, [center.x, center.y],
                              linked, share, tile.pos[0], tile.pos[1], inradius >= 6),
       // Line weights step with the cell, so a face of the globe is a few
       // paths rather than one per tile.
       unit:Math.max(1, Math.round(inradius / 3)) * 3,
-      alpha:planetStrategicAlpha(entry, visible, spectator),
+      alpha,
     });
   }
   paintIceSheets(sheets);
@@ -25187,32 +25193,24 @@ function strokeUnitTrail(points, color, trim, alpha) {
   cx.stroke();
   cx.restore();
 }
-// The wakes that outlived their tween, painted before the tokens so every
-// unit draws above them. Each holds full strength until its own step has
-// landed, then fades over the viewer's configured linger.
-// The persistent tail's stroke: thinner and steadier than the wake above, so
-// several turns of routes can sit on the map without gunking it up. It wears
-// the same jersey — the civilization's primary down the middle, its secondary
-// as a hairline trim — because with several empires' routes on one map at once,
-// whose route it is matters more than anything else the line can say. The mild
-// head-to-tail ramp keeps direction readable, while stopping short of the
-// wake's fully transparent start — a route's oldest tiles are exactly what a
-// tail exists to show.
-function strokeUnitTailRoute(points, color, trim, alpha) {
+// Both spans use the owner's colors. The dashed preview fades away
+// from the token, and the solid tail fades toward its oldest tile.
+function strokeUnitTailRoute(points, color, trim, alpha, future = false) {
   if (points.length < 2 || alpha <= 0) return;
-  const tint = trailRamp(points, color, "66", "e6");
-  const edge = trailRamp(points, trim, "66", "e6");
+  const from = future ? "e6" : "66", to = future ? "66" : "e6";
+  const tint = trailRamp(points, color, from, to);
+  const edge = trailRamp(points, trim, from, to);
   cx.save();
+  const scale = Math.max(1, .55 / cam.scale);
+  if (future) cx.setLineDash([4 * scale, 5 * scale]);
   cx.globalAlpha = alpha;
   cx.lineCap = "round";
   cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.4;  // the jersey trim, proud of the fill
+  cx.strokeStyle = edge; cx.lineWidth = 2.8 * scale;  // the jersey trim, proud of the fill
   cx.beginPath();
   points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
   cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.2;
-  cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
+  cx.strokeStyle = tint; cx.lineWidth = 1.4 * scale;
   cx.stroke();
   cx.restore();
 }
@@ -25220,21 +25218,21 @@ function strokeUnitTailRoute(points, color, trim, alpha) {
 // The globe's own tail stroke. Planet points are screen-space cell centers
 // under a pixel transform, so the widths are literal pixels rather than the
 // flat map's zoom-scaled world units, and there is no ground drop to apply.
-function strokePlanetTailRoute(points, color, trim, alpha) {
+function strokePlanetTailRoute(points, color, trim, alpha, future = false) {
   if (points.length < 2 || alpha <= 0) return;
-  const tint = trailRamp(points, color, "66", "e6");
-  const edge = trailRamp(points, trim, "66", "e6");
+  const from = future ? "e6" : "66", to = future ? "66" : "e6";
+  const tint = trailRamp(points, color, from, to);
+  const edge = trailRamp(points, trim, from, to);
   cx.save();
+  if (future) cx.setLineDash([4, 5]);
   cx.globalAlpha = alpha;
   cx.lineCap = "round";
   cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.2;  // the jersey trim, proud of the fill
+  cx.strokeStyle = edge; cx.lineWidth = 2.6;  // the jersey trim, proud of the fill
   cx.beginPath();
   points.forEach((p, index) => index ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y));
   cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.1;
-  cx.beginPath();
-  points.forEach((p, index) => index ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y));
+  cx.strokeStyle = tint; cx.lineWidth = 1.3;
   cx.stroke();
   cx.restore();
 }
@@ -25245,22 +25243,15 @@ function strokePlanetTailRoute(points, color, trim, alpha) {
 // is dropped and the route resumes as its own run when it comes back over
 // the limb, rather than chording through the planet.
 function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {
-  if (UNIT_TAIL_TURNS <= 0) return;
-  const trails = state.unit_move_trails;
-  if (!Array.isArray(trails) || !trails.length) return;
-  for (const trail of trails) {
-    const age = state.turn - trail.turn;
-    if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
-    const path = trail.path;
-    if (!Array.isArray(path) || path.length < 2) continue;
-    const alpha = unitAlpha * 0.6 * (1 - age / UNIT_TAIL_TURNS);
+  for (const trail of unitMovementRoutes()) {
+    const alpha = unitAlpha * trail.alpha;
     const color = pcol(trail.owner), trim = pcol2(trail.owner);
     let run = [];
     const flush = () => {
-      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha);
+      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);
       run = [];
     };
-    for (const pos of path) {
+    for (const pos of trail.path) {
       const cell = cellByKey.center ? cellByKey.center(key(pos)) : cellByKey.get(key(pos));
       if (!cell || cell.center.z < (onSheet ?? .025)) { flush(); continue; }
       run.push(cell.center);
@@ -25269,21 +25260,10 @@ function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {
   }
 }
 
-// The wake's persistent cousin: every walked route of the last N turns,
-// traced tile by tile off the engine's ledger rather than remembered from
-// animations this tab happened to witness — a reload or a late join shows
-// the same tails everyone else sees. Each elapsed turn drains ink from a
-// route until it ages out entirely.
 function drawUnitMovementTails(unitAlpha) {
-  if (UNIT_TAIL_TURNS <= 0) return;
-  const trails = state.unit_move_trails;
-  if (!Array.isArray(trails) || !trails.length) return;
   const unseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
-  for (const trail of trails) {
-    const age = state.turn - trail.turn;
-    if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
+  for (const trail of unitMovementRoutes()) {
     const path = trail.path;
-    if (!Array.isArray(path) || path.length < 2) continue;
     // Chain the projection so a route crossing the wrap seam stays one line
     // beside itself instead of lashing across the whole flat map.
     let nearX = cam.x, nearY = cam.y;
@@ -25294,7 +25274,7 @@ function drawUnitMovementTails(unitAlpha) {
     });
     if (unseen?.(points)) continue;
     strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),
-                        unitAlpha * 0.6 * (1 - age / UNIT_TAIL_TURNS));
+                        unitAlpha * trail.alpha, trail.future);
   }
 }
 
@@ -38783,14 +38763,20 @@ function setShowRocketAnimations(on) {
   if (!SHOW_ROCKET_ANIMATIONS) anim.skyLaunches.length = 0;
   if (state) draw();
 }
-function setUnitTailTurns(value) {
-  const turns = Number(value);
-  UNIT_TAIL_TURNS = Number.isInteger(turns) && turns >= 0 && turns <= UNIT_TAIL_TURNS_MAX
-    ? turns : 1;
-  localStorage.setItem(UNIT_TAIL_TURNS_STORAGE_KEY, String(UNIT_TAIL_TURNS));
-  const select = document.getElementById("unittail");
-  if (select) select.value = String(UNIT_TAIL_TURNS);
-  if (state) draw();
+function bindUnitPaths(id, key, set) {
+  const select = document.getElementById(id);
+  const choose = value => {
+    const turns = unitPathTurns(value);
+    select.value = String(turns);
+    set(turns);
+  };
+  choose(localStorage.getItem(key));
+  select.onchange = () => {
+    choose(select.value);
+    localStorage.setItem(key, select.value);
+    dropFlatStand();
+    if (state) draw();
+  };
 }
 function setWorldPanInertia(on) {
   WORLD_PAN_INERTIA = !!on;
@@ -39572,9 +39558,8 @@ document.getElementById("tradebtn").onclick = () => openTrade();
   rockets.onchange = () => setShowRocketAnimations(rockets.checked);
 }
 {
-  const tail = document.getElementById("unittail");
-  tail.value = String(UNIT_TAIL_TURNS);
-  tail.onchange = () => setUnitTailTurns(tail.value);
+  bindUnitPaths("unittail", UNIT_TAIL_TURNS_STORAGE_KEY, turns => UNIT_TAIL_TURNS = turns);
+  bindUnitPaths("unitfuture", UNIT_FUTURE_TURNS_STORAGE_KEY, turns => UNIT_FUTURE_TURNS = turns);
 }
 {
   const inertia = document.getElementById("inertiachk");

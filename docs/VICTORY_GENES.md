@@ -1942,6 +1942,9 @@ of 19, and at Deity 15 of 16 against 4 of 22.
 
 ### A Science seat that trails leaves for Culture (2026-12-25)
 
+(Since 2026-12-31 only a duel is left: see "With three players or more a Science seat that
+trails stays on Science".)
+
 At Prince a Culture victory lands around turn 156 of an Online game and a Science
 one around turn 175, so few seats assigned Science live to finish. Three ways of
 leaving for Culture were dealt at random among those seats, at tables that also
@@ -2158,7 +2161,7 @@ but no proof alone. Over all 1,500 maps it won 3.1 more (error 1.2, z 2.6).
 Woods cleared into the last ship in the same games won 0.3 (z 0.2) and were left out. The
 rule answers for the same seats as the one above.
 
-### With three to six players a Science seat that trails stays on Science (2026-12-31)
+### With three players or more a Science seat that trails stays on Science (2026-12-31)
 
 At Prince and below, with every victory open, a seat on Science that fell behind in
 science between turns 75 and 125 left for Diplomacy (see "With three players a race given
@@ -2184,9 +2187,33 @@ RunUpTheScore trails at turn 80, when it turns to Science, in about four games o
 has spent its first turns on points. Choosing its victory freely from there, as
 JackOfAllTrades does, won 14.1 of the same 640 six-player games.
 
-Duels, tables of seven and more, lobbies with a victory closed, levels above Prince, teams
-and live boards play as before. A stalled conquest still leaves for Diplomacy here, and
-HammerTime still names it. Neither was played again after #13038.
+**With a victory closed, and at eight seats, it stays too** (2026-12-31, later the same day).
+Such a seat left for Culture there, but for six seats with Diplomacy closed and ten or more,
+where it stayed already. Played the same way:
+
+| Closed | Players | Maps | RunUpTheScore leaves | Stays | Maps | MoonshotFactory leaves | Stays |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Diplomacy | 3 | 150 | 24 | **54** | 150 | 21 | **47** |
+| Diplomacy | 4 | 150 | 12 | **41** | 150 | 21 | **43** |
+| Diplomacy | 5 | 150 | 7 | **34** | 150 | 13 | **38** |
+| Diplomacy | 8 | 100 | 6 | **23** | 100 | 10 | **33** |
+| Religion | 3 | 100 | 18 | **46** | 100 | 20 | **41** |
+| Religion | 4 | 150 | 8 | **43** | 150 | 21 | **42** |
+| Religion | 5 | 100 | 12 | **43** | 100 | 10 | **47** |
+| Religion | 6 | 150 | 5 | **41** | 150 | 11 | **48** |
+| Religion | 8 | 100 | 9 | **34** | 100 | 12 | **45** |
+| Both | 3 | 100 | 22 | **56** | 100 | 19 | **58** |
+| Both | 4 | 100 | 11 | **45** | 100 | 15 | **54** |
+| Both | 5 | 100 | 10 | **40** | 100 | 12 | **37** |
+| None | 8 | 100 | 2 | **30** | 100 | 11 | **38** |
+
+Both strategies together won 20 to 37 more of 100 in each of these lobbies. Seven and nine
+seats were not played and follow eight. So only a duel is left now, for the victory a
+stalled conquest takes there.
+
+Duels, levels above Prince, teams and live boards play as before. A stalled conquest still
+leaves for Diplomacy with every victory open and three to six players, and HammerTime still
+names it. Neither was played again after #13038.
 
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
@@ -2784,7 +2811,7 @@ One assigned Science seat in every game, with the rule and without it on the sam
 | Prince, 4 players | 300 | 74 | 76 | 7 to 5 | +0.6 |
 | King, 4 players | 300 | 89 | 98 | 24 to 15 | +1.4 |
 
-At King it lost 101 games to a Culture win and not 126, and all 96 wins are by Science. At Prince a Science seat that trails leaves for Culture on turn 75, so the rule
+At King it lost 101 games to a Culture win and not 126, and all 96 wins are by Science. At Prince a Science seat that trails left for Culture on turn 75 until 2026-12-31, so the rule
 has less to do there: 218 of the 300 games were the same turn for turn.
 
 HammerTime is on Science too for most of a game, and gains as much. One in every game with
