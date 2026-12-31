@@ -142,6 +142,22 @@ class FilmTableTest(unittest.TestCase):
         self.assertEqual(film_table.keep_logs(run, 100, logs), 1)
         self.assertEqual([p.name for p in (run / "game-logs").iterdir()], ["City_BuildQueue.csv"])
 
+    def test_only_this_games_resolved_major_players_go_to_the_film(self):
+        logs, run = self.root / "Logs", self.root / "run"
+        logs.mkdir()
+        run.mkdir()
+        core = logs / "GameCore.log"
+        line = ("[3411530.272] Player 1: Civilization - CIVILIZATION_POLAND (1147588701)  "
+                "Leader - LEADER_JADWIGA (-1632488649), - Level - CIVILIZATION_LEVEL_FULL_CIV, SlotStatus - AI\n")
+        core.write_text("unrelated\n" + line.replace("FULL_CIV", "CITY_STATE").replace("POLAND", "GENEVA")
+                        + line.replace("LEADER_JADWIGA", "(null)") + line + line)
+        os.utime(core, (99, 99))
+        self.assertEqual(film_table.keep_logs(run, 100, logs), 0)
+        os.utime(core, (101, 101))
+        self.assertEqual(film_table.keep_logs(run, 100, logs), 1)
+        saved = (run / "game-logs" / "StartingPlayers.json").read_text()
+        self.assertEqual(json.loads(saved), [[1, "LEADER_JADWIGA", "CIVILIZATION_POLAND"]])
+
     def test_civ_draws_at_full_speed_behind_others_and_the_owners_settings_come_back(self):
         options = self.root / "AppOptions.txt"
         for owner in (None, "0", "1"):
