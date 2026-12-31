@@ -232,12 +232,10 @@ fn the_hanging_gardens_house_the_cities_near_them_in_the_league() {
             .zip(before)
             .map(|(now, was)| now - was)
             .collect();
+        // Its own city: 2 in the game, and 1 of its own and 1 as a neighbor in the league.
         // The second city is five or six tiles from the plot, the third over ten.
-        let expected = if base.uses_bbg() {
-            [2.0, 1.0, 0.0, 0.0]
-        } else {
-            [0.0; 4]
-        };
+        let near = if base.uses_bbg() { 1.0 } else { 0.0 };
+        let expected = [2.0, near, 0.0, 0.0];
         assert_eq!(gained, expected);
     }
 }
@@ -265,25 +263,33 @@ fn the_taj_mahal_pays_gold_in_a_golden_age_in_the_league() {
 
 #[test]
 fn the_research_station_doubles_on_tundra_in_the_league_and_on_snow_elsewhere() {
+    // What it adds to the Production of a city, as a share, with this ground around it.
+    let gain = |base: BaseRuleset, terrain: &str| {
+        let (mut g, own, _) = board(base);
+        place(&mut g, own[0], "amundsen_scott_research_station");
+        for plot in g.nbrs(g.cities[&own[2]].pos) {
+            let tile = g.map.tiles.get_mut(&plot).unwrap();
+            tile.terrain = Name::new(terrain);
+            assert_eq!(tile.owner_city, Some(own[2]));
+        }
+        g.board_written();
+        let mut without = g.clone();
+        without.cities.get_mut(&own[0]).unwrap().wonders.clear();
+        without.board_written();
+        g.city_yields(own[2]).production / without.city_yields(own[2]).production - 1.0
+    };
     for base in RULES {
+        // The city's other percentages are the same on any ground.
+        let plain = gain(base, "grassland");
+        assert!(plain > 0.05, "{base:?} {plain}");
         for terrain in ["tundra", "snow"] {
-            let (mut g, own, _) = board(base);
-            let station = "amundsen_scott_research_station";
-            place(&mut g, own[0], station);
-            let around = g.nbrs(g.cities[&own[2]].pos);
-            for plot in around {
-                let tile = g.map.tiles.get_mut(&plot).unwrap();
-                tile.terrain = Name::new(terrain);
-                assert_eq!(tile.owner_city, Some(own[2]));
-            }
-            g.board_written();
-            let mut without = g.clone();
-            without.cities.get_mut(&own[0]).unwrap().wonders.clear();
-            without.board_written();
-            let share = g.city_yields(own[2]).production / without.city_yields(own[2]).production;
             let doubled = base.uses_bbg() == (terrain == "tundra");
-            let expected = if doubled { 1.13..1.201 } else { 1.05..1.101 };
-            assert!(expected.contains(&share), "{base:?} {terrain} {share}");
+            let times = gain(base, terrain) / plain;
+            let expected = if doubled { 2.0 } else { 1.0 };
+            assert!(
+                (times - expected).abs() < 0.05,
+                "{base:?} {terrain} {times}"
+            );
         }
     }
 }
