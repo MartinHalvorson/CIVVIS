@@ -38542,6 +38542,17 @@ function settlerAsleepWithNoCity() {
   return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
 }
 function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
+// The corner's height, once its words may have changed. Reading it lays the page
+// out, and the corner is painted four times for one press of Next turn. Where the
+// panels are watched (`cornersWatched`, by a ResizeObserver) a height that changed
+// is published before the next paint anyway, so it is read here only while none is
+// published: a panel shown again at the size it had gives the watcher nothing to say.
+let cornersWatched = false;
+function publishActionHeight(panel) {
+  const area = document.getElementById("maparea");
+  if (cornersWatched && area && parseFloat(area.style.getPropertyValue("--solo-action-height")) > 0) return;
+  publishSoloHeight(panel, "--solo-action-height");
+}
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38584,7 +38595,7 @@ function paintActionCorner() {
     : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
   panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
-  publishSoloHeight(panel, "--solo-action-height");
+  publishActionHeight(panel);
 }
 function advanceTurn(force = false) {
   if (!state || SPEC || turnAdvancePending) return;
@@ -39419,6 +39430,7 @@ syncAutoplayLabel();
     const element = document.getElementById(id);
     if (element) corner.observe(element);
   }
+  cornersWatched = !!corner;
 }
 document.getElementById("tradebtn").onclick = () => openTrade();
 // The setup/Civilization VI controller lives in app_setup.js. It remains a
