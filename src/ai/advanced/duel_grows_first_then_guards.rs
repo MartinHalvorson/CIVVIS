@@ -96,8 +96,12 @@ impl AdvancedAi {
 
     /// And Builders clear Woods into it once it is started.
     pub(super) fn chops_for_the_colosseum(&self, g: &Game, pid: usize, head: &Item) -> bool {
-        matches!(head, Item::Wonder { wonder, .. } if *wonder == crate::name!("colosseum"))
-            && self.colosseum_by_coin(g, pid)
+        let Item::Wonder { wonder, .. } = head else {
+            return false;
+        };
+        (*wonder == crate::name!("colosseum") && self.colosseum_by_coin(g, pid))
+            || (*wonder == crate::name!("oxford_university")
+                && g.players[pid].counters.contains_key("exp_oxford"))
     }
 
     /// Hold Walls out of every city's builds and purchases for this turn.

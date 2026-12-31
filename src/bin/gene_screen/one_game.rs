@@ -112,8 +112,9 @@ pub(super) fn play_game_with_target(
     rows
 }
 
-/// EXPERIMENT: at a league table one Science or free seat, drawn from the seed, gets
-/// the rule that claims the Colosseum. One seat can own a Wonder, so seats that share a rule race each other for it.
+/// EXPERIMENT: at a league table one Science or free seat, drawn from the seed, gets the
+/// rule that claims Oxford University, and another two technologies on turn 110. One seat
+/// can own a Wonder, so seats that share a rule race each other for it.
 fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) {
     if !table.profile.cpl {
         return;
@@ -132,7 +133,7 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
     for last in (1..racers.len()).rev() {
         racers.swap(last, rng.below(last + 1));
     }
-    let rules = ["exp_colosseum"];
+    let rules = ["exp_oxford", "exp_two_techs"];
     for (rule, pid) in rules.into_iter().zip(racers) {
         world.players[pid].counters.insert(rule.to_string(), 1);
     }

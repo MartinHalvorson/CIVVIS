@@ -351,6 +351,14 @@ impl Game {
     }
 
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
+        // Two technologies at once, as Oxford University gives them: a seat learns only
+        // one a turn by research, and needs 59 of 77 for the colony on Mars.
+        if self.turn == 110
+            && self.planning_role == PlanningRole::Off
+            && self.players[pid].counters.contains_key("exp_two_techs")
+        {
+            self.complete_random_nodes(pid, 2, true);
+        }
         let bits = self.exp_gift_bits(pid);
         if bits == 0 {
             return;

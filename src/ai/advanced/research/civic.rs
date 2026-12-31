@@ -146,6 +146,9 @@ impl AdvancedAi {
         if self.colosseum_wants_its_civic(g, pid) {
             return Some("games_recreation");
         }
+        if self.oxford_claim_wants_its_civic(g, pid) {
+            return Some("urbanization");
+        }
         if self.library_claim_wants_drama(g, pid) {
             return Some("drama_poetry");
         }

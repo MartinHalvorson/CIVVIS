@@ -34,6 +34,20 @@ impl AdvancedAi {
     pub(super) fn claim_the_great_library(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         self.claim_a_wonder(g, pid, plan, "exp_librule", "great_library", LATEST_START);
         self.claim_a_wonder(g, pid, plan, "exp_oracle", "oracle", 80);
+        self.claim_a_wonder(g, pid, plan, "exp_oxford", "oxford_university", 135);
+    }
+
+    /// Oxford University brings two technologies at once, where research brings one a turn
+    /// at most. Its civic comes ahead of what does not lead there once the Enlightenment,
+    /// which opens the road to it, is known.
+    pub(super) fn oxford_claim_wants_its_civic(&self, g: &Game, pid: usize) -> bool {
+        let civics = &g.players[pid].civics;
+        g.players[pid].counters.contains_key("exp_oxford")
+            && g.turn <= 135
+            && civics.contains(&crate::name!("the_enlightenment"))
+            && !civics.contains(&crate::name!("urbanization"))
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && Self::the_space_race_decides(g, pid)
     }
 
     /// The city that finishes it soonest takes it, over a head that can wait.

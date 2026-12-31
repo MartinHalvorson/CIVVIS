@@ -526,6 +526,7 @@ impl AdvancedAi {
             && !self.space_race_chop_active(g)
             && !self.diplo_wonder_takes_the_chops
             && !self.colosseum_by_coin(g, pid)
+            && !g.players[pid].counters.contains_key("exp_oxford")
         {
             return None;
         }

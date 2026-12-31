@@ -229,12 +229,31 @@ impl<'a> Readings<'a> {
                 if TRACE_TURNS.contains(&game.turn) {
                     readings.trace.push(TraceSample::observe(game, seat));
                 }
-                // EXPERIMENT: the space race turn by turn, tenths with 10,000 added.
+                // EXPERIMENT: Oxford University's steps, and the technologies of the last
+                // launches.
                 {
-                    for (name, sum) in game.exp_space_report(seat) {
-                        let told = (sum * 10.0).round() as i64 + 10_000;
-                        let key = format!("sp{}:{name}", game.turn);
-                        readings.project_turns.insert(key, told.max(0) as u32);
+                    let oxford = civvis::name!("oxford_university");
+                    let urbanization = civvis::name!("urbanization");
+                    if game.players[seat].civics.contains(&urbanization) {
+                        readings
+                            .project_turns
+                            .entry("ox:civic".to_string())
+                            .or_insert(game.turn);
+                    }
+                    for cid in game.player_city_ids(seat) {
+                        let city = &game.cities[&cid];
+                        let begun = matches!(city.queue.first(), Some(civvis::game::Item::Wonder { wonder, .. }) if *wonder == oxford);
+                        for (step, done) in [
+                            ("ox:begun", begun),
+                            ("ox:held", city.wonders.contains_key(&oxford)),
+                        ] {
+                            if done {
+                                readings
+                                    .project_turns
+                                    .entry(step.to_string())
+                                    .or_insert(game.turn);
+                            }
+                        }
                     }
                     for tech in [
                         civvis::name!("satellites"),
@@ -342,6 +361,8 @@ impl<'a> Readings<'a> {
             "exp_oracle",
             "exp_librule",
             "exp_arenas_begun",
+            "exp_oxford",
+            "exp_two_techs",
         ] {
             let count = counter(world, seat, name) as u32;
             row.project_turns.insert(name.to_string(), count);
