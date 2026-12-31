@@ -173,11 +173,6 @@ impl AdvancedAi {
         };
         let cities = g.player_city_ids(pid);
         let centers: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
-        let by_coin = self.colosseum_by_coin(g, pid);
-        let underway = |cid: &u32| matches!(g.cities[cid].queue.first(), Some(Item::Wonder { wonder, .. }) if *wonder == colosseum);
-        if by_coin && cities.iter().any(underway) {
-            return None;
-        }
         // A city that has begun goes on.
         let begun = cities
             .iter()
@@ -186,13 +181,7 @@ impl AdvancedAi {
                 let stands = g.city_district_family_position(city, complex);
                 let starts = matches!(city.queue.first(), Some(Item::District { district, .. })
                     if g.district_family(*district) == complex);
-                // By coin a Complex with no ground left beside it does not count.
-                let usable = !by_coin
-                    || starts
-                    || stands
-                        .is_some_and(|by| Self::colosseum_ground(g, *cid, by, &centers).is_some())
-                    || !g.wonder_sites(*cid, colosseum.as_str()).is_empty();
-                ((stands.is_some() || starts) && usable).then(|| {
+                (stands.is_some() || starts).then(|| {
                     let reach = stands
                         .and_then(|by| Self::colosseum_ground(g, *cid, by, &centers))
                         .map_or(0, |(reach, _)| reach);
@@ -220,12 +209,7 @@ impl AdvancedAi {
                 .find(|item| g.can_produce(pid, cid, item))
                 .map(|item| (cid, item));
         }
-        let longest = if by_coin {
-            COLOSSEUM_MAX + 5
-        } else {
-            COLOSSEUM_MAX
-        };
-        let most = f64::from(at_this_speed(g, longest));
+        let most = f64::from(at_this_speed(g, COLOSSEUM_MAX));
         cities
             .iter()
             .filter(|cid| self.duel_city_is_quiet(g, **cid))
@@ -257,6 +241,99 @@ impl AdvancedAi {
             .map(|(_, cid, item)| (cid, item))
     }
 
+    /// EXPERIMENT: by coin, the city that weighs best on how many of our cities the
+    /// Wonder would reach and how soon it stands, a Settler at the head of its queue
+    /// waited for. A city with the Complex or the Arena has less left to build.
+    fn next_colosseum_build_by_coin(&self, g: &Game, pid: usize) -> Option<(u32, Item)> {
+        let complex = crate::name!("entertainment_complex");
+        let colosseum = crate::name!("colosseum");
+        let arena = Item::Building {
+            building: crate::name!("arena"),
+        };
+        let cities = g.player_city_ids(pid);
+        let centers: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
+        let mut best: Option<(f64, u32, Item)> = None;
+        for cid in cities {
+            let city = &g.cities[&cid];
+            let head = city.queue.first();
+            if matches!(head, Some(Item::Wonder { wonder, .. }) if *wonder == colosseum) {
+                return None;
+            }
+            if !self.duel_city_is_quiet(g, cid) {
+                continue;
+            }
+            let made = g.city_yields(cid).production.max(0.5);
+            let turns_for = |item: &Item| g.item_remaining_cost_for_city(pid, cid, item) / made;
+            let is_complex = |item: &Item| match item {
+                Item::District { district, pos } if g.district_family(*district) == complex => {
+                    Some(*pos)
+                }
+                _ => None,
+            };
+            let wait = head.map_or(0.0, |head| {
+                let turns = turns_for(head);
+                let first = matches!(head, Item::Unit { unit } if *unit == "settler");
+                if (first || turns <= 2.0) && is_complex(head).is_none() {
+                    turns
+                } else {
+                    0.0
+                }
+            });
+            // The Complex that stands or is being built, or each place for a new one.
+            let mut plans: Vec<(Pos, Option<Item>)> = Vec::new();
+            if let Some(pos) = g.city_district_family_position(city, complex) {
+                plans.push((pos, None));
+            } else if let Some((pos, item)) = head.and_then(|head| Some((is_complex(head)?, head)))
+            {
+                plans.push((pos, Some(item.clone())));
+            } else {
+                for item in g.producible_items(pid, cid) {
+                    if let Some(pos) = is_complex(&item) {
+                        plans.push((pos, Some(item)));
+                    }
+                }
+            }
+            let has_arena = city.buildings.contains(&crate::name!("arena"));
+            for (by, start) in plans {
+                let sites = g.wonder_sites(cid, colosseum.as_str());
+                let listed = sites
+                    .into_iter()
+                    .map(|pos| (Self::colosseum_reaches(g, pos, &centers), pos))
+                    .max_by_key(|(reach, pos)| (*reach, std::cmp::Reverse(*pos)));
+                let ground = listed.or_else(|| Self::colosseum_ground(g, cid, by, &centers));
+                let Some((reach, pos)) = ground else {
+                    continue;
+                };
+                let wonder = Item::Wonder {
+                    wonder: colosseum,
+                    pos,
+                };
+                let mut turns = wait + turns_for(&wonder);
+                if !has_arena {
+                    turns += turns_for(&arena);
+                }
+                let new = start.is_some();
+                turns += start.as_ref().map_or(0.0, turns_for);
+                let next = match start {
+                    Some(item) => item,
+                    None if has_arena => wonder,
+                    None => arena.clone(),
+                };
+                let longest = COLOSSEUM_MAX + if new { 5 } else { 15 };
+                if turns > f64::from(at_this_speed(g, longest))
+                    || (!new && head != Some(&next) && !g.can_produce(pid, cid, &next))
+                {
+                    continue;
+                }
+                let score = reach as f64 * COLOSSEUM_CITY_TURNS - turns;
+                if best.as_ref().is_none_or(|(most, ..)| score > *most) {
+                    best = Some((score, cid, next));
+                }
+            }
+        }
+        best.map(|(_, cid, item)| (cid, item))
+    }
+
     fn duel_city_is_quiet(&self, g: &Game, cid: u32) -> bool {
         let hit = g.cities[&cid].last_attacked;
         self.plan.as_ref().and_then(|plan| plan.threatened_city) != Some(cid)
@@ -278,7 +355,12 @@ impl AdvancedAi {
         {
             return;
         }
-        let Some((city, item)) = self.next_colosseum_build(g, pid) else {
+        let next = if by_coin {
+            self.next_colosseum_build_by_coin(g, pid)
+        } else {
+            self.next_colosseum_build(g, pid)
+        };
+        let Some((city, item)) = next else {
             return;
         };
         let head = g.cities[&city].queue.first();
