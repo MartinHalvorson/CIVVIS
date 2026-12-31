@@ -1,35 +1,17 @@
 --- a/src/ai/policy_deck.rs
 +++ b/src/ai/policy_deck.rs
-@@ -1275,7 +1275,31 @@
-                 } else {
-                     g.empire_percent_of(pid, || self.cities.iter().map(|city| city.yields))
-                 };
--                debug_assert_eq!(percent, g.empire_percent_yields(pid));
-+                if percent != g.empire_percent_yields(pid) {
-+                    eprintln!("DIAG turn {} pid {pid} shared {} keeps_tiles {keeps_tiles} any {any_city_affected} outermost {outermost} policies {:?} told {percent:?} full {:?}", g.turn, shared as u8, g.players[pid].policies, g.empire_percent_yields(pid));
-+                    for (index, city) in self.cities.iter().enumerate() {
-+                        let fresh = g.clone();
-+                        let apart = fresh.city_yields(city.cid);
-+                        let here = g.city_yields(city.cid);
-+                        let stage = stages.get(index).copied();
-+                        let (made, _) = city.with_stage(g, pid, w, stage.unwrap_or(CityStage::Full));
-+                        eprintln!("DIAG city {} stage {:?} kept {:?} made {:?} here {:?} apart {:?} surplus {} now {}", city.cid, stage.map(|s| s as u8), city.yields, made, here, apart, city.surplus, g.city_amenity_surplus(&g.cities[&city.cid]));
-+                        if made != apart || here != apart {
-+                            let base = fresh.city_yields_before_districts(city.cid, None);
-+                            let palace = fresh.city_yields_from_districts_to_palace(city.cid, base);
-+                            eprintln!("DIAG   base kept {:?} now {:?}", city.base.as_ref().map(|b| b.0), base);
-+                            eprintln!("DIAG   palace kept {:?} now {:?}", city.after_districts.as_ref().map(|b| b.0), palace);
-+                            eprintln!("DIAG   from palace {:?}", fresh.city_yields_from_palace(city.cid, palace, true));
-+                            for (what, reads) in [("base", city.base.as_ref().map(|b| &b.1)), ("districts", city.after_districts.as_ref().map(|b| &b.1)), ("yields", Some(&city.yield_reads)), ("price", Some(&city.price_reads))] {
-+                                if let Some(reads) = reads {
-+                                    eprintln!("DIAG   {what} reads {:?} cards {:?} opaque {}", { let mut names = Vec::new(); for effect in reads.effects() { names.push(effect.as_str().to_string()); } names }, reads.cards().iter().map(|card| card.as_str().to_string()).collect::<Vec<_>>(), reads.is_opaque());
-+                                }
-+                            }
-+                            eprintln!("DIAG   buildings {:?} districts {:?} wonders {:?}", g.cities[&city.cid].buildings, serde_json::to_string(&g.cities[&city.cid].districts), g.cities[&city.cid].wonders);
-+                        }
-+                    }
-+                    panic!("DIAG end");
-+                }
-                 price_income(g, pid, w, self.player_income, percent)
-             },
-         };
+@@ -1234,12 +1234,8 @@
+                         stages[index]
+                     };
+                     let (made, worth) = city.with_stage(g, pid, w, stage);
+-                    debug_assert!(
+-                        shared != SharedReach::Amenities
+-                            || worth == city_reading(g, pid, w, city.cid),
+-                        "city {} reads otherwise than by its Amenities",
+-                        city.cid
+-                    );
++                    let whole = city_reading(g, pid, w, city.cid);
++                    assert!(worth == whole, "HIDDEN turn {} shared {shared:?} stage {stage:?} city {} worth {worth:?} whole {whole:?} deck {:?}", g.turn, city.cid, g.players[pid].policies);
+                     if income_affected {
+                         with_card.push(made);
+                     }

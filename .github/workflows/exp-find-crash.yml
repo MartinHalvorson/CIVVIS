@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        games: ['16 120 945622']
+        games: ['15 120', '16 120']
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_DEBUG: line-tables-only
@@ -23,7 +23,7 @@ jobs:
       - run: cp -r lab/.github/lab "$RUNNER_TEMP/lab"; rm -rf lab
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: 9ca987d6df87aa89b57dd1d772944cde45cc2b56
           fetch-depth: 1
           sparse-checkout-cone-mode: false
           sparse-checkout: |
