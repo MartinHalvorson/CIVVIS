@@ -16,8 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         line: [1]
-        # In the first half every kept number is worked out again and compared.
-        half: [{seed: 23, audit: 1}, {seed: 24, audit: 0}]
+        # With the audit on every kept number is worked out again and compared.
+        half: [{seed: 23, audit: 1}, {seed: 25, audit: 1}, {seed: 26, audit: 0}]
     env:
       CARGO_INCREMENTAL: 0
     steps:
