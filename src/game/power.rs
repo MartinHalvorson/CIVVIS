@@ -224,7 +224,33 @@ impl Game {
     /// The Lagrange Laser Stations that push `pid`'s ship.
     pub(super) fn lagrange_laser_stations(&self, pid: usize) -> i64 {
         let count = |key: &str| self.players[pid].counters.get(key).copied().unwrap_or(0);
-        (count("project:lagrange_laser_station") - count(LAGRANGE_LASERS_LOST)).max(0)
+        let standing = count("project:lagrange_laser_station") - count(LAGRANGE_LASERS_LOST);
+        if standing <= 0 {
+            return 0;
+        }
+        let grounded: i64 = self
+            .cities
+            .values()
+            .filter(|city| city.owner == pid && !self.pad_counts(city))
+            .map(|city| count(&lagrange_laser_key(city.id)))
+            .sum();
+        (standing - grounded).max(0)
+    }
+
+    /// Whether what `city` finished for the expedition counts this turn. BBG asks for a
+    /// Spaceport in the city, for the launch and for both kinds of laser station
+    /// (`BBG_CITY_HAS_DISTRICT_SPACEPORT`, `xp2__gathering_storm.sql`, since 2025-07-07),
+    /// and a pillaged one does not count: in rhai5-ffa-20261231T135110Z the Spaceport of
+    /// Stirling was pillaged on turn 157 and that of Rome on turn 163, both cities still
+    /// ours, and the ships launched there stood still from those turns on.
+    pub(super) fn pad_counts(&self, city: &City) -> bool {
+        !self.base_ruleset.uses_bbg()
+            || city.districts.0.iter().any(|(district, positions)| {
+                self.district_family(*district) == crate::name!("spaceport")
+                    && positions
+                        .iter()
+                        .any(|pos| self.map.tiles.get(pos).is_some_and(|tile| !tile.pillaged))
+            })
     }
 
     /// `cid` has a new owner, and so is a new city to the game. Every project's effects are
