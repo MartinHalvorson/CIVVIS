@@ -8,7 +8,6 @@
 # 2026-12-30: game 20261231T054706Z hung at turn 70 (unfinished, unrated), put back
 # Stock run 20261231 (06:25 UTC), block A. T11 standard, separate no-diplo, no-diplo/religion and duels. Keep prior deals in order.
 # Stock run 20261231 (06:25 UTC), block B. Complete Prince to Emperor coverage and repeat Immortal and Deity on new maps.
-science c6ndr DIFFICULTY_PRINCE
 domination duel DIFFICULTY_EMPEROR
 diplomatic c6 DIFFICULTY_DEITY
 diplomatic c6 DIFFICULTY_IMMORTAL
