@@ -150,7 +150,7 @@ local function world(set)
 		end
 		local port = X.CivvisSoloPlanner.connect(id, a.CivvisControlConfig, a.CivvisSolo.congress)
 		a.CivvisSolo.channel = port
-		port.loaded(not set.blind and a.CivvisSolo.look or nil)
+		port.loaded(not set.blind and a.CivvisSolo.look or nil, a.CivvisSolo.stale)
 		g.seats[id] = seat
 	end
 	assert(s.start({ 1, 2 }))
@@ -531,6 +531,26 @@ g.unsettled, g.turn, g.active = false, g.turn + 1, 0
 g.draws_(100)
 check("has come by then", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
 g.play(1); g.close(1); g.play(2)
+-- Nor with an enemy in reach, who moves before this seat does. The others go on.
+n = #g.asked
+foe.x, foe.y = own.x, own.y - 8
+g.close(2)
+minors()
+check("an enemy in reach", heads(g, n + 1), "2@" .. g.turn + 1 .. " ahead")
+g.turn, g.active = g.turn + 1, 0
+g.draws_(100)
+check("is where it will be by then", heads(g, n + 2), "1@" .. g.turn .. " ahead")
+g.play(1)
+check("and that plan stands", #g.asked, n + 2)
+g.close(1); g.play(2)
+foe.y = own.y - 9
+n = #g.asked
+g.close(2)
+minors()
+check("one further away", heads(g, n + 1), "1@" .. g.turn + 1 .. " ahead, 2@" .. g.turn + 1 .. " ahead")
+foe.x, foe.y = 90, 90
+g.turn, g.active = g.turn + 1, 0
+g.play(1); g.close(1); g.play(2)
 n = #g.asked
 g.congress = 1
 g.close(2)
@@ -552,6 +572,65 @@ g.play(1); g.close(1); g.play(2)
 g.congress = 1
 g.close(2)
 g.congress, g.turn, g.active = 30, g.turn + 1, 0
+
+-- A plan that somebody has broken since it was made is made again while another rival's
+-- orders are carried out, and is ready when its own turn opens.
+g.draws_(200)
+n = #g.asked
+local second = g.units[2][1]
+second.x = second.x + 1
+g.play(1)
+g.draws_(100)
+check("a broken plan is made again", heads(g, n + 1), "2@" .. g.turn .. " ahead undo")
+check("the log says so", table.concat(g.log):find("ahead seat=2 turn=" .. g.turn .. " renewed", 1, true) ~= nil, true)
+g.draws_(100)
+check("once", #g.asked, n + 1)
+second.x = second.x + 1
+g.draws_(100)
+check("not over and over while those orders go out", #g.asked, n + 1)
+X.CivvisSoloOpen.close = "agent"
+g.draws_(100)
+check("but when they are done", heads(g, n + 2), "2@" .. g.turn .. " ahead undo")
+g.close(1)
+rows = g.play(2)
+check("the last one is the answer", rows and rows[1].verb == "NR_" .. n + 2 and g.seats[2].waited <= 2, true)
+check("without another question", #g.asked, n + 2)
+check("in the log", table.concat(g.log):find("ahead seat=2 turn=" .. g.turn .. " kept", 1, true) ~= nil, true)
+g.close(2); g.turn, g.active = g.turn + 1, 0
+
+-- Its turn opens while it is being made again: it goes on, or is taken back as ever.
+for _, moves in ipairs({ 0, 1 }) do
+	g.draws_(200)
+	n = #g.asked
+	second.x = second.x + 1
+	g.play(1)
+	g.work = 2000
+	while #g.asked == n do g.draw() end
+	g.draws_(2)
+	check("at work on it", g.asked[n + 1].ahead and not g.asked[n + 1].done, true)
+	g.close(1)
+	second.x = second.x + moves
+	rows = g.play(2)
+	check("goes on in its turn", heads(g, n + 1), "2@" .. g.turn .. " ahead undo" .. (moves == 1 and ", 2@" .. g.turn .. " undo" or ""))
+	check("and answers", rows and rows[1].verb, "NR_" .. n + 1 + moves)
+	g.work = 0
+	g.close(2); g.turn, g.active = g.turn + 1, 0
+end
+
+-- The turn opens after the plan was found broken and before its new board was read.
+g.draws_(200)
+n = #g.asked
+second.x = second.x + 1
+g.play(1)
+g.busy = true
+g.draws_(100)
+check("no board from a busy core", #g.asked, n)
+g.close(1)
+g.busy = false
+rows = g.play(2)
+check("it is taken back", heads(g, n + 1), "2@" .. g.turn .. " undo")
+check("and answered", rows and rows[1].verb, "NR_" .. n + 1)
+g.close(2); g.turn, g.active = g.turn + 1, 0
 
 -- The engine's memory has to grow, which takes longer than a draw: not while the person
 -- plays. The plan waits for the turn of another, or for its own, and the next seat goes on.

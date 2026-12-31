@@ -372,12 +372,36 @@ do
 			w.skipped = turn;
 			if scout == w then scout = nil; end
 		end
+		-- Nobody is left to plan for this round. A plan that somebody's moves have broken
+		-- since is made again now, while another rival's orders are carried out, and not in
+		-- its own turn with everybody waiting. One seat a draw, each once while those orders
+		-- go out and once when they are done.
+		local function renew(turn, current)
+			local open = X.CivvisSoloOpen;
+			local at = current + (open and open.close and 100 or 0);
+			for _, id in ipairs(order) do
+				local w = workers[id];
+				local a = w.ahead;
+				if id > current and w.stale and a and a.rows and a.round == turn and a.checked ~= at
+						and w.skipped ~= turn and not resting(id) and Players[id]:IsAlive() then
+					a.checked = at;
+					local ok, stale = pcall(w.stale);
+					if ok and stale then
+						a.round = nil; -- `ahead` reads its board next
+						pcall(function()
+							Automation.Log(string.format("CIVVIS_SOLO ahead seat=%d turn=%d renewed\n", id, turn));
+						end);
+					end
+					return true;
+				end
+			end
+		end
 		-- One draw of work for a turn that has not opened yet.
 		-- `current`: the seat whose turn it is, while its orders are carried out.
 		-- `between`: all of ours have had their turn, and `turn` is the next one.
 		local function ahead(turn, seconds_, current, between)
 			if foresight == nil then
-				if scout and (scout.turn or turn) >= turn then scout = nil; end
+				if scout and ((scout.turn or turn) >= turn or scout.chosen ~= turn) then scout = nil; end
 				if not scout then
 					for _, id in ipairs(order) do
 						local w = workers[id];
@@ -393,12 +417,12 @@ do
 								and (w.turn or turn) < turn and not (w.ahead and w.ahead.round == turn)
 								and not (between and w.waited == turn)
 								and not resting(id) and Players[id]:IsAlive() then
-							scout = w;
+							scout, w.chosen = w, turn;
 							break;
 						end
 					end
 				end
-				if not scout then return; end
+				if not scout then return current and renew(turn, current); end
 				-- The core may be at work on what the person just asked for.
 				local busy = false;
 				pcall(function() busy = UI.IsGameCoreBusy() or UI.IsProcessingMessages(); end);
@@ -756,7 +780,8 @@ do
 			-- Not for the rest of a turn its engine failed in, either.
 			function port.live() return live() and not resting(seat); end
 			-- `look` reads one draw's worth of this seat's coming board.
-			function port.loaded(look) w.loaded, w.look = true, look; end
+			-- `stale` says whether the plan made on it is broken by now.
+			function port.loaded(look, stale) w.loaded, w.look, w.stale = true, look, stale; end
 			-- What there is to this turn, planned ahead: nil is nothing, false a plan
 			-- of another turn that this one has to take back.
 			function port.foreseen(turn)

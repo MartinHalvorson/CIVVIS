@@ -721,7 +721,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- the seat look again once the orders are out. In a late turn not all of it is worth
 	-- another look (`patient`).
 	do
-		local NEAR, HURT = 4, 10;
+		local NEAR, HURT, REACH = 4, 10, 8;
 		local reading, plan = nil, nil;
 		local function each(player, list, visit)
 			local held = player[list](player);
@@ -757,6 +757,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			return g;
 		end
+		-- Whether one of `foes` is within `far` tiles of a unit or a city of this seat.
+		local function close(g, foes, far)
+			for _, list in ipairs({ g.own, g.cities }) do
+				for _, mine in pairs(list) do
+					for _, foe in pairs(foes) do
+						if Map.GetPlotDistance(mine.x, mine.y, foe.x, foe.y) <= far then return true; end
+					end
+				end
+			end
+			return false;
+		end
 		-- Why a plan made on `was` does not stand on `now`, or nil.
 		local function broken(was, now)
 			for id in pairs(was.wars) do if not now.wars[id] then return "peace"; end end
@@ -781,14 +792,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			compare(was.foes, now.foes);
 			compare(now.foes, was.foes);
-			if #moved == 0 then return nil; end
-			for _, list in ipairs({ now.own, now.cities }) do
-				for _, mine in pairs(list) do
-					for _, foe in ipairs(moved) do
-						if Map.GetPlotDistance(mine.x, mine.y, foe.x, foe.y) <= NEAR then return "enemies"; end
-					end
-				end
-			end
+			return close(now, moved, NEAR) and "enemies" or nil;
 		end
 		-- What waits for a word of this seat. Each on its own: a rule set can lack any.
 		local ASKED = {
@@ -961,7 +965,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- Called by the scheduler: true for more to come, "done" when the board is with
 		-- the engine, false when there is none this turn. `round` is the game's turn that
 		-- it is for: the next one while the city-states play. Not if the World Congress
-		-- meets in between: what it passes, no plan made before would know.
+		-- meets in between: what it passes, no plan made before would know. And not with an
+		-- enemy or barbarians in reach, who move first: in simulated late turns half of
+		-- such plans were broken, of the others one in seven, as in the person's turn.
 		local function meets()
 			local ok, left = pcall(function() return Game.GetWorldCongress():GetMeetingStatus().TurnsLeft; end);
 			return ok and type(left) == "number" and left <= 1;
@@ -982,7 +988,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					if not now or not read.slice or now - read.slice >= read.limit then coroutine.yield(); end
 				end;
 				read.thread = coroutine.create(function()
-					local early = { turn = turn, ground = ground(player, pid), asked = asked(player, pid), finishing = finishing(player) };
+					local early = { turn = turn, ground = ground(player, pid) };
+					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
+					early.asked, early.finishing = asked(player, pid), finishing(player);
 					read.pause();
 					CivvisTiles.publish(player, pid, turn, read);
 					if not read.late then plan = early; end
@@ -993,6 +1001,16 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			if stretch(reading) then return true; end
 			reading = nil;
 			return plan ~= nil and "done";
+		end
+		-- Whether the plan for the coming turn is broken already. Called by the scheduler
+		-- while another rival's orders are carried out (`renew`).
+		function CivvisSolo.stale()
+			local early, pid = plan, CivvisSolo.seat;
+			if early == nil or reading ~= nil then return false; end
+			CivvisSolo.looking = true;
+			local ok, why = pcall(function() return broken(early.ground, ground(Players[pid], pid)); end);
+			CivvisSolo.looking = nil;
+			return ok and why ~= nil;
 		end
 		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).
 		-- True when a plan made ahead stands and is this turn's first answer.
