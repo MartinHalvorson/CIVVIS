@@ -15,6 +15,12 @@ fn remove_buildings(city: &mut City, gone: impl Fn(&Name) -> bool) {
 impl Game {
     /// Put the finished `item` on the board. `false` when it cannot stand there now.
     pub(in crate::game) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
+        // EXPERIMENT, arm 263: see `x_merge.rs`.
+        if matches!(item, Item::Project { project } if project == "launch_mars_colony")
+            && self.x_holds_mars(pid)
+        {
+            return false;
+        }
         match item {
             Item::Unit { unit } => self.complete_unit(pid, cid, item, *unit, 0),
             Item::Formation { unit, formation } => {

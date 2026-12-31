@@ -12,6 +12,10 @@
 //!   religious units two tiles faster, healed every turn, Faith +30%, spreads half as strong
 //!   again. No other factor is drawn.
 //! - 261: each seat of ours drew whether its cities can fall to an attack at all.
+//! - 263: each seat of ours drew whether its Mars launch waits, all but finished, until
+//!   Smart Materials is known (level 1) or one technology short of Offworld Mission
+//!   (level 2). On film a rival at peace goes to war in 13% and 23% of the two turns after
+//!   our third launch, against 1.3% of all others.
 //!
 //! The one who loses its cities keeps its capital. A seat that founded a religion takes no
 //! part. "Ours" are the seats without the rivals' bonuses (`handicap_exempt`).
@@ -20,7 +24,7 @@ use super::*;
 
 impl Game {
     pub(super) fn x_merge(&mut self) {
-        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=262) {
+        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=263) {
             let ours: Vec<usize> = self.handicap_exempt.iter().copied().collect();
             for pid in ours {
                 if self.x_draws_every_eureka(pid) {
@@ -100,6 +104,31 @@ impl Game {
     /// The first level of factor 6 in `ai/advanced/x_research.rs`, worked out from the seed.
     fn x_draws_every_eureka(&self, pid: usize) -> bool {
         self.x_draw(pid, 6, 3) == 1
+    }
+
+    /// Arm 263: whether this seat's finished Mars launch still waits.
+    pub(super) fn x_holds_mars(&self, pid: usize) -> bool {
+        if self.max_turns != 263 || !self.handicap_exempt.contains(&pid) {
+            return false;
+        }
+        let known = &self.players[pid].techs;
+        match self.x_draw(pid, 10, 2) {
+            0 => false,
+            1 => !known.contains(&crate::name!("smart_materials")),
+            _ => {
+                let mut open = vec![crate::name!("offworld_mission")];
+                let mut missing = std::collections::BTreeSet::new();
+                while let Some(tech) = open.pop() {
+                    if known.contains(&tech) || !missing.insert(tech) {
+                        continue;
+                    }
+                    if let Some(spec) = self.rules.techs.get(tech) {
+                        open.extend(spec.requires.iter().map(|tech| Name::new(tech)));
+                    }
+                }
+                missing.len() > 1
+            }
+        }
     }
 
     /// Arm 261: a city of this owner keeps half its health whatever strikes it.

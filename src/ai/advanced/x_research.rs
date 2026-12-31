@@ -51,7 +51,7 @@ impl AdvancedAi {
     pub fn x_set_key(&mut self, key: u64, turns: u32) {
         self.base.x_key = Some(key);
         self.base.x_only = match turns {
-            259 => Some(&[X_ORDERS]),
+            259 | 263 => Some(&[X_ORDERS]),
             260 | 261 => Some(&[X_ORDERS, X_WIDEN]),
             262 => Some(&[X_ORDERS, X_WIDEN_MORE]),
             _ => None,
