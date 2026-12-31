@@ -25,7 +25,7 @@
 +                                    eprintln!("DIAG   {what} reads {:?} cards {:?} opaque {}", { let mut names = Vec::new(); for effect in reads.effects() { names.push(effect.as_str().to_string()); } names }, reads.cards().iter().map(|card| card.as_str().to_string()).collect::<Vec<_>>(), reads.is_opaque());
 +                                }
 +                            }
-+                            eprintln!("DIAG   buildings {:?} districts {:?} wonders {:?}", g.cities[&city.cid].buildings, g.cities[&city.cid].districts, g.cities[&city.cid].wonders);
++                            eprintln!("DIAG   buildings {:?} districts {:?} wonders {:?}", g.cities[&city.cid].buildings, serde_json::to_string(&g.cities[&city.cid].districts), g.cities[&city.cid].wonders);
 +                        }
 +                    }
 +                    panic!("DIAG end");
