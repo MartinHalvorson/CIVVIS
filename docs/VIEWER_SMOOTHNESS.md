@@ -5028,6 +5028,43 @@ The world is therefore seen whole about a tenth of a second later than it was. T
 two frames and kept the old fade, which cost half a second; it was measured on Doctor Strange and At
 World's End too, and nothing moved in sight there either. `beta/shim_test.py` holds the card to this.
 
+## The first world was drawn and then kept out of sight (2026-12-31)
+
+The front page and Three Fronts draw their first world unseen, so that it does not arrive
+as a jump, and showed it two frames later. The second turn was ready by then and was drawn
+in those two frames, so nobody ever saw the first, and a slow computer held a finished
+picture back for a quarter of a second.
+
+The next turn waits for the stage now (`stageHeld`, `specFrame`), and the stage is shown in
+the first frame after the world is drawn. The second frame had one thing left to hide. The
+site learns the hour of its build from a file that may come after the first world, the build
+tag stood down until it had it, and on the second turn the tracker made room for the tag: 28
+pixels. The tag stands from the first turn now, and says the hour of the build when it is
+known.
+
+Old scripts and new on `/test`, game 7, warm visits by turns, medians of 8 (6 in the last two rows):
+
+| | drawn to in sight, before | after | world in sight sooner in |
+|---|---:|---:|---:|
+| a seventh of an M5 Pro's speed, lean, 1366x768 | 275 ms | 170 ms | 6 of 8 |
+| a quarter, 1366x768 | 144 ms | 72 ms | 8 of 8 |
+| half, 1920x1080 | 81 ms | 55 ms | 5 of 8 |
+| a quarter, a phone's size | 66 ms | 22 ms | 5 of 6 |
+| a quarter, Three Fronts, 1366x768 | 336 ms | 71 ms | 6 of 6 |
+
+The gap was shorter in every pair but the time before it differs by more from visit to visit,
+hence the last column. Turn 8 came when it did before or sooner in all rows but the first, where
+the runs do not say (3 of 8 sooner, 0.08 s later in the middle). Every panel's box was read in
+the five frames after the stage is shown: on the front page the same ones move as before, by 1 to
+3 pixels. On Three Fronts the standings lose 13 pixels with the next turn, which was unseen.
+
+Tried and left: one pixel of a canvas that is read back (`willReadFrequently`) used early, as
+is done for a plain one ("The first plain canvas waited for the globe's surface"). Its first
+use waits 6 ms for the graphics process, 40 at a seventh of the speed, but the first world
+came no sooner here, where that process is quick. Also the rule that keeps the stage unseen,
+written without its `*`: 614 elements are styled again when it is let go and not 946, 15 ms at a
+seventh of the speed, and the world came no sooner for it.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the
