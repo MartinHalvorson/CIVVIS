@@ -20011,6 +20011,44 @@ CivvisTrade.seatHeard = function(fromPlayer, toPlayer, action)
 end;
 CivvisTrade.SEAT_OUTCOME = { ACCEPTED = "accepted", REJECTED = "rejected",
 	REJECTED_PERMANENT = "rejected", ADJUSTED = "countered", CLOSED = "closed" };
+CivvisTrade.seatAnswer = function(pid, other, mine, turn)
+	return try(function()
+		local answer = (ExposedMembers.CivvisDealAnswers or {})[tostring(pid) .. ":" .. tostring(other)];
+		if type(answer) ~= "table" or answer.id ~= mine.id then return nil; end
+		-- The same terms have the same id, even on a later proposal.
+		if cfg.SoloSeat ~= true and CivvisTrade.playsApart(other)
+				and (type(answer.turn) ~= "number" or answer.turn < mine.first or answer.turn > turn) then
+			return nil;
+		end
+		return answer;
+	end, nil);
+end;
+CivvisTrade.includesPeace = function(give, get)
+	-- Peace sessions can leave only one side of the treaty in the deal.
+	for _, side in ipairs({ give, get }) do
+		for _, item in ipairs(side) do
+			if item.type == "AGREEMENT" and item.name == "MAKE_PEACE" then return true; end
+		end
+	end
+	return false;
+end;
+-- Series 5 Game 9, turn 108. Right after a proposal, both directions
+-- went pending. The other player had yet to act, but the old Wine offer
+-- looked like a counter and was accepted next turn. Remember only terms
+-- that appeared during the send turn. An actual counter can repeat them.
+CivvisTrade.earlyReply = function(pid, other, turn, deal)
+	local seat = CivvisTrade.seat;
+	local mine = seat.mine[other];
+	if not mine or not mine.sentAlone or (turn ~= mine.first and not mine.earlyId) then return false; end
+	if try(function() return DealManager.HasPendingDeal(pid, other); end, nil) ~= true then return false; end
+	local heard = seat.heard[other];
+	local said = CivvisTrade.seatAnswer(pid, other, mine, turn);
+	if (heard and heard.action == "ADJUSTED") or (said and said.verb == "COUNTER") then return false; end
+	local give, get, id, count = CivvisTrade.seatSides(deal, pid);
+	if count == 0 or CivvisTrade.includesPeace(give, get) then return false; end
+	if turn == mine.first and not mine.earlyId then mine.earlyId = id; end
+	return mine.earlyId == id;
+end;
 -- Their pending deal to us, as the board and the `deal` order both read it:
 -- (pending, deal, items on our INCOMING working deal, which deal was read).
 -- ★ THEIR OUTGOING DEAL FIRST (live trade-live-3, 2026-11-28). Our INCOMING
@@ -20019,7 +20057,7 @@ CivvisTrade.SEAT_OUTCOME = { ACCEPTED = "accepted", REJECTED = "rejected",
 -- 4's counter of turn 38 while seat 4's pending deal was its counter of turn
 -- 45, and seat 1 accepted the old terms. The proposer's OUTGOING working deal
 -- is the deal it sent, so it is read first whenever it holds items.
-CivvisTrade.seatTheirs = function(pid, other)
+CivvisTrade.seatTheirs = function(pid, other, turn)
 	local theirs = try(function() return DealManager.HasPendingDeal(other, pid); end, nil);
 	local incoming = try(function()
 		return DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
@@ -20031,6 +20069,9 @@ CivvisTrade.seatTheirs = function(pid, other)
 		local outCount = out ~= nil and try(function() return out:GetItemCount(); end, 0) or 0;
 		if (outCount or 0) > 0 or (inCount or 0) == 0 then
 			deal, source = out, "their_outgoing";
+		end
+		if turn and deal and CivvisTrade.earlyReply(pid, other, turn, deal) then
+			return nil, nil, inCount, source;
 		end
 	end
 	return theirs, deal, inCount or 0, source;
@@ -20087,6 +20128,21 @@ CivvisTrade.peaceSentTurn = function(pid, other, turn, give, get)
 		return turn;
 	end, turn);
 end;
+-- Turn 67 of the same game. Receiving a new offer brought back the
+-- nonempty working deal for 8 Niter accepted on 61. A real resend,
+-- including one at the same price, already has a seat.mine entry.
+CivvisTrade.alreadyAccepted = function(other, turn, id, give, get)
+	if cfg.SoloSeat == true or not CivvisTrade.playsApart(other)
+			or CivvisTrade.includesPeace(give, get) then return false; end
+	local history = CivvisTrade.seat.outcomes;
+	for i = #history, 1, -1 do
+		local row = history[i];
+		if row.with == other then
+			return row.id == id and row.turn < turn and row.outcome == "accepted";
+		end
+	end
+	return false;
+end;
 -- The `deals` board (nil outside hotseat), with its records once per turn.
 CivvisTrade.seatBoard = function(player, pid, turn)
 	if cfg.Hotseat ~= true or CivvisSeat.seat == nil then return nil; end
@@ -20105,7 +20161,7 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 			-- Ours to them first: a counter to our proposal resolves it, and
 			-- the incoming deal read below is then that counter.
 			local ours = try(function() return DealManager.HasPendingDeal(pid, other); end, nil);
-			local theirs, deal, inCount, source = CivvisTrade.seatTheirs(pid, other);
+			local theirs, deal, inCount, source = CivvisTrade.seatTheirs(pid, other, turn);
 			local mine = seat.mine[other];
 			if ours == true then
 				local out = try(function()
@@ -20120,6 +20176,10 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				-- gone by our next turn. It is no proposal of ours: not on the
 				-- board, no outcome.
 				if mine == nil and count == 0 then
+					ours = nil;
+				elseif mine == nil and theirs == true and deal ~= nil
+						and CivvisTrade.alreadyAccepted(other, turn, id, give, get)
+						and (try(function() return deal:GetItemCount(); end, 0) or 0) > 0 then
 					ours = nil;
 				elseif mine == nil then
 					local first = turn;
@@ -20140,11 +20200,7 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				local heard = seat.heard[other];
 				seat.heard[other] = nil;
 				local outcome = heard ~= nil and CivvisTrade.SEAT_OUTCOME[heard.action] or nil;
-				local said = try(function()
-					local answer = (ExposedMembers.CivvisDealAnswers or {})[tostring(pid) .. ":" .. tostring(other)];
-					if type(answer) == "table" and answer.id == mine.id then return answer; end
-					return nil;
-				end, nil);
+				local said = CivvisTrade.seatAnswer(pid, other, mine, turn);
 				if outcome == nil and said ~= nil then outcome = CivvisTrade.SEAT_SAID[said.verb]; end
 				if outcome == nil and theirs == true then outcome = "countered"; end
 				local entry = { with = other, kind = kind, id = mine.id, proposed_turn = mine.first,
@@ -20598,7 +20654,7 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	end
 	local id, round, answers = nil, 1, nil;
 	if action == "ACCEPT" or action == "REJECT" or action == "COUNTER" then
-		local theirs, deal = CivvisTrade.seatTheirs(pid, other);
+		local theirs, deal = CivvisTrade.seatTheirs(pid, other, turn);
 		local count, giveNow, getNow;
 		if theirs == true and deal ~= nil then
 			giveNow, getNow, id, count = CivvisTrade.seatSides(deal, pid);
@@ -21694,6 +21750,11 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 		seat.mine[other] = { id = session.id, first = turn, give = session.give, get = session.get,
 			round = session.round };
 		seat.heard[other] = nil;
+		if session.verb == "PROPOSE" and ours == true and theirs == false
+				and cfg.SoloSeat ~= true and CivvisTrade.playsApart(other) then
+			seat.mine[other].sentAlone = true;
+			seat.counter[other] = nil;
+		end
 	end
 	-- `held_ms`: from the session's request to this send, real seconds
 	-- (`CivvisClock`), the part of the seat's turn the deal took.
