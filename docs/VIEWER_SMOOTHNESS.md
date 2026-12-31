@@ -5973,6 +5973,47 @@ visitor who came back after more than half a day waited as long as a stranger.
 - Afterwards the browser has every part but the first, so that one is fetched for the next visit, 1.7 MB, where after
   a whole difference it is the whole engine, 4.6 MB.
 
+### A world made while its engine comes (2026-12-31)
+
+The first part was in at 506 ms on a 100 Mbit/s line and the world moved at 694. In between the engine made the world
+(84 ms) and played its first turn (75), about half of it the browser compiling each function as it was first called.
+On a slow computer that is half a second, and all the while the line had been busy the engine's thread had not.
+
+- What makes a world is 815 KB of the 1,723 (0.46 MB of that is the engine's data and
+  what stands where a function is not). With the first turn it is 1,332 KB, with two 1,413, with nine 1,604.
+- So the first part is in three stages, each an engine on the memory of the one before, sent as the difference from it
+  and laid end to end in one file (`staged` in `beta/engine_halves.mjs`, `stagesOf` in `worker.js`): to where a world
+  is made, to turn 3, and to turn 10 as before. In brotli they are in at 815, 1,440 and 1,765 KB. As three files they
+  were 75 KB more.
+- A stage is copied from the one before it and no longer from the first that had it, which took 110 KB off the parts:
+  all five are 5,336 KB, where they were 5,331.
+- When a world plays, by a real page over one line that everything shares, nothing held (medians of three to seven),
+  and when it was at turn 10:
+
+  | line, processor | turn 2, before | now | turn 10, before | now |
+  |---|---:|---:|---:|---:|
+  | 5 Mbit/s | 5,301 ms | 4,594 ms | 6,140 ms | 6,168 ms |
+  | 10 Mbit/s | 2,876 ms | 2,458 ms | 3,243 ms | 3,236 ms |
+  | 25 Mbit/s | 1,401 ms | 1,190 ms | 1,667 ms | 1,475 ms |
+  | 50 Mbit/s | 930 ms | 851 ms | 1,176 ms | 1,239 ms |
+  | 100 Mbit/s | 716 ms | 635 ms | 921 ms | 850 ms |
+  | 10 Mbit/s, the page at 1/7 | 2,914 ms | 2,499 ms | 3,801 ms | 3,298 ms |
+  | 100 Mbit/s, the page at 1/7 | 2,280 ms | 2,228 ms | 3,295 ms | 3,238 ms |
+  | 10 Mbit/s, the whole browser in macOS's background class | 3,789 ms | 3,001 ms | 5,483 ms | 4,991 ms |
+
+  With an engine of 48 hours before in the cache it is 3,280 ms for 3,850 at 5 Mbit/s and 581 for 653 at 100.
+- `--cpu` of the page's DevTools slows the page and not the engine's thread. The last line slows both.
+- The page is told that the first part is in when a world has a turn to go on to, not when the engine first answers:
+  the note stays and the clock stands until then.
+- On the first two stages only what an opening's page asks by itself is asked (`OPENS`). A press in that half second
+  waits for the third, as it did for the whole of the part. In memories stirred at random none of 288 worlds stopped on
+  any of the six parts before the turn it is for.
+- The pace of the line is counted without the time the thread was at work, or a fast line looked slow and turns 10 to 50
+  were held up to 0.3 s. A stage is passed over where the next is due within 80 ms (`NOW`).
+- Closed: telling Chrome which functions to compile ahead (`metadata.code.compilation_priority`). In Chrome 159 it is
+  behind a flag and the section did nothing; compiled ahead, the wait from the last byte to the first move was half.
+- Closed: a fourth stage to turn 4 (30 KB more by turn 10, and one more engine to compile for).
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second

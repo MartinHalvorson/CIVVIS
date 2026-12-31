@@ -1138,18 +1138,18 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
     print("a browser holding an older engine says so to the engine's thread; the whole engine is noted once it is in the cache.")
 
 
-#: This build's engine in parts.
+#: This build's engine in parts, the first of them in stages.
 PARTS = {"first": "assets/engine-halves/0123456789abcdef.wasm?v=01", "second": "assets/engine-halves/fedcba9876543210.wasm?v=fe",
          "third": "assets/engine-halves/00112233445566ff.wasm?v=00", "fourth": "assets/engine-halves/ff66554433221100.wasm?v=ff",
          "fifth": "assets/engine-halves/0f1e2d3c4b5a6978.wasm?v=0f",
-         "bytes": [9_000_000, 1_000_000, 500_000, 500_000, 4_000_000], "turns": [10, 30, 50, 100], "cut": 2}
+         "bytes": [[5_000_000, 2_500_000, 1_500_000], 1_000_000, 500_000, 500_000, 4_000_000], "turns": [1, 3, 10, 30, 50, 100], "cut": 4}
 #: And as the difference from the older engine, in three (`engine_delta.mjs`).
 START = {"parts": [f"assets/engine-deltas/{OLDER_ENGINE[:16]}.{part}.bin.gz?v=0123456789abcdef" for part in ("first", "second", "third")],
-         "bytes": [3_000_000, 900_000, 2_000_000]}
-STARTS = {"turns": [10, 30], "cut": 2, "versions": ["01" * 32, "02" * 32, "03" * 32], "from": {OLDER_ENGINE: START}}
+         "bytes": [[1_500_000, 1_000_000, 500_000], 900_000, 2_000_000]}
+STARTS = {"turns": [1, 3, 10, 30], "cut": 4, "versions": [f"0{at}" * 32 for at in range(1, 6)], "from": {OLDER_ENGINE: START}}
 #: An engine of some days ago, which has the difference to the first part alone.
 OLDEST_ENGINE = "a7" * 32
-FIRSTS = {"version": "01" * 32, "from": {OLDEST_ENGINE[:16]: ["fedcba9876543210", 4_000_000]}}
+FIRSTS = {"versions": STARTS["versions"][:3], "from": {OLDEST_ENGINE[:16]: ["fedcba9876543210", [2_000_000, 1_200_000, 800_000]]}}
 
 
 def stage_an_engine_in_parts(stage: pathlib.Path) -> None:
@@ -1207,7 +1207,9 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
 
     forget_the_visits_before(dev, port)
     visit("parts")
-    assert told() == ([{"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 2, "held": False}], []), told()
+    # The front page's own world is made before all of the first part is in.
+    asked = {"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 4, "opens": True, "held": False}
+    assert told() == ([asked], []), told()
     # Its world is drawn, and the engine is what it waits for. The share that
     # is in is the first part's: the build's manifest says the whole engine's
     # size.
@@ -1215,8 +1217,15 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     until(note, "Loading the game engine", "the note under the drawn world")
     dev.evaluate("window.engineTells({ bytes: 4500000, of: 9000000 }), true")
     until(note, "Loading the game engine · 50%", "the note while the first part comes")
-    dev.evaluate("window.releaseRuntime(), true")
+    # It answers before the world has a turn to go on to, and that is not when
+    # the note goes and the clock starts.
+    dev.evaluate("window.engineSays = { attempt: 0, bytes: 6300000, of: 9000000 }, window.releaseRuntime(), true")
+    until(note, "Loading the game engine · 70%", "the note while the world waits for its first turn")
+    time.sleep(0.3)
+    assert not dev.evaluate("window.__civvisBeta.ready") and dev.evaluate("[window.CIVVIS_ENGINE_AWAITED, window.CIVVIS_ENGINE_LOADING]") == [True, True]
+    dev.evaluate("window.engineTells({ attempt: 0, done: true }), true")
     until("window.__civvisBeta.ready", True, "the engine answers on its first part")
+    assert dev.evaluate("[window.CIVVIS_ENGINE_AWAITED, window.CIVVIS_ENGINE_LOADING]") == [False, False]
     assert dev.evaluate(note) is None and dev.evaluate(seen) is None and dev.evaluate(kept) is None
     # The others come on behind the playing world, and nothing is said of them.
     dev.evaluate("window.engineTells({ behind: true, bytes: 1500000, of: 6000000 }), true")
@@ -1239,7 +1248,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
 
     # The next visit has them in its cache, and opens on a world of its own.
     visit("partsagain")
-    assert [parts["held"] for parts in told()[0]] == [True] and told()[1] == [], told()
+    assert [(parts["held"], parts["opens"]) for parts in told()[0]] == [(True, False)] and told()[1] == [], told()
     assert not (dev.evaluate("window.__civvisBeta.opening") or {}).get("baked"), dev.evaluate("window.__civvisBeta.opening")
 
     # An older build's parts are the engine this build's is made from.
@@ -1261,7 +1270,8 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     # With a difference to the first part the world plays on that, whichever
     # way the older engine is held, and the whole engine is fetched for the
     # next visit: what was made of the older one lies nowhere.
-    start = {**START, "parts": [f"{site}/{part}" for part in START["parts"]], "turns": STARTS["turns"], "cut": 2, "versions": STARTS["versions"], "held": False}
+    start = {**START, "parts": [f"{site}/{part}" for part in START["parts"]], "turns": STARTS["turns"], "cut": 4, "versions": STARTS["versions"],
+             "opens": True, "held": False}
     visit("startsparts", page="starts")
     assert told()[0][0]["start"] == {**start, "from": [older[part] for part in names]}, told()
     forget_the_visits_before(dev, port)
@@ -1283,14 +1293,14 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     # engine not again.
     oldest = {part: address.replace(OLDER_ENGINE, OLDEST_ENGINE) for part, address in older.items()}
     alone = {"parts": [f"{site}/assets/engine-deltas/{OLDEST_ENGINE[:16]}.first.bin.gz?v=fedcba9876543210", *parts[1:]],
-             "bytes": [4_000_000, *PARTS["bytes"][1:]], "turns": PARTS["turns"], "cut": 2, "versions": [FIRSTS["version"]], "held": False}
+             "bytes": [[2_000_000, 1_200_000, 800_000], *PARTS["bytes"][1:]], "turns": PARTS["turns"], "cut": 4, "versions": FIRSTS["versions"],
+             "first": True, "opens": True, "held": False}
     for name, key, note_, held in (("firstsparts", "civvis-engine-parts", json.dumps(oldest), [oldest[part] for part in names]),
                                    ("firstswhole", "civvis-engine-seen", oldest["whole"], oldest["whole"])):
         forget_the_visits_before(dev, port)
         dev.evaluate(f"localStorage.setItem({json.dumps(key)}, {json.dumps(note_)}), true")
         visit(name, page="starts")
-        assert told() == ([{"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 2, "held": False,
-                            "start": {**alone, "from": held}}], []), told()
+        assert told() == ([{**asked, "start": {**alone, "from": held}}], []), told()
     dev.evaluate("window.releaseRuntime(), true")
     until("window.__civvisBeta.ready", True, "the engine answers on the first part made of the oldest engine")
     assert dev.evaluate(f"{ahead} === null")
@@ -1302,7 +1312,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     # The next visit has all of them, whatever older engine is noted beside them.
     assert dev.evaluate(seen) == oldest["whole"], dev.evaluate(seen)
     visit("firstsagain", page="starts")
-    assert told() == ([{"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 2, "held": True}], []), told()
+    assert told() == ([{**asked, "opens": False, "held": True}], []), told()
     # Not a page the first part was not made for, nor an engine of another site's.
     for name, holds, more in (("firstsmoneyball", oldest["whole"], "&mode=moneyball"), ("firstselsewhere", oldest["whole"].replace("127.0.0.1", "localhost"), "")):
         forget_the_visits_before(dev, port)

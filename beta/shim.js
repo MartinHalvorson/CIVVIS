@@ -62,11 +62,11 @@
   // engine, patched"), or downloads it as before if it cannot.
   const ENGINE_SEEN_KEY = "civvis-engine-seen";
   const ENGINE_DELTAS = null;
-  // And the engine in parts, for a browser that holds none: a world plays from
-  // the moment the first is in, little more than two fifths of the download
+  // And the engine in parts, for a browser that holds none: a world plays when
+  // most of the first is in, little more than a third of the download
   // (`worker.js`, "an engine in parts"; beta/engine_halves.mjs makes them and
-  // writes their addresses, their sizes and how far each goes over the
-  // `null`). A browser that has them all has the engine they are parts of,
+  // writes their addresses, their sizes, the first's stage by stage, and how
+  // far each goes over the `null`). A browser that has them all has the engine they are parts of,
   // noted beside the other key as `{whole, first, second, third, fourth, fifth}`:
   // the engine's address and the parts'. A build from before 2026-12-31 had
   // two, and those of that day three and four.
@@ -75,11 +75,13 @@
   // For a browser that holds an older engine, by that one's version: the
   // difference that makes this build's first part of it, on which the world
   // plays as on the first of those, the one that makes the second, and the one
-  // that brings all the rest (beta/engine_delta.mjs, over the `null`).
+  // that brings all the rest (beta/engine_delta.mjs, over the `null`). The first
+  // part is in stages, and `bytes` has a list for that; `versions` are of all
+  // that is made of the older engine, stage by stage.
   const ENGINE_STARTS = null;
   // And for one whose engine is some days old, by the first sixteen digits of
   // its version: the difference to the first part alone, its version and its
-  // size. The other parts it takes as a first visit does.
+  // stages' sizes. The other parts it takes as a first visit does.
   const ENGINE_FIRSTS = null;
   const partsNamed = (table) => [table.first, table.second, table.third, table.fourth, table.fifth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
@@ -122,10 +124,10 @@
       for (const [engine, held] of [[whole, whole], parts ? [parts.whole, partsNamed(parts)] : []]) {
         const older = engineVersion(engine, held).slice(0, 16);
         if (!older || !Object.hasOwn(ENGINE_FIRSTS.from, older)) continue;
-        const [version, size] = ENGINE_FIRSTS.from[older];
+        const [version, sizes] = ENGINE_FIRSTS.from[older];
         return { parts: [new URL(`assets/engine-deltas/${older}.first.bin.gz?v=${version}`, here).href, ...ENGINE_CUT.slice(1)],
-          bytes: [size, ...ENGINE_HALVES.bytes.slice(1)], turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut,
-          versions: [ENGINE_FIRSTS.version], held: false, from: held };
+          bytes: [sizes, ...ENGINE_HALVES.bytes.slice(1)], turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut,
+          versions: ENGINE_FIRSTS.versions, first: true, held: false, from: held };
       }
     }
     if (!ENGINE_FROM || !ENGINE_STARTS) return null;
@@ -1397,10 +1399,18 @@
   const ENGINE_PARTS = (() => {
     if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
     if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
-    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, held: ENGINE_IN_PARTS,
-      ...(ENGINE_START && { start: ENGINE_START }) };
+    // The front page's own worlds are made while the first part is still on its
+    // way: what its page asks for one is what the stages before the last are for.
+    const opens = baked !== null && PAGE_MODE === null;
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, opens, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, held: ENGINE_IN_PARTS,
+      ...(ENGINE_START && { start: { ...ENGINE_START, opens } }) };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
+  // The engine answers before a world has a turn to go on to where it comes in
+  // parts, and nothing on the page is to run until it has (`done` of what
+  // `worker.js` tells).
+  let enginePlays = null;
+  const engineCanPlay = worker && ENGINE_PARTS ? new Promise((resolve) => { enginePlays = resolve; }) : null;
   // One file of the bank: gzip the page decodes itself, so it reads the same
   // from any static host, or the JSON as a host that sent it encoded has
   // already left it. The site is such a host: a browser that reads brotli is
@@ -2744,7 +2754,7 @@
   // One that had only the first part of an older engine lacks no more than that
   // part, and has it fetched.
   function keepWholeEngine() {
-    const part = ENGINE_START && ENGINE_START.versions.length === 1 ? ENGINE_CUT[0] : null;
+    const part = ENGINE_START && ENGINE_START.first ? ENGINE_CUT[0] : null;
     const line = navigator.connection;
     if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
     const fetchAhead = () => {
@@ -2774,6 +2784,7 @@
     if (loading.behind) return engineRestLoading(loading);
     engineLoad = loading;
     report.download = loading;
+    if (loading.done && enginePlays) enginePlays();
     if (loading.held) engineHeld();
     if (loading.unpatched) report.unpatched = loading.unpatched;
     if (loading.patched) {
@@ -2858,6 +2869,7 @@
   // priorities sends the first frame's few files ahead of its megabytes.
   ensureOpeningPreset()
     .then(() => ask("GET", "/runtime", ""))
+    .then(() => engineCanPlay)
     .then(() => {
       engineAnswered();
       baked = null;
