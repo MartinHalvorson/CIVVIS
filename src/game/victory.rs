@@ -81,15 +81,8 @@ impl Game {
         });
         let (beliefs, followers) = match p.religion.as_deref() {
             Some(faith) => {
-                let followers = self
-                    .cities
-                    .values()
-                    .filter(|c| {
-                        c.owner != pid
-                            && !c.pressure.is_empty()
-                            && self.city_religion(c) == Some(faith)
-                    })
-                    .count() as i64;
+                let own = self.cities_of_that_follow(pid, faith);
+                let followers = (self.cities_that_follow(faith) - own) as i64;
                 // `LINE_ITEM_RELIGION`: 5 for every belief of the religion. In
                 // 92 live turns that added one the host's score rose a median
                 // 6, against 1 in 12,608 turns that did not.
@@ -248,47 +241,7 @@ impl Game {
         if self.knows_only_the_public_record_of(pid) {
             return None;
         }
-        self.cities.with_ids_for_owner(pid, |cids| {
-            let total = cids.len();
-            if total == 0 {
-                return None;
-            }
-            let mut stack: [(&str, usize); 8] = [("", 0); 8];
-            let mut stack_len = 0usize;
-            let mut overflow: Vec<(&str, usize)> = Vec::new();
-            for &cid in cids {
-                let city = &self.cities[&cid];
-                if city.pressure.is_empty() {
-                    continue;
-                }
-                let Some(religion) = self.city_religion(city) else {
-                    continue;
-                };
-                if let Some(slot) = stack[..stack_len].iter_mut().find(|(r, _)| *r == religion) {
-                    slot.1 += 1;
-                    if slot.1 * 2 > total {
-                        return Some(religion);
-                    }
-                } else if stack_len < stack.len() {
-                    stack[stack_len] = (religion, 1);
-                    stack_len += 1;
-                    if 2 > total {
-                        return Some(religion);
-                    }
-                } else if let Some(slot) = overflow.iter_mut().find(|(r, _)| *r == religion) {
-                    slot.1 += 1;
-                    if slot.1 * 2 > total {
-                        return Some(religion);
-                    }
-                } else {
-                    overflow.push((religion, 1));
-                    if 2 > total {
-                        return Some(religion);
-                    }
-                }
-            }
-            None
-        })
+        self.faith_of_most_cities(pid)
     }
 
     /// Whether `pid` counts as converted to `religion` for the Religious
@@ -331,10 +284,7 @@ impl Game {
         else {
             return 0;
         };
-        self.cities
-            .values()
-            .filter(|city| self.city_religion(city) == Some(religion))
-            .count()
+        self.cities_that_follow(religion)
     }
 
     /// World Rankings' exact visitor target is public even before full contact.
