@@ -517,6 +517,125 @@ local older = trade.seatBoard(player, 2, turn)
 check("an answer to another deal is not this one's", older.outcomes[#older.outcomes].outcome, "closed")
 ExposedMembers.CivvisDealAnswers = nil
 
+-- Series 5 Game 9. A sent offer can make *both* pending flags true.
+-- The two working deals can still hold the last exchange.
+do
+	local oldSeat, oldPending, oldWorking, oldTurn = trade.seat, pending, working, turn
+	local oldFree, oldPeace = CivvisControlConfig.HotseatFreeForAll, DealAgreementTypes.MAKE_PEACE
+	CivvisControlConfig.HotseatFreeForAll = true
+	DealAgreementTypes.MAKE_PEACE = "peace"
+	trade.seat = { v = 1, seen = {}, mine = {}, outcomes = {}, heard = {}, refused = {}, counter = {}, proposed = {} }
+	local function board() return trade.seatBoard(player, 2, turn) end
+	local function answer(id, verb, when)
+		ExposedMembers.CivvisDealAnswers = { ["2:1"] = { id = id, verb = verb, turn = when } }
+	end
+	local function send(when)
+		turn, pending = when, {}
+		check("sent a real proposal on turn " .. when, order("deal", 1, "PROPOSE;give=GOLD=22;get=RESOURCE_IRON=8"), "deal_proposed")
+		return trade.seat.mine[1].id
+	end
+	local function both()
+		pending = { [1] = { [2] = true }, [2] = { [1] = true } }
+	end
+	working = { outgoing = { [1] = { [2] = {
+		{ kind = "resources", from = 2, value = 12, amount = 1, duration = 30 },
+		{ kind = "gold", from = 1, amount = 78 },
+	} } } }
+	local offer = idOf("outgoing", 1, 2, 2)
+	local previous = send(61)
+	answer(previous, "ACCEPT", 61)
+	turn, pending = 62, {}
+	check("first exchange accepted", board().outcomes[1].outcome, "accepted")
+
+	-- The fresh offer comes from the other seat. No send from this one.
+	turn = 67
+	both()
+	local fresh = board()
+	check("no second proposal of the old goods", #fresh.outgoing, 0)
+	check("the incoming offer survives", fresh.incoming[1].id, offer)
+	check("it starts a new round", fresh.incoming[1].round, 1)
+	check("it answers nothing", fresh.incoming[1].counter_of, nil)
+	pending = {}
+	check("no second acceptance in history", #board().outcomes, 1)
+	CivvisControlConfig.HotseatFreeForAll = false
+	both()
+	check("ordinary hotseat still recovers a pending deal", #board().outgoing, 1)
+	pending = {}
+	board()
+	CivvisControlConfig.HotseatFreeForAll = true
+
+	-- An actual repeat has the same id. Its answer needs the right date.
+	check("same terms, same id", send(73), previous)
+	check("an actual second send stays visible", #board().outgoing, 1)
+	turn, pending = 74, {}
+	local settled = board().outcomes
+	check("old acceptance is not a new answer", settled[#settled].outcome, "closed")
+	send(80)
+	answer(previous, "ACCEPT", 81)
+	turn, pending = 81, {}
+	settled = board().outcomes
+	check("same terms can be accepted again", settled[#settled].outcome, "accepted")
+
+	-- Seat 9 saw a Wine offer immediately after sending its own on turn 108,
+	-- before the other seat had played. It accepted that old offer on 109.
+	trade.seat.counter[1] = { of = 999, round = 4 }
+	send(108)
+	both()
+	check("no instant counter from another player", #board().incoming, 0)
+	turn = 109
+	check("still awaiting the reply", #board().incoming, 0)
+	reset()
+	check("a delayed order cannot accept the old goods", order("deal", 1, "ACCEPT", offer), "deal_none_incoming")
+	check("no extra send", logged("send:"), 0)
+	both()
+	answer(previous, "COUNTER", 107)
+	check("an old counter cannot revive the offer", #board().incoming, 0)
+	answer(previous, "COUNTER", 110)
+	check("no answer from a later turn", #board().incoming, 0)
+	answer(previous, "COUNTER", 109)
+	local counter = board().incoming[1]
+	check("a genuine counter may repeat those terms", counter and counter.id, offer)
+	check("it answers this proposal", counter and counter.counter_of, previous)
+	check("it is round two", counter and counter.round, 2)
+	turn, pending = 110, {}
+	board()
+
+	-- A distinct reply and an offer of peace still reach the board.
+	send(115)
+	both()
+	check("the stale contents stay out", #board().incoming, 0)
+	turn = 116
+	working.outgoing[1][2][2].amount = 79
+	check("changed terms survive", #board().incoming, 1)
+	turn, pending = 117, {}
+	board()
+	send(121)
+	both()
+	working.outgoing[1][2] = { { kind = "agreements", from = 1, sub = "peace" },
+		{ kind = "agreements", from = 2, sub = "peace" } }
+	check("the separate peace session survives", #board().incoming, 1)
+
+	turn, pending = 122, {}
+	board()
+	working.outgoing[1][2] = { { kind = "gold", from = 1, amount = 8 } }
+	send(127)
+	both()
+	check("before an engine answer", #board().incoming, 0)
+	turn = 128
+	trade.seatHeard(1, 2, DealProposalAction.ADJUSTED)
+	check("the direct engine answer also counts", #board().incoming, 1)
+	turn, pending = 129, {}
+	board()
+	CivvisControlConfig.HotseatFreeForAll = false
+	send(134)
+	both()
+	check("ordinary hotseat shows both sides", #board().incoming, 1)
+
+	ExposedMembers.CivvisDealAnswers = nil
+	CivvisControlConfig.HotseatFreeForAll, DealAgreementTypes.MAKE_PEACE = oldFree, oldPeace
+	trade.seat, pending, working, turn = oldSeat, oldPending, oldWorking, oldTurn
+end
+
 -- A statement in a session already sent sends nothing more.
 reset()
 trade.sessions[1] = { kind = "hotseat", sent = true, verb = "REJECT", action = "REJECTED" }

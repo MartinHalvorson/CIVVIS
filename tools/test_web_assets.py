@@ -6716,7 +6716,7 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         watch = page.split('<details class="sim-guide watch">', 1)[1].split("</details>", 1)[0]
         for phrase in ("build and test", "deterministic, no-cheat AI", "(not an LLM)",
                        "proven beating Lv 8 Deity with zero AI bonuses", "no rule or unit changes",
-                       "<b>Watch as</b>", "fog of war", "<b>AI strategy</b>"):
+                       "<b>Watch as</b>", "fog of war", "<b>Speed Ceiling</b>", "<b>AI strategy</b>"):
             self.assertIn(phrase, watch)
         play = page.split('<details class="sim-guide play">', 1)[1].split("</details>", 1)[0]
         for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war",
