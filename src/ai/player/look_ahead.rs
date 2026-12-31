@@ -422,6 +422,16 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
                 .filter(|board| board.turn + 1 == game.turn)
                 .map(|board| board.player_decision_view(pid))
         });
+        // A session of the World Congress that opened or closed since is news that no plan
+        // made before it knows. The mod does not plan then either (`meets`).
+        let session = |board: &Game| board.congress.as_ref().map(|open| open.convened);
+        let before = before.filter(|before| {
+            let same = session(before) == session(game);
+            if !same {
+                count_ground("early: a session between", game.turn);
+            }
+            same
+        });
         if let Some(before) = before.filter(|before| calm(before, pid)) {
             view = Some(before);
             early = true;
