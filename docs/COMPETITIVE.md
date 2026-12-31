@@ -418,6 +418,10 @@ it cheap to cross, the Grand Master's Chapel sells soldiers only in cities their
 founded, the Tsikhe has 3 Faith in a Golden Age, not 4, a promotion after Rapid
 Deployment leaves the unit its moves, and Ideology opens the borders of city-states.
 
+Every player gets 1 Niter, Coal, Oil, Aluminum and Uranium a turn from the moment it can
+see the resource, with or without a source (`tools/civ6_bbg_supplies.py` checks the rows).
+Not carried: 1 Favor a turn less for a player who holds a city taken from a city-state.
+
 The World Congress is the league's too, 16 of its resolutions
 (`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has CIVVIS's):
 
