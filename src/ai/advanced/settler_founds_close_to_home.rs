@@ -69,7 +69,6 @@ use crate::game::{Action, Game};
 use crate::think;
 use crate::world::TileBits;
 use crate::Pos;
-use std::collections::BTreeSet;
 
 /// Standard turns after its first one before a Settler turns to the sites
 /// near home: three on Online speed.
@@ -133,9 +132,24 @@ impl AdvancedAi {
         visible: &TileBits,
     ) -> Option<(Pos, f64)> {
         let here = g.units[&uid].pos;
-        let mut plots = BTreeSet::new();
-        for cid in g.player_city_ids(pid) {
-            plots.extend(g.wdisk(g.cities[&cid].pos, CLOSE_TO_HOME_RADIUS));
+        let cities = g.player_city_ids(pid);
+        let homes = || cities.iter().map(|cid| g.cities[cid].pos);
+        // Most plots this near are too near one of our cities to found on.
+        // They count as seen, as a plot does once a city has named it.
+        let mut seen = TileBits::with_capacity(g.map.tiles.len());
+        let spacing = g.founding_spacing(self.base.w.min_city_dist);
+        for home in homes() {
+            g.for_each_excluded_site(&spacing, home, |index| seen.insert(index));
+        }
+        let mut plots = Vec::new();
+        for home in homes() {
+            for pos in g.wdisk(home, CLOSE_TO_HOME_RADIUS) {
+                let index = g.map.tiles.index_of(pos);
+                if let Some(index) = index.filter(|index| !seen.contains(*index)) {
+                    seen.insert(index);
+                    plots.push(pos);
+                }
+            }
         }
         plots
             .into_iter()
