@@ -208,3 +208,25 @@ fn the_leagues_districts_house_feed_and_teach_otherwise() {
         assert_eq!(finished("Gaul", "oppidum").1, !league);
     }
 }
+
+#[test]
+fn nuclear_program_pays_the_leagues_research_labs() {
+    for base in RULES {
+        let (mut g, own, _) = board(base);
+        settle(&mut g, own[0], "campus");
+        for city in [own[0], own[1]] {
+            let labs = crate::name!("research_lab");
+            g.cities.get_mut(&city).unwrap().buildings.push(labs);
+        }
+        g.board_written();
+        let science = |g: &Game, city: usize| g.city_yields(own[city]).science;
+        let before = [science(&g, 0), science(&g, 1)];
+        g.players[0].civics.insert(crate::name!("nuclear_program"));
+        g.board_written();
+        let gained = science(&g, 0) - before[0];
+        // The city's Amenities take or give a share of it.
+        let expected = if base.uses_bbg() { 2.0..4.0 } else { 0.0..1e-9 };
+        assert!(expected.contains(&gained), "{base:?} {gained}");
+        assert_eq!(science(&g, 1), before[1], "a Lab without a Campus");
+    }
+}

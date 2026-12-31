@@ -2396,7 +2396,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     }
     problems += wonders.census(stock.tables, modded.tables, named, wonder_rows)
     structure_rows = structures.apply(
-        modded.tables, ours.file("buildings"), ours.file("districts"), ours.file("techs")
+        modded.tables,
+        *(ours.file(name) for name in ("buildings", "districts", "techs", "tree_effects")),
     )
     problems += structures.census(stock.tables, modded.tables, named, structure_rows)
     written: dict[str, int] = {"Religious buildings": 10, "Wonder grants": len(wonder_rows),

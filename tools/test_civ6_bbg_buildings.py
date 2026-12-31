@@ -16,7 +16,8 @@ DATABASE = os.environ.get("CIVVIS_CPL_DATABASE")
 
 
 def tables(rows, amounts):
-    return {**wonder_tables(rows, amounts), "DistrictModifiers": {}}
+    empty = ("DistrictModifiers", "TechnologyModifiers", "CivicModifiers")
+    return {**wonder_tables(rows, amounts), **{table: {} for table in empty}}
 
 
 class LeagueBuildings(unittest.TestCase):
@@ -32,6 +33,9 @@ class LeagueBuildings(unittest.TestCase):
         self.assertEqual(buildings["electronics_factory"]["yields"]["culture"], 4)
         self.assertEqual(districts["acropolis"]["modifiers"], [])
         self.assertEqual(districts["neighborhood"]["yields"], {"food": 2})
+        self.assertEqual(premier("tree_effects")["civics"]["nuclear_program"],
+                         {"research_lab_science": 3})
+        self.assertNotIn("tourism_after_conservation", buildings["arena"]["effects"])
         self.assertEqual(premier("techs")["military_science"]["modifiers"], ["civic_grant_spy"])
 
     def test_a_changed_row_that_nobody_answers_for_is_named(self):
@@ -40,12 +44,13 @@ class LeagueBuildings(unittest.TestCase):
         league = tables({"BANK": {"KEPT": "A", "NEW": "A", "MORE": "A"}},
                         {"KEPT": "1", "NEW": "1", "MORE": "2"})
         league["DistrictModifiers"] = {("DISTRICT_DAM", "KEPT"): {}}
+        league["CivicModifiers"] = {("CIVIC_THEOLOGY", "KEPT"): {}}
         found = structures.census(stock, league, set(), set())
         self.assertEqual([line.split(":")[0] for line in found],
-                         ["BANK MORE", "BANK NEW", "BANK OLD", "DAM KEPT"])
+                         ["BANK MORE", "BANK NEW", "BANK OLD", "CIVIC_THEOLOGY KEPT", "DAM KEPT"])
         checked = {("BANK", name) for name in ("MORE", "NEW", "OLD")}
-        self.assertEqual(len(structures.census(stock, league, set(), checked)), 1)
-        self.assertEqual(len(structures.census(stock, league, {"BANK"}, set())), 1)
+        self.assertEqual(len(structures.census(stock, league, set(), checked)), 2)
+        self.assertEqual(len(structures.census(stock, league, {"BANK"}, set())), 2)
 
     @unittest.skipUnless(DATABASE, "requires the private Premier gameplay database")
     def test_a_row_that_differs_or_is_missing_stops_the_run(self):
@@ -53,7 +58,7 @@ class LeagueBuildings(unittest.TestCase):
 
         def run():
             ours = bbg.Ours()
-            return structures.apply(rows, *(ours.file(it) for it in ("buildings", "districts", "techs")))
+            return structures.apply(rows, *(ours.file(it) for it in ("buildings", "districts", "techs", "tree_effects")))
 
         self.assertIn(("WATER_MILL", "BBG_WATERMILL_PRODUCTION_FARM"), run())
         amount = rows["ModifierArguments"]["BBG_BANK_TRADEROUTE_FROM_DOMESTIC", "Amount"]

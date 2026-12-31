@@ -16,6 +16,9 @@
     "natural_history": {
       "sphinx_culture": null
     },
+    "nuclear_program": {
+      "research_lab_science": 3
+    },
     "the_enlightenment": {
       "golf_course_culture": 1,
       "golf_course_gold": 1,

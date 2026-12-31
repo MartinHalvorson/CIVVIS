@@ -1,7 +1,7 @@
-"""What the league's buildings and districts do beyond their numbers, row by row.
+"""What the league's buildings, districts, technologies and civics do, row by row.
 
 ``apply`` checks each attached row and writes its effect. ``census`` then names every
-modifier that a building or a district has in the league and not in the game, has no
+modifier that one of them has in the league and not in the game, has no
 longer, or has with other conditions or amounts, and that nothing here answers for.
 """
 
@@ -28,9 +28,14 @@ ELSEWHERE = {
     "SHOPPING_MALL": "an amount that the overlay writes",
     "STAVE_CHURCH": "an effect that the overlay writes",
     "SUGUBA": "an amount that the overlay writes",
+    "TECH_STEEL": "an amount that the overlay writes",
 }
 # Changed rows that the engine does not have.
 MISSING = {
+    "CIVIC_IDEOLOGY": "open borders with city-states, and the strength of a religious war",
+    "CIVIC_RAPID_DEPLOYMENT": "a promotion that leaves the unit its moves",
+    "TECH_BUTTRESS": "opens the Ocean",
+    "TECH_CARTOGRAPHY": "makes the Ocean as cheap as Coast",
     "GOV_FAITH": "soldiers for Faith only in a city that its owner founded",
     "TSIKHE": "3 Faith in a Golden Age where the game has 4",
 }
@@ -44,6 +49,9 @@ def held_by(tables: dict) -> dict[str, set[str]]:
     for table, prefix in (("BuildingModifiers", "BUILDING_"), ("DistrictModifiers", "DISTRICT_")):
         for owner, modifier in tables[table]:
             held.setdefault(owner.removeprefix(prefix), set()).add(modifier)
+    for table in ("TechnologyModifiers", "CivicModifiers"):
+        for owner, modifier in tables[table]:
+            held.setdefault(owner, set()).add(modifier)
     return held
 
 
@@ -51,7 +59,9 @@ def improvement(name: str):
     return requirement("PLOT_IMPROVEMENT_TYPE_MATCHES", ("ImprovementType", "IMPROVEMENT_" + name))
 
 
-def apply(tables: dict, buildings: dict, districts: dict, techs: dict) -> set[tuple[str, str]]:
+def apply(
+    tables: dict, buildings: dict, districts: dict, techs: dict, tree: dict
+) -> set[tuple[str, str]]:
     """Write the effects and return the rows that were checked."""
     held = held_by(tables)
     checked: set[tuple[str, str]] = set()
@@ -123,6 +133,11 @@ def apply(tables: dict, buildings: dict, districts: dict, techs: dict) -> set[tu
     for arena in ("ARENA", "TLACHTLI"):
         check(arena, "BBG_ARENA_TOURISM", "PLAYER_DISTRICT_ADJUST_TOURISM_CHANGE", Amount="3")
         effects(arena.lower())["tourism"] = 3
+        del effects(arena.lower())["tourism_after_conservation"]
+    # The mod deletes the modifier and leaves its link and its amount.
+    if ("CONSERVATION_ARENA_TOURISM",) in tables["Modifiers"]:
+        raise ValueError("Conservation still brings Arenas Tourism")
+    checked.add(("CIVIC_CONSERVATION", "CONSERVATION_ARENA_TOURISM"))
     check("BASILIKOI_PAIDES", "BASILIKOI_PAIDES_SCIENCE_TRAINED_UNIT",
           "SINGLE_CITY_GRANT_YIELD_PER_UNIT_COST", once=("1", "1"), UnitProductionPercent="20",
           YieldType="YIELD_SCIENCE")
@@ -148,16 +163,19 @@ def apply(tables: dict, buildings: dict, districts: dict, techs: dict) -> set[tu
               target=requirement("PLAYER_HAS_CIVIC", ("CivicType", "CIVIC_" + civic)), **corps)
     districts["ikanda"]["effects"].update(corps_army_discount_pct=5, corps_army_discount_civic_pct=5)
 
+    check("CIVIC_NUCLEAR_PROGRAM", "BBG_RESEARCH_LAB_SCIENCE_NUCLEAR_PROGRAM_BONUS",
+          "PLAYER_CITIES_ADJUST_BUILDING_YIELD_CHANGE", Amount="3",
+          BuildingType="BUILDING_RESEARCH_LAB", YieldType="YIELD_SCIENCE")
+    tree["civics"].setdefault("nuclear_program", {})["research_lab_science"] = 3
     # A technology's Spy, the same row the civics have.
-    if ("TECH_MILITARY_SCIENCE", "CIVIC_GRANT_SPY") not in tables["TechnologyModifiers"]:
-        raise ValueError("Military Science brings no Spy")
+    check("TECH_MILITARY_SCIENCE", "CIVIC_GRANT_SPY", "PLAYER_GRANT_SPY", Amount="1")
     spies = techs["military_science"].setdefault("modifiers", [])
     spies.append("civic_grant_spy")
     return checked
 
 
 def census(stock: dict, league: dict, wonders: set[str], checked: set[tuple[str, str]]) -> list[str]:
-    """What changes on a building or a district and nothing here answers for."""
+    """What changes on any of them and nothing here answers for."""
     had, held = held_by(stock), held_by(league)
     known = wonders | ELSEWHERE.keys() | MISSING.keys()
     problems = []

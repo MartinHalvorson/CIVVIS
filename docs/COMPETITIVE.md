@@ -394,7 +394,8 @@ That is the mod's database. Its text for Országház says 25%. Not carried: Jebe
 Amenities from improved Strategic resources, the Natural Wonders that Machu Picchu counts
 as Mountains, Warrior Monks for Faith beside Kotoku-in, and Gorgo's bonus from the Alhambra.
 
-Buildings and districts have the same check (`tools/civ6_bbg_buildings.py`):
+Buildings, districts, technologies and civics have the same check
+(`tools/civ6_bbg_buildings.py`):
 
 | Building or district | In the league |
 |---|---|
@@ -403,7 +404,8 @@ Buildings and districts have the same check (`tools/civ6_bbg_buildings.py`):
 | Bank, Grand Bazaar | +2 Gold on each route from the city, +1 Gold for whoever sends one to it. The Grand Bazaar also brings a Trade Route |
 | Stock Exchange | +4 Gold and +2 Gold in the same way |
 | Shipyard | +2 Production on bare Coast and +1 on Fisheries |
-| Arena, Tlachtli | +3 Tourism |
+| Arena, Tlachtli | +3 Tourism, and none from Conservation |
+| Research Lab | +3 Science once its owner has Nuclear Program |
 | Electronics Factory | Its Culture needs no Electricity |
 | Basilikoi Paides | 20% of a unit's cost as Science |
 | Harbor, Cothon, Royal Navy Dockyard | +1 Housing |
@@ -413,7 +415,8 @@ Buildings and districts have the same check (`tools/civ6_bbg_buildings.py`):
 
 Military Science brings a Spy. Not carried: Buttress opens the Ocean and Cartography makes
 it cheap to cross, the Grand Master's Chapel sells soldiers only in cities their owner
-founded, and the Tsikhe has 3 Faith in a Golden Age, not 4.
+founded, the Tsikhe has 3 Faith in a Golden Age, not 4, a promotion after Rapid
+Deployment leaves the unit its moves, and Ideology opens the borders of city-states.
 
 The World Congress is the league's too, 16 of its resolutions
 (`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has CIVVIS's):
