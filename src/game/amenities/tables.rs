@@ -68,7 +68,6 @@ pub(super) struct BuildingAmenities {
     /// A Stadium. Its own Amenities reach other cities too, but what a card adds stays
     /// in the city it stands in.
     pub(super) stadium: bool,
-    pub(super) governor: f64,
     pub(super) geothermal: f64,
 }
 
@@ -78,7 +77,6 @@ pub(in crate::game) struct BuildingHousing {
     pub(in crate::game) seat: Seat,
     pub(in crate::game) base: f64,
     pub(in crate::game) coastal: f64,
-    pub(in crate::game) governor: f64,
     pub(in crate::game) wall: bool,
     pub(in crate::game) shrine: bool,
     pub(in crate::game) temple: bool,
@@ -306,10 +304,9 @@ fn buildings(rules: &Rules) -> SpecMap<BuildingAmenities> {
                 0.0
             },
             stadium: building == names.stadium,
-            governor: worth(&spec.effects, names.governor_city_amenity),
             geothermal: worth(&spec.effects, names.geothermal_fissure_amenity),
         };
-        let paid = [row.own, row.powered, row.governor, row.geothermal];
+        let paid = [row.own, row.powered, row.geothermal];
         (row.stadium || paid.iter().any(|&paid| paid != 0.0)).then_some((building, row))
     });
     rows.collect()
@@ -330,12 +327,11 @@ fn building_housing(rules: &Rules) -> SpecMap<BuildingHousing> {
             seat: Seat::of(rules, spec),
             base: spec.housing,
             coastal: worth(&spec.effects, crate::name!("coastal_city_housing")),
-            governor: worth(&spec.effects, crate::name!("governor_city_housing")),
             wall: spec.is_wall(),
             shrine: is(crate::name!("shrine")),
             temple: is(crate::name!("temple")),
         };
-        let houses = row.base != 0.0 || row.coastal != 0.0 || row.governor != 0.0;
+        let houses = row.base != 0.0 || row.coastal != 0.0;
         (houses || row.wall || row.shrine || row.temple).then_some((building, row))
     });
     rows.collect()

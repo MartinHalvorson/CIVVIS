@@ -225,18 +225,8 @@ impl AdvancedAi {
             return None;
         }
         let _memo = g.query_memo();
-        let science = |seat| {
-            g.player_city_ids(seat)
-                .into_iter()
-                .map(|cid| g.city_yields(cid).science)
-                .sum::<f64>()
-                + g.player_yield_extras(seat).science
-                + g.observed_yield_adjustments
-                    .get(&seat)
-                    .map_or(0.0, |y| y.science)
-        };
-        let ours = science(pid);
-        let theirs = science(rival.id);
+        let ours = Self::seat_science_per_turn(g, pid);
+        let theirs = Self::seat_science_per_turn(g, rival.id);
         (ours > 0.0 && theirs.is_finite() && theirs >= 3.0 * ours).then_some(NativeBankedLibrary {
             city: city.id,
             item: library,

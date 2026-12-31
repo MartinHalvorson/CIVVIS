@@ -665,7 +665,7 @@ impl AdvancedAi {
                 other.id != pid && other.alive && other.is_major() && g.has_met(pid, other.id)
             })?
             .id;
-        if !g.observed_yield_adjustments.contains_key(&rival) {
+        if !g.has_yield_correction(rival) {
             return None;
         }
         let ours = Self::seat_science_per_turn(g, pid);

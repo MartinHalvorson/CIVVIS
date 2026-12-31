@@ -732,7 +732,9 @@ impl Game {
 }
 
 impl From<Game> for GameSer {
-    fn from(g: Game) -> GameSer {
+    fn from(mut g: Game) -> GameSer {
+        // A save holds the corrections alone.
+        g.settle_told_yields();
         let host_research_prerequisites = g.host_research_prerequisites();
         let future_tree_layout = g
             .host_research_base_rules

@@ -41,6 +41,27 @@ fn pct(g: &Game, cid: u32, item: &Item) -> i64 {
 }
 
 #[test]
+fn the_leagues_intelligence_agency_trains_spies_faster_in_every_city() {
+    use crate::setup::BaseRuleset;
+    for (base, gain) in [(BaseRuleset::Civ6, 0), (BaseRuleset::Bbg, 50)] {
+        let (mut g, plaza, _) = board();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let settler = (g.player_unit_ids(1).into_iter())
+            .find(|id| g.units[id].kind == "settler")
+            .unwrap();
+        let remote = g.place_city(0, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+        install_test_district(&mut g, plaza, "government_plaza");
+        let speed = |g: &Game| [pct(g, remote, &unit("spy")), pct(g, remote, &unit("scout"))];
+        let before = speed(&g);
+        let agency = crate::name!("intelligence_agency");
+        g.cities.get_mut(&plaza).unwrap().buildings.push(agency);
+        assert_eq!(speed(&g), [before[0] + gain, before[1]], "{base:?}");
+    }
+}
+
+#[test]
 fn league_throne_trains_military_in_every_city_instead_of_rewarding_captures() {
     use crate::setup::{BaseRuleset, GameSpeed};
     let throne = crate::name!("warlords_throne");

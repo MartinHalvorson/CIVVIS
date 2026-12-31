@@ -266,8 +266,8 @@ fn empire_yields(g: &Game, pid: usize) -> Yields {
     for cid in g.player_city_ids(pid) {
         yields.add(g.city_yields(cid));
     }
-    if let Some(adjustment) = g.observed_yield_adjustments.get(&pid) {
-        yields.add(*adjustment);
+    if let Some(adjustment) = g.yield_correction(pid) {
+        yields.add(adjustment);
     }
     yields
 }

@@ -6097,6 +6097,11 @@ impl Game {
                 self.add_governor_special_city_yields(city, gov, names, &mut ys);
             }
             notes.flat(PaidBy::Governors, &ys);
+            if self.base_ruleset.uses_bbg() {
+                // The league's Audience Chamber: `GOV_TALL_FOOD_BUFF`.
+                ys.food += self.paid_to_a_governed_city(city, crate::name!("governor_city_food"));
+                notes.flat(PaidBy::FarBuildings, &ys);
+            }
         }
         notes.flat(PaidBy::Government, &ys);
         if city.keepsakes.holy_site_science != 0 {
