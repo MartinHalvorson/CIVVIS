@@ -1270,12 +1270,49 @@ impl ReadingParts {
             } else if shared == SharedReach::Everything {
                 empire_terms_income(g, pid, w, self.player_income)
             } else {
-                let percent = if any_city_affected {
-                    g.empire_percent_of(pid, || with_card)
+                let handed: Vec<Yields> = if any_city_affected {
+                    with_card
                 } else {
-                    g.empire_percent_of(pid, || self.cities.iter().map(|city| city.yields))
+                    self.cities.iter().map(|city| city.yields).collect()
                 };
-                debug_assert_eq!(percent, g.empire_percent_yields(pid));
+                let percent = g.empire_percent_of(pid, || handed.iter().copied());
+                let fresh = g.empire_percent_yields(pid);
+                if cfg!(debug_assertions) && percent != fresh {
+                    let mut said = format!(
+                        "DIAG turn {} seat {pid} civ {} deck {:?} any {any_city_affected} shared {shared:?} \
+                         keeps_tiles {keeps_tiles} memo {needs_memo} outermost {outermost} cities {} of {}",
+                        g.turn,
+                        g.players[pid].civ,
+                        g.players[pid].policies,
+                        self.cities.len(),
+                        g.player_city_ids(pid).len(),
+                    );
+                    for (index, city) in self.cities.iter().enumerate() {
+                        let now = g.city_yields(city.cid);
+                        if now != handed[index] {
+                            said += &format!(
+                                "\nDIAG city {} {:?} stage {:?} without {:?} handed {:?} now {:?}",
+                                city.cid,
+                                g.cities[&city.cid].name,
+                                stages.get(index),
+                                city.yields,
+                                handed[index],
+                                now,
+                            );
+                        }
+                    }
+                    let first = g.player_income_yields(pid, false);
+                    drop(memo);
+                    let bare = g.empire_percent_yields(pid);
+                    said += &format!("\nDIAG income {first:?} percent {percent:?} fresh {fresh:?} without a memo {bare:?}");
+                    for (index, city) in self.cities.iter().enumerate() {
+                        let now = g.city_yields(city.cid);
+                        if now != handed[index] {
+                            said += &format!("\nDIAG without a memo city {} now {now:?}", city.cid);
+                        }
+                    }
+                    panic!("{said}");
+                }
                 price_income(g, pid, w, self.player_income, percent)
             },
         };
