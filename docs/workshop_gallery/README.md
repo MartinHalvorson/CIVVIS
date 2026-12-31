@@ -9,7 +9,7 @@ steps, and all 8 zero-cheat strategies at a glance.
 
 > Note: regenerating these cards also syncs `01-how-civvis-works.jpg`
 > byte-for-byte to `beta/assets/battle-civ6-card.jpg` (the OpenGraph social
-> preview card for `civvis.ai/battle-civvis-ai-in-civ-6/`).
+> preview card for `civvis.ai/steam-mod-civvis-ai-fix/`).
 
 ## 1. How CIVVIS AI fix works (normal rules, AI brain, vs. Firaxis & weight-tweak mods)
 
