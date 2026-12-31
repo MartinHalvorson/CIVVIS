@@ -59,7 +59,6 @@ fn read_all(game: &Game, ours: [u32; 3], theirs: u32) -> Vec<Yields> {
 fn a_produce_drops_only_its_own_city() {
     let (mut game, ours, theirs) = empire();
     let before = read_all(&game, ours, theirs);
-    assert!(game.kept_luxury_split(0).is_some());
     let mut own = ours.to_vec();
     own.sort();
     assert_eq!(kept(&game), (vec![theirs], own.clone()));
@@ -79,7 +78,6 @@ fn a_produce_drops_only_its_own_city() {
     let mut others = vec![ours[0], ours[2]];
     others.sort();
     assert_eq!(kept(&game), (vec![theirs], others));
-    assert!(game.kept_luxury_split(0).is_some());
 
     // The others answer from what was kept, the producer is derived again,
     // and every answer is the one a fresh derivation gives.
@@ -134,68 +132,29 @@ fn a_produce_that_takes_from_the_stockpile_drops_every_own_city() {
     assert_eq!(kept(&game), (vec![theirs], vec![]));
 }
 
-/// Grants convert local production. The science changes but the Campus
-/// and the amenities the empire shares do not.
+/// A project can power its city, and a powered city's Factory reaches its
+/// neighbours' production: replacing one keeps the old, empire-wide reach.
 #[test]
-fn research_grants_change_only_the_producer_in_both_directions() {
+fn a_produce_that_replaces_a_project_drops_every_own_city() {
     let (mut game, ours, theirs) = empire();
-    let city = ours[1];
-    install_test_district(&mut game, city, "campus");
+    let project = *game
+        .rules
+        .projects
+        .keys()
+        .find(|project| project.as_str() == "industrial_zone_logistics")
+        .expect("the ruleset has Industrial Zone Logistics");
+    game.cities.get_mut(&ours[1]).unwrap().queue = vec![Item::Project { project }];
     game.board_written();
-    game.audit_rival_yields(true);
-    let idle = read_all(&game, ours, theirs);
-    let grants = Item::Project {
-        project: crate::name!("campus_research_grants"),
-    };
-    let warrior = Item::Unit {
-        unit: crate::name!("warrior"),
-    };
-    for (item, running) in [(grants, true), (warrior, false)] {
-        game.apply(0, &Action::Produce { city, item }).unwrap();
-        let mut others = vec![ours[0], ours[2]];
-        others.sort();
-        assert_eq!(kept(&game), (vec![theirs], others));
-        {
-            let own = game.query_memo.own_yields.borrow();
-            assert!(!own.plans.contains_key(&city));
-            assert!(own.district_yields.contains_key(&city));
-            assert!(own.luxuries.contains_key(&0));
-            assert!(own.luxury_names.contains_key(&0));
-        }
-        let after = read_all(&game, ours, theirs);
-        assert_eq!(after[1].science > idle[1].science, running);
-        let mut fresh = game.clone();
-        fresh.keep_rival_yields(false);
-        assert_eq!(after, read_all(&fresh, ours, theirs));
-    }
-}
-
-/// A powered Factory reaches its neighbours. Carnival can shift the
-/// luxury split. Check both the new project and the one it replaces.
-#[test]
-fn starting_or_stopping_power_or_amenities_drops_every_own_city() {
-    for (district, project) in [
-        ("industrial_zone", "industrial_zone_logistics"),
-        ("street_carnival", "carnival"),
-    ] {
-        let (mut game, ours, theirs) = empire();
-        game.players[0].civ = "Brazil".into();
-        let city = ours[1];
-        install_test_district(&mut game, city, district);
-        game.board_written();
-        for item in [
-            Item::Project {
-                project: Name::new(project),
-            },
-            Item::Unit {
+    read_all(&game, ours, theirs);
+    game.apply(
+        0,
+        &Action::Produce {
+            city: ours[1],
+            item: Item::Unit {
                 unit: crate::name!("warrior"),
             },
-        ] {
-            read_all(&game, ours, theirs);
-            assert!(game.kept_luxury_split(0).is_some());
-            game.apply(0, &Action::Produce { city, item }).unwrap();
-            assert_eq!(kept(&game), (vec![theirs], vec![]), "{project}");
-            assert!(game.kept_luxury_split(0).is_none());
-        }
-    }
+        },
+    )
+    .expect("every city can train a Warrior");
+    assert_eq!(kept(&game), (vec![theirs], vec![]));
 }

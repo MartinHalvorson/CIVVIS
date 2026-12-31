@@ -259,15 +259,7 @@ do
 		local budget, deadline, decisionBudget, wallDeadline;
 		local wallTarget, lastFrame, scrolling;
 		local nextProbe, longWait;
-		local function checkpoint(clockOnly)
-			-- A large copy checks the clocks between blocks. It still
-			-- costs the same amount of work towards Quick Turns.
-			if clockOnly then
-				if clock() >= deadline or (wallDeadline and (seconds() or 0) >= wallDeadline) then
-					co.yield();
-				end
-				return;
-			end
+		local function checkpoint()
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
 				co.yield();

@@ -683,7 +683,7 @@ impl Game {
         let old_unit_sight = (pid == super::MIRRORED_SEAT
             && self.observed_by == Some(pid)
             && !self.host_observed.is_empty())
-        .then(|| self.unit_visible_bits(uid));
+        .then(|| self.unit_visible_tiles(uid));
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = false;
             mu.fortify_turns = 0;
@@ -733,15 +733,43 @@ impl Game {
             // a Battleship moving from dist 1 to dist 3 with BaseSightRange=2,
             // `Base/Assets/Gameplay/Data/Units.xml`), those tiles fall back into
             // fog of war and cannot remain valid ranged targets in this frame.
-            let lost = self.lost_host_sight(pid, uid, &old_sight);
-            if !lost.is_empty() {
-                let observed = Arc::make_mut(&mut self.host_observed);
-                // Keep the unit's current tile in `host_observed` so live-board
-                // checks (`!g.host_observed.is_empty()`) never flip to false.
-                observed.insert(to);
-                for pos in lost {
-                    if pos != to {
-                        observed.remove(&pos);
+            let new_sight = self.unit_visible_tiles(uid);
+            let candidates: Vec<Pos> = old_sight
+                .into_iter()
+                .filter(|pos| !new_sight.contains(pos) && self.host_observed.contains(pos))
+                .collect();
+            if !candidates.is_empty() {
+                let derived = self.with_tls_height_field(None, |heights| {
+                    self.with_visibility_viewers(pid, |viewers| {
+                        let mut iter = viewers.iter().copied();
+                        let Some(first) = iter.next() else {
+                            return TileBits::with_capacity(self.map.tiles.len());
+                        };
+                        let mut vis = self.base_player_visibility(heights, first);
+                        for viewer in iter {
+                            self.union_base_player_visibility(&mut vis, heights, viewer);
+                        }
+                        vis
+                    })
+                });
+                let lost: Vec<Pos> = candidates
+                    .into_iter()
+                    .filter(|pos| {
+                        self.map
+                            .tiles
+                            .index_of(*pos)
+                            .is_none_or(|idx| !derived.contains(idx))
+                    })
+                    .collect();
+                if !lost.is_empty() {
+                    let observed = Arc::make_mut(&mut self.host_observed);
+                    // Keep the unit's current tile in `host_observed` so live-board
+                    // checks (`!g.host_observed.is_empty()`) never flip to false.
+                    observed.insert(to);
+                    for pos in lost {
+                        if pos != to {
+                            observed.remove(&pos);
+                        }
                     }
                 }
             }

@@ -2107,9 +2107,9 @@ struct VisionInputMemoKey {
     arena_no_fog: bool,
 }
 
-/// Each seat's sight sources on the board, beside the conservative inputs
-/// that produced their signature. For the mirrored seat the host's plots
-/// join that signature on every read before validating a `VisionFrame`.
+/// Per-pid final visibility-input signatures, beside the conservative inputs
+/// that produced them. The final signature is what validates a `VisionFrame`;
+/// this cache only avoids rebuilding it on an unchanged world.
 type InputStampCache = std::cell::RefCell<Option<(VisionInputMemoKey, Vec<Option<u64>>)>>;
 
 /// Runtime-only per-seat visibility frames.  A cloned game inherits its
@@ -3271,10 +3271,10 @@ enum ActionReach {
     /// Only the acting unit was written, or nothing was: nothing kept is
     /// dropped. See `actions/reach.rs`.
     UnitOnly,
-    /// Only what one city builds changed. Its citizen plan and yields read
-    /// the queue. Housing, district income, local amenities and the empire's
-    /// luxury split stand (see `Game::watch_order`).
-    Production(u32),
+    /// Only one of the acting seat's own cities was written, and only what
+    /// it builds: that city's kept answers are dropped and its seat's luxury
+    /// split, nothing else.
+    OwnCity(u32),
 }
 
 impl QueryCache {
@@ -3311,10 +3311,11 @@ impl QueryCache {
         if !self.keeps_rival_yields.get() || reach == ActionReach::UnitOnly {
             return;
         }
-        if let ActionReach::Production(cid) = reach {
+        if let ActionReach::OwnCity(cid) = reach {
             let mut own = self.own_yields.borrow_mut();
-            own.yields.remove(&cid);
-            own.plans.remove(&cid);
+            own.forget_city(cid);
+            own.luxuries.clear();
+            own.luxury_names.clear();
             return;
         }
         self.own_yields.borrow_mut().clear();
@@ -15886,9 +15887,13 @@ impl Game {
         //
         // Seat 0 only, because that is the one seat a mirrored game reconstructs
         // and the only one the set is ever populated for. An ordinary CIVVIS game
-        // leaves it empty.
+        // leaves it empty, so this loop does not run.
         if pid == MIRRORED_SEAT && !self.host_observed.is_empty() {
-            self.add_host_sight(&mut visible);
+            for pos in self.host_observed.iter() {
+                if let Some(index) = self.map.tiles.index_of(*pos) {
+                    visible.insert(index);
+                }
+            }
         }
         visible
     }

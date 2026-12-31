@@ -212,23 +212,6 @@ pub fn axial_to_offset(q: i32, r: i32) -> (i32, i32) {
     (q + (r >> 1), r)
 }
 
-/// The slot of an axial tile in a row-major rectangle. Its two dimensions
-/// are nonnegative i32s, so a negative coordinate fails the upper bound too.
-/// Check the row first. Its half then needs no sign extension in the planner.
-#[inline]
-pub fn offset_index((q, r): Pos, columns: u32, rows: u32) -> Option<usize> {
-    let row = r as u32;
-    if row >= rows {
-        return None;
-    }
-    // A negative q can still be on the map. Add before checking the column.
-    let col = (q as u32).wrapping_add(row >> 1);
-    if col >= columns {
-        return None;
-    }
-    Some(row as usize * columns as usize + col as usize)
-}
-
 #[cfg(test)]
 mod ring_tests {
     use super::*;

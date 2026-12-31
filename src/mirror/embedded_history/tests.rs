@@ -7,11 +7,6 @@ use crate::mirror::{
 };
 use std::path::Path;
 
-// Older rows and the ordinary decoder have no projection to hand over.
-fn remember(raw: &str, range: (usize, usize), state: &crate::mirror::StateSnapshot) {
-    remember_board(raw, range, state, None);
-}
-
 fn log() -> std::rc::Rc<String> {
     EVENTS_READ.with(|cell| cell.borrow().as_ref().unwrap().text.clone())
 }
@@ -100,15 +95,6 @@ fn retain_era_climate_and_era_spelling_and_read_the_rest_once() {
     for line in [board.to_string(), board.to_string().replace(":", ": ")] {
         let record = serde_json::from_str::<Record>(&line).unwrap();
         let fallback = serde_json::from_value::<Record>(board.clone()).unwrap();
-        let (original, Some(paired)) =
-            crate::mirror::json_tape::read_pair::<Value, Record>(&line).unwrap()
-        else {
-            panic!("the ledger should read the same tape");
-        };
-        assert_eq!(original, board);
-        assert_eq!(paired.receipt(), record.receipt());
-        assert_eq!(paired.text(&line), record.text(&line));
-        assert_eq!(format!("{:?}", paired.observation().unwrap()), said(&line));
         assert_eq!(record.board(), Some(31));
         assert_eq!(record.receipt(), fallback.receipt());
         let text = record.text(&line).unwrap();
@@ -134,18 +120,13 @@ fn retain_era_climate_and_era_spelling_and_read_the_rest_once() {
         assert!(record.observation().is_none(), "{member}");
         board[member] = serde_json::json!("seat");
     }
-    board["boosted_techs"] = Value::Bool(true);
-    let (original, projection) =
-        crate::mirror::json_tape::read_pair::<Value, Record>(&board.to_string()).unwrap();
-    assert_eq!(original, board);
-    assert!(projection.is_none());
 }
 
 #[test]
 fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift() {
     let path = Path::new("/seat/events.jsonl");
     let journal = include_str!("../../../tests/fixtures/differential/live_mirror_events.jsonl");
-    let mut boards: Vec<_> = journal
+    let boards: Vec<_> = journal
         .lines()
         .filter_map(|line| {
             let mut event = serde_json::from_str::<Value>(line).ok()?;
@@ -158,23 +139,14 @@ fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift(
         })
         .take(3)
         .collect();
-    // Read a long row between two opening boards. Only the long row
-    // supplies its receipt straight away. All three must survive the cut.
-    boards[1]["padding"] = Value::String("x".repeat(32 * 1024));
     let lines: String = boards.iter().map(|state| format!("{state}\n")).collect();
     append_embedded_events(path, &lines, true);
     let raw = log();
     let ranges = line_ranges_containing(&raw, "\"state\"");
     assert_eq!(ranges.len(), 3);
     for (&range, event) in ranges.iter().zip(&boards) {
-        let turn = event["turn"].as_u64().unwrap() as u32;
-        assert!(read_requested(&raw, range, turn + 1).is_none());
-        let mut state = read_requested(&raw, range, turn).unwrap();
-        EVENTS_READ.with_borrow(|slot| {
-            let newest = slot.as_ref().unwrap().history.decoded.back().unwrap();
-            assert_eq!(newest.range, range);
-            assert_eq!(newest.record.is_some(), event.get("padding").is_some());
-        });
+        let mut state = serde_json::from_value(event.clone()).unwrap();
+        remember(&raw, range, &state);
         state.frame += 11;
         assert_ne!(
             state.frame,
@@ -631,13 +603,8 @@ fn tell_every_board(decoded: bool) {
             if decoded {
                 let raw = log();
                 let (start, end) = newest_board(&raw);
-                // The Workshop already read this board from a tape before
-                // the receipt shared it. Only the desktop text decoder
-                // adds diagnostics for the fixture's extra fields.
-                let line = &raw[start..end];
-                let board = crate::mirror::json_tape::read::<crate::mirror::StateSnapshot>(line)
-                    .unwrap_or_else(|| state_from_json(line).unwrap());
-                read_requested(&raw, (start, end), board.turn).unwrap();
+                let board = state_from_json(&raw[start..end]).unwrap();
+                remember(&raw, (start, end), &board);
                 let record = serde_json::from_str::<Record>(&raw[start..end]).unwrap();
                 unsettled.push((record.receipt(), format!("{board:?}")));
             }

@@ -263,24 +263,6 @@ do
         return l, (h + ah * y + (ah % 65536) * v + bh * x + (bh % 65536) * u) % 4294967296
     end
     N.mul64 = mul64
-
-    -- A roster usually fits in a byte. Share the first 256 products
-    -- across seats and keep the low byte of the XOR for any byte mask.
-    do
-        local low, high, folded = {}, {}, {}
-        for id = 0, 255 do
-            local l, h = mul64(id, 0, 2135587861, 2654435769)
-            low[id], high[id], folded[id] = l, h, N.masked_xor(255, l, h)
-        end
-        function N.roster_slot(id, mask)
-            if id < 256 and mask < 256 then
-                return low[id], high[id], O[mask * 256 + folded[id]]
-            end
-            local l, h = mul64(id, 0, 2135587861, 2654435769)
-            return l, h, N.masked_xor(mask, l, h)
-        end
-    end
-
     function N.shl64(l, h, n)
         n = n % 64
         if n >= 32 then return 0, l * P[n - 32] % 4294967296 end

@@ -635,19 +635,15 @@
 
   // A new engine that is `from` as it stands: its memory between two of its
   // requests, so it is everything `from` was asked before this, and nothing
-  // asked after. For a turn played ahead, the engine may be busy
-  // (`worker.js`, "leave") or the person may have moved on during the copy.
-  // In either case skip the new worker and the second copy of the game.
-  async function forkOf(from, turn = null) {
-    const left = await tell(from, { fork: "leave", idle: !!turn, wasmUrl: WASM_URL }, [], "/forks", true);
-    if (!left || turn?.gone) return null;
+  // asked after. An `idle` one is not made, and `null` is the answer, while
+  // making it would keep the engine's other requests waiting (`worker.js`).
+  async function forkOf(from, idle = false) {
+    const left = await tell(from, { fork: "leave", idle, wasmUrl: WASM_URL }, [], "/forks", true);
+    if (!left) return null;
     const { module, memory } = left;
     const home = new Worker(ENGINE_SCRIPT);
     home.onmessage = answered;
     home.onerror = (event) => release(home, event.message || "a world's engine stopped");
-    // A click during adoption can stop this worker too. The turn can
-    // answer the click only once this copy is ready (`takeTurnAhead`).
-    if (turn) turn.engine = home;
     await tell(home, { fork: "adopt", module, memory }, [memory], "/forks", true);
     return home;
   }
@@ -1960,7 +1956,7 @@
   const TURN_AHEAD_UNUSED_MOST = 4;
   const TURN_AHEAD_FAILED_MOST = 3;
   let turnSoon = null; // { body, timer }: about to be played
-  let turnAhead = null; // being copied, being played, or played
+  let turnAhead = null; // { body, engine, answer, gone }: being played, or played
   let turnOpening = null; // while the person's End Turn is answered by a fork
   let turnAheadOf = null; // the turn the count below is of
   let turnAheadUnused = 0;
@@ -2007,10 +2003,11 @@
     const turn = `${onTable.seed}:${onTable.turn}`;
     if (turnAheadOf !== turn) { turnAheadOf = turn; turnAheadUnused = 0; }
     if (turnAheadUnused >= TURN_AHEAD_UNUSED_MOST) return;
-    const held = turnAhead = { body, path, engine: null, playing: false, answer: null, gone: false };
-    held.answer = forkOf(worker, held).then((engine) => {
-      if (!engine || held.gone) return null;
-      held.playing = true;
+    const held = turnAhead = { body, path, engine: null, answer: null, gone: false };
+    held.answer = forkOf(worker, true).then((engine) => {
+      if (!engine) return null; // not yet: the page asks again as it draws
+      if (held.gone) { letTurnGo(engine); throw new Error("that turn was not the one played"); }
+      held.engine = engine;
       return tell(engine, { method: "POST", path, body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], path, true);
     });
     held.answer.then((bytes) => {
@@ -2026,7 +2023,7 @@
   // has. One that is still being made is behind an engine that starts now.
   function takeTurnAhead(method, target, body) {
     const held = turnAhead;
-    if (!held?.playing || method !== "POST" || target !== held.path || held.body !== body) return null;
+    if (!held || !held.engine || method !== "POST" || target !== held.path || held.body !== body) return null;
     turnAhead = null;
     const was = worker;
     const opened = held.answer.then((bytes) => {

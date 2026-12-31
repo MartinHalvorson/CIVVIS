@@ -107,11 +107,9 @@ fn an_ordinary_move_and_a_fortify_keep_every_kept_yield() {
 
 /// A soldier in the Encampment is the city's garrison too.
 #[test]
-fn moving_onto_or_off_an_encampment_with_retainers_drops_them() {
+fn a_move_onto_an_encampment_drops_them() {
     let (mut game, ours, theirs) = two_capitals();
-    game.players[0].policies.insert(crate::name!("retainers"));
     let (uid, step) = walker(&mut game, ours);
-    let start = game.units[&uid].pos;
     game.cities
         .get_mut(&ours)
         .unwrap()
@@ -121,22 +119,23 @@ fn moving_onto_or_off_an_encampment_with_retainers_drops_them() {
     tile.district = Some(crate::name!("encampment"));
     tile.owner_city = Some(ours);
     tile.pillaged = false;
-    let before = game.city_amenities(&game.cities[&ours]);
-    for to in [step, start] {
-        game.units.get_mut(&uid).unwrap().moves_left = game.unit_max_moves(uid);
-        game.city_yields(theirs);
-        game.city_yields(ours);
-        assert_eq!(kept(&game), (vec![theirs], vec![ours]));
-        game.apply(0, &Action::Move { unit: uid, to }).unwrap();
-        assert_eq!(kept(&game), (Vec::new(), Vec::new()));
-        assert_eq!(
-            game.city_amenities(&game.cities[&ours]),
-            before + i64::from(to == step)
-        );
-    }
+    game.city_yields(theirs);
+    game.city_yields(ours);
+    assert_eq!(kept(&game), (vec![theirs], vec![ours]));
+    game.apply(
+        0,
+        &Action::Move {
+            unit: uid,
+            to: step,
+        },
+    )
+    .expect("the warrior garrisons the Encampment");
+    assert_eq!(kept(&game), (Vec::new(), Vec::new()));
 }
 
-fn capital_and_approach(game: &mut Game, ours: u32) -> (Pos, Pos) {
+#[test]
+fn a_move_onto_or_off_a_city_centre_drops_them() {
+    let (mut game, ours, theirs) = two_capitals();
     let centre = game.cities[&ours].pos;
     let beside =
         game.nbrs(centre)
@@ -151,98 +150,6 @@ fn capital_and_approach(game: &mut Game, ours: u32) -> (Pos, Pos) {
     for uid in game.unit_ids_at(centre).to_vec() {
         game.remove_unit(uid);
     }
-    (centre, beside)
-}
-
-#[test]
-fn a_builder_crossing_the_centre_leaves_the_garrison_in_place() {
-    for garrisoned in [false, true] {
-        let (mut game, ours, theirs) = two_capitals();
-        let (centre, beside) = capital_and_approach(&mut game, ours);
-        game.players[0].policies.insert(crate::name!("retainers"));
-        if garrisoned {
-            game.spawn_test_unit("warrior", 0, centre);
-        }
-        let builder = game.spawn_test_unit("builder", 0, beside);
-        game.board_written();
-        game.audit_rival_yields(true);
-        let before = [game.city_yields(ours), game.city_yields(theirs)];
-        for to in [centre, beside] {
-            game.units.get_mut(&builder).unwrap().moves_left = game.unit_max_moves(builder);
-            game.apply(0, &Action::Move { unit: builder, to }).unwrap();
-            assert_eq!(kept(&game), (vec![theirs], vec![ours]));
-            assert_eq!(
-                game.garrison_formation(&game.cities[&ours]).is_some(),
-                garrisoned
-            );
-            assert_eq!([game.city_yields(ours), game.city_yields(theirs)], before);
-        }
-    }
-}
-
-#[test]
-fn garrison_changes_keep_yields_when_the_card_cannot_pay() {
-    for anarchy in [false, true] {
-        let (mut game, ours, theirs) = two_capitals();
-        let (centre, beside) = capital_and_approach(&mut game, ours);
-        if anarchy {
-            game.players[0].policies.insert(crate::name!("retainers"));
-            game.players[0].anarchy_turns = 1;
-        }
-        let uid = game.spawn_test_unit("warrior", 0, beside);
-        game.board_written();
-        game.audit_rival_yields(true);
-        let before = [game.city_yields(ours), game.city_yields(theirs)];
-        for to in [centre, beside] {
-            game.units.get_mut(&uid).unwrap().moves_left = game.unit_max_moves(uid);
-            game.apply(0, &Action::Move { unit: uid, to }).unwrap();
-            assert_eq!(
-                game.garrison_formation(&game.cities[&ours]).is_some(),
-                to == centre
-            );
-            assert_eq!(kept(&game), (vec![theirs], vec![ours]));
-            assert_eq!([game.city_yields(ours), game.city_yields(theirs)], before);
-        }
-    }
-}
-
-#[test]
-fn a_builders_escort_counts_as_a_garrison() {
-    let (mut game, ours, theirs) = two_capitals();
-    let (centre, beside) = capital_and_approach(&mut game, ours);
-    game.players[0].policies.insert(crate::name!("retainers"));
-    let escort = game.spawn_test_unit("warrior", 0, beside);
-    let builder = game.spawn_test_unit("builder", 0, beside);
-    game.apply(
-        0,
-        &Action::LinkUnits {
-            unit: escort,
-            with: builder,
-        },
-    )
-    .unwrap();
-    game.city_yields(ours);
-    game.city_yields(theirs);
-    let before = game.city_amenities(&game.cities[&ours]);
-    game.apply(
-        0,
-        &Action::Move {
-            unit: escort,
-            to: centre,
-        },
-    )
-    .unwrap();
-    assert_eq!(game.units[&builder].pos, centre);
-    assert_eq!(game.units[&escort].pos, centre);
-    assert_eq!(kept(&game), (Vec::new(), Vec::new()));
-    assert_eq!(game.city_amenities(&game.cities[&ours]), before + 1);
-}
-
-#[test]
-fn a_move_onto_or_off_a_city_centre_drops_them() {
-    let (mut game, ours, theirs) = two_capitals();
-    let (centre, beside) = capital_and_approach(&mut game, ours);
-    game.players[0].policies.insert(crate::name!("retainers"));
     let uid = game.spawn_test_unit("warrior", 0, beside);
     game.city_yields(theirs);
     game.city_yields(ours);

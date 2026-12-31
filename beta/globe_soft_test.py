@@ -216,56 +216,6 @@ assert.ok(marks > 500 && lens > 500 && pixels > 4e5, `${marks} marks, ${lens} ti
 assert.ok(apart < pixels * .004 && far < pixels * .0004, `${apart} of ${pixels} apart, ${far} far`);
 """, ["vectors"])
 
-    def test_marks_cross_pixel_pairs_at_all_three_zoom_levels(self):
-        self.check_js(r"""
-const gpu = world(128, () => 0x64213924), {map} = gpu, {soft} = map, {room} = soft;
-const sheet = canvas(128, 128), slot = 32;
-sheet.ink.forEach((_, i) => { sheet.ink[i] = i % 7 ? ink() : 0; });
-map.gl = gpu.gl; gpu.gl.bindTexture(gpu.gl.TEXTURE_2D, map.marks);
-gpu.gl.texImage2D(gpu.gl.TEXTURE_2D, 0, 0, 0, 0, sheet);
-map.marks_ = {slot, atlas:128};
-planetSoftDraw(gpu, {...frameOf(101, false), scale:1});
-// One mark crossing a four-pixel boundary. A lens with zero opacity
-// takes the single-pixel path but makes no change of its own.
-soft.ids.forEach(ids => ids.fill(0));
-soft.slotX[0] = soft.slotY[0] = 0;
-soft.tinted[0] = 0;
-const draw = kind => {
-  soft.kind[0] = kind;
-  room.fill(room.frame.byteOffset);
-  return soft.out.slice();
-};
-const bare = draw(0);
-for (const step of [1, 2, 4]) for (const dim of [0, 4]) {
-  soft.markStep[0] = step;
-  for (const shift of [-.5, .5, 1.0625, 1.9375]) {
-    soft.markX[0] = (shift - 150 + .5) * step - .5;
-    soft.markY[0] = (1.375 - 110 + .5) * step - .5;
-    const pixels = draw(1 | dim);
-    assert.ok(pixels.some((p, i) => p !== bare[i]));
-    assert.deepEqual(pixels, draw(3 | dim));
-  }
-}
-""", ["vectors"])
-
-    def test_four_pixels_straddling_a_cube_edge_choose_their_own_faces(self):
-        self.check_js(r"""
-const paint = face => (0xff004020 + 19 * face) >>> 0, gpu = world(128, paint);
-const {soft} = gpu.map, x = 150, y = 110;
-assert.ok(soft.room.fill);
-// Put the tie at the second pixel of a group. X wins over Y and Z, Y over Z.
-for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) for (const s of [1, -1]) for (const t of [1, -1]) {
-  const out = [0, 0, 0], right = [0, 0, 0];
-  out[a] = s * Math.SQRT1_2; out[b] = t * Math.SQRT1_2;
-  right[a] = -out[a]; right[b] = out[b];
-  const frame = {...frameOf(101, false), centerX:x + .5, centerY:y + .5, basis:{out, right, up:cross3(out, right)}};
-  planetSoftDraw(gpu, frame);
-  const first = paint(2 * a + (s < 0)), next = paint(2 * b + (t < 0)), at = y * gpu.width + x;
-  assert.equal((x - soft.stage.from[y - soft.stage.top]) % 4, 1);
-  assert.deepEqual(Array.from(soft.out.slice(at - 1, at + 3)), [first, first, next, next]);
-}
-""", ["vectors"])
-
     def test_what_is_kept_moves_with_its_memory(self):
         self.check_js(r"""
 const room = planetSoftRoom(), one = {}, two = {}, three = {};
@@ -325,23 +275,6 @@ for (let face = 0; face < 6; face++) {
     assert.ok(cellsAt(map, at, .004).includes(ids[y * 256 + x]), `${face} ${x},${y}`); checked++;
   }
   assert.ok(ids.every(id => id !== PLANET_SOFT_NOBODY), "a texel of nobody's is a hole in the ground");
-}
-""")
-
-    def test_every_colour_channel_at_every_opacity(self):
-        self.check_js(r"""
-const gl = planetSoftGl(), texture = gl.createTexture(), square = canvas(256, 256);
-// Each row visits all values of each channel in a different order.
-for (let a = 0; a < 256; a++) for (let x = 0; x < 256; x++)
-  square.ink[256 * a + x] = a << 24 | (255 - x) << 16 | (x * 73 & 255) << 8 | x;
-gl.bindTexture(gl.TEXTURE_2D, texture);
-gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, square);
-const actual = texture.faces[0].inks[0];
-for (let i = 0; i < square.ink.length; i++) {
-  const c = square.ink[i], a = c >>> 24;
-  assert.equal(actual[i] >>> 24, a);
-  for (const shift of [0, 8, 16])
-    assert.equal(actual[i] >>> shift & 255, Math.round((c >>> shift & 255) * a / 255));
 }
 """)
 

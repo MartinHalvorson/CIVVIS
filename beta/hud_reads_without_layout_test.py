@@ -518,56 +518,6 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out["cw2"], out["cw1"])
         self.assertEqual(out["aw2"], out["aw1"])
 
-    def test_identical_turn_notices_keep_their_buttons_but_act_on_the_latest_orders(self):
-        script = "\n".join(function("app.js", name) for name in (
-            "drawTurnButton", "noticeAct", "noticeDismiss", "escapeAttr",
-        )) + """
-const assert = require("node:assert/strict");
-const state = {players: [{alive:true}]}, autoplaying = false;
-const debuggerView = () => false, gameFinished = () => false, wakeSleepers = () => {};
-let SPEC = false, turnAdvancePending = false, writes = 0, acted = [], stopped = false;
-let noticeChips = [], noticeLog = [{kind:"city", tone:"good", icon:"C", label:"Founded"}];
-const noticeDismissed = new Set(), standingNotices = () => [];
-let order = {icon:"U", label:"Move", detail:'Unit "A"', act:() => acted.push("old")};
-const turnBlockers = () => [order], drawTurnLoop = drawTurnButton;
-function panel() {
-  return {classList:{toggle(_, on) { this.on = on; }, remove() { this.on = false; }},
-    contains(node) { return node === this.child; },
-    set innerHTML(text) { writes++; this.text = text; this.child = {}; }};
-}
-let rail = panel();
-const button = {classList:panel().classList, setAttribute(k, v) { this[k] = v; }};
-const document = {activeElement:null, getElementById:id => id === "notify" ? rail : button};
-drawTurnButton();
-assert.ok(rail.text.includes("Unit &quot;A&quot;") && rail.text.includes("Founded"));
-turnAdvancePending = true;
-order = {...order, act:() => acted.push("current")};
-drawTurnButton();
-assert.equal(button["aria-busy"], "true");
-assert.match(button.innerHTML, /Please wait/);
-turnAdvancePending = false;
-noticeAct(0);
-assert.deepEqual(acted, ["current"]);
-assert.equal(button.disabled, false);
-assert.equal(writes, 1);
-order.count = 2;
-drawTurnButton();
-assert.equal(writes, 2);
-assert.match(rail.text, /notice-count">2/);
-noticeDismiss(1, {stopPropagation() { stopped = true; }});
-assert.ok(stopped && noticeDismissed.has("city") && !rail.text.includes("Founded"));
-SPEC = true; drawTurnButton(); assert.ok(!rail.classList.on);
-SPEC = false; drawTurnButton(); assert.ok(rail.classList.on);
-assert.equal(writes, 3);
-document.activeElement = rail.child;
-drawTurnButton();
-assert.notEqual(rail.child, document.activeElement);
-rail = panel(); drawTurnButton();
-assert.match(rail.text, /notice-count">2/);
-console.log(JSON.stringify(writes));
-"""
-        self.assertEqual(node(script), 5)
-
     def test_the_action_corner_is_measured_only_while_no_height_is_published(self):
         script = (
             "let reads = 0, height = 120, framed = true;\n"
