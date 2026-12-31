@@ -5739,6 +5739,37 @@ Three things were weighed:
   second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
 - What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.
 
+### An empty function is not a short one (2026-12-31)
+
+A game on the two parts had come to cost more than the same game on the engine whole, and a first visit
+plays all of its game on the parts. The engine published that day (`10742df8c`), to turn 110 in Node,
+instructions counted, seeds 7, 8 and 9; play is a process that plays the game three times less one that
+plays it once, halved, and the rest is the browser's compiling and the start:
+
+| against the engine whole | play | compiling and the start |
+|---|---:|---:|
+| the two parts, as published | +4.8, +4.4, +4.1% | +11.8, +12.5, +13.3% |
+| what stands in for a function made 50 bytes long | +0.3, +0.3, 0.0% | +1.7, +1.6, +2.3% |
+
+Chrome counts the functions of a module shorter than 50 bytes. At half of them or more it takes the
+module for one whose compiler opened up no calls, and opens up ten times as much itself; at a quarter or
+less it leaves that be (`BudgetScaleFactor` in V8's `src/wasm/inlining-tree.h`). In the engine they are
+23.5%. What stands in for a function that is in the other part was 3 to 20 bytes, and there are 22,000 of
+these in the first part: 66%. They are made up to 50 bytes with instructions that do nothing (`TINY`,
+`beta/engine_halves.mjs`), which leaves 4.7% in the first part and 19% in the second. To turn 230 (seed 7)
+a game with all its compiling was 6.0% over the engine whole and is 1.0%.
+
+- It costs 15 KB more to download in the first part and 13 KB in the second (0.5% and 0.7%), in brotli.
+- With Chrome's opening up of calls switched off (`--no-wasm-inlining`) the published parts were 1% over the
+  engine whole, in place of 8%. Leaving out the hints about rare branches changed nothing.
+- On a computer with processors to spare most of this is done beside the game. By the clock, four games
+  here told nothing: the same engine differed by more from one time to the next.
+- The count of 2026-12-25 above, "2.7 to 4.5% more engine time" with only ten turns' functions in the first
+  part, may have been this and not the functions: a smaller first part has more empty ones. Cut to the
+  openings' first 20 turns and the functions the long game calls 3,000 times, 2,824 KB in place of 3,250,
+  the parts took what the published ones took, within 0.2% (before this change, three seeds).
+- The engine itself has to stay under a quarter as well. It was 25.7% on 2026-12-26.
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
