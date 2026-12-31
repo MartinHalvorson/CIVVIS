@@ -158,11 +158,27 @@ impl AdvancedAi {
                         .then_some((priority, total))
                 })
                 .max();
-            let Some(pressure) = pressure else { continue };
+            let coast = pressure.is_none();
+            let pressure = if let Some(pressure) = pressure {
+                pressure
+            } else if general && self.frontier_ship_in_reach(g, pid, cid, home_power) {
+                // Existing land columns get first choice. A single visible
+                // ship can only call a free local shooter to the coast.
+                (1, 1)
+            } else {
+                continue;
+            };
             for uid in g.player_unit_ids(pid) {
                 let unit = &g.units[&uid];
                 let near = g.wdist_capped(unit.pos, city.pos, MAX_UNIT_RADIUS);
                 if near > MAX_UNIT_RADIUS
+                    || (coast
+                        && (near > 3
+                            || !g.rules.units[unit.kind].has_ranged_attack()
+                            || g.nbrs(unit.pos).into_iter().any(|p| {
+                                g.city_at(p)
+                                    .is_some_and(|c| c != cid && g.cities[&c].owner == pid)
+                            })))
                     || unit.hp < MIN_DEFENDER_HP
                     || unit.moves_left <= 0.0
                     || unit.acted
@@ -188,7 +204,7 @@ impl AdvancedAi {
                 let Some(&(_, arrival)) = route.last() else {
                     continue;
                 };
-                if arrival > MAX_ARRIVAL_TURN {
+                if arrival > MAX_ARRIVAL_TURN || (coast && arrival > 1) {
                     continue;
                 }
                 let path: Vec<_> = route
@@ -228,6 +244,58 @@ impl AdvancedAi {
             }
         }
         best.map(|((_, _, _, cid, uid), path)| (cid, uid, path))
+    }
+
+    // A denounced major can take an unwalled coast in one crossing. At Setia
+    // the Galley appeared two tiles out. A free Archer walked away just before
+    // the declaration. Require an observed water approach to this exact city.
+    fn frontier_ship_in_reach(&self, g: &Game, pid: usize, cid: u32, home_power: f64) -> bool {
+        let pos = g.cities[&cid].pos;
+        if !BasicAi::city_is_coastal(g, cid) {
+            return false;
+        }
+        let ship = g.units.values().any(|u| {
+            let rival = u.owner;
+            let spec = &g.rules.units[u.kind];
+            rival != pid
+                && spec.promotion_class == "naval_melee"
+                && spec.is_melee_capable()
+                && u.hp >= MIN_DEFENDER_HP
+                && g.wdist_capped(u.pos, pos, 2) <= 2
+                && g.host_observed.contains(&u.pos)
+                && Self::capital_watch_suspect(g, pid, rival)
+                && matches!(
+                    g.players[rival]
+                        .observed_diplomatic_state
+                        .get(&pid)
+                        .map(String::as_str),
+                    Some("DENOUNCED")
+                )
+                && !g.same_team(pid, rival)
+                && !self.four_faces_spares(g, pid, rival)
+                && !g.are_friends(pid, rival)
+                && !g.are_allied(pid, rival)
+                && g.peace_treaty_until(pid, rival).is_none()
+                && g.military_power(rival) >= MIN_RIVAL_RATIO * home_power
+                && g.sees(&g.player_vision_frame(pid), u.pos)
+                && g.unit_visible_to(u.id, pid)
+                && g.unit_strength(u, false) >= g.city_strength(cid)
+                && g.nbrs(pos).into_iter().any(|p| {
+                    g.host_observed.contains(&p)
+                        && g.wdist(p, u.pos) <= 1
+                        && g.map.get(p).is_some_and(|t| g.is_open_water(t))
+                })
+        });
+        // Do not draw another unit away from home if a healthy land
+        // defender already covers this coast. At Setia a Legion was close
+        // while one Galley patrolled, then moved away before the invasion.
+        ship && !g.units.values().any(|u| {
+            u.owner == pid
+                && u.hp >= MIN_DEFENDER_HP
+                && g.wdist_capped(u.pos, pos, 3) <= 3
+                && frontier_soldier(g, u, true)
+                && g.city_at(u.pos).is_none()
+        })
     }
 }
 
