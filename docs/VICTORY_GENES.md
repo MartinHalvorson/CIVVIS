@@ -2089,6 +2089,9 @@ rule by a coin of its own and was compared with the others at its table:
 | Science on turn 125 | 497 | +37 | 5.8 |
 | Production on turn 100 | 527 | +27 | 5.4 |
 
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 4.7
+more again (error 2.0, z 2.3), with 33 more Science on turn 125.
+
 A rule for routes to allies, dealt in the same games, won 1.0 (z 0.7) and was left out. The
 rule answers where it was measured: the league's rules, ten players or more, level terms, a
 seat on Science.
