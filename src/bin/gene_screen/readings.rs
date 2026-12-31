@@ -257,16 +257,10 @@ impl<'a> Readings<'a> {
                             }
                         }
                     }
-                    for civic in [
-                        civvis::name!("civil_service"),
-                        civvis::name!("diplomatic_service"),
-                        civvis::name!("class_struggle"),
-                        civvis::name!("nuclear_program"),
-                    ] {
-                        if game.players[seat].civics.contains(&civic) {
-                            let key = format!("spcivic:{}", civic.as_str());
-                            readings.project_turns.entry(key).or_insert(game.turn);
-                        }
+                    // Every civic and its turn: what is bought before a third-tier government.
+                    for civic in game.players[seat].civics.iter() {
+                        let key = format!("spcivic:{}", civic.as_str());
+                        readings.project_turns.entry(key).or_insert(game.turn);
                     }
                     for tech in [
                         civvis::name!("satellites"),
@@ -343,7 +337,7 @@ impl<'a> Readings<'a> {
                     }
                 }
                 // EXPERIMENT: tenths, with 10,000 added so that a loss fits.
-                if [20, 40, 60, 80, 100, 120].contains(&game.turn) {
+                if [20, 40, 60, 80, 100, 120, 140].contains(&game.turn) {
                     for (name, sum) in game.exp_amenity_report(seat) {
                         let told = (sum * 10.0).round() as i64 + 10_000;
                         let key = format!("am{}:{name}", game.turn);
