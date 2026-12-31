@@ -1,0 +1,64 @@
+name: exp-planner-pgo
+# TEMPORARY, on this branch only: the Steam mod's planner built from a record of games.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/planner_pgo.py']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: &setup
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/lab
+      - run: cp .github/lab/planner_pgo.py "$RUNNER_TEMP/planner_pgo.py"
+      - uses: actions/checkout@v4
+        with:
+          ref: d1d80b176ee178368a1c2db5b58383546586ffef
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: llvm-tools
+      - run: |
+          bash .github/scripts/install-apt-packages.sh lua5.1
+          cp "$RUNNER_TEMP/planner_pgo.py" planner_pgo.py
+      - if: github.job == 'count'
+        run: PYTHONPATH=tools python3 planner_pgo.py count profile
+      - if: github.job == 'count'
+        uses: actions/upload-artifact@v4
+        with:
+          name: profile
+          path: profile
+          retention-days: 7
+      - if: github.job == 'build' && matrix.variant != 'base'
+        uses: actions/download-artifact@v4
+        with:
+          name: profile
+          path: profile
+      - if: github.job == 'build'
+        run: PYTHONPATH=tools python3 planner_pgo.py build ${{ matrix.variant || 'base' }} profile/${{ matrix.profile || 'all' }}.profdata built
+  build:
+    needs: count
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - {variant: base, profile: all}
+          - {variant: use, profile: all}
+          - {variant: split, profile: all}
+          - {variant: split, profile: part}
+          - {variant: two, profile: all}
+    steps: *setup
