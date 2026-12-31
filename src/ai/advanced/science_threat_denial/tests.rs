@@ -123,6 +123,18 @@ fn passage_sale(partner: usize) -> QuickDeal {
 fn a_pad_or_a_landed_project_makes_a_rival_a_threat_and_the_guards_hold() {
     let mut g = board();
     let ai = denier();
+    // The ranking that does not name the pad to aim at is the same ranking.
+    let ranked_alike = |g: &Game| {
+        let told = |threats: Vec<ScienceThreat>| -> Vec<(usize, usize, bool)> {
+            (threats.iter())
+                .map(|threat| (threat.rival, threat.stages, threat.pad.is_some()))
+                .collect()
+        };
+        assert_eq!(
+            told(ai.science_threats_ranked(g, 0)),
+            told(ai.science_threats(g, 0))
+        );
+    };
     assert!(
         ai.science_threats(&g, 0).is_empty(),
         "an ordinary rival racing nothing is not a threat"
@@ -135,6 +147,7 @@ fn a_pad_or_a_landed_project_makes_a_rival_a_threat_and_the_guards_hold() {
     assert_eq!(threats[0].rival, 1);
     assert_eq!(threats[0].stages, 0);
     assert_eq!(threats[0].pad, Some((pad_city, pad)));
+    ranked_alike(&g);
 
     // A pad we have never explored is not a target: the raid cannot walk to
     // it and the spy cannot be posted to it.
@@ -153,6 +166,7 @@ fn a_pad_or_a_landed_project_makes_a_rival_a_threat_and_the_guards_hold() {
         "a landed stage outranks a bare pad"
     );
     assert_eq!(threats[0].stages, 1);
+    ranked_alike(&g);
 
     // Non-space projects in the same set are not stages.
     g.players[1]
