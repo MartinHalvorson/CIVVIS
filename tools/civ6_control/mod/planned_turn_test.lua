@@ -152,7 +152,7 @@ do
 	local function after(turn, set)
 		local began = {}
 		local env = { cfg = { SoloEmbedded = set.other == nil }, turn = turn, player = {}, pid = 3,
-			CivvisSolo = { hopeful = function(_, pid, at) began[#began + 1] = "asked " .. pid .. "@" .. at; return set.hope end },
+			CivvisSolo = { standsOpen = function() began[#began + 1] = "asked"; return set.open end },
 			CivvisFrames = { strikes = 1, GROUND_LOOKS_TO = 75, pendingSpend = set.spend and {} or nil,
 				why = function() return "strike" end, strikesSettled = function() return not set.flying end,
 				spendingSettled = function() return false end, begin = function(_, _, _, reason) began[#began + 1] = reason end } }
@@ -161,8 +161,8 @@ do
 		return tostring(result) .. " " .. table.concat(began, ",") .. " " .. env.CivvisFrames.strikes
 	end
 	check("early, an attack opens a look", after(74, {}), "false strike 1")
-	check("late, with a soldier near", after(75, { hope = true }), "false asked 3@75,strike 1")
-	check("late, with none", after(75, { hope = false }), "on asked 3@75 0")
+	check("late, with a city it took and gave nothing to build", after(75, { open = true }), "false asked,strike 1")
+	check("late, with nothing open", after(75, { open = false }), "on asked 0")
 	check("not before it has landed", after(75, { flying = true }), "false  1")
 	check("nor before the attacker has paid for it", after(75, { spend = true }), "false  1")
 	check("another engine's turns are as they were", after(200, { other = true }), "false strike 1")

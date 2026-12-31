@@ -921,58 +921,26 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				if not begun then return key; end
 			end
 		end
-		-- Whether another look can still make something of an attack, in a late turn: a
-		-- soldier that can move has an enemy within REACH tiles, or a choice is open.
-		local REACH = 5;
-		function CivvisSolo.hopeful(player, pid, turn)
-			if not patient(turn) then return true; end
-			local ok, hope = pcall(function()
-				if player:GetTechs():GetResearchingTech() < 0 or player:GetCulture():GetProgressingCivic() < 0 then return true; end
-				local soldiers, hope = {}, false;
+		-- Whether something of this seat's stands open: no technology or civic under way, or a
+		-- city without a build, as one that it just took.
+		function CivvisSolo.standsOpen(player)
+			local ok, open = pcall(function()
+				local open = player:GetTechs():GetResearchingTech() < 0 or player:GetCulture():GetProgressingCivic() < 0;
 				each(player, "GetCities", function(city)
-					if city:GetBuildQueue():GetCurrentProductionTypeHash() == 0 then hope = true; end
+					open = open or city:GetBuildQueue():GetCurrentProductionTypeHash() == 0;
 				end);
-				if hope then return true; end
-				each(player, "GetUnits", function(unit)
-					local row = GameInfo.Units[unit:GetUnitType()];
-					local arms = row and math.max(row.Combat or 0, row.RangedCombat or 0, row.Bombard or 0) or 0;
-					if arms > 0 and unit:GetMovesRemaining() > 0 then soldiers[#soldiers + 1] = { unit:GetX(), unit:GetY() }; end
-				end);
-				if soldiers[1] == nil then return false; end
-				local function near(x, y)
-					for _, at in ipairs(soldiers) do
-						if Map.GetPlotDistance(at[1], at[2], x, y) <= REACH then hope = true; return; end
-					end
-				end
-				local diplomacy, sight = player:GetDiplomacy(), PlayersVisibility[pid];
-				for id = 0, 63 do
-					local other = id ~= pid and Players[id];
-					if not hope and other and other:IsAlive() and (other:IsBarbarian() or diplomacy:IsAtWarWith(id)) then
-						each(other, "GetUnits", function(unit)
-							if hope then return; end
-							local seen, x, y = CivvisUnitVisible(pid, unit);
-							if seen then near(x, y); end
-						end);
-						each(other, "GetCities", function(city)
-							local x, y = city:GetX(), city:GetY();
-							if not hope and sight:IsRevealed(x, y) then near(x, y); end
-						end);
-					end
-				end
-				return hope;
+				return open;
 			end);
 			-- What cannot be read here is no reason to do less.
-			return not ok or hope;
+			return not ok or open;
 		end
 		-- After an attack in a late turn: nil asks for the look that every attack has had,
-		-- "wait" is for one that has not landed yet, "over" needs none. In 1,200 simulated
-		-- tables of six, seats that looked again only while a soldier could still reach an
-		-- enemy scored 0.6 +/- 0.6% more, and a quarter of these looks fell away.
+		-- "wait" is for one that has not landed yet, "over" needs none.
 		function CivvisSolo.afterStrike(player, pid, turn)
 			if not patient(turn) then return nil; end
 			if not CivvisFrames.strikesSettled(turn)
 					or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid)) then return "wait"; end
-			return not CivvisSolo.hopeful(player, pid, turn) and "over" or nil;
+			return not CivvisSolo.standsOpen(player) and "over" or nil;
 		end
 		-- A rival's first turns are short, and a plan made half a round early cost rivals half
 		-- a turn on the way to their second city, which they did not make up.

@@ -374,41 +374,19 @@ do
 	at = seat.CivvisFrames.GROUND_LOOKS_TO - 1
 	left("early, it asks for a look", "refused")
 
-	-- After an attack: whether another look can still make something of it.
-	local late, me = g.turn + 100, seat.Players[1]
-	local function hope(name, want) check(name, seat.CivvisSolo.hopeful(me, 1, late), want) end
-	local kept = g.units[1]
-	g.units[1] = { own }
-	local x, y, fx, fy, hidden = own.x, own.y, foe.x, foe.y, foe.hidden
-	own.x, own.y, own.moves, foe.x, foe.y, foe.hidden = 10, 10, 1, 15, 10, nil
-	hope("a soldier five tiles from an enemy", true)
-	foe.x = 16
-	hope("six tiles are too far", false)
-	check("but not in an early turn", seat.CivvisSolo.hopeful(me, 1, seat.CivvisFrames.GROUND_LOOKS_TO - 1), true)
-	foe.x, own.moves = 11, 0
-	hope("a soldier that cannot move", false)
-	own.moves, own.kind = 1, 2
-	hope("a Trader", false)
-	own.kind, foe.hidden = 1, true
-	hope("an enemy out of sight", false)
-	local there = g.city(3, 99, 12, 10)
-	hope("a city of the enemy", true)
-	there.x, own.x = 61, 60
-	hope("one it never saw", false)
-	own.x = 10
+	-- After an attack: whether anything of the seat's stands open.
+	local me = seat.Players[1]
+	local function open(name, want) check(name, seat.CivvisSolo.standsOpen(me), want) end
+	open("an attack that leaves nothing open", false)
 	city.builds = 0
-	hope("a city without a build", true)
+	open("a city without a build", true)
 	city.builds, g.civic = 7, -1
-	hope("no civic", true)
+	open("no civic", true)
 	g.civic, g.research[1] = 4, -1
-	hope("no research", true)
-	g.research[1] = 5
-	hope("none of it", false)
-	own.GetMovesRemaining = nil
-	hope("a unit that cannot be read", true)
-	own.GetMovesRemaining = function() return own.moves end
-	table.remove(g.cities[3])
-	own.x, own.y, foe.x, foe.y, foe.hidden, g.units[1], g.offer, g.studied = x, y, fx, fy, hidden, kept, nil, nil
+	open("no research", true)
+	g.research[1], me.GetTechs = 5, nil
+	open("a seat that cannot be read", true)
+	g.offer, g.studied = nil, nil
 	seat.CivvisFrames.GROUND_LOOKS_TO = nil
 end
 stands("early again", function() end, "offers")

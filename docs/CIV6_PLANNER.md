@@ -153,9 +153,9 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
 Every later look costs a board to read and a plan to wait for. From turn 75 on a
 rival that planned ahead looks again only for what cannot wait: an offer, a belief, a
 Governor title, a city that stands idle, no technology or civic under way. All else
-has its orders a turn later. After an attack a rival looks again, in any late turn,
-only while a soldier that can still move has an enemy within five tiles, or while a
-choice is open (`waits`, `leftOpen` and `hopeful` in `CivvisSoloSeat.lua`).
+has its orders a turn later. After an attack in any late turn it looks again only for
+an idle city, as one it took, or where no technology or civic is under way (`waits`,
+`leftOpen` and `standsOpen` in `CivvisSoloSeat.lua`).
 
 From that turn on a unit that stays where it is gets no order to skip its turn or
 stand guard either. The end of a rival's turn uses up all moves at once, and Civ VI
