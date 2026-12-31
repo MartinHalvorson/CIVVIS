@@ -348,9 +348,11 @@ do
 	stands("late, one more tech", function() g.research[1], g.studied = 7, 90 end)
 	stands("late, a tech that is not done after all", function() g.studied = 80 end)
 	check("no order for the next one", seat.CivvisSolo.unfinished.research, true)
-	stands("late, an offer", function() g.offer = 2 end, "offers")
-	g.offer = 1
-	stands("late, nothing", function() end, "offers")
+	stands("late, the person's offer is gone", function() g.offer = 2 end)
+	stands("late, an offer from the person", function() g.offer = 1 end, "offers")
+	-- Another rival's stands for three turns. The next turn's plan answers it.
+	stands("late, an offer from a rival", function() g.X.CivvisSoloMail["3:1"] = { turn = g.turn } end)
+	stands("late, nothing", function() end)
 
 	-- Orders that leave the seat without a technology or a civic.
 	local refused, at = 0, g.turn

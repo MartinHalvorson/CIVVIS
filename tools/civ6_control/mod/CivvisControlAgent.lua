@@ -13804,6 +13804,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			-- Where a queued host path will carry the unit at its next turn
 			-- start (nil when none), and whether it is embarked. See CivvisBoard.
 			queued_dest = try(function()
+				if cfg.SoloEmbedded == true and CivvisSolo.leftPath and CivvisSolo.leftPath(unit:GetID()) then return nil; end
 				local index = UnitManager.GetQueuedDestination(unit);
 				if index == nil then return nil; end
 				local plot = Map.GetPlotByIndex(index);
@@ -38749,6 +38750,8 @@ CivvisBoard.cancelQueuedPaths = function(player, pid, turn, only)
 		if queued == nil and not activeOperation then return; end
 		if queued == nil then found = found + 1; end
 		if activeOperation then activeOperations = activeOperations + 1; end
+		-- See `CivvisSolo.leavesPath`: most of these requests change nothing.
+		if cfg.SoloEmbedded == true and CivvisSolo.leavesPath and CivvisSolo.leavesPath(id, activeOperation, only ~= nil) then return; end
 		local hash = CMD["UNITCOMMAND_CANCEL"];
 		if hash == nil then return; end
 		local ok = try(function()
@@ -39359,6 +39362,10 @@ CivvisFrames.repairProduction = function(player, pid, turn)
 	-- second repair while the first production request is settling.
 	if cfg.SoloEmbedded == true and CivvisSolo.channel.closing(turn) then return false; end
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
+	-- In a late turn of the built-in engine once. Of seven second ones in twenty rounds with nine
+	-- rivals three brought no order and four a single one, and each cost a second or more.
+	if cfg.SoloEmbedded == true and CivvisFrames.productionRepairs == 1
+			and CivvisSolo.patient and CivvisSolo.patient(turn) then return false; end
 	if CivvisQueue.parkingClosedTurn == turn and CivvisQueue.congressHandoffTurn ~= turn then return false; end
 	-- A forced end can already be settling when an empty queue is noticed.
 	-- Wait only while our recent submission is still reported as sent. A
@@ -40405,6 +40412,7 @@ local function applyOrders(player, pid, turn, rows)
 		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
 		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
 	end
+	if cfg.SoloEmbedded == true and CivvisSolo.dropPaths then CivvisSolo.dropPaths(pid); end
 	-- An order planned ahead that no longer fits asks for another look.
 	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
 		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn);

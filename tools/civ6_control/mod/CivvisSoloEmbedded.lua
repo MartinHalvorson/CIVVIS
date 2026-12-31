@@ -475,6 +475,15 @@ do
 			diagnostic(string.format("plan ahead failed seat=%d turn=%d", job.seat, turn), X.CivvisRivalsEngine);
 			return true;
 		end
+		-- How long planning for later may take of a draw when the person waits anyway. The
+		-- core takes one request a draw, so as long as it is at work a longer draw makes
+		-- every order of the rival whose turn it is wait: with 18 ms for the planner nine
+		-- rivals' orders took 2.5 s a round longer than with none (turns 146 to 149, this
+		-- Mac at 120 draws a second). A few milliseconds fit in what a draw has to spare.
+		local function gap()
+			local ok, busy = pcall(UI.IsGameCoreBusy);
+			return ok and busy and 0.004 or 0.018;
+		end
 		local function idly(open, dt, moving)
 			if not order[1] then return; end
 			if open then
@@ -482,7 +491,7 @@ do
 				if open.reading then return; end
 				-- As long as a rival's own planning may take of a draw (`window`). A
 				-- person whose turns take ten seconds leaves most plans to this part.
-				ahead(open.turn, 0.018, open.seat);
+				ahead(open.turn, gap(), open.seat);
 			else
 				local turn, me = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
 				local known = type(turn) == "number" and me and me >= 0 and not workers[me];
@@ -496,7 +505,7 @@ do
 					for _, id in ipairs(order) do
 						if (workers[id].turn or turn) < turn and not resting(id) and Players[id]:IsAlive() then return; end
 					end
-					ahead(turn + 1, 0.018, nil, true);
+					ahead(turn + 1, gap(), nil, true);
 					return;
 				end
 				local time = allowance(dt, moving);
