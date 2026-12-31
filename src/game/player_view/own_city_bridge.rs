@@ -136,6 +136,11 @@ impl<'a> OwnCityBridge<'a> {
     /// Whether the view has the same Trade Routes and the same land for `cid`.
     fn pays_the_same(&self, view: &Game, cid: u32) -> bool {
         let (board, pid) = (self.board, self.pid);
+        // Late in a game its routes part a city far more often than its land does, and all
+        // of its land takes longer to compare.
+        if !self.routes_pay_the_same(view, cid) {
+            return false;
+        }
         let city = &board.cities[&cid];
         let tiles = board.map.tiles.values().as_slice();
         let seen = view.map.tiles.values().as_slice();
@@ -177,7 +182,6 @@ impl<'a> OwnCityBridge<'a> {
         city.owned_tiles.iter().all(&mut same_land)
             && (city.districts.0.iter()).all(|(_, at)| at.iter().all(&mut same_land))
             && city.wonders.values().all(&mut same_land)
-            && self.routes_pay_the_same(view, cid)
     }
 
     /// Whether the routes from, to and through `cid` give it the same on both.
