@@ -1139,10 +1139,9 @@ pub(super) struct SettlerDecisionCache {
     paths: Option<BTreeMap<Pos, Vec<Pos>>>,
     /// Exact single-BFS reachability for `pos == from || route_step(uid, pos, 0).is_some()`.
     /// Outer `Option` tracks initialization; inner `Option` is `None` when linked
-    /// formations or ZOC edge cases fall back to `BasicAi::first_reachable_settle_site`.
+    /// formations or ZOC edge cases ask the router itself (`route_ground`).
     route_reachable: Option<Option<Arc<TileBits>>>,
-    /// For those edge cases, the ground a failed search covered: see
-    /// `BasicAi::first_reachable_settle_site_known`.
+    /// For those edge cases, all that the Settler can walk to ([`Game::route_ground`]).
     route_ground: Option<TileBits>,
     /// `settle_sites_scanning_shared` results keyed by `(radius, prefilter_limit)`.
     /// Both `from` and board state are fixed for this Settler decision, and the
@@ -1336,7 +1335,24 @@ impl SettlerDecisionCache {
                         .is_some_and(|idx| reachable.contains(idx))
             });
         }
-        BasicAi::first_reachable_settle_site_known(g, uid, candidates, &mut self.route_ground)
+        // A site can be in reach and turned down for something else, one after another: a
+        // rival at turn 88 of a Large game searched the continent twice for each, 28 times
+        // the work of a usual turn (12 s in Civilization VI). So it is searched once.
+        let from = g.units.get(&uid)?.pos;
+        if self.route_ground.is_none() {
+            self.route_ground = g.route_ground(uid);
+        }
+        let ground = self.route_ground.as_ref()?;
+        let site = candidates.iter().copied().find(|&(pos, _)| {
+            pos == from || (g.map.tiles.index_of(pos)).is_some_and(|index| ground.contains(index))
+        })?;
+        // The road kept for a unit is the one to where it asked last.
+        match g.wdist(from, site.0) {
+            0 => {}
+            1 => drop(g.route_step(uid, site.0, 0)),
+            _ => g.forget_road(uid),
+        }
+        Some(site)
     }
 
     /// Cached equivalent of `AdvancedAi::beside_unresolved_major_border(g, site)`.

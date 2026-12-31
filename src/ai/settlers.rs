@@ -17,7 +17,6 @@
 use super::*;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
-use crate::world::TileBits;
 use std::rc::Rc;
 
 /// Per-`Rules` dense flags for settler reachability & room checks.
@@ -943,45 +942,20 @@ impl BasicAi {
         uid: u32,
         candidates: &[(Pos, f64)],
     ) -> Option<(Pos, f64)> {
-        Self::first_reachable_settle_site_known(g, uid, candidates, &mut None)
-    }
-
-    /// `ground`: all that this Settler can walk to, once a search for one of its sites has
-    /// failed ([`Game::route_step_with_unreachable`]). It holds until the Settler or the
-    /// board moves. The router keeps such ground itself only with nobody beside the
-    /// unit, and a guarded Settler has its guard there: a rival at turn 88 of a Large game
-    /// searched the whole continent for each site behind a closed border, 28 times the
-    /// work of a usual turn (12 s in Civilization VI).
-    pub(super) fn first_reachable_settle_site_known(
-        g: &Game,
-        uid: u32,
-        candidates: &[(Pos, f64)],
-        ground: &mut Option<TileBits>,
-    ) -> Option<(Pos, f64)> {
         let from = g.units.get(&uid)?.pos;
-        let inside = |ground: &TileBits, pos: Pos| {
-            (g.map.tiles.index_of(pos)).is_some_and(|index| ground.contains(index))
-        };
         for batch in candidates.chunks(40) {
             let contains_current = batch.iter().any(|(pos, _)| *pos == from);
             if !contains_current {
-                let some_way = match ground.as_ref() {
-                    Some(ground) => batch.iter().any(|(pos, _)| inside(ground, *pos)),
-                    None => {
-                        let goals: crate::fast_map::FastSet<Pos> =
-                            batch.iter().map(|(pos, _)| *pos).collect();
-                        g.route_step_to_any(uid, &goals).is_some()
-                    }
-                };
-                if !some_way {
+                let goals: crate::fast_map::FastSet<Pos> =
+                    batch.iter().map(|(pos, _)| *pos).collect();
+                if g.route_step_to_any(uid, &goals).is_none() {
                     continue;
                 }
             }
-            if let Some(candidate) = batch.iter().find(|(pos, _)| {
-                *pos == from
-                    || g.route_step_with_unreachable(uid, *pos, 0, ground)
-                        .is_some()
-            }) {
+            if let Some(candidate) = batch
+                .iter()
+                .find(|(pos, _)| *pos == from || g.route_step(uid, *pos, 0).is_some())
+            {
                 return Some(*candidate);
             }
         }

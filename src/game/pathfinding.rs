@@ -958,6 +958,64 @@ impl Game {
             .map(|(step, _)| step)
     }
 
+    /// Every tile that [`Self::route_step`] finds `uid` a way to with a `stop_range` of 0,
+    /// from one search of all the ground its roads keep to. For who asks about many tiles
+    /// in turn, most of them in reach. The road kept for the unit is not touched: see
+    /// [`Self::forget_road`].
+    pub(crate) fn route_ground(&self, uid: u32) -> Option<TileBits> {
+        let unit = self.units.get(&uid)?;
+        let start = unit.pos;
+        let start_index = self.map.tiles.index_of(start)?;
+        let map_tiles = self.map.tiles.values().as_slice();
+        let mut open = TileBits::with_capacity(map_tiles.len());
+        let tables = movement::movement_tables(&self.rules);
+        let traversal = self.unit_traversal_for(unit, tables);
+        let Some(class) = traversal.filter(|_| !self.formation_movement_locked_by_zoc_for(unit))
+        else {
+            return Some(open);
+        };
+        self.refresh_routing_cache_stamp();
+        let zones = self.routing_zones(class);
+        let access = self.unit_territory_access(unit);
+        let _memo = self.movement_query_memo();
+        let ground = RoadGround::new(self, unit, zones.as_slice(), access.as_slice());
+        let mut roads = ROADS.with(RefCell::take);
+        // No tile is within less than nothing of another, so this search ends with the ground.
+        let road = self.quickest_road(unit, start_index, start, -1, &ground, &mut roads);
+        debug_assert!(road.is_none());
+        let city_slots = self.city_by_pos.slots().as_slice();
+        let encamped = self.encampment_blocks(unit);
+        // What turns a tile down as the end of a road, before any search for it.
+        let can_end = |index: usize, tile: &Tile| {
+            tables.can_traverse_indexed(class, index, tile, city_slots) && !encamped(tile.pos)
+        };
+        for index in roads.tiles() {
+            let tile = &map_tiles[index];
+            let closed = (tile.owner_city.and_then(|cid| self.cities.owner_of(cid)))
+                .is_some_and(|owner| !access[owner]);
+            if index != start_index
+                && !closed
+                && can_end(index, tile)
+                && self.zone_connected_in(start, &zones, tile.pos, 0)
+            {
+                open.insert(index);
+            }
+        }
+        ROADS.with(|kept| kept.replace(roads));
+        // A step to the tile beside needs no road.
+        for &next in self.map.neighbor_indices(start_index).as_slice() {
+            let (index, tile) = (next as usize, &map_tiles[next as usize]);
+            if can_end(index, tile)
+                && self
+                    .entry_at_neighbor_resolved(unit, traversal, tables, start, index, tile, false)
+                    == Entry::Stop
+            {
+                open.insert(index);
+            }
+        }
+        Some(open)
+    }
+
     fn route_step_and_len(&self, uid: u32, to: Pos, stop_range: i32) -> Option<(Pos, usize)> {
         self.route_step_and_len_with_unreachable(uid, to, stop_range, None)
     }
