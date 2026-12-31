@@ -236,9 +236,20 @@ impl Game {
         self.adjacency_supposing(dname, dpos, supposing, None)
     }
 
-    /// EXPERIMENT: what the neighbours pay `district` at `pos` before any card, with
-    /// foundations counted, for `settler` and with `bare` in the place of one tile.
+    /// EXPERIMENT: the same by its older name.
     pub(super) fn exp_points(&self, district: Name, pos: Pos, settler: usize, bare: &Tile) -> f64 {
+        self.points_before_cards(district, pos, settler, bare)
+    }
+
+    /// What the neighbours pay `district` at `pos` before any card, with
+    /// foundations counted, for `settler` and with `bare` in the place of one tile.
+    pub(super) fn points_before_cards(
+        &self,
+        district: Name,
+        pos: Pos,
+        settler: usize,
+        bare: &Tile,
+    ) -> f64 {
         let supposing = Supposing {
             plan: PlanAssumption {
                 city_center: None,

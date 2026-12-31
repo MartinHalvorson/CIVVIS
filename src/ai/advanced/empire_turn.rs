@@ -88,6 +88,9 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        // At a league table of ten zones and Aqueducts go where they pay each other. See
+        // `advanced/production_first/zone_layout.rs`.
+        self.lay_out_the_zones(g, pid);
         self.take_simultaneous_turn_initiative(g, pid);
         let prev_prod_builders = self.base.prod_tiles_call_the_builders;
         let prev_band_stage = self.base.band_plays_its_stage;

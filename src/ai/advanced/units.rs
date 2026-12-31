@@ -85,7 +85,8 @@ impl AdvancedAi {
                     self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
                 })
                 .or_else(|| self.trader_transfers_for_culture_market(g, pid, uid, from, strategy))
-                // EXPERIMENT: by coin, to the city whose best route is worth more.
+                // At a league table of ten, to the city whose best route is worth more. See
+                // `advanced/league_hub.rs`.
                 .or_else(|| self.trader_transfers_to_a_better_start(g, pid, uid, from, strategy))
         }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
@@ -229,19 +230,34 @@ impl AdvancedAi {
         else {
             return false;
         };
-        // See `founder_holds_a_foreign_spreader` (`founder-spreads-only-its-faith`).
-        if self.founder_holds_a_foreign_spreader(g, pid, &religion) {
+        // Recheck an adopted defender every turn. A founder with a surviving
+        // faith keeps its usual guard. An extinct founder can use the same
+        // safe Missionary it was allowed to buy, strictly at home.
+        let veto = self.religious_veto_engaged(g, pid);
+        let counterweight = veto.as_ref().filter(|_| {
+            g.players[pid].religion.as_deref() != Some(religion.as_str())
+                && self.veto_counterweight_enabled(g)
+                && self.counterweight_faithless(g, pid)
+        });
+        if counterweight.is_none() && self.founder_holds_a_foreign_spreader(g, pid, &religion) {
             think!(self.journal(), Faith, Decision,
                 "Holding a {} spreader", religion;
-                "founder-spreads-only-its-faith: we founded our own faith, and a charge of another one spent in our cities converts them away from it");
+                "founder-spreads-only-its-faith: a foreign charge would convert cities away from the founded religion");
             return false;
         }
-        if !self.adopted_faith_spread_allowed(g, pid, &religion) {
+        let allowed = match counterweight {
+            Some(threat) => {
+                religion != threat.religion && self.counterfaith_is_safe(g, pid, &religion)
+            }
+            None => self.adopted_faith_spread_allowed(g, pid, &religion),
+        };
+        if !allowed {
             think!(self.journal(), Faith, Decision,
                 "Holding an adopted {} spreader", religion;
-                "this faith is now our conversion threat or holds every other major; preserve its charges until it is a safe counterweight again");
+                "this faith threatens a Religious Victory or has too few holdouts for a safe counterweight");
             return false;
         }
+        let offensive = offensive && counterweight.is_none();
         if self.founder_opens_second_recruitment_source(g, pid, uid, &religion) {
             return true;
         }
@@ -271,9 +287,6 @@ impl AdvancedAi {
             return true;
         }
         let current = g.units[&uid].pos;
-        // `religious_veto_defence`: our cities the threat faith holds or is
-        // closing on outrank the rest, cheapest flip first.
-        let veto = self.religious_veto_engaged(g, pid);
         let recovery = self.counterfaith_recruitment_targets(g, pid, &religion);
         // A defensive spreader only sees its own cities. No foreign pressure
         // score can reach that target list.

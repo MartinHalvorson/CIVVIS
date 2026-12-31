@@ -132,6 +132,8 @@ fn fold_dealings(p: &Player, mut watch: u64) -> u64 {
 
 impl Game {
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
+        let moved = self.on_the_better_plot(pid, action);
+        let action = moved.as_ref().unwrap_or(action);
         let watch = self.watch(pid, action);
         let abroad = self.felt_abroad(pid);
         let steps = matches!(watch, Watch::Step { .. });

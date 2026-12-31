@@ -497,6 +497,32 @@ impl Game {
             return;
         }
         let holds = |g: &Self, name: &str| -> bool { g.players[pid].counters.contains_key(name) };
+        // From seed 1,027,000,000 on: three Housing in every city from turn 30, and the Food
+        // of one harvest every sixth turn from turn 42 to turn 84, eight in all, to the city
+        // whose next citizen opens a district slot while it has none free.
+        if self.turn >= 30
+            && holds(self, "exp_housing")
+            && !self.players[pid].counters.contains_key(HOUSING)
+        {
+            self.players[pid].counters.insert(HOUSING.to_string(), 3);
+        }
+        if (42..=84).contains(&self.turn) && self.turn % 6 == 0 && holds(self, "exp_slot_food") {
+            let at_the_door = |cid: &u32| {
+                let city = &self.cities[cid];
+                let held = (city.districts.keys())
+                    .filter(|it| self.rules.districts[**it].specialty)
+                    .count();
+                city.pop > 0 && city.pop % 3 == 0 && held as i32 >= city.pop / 3
+            };
+            let city = (self.player_city_ids(pid).into_iter())
+                .filter(at_the_door)
+                .min_by_key(|cid| (self.cities[cid].pop, *cid));
+            if let Some(city) = city {
+                let food = self.builder_harvest_base(pid, 20.0);
+                self.cities.get_mut(&city).unwrap().food += food;
+                self.exp_count(pid, "exp_slot_food_given", 1);
+            }
+        }
         if self.turn >= 75 && holds(self, "exp_free_culture") && self.players[pid].civic.is_some() {
             self.players[pid].civic_progress += 40.0;
         }
@@ -608,5 +634,31 @@ impl Game {
             let price = self.pantheon_faith_cost();
             self.players[pid].faith += price;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// By coin, a harvest's Food goes to the city at three citizens with its slot taken.
+    #[test]
+    fn food_reaches_the_city_at_the_door_of_its_next_district_slot() {
+        let given = |coin: bool, pop: i32| {
+            let mut g = Game::new_full(1, 24, 16, 43_252_011, 150, 0, false);
+            let city = g.found_city_for(0, (9, 7), None);
+            install_test_district(&mut g, city, "campus");
+            g.cities.get_mut(&city).unwrap().pop = pop;
+            g.turn = 42;
+            if coin {
+                (g.players[0].counters).insert("exp_slot_food".to_string(), 1);
+            }
+            let before = g.cities[&city].food;
+            g.exp_give_late_gifts(0);
+            g.cities[&city].food - before
+        };
+        assert!(given(true, 3) >= 10.0);
+        assert_eq!(given(true, 4), 0.0);
+        assert_eq!(given(false, 3), 0.0);
     }
 }

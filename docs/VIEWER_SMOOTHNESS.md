@@ -5904,6 +5904,40 @@ is 2.08 MB. A visit back waited as long as a first one.
   beside it, since what ran was another module.
 - An engine of five days before is 3.9 MB away and gets no difference; its first part would be 1.68 MB for 2.08.
 
+### Ten turns' code, and then thirty's (2026-12-31)
+
+How much of the engine the openings run by a turn, in brotli: 1,611 KB by turn 5, 1,731 by turn 10, 1,977 by turn
+20 and 2,087 by turn 30. That is some 18 KB a turn, 0.03 s of 5 Mbit/s, where a watched turn takes 0.08 s. So
+the first part has ten turns' code, and a new second part brings what is wanted by turn 30 while those are
+played. (With the first cut to ten turns and nothing between, the world stood at 0.4 s a turn until all of the
+next was in.) There are five parts now:
+
+| | first | second | third | fourth | fifth | together |
+|---|---:|---:|---:|---:|---:|---:|
+| four parts | 2,087 KB | | 1,181 KB | 323 KB | 1,679 KB | 5,269 KB |
+| five parts | 1,736 KB | 442 KB | 1,203 KB | 323 KB | 1,680 KB | 5,384 KB |
+
+When the world plays, and turn 30, by a real page over one line that everything shares (two visits each):
+
+| line, processor | plays | turn 10 | turn 30 |
+|---|---|---|---|
+| 5 Mbit/s | 6.1 -> 5.3 s | 6.9 -> 6.2 s | 8.6 -> 8.9 s |
+| 10 Mbit/s | 3.3 -> 2.9 s | 3.7 -> 3.3 s | 4.5 -> 4.7 s |
+| 5 Mbit/s, 1/7 | 6.0 -> 5.2 s | 6.8 -> 6.0 s | 8.7 -> 8.4 s |
+| 100 Mbit/s | 0.8 -> 0.7 s | 1.1 -> 0.9 s | 1.5 -> 1.6 s |
+| 5 Mbit/s, an older engine held | 3.6 -> 3.1 s | 4.4 -> 4.1 s | 6.6 -> 7.0 s |
+| 10 Mbit/s, an older engine held | 2.0 -> 1.7 s | 2.4 -> 2.2 s | 3.5 -> 3.8 s |
+
+- A part that has been over is compiled for little: with the second put in the game takes 4% more instructions to
+  turn 30 on a fast line, and 11% more where it plays long on it. So the second is only put in if the third is not
+  expected within 0.3 s (`SOON` in `beta/worker.js`), and never when all of them are in the browser's cache.
+- What stands in for a function that is not there is copied too, where the part before has the same around it: the
+  second part is 442 KB for 521.
+- 384 openings in memories of another disorder, 96 on each number of parts: none stopped. Of the buttons a visitor
+  may press at turns 2 to 9 those that stop are the six that open a list or a page of numbers, as before. With a
+  press counted by the first ten turns only, another civilization's eyes stopped one world of eight at turn 8, so
+  what a press runs by turn 30 is in both (5 KB).
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second

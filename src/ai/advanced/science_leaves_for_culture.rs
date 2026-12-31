@@ -24,11 +24,16 @@
 //! Diplomacy closed it stays.
 //!
 //! Larger tables only at Prince and below: above it Science holds its own there.
-//! With three civilizations it won 85 of 335 against 43 of 368 that stayed. With
-//! every victory open and three to six players it leaves for Diplomacy instead
-//! ([`AdvancedAi::a_race_given_up_goes_to_diplomacy`], 2026-12-27): with three,
-//! 100 of 300 maps won against 52 by Culture; with six, 101 of 352 seats against
-//! 53 of 377. In teams and on a live board nothing changes.
+//! With three civilizations it won 85 of 335 against 43 of 368 that stayed. In
+//! teams and on a live board nothing changes.
+//!
+//! **With every victory open and three to six players it stays** (2026-12-31).
+//! From 2026-12-27 it left for Diplomacy there. Since then tables vote against
+//! whoever is about to win the World Congress (#13038), and of 640 six-player games
+//! 58 ended by Diplomacy where 361 of 640 had. On the same maps, both at every
+//! table, RunUpTheScore won 36 of 100 six-player games staying and 10 leaving (640).
+//! It and MoonshotMaxxer together won 21 to 29 more of 100 with three, four and five
+//! players (400 maps each).
 //!
 //! **With six civilizations and Diplomacy closed it stays** (2026-12-27). A Rock
 //! Band's concert pays less since #11413, and Culture decides fewer games: on the
@@ -79,9 +84,8 @@ impl AdvancedAi {
         }
         let lane = match Self::rivals_without_teams(g, pid) {
             Some(1) => self.stalled_duel_lane(g, pid),
-            Some(2..) if self.a_race_given_up_goes_to_diplomacy(g, pid) => {
-                Some(VictoryTarget::Diplomacy)
-            }
+            // Where a stalled conquest goes to Diplomacy, this seat stays.
+            Some(2..) if self.a_race_given_up_goes_to_diplomacy(g, pid) => None,
             Some(5) if !g.victory_conditions.diplomatic => None,
             _ if Self::the_space_race_decides(g, pid) => None,
             Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {

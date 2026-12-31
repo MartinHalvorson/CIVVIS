@@ -92,7 +92,8 @@ fn only_the_acting_seat_keeps_earlier_sight_clipped_to_the_board() {
         earlier,
         *exact.first().expect("an opening unit sees its own hex"),
         (900, 900),
-    ]);
+    ])
+    .into();
     for view in [observation(&game, pid), observation_player_view(&game, pid)] {
         assert_eq!(view["visible"], json!(exact));
         assert_eq!(view["turn_visible"], json!(union));

@@ -126,6 +126,9 @@ impl AdvancedAi {
         // claims. Exact no-op while the gene is off. See
         // `advanced/backlog_builder_takes_the_queue.rs`.
         self.claim_backlog_builder(g, pid, plan);
+        // At a league table of ten, an Aqueduct or a Dam that pays by the zones beside
+        // it. See `advanced/production_first/zone_layout.rs`.
+        self.claim_the_zone_supports(g, pid, plan);
         // `production-first`: every other idle, safe city builds what pays for
         // itself soonest. Exact no-op while the gene is off. See
         // `advanced/production_first.rs`.

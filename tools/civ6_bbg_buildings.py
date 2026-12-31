@@ -89,6 +89,12 @@ def apply(
     plots = "CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD"
     made = {"Amount": "1", "YieldType": "YIELD_PRODUCTION"}
     for mill in ("WATER_MILL", "PALGUM"):
+        # The stock river test otherwise rules out league cities whose own
+        # production menu offers the mill, even when every other check passes.
+        key = "BUILDING_" + mill
+        if tables["Buildings"].get((key,), {}).get("RequiresAdjacentRiver") != "0":
+            raise ValueError(f"Expected {key} without a river requirement")
+        del effects(mill.lower())["requires_river_city"]
         check(mill, "BBG_WATERMILL_PRODUCTION_FARM", plots, target=improvement("FARM"), **made)
         effects(mill.lower())["farm_production"] = 1
     check("WATER_MILL", "BBG_WATERMILL_PRODUCTION_TERRACE_FARM", plots,
