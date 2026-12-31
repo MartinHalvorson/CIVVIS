@@ -1150,6 +1150,29 @@ def series_history(ledger: str, series: int, game: int, score: tuple[int, int]) 
     return prior
 
 
+def game_roster(board: Board, logs: Path) -> None:
+    """Supply missing identities only. Contact and map visibility still come from the observations."""
+    seats = range(board.table.count)
+    setup, stats = logs / "StartingPlayers.json", logs / "Player_Stats.csv"
+    if not (setup.is_file() and stats.is_file()):
+        return
+    players = json.loads(setup.read_text())
+    if sorted(p for p, _, _ in players) != list(seats):
+        raise ValueError("incomplete or conflicting native starting seats")
+    draw = {p: (leader, civ) for p, leader, civ in players}
+    with stats.open(encoding="utf-8-sig", newline="") as source:
+        rows = csv.reader(source, skipinitialspace=True)
+        next(rows, None)
+        for p in seats:
+            row = next(rows, [])
+            if len(row) < 2 or row[0] != "1" or row[1] != draw[p][1]:
+                raise ValueError(f"native draw disagrees with first-turn statistics for seat {p}")
+            for known, name in zip(board.who.get(p, ()), draw[p]):
+                if known and known != name:
+                    raise ValueError(f"native draw disagrees with the observed player in seat {p}")
+    board.who.update(draw)
+
+
 def record(results: list | None) -> dict | None:
     if results is None:
         return None
@@ -1424,6 +1447,7 @@ def main() -> int:
     events, spans = read(table, tags, runs)
     for _, _, event in events:
         board.introduce(event)
+    game_roster(board, runs[0] / "game-logs")
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
