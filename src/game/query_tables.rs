@@ -133,6 +133,8 @@ const ANY_DECK: u8 = 1 << 3;
 /// What policy cards may change: good for another deck only when none of the
 /// cards that differ was read for it.
 const LIKE_DECK: u8 = 1 << 4;
+/// What a policy card changes only by [`Game::card_effect_on_tiles`].
+const TILES: u8 = 1 << 5;
 
 #[derive(Default)]
 pub(crate) struct QueryTables {
@@ -300,8 +302,8 @@ impl QueryTables {
         each_table! {
             yields: CITY,
             appeal: CITY | NEXT_CITY | ANY_DECK,
-            tile_yields: ALL,
-            tile_bonuses: ALL,
+            tile_yields: TILES,
+            tile_bonuses: TILES,
             district_yields: CITY,
             traversal: MOVEMENT,
             movement: MOVEMENT,
@@ -461,6 +463,12 @@ impl Game {
     /// Exchange the open tables that no policy card has a say in with `saved`.
     pub(crate) fn swap_deck_free_tables(&self, saved: &QueryTables) {
         self.memo.swap(saved, ANY_DECK);
+    }
+
+    /// The same of what plots yield, for a card without
+    /// [`Self::card_effect_on_tiles`].
+    pub(crate) fn swap_tile_tables(&self, saved: &QueryTables) {
+        self.memo.swap(saved, TILES);
     }
 }
 

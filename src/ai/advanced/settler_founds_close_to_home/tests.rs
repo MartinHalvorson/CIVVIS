@@ -677,3 +677,48 @@ fn a_peaceful_home_walk_keeps_its_progress_when_the_other_search_retired_the_sit
         }
     }
 }
+
+/// The search looks only at plots that no city of ours rules out by its
+/// nearness. It must name the site that asking every plot near home names, at
+/// the stock spacing, at a wider one, and beside an island over a channel.
+#[test]
+fn the_search_near_home_names_the_site_every_plot_would() {
+    let (mut game, home, settler) = board();
+    let second = tile_near(&game, home, 5, home);
+    game.found_city_for(0, second, None);
+    let mut found = 0;
+    for sea in [false, true] {
+        if sea {
+            for pos in game.wring(home, 2) {
+                if game.city_at(pos).is_none() {
+                    game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+                }
+            }
+        }
+        for spacing in [None, Some(5.0), Some(6.0)] {
+            let mut ai = waiting(&game, settler, patience(&game));
+            if let Some(spacing) = spacing {
+                ai.base.w.min_city_dist = spacing;
+            }
+            let visible = ai.battlefront_visibility(&game, 0);
+            let here = game.units[&settler].pos;
+            let plots: std::collections::BTreeSet<Pos> = game
+                .player_city_ids(0)
+                .into_iter()
+                .flat_map(|cid| game.wdisk(game.cities[&cid].pos, CLOSE_TO_HOME_RADIUS))
+                .collect();
+            let best = plots
+                .into_iter()
+                .filter(|pos| game.players[0].explored.contains(pos))
+                .filter(|pos| ai.close_to_home_site_stands(&game, 0, settler, *pos, &visible))
+                .map(|pos| {
+                    let walk = f64::from(game.wdist(here, pos)) * CLOSE_TO_HOME_WALK_PRICE;
+                    (pos, ai.settle_value(&game, 0, pos) - walk)
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)));
+            assert_eq!(ai.close_to_home_site(&game, 0, settler, &visible), best);
+            found += usize::from(best.is_some());
+        }
+    }
+    assert!(found >= 2, "{found} of the searches named a site");
+}
