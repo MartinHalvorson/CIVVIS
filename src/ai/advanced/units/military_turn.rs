@@ -940,6 +940,15 @@ impl AdvancedAi {
             return acted;
         }
         if let Some(orders) = group {
+            // A group has its own orders. The fallback campaign may
+            // name a distant city even when the force is just gathering.
+            if unit.plan.target_city.is_none()
+                && unit.plan.threatened_city.is_none()
+                && self.fresh_war_keeps_the_post(g, pid, uid, orders)
+            {
+                self.ordering(OrderStep::CentreGarrison);
+                return self.base.fortify_or_stop(g, pid, uid);
+            }
             self.ordering(OrderStep::Coordinated);
             let decline = unit.decline_settlers;
             return self.coordinated_tactical_step(g, pid, uid, orders, enemies, decline);
