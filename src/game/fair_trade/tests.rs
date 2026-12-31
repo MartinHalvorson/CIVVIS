@@ -255,3 +255,38 @@ fn favor_goes_dear_to_a_rival_about_to_win_by_it() {
     poor.players[1].diplomatic_favor = 300.0;
     assert!(poor.favor_unit_value(0) > 1.5 * poor.favor_unit_value(1));
 }
+
+#[test]
+fn a_round_of_quotes_asks_what_a_player_is_short_of_once() {
+    let mut game = four_players();
+    let iron = crate::name!("iron");
+    for (pid, stock) in [12.0, 0.0, 30.0, 45.0].into_iter().enumerate() {
+        for known in ["mining", "bronze_working", "iron_working"] {
+            game.players[pid].techs.insert(Name::new(known));
+        }
+        game.players[pid].strategic_resources.insert(iron, stock);
+    }
+    game.board_written();
+    let needs = |game: &Game, pid: usize| {
+        (
+            game.strategic_shortage(pid, iron),
+            game.strategic_stockpile_capacity(pid),
+        )
+    };
+    let fresh: Vec<_> = (0..4).map(|pid| needs(&game, pid)).collect();
+    assert!(fresh[1].0 > 0.0 && fresh[3].0 < 0.0, "{fresh:?}");
+    assert!(!game.memo.shortage.is_open(), "no guard is open yet");
+    {
+        let _memo = game.query_memo();
+        game.gather_quick_deals(0, false);
+        for (pid, needed) in fresh.iter().enumerate() {
+            let kept = game.memo.shortage.get(&(pid, iron));
+            assert_eq!(kept, Some(needed.0), "player {pid}");
+            assert_eq!(game.memo.stockpile_capacity.get(&pid), Some(needed.1));
+            assert_eq!(needs(&game, pid), *needed);
+        }
+    }
+    // The next round looks again.
+    game.players[1].strategic_resources.insert(iron, 20.0);
+    assert_eq!(needs(&game, 1).0, fresh[1].0 - 20.0);
+}

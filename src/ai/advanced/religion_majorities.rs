@@ -327,19 +327,40 @@ impl AdvancedAi {
         owner: usize,
         religion: &str,
     ) -> bool {
-        if !g.is_at_war(pid, owner) {
-            return true;
+        self.religion_targets(g, pid, religion)(owner)
+    }
+
+    /// [`Self::religion_target_war_allowed`] for a caller that asks it of city after city.
+    /// Whether the wars are open to the corps is the same for every owner, and takes a look
+    /// at every city there is.
+    pub(super) fn religion_targets<'a>(
+        &'a self,
+        g: &'a Game,
+        pid: usize,
+        religion: &'a str,
+    ) -> impl Fn(usize) -> bool + 'a {
+        let wars_are_open = std::cell::OnceCell::new();
+        move |owner| {
+            if !g.is_at_war(pid, owner) {
+                return true;
+            }
+            let target = &g.players[owner];
+            target.alive
+                && target.is_major()
+                && !g.same_team(pid, owner)
+                && *wars_are_open.get_or_init(|| self.religion_wars_are_open(g, pid, religion))
         }
+    }
+
+    /// Whether the corps may turn to the rivals it is at war with: no peaceful one is left
+    /// to convert.
+    fn religion_wars_are_open(&self, g: &Game, pid: usize, religion: &str) -> bool {
         if !self.corps_comes_home_alive
             || !self.religion_finishes_majorities
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || !g.victory_conditions.religious
             || g.players[pid].religion.as_deref() != Some(religion)
         {
-            return false;
-        }
-        let target = &g.players[owner];
-        if !target.alive || !target.is_major() || g.same_team(pid, owner) {
             return false;
         }
         !g.cities.values().any(|city| {

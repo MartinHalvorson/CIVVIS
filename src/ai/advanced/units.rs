@@ -270,6 +270,7 @@ impl AdvancedAi {
         } else {
             BTreeMap::new()
         };
+        let may_target = self.religion_targets(g, pid, &religion);
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> = g
             .cities
             .values()
@@ -277,7 +278,7 @@ impl AdvancedAi {
                 Self::city_needs_religious_support(g, pid, city, &religion)
                     || (offensive
                         && city.owner != pid
-                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
+                        && may_target(city.owner)
                         && self.religion_campaign_needs_city(g, pid, city, &religion)
                         && g.city_religion(city) != Some(religion.as_str()))
             })
@@ -320,6 +321,7 @@ impl AdvancedAi {
                 )
             })
             .collect();
+        drop(may_target);
         // The native city banners still show this frame's opening pressure.
         // Don't send the whole group to finish the same conversion.
         if targets.len() > 1 && !pressure_plan.is_empty() {
