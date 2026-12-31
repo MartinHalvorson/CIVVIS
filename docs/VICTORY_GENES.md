@@ -2103,6 +2103,36 @@ and were left out. Stock rules, smaller tables, other goals, teams and levels ab
 Prince were not played and keep what they had. A live league game with ten players on
 level terms plays the rule too, though all of this was measured in simulated ones.
 
+### With three to six players a Science seat that trails stays on Science (2026-12-31)
+
+At Prince and below, with every victory open, a seat on Science that fell behind in
+science between turns 75 and 125 left for Diplomacy (see "With three players a race given
+up goes to Diplomacy" below). That was measured before tables voted against whoever is
+about to win the World Congress (#13038). In the six-player games of these tests Diplomacy
+ended 361 of 640 before it and 58 of 640 after. Now such a seat plays Science to the end.
+
+Both versions sat at every table, on new maps, Prince, Online, 250 turns, Continents, the
+other seats drawn from the other strategies. Games won of 100:
+
+| Players | Strategy | Maps | Leaves for Diplomacy | Stays | Difference (error) |
+|---:|---|---:|---:|---:|---:|
+| 6 | RunUpTheScore | 640 | 9.7 | **36.4** | +26.7 (2.5) |
+| 6 | MoonshotFactory | 240 | 15.0 | **49.2** | +34.2 (4.7) |
+| 5 | RunUpTheScore | 200 | 7.5 | **39.0** | +31.5 (4.3) |
+| 5 | MoonshotFactory | 200 | 15.5 | **42.0** | +26.5 (5.0) |
+| 4 | RunUpTheScore | 200 | 18.5 | **41.0** | +22.5 (5.2) |
+| 4 | MoonshotFactory | 200 | 24.0 | **43.5** | +19.5 (5.7) |
+| 3 | RunUpTheScore | 200 | 27.5 | **49.0** | +21.5 (6.0) |
+| 3 | MoonshotFactory | 200 | 24.5 | **48.0** | +23.5 (5.8) |
+
+RunUpTheScore trails at turn 80, when it turns to Science, in about four games of five: it
+has spent its first turns on points. Choosing its victory freely from there, as
+JackOfAllTrades does, won 14.1 of the same 640 six-player games.
+
+Duels, tables of seven and more, lobbies with a victory closed, levels above Prince, teams
+and live boards play as before. A stalled conquest still leaves for Diplomacy here, and
+HammerTime still names it. Neither was played again after #13038.
+
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
 The rules above and below this section kept an assigned Science or Diplomacy seat on its
@@ -2184,6 +2214,7 @@ The rule below was for exactly three players. It now covers three to six
 In 1,000 games at each size, at Prince with every victory open, about half of the
 seats assigned Domination or Science followed it and the others left for Culture as
 before (main `3821ca786`, random civilizations, opening plans dealt at random).
+Science seats stay on Science since 2026-12-31: see the section of that day.
 Five players were played after the rule was in, 800 games:
 
 | Players | Assigned | To Culture | To Diplomacy | z |
@@ -2212,7 +2243,8 @@ six keep going to Culture.
 
 At Prince and below, with exactly three players and every victory open, a Domination
 seat whose conquest stalls and a Science seat that trails now leave for Diplomacy
-instead of Culture. Section above: up to six players since 2026-12-27.
+instead of Culture. Section above: up to six players since 2026-12-27. **The Science seat
+stays on Science since 2026-12-31**: see the section of that day.
 When they leave has not changed. With Religion or Diplomacy closed they still leave for
 Culture. HammerTime names Diplomacy on turn 75, there and at more tables
 (`docs/PRODUCTION_FIRST.md`).
