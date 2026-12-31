@@ -114,7 +114,7 @@ pub(super) fn play_game_with_target(
 
 /// EXPERIMENT: at a league table each rule goes to one Science or free seat, drawn from
 /// the seed. One seat can own a Wonder, so seats that share a rule race each other for
-/// it. This version deals none.
+/// it. This version deals the Colosseum claim.
 fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) {
     if !table.profile.cpl {
         return;
@@ -133,7 +133,7 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
     for last in (1..racers.len()).rev() {
         racers.swap(last, rng.below(last + 1));
     }
-    let rules: [&str; 0] = [];
+    let rules = ["exp_colosseum"];
     for (rule, pid) in rules.into_iter().zip(racers) {
         world.players[pid].counters.insert(rule.to_string(), 1);
     }

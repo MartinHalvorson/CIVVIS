@@ -277,6 +277,9 @@ impl<'a> Readings<'a> {
                             .entry(step.to_string())
                             .or_insert(made);
                     }
+                    if let Some(why) = what_holds_the_colosseum(game, seat) {
+                        *readings.project_turns.entry(why).or_insert(0) += 1;
+                    }
                 }
                 // EXPERIMENT: each district's points against the best site its city had,
                 // on the turn it is founded; tenths, with 10,000 added.
@@ -618,6 +621,80 @@ pub(super) fn drain_journal(
         ));
     }
     delta.cursor
+}
+
+/// EXPERIMENT: with an Arena in one of its cities and the Wonder begun nowhere, what
+/// keeps `seat` from beginning it this turn, for the best placed of those cities.
+fn what_holds_the_colosseum(game: &Game, seat: usize) -> Option<String> {
+    use civvis::game::Item;
+    let colosseum = civvis::name!("colosseum");
+    let complex = civvis::name!("entertainment_complex");
+    if (game.map.tiles.values()).any(|tile| tile.wonder == Some(colosseum)) {
+        return None;
+    }
+    let cities = game.player_city_ids(seat);
+    let begun = |cid: &u32| matches!(game.cities[cid].queue.first(), Some(Item::Wonder { wonder, .. }) if *wonder == colosseum);
+    if cities.iter().any(begun) {
+        return None;
+    }
+    let mut told: Option<(u32, String)> = None;
+    for cid in cities {
+        let city = &game.cities[&cid];
+        if !city.buildings.contains(&civvis::name!("arena")) {
+            continue;
+        }
+        let hit = city.last_attacked > 0 && game.turn.saturating_sub(city.last_attacked) <= 4;
+        let (rank, why) = if game.wonder_sites(cid, "colosseum").is_empty() {
+            // What stands on the flat ground beside its Complex.
+            let mut kinds: BTreeSet<&str> = BTreeSet::new();
+            for by in city.districts.iter().filter(|(name, _)| **name == complex) {
+                for at in game.nbrs(*by.1) {
+                    let Some(tile) = game.map.get(at) else {
+                        continue;
+                    };
+                    let what = if at == city.pos {
+                        continue;
+                    } else if tile.district.is_some() || tile.district_foundation.is_some() {
+                        "built"
+                    } else if tile.wonder.is_some() {
+                        "wonder"
+                    } else if tile.owner_city != Some(cid) {
+                        "foreign"
+                    } else if game.wdist(at, city.pos) > 3 {
+                        "far"
+                    } else if tile.hills {
+                        "hills"
+                    } else if tile.resource.is_some() {
+                        "resource"
+                    } else if tile.feature.is_some() {
+                        "feature"
+                    } else {
+                        "other"
+                    };
+                    kinds.insert(what);
+                }
+            }
+            let kinds: Vec<&str> = kinds.into_iter().collect();
+            (1, format!("nosite:{}", kinds.join("+")))
+        } else if hit {
+            (2, "hit".to_string())
+        } else {
+            let head = match city.queue.first() {
+                Some(Item::Unit { unit }) if *unit == "settler" => "settler",
+                Some(Item::Unit { .. }) => "unit",
+                Some(Item::District { .. }) => "district",
+                Some(Item::Wonder { .. }) => "wonder",
+                Some(Item::Building { .. }) => "building",
+                Some(_) => "other",
+                None => "empty",
+            };
+            (3, format!("site:{head}"))
+        };
+        if told.as_ref().is_none_or(|(most, _)| rank > *most) {
+            told = Some((rank, why));
+        }
+    }
+    told.map(|(_, why)| format!("col:why:{why}"))
 }
 
 /// EXPERIMENT: the steps `seat` has done, each with this turn, and with the Arena the
