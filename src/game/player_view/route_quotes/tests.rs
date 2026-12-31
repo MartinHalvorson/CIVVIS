@@ -265,3 +265,18 @@ fn a_search_made_for_the_view_serves_the_game_until_the_ground_differs() {
     assert!(!Arc::ptr_eq(&before.tiles, &after.tiles));
     assert_eq!(view.route_offers_from(home).len(), 2);
 }
+
+#[test]
+fn a_copy_with_other_ground_keeps_its_searches_to_itself() {
+    let (mut game, home, second, _) = a_rich_neighbour();
+    let (from, to) = (game.cities[&home].pos, game.cities[&second].pos);
+    let copy = game.clone_for_route_searches();
+    let kept = |game: &Game| game.query_memo.trade_reaches.borrow().searches_kept();
+    // Nothing has been looked for yet, and the ground already differs.
+    assert_eq!((kept(&game), kept(&copy)), (0, 0));
+    game.map.tiles.get_mut(&(11, 12)).unwrap().road = 1;
+    let on_the_road = game.trade_route_way(0, from, to).unwrap();
+    assert_eq!((kept(&game), kept(&copy)), (1, 0));
+    let without = copy.trade_route_way(0, from, to).unwrap();
+    assert!(!Arc::ptr_eq(&on_the_road.tiles, &without.tiles));
+}

@@ -135,10 +135,15 @@ impl Kept {
         self.ways().is_empty()
     }
 
-    /// Start anew, and leave the others theirs.
+    /// Start anew, and leave the others theirs. One that is still empty is
+    /// theirs too: what is found on this ground would be an answer on theirs.
     fn forget(&mut self) {
-        if !self.is_empty() {
-            *self = Self::default();
+        match Arc::get_mut(&mut self.0) {
+            Some(own) => own
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear(),
+            None => *self = Self::default(),
         }
     }
 }
