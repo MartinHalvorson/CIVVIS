@@ -2131,6 +2131,33 @@ A rule for routes to allies, dealt in the same games, won 1.0 (z 0.7) and was le
 rule answers where it was measured: the league's rules, ten players or more, level terms, a
 seat on Science.
 
+### And lays its Industrial Zones and Aqueducts out for each other (2026-12-31)
+
+An Industrial Zone earns 2 points from every Aqueduct and Dam beside it, the Craftsmen
+double them and a coal plant pays them again. The league's best players stand two zones
+between two Aqueducts and show 5 to 7 points a zone; ours earned 2.9 on turn 100.
+
+So a seat on Science has its zones, Aqueducts and Dams ordered on the plots of the city
+where they pay each other most, what could still be built counted
+(`src/game/adjacency/zone_layout.rs`), and a city builds the Aqueduct or the Dam once that
+pays within 30 turns and sooner than anything else
+(`advanced/production_first/zone_layout.rs`). It was dealt in the 1,000 games of the
+section above, by a coin of its own:
+
+| | Without | More with the rule | z |
+|---|---:|---:|---:|
+| Wins of 100 | 16.1 | **+4.0** | 2.7 |
+| Production on turn 100 | 528 | +28 | 5.4 |
+| Production on turn 125 | 774 | +42 | 6.2 |
+| Science on turn 125 | 509 | +18 | 2.7 |
+
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 1.6 more
+(error 1.9, z 0.8), with 52 more Production on turn 125 (z 6.0): above 0, as the mark asked,
+but no proof alone. Over all 1,500 maps it won 3.1 more (error 1.2, z 2.6).
+
+Woods cleared into the last ship in the same games won 0.3 (z 0.2) and were left out. The
+rule answers for the same seats as the one above.
+
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
 The rules above and below this section kept an assigned Science or Diplomacy seat on its
