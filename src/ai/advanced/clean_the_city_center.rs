@@ -9,9 +9,10 @@
 //! within three tiles of 32 of the 80 in the first four turns. One build
 //! charge cleans the tile.
 //!
-//! Each contaminated center of ours, the capital first and then the largest,
-//! gets the nearest unit that can clean it. It cleans this turn if it can get
-//! there with movement left. Otherwise it walks up, and accepts one turn's
+//! A live planning seat first reserves centers its crews can clear in place.
+//! Then the capital and the largest remaining centers get the nearest crew.
+//! A crew that can arrive with movement left cleans this turn.
+//! Otherwise it walks up, and accepts one turn's
 //! damage only two tiles or less from the center and only while it survives
 //! it. A unit the host has refused leaves the job to others.
 
@@ -36,7 +37,6 @@ impl AdvancedAi {
         if centers.is_empty() {
             return None;
         }
-        centers.sort_unstable();
         let mut cleaners: Vec<(u32, Pos)> = g
             .player_unit_ids(pid)
             .into_iter()
@@ -49,6 +49,21 @@ impl AdvancedAi {
                 .then_some((id, unit.pos))
             })
             .collect();
+        // At Ravenna a Builder standing in the affected center walked
+        // away, came back, and lost 50 HP before cleaning.
+        // Assign in-place work first so a second crew still gets a distinct
+        // job. Keep the old order among centers that need a walk.
+        let local_first = centers.len() > 1
+            && self.plays_planning_rules()
+            && super::battle_planner::mirrored_board(g, pid);
+        centers.sort_unstable_by_key(|&key| {
+            let (_, _, _, center) = key;
+            let ready = local_first
+                && cleaners
+                    .iter()
+                    .any(|&(id, pos)| pos == center && g.can_clear_contamination(pid, id));
+            (!ready, key)
+        });
         for (_, _, _, center) in centers {
             let nearest = cleaners
                 .iter()
