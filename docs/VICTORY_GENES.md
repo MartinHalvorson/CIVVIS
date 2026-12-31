@@ -2116,6 +2116,10 @@ section above, by a coin of its own:
 | Production on turn 125 | 774 | +42 | 6.2 |
 | Science on turn 125 | 509 | +18 | 2.7 |
 
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 1.6 more
+(error 1.9, z 0.8), with 52 more Production on turn 125 (z 6.0): above 0, as the mark asked,
+but no proof alone. Over all 1,500 maps it won 3.1 more (error 1.2, z 2.6).
+
 Woods cleared into the last ship in the same games won 0.3 (z 0.2) and were left out. The
 rule answers for the same seats as the one above.
 
