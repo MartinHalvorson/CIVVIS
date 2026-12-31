@@ -1,8 +1,8 @@
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 50fe4fe97e..b181fd2ddb 100644
+index 50fe4fe97e..3c739f0e1f 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -1226,7 +1226,75 @@ fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -
+@@ -1226,7 +1226,134 @@ fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -
      }
  }
  
@@ -20,7 +20,12 @@ index 50fe4fe97e..b181fd2ddb 100644
 +            let keys: BTreeSet<&String> = x.keys().chain(y.keys()).collect();
 +            for key in keys {
 +                let none = Value::Null;
-+                rate_diag_diff(&format!("{path}/{key}"), x.get(key).unwrap_or(&none), y.get(key).unwrap_or(&none), out);
++                rate_diag_diff(
++                    &format!("{path}/{key}"),
++                    x.get(key).unwrap_or(&none),
++                    y.get(key).unwrap_or(&none),
++                    out,
++                );
 +            }
 +        }
 +        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
@@ -46,7 +51,8 @@ index 50fe4fe97e..b181fd2ddb 100644
 +
 +    #[inline(never)]
 +    fn rate_diag_tell(&self, pid: usize) {
-+        let entries: Vec<PerCityYieldRecord> = self.query_memo.public_city_rates.borrow().entries[pid]
++        let entries: Vec<PerCityYieldRecord> = self.query_memo.public_city_rates.borrow().entries
++            [pid]
 +            .as_ref()
 +            .map(|entry| entry.per_city.to_vec())
 +            .unwrap_or_default();
@@ -62,10 +68,63 @@ index 50fe4fe97e..b181fd2ddb 100644
 +                eprintln!("DIAG no board");
 +                return;
 +            };
-+            eprintln!("DIAG stored by {by} on turn {} now {} current {} then {}", then.turn, self.turn, self.current, then.current);
-+            let (a, b) = (serde_json::to_value(then).unwrap(), serde_json::to_value(self).unwrap());
++            eprintln!(
++                "DIAG stored by {by} on turn {} now {} current {} then {}",
++                then.turn, self.turn, self.current, then.current
++            );
++            let cids: Vec<u32> = self.cities.with_ids_for_owner(pid, |ids| ids.to_vec());
++            for cid in cids {
++                let tell = |board: &Game| {
++                    let mut notes = super::notes::CityNotes::default();
++                    let all = board.city_yields_noted(cid, None, true, &mut notes);
++                    let sums: Vec<String> = [&notes.flat, &notes.percent, &notes.after]
++                        .into_iter()
++                        .flatten()
++                        .map(|line| format!("{line:?}"))
++                        .collect();
++                    (
++                        format!("{all:?}"),
++                        sums,
++                        format!("{:?}", board.city_citizen_plan(cid)),
++                    )
++                };
++                let (one, two) = (tell(then), tell(self));
++                if one == two {
++                    eprintln!("DIAG city {cid} the same on both boards: {}", one.0);
++                } else {
++                    eprintln!("DIAG city {cid} then {} now {}", one.0, two.0);
++                    for line in one.1.iter().filter(|line| !two.1.contains(line)) {
++                        eprintln!("DIAG  only then {line}");
++                    }
++                    for line in two.1.iter().filter(|line| !one.1.contains(line)) {
++                        eprintln!("DIAG  only now {line}");
++                    }
++                    eprintln!("DIAG  plan then {}", one.2);
++                    eprintln!("DIAG  plan now {}", two.2);
++                }
++            }
++            for (id, was) in then.units.iter() {
++                match self.units.get(id) {
++                    None => eprintln!(
++                        "DIAG unit {id} {} of {} at {:?} is gone",
++                        was.kind, was.owner, was.pos
++                    ),
++                    Some(is) if is.pos != was.pos => eprintln!(
++                        "DIAG unit {id} {} of {} from {:?} to {:?}",
++                        was.kind, was.owner, was.pos, is.pos
++                    ),
++                    _ => {}
++                }
++            }
++            let (a, b) = (
++                serde_json::to_value(then).unwrap(),
++                serde_json::to_value(self).unwrap(),
++            );
 +            let (a, b) = (a.as_object().unwrap(), b.as_object().unwrap());
 +            for (key, before) in a {
++                if key == "units" || key == "unit_move_trails" {
++                    continue;
++                }
 +                let mut out = Vec::new();
 +                rate_diag_diff(key, before, &b[key], &mut out);
 +                for line in out {
@@ -78,7 +137,7 @@ index 50fe4fe97e..b181fd2ddb 100644
      /// `rules` plus the synthetic unknown terrain the decision view needs.
      /// Every seat builds a view every turn, and adding that one terrain to a
      /// private copy deep-cloned the whole ruleset each time. Changed rules are
-@@ -2813,6 +2881,7 @@ impl Game {
+@@ -2813,6 +2940,7 @@ impl Game {
          own_cities: &[u32],
          own_yields: &[crate::rules::Yields],
      ) {
@@ -86,17 +145,19 @@ index 50fe4fe97e..b181fd2ddb 100644
          let amenities = self.capture_memo_amenities(pid, own_cities);
          let lux_ref = lux_opt.or_else(|| amenities.as_ref().map(|(_, l)| l));
          let per_city: Vec<PerCityYieldRecord> = own_cities
-@@ -2879,6 +2948,9 @@ impl Game {
+@@ -2879,6 +3007,11 @@ impl Game {
              if let Some(cached) = cached {
                  if public_rate_audit_enabled() {
                      let fresh = self.public_science_and_culture(other);
-+                    if (cached.0.to_bits(), cached.1.to_bits()) != (fresh.0.to_bits(), fresh.1.to_bits()) {
++                    if (cached.0.to_bits(), cached.1.to_bits())
++                        != (fresh.0.to_bits(), fresh.1.to_bits())
++                    {
 +                        self.rate_diag_tell(other);
 +                    }
                      assert_eq!(
                          (cached.0.to_bits(), cached.1.to_bits()),
                          (fresh.0.to_bits(), fresh.1.to_bits()),
-@@ -2905,6 +2977,7 @@ impl Game {
+@@ -2905,6 +3038,7 @@ impl Game {
              culture += y.culture;
          }
          (science, culture) = self.with_empire_percent(other, science, culture);
