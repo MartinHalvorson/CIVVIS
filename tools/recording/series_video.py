@@ -23,6 +23,7 @@ import base64
 import csv
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -916,7 +917,8 @@ def inferred(events: list[tuple[float, int, dict]], count: int, wonders: set[str
 class Story:
     """Every player's numbers turn by turn, and the events between two recaps."""
 
-    KEYS = ("score", "science", "culture", "mil", "city", "techs", "tourists", "needed", "launches", "converted", "religionTarget", "capitals", "prod")
+    KEYS = ("score", "science", "culture", "mil", "city", "techs", "civics", "tourists", "needed", "cultureTurns",
+            "launches", "launched", "distance", "goal", "speed", "faiths", "converted", "religionTarget", "capitals", "prod")
 
     def __init__(self, sides: dict[int, str]):
         self.sides = sides
@@ -941,27 +943,52 @@ class Story:
         return {"kind": "recap", "turn": turn, "since": since, "trends": trends,
                 "ranking": [{"id": p, "name": rows[p]["name"], "side": self.sides[p], "score": rows[p]["score"], "gone": rows[p]["gone"],
                              "met": rows[p]["met"], "colors": rows[p]["colors"], "moved": was.index(p) - now.index(p) if since and before < at else 0} for p in now],
-                "races": self.races(at), "events": told(news, since, turn, hero=hero), "count": tally(news, since, turn)}
+                "races": self.races(at, final=hero is not None), "events": told(news, since, turn, hero=hero), "count": tally(news, since, turn)}
 
-    def races(self, turn: int) -> list[dict]:
-        """Who is ahead on the way to each victory."""
-        rows = {p: r for p, r in self.turns[turn].items() if r["met"] and not r["gone"]}
+    def races(self, turn: int, *, final=False) -> list[dict]:
+        """Use the same measures and tie breaks as the on-screen victory tracker."""
+        def ratio(n, goal):
+            return n / goal if n is not None and goal and goal > 0 else None
 
-        def best(key):
-            ranked = sorted((p for p in rows if rows[p].get(key) is not None), key=lambda p: (-rows[p][key], p))
-            return ranked[0] if ranked and rows[ranked[0]][key] else None
+        rows = {}
+        for p, r in self.turns[turn].items():
+            if r["gone"] or not r["met"]:
+                continue
+            rows[p] = {**r, "stage": 4 if r["launched"] or (r["distance"] or 0) > 0 else r["launches"],
+                       "flight": ratio(r["distance"], r["goal"]), "visits": ratio(r["tourists"], r["needed"]),
+                       "religion": ratio(r["converted"], r["religionTarget"])}
+
+        def best(key, *ties):
+            def rank(p):
+                return (*(-1 if rows[p][k] is None else rows[p][k] for k in (key, *ties)), -p)
+            return max((p for p in rows if rows[p][key]), key=rank, default=None)
+
         out = []
-        p = best("launches")
+        p = best("stage", "flight", "techs", "science")
         if p is not None:
-            out.append(("SCIENCE", p, f"{rows[p]['launches']} of 4 launches"))
-        elif (p := best("techs")) is not None:
+            r = rows[p]
+            text = f"{r['launches']} of 4 launches" if r["launches"] else "Expedition launched"
+            if r["stage"] == 4 and r["flight"] is not None:
+                text = f"{round(r['distance'])}/{round(r['goal'])} ly"
+                if r["speed"] is not None:
+                    text += f"  +{round(r['speed'])} ly/t"
+            out.append(("SCIENCE", p, text))
+        elif (p := best("techs", "science")) is not None:
             out.append(("SCIENCE", p, f"{rows[p]['techs']} technologies"))
-        p = max((q for q in rows if rows[q]["tourists"] and rows[q]["needed"]), key=lambda q: rows[q]["tourists"] / rows[q]["needed"], default=None)
+        p = best("visits", "tourists", "civics", "culture")
         if p is not None:
-            out.append(("CULTURE", p, f"{round(rows[p]['tourists'])} of {round(rows[p]['needed'])} tourists"))
-        if (p := best("converted")) is not None:
-            out.append(("RELIGION", p, f"{rows[p]['converted']} of {rows[p]['religionTarget']} civilizations"))
-        p = best("capitals")
+            r = rows[p]
+            text = f"{round(r['tourists'])}/{round(r['needed'])} tourists"
+            if not final and 0 < (r["cultureTurns"] or 0) < 100:
+                text += f"  ~{math.ceil(r['cultureTurns'])}t"
+            out.append(("CULTURE", p, text))
+        elif (p := best("civics", "culture")) is not None:
+            out.append(("CULTURE", p, f"{rows[p]['civics']} civics"))
+        if (p := best("religion", "faiths")) is not None:
+            r = rows[p]
+            cities = "" if r["faiths"] is None else f"{r['faiths']} cities  "
+            out.append(("RELIGION", p, f"{cities}{r['converted']}/{r['religionTarget']} civs"))
+        p = best("capitals", "city", "mil")
         if p is not None and rows[p]["capitals"] > 1:
             out.append(("DOMINATION", p, f"{rows[p]['capitals']} of {len(self.turns[turn])} capitals"))
         elif (p := best("mil")) is not None:
@@ -1208,7 +1235,9 @@ def draw_recaps(folder: Path, recaps: list[tuple[float, dict]]) -> list[tuple[fl
     out, page = [], Page("series_cards.html")
     try:
         for at, card in recaps:
-            picture = folder / f"recap-{card['turn']}.jpg"
+            # A victory on a recap turn needs both pictures, at different times.
+            prefix = "recap-final" if card.get("over") else "recap"
+            picture = folder / f"{prefix}-{card['turn']}.jpg"
             page.draw(card, picture)
             out.append((at, {"still": str(picture), "from": 0, "to": CARD_SECONDS["recap"], "panels": []}))
     finally:
@@ -1297,6 +1326,26 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
     return "\n".join(lines)
 
 
+def editions(table: Table, args, out: Path) -> list[tuple[bool, str, Path]]:
+    """Choose the requested cuts. Check both movies and their notes before writing either."""
+    jobs = []
+    for short in (False, True):
+        if args.only and args.only != ("highlights" if short else "full"):
+            continue
+        if short and (not table.won or args.minutes):
+            continue
+        title = table.title(args.series, args.game, short=short)
+        path = out / f"{title}{' (first minutes)' if args.minutes else ''}.mp4"
+        if not args.minutes:
+            for old in (path, path.with_suffix(".txt")):
+                if old.exists():
+                    raise SystemExit(f"{old} is there already: move it away to make it again")
+        jobs.append((short, title, path))
+    if not jobs:
+        raise SystemExit("highlights need a finished game without --minutes")
+    return jobs
+
+
 def main() -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("tags", nargs="+", metavar="TAG")
@@ -1338,9 +1387,7 @@ def main() -> int:
         say("Showing orders during intermittent filming on turns", *interruptions)
     work = args.films / tags[0] / "video"
     out = work if args.minutes else args.out or Path.home() / "Desktop" / f"Series {args.series}"
-    video = out / f"{title}{' (first minutes)' if args.minutes else ''}.mp4"
-    if video.exists() and not args.minutes:
-        raise SystemExit(f"{video} is there already: move it away to make it again")
+    jobs = editions(table, args, out)
     seconds = sum(b - a for a, b in spans)
     need = 3e9 + 2 * seconds * MBPS * 1e6 / 8                        # the panels, and the video with room to spare
     if shutil.disk_usage(args.films).free < need:
@@ -1374,12 +1421,15 @@ def main() -> int:
     about = {"series": args.series, "game": args.game, "speed": table.speed, "ffa": table.ffa, "diplomatic": not table.no_diplomacy, "turns": table.turns}
 
     steps, panels, first_at, began = dict(boards(events)), [], {}, time.time()
+    hold_turns = {}
     moments = sorted(steps.keys() | changes.keys() | brief.keys() | turns.keys() | rounds)
     page = Page()
     try:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
             page.draw({**common, "score": args.score, **shot}, path)
+            if shot.get("orders") or shot.get("notices"):
+                hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
         waiting = set(table.seats)                                   # the first picture has every CIVVIS seat's board
         orders = notices = mind = None
@@ -1440,22 +1490,20 @@ def main() -> int:
             found.append((video_time(made, table.won["at"]), "The finish"))
         return found
 
+    # A viewer can start with either cut. Keep the same series record, settings,
+    # complete starting lineup and result. Only the gameplay selection changes.
     saved = []
-    if args.only != "highlights":
-        made = opening + with_cards(pieces(halved(spans, [at for at, _ in recaps]), reels, panels, gaps), recaps) + whole + closing
-        chapters = chaptered(marks(made), [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")])
-        done = mix(work, made, video, MBPS)
-        video.with_suffix(".txt").write_text(describe(title, args, table, board, chapters, after, interruptions), encoding="utf-8")
+    intro = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
+    for short, heading, video in jobs:
+        shown = highlights(begins, actions, board.news, spans) if short else spans
+        play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
+        made = opening + with_cards(play, recaps) + whole + closing
+        chapters = chaptered(marks(made), intro)
+        done = mix(work, made, video, 2 * MBPS if short else MBPS)
+        holds = sorted({t for piece in play for _, picture, *_ in piece["panels"] for t in hold_turns.get(picture, ())})
+        notes = describe(heading, args, table, board, chapters, after, holds if short else interruptions, short=short)
+        video.with_suffix(".txt").write_text(notes, encoding="utf-8")
         saved.append((video, sum(piece["to"] - piece["from"] for piece in made), done))
-    if table.won and args.only != "full" and not args.minutes:
-        # Its name starts differently, so that a game still has one full video under its title.
-        heading = table.title(args.series, args.game, short=True)
-        best = highlights(begins, actions, board.news, spans)
-        made = [opening[0], opening[-1]] + with_cards(pieces(halved(best, [at for at, _ in recaps]), reels, panels, gaps), recaps) + whole + closing
-        done = mix(work, made, out / f"{heading}.mp4", 2 * MBPS)
-        chapters = chaptered(marks(made), [(0.0, "Series record and lineup")])
-        (out / f"{heading}.txt").write_text(describe(heading, args, table, board, chapters, after, short=True), encoding="utf-8")
-        saved.insert(0, (out / f"{heading}.mp4", sum(piece["to"] - piece["from"] for piece in made), done))
     if not args.keep and not args.minutes:
         shutil.rmtree(work)
     for path, length, done in saved:
