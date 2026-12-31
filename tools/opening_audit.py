@@ -5,7 +5,7 @@
 difficulty, the rivals, our own bonus and the victories that are open. Each choice
 was right when it was measured, and several went out of date within days, once by
 a factor of four (docs/VICTORY_GENES.md). This plays a lobby again: our seat as it
-chooses for itself, and dealt each open victory, all on the same maps.
+chooses for itself, and dealt each open victory but conquest, all on the same maps.
 
   python3 tools/opening_audit.py play 4p,deity,firaxis,no-diplomatic \\
       10p,prince,rhai --games 150 --seed 900000000 --out ~/openings
@@ -14,6 +14,8 @@ chooses for itself, and dealt each open victory, all on the same maps.
 A lobby is `<players>p,<difficulty>,<firaxis|rhai>`, then `no-<victory>` for each
 one that is closed and `bonus-<1..6>` for a cheat level of our own seat. `--hosted`
 plays on GitHub's runners at this checkout's commit, which must be pushed.
+
+`--dealt religious` plays one question on more maps: the seat's own choice against it.
 
 `read` marks a victory that beats the seat's own choice at |z| >= 3. Play the same
 lobby from another seed, into another folder, before the rule is changed: the best
@@ -86,9 +88,9 @@ class Lobby(NamedTuple):
         extras = [f"no-{victory}" for victory in self.closed] + ([f"bonus-{self.bonus}"] if self.bonus else [])
         return ",".join([f"{self.players}p", self.difficulty, self.rivals, *extras])
 
-    def arms(self) -> list[str]:
-        """The seat's own choice, then every victory it could be dealt."""
-        return [FREE, *(victory for victory in LANES if victory not in self.closed)]
+    def arms(self, dealt: Sequence[str] = tuple(LANES)) -> list[str]:
+        """The seat's own choice, then every victory of `dealt` that is open."""
+        return [FREE, *(victory for victory in dealt if victory not in self.closed)]
 
 
 def run_args(lobby: Lobby, arm: str, games: int, seed: int, out: Path) -> list[str]:
@@ -196,7 +198,7 @@ def play(args: argparse.Namespace) -> None:
     out = args.out.expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
     runs = [run_args(lobby, arm, args.games, args.seed, out / f"{lobby}--{arm}.jsonl")
-            for lobby in lobbies for arm in lobby.arms()]
+            for lobby in lobbies for arm in lobby.arms(args.dealt)]
     if args.dry_run:
         print("\n".join(shlex.join(run) for run in runs))
         return
@@ -215,6 +217,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     player = sub.add_parser("play", help="play each open victory and the seat's own choice")
     player.add_argument("lobby", nargs="+")
+    player.add_argument("--dealt", nargs="+", choices=tuple(LANES), default=tuple(LANES), metavar="VICTORY",
+                        help="deal the seat only these (default: every open one but conquest)")
     player.add_argument("--games", type=int, default=150, help="maps for each victory (default 150)")
     player.add_argument("--seed", type=int, required=True, help="the first map; take maps nobody has used")
     player.add_argument("--out", type=Path, required=True)

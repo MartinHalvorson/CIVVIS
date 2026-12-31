@@ -37,6 +37,10 @@ class Lobbies(unittest.TestCase):
         lobby = audit.Lobby.parse("6p,deity,rhai,no-diplomatic,no-religious")
         self.assertEqual(lobby.arms(), ["free", "science", "culture"])
 
+    def test_one_question_is_played_against_the_seats_own_choice(self) -> None:
+        lobby = audit.Lobby.parse("6p,deity,rhai,no-diplomatic")
+        self.assertEqual(lobby.arms(["religious", "diplomatic"]), ["free", "religious"])
+
 
 class Runs(unittest.TestCase):
     def run_of(self, text: str, arm: str) -> list[str]:
