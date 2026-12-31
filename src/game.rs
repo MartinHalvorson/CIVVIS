@@ -9038,33 +9038,35 @@ pub fn is_agent_note(key: &str) -> bool {
 }
 
 /// Timed production after a city capture, from the throne or BBG Macedon.
-const RULE_HOT_CONQUEST: u16 = 1 << 0;
-const RULE_HOT_GP_OIL: u16 = 1 << 1;
-const RULE_HOT_INQUISITION: u16 = 1 << 2;
-const RULE_HOT_FUTURE_TECH: u16 = 1 << 3;
-const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
-const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
-const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
-const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
+const RULE_HOT_CONQUEST: u32 = 1 << 0;
+const RULE_HOT_GP_OIL: u32 = 1 << 1;
+const RULE_HOT_INQUISITION: u32 = 1 << 2;
+const RULE_HOT_FUTURE_TECH: u32 = 1 << 3;
+const RULE_HOT_GP_LIBRARY: u32 = 1 << 4;
+const RULE_HOT_GP_UNIVERSITY: u32 = 1 << 5;
+const RULE_HOT_GP_RESEARCH_LAB: u32 = 1 << 6;
+const RULE_HOT_GP_WORKSHOP: u32 = 1 << 7;
 /// Rockefeller, Raja Todar Mal and Ibn Fadlan, by where a route goes.
-const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
-const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
-const RULE_HOT_TRADING_POST: u16 = 1 << 10;
-const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
-const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+const RULE_HOT_GP_ROUTE: u32 = 1 << 8;
+const RULE_HOT_EMERG_ROUTE: u32 = 1 << 9;
+const RULE_HOT_TRADING_POST: u32 = 1 << 10;
+const RULE_HOT_GREAT_WORK: u32 = 1 << 11;
+const RULE_HOT_GP_FACTORY: u32 = 1 << 12;
 /// Leif Erikson and Rajendra Chola, whose effects ships ask about each time
 /// they move, look around or fight.
-const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
+const RULE_HOT_GP_SEAFARER: u32 = 1 << 13;
 /// The ten turns after a war of Cyrus, Chandragupta, Robert or Curtin began.
-const RULE_HOT_LEADER_WAR: u16 = 1 << 14;
+const RULE_HOT_LEADER_WAR: u32 = 1 << 14;
 /// Abu al-Qasim al-Zahrawi, whom every wounded unit asks about.
-const RULE_HOT_GP_HEALER: u16 = 1 << 15;
-const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
+const RULE_HOT_GP_HEALER: u32 = 1 << 15;
+/// A Terrestrial Laser Station, which every city's demand for Power asks about.
+const RULE_HOT_GROUND_LASER: u32 = 1 << 16;
+const RULE_HOT_GP_BUILDING_YIELD_MASK: u32 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
     | RULE_HOT_GP_WORKSHOP
     | RULE_HOT_GP_FACTORY;
-const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_CONQUEST
+const RULE_HOT_YIELD_MASK: u32 = RULE_HOT_CONQUEST
     | RULE_HOT_GP_BUILDING_YIELD_MASK
     | RULE_HOT_GP_ROUTE
     | RULE_HOT_EMERG_ROUTE
@@ -9073,7 +9075,7 @@ const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_CONQUEST
     | RULE_HOT_LEADER_WAR;
 
 #[inline]
-fn rule_hot_bit(key: &str) -> u16 {
+fn rule_hot_bit(key: &str) -> u32 {
     let bytes = key.as_bytes();
     match bytes.first().copied() {
         Some(b'w') if key == "warlords_throne_until" => RULE_HOT_CONQUEST,
@@ -9081,6 +9083,7 @@ fn rule_hot_bit(key: &str) -> u16 {
         Some(b'i') if key == "inquisition" => RULE_HOT_INQUISITION,
         Some(b'l') if key.starts_with("leader_war_") => RULE_HOT_LEADER_WAR,
         Some(b'e') if key == "emergency_city_state_route_gold" => RULE_HOT_EMERG_ROUTE,
+        Some(b'p') if key == "project:terrestrial_laser_station" => RULE_HOT_GROUND_LASER,
         Some(b't') => {
             if bytes.starts_with(b"trading_post_city:") {
                 RULE_HOT_TRADING_POST
@@ -9134,7 +9137,7 @@ fn rule_hot_bit(key: &str) -> u16 {
 pub struct Counters {
     rules: Arc<BTreeMap<String, i64>>,
     notes: Arc<BTreeMap<String, i64>>,
-    rule_hot_mask: u16,
+    rule_hot_mask: u32,
 }
 
 impl PartialEq for Counters {
