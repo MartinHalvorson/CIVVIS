@@ -518,6 +518,42 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out["cw2"], out["cw1"])
         self.assertEqual(out["aw2"], out["aw1"])
 
+    def test_the_action_corner_is_measured_only_while_no_height_is_published(self):
+        script = (
+            "let reads = 0, height = 120, framed = true;\n"
+            "const bag = {}, area = {style: {getPropertyValue: k => bag[k] || '', setProperty(k, v) { bag[k] = v; }}};\n"
+            "const panel = {style: {}, hidden: false, getBoundingClientRect() { reads++; return {height}; }};\n"
+            "const document = {getElementById: id => id === 'maparea' ? area : null};\n"
+            "const getComputedStyle = () => ({display: 'block'}), civ6Frame = () => framed;\n"
+            + function("app.js", "setCssProp") + "\n"
+            + function("app.js", "publishSoloHeight") + "\n"
+            + statement("app.js", "let cornersWatched = ") + "\n"
+            + function("app.js", "publishActionHeight") + "\n"
+            "const said = () => [reads, bag['--solo-action-height']], out = {};\n"
+            "publishActionHeight(panel); height = 150; publishActionHeight(panel); out.unwatched = said();\n"
+            "cornersWatched = true; height = 180;\n"
+            "for (let i = 0; i < 4; i++) publishActionHeight(panel);\n"
+            "out.watched = said();\n"
+            # The watcher's own call, which measures whatever is published.
+            "publishSoloHeight(panel, '--solo-action-height'); out.resized = said();\n"
+            # The frame is left, which publishes nothing at all, and come back to.
+            "framed = false; publishSoloHeight(panel, '--solo-action-height'); out.left = said();\n"
+            "framed = true; publishActionHeight(panel); out.back = said();\n"
+            "console.log(JSON.stringify(out));\n"
+        )
+        self.assertEqual(node(script), {
+            "unwatched": [2, "150px"],
+            "watched": [2, "150px"],
+            "resized": [3, "180px"],
+            "left": [3, "0px"],
+            "back": [4, "180px"],
+        })
+        # The way out of the frame publishes for itself, and the watcher is what `cornersWatched` says.
+        corner = code(function("app.js", "paintActionCorner"))
+        self.assertEqual(corner.count('publishSoloHeight(panel, "--solo-action-height");'), 1)
+        self.assertEqual(corner.count("publishActionHeight(panel);"), 1)
+        self.assertIn("  cornersWatched = !!corner;\n", source("app.js"))
+
     def test_wave13_tabular_fit_holds_and_settle_timer_only_arms_for_stale_roots(self):
         script = (
             "let lean = true, nowMs = 5000, boxReads = 0, fitCalls = 0;\n"
@@ -527,7 +563,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "const responsiveTypeFits = new WeakMap();\n"
             "const responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
             "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
-            "let responsiveTypeFrame = 1, responsiveTypeSettleTimer = 0, timers = [];\n"
+            "const responsiveTypeColumnCells = new Map(); let responsiveTypeReady = true, responsiveTypeFrame = 1, responsiveTypeSettleTimer = 0, timers = [];\n"
             "const setTimeout = (fn, ms) => { timers.push(ms); return timers.length; };\n"
             "const clearTimeout = () => {};\n"
             "const settleResponsiveType = () => {};\n"
@@ -655,7 +691,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "const responsiveTypeFits = new WeakMap();\n"
             "const responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
             "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
-            "let responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
+            "const responsiveTypeColumnCells = new Map(); let responsiveTypeReady = true, responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
             "const setTimeout = () => 1, clearTimeout = () => {}, settleResponsiveType = () => {};\n"
             "const requestAnimationFrame = () => 1;\n"
             "const responsiveFitBox = el => { boxReads++; return el.box; };\n"

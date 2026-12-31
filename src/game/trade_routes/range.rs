@@ -107,8 +107,45 @@ pub(in crate::game) struct TradeReaches {
     to_a_city: Vec<u8>,
     /// [`Game::least_of_use`] of these; empty until asked for.
     least: Vec<[u8; 2]>,
-    /// By player and origin: the range it was worked out for, and the cities.
-    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>,
+    kept: Kept,
+}
+
+/// By player and origin: the range it was worked out for, and the cities. A
+/// copy of the board adds to the same ones until the ground differs.
+#[derive(Clone, Default)]
+struct Kept(Arc<std::sync::Mutex<KeptWays>>);
+
+type KeptWays = crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>;
+
+#[cfg(test)]
+impl TradeReaches {
+    pub(in crate::game) fn searches_kept(&self) -> usize {
+        self.kept.ways().len()
+    }
+}
+
+impl Kept {
+    fn ways(&self) -> std::sync::MutexGuard<'_, KeptWays> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.ways().is_empty()
+    }
+
+    /// Start anew, and leave the others theirs. One that is still empty is
+    /// theirs too: what is found on this ground would be an answer on theirs.
+    fn forget(&mut self) {
+        match Arc::get_mut(&mut self.0) {
+            Some(own) => own
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear(),
+            None => *self = Self::default(),
+        }
+    }
 }
 
 impl Game {
@@ -170,7 +207,7 @@ impl Game {
             kept,
             ..
         } = &mut *reaches;
-        if let Some((of, cities)) = kept.get(&(pid, origin)) {
+        if let Some((of, cities)) = kept.ways().get(&(pid, origin)) {
             if *of == range {
                 return Arc::clone(cities);
             }
@@ -183,8 +220,19 @@ impl Game {
         }
         let cities = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
         let cities = Arc::new(cities);
-        kept.insert((pid, origin), (range, Arc::clone(&cities)));
+        kept.ways()
+            .insert((pid, origin), (range, Arc::clone(&cities)));
         cities
+    }
+
+    /// A copy of this board for looking up routes, which knows the ground and
+    /// shares the searches made on either.
+    pub(in crate::game) fn clone_for_route_searches(&self) -> Self {
+        let mut board = self.speculative_clone();
+        let mut reaches = self.query_memo.trade_reaches.borrow_mut();
+        self.read_trade_ground(&mut reaches);
+        *board.query_memo.trade_reaches.get_mut() = reaches.clone();
+        board
     }
 
     /// The cities `pid` may start a route to from its city `origin`, in order.
@@ -385,7 +433,7 @@ impl Game {
                 }
                 ground[index] = found;
                 least.clear();
-                kept.clear();
+                kept.forget();
             }
         };
         match written {
@@ -411,7 +459,7 @@ impl Game {
                 *trips = lead;
                 to_a_city.clear();
                 least.clear();
-                kept.clear();
+                kept.forget();
             }
             *tunnels = now;
         }

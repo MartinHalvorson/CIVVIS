@@ -6,6 +6,7 @@ use crate::game::amenities::tables::{
 };
 use crate::game::city::placed_districts::{PlacedDistricts, Seat};
 use crate::rules::GovEffects;
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 /// One city, and what several sources of its Housing ask about it.
@@ -13,7 +14,7 @@ struct CityHousing<'g> {
     game: &'g Game,
     city: &'g City,
     tables: &'g AmenityRuleTables,
-    government: GovEffects,
+    government: Cow<'g, GovEffects>,
     districts: &'g PlacedDistricts,
     /// Its specialty districts that work.
     specialties: usize,

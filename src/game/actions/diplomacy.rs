@@ -779,7 +779,7 @@ impl Game {
     /// signed now no longer stands. `DIPLOMACY_DENOUNCE_TIME_LIMIT` and its
     /// like (30, scaled) are the last age at which it still does: a friendship
     /// shows 0 turns left on that turn (`DiplomacyActionView.lua:1511`).
-    pub(in crate::game) fn agreement_end(&self) -> u32 {
+    pub(crate) fn agreement_end(&self) -> u32 {
         self.turn + self.standard_duration(30) + 1
     }
 

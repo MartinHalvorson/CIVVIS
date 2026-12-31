@@ -8178,6 +8178,10 @@ pub struct AdvancedAi {
     /// gene: peace, then a war for cities, then a sprint to the count. See
     /// `advanced/runs_up_the_score.rs`.
     plays_for_points: bool,
+    /// SiegeTheDay's own plan, set by [`AdvancedAi::plan_wars_around_pacts`] and by
+    /// no gene: no friendship or alliance that outlasts the peace it wants. See
+    /// `advanced/friendship_waits_for_the_war.rs`.
+    plans_wars_around_pacts: bool,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
@@ -10324,6 +10328,8 @@ mod friendship_asks_the_embattled;
 /// `friendship-asks-the-neutral`: see
 /// `advanced/friendship_asks_the_neutral.rs`.
 mod friendship_asks_the_neutral;
+/// SiegeTheDay's own plan: see `advanced/friendship_waits_for_the_war.rs`.
+mod friendship_waits_for_the_war;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
 /// `lane-takes-the-weak-neighbour`: see
@@ -13479,15 +13485,15 @@ impl AdvancedAi {
     }
 
     fn victory_focus(&self, g: &Game, pid: usize) -> VictoryFocus {
-        // The lane table and the preferences below read the same empires;
-        // one memo for all of it. See `Game::query_memo`.
-        let _memo = g.query_memo();
         if let Some(target) = self.active_victory_target(g) {
             return VictoryFocus {
                 strategy: target.strategy(),
                 progress: 100,
             };
         }
+        // The lane table and the preferences below read the same empires;
+        // one memo for all of it. See `Game::query_memo`.
+        let _memo = g.query_memo();
         if !self.victory_planning {
             let preferred = if g.players[pid].civ == "Greece" {
                 GrandStrategy::Culture
@@ -23791,7 +23797,7 @@ impl AdvancedAi {
     }
 
     /// The same valuation from a known origin. Where the host has priced this
-    /// exact pair (`Game::observed_route_options` — the shipped chooser's own
+    /// exact pair (`Game::route_offer` — the shipped chooser's own
     /// `CalculateOriginYieldFromPotentialRoute` sum, exported while a route
     /// slot is open), its figure stands in for the model's route yields: the
     /// model cannot see a destination's districts in fog. The premiums on top
@@ -23804,8 +23810,7 @@ impl AdvancedAi {
         city: &crate::game::City,
         strategy: GrandStrategy,
     ) -> f64 {
-        let observed =
-            origin.and_then(|origin| g.observed_route_options.get(&(origin, city.id)).copied());
+        let observed = origin.and_then(|origin| g.route_offer(origin, city.id));
         let yields = observed.unwrap_or_else(|| match origin {
             Some(origin) => g.trade_route_yields_from(pid, origin, city.id),
             None => g.trade_route_yields(pid, city.id),

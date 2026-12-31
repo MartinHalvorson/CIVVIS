@@ -585,13 +585,76 @@ impl<'a> NextBuild<'a> {
             launch if Game::is_space_project(launch) => space && !repeatable,
             _ => !repeatable && !ai.nuclear_project_barred(name),
         };
-        let projects = g.rules.projects.iter();
-        projects
+        let mut research = None;
+        let work = g
+            .rules
+            .projects
+            .iter()
             .filter(|(name, spec)| open(name.as_str(), spec.repeatable))
             .filter_map(|(name, _)| self.if_allowed(Item::Project { project: *name }))
+            .filter(|item| {
+                if let Some(grants) = self.research_before_nuclear_project(item) {
+                    research = Some(grants);
+                    false
+                } else {
+                    true
+                }
+            })
             .map(|item| (g.item_cost_for(pid, &item), format!("{item:?}"), item))
             .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(&b.1)))
-            .map(|(_, _, item)| item)
+            .map(|(_, _, item)| item);
+        // A launch or laser still goes first. The nuclear project can only
+        // start in one city. Once a city has just queued grants in its place,
+        // let the other cities keep their normal priorities.
+        work.or_else(|| {
+            research.filter(|grants| {
+                !g.cities.values().any(|c| {
+                    c.owner == pid && c.queue.first() == Some(grants) && c.production <= 0.0
+                })
+            })
+        })
+    }
+
+    /// Before laser stations unlock, a Science seat can run a shorter
+    /// project to help finish the research. After the Moon Landing this
+    /// applies beyond the Spaceport too. Otherwise a slower city simply
+    /// takes over the same project from the launch city.
+    fn research_before_nuclear_project(&self, item: &Item) -> Option<Item> {
+        let Item::Project { project } = item else {
+            return None;
+        };
+        if !matches!(project.as_str(), "manhattan_project" | "operation_ivy")
+            || self.ai.goal_project != Some("campus_research_grants")
+            || self.ai.exclude_space_race
+            || !self.g.victory_conditions.science
+        {
+            return None;
+        }
+        let (g, pid, cid) = (self.g, self.pid, self.cid);
+        let player = &g.players[pid];
+        let launches = &player.science_projects;
+        if player.techs.contains(&crate::name!("offworld_mission"))
+            || g.item_invested_production(cid, item) > 0.0
+            || g.host_saved_work
+                .get(&cid)
+                .and_then(|saved| saved.get(&Game::production_block_key(item)))
+                .is_some_and(|&work| work > 0.0)
+            || !(g.city_has_district_family(self.city, crate::name!("spaceport"))
+                || launches.contains("launch_moon_landing")
+                || launches.contains("launch_mars_colony")
+                || launches.contains("exoplanet_expedition"))
+        {
+            return None;
+        }
+        let grants = self.if_allowed(Item::Project {
+            project: crate::name!("campus_research_grants"),
+        })?;
+        let turns = |project: &Item| {
+            g.host_production_turns(cid, project).unwrap_or_else(|| {
+                (g.item_cost_for(pid, project) / g.city_yields(cid).production.max(0.5)).ceil()
+            })
+        };
+        (turns(&grants) < turns(item)).then_some(grants)
     }
 
     // ---- Settlers, Builders and Traders

@@ -5,7 +5,7 @@
 > live on [Civ AI Interpretability](https://civvis.ai/charts/civ-ai-interpretability/#int-plans).
 > To play against all 8 CIVVIS strategies inside *Civilization VI*, subscribe to
 > [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> ([Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies))
+> ([Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/#strategies))
 > — normal Civ VI rules (no modded units or balance changes), 100% offline (not
 > an LLM), proven beating Lv 8 Deity with zero AI bonuses.
 

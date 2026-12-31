@@ -263,6 +263,24 @@ do
         return l, (h + ah * y + (ah % 65536) * v + bh * x + (bh % 65536) * u) % 4294967296
     end
     N.mul64 = mul64
+
+    -- A roster usually fits in a byte. Share the first 256 products
+    -- across seats and keep the low byte of the XOR for any byte mask.
+    do
+        local low, high, folded = {}, {}, {}
+        for id = 0, 255 do
+            local l, h = mul64(id, 0, 2135587861, 2654435769)
+            low[id], high[id], folded[id] = l, h, N.masked_xor(255, l, h)
+        end
+        function N.roster_slot(id, mask)
+            if id < 256 and mask < 256 then
+                return low[id], high[id], O[mask * 256 + folded[id]]
+            end
+            local l, h = mul64(id, 0, 2135587861, 2654435769)
+            return l, h, N.masked_xor(mask, l, h)
+        end
+    end
+
     function N.shl64(l, h, n)
         n = n % 64
         if n >= 32 then return 0, l * P[n - 32] % 4294967296 end
@@ -412,16 +430,28 @@ do
         return x, e
     end
     -- To single precision: half to even, subnormals and overflow included.
-    -- Adding and taking off a power of two rounds at the wanted bit.
     local LIMIT = 2 ^ 128
     local function f32(x)
         -- Combat forecasts mostly use small multiples of 1/256. Here
         -- x*256 is an integer of magnitude at most 2^24, so x is already
         -- exact at single precision. Returning x also preserves -0.
-        if x >= -65536 and x <= 65536 and x % 0.00390625 == 0 then return x end
+        if x % 0.00390625 == 0 and x >= -65536 and x <= 65536 then return x end
+        -- Within the ordinary range Veltkamp's splitting gives a nearest
+        -- single without a call: 2^29+1 leaves 24 of the 53 bits. Only
+        -- halfway between two it may take the odd one. Then the point as far
+        -- on the other side of x is a single as well, and x goes on below.
+        if x > 1e-37 and x < 1e38 or x < -1e-37 and x > -1e38 then
+            local c = x * 536870913
+            local near = c - (c - x)
+            if near == x then return x end
+            local other = x + (x - near)
+            c = other * 536870913
+            if c - (c - other) ~= other then return near end
+        end
         if x ~= x then return x end
         local a = abs(x)
         if a >= LIMIT then return x < 0 and -huge or huge end
+        -- Adding and taking off a power of two rounds at the wanted bit.
         local _, e = frexp(a)
         local bias = 2 ^ ((e > -126 and e or -125) + 28)
         a = (a + bias) - bias
@@ -437,16 +467,20 @@ do
         local fraction, e = frexp(a)
         return sign + (e + 125) * 8388608 + fraction * 16777216
     end
+    -- By sign and exponent, for every ordinary single.
+    local singles = {}
+    for e = 1, 510 do
+        singles[e] = e % 256 < 255 and e ~= 256 and (e < 256 and 2 ^ (e - 150) or -2 ^ (e - 406))
+    end
     function N.f32_bits(x)
-        local sign = x >= 2147483648
-        if sign then x = x - 2147483648 end
+        if x == 0 then return 0 end
         local m = x % 8388608
-        local e = (x - m) / 8388608
+        local s = singles[(x - m) / 8388608]
+        if s then return (m + 8388608) * s end
         local v
-        if e == 0 then v = m * 2 ^ -149
-        elseif e == 255 then v = m == 0 and huge or 0 / 0
-        else v = (m + 8388608) * 2 ^ (e - 150) end
-        if sign then return -v end
+        if x % 2147483648 < 8388608 then v = m * 2 ^ -149
+        else v = m == 0 and huge or 0 / 0 end
+        if x >= 2147483648 then return -v end
         return v
     end
     -- By sign and exponent, for every ordinary number.
@@ -494,7 +528,7 @@ do
         local l = x % 4294967296
         return l, sign + (x - l) / 4294967296
     end
-    -- Keep by_high (hL, read on every f64.load) at 257/512 slots (50.2% load
+    -- Keep by_high (hL, read on every f64.load) at 259/512 slots (50.6% load
     -- factor, 16 KB L1D); extend high_of's contiguous array part to 1..1024
     -- (keeping its hash part empty / dummynode) so f64.store skips frexp on
     -- 1..1024 without adding hash probes on non-integer doubles.
@@ -506,6 +540,8 @@ do
         local _, high = N.bits64(x)
         high_of[x] = high
     end
+    -- What a search for the best starts from.
+    by_high[2146435072], by_high[4293918720] = huge, -huge
 
     -- Between integers and floats
 
