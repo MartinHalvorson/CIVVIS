@@ -89,6 +89,7 @@ mod odd_rows;
 mod plot_index;
 mod previewed_cards;
 mod products;
+mod royal_society;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
 pub use products::product_resource;
@@ -492,6 +493,7 @@ pub struct Snapshot {
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
     retirements: military_retirements::Retirements,
+    contributions: Vec<royal_society::Contribution>,
     // Plot names temporarily missing from a captured city on this turn.
     transfers: Vec<captured_wonders::Transfer>,
 }
@@ -785,6 +787,11 @@ pub fn snapshot_from_events_at(
         snapshot.confirm_transfers(&raw, start, board_turn, frame);
         snapshot.retirements = military_retirements::read(&raw, start, end, board_turn);
         let board = &raw.as_bytes()[start..end];
+        if memchr::memmem::find(board, b"\"BUILDING_GOV_SCIENCE\"").is_some()
+            || memchr::memmem::find(board, b"\"BUILDING_ROYAL_SOCIETY\"").is_some()
+        {
+            snapshot.contributions = royal_society::read(&raw, start, end, board_turn);
+        }
         if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
@@ -8923,6 +8930,7 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     band_closed_hosts::apply(ctx.game, ctx.snapshot, ctx.state);
     band_concert_history::apply(ctx);
     military_retirements::apply(ctx);
+    royal_society::apply(ctx);
 }
 
 /// The derived net income, and the treasury reading the next call differences
