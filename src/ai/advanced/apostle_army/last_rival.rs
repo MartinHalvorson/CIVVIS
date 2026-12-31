@@ -123,9 +123,8 @@ impl AdvancedAi {
         } else {
             wave >= BREAKTHROUGH_WAVE_MIN && wave as u32 >= PRESS_COVER * asked
         };
-        // TRIAL, not for merging: a wave for the cheapest city is enough.
-        let next = open.first().map_or(u32::MAX, |(charges, _)| *charges);
-        let ready = ready || wave as u32 >= PRESS_COVER.saturating_mul(next);
+        // TRIAL, not for merging: the last rival's soldiers never hold the corps up.
+        let ready = ready || wave > 0;
         ready.then_some(rival)
     }
 }
