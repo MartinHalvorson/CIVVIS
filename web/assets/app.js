@@ -27015,8 +27015,8 @@ function victoryTrackerStats(victory, metric) {
     if (!expeditionLaunched(metric)) return `${metric.projects || 0}/${+metric.project_target || 4}`;
     const rate = expeditionRate(metric);
     if (!rate) return victoryValue(victory, metric);
-    return `${compactStat(metric.distance)}<span class="victory-target">/${compactStat(metric.distance_target)}</span>ly` +
-      ` <span class="victory-rate">${rate}LYpT</span>`;
+    return `<span class="victory-rate">${rate}LYpT</span> ` +
+      `${compactStat(metric.distance)}<span class="victory-target">/${compactStat(metric.distance_target)}</span>ly`;
   }
   const share = victory === "domination" ? victoryCityShare(metric)
     : victory === "religious" ? victoryReligionCityShare(metric) : "";
