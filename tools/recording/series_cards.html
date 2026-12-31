@@ -1,0 +1,182 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CIVVIS series records and draw</title>
+<style>
+* { margin:0 }
+body { background:#06161c; overflow:hidden }
+canvas { display:block; width:1920px; height:1080px }
+</style>
+<canvas width="3840" height="2160"></canvas>
+<script>
+"use strict";
+// The score, the competitors and the rule summary all come from the same draw.
+const ctx = document.querySelector("canvas").getContext("2d");
+const mint = "#64e4ce", gold = "#ffbf71", white = "#f4f5ec", muted = "#a5bdc5";
+const quiet = "#78969f", rule = "#324852", ink = "#06161c", left = 104, right = 1816;
+const sides = ["CIVVIS", "RHAI"], colors = [mint, gold];
+
+function text(x, y, label, size, color=white, weight=600, align="center", width=1700) {
+  ctx.font = weight+' '+size+'px "Avenir Next","Helvetica Neue",Arial,sans-serif';
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(label), x, y, width);
+}
+function line(x, y, end, color=rule, height=1.5) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, end-x, height);
+}
+function background() {
+  const base = ctx.createLinearGradient(0, 0, 1920, 1130);
+  base.addColorStop(0, "#07232d");
+  base.addColorStop(.56, "#08141d");
+  base.addColorStop(1, "#050d15");
+  ctx.fillStyle = base;
+  ctx.fillRect(0,0,1920,1080);
+  for (const [x, shade] of [[110,"#00555066"], [1810,"#60341355"]]) {
+    const light = ctx.createRadialGradient(x,310,0,x,310,700);
+    light.addColorStop(0,shade);
+    light.addColorStop(1,"#00000000");
+    ctx.fillStyle=light;
+    ctx.fillRect(0,0,1920,1080);
+    for (let j=-1;j<13;j++) for(let i=0;i<4;i++) {
+      const a = x<960 ? 23+i*84 : 1897-i*84, b = 44+(j+(i%2)*.5)*56*Math.sqrt(3);
+      ctx.strokeStyle = "rgba(181,207,221," + .044*(1-i/4)*Math.max(0,1-Math.abs(340-b)/630) + ")";
+      ctx.beginPath();
+      for(let k=0;k<6;k++) ctx.lineTo(a+56*Math.cos(k*Math.PI/3),b+56*Math.sin(k*Math.PI/3));
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+}
+function header(d) {
+  text(left,75,"CIVVIS",43,white,900,"left");
+  text(278,75,"/   CIV 6 "+(d.ffa?"FREE-FOR-ALL":"HOT SEAT"),30,muted,600,"left",392);
+  text(705,75,d.speed.toUpperCase()+"   /   DIPLOMATIC VICTORY "+(d.diplomatic?"ON":"OFF"),26,muted,600,"left",622);
+  text(right,75,"SERIES "+d.series+"   GAME "+d.game,38,white,800,"right",442);
+  line(left,115,right);
+  line(left,114,194,mint,4);
+  line(right-90,114,right,gold,4);
+}
+function level(d,i) {
+  const [n, label] = d.levels[i];
+  const extra = i===0 ? "no bonuses" : n>4 ? "with bonuses" : "no difficulty bonus";
+  return "Lv "+n+" "+label+"  ·  "+extra;
+}
+function score(d) {
+  const rec=d.record, closing=d.kind==="after";
+  text(960,174,"MOD WINS "+(closing?"AFTER":"BEFORE")+" THIS GAME",33,muted,700);
+  for (let i=0;i<2;i++) {
+    const x = i ? right-12 : left+12, align = i ? "right" : "left";
+    text(x,300,sides[i],105,colors[i],900,align,442);
+    text(x,372,level(d,i),28,muted,700,align,570);
+    text(i?1160:760,295,d.score[i],178,white,900,"center",306);
+    if (!closing) {
+      const civs=d.roster.filter(r=>r.side===sides[i]).map(r=>r.civ);
+      const split=Math.ceil(civs.length/2);
+      [civs.slice(0,split),civs.slice(split)].forEach((group,k) =>
+        text(x,416+36*k,group.join("  ·  "),29,white,600,align,790));
+    }
+  }
+  line(925,292,995,muted,10);
+  if (closing) text(960,432,d.result,43,colors[sides.indexOf(d.winner)],800,"center",1680);
+  else text(960,429,"•",29,quiet);
+  line(left,486,right);
+  if (!rec) {
+    text(960,672,d.roster.length+" civilizations   ·   "+d.map+"   ·   "+d.turns+" turns",48);
+    text(960,791,"CIVVIS "+d.revision+"     /     RHAI "+d.rival+" Beta",36,muted);
+    return;
+  }
+  const types = ["Religious","Culture","Science","Domination","Score"];
+  if (d.diplomatic || rec.CIVVIS.Diplomatic || rec.RHAI.Diplomatic) types.splice(4,0,"Diplomatic");
+  const rows = [["CIVVIS STRATEGY WINS",mint,rec.agents,Object.keys(d.agents)],
+                ["CIVVIS VICTORY TYPES",mint,rec.CIVVIS,types],
+                ["RHAI VICTORY TYPES",gold,rec.RHAI,types]];
+  rows.forEach(([title,color,values,keys],i)=>{
+    const y=540+105*i, width=(right-520)/keys.length;
+    text(left,y,title,27,color,700,"left",392);
+    for (let j=0;j<keys.length;j++) {
+      const key=keys[j], v=values[key]||0, x=520+(j+.5)*width;
+      ctx.fillStyle=rule;
+      ctx.fillRect(x-width/2,y-25,1.5,50);
+      text(x,y-16,v,43,v?white:quiet,900,"center",width-15);
+      text(x,y+24,i===0?d.agents[key]:key,24,v?white:muted,600,"center",width-16);
+    }
+    line(left,y+52,right);
+  });
+  const order=rec.order.slice(-20), first=rec.order.length-order.length;
+  if (!order.length) {
+    text(left,871,"SERIES OPENER",28,muted,700,"left");
+    text(left,942,"The winning civilization earns one point for its mod.",37,white,600,"left");
+    return;
+  }
+  text(left,855,first?"WINNERS OF THE LAST 20 GAMES":"GAME WINNERS",26,muted,700,"left");
+  text(1500,855,"C   CIVVIS",25,mint,700,"left");
+  text(right,855,"R   RHAI",25,gold,700,"right");
+  const step=Math.min(85,Math.floor((right-left)/order.length)), w=step-8;
+  order.forEach((winner,i)=>{
+    const x=left+i*step;
+    ctx.fillStyle=colors[sides.indexOf(winner)];
+    ctx.beginPath(); ctx.roundRect(x,897,w,63,7); ctx.fill();
+    text(x+w/2,931,winner[0],39,ink,900);
+    text(x+w/2,992,first+i+1,26,muted,700,"center",w);
+  });
+}
+function settings(d) {
+  text(left,210,"Game setup",71,white,800,"left");
+  text(right,216,d.roster.length+" CIVILIZATIONS",34,muted,700,"right");
+  line(left,284,right);
+  const items = [
+    ["MAP",d.map,"RULESET","Gathering Storm"],
+    ["GAME SPEED",d.speed,"TURN LIMIT",d.turns+" turns"],
+    ["FORMAT",d.ffa?"Free-for-all":"Hot Seat","DIPLOMATIC VICTORY",d.diplomatic?"Enabled":"Disabled"]
+  ];
+  items.forEach((pair,i)=>{
+    const y=333+148*i;
+    for(let j=0;j<2;j++) {
+      const x=j?1028:left;
+      text(x,y,pair[j*2],25,muted,700,"left");
+      text(x,y+55,pair[j*2+1],46,white,700,"left",785);
+    }
+    line(left,y+99,right);
+  });
+  sides.forEach((side,i)=>{
+    const x=i?1028:left, count=d.roster.filter(r=>r.side===side).length;
+    text(x,801,count+" × "+side,52,colors[i],800,"left");
+    text(x,879,level(d,i),36,white,600,"left",782);
+    text(x,945,i?"RHAI "+d.rival+" Beta":"CIVVIS build "+d.revision,31,muted,600,"left",782);
+  });
+}
+function lineup(d) {
+  text(left,202,"Starting lineup",65,white,800,"left");
+  text(right,208,d.roster.length+" CIVILIZATIONS   /   "+d.map.toUpperCase(),30,muted,700,"right",836);
+  line(left,272,right);
+  const bySide=sides.map(side=>d.roster.filter(r=>r.side===side));
+  const step=Math.min(160,560/Math.max(...bySide.map(rows=>rows.length)));
+  bySide.forEach((rows,i)=>{
+    const x=i?996:left, end=x+820;
+    text(x,335,(i?"RHAI "+d.rival:"CIVVIS")+"  ·  "+rows.length,39,colors[i],800,"left",415);
+    text(end,335,level(d,i),25,muted,700,"right",398);
+    line(x,380,end,colors[i],3);
+    rows.forEach((r,j)=>{
+      const y=386+(j+.5)*step;
+      text(x+24,y,r.seat,29,muted,700);
+      ctx.beginPath();ctx.arc(x+87,y,21,0,Math.PI*2);
+      ctx.fillStyle=r.colors[0];ctx.fill();ctx.strokeStyle=r.colors[1];ctx.lineWidth=4;ctx.stroke();ctx.lineWidth=1;
+      text(x+136,y-16,r.civ,36,white,800,"left",r.handle?366:653);
+      text(x+136,y+25,r.leader,27,muted,600,"left",653);
+      if(r.handle)text(end,y-15,r.handle,25,mint,700,"right",302);
+      line(x,384+(j+1)*step,end);
+    });
+  });
+  text(left,997,"Numbers show the starting seats. The colors match the game map.",25,muted,600,"left");
+}
+function draw(d) {
+  ctx.setTransform(2,0,0,2,0,0);
+  background();
+  header(d);
+  if (d.kind==="lineup") lineup(d);
+  else if (d.kind==="settings") settings(d);
+  else score(d);
+}
+</script>
