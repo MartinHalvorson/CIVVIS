@@ -38,7 +38,8 @@ def built() -> bytes:
             ["rustc", "--edition", "2021", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown",
              "-C", "target-feature=+simd128", "-C", "opt-level=3", "-C", "panic=abort", "-C", "lto=fat",
              "-C", "strip=symbols", "-C", "link-arg=-zstack-size=4096", "-C", "link-arg=--export=__heap_base",
-             "-o", str(out), str(SOURCE)], check=True)
+             # A panic location in the module should not name the checkout.
+             "-o", str(out), str(SOURCE.relative_to(ROOT))], cwd=ROOT, check=True)
         return out.read_bytes()
 
 
