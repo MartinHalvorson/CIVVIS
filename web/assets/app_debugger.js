@@ -12591,7 +12591,7 @@ const FRONTS_STYLE = `
     #fronts.is-folded { left: auto; width: auto; max-width: calc(100vw - 16px); bottom: var(--fr-sheet-bottom, 8px); }
   }
   @media (max-width: 640px) {
-    html.fronts:has(#fronts:not(.is-folded)) .minimap-frame { visibility: hidden; }
+    html.fronts.fronts-open .minimap-frame { visibility: hidden; }
   }
   @media (min-width: 641px) and (max-width: 900px) and (max-height: 480px) {
     #fronts {
@@ -13271,7 +13271,7 @@ const WORLDSEND_STYLE = `
     body:not(.playing-solo) #worldsend.is-folded { top: auto; bottom: 66px; max-height: none; }
     body:not(.playing-solo) #worldsend:not(.is-folded) { top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100vh - var(--dbg-top, 0px) - 74px); }
     body.playing-solo #worldsend:not(.is-folded) { max-height: calc(100vh - var(--we-top, 10px) - 62px); }
-    html.worldsend:has(#worldsend:not([hidden])) #modeline { visibility: hidden; }
+    html.worldsend.worldsend-open #modeline { visibility: hidden; }
   }
   @media (pointer: coarse) {
     #worldsend button { min-height: 36px; min-width: 36px; padding: 4px 10px; box-sizing: border-box; }
@@ -13370,6 +13370,7 @@ function worldsendDraw() {
   const panel = worldsendPanel;
   if (!panel) return;
   panel.hidden = !state || !MOBIUS_H;
+  document.documentElement.classList.toggle("worldsend-open", !panel.hidden);
   if (panel.hidden) {
     document.documentElement.classList.remove("worldsend-covers-mini");
     return;
