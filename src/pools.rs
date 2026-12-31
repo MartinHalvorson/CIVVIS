@@ -102,8 +102,10 @@ impl<A: GlobalAlloc> Pooled<A> {
             .then(|| (layout.size().max(1) - 1) / STEP)
     }
 
-    /// Which shelf serves this layout, which no pool does, if one does.
+    /// Which shelf serves this layout, which no pool does, if one does. In the
+    /// mod none ever does.
     #[inline]
+    #[allow(clippy::impossible_comparisons)]
     fn shelf(layout: Layout) -> Option<usize> {
         let size = layout.size();
         let fits = size > LARGEST && size <= LARGEST_SHELVED && layout.align() <= SHELF_ALIGN;
@@ -481,6 +483,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "embedded-orders"))]
     #[test]
     fn a_shelf_holds_what_is_a_quarter_larger_at_most() {
         let shelf = |size| Pooled::<System>::shelf(layout(size));
@@ -499,6 +502,7 @@ mod tests {
         assert_eq!(Pooled::<System>::shelf(wide), None);
     }
 
+    #[cfg(not(feature = "embedded-orders"))]
     #[test]
     fn a_large_block_waits_for_the_next_one_of_its_size_while_there_is_room() {
         let pools = Pooled::new(Counted::default());
