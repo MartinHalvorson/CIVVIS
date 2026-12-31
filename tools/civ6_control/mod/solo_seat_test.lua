@@ -3584,6 +3584,29 @@ do
 	h.pending = "4>0"; frames(h, 80)
 	assert(h.pending == "4>0" and #h.talks == 1, "leave Firaxis' own rival alone")
 end
+-- None of these checks looks a talk or a deal up while the game core is at work: Civ VI
+-- crashed in `HasPendingDeal` as a save was loading (2026-12-31T00:16:49). After half a
+-- minute of it one look comes all the same, for such an offer can be what keeps it busy.
+for _, why in ipairs({ "busy", "processing" }) do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.open(0); frames(h, 40)
+	local looks, deals, talks = 0, h.shared.DealManager.HasPendingDeal, h.shared.DiplomacyManager.FindOpenSessionID
+	h.shared.DealManager.HasPendingDeal = function(...) looks = looks + 1; return deals(...) end
+	h.shared.DiplomacyManager.FindOpenSessionID = function(...) looks = looks + 1; return talks(...) end
+	local core = h.shared.UI
+	local idle = { core.IsGameCoreBusy, core.IsProcessingMessages }
+	local function work(on)
+		core.IsGameCoreBusy = on and why == "busy" and function() return true end or idle[1]
+		core.IsProcessingMessages = on and why == "processing" and function() return true end or idle[2]
+	end
+	frames(h, 20); assert(looks > 0, "they look while it rests")
+	work(true); looks = 0; h.pending = "3>0"
+	frames(h, 290); assert(looks == 0 and #h.talks == 0, why .. ": no look")
+	-- Work that ends in time is not counted as time the offer waited.
+	work(false); frames(h, 40); assert(looks > 0 and #h.talks == 0, "it may still come up")
+	h.pending = nil; frames(h, 20)
+	h.pending = "3>0"; work(true); frames(h, 330)
+	assert(#h.talks == 1 and h.talks[1] == "0>3 MAKE_DEAL", why .. ": turned down after half a minute")
+end
 -- A seat of ours that Civ VI's AI played does not cost the next one its engine.
 do
 	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
