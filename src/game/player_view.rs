@@ -3813,7 +3813,6 @@ impl Game {
                     let old_slice = prev_cached.view_tiles.values().as_slice();
                     let new_slice = view.map.tiles.values().as_slice();
                     let prev_chain = prev_cached.view_tiles.write_chain();
-                    let has_routes = !view.routes.is_empty();
                     let mut entries = Vec::new();
                     let mut force_global = false;
                     let mut too_many = false;
@@ -3825,7 +3824,7 @@ impl Game {
                             too_many = true;
                             break;
                         }
-                        if Self::tile_change_is_view_global(old_t, new_t, tf_table, has_routes) {
+                        if Self::tile_change_is_view_global(old_t, new_t) {
                             force_global = true;
                             break;
                         }
@@ -3892,31 +3891,10 @@ impl Game {
     }
 
     #[inline]
-    fn tile_change_is_view_global(
-        old_t: &Tile,
-        new_t: &Tile,
-        tf_table: &TerrainFlagsTable,
-        has_routes: bool,
-    ) -> bool {
+    fn tile_change_is_view_global(old_t: &Tile, new_t: &Tile) -> bool {
         let feitoria = crate::name!("feitoria");
-        if old_t.submerged != new_t.submerged
+        old_t.submerged != new_t.submerged
             || (old_t.improvement == Some(feitoria)) != (new_t.improvement == Some(feitoria))
-        {
-            return true;
-        }
-        if has_routes && old_t.feature != new_t.feature {
-            let old_imp = old_t.feature.is_some_and(|f| {
-                tf_table
-                    .impassable_feature
-                    .get(f.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            });
-            if old_imp {
-                return true;
-            }
-        }
-        false
     }
 
     #[inline(never)]
@@ -3955,7 +3933,6 @@ impl Game {
         let encampment = view_names.encampment;
         let tf_table = TerrainFlagsTable::get(&self.rules);
         let prev_view_chain = cached.view_tiles.write_chain();
-        let has_routes = !view.routes.is_empty();
         let mut delta_entries: Vec<(Pos, Option<u32>, u8)> = Vec::new();
         let mut delta_force_global = false;
         let mut pending_border_cids: Vec<(u32, Option<usize>)> = Vec::new();
@@ -4245,9 +4222,7 @@ impl Game {
                     if patches.len() >= 256 || cached.view_tiles.index_of(pos) != Some(idx) {
                         return false;
                     }
-                    if !delta_force_global
-                        && Self::tile_change_is_view_global(prev, &new_tile, tf_table, has_routes)
-                    {
+                    if !delta_force_global && Self::tile_change_is_view_global(prev, &new_tile) {
                         delta_force_global = true;
                     }
                     let old_flags = Self::tile_old_delta_flags(prev, tf_table);
@@ -4695,7 +4670,6 @@ impl Game {
         view: &Game,
         pid: usize,
         rules_ptr: usize,
-        need_route_walk: bool,
         view_tiles_delta: Option<&ViewTilesDelta>,
     ) {
         let cur_chain = view.map.tiles.write_chain();
@@ -4774,27 +4748,12 @@ impl Game {
             let any_resource =
                 tile.resource.is_some() || (old_flags & VIEW_DELTA_OLD_ANY_RESOURCE) != 0;
             let is_national_park = tile.improvement == Some(national_park);
-            // Distant impassable terrain/features only have non-local impact via
-            // the way a new route would take, asked for only when `need_route_walk`
-            // is true.
+            // Mountains and ice matter to a city far away only on the way of a Trade
+            // Route it sends, and a view shows none that another player's city sends.
             let global_impact = tile.submerged
                 || tile.improvement == Some(feitoria)
                 || (is_national_park && owner_city_obj.is_none())
-                || (monopolies_mode && any_non_bonus)
-                || (need_route_walk
-                    && (tile.feature.is_some_and(|f| {
-                        tf_table
-                            .impassable_feature
-                            .get(f.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                    }) || (tf_table
-                        .terrain_flags
-                        .get(tile.terrain.id() as usize)
-                        .copied()
-                        .unwrap_or(0)
-                        & VIEW_T_PASSABLE)
-                        == 0));
+                || (monopolies_mode && any_non_bonus);
             if global_impact {
                 return reset_all(slot, cur_chain);
             }
@@ -5049,7 +5008,7 @@ impl Game {
             let tp = view.trading_post_route_ctx(pid);
             tp.free_own_posts || tp.has_foreign_posts
         };
-        self.sync_view_modeled_tiles(view, pid, rules_ptr, need_route_walk, view_tiles_delta);
+        self.sync_view_modeled_tiles(view, pid, rules_ptr, view_tiles_delta);
 
         let mut rctx = VIEW_RIVAL_STAMP_CTX.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         let view_suzerains_stamp = rctx.populate(view, met_minors);
