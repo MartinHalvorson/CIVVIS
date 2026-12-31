@@ -589,6 +589,58 @@ fn an_empty_keepsake_is_not_written_and_a_full_one_survives_a_save() {
     assert_ne!(back.keepsakes.stamp(), 0);
 }
 
+/// The quick look before [`CityKeepsakes::luxuries`] never hides one.
+#[test]
+fn every_luxury_a_city_keeps_is_looked_for() {
+    assert!(!CityKeepsakes::default().may_keep_luxuries());
+    for luxury in ["jeans", "perfume", "cosmetics", "toys"] {
+        let json = format!(r#"{{"{luxury}": 1}}"#);
+        let kept: CityKeepsakes = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            kept.luxuries().collect::<Vec<_>>(),
+            [(Name::new(luxury), 1)]
+        );
+        assert!(kept.may_keep_luxuries());
+    }
+    let mut kept = CityKeepsakes::default();
+    kept.send_home(crate::name!("silk"));
+    assert_eq!(kept.luxuries().count(), 1);
+    assert!(kept.may_keep_luxuries());
+}
+
+/// Each of the five tallies is read by its own mark in the counters.
+#[test]
+fn every_building_bonus_of_great_people_is_read() {
+    let mut game = Game::new_full(2, 40, 24, 774_263, 250, 0, false);
+    let read = |game: &Game| {
+        let given = game.great_person_building_yields(0);
+        [
+            given.library_science,
+            given.university_science,
+            given.research_lab_science,
+            given.workshop_culture,
+            given.factory_production,
+        ]
+    };
+    assert_eq!(read(&game), [0; 5]);
+    let mut expected = [0; 5];
+    for (at, name) in [
+        "library_science",
+        "university_science",
+        "research_lab_science",
+        "workshop_culture",
+        "factory_production",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let given = at as i16 + 1;
+        (game.players[0].counters).insert(format!("great_person:{name}"), i64::from(given));
+        expected[at] = given;
+        assert_eq!(read(&game), expected);
+    }
+}
+
 #[test]
 fn a_merchants_luxury_stays_in_the_city_they_retired_in() {
     for (id, luxury, copies, reach) in [

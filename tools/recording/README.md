@@ -133,11 +133,18 @@ known city-state cities once all surviving majors have reported. A dash means
 the seats lack that number. When diplomatic victory is off, the last panel shows
 military strength.
 
+The strip below the map shows the CIVVIS player's handle and the last
+victory plan it recorded for that turn. When two consecutive turns have
+different goals, the strip shows the change (for example, Domination → Science)
+on the second turn. A missing report never establishes a switch.
+
 `series_mix.swift` combines full-screen cards (`series_cards.html`), the film and
 the labeled map, events, tracker and standings (`series_board.html`). The edit
 shortens waits longer than four seconds. During a camera hold with orders, the
-news shows those orders from 750 ms up to five seconds. Longer holds give the
-orders a larger panel beside the last image. A game that went on
+news shows those orders from 750 ms up to five seconds. The unit's tile
+and the requested destination distinguish otherwise identical orders. A
+single tile marks the unit's location. Longer holds give the orders a
+larger panel beside the last image. A game that went on
 from a save is found by its `-cont1`, `-cont2` runs; name other runs after the first,
 in order. Nothing is uploaded and the film is kept.
 

@@ -23,7 +23,7 @@ struct Panel: Decodable {
         orders = row.isAtEnd ? false : try row.decode(Bool.self)
     }
 }
-struct Plan: Decodable { let out: String; let fps: Int32; let mbps: Double; let pieces: [Piece] }
+struct Plan: Decodable { let out: String; let fps: Int32; let mbps: Double; let pieces: [Piece]; let oneCopy: Bool? }
 
 setbuf(stdout, nil)
 func fail(_ s: String) -> Never { FileHandle.standardError.write((s + "\n").data(using: .utf8)!); exit(1) }
@@ -235,7 +235,8 @@ let sink = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKe
 sink.expectsMediaDataInRealTime = false
 sink.mediaTimeScale = 60000
 writer.movieTimeScale = 60000
-writer.shouldOptimizeForNetworkUse = true
+// When space is tight series_video.py puts the index first in the same scratch file.
+writer.shouldOptimizeForNetworkUse = plan.oneCopy != true
 let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: sink, sourcePixelBufferAttributes: attrs)
 writer.add(sink)
 guard writer.startWriting() else { fail("cannot write: \(String(describing: writer.error))") }

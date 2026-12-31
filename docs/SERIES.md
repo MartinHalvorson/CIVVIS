@@ -306,3 +306,4 @@ its start. The games run on `mbp-m5-max-128`.
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `c5c96a8a` | 1917743489 | 0 PETER_GREAT **Jack** · 1 JAYAVARMAN · 2 VICTORIA **Holy** · 3 PHILIP_II · 4 PACHACUTI **Moonshot** · 5 DIDO · 6 MENELIK · 7 CHANDRAGUPTA **Siege** · 8 JOHN_CURTIN · 9 WILHELMINA **Tourist** | CIVVIS MoonshotFactory, Science, turn 149 |
+| 2 | `8122d43a` | -1075719423 | 0 AMANITORE **Moonshot** · 1 POUNDMAKER · 2 SHAKA **Holy** · 3 ROBERT_THE_BRUCE **Tourist** · 4 WILHELMINA **Siege** · 5 LAUTARO · 6 PHILIP_II · 7 GITARJA **Jack** · 8 CYRUS · 9 SALADIN | CIVVIS MoonshotFactory, Science, turn 153 (Civ VI crashed on turn 117; played on from the save of turn 110) |

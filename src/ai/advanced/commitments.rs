@@ -834,7 +834,7 @@ impl CommitmentLedger {
             std::ops::Bound::Included("commit:"),
             std::ops::Bound::Excluded("commit;"),
         )) {
-            if let Some(idx) = export_key_index(key.as_str()) {
+            if let Some(idx) = export_key_index(key) {
                 seen[idx] = Some(val);
             }
         }

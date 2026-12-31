@@ -296,7 +296,25 @@ if command -v wasm-opt >/dev/null; then
   # or store itself. It holds of this module: its first 1,024 bytes are the far
   # end of the stack, a megabyte deep. Without it Binaryen must allow for an
   # address that wraps round to them.
-  shrink=(wasm-opt -O3 -ocimfs=0 --low-memory-unused "$raw_wasm")
+  #
+  # Nearly twenty thousand places in the engine call for the message of a crash
+  # that no game comes to. They stop it without one: less for a browser to
+  # compile, 3% of the engine's work to turn 15 and half a percent of a whole
+  # game's, and 1.6% less to download, the same games (tools/engine_checks.mjs).
+  # It goes first: wasm-opt is what puts the stop in place of each call.
+  # --- the engine's checks: tools/test_engine_checks.py runs from here ---
+  to_shrink="$raw_wasm"
+  if [ "${CIVVIS_ENGINE_CHECKS:-1}" = 0 ]; then
+    echo "   CIVVIS_ENGINE_CHECKS=0: the engine's own checks keep their messages"
+  elif ! command -v node >/dev/null; then
+    echo "   node is not installed; the engine's own checks keep their messages"
+  elif node "$repo_root/tools/engine_checks.mjs" "$raw_wasm" "$scratch/checks.wasm"; then
+    to_shrink="$scratch/checks.wasm"
+  else
+    echo "::warning::the engine's own checks could not be found; it is published with a message for each and is 1.6% larger (tools/engine_checks.mjs)"
+  fi
+  # --- to here ---
+  shrink=(wasm-opt -O3 -ocimfs=0 --low-memory-unused "$to_shrink")
   if [ -n "$symbols_out" ]; then
     # The printing pass leaves the optimized module byte-for-byte unchanged.
     # Its indexes name the final functions, after inlining and reordering.
