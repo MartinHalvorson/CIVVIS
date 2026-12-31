@@ -105,6 +105,53 @@ fn a_route_by_sea_goes_twice_as_far_once_traders_embark() {
     assert!(reaches(&game, home, port));
 }
 
+/// While a guard lives, a city's ways are worked out once for every destination. Asked
+/// under a guard or not, for one city or all of them, a way is the same; and a guard that
+/// opens after a war shut a Trading Post finds the way past it gone.
+#[test]
+fn a_guard_keeps_the_ways_only_while_it_lives() {
+    let mut game = plain();
+    let homes = [5, 12].map(|col| game.place_city(0, at(col), None));
+    let post = game.place_city(1, at(20), None);
+    let far = game.place_city(1, at(33), None);
+    game.players[0]
+        .counters
+        .insert(format!("trading_post_city:{post}"), 1);
+    let places: Vec<Pos> = game.cities.values().map(|city| city.pos).collect();
+    let every_way = |game: &Game| {
+        let mut ways = Vec::new();
+        for pid in 0..2 {
+            for &from in &places {
+                for &to in places.iter().filter(|&&to| to != from) {
+                    ways.push(game.trade_route_way(pid, from, to));
+                }
+            }
+        }
+        ways
+    };
+    let lists = |game: &Game| {
+        homes.map(|home| game.trade_route_destinations(0, home).collect::<Vec<u32>>())
+    };
+    let (before, listed) = (every_way(&game), lists(&game));
+    assert!(listed.iter().all(|dests| dests.contains(&far)));
+    {
+        let _guard = game.query_memo();
+        for _ in 0..2 {
+            assert_eq!(every_way(&game), before);
+            assert_eq!(lists(&game), listed);
+        }
+    }
+    game.at_war.insert((0, 1));
+    let after = every_way(&game);
+    let beyond = |ways: &[Option<_>]| ways.iter().filter(|way| way.is_some()).count();
+    assert!(
+        beyond(&after) < beyond(&before),
+        "the post is an enemy's now"
+    );
+    let _guard = game.query_memo();
+    assert_eq!(every_way(&game), after);
+}
+
 #[test]
 fn a_finished_route_leaves_a_post_at_both_ends() {
     let mut game = plain();

@@ -86,7 +86,7 @@ pub(in crate::game) struct Way {
 }
 
 /// The cities a Trader reaches, each with the way there.
-type TradeWays = Arc<BTreeMap<Pos, Way>>;
+pub(in crate::game) type TradeWays = Arc<BTreeMap<Pos, Way>>;
 
 /// By tile index, the tiles that tunnels lead to from there.
 type Trips = BTreeMap<usize, Vec<usize>>;
@@ -135,6 +135,15 @@ impl Game {
         origin: Pos,
         dest: Pos,
     ) -> Option<Way> {
+        if let Some(ways) = self.memo.trade_ways.get(&(pid, origin)) {
+            let way = ways.get(&dest).cloned();
+            debug_assert_eq!(
+                way.as_ref(),
+                self.trade_ways(pid, origin, self.trader_range(pid))
+                    .get(&dest)
+            );
+            return way;
+        }
         let range = self.trader_range(pid);
         // Without a tunnel no path is shorter than the line between the two.
         let longest = range.water.unwrap_or(0).max(LAND_RANGE);
@@ -144,7 +153,9 @@ impl Game {
         {
             return None;
         }
-        self.trade_ways(pid, origin, range).get(&dest).cloned()
+        let ways = self.trade_ways(pid, origin, range);
+        self.memo.trade_ways.keep((pid, origin), Arc::clone(&ways));
+        ways.get(&dest).cloned()
     }
 
     /// Every city a route of `pid`'s reaches from `origin`, each with its way.
@@ -187,8 +198,12 @@ impl Game {
         let ways = std::cell::OnceCell::new();
         self.cities.keys().copied().filter(move |&dest| {
             let reaches = |from: Pos, to: Pos| {
-                ways.get_or_init(|| self.trade_ways(pid, from, self.trader_range(pid)))
-                    .contains_key(&to)
+                ways.get_or_init(|| {
+                    self.memo.trade_ways.remembered((pid, from), || {
+                        self.trade_ways(pid, from, self.trader_range(pid))
+                    })
+                })
+                .contains_key(&to)
             };
             self.validate_trade_route(pid, origin, dest, reaches)
                 .is_ok()
