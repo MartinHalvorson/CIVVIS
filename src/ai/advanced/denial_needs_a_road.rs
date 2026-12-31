@@ -306,17 +306,18 @@ mod tests {
             for tile in g.map.tiles.values_mut() {
                 tile.feature = None;
                 tile.owner_city = None;
+                // From one continent to many islands.
                 tile.terrain = match rng.below(20) {
-                    0..=7 => crate::name!("ocean"),
-                    8..=9 => crate::name!("mountain"),
-                    10 => crate::name!("unknown"),
+                    roll if roll < 7 + (seed / 2) as usize => crate::name!("ocean"),
+                    17..=18 => crate::name!("mountain"),
+                    19 => crate::name!("unknown"),
                     _ => crate::name!("grassland"),
                 };
                 if tile.terrain == crate::name!("grassland") {
                     ground.push(tile.pos);
                 }
             }
-            for pid in (0..4).cycle().take(8) {
+            for pid in (0..4).cycle().take(6) {
                 let site = ground[rng.below(ground.len())];
                 if g.city_at(site).is_none() {
                     g.place_city(pid, site, None);
