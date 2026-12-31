@@ -1,4 +1,4 @@
-//! EXPERIMENT, never merged: four things the best league players have and our
+//! EXPERIMENT, never merged: eight things the best league players have and our
 //! seats lack, given away at a table of ten or more to price them. Each seat
 //! gets each gift or not by its own bit of a hash of the seed and the seat.
 //!
@@ -6,10 +6,16 @@
 //! - bit 1, Builders: one in every city on the turn Feudalism is known.
 //! - bit 2, Envoys: one every six turns from turn 12 to turn 66, ten in all.
 //! - bit 3, Governors: a title on turn 15 and one on turn 30.
+//! - bit 4, Housing: three more in every city from turn 30.
+//! - bit 5, Scouts: two on turn 2.
+//! - bit 6, Culture: three a turn from turn 5 to turn 35.
+//! - bit 7, Pantheon: the Faith for one on turn 8.
 use super::*;
 
 const AMENITIES: &str = "exp_gift_amenities";
 const BUILDERS: &str = "exp_gift_builders";
+const HOUSING: &str = "exp_gift_housing";
+const SCOUTS: &str = "exp_gift_scouts";
 
 impl Game {
     fn exp_gift_bits(&self, pid: usize) -> u64 {
@@ -22,7 +28,7 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        (x ^ (x >> 31)) & 15
+        (x ^ (x >> 31)) & 255
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -35,6 +41,17 @@ impl Game {
             .get(AMENITIES)
             .copied()
             .unwrap_or(0)
+    }
+
+    pub(super) fn exp_gift_housing(&self, pid: usize) -> f64 {
+        if self.turn < 30 {
+            return 0.0;
+        }
+        self.players[pid]
+            .counters
+            .get(HOUSING)
+            .copied()
+            .unwrap_or(0) as f64
     }
 
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
@@ -69,6 +86,27 @@ impl Game {
                 .counters
                 .entry("district_governor_titles".to_string())
                 .or_insert(0) += 1;
+        }
+        if given(4) && self.turn >= 30 && !self.players[pid].counters.contains_key(HOUSING) {
+            self.players[pid].counters.insert(HOUSING.to_string(), 3);
+        }
+        let home = self.player_city_ids(pid).first().copied();
+        if given(5) && (2..=6).contains(&self.turn) {
+            let sent = self.players[pid].counters.get(SCOUTS).copied().unwrap_or(0);
+            if let Some(city) = home.filter(|_| sent == 0) {
+                let pos = self.cities[&city].pos;
+                for _ in 0..2 {
+                    self.place_new_unit("scout", pid, pos);
+                }
+                self.players[pid].counters.insert(SCOUTS.to_string(), 2);
+            }
+        }
+        if given(6) && (5..=35).contains(&self.turn) && self.players[pid].civic.is_some() {
+            self.players[pid].civic_progress += 3.0;
+        }
+        if given(7) && self.turn == 8 && self.players[pid].pantheon.is_none() {
+            let price = self.pantheon_faith_cost();
+            self.players[pid].faith += price;
         }
     }
 }
