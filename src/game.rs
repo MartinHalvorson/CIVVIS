@@ -15130,7 +15130,10 @@ impl Game {
             .wonders(stamp, || {
                 let mut built: BTreeSet<Name> = self.lost_wonders.iter().copied().collect();
                 for city in self.cities.values() {
-                    built.extend(city.wonders.keys().cloned());
+                    // EXPERIMENT: one given away stands on its city's own tile and
+                    // leaves the Wonder open to the others. See `game/exp_gifts.rs`.
+                    let real = city.wonders.iter().filter(|(_, pos)| **pos != city.pos);
+                    built.extend(real.map(|(wonder, _)| *wonder));
                 }
                 for tile in self.map.tiles.values() {
                     if let Some(wonder) = &tile.wonder {
@@ -15149,7 +15152,10 @@ impl Game {
             .wonders(stamp, || {
                 let mut built: BTreeSet<Name> = self.lost_wonders.iter().copied().collect();
                 for city in self.cities.values() {
-                    built.extend(city.wonders.keys().cloned());
+                    // EXPERIMENT: one given away stands on its city's own tile and
+                    // leaves the Wonder open to the others. See `game/exp_gifts.rs`.
+                    let real = city.wonders.iter().filter(|(_, pos)| **pos != city.pos);
+                    built.extend(real.map(|(wonder, _)| *wonder));
                 }
                 for tile in self.map.tiles.values() {
                     if let Some(wonder) = &tile.wonder {

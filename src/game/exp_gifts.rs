@@ -29,7 +29,10 @@
 //! - bit 15, Library claim: no gift. A Science seat builds the Great Library as soon
 //!   as it can (`ai/advanced/great_library_claim.rs`).
 //!
-//! This version deals only bits 11, 13, 14 and 15.
+//! - bits 16 to 23: one Wonder each, with all it pays, in the capital on the turn a
+//!   good seat could end it ([`WONDERS`]). The others may still build it.
+//!
+//! This version deals only bits 16 to 23.
 use super::*;
 
 const AMENITIES: &str = "exp_gift_amenities";
@@ -37,7 +40,28 @@ const BUILDERS: &str = "exp_gift_builders";
 const HOUSING: &str = "exp_gift_housing";
 const SCOUTS: &str = "exp_gift_scouts";
 
+/// The Wonder of each bit from 16, and the turn it is given: the turn the median
+/// Science seat of a league table can start it, and ten to build it.
+const WONDERS: [(&str, u32); 8] = [
+    ("colosseum", 58),
+    ("oracle", 48),
+    ("pyramids", 53),
+    ("temple_artemis", 44),
+    ("hanging_gardens", 40),
+    ("mausoleum_at_halicarnassus", 62),
+    ("angkor_wat", 82),
+    ("kilwa_kisiwani", 105),
+];
+
 impl Game {
+    /// Whether `pid` was given `wonder`, and so has no use for building it.
+    pub(in crate::game) fn exp_was_given(&self, pid: usize, wonder: Name) -> bool {
+        self.player_city_ids(pid).into_iter().any(|id| {
+            let city = &self.cities[&id];
+            city.wonders.get(&wonder) == Some(&city.pos)
+        })
+    }
+
     fn exp_gift_bits(&self, pid: usize) -> u64 {
         if self.planning_role != PlanningRole::Off
             || !self.players[pid].is_major()
@@ -48,8 +72,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only the swaps, the duplicates, the Scout and the claim are dealt here.
-        (x ^ (x >> 31)) & (2048 | 8192 | 16384 | 32768)
+        // Only the eight Wonders are dealt in this version.
+        (x ^ (x >> 31)) & (0xFF << 16)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -158,6 +182,13 @@ impl Game {
                 .contains_key(&crate::name!("great_library"))
         });
         told.insert("library".to_string(), f64::from(u8::from(library)));
+        for id in self.player_city_ids(pid) {
+            let city = &self.cities[&id];
+            for (wonder, pos) in &city.wonders {
+                let whose = if *pos == city.pos { "given" } else { "built" };
+                told.insert(format!("{whose}:{wonder}"), 1.0);
+            }
+        }
         told.insert("idle_luxuries".to_string(), idle);
         told.insert("idle_duplicates".to_string(), idle_dupes);
         // Luxuries it could swap away today, and the kinds it could get for them.
@@ -243,6 +274,22 @@ impl Game {
         }
         if given(6) && (5..=35).contains(&self.turn) && self.players[pid].civic.is_some() {
             self.players[pid].civic_progress += 3.0;
+        }
+        for (bit, (wonder, turn)) in (16..).zip(WONDERS) {
+            let Some(city) = home.filter(|_| given(bit) && self.turn == turn) else {
+                continue;
+            };
+            let wonder = Name::new(wonder);
+            let held = (self.player_city_ids(pid).iter())
+                .any(|id| self.cities[id].wonders.contains_key(&wonder));
+            if held {
+                continue;
+            }
+            let pos = self.cities[&city].pos;
+            let spec = self.rules.wonders[wonder].clone();
+            let place = self.cities.get_mut(&city).unwrap();
+            place.wonders.insert(wonder, pos);
+            self.apply_wonder_completion_effects(pid, city, &wonder, pos, &spec);
         }
         if given(7) && self.turn == 8 && self.players[pid].pantheon.is_none() {
             let price = self.pantheon_faith_cost();
