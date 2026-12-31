@@ -1,6 +1,5 @@
-//! `banked-settler-resumes`: a city whose queue falls idle with Settler
-//! production already banked takes the Settler back before any other
-//! idle-queue claim.
+//! `banked-settler-resumes`: a city with an idle queue normally resumes a
+//! paused Settler before making a new civilian commitment.
 //!
 //! Live Deity, ten games of 2026-12-05 to 12-11 traced through
 //! `events.jsonl`, turns 1 to 110. Twenty-two Settler builds were displaced
@@ -26,7 +25,8 @@
 //! expansion window, with a practical site somewhere. It never displaces a
 //! build in progress. Under `no-city-limit`, a city facing a close assault
 //! can spend the idle slot on a faster, host-quoted defense first. The
-//! Settler's progress stays banked. Exact no-op with the gene off.
+//! Settler's progress stays banked. The same holds for a one-turn Spaceport
+//! repair when a live expedition has stopped. Exact no-op with the gene off.
 use super::*;
 
 /// The progress key a Settler's banked work is kept under, in
@@ -162,6 +162,15 @@ impl AdvancedAi {
                             defense first, keeping {banked:.0} Settler production");
                     continue;
                 }
+            }
+            // At Antium the resumed Settler counted as a one-turn finish.
+            // Leave the queue open for the normal repair claim later in
+            // the turn. The saved Settler production stays available.
+            if self.victory_planning
+                && super::battle_planner::mirrored_board(g, pid)
+                && self.urgent_spaceport_repair(g, pid, cid).is_some()
+            {
+                continue;
             }
             if g.apply(
                 pid,
