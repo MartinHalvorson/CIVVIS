@@ -1,0 +1,59 @@
+name: exp-two-games
+# TEMPORARY, on this branch only: the games of `.github/lab/two-games.sh`, played twice on
+# a base and on the base with each change alone, to find the change that plays otherwise.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/two-games.txt', '.github/lab/two-games.sh']
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      lines: ${{ steps.l.outputs.lines }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1, sparse-checkout: .github/lab}
+      - id: l
+        run: echo "lines=$(jq -Rnc '[inputs|select(length>0)]' .github/lab/two-games.txt)" >> "$GITHUB_OUTPUT"
+  play:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        line: ${{ fromJson(needs.list.outputs.lines) }}
+    env:
+      CARGO_INCREMENTAL: 0
+      LINE: ${{ matrix.line }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1, sparse-checkout: .github/lab, path: lab}
+      - id: l
+        run: |
+          read -r name base changes <<< "$LINE"
+          echo "name=$name" >> "$GITHUB_OUTPUT"; echo "base=$base" >> "$GITHUB_OUTPUT"; echo "changes=$changes" >> "$GITHUB_OUTPUT"
+          cp lab/.github/lab/two-games.sh "$RUNNER_TEMP/two-games.sh"; rm -rf lab
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.l.outputs.base }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+      - env:
+          CHANGES: ${{ steps.l.outputs.changes }}
+        run: |
+          git config user.name lab; git config user.email lab@example.invalid
+          for change in $CHANGES; do git fetch -q origin "$change"; git merge -q --no-edit "$change"; done
+          cargo build --features developer-tools --profile ci --bin gene_screen
+          mkdir -p ../out && bash "$RUNNER_TEMP/two-games.sh" "$PWD/target/ci/gene_screen" "$PWD/../out"
+          (cd ../out && find . -type f | sort | xargs sha256sum) ; mv ../out out
+      - uses: actions/upload-artifact@v4
+        with: {name: "two-${{ steps.l.outputs.name }}", path: out, retention-days: 3}
