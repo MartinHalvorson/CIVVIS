@@ -17,6 +17,9 @@ use civvis::ai::BarterSpare;
 use civvis::trade_decider::board::DealBoard;
 use std::collections::BTreeSet;
 
+#[path = "hotseat_spares/swaps.rs"]
+pub(super) mod swaps;
+
 /// The turn of the six-turn deal week for these asks: the mod refuses a sale to
 /// a rival that heard one less than three turns ago (`TradeRetryTurns`), and
 /// the Favor sale goes to the same best earner on turn 3 ([`FAVOR_SALE_PHASE`]).

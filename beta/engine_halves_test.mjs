@@ -990,6 +990,46 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
   assert.deepEqual(went.splice(0), ["/live-pause", "/spectator-status"], "a world is made, and asked for no turn");
   assert.equal(tool.watched(ask_, 3, "&sight=tiles", worlds[0].play(() => 0)), 3);
   assert.deepEqual(went.slice(2), ["/state?have=5:1:0:0", "/state?have=5:2:0:7&sight=tiles"]);
+  // A page that asks for the units' next turns has the engine play ahead with
+  // every turn it asks for, and its opening's marks without (`withoutPaths`).
+  for (const [said, marks] of [["`&paths=${paths}` withoutPaths", ""], ["`&paths=${paths}`", "&paths=1"]]) {
+    const ahead = tool.openingsOf(`  const OPENING_BANK = ${JSON.stringify(bank)};\n${said}`);
+    assert.ok(ahead.every((world) => world.ahead === "&paths=1") && worlds.every((world) => world.ahead === ""));
+    assert.equal(reads(ahead[0]).at(-1), `/state?painted=&viewer=h&think=0${marks}&planet=1&baked=5:1:0:0`);
+    assert.deepEqual(reads(ahead[2]).slice(-2), ["/state?painted=&viewer=h&think=0&paths=1&planet=1", "/rules"]);
+    went.length = 0;
+    tool.watched(ask_, 3, "&sight=tiles", ahead[0].play(() => 0), () => {}, ahead[0].ahead);
+    assert.deepEqual(went.slice(2), ["/state?have=5:1:0:0&paths=1", "/state?have=5:2:0:7&sight=tiles&paths=1"]);
+  }
+  // What is counted is what the page asks, by its own code: on 2026-12-31 it had
+  // begun to ask for the units' next turns, the engine's first part had none of
+  // the code for that, and every first visit stopped at its first turn until the
+  // whole engine was in. And what it asks is let through on the first stages.
+  {
+    const app = fs.readFileSync(new URL("../web/assets/app.js", import.meta.url), "utf8"), shim = fs.readFileSync(new URL("shim.js", import.meta.url), "utf8");
+    const only = (text, what) => { const all = [...text.matchAll(what)]; assert.equal(all.length, 1, String(what)); return all[0][1]; };
+    const query = new Function("SPEC", "tileStore", "paintedFrame", "VIEWER_ID", "reasoningIsRead", "reasoningLog", "UNIT_FUTURE_TURNS",
+      `${only(app, /^(function paintedQuery\(\) \{[\s\S]*?^\})/gm)} return paintedQuery();`);
+    const asked = "/state" + query(true, null, null, "h", () => false, { cursor: 0 }, only(app, /^let UNIT_FUTURE_TURNS = (\d+);/gm)) + only(app, /openingRead = fetchJSON\("\/state" \+ paintedQuery\(\) \+ "([^"]*)"\)/g);
+    const marks = new Function("target", "world", `const withoutPaths = ${only(shim, /const withoutPaths = (.*);/g)}; return ${only(shim, /const path = marks \? (.*) : target;/g)};`);
+    const next = new Function("have", "think", "sight", "preview", `return ${only(shim, /answer: ask\("GET", (`\/state\?have=.*`), ""\) \};/g)};`);
+    const ahead = /&paths=\d+/.exec(asked)?.[0] ?? "", page = tool.openingsOf(`  const OPENING_BANK = ${JSON.stringify(bank)};\n${shim}`);
+    const opens = new Function(`return ${only(WORKER, /^const OPENS = (new RegExp\([\s\S]*?\));$/gm)};`)();
+    const said = [];
+    page[0].play((method, target, body) => said.push([method, target, body]));
+    went.length = 0;
+    tool.watched(ask_, 3, "&sight=tiles", page[0].play(() => 0), () => {}, page[0].ahead);
+    assert.deepEqual([said.at(-1)[1], ...went.slice(2)], [marks(asked, { seed: 5 }), next("5:1:0:0", null, "", ahead), next("5:2:0:7", null, "&sight=tiles", ahead)]);
+    assert.ok(reads(page[2]).includes(asked), asked);
+    const all = [...said, ...went.map((target) => [target === "/spectator-status" ? "POST" : "GET", target, target === "/spectator-status" ? { paused: false } : undefined])];
+    assert.deepEqual(all.filter(([method, target, body]) => !opens.test(`${method} ${target} ${body ? JSON.stringify(body) : ""}`)), []);
+    assert.ok(!opens.test("GET /state?have=5:1:0:0&paths=3 ") && !opens.test("GET /state?planet=1 "));
+    // With more turns played ahead of each, a part is over that much sooner.
+    const held = new Function("OPENS", "behind", "path", `${only(WORKER, /^(function heldFor\(method, path, body\) \{[\s\S]*?^\})/gm)} return heldFor("GET", path);`);
+    const waits = (turn, ahead) => held(opens, { turns: [10], due: () => 0, gone: 0 }, `/state?have=5:${turn}:0:9&sight=tiles${ahead}`);
+    assert.deepEqual([[9, ""], [9, "&paths=0"], [9, "&paths=1"], [9, "&paths=2"], [7, "&paths=3"], [8, "&paths=3"], [6, "&paths=5"], [5, "&paths=5"]].map((one) => waits(...one)),
+      [0, 0, 0, Infinity, 0, Infinity, Infinity, 0]);
+  }
   assert.ok(!reads(worlds[0]).includes("/rules"));
   assert.deepEqual(reads(worlds[2]).slice(-2), ["/state?painted=&viewer=h&think=0&planet=1", "/rules"]);
   assert.deepEqual(saidOf(worlds[3]).slice(0, 2),

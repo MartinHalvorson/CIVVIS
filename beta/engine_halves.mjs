@@ -849,15 +849,17 @@ export function asking(wasm, seed, heard = null) {
 
 /// Watches the world an engine has made, turn after turn as the page asks for
 /// them, to `turns`, and says each turn to `seen`. `drawn` is the world as a
-/// page has it that drew its map from a file, and does not ask for it.
-export function watched(ask, turns, sight = "", drawn = null, seen = () => {}) {
+/// page has it that drew its map from a file, and does not ask for it. `ahead`
+/// is what a page asks with every turn to be told where the units go next
+/// (`aheadOf`).
+export function watched(ask, turns, sight = "", drawn = null, seen = () => {}, ahead = "") {
   let state = drawn ?? ask("GET", "/state?painted=&viewer=h&think=0&planet=1"), thought = state.ai_reasoning?.cursor ?? 0;
   ask("GET", "/live-pause");
   ask("POST", "/spectator-status", { paused: false });
   seen(state.turn);
   while (!state.finished && state.turn < turns) {
     const have = `${state.seed}:${state.turn}:0:${state.frame_sequence}`;
-    const next = ask("GET", `/state?have=${have}${drawn ? "" : `&think=${thought}`}${state === drawn ? "" : sight}`);
+    const next = ask("GET", `/state?have=${have}${drawn ? "" : `&think=${thought}`}${state === drawn ? "" : sight}${ahead}`);
     if (next.turn === state.turn && next.frame_sequence === state.frame_sequence && !next.finished) {
       throw new Error("the world did not advance");
     }
@@ -868,32 +870,42 @@ export function watched(ask, turns, sight = "", drawn = null, seen = () => {}) {
   return state.turn;
 }
 
+/// What a page asks with every turn it watches for the units' next one
+/// (`UNIT_FUTURE_TURNS` in web/assets/app.js, one turn unless the visitor chose
+/// another): the engine plays that far ahead on a copy of the world, so the first
+/// answer has run what the turn after it will. Nothing for a page of a revision
+/// that does not ask, and its shim says which that is.
+const aheadOf = (shim) => shim.includes("&paths=") ? "&paths=1" : "";
+
 /// The worlds a first visit opens on, from a lane's own shim.js: each is asked
 /// what its page asks, in that order (seen of the seven pages, 2026-12-25, and
 /// of the front page again on 2026-12-31), and `turns` is how far it is watched.
 export function openingsOf(shim) {
   const found = /const OPENING_BANK\s*=\s*(\{.*\});$/m.exec(shim);
   if (!found) return [];
-  const bank = JSON.parse(found[1]), worlds = [];
-  const reads = ["/machine-metrics", "/gene-program", "/state?painted=&viewer=h&think=0&planet=1", "/rules"];
+  const bank = JSON.parse(found[1]), worlds = [], ahead = aheadOf(shim);
+  const reads = ["/machine-metrics", "/gene-program", `/state?painted=&viewer=h&think=0${ahead}&planet=1`, "/rules"];
+  // The marks of a map that is drawn from its file are asked for by themselves
+  // (`askOpening`). A shim of 2026-12-31 had the next turn played for them too.
+  const marks = shim.includes("withoutPaths") ? "" : ahead;
   const pace = { ...bank.settings, state: false };
   for (const seed of Object.keys(bank.seeds)) {
     // The map is drawn from its file, so the page asks for its tile marks and
     // goes on from there, as the file has the world: neither the whole of it
     // nor the rules.
-    worlds.push({ page: "", again: +seed, seed: +seed, turns: WATCHED_TURNS, play(ask) {
+    worlds.push({ page: "", ahead, again: +seed, seed: +seed, turns: WATCHED_TURNS, play(ask) {
       ask("GET", "/runtime");
       ask("POST", "/pace", pace);
       ask("GET", "/machine-metrics");
       ask("GET", "/gene-program");
-      ask("GET", `/state?painted=&viewer=h&think=0&planet=1&baked=${seed}:1:0:0`);
+      ask("GET", `/state?painted=&viewer=h&think=0${marks}&planet=1&baked=${seed}:1:0:0`);
       return { seed: +seed, turn: 1, frame_sequence: 0 };
     } });
   }
   // A page whose file did not come asks for all of it. One world tells what
   // that takes.
   for (const seed of Object.keys(bank.seeds).slice(0, 1)) {
-    worlds.push({ page: "", whole: true, seed: +seed, turns: WATCHED_TURNS, play(ask) {
+    worlds.push({ page: "", ahead, whole: true, seed: +seed, turns: WATCHED_TURNS, play(ask) {
       ask("GET", "/runtime");
       ask("POST", "/pace", pace);
       for (const read of reads) ask("GET", read);
@@ -902,7 +914,7 @@ export function openingsOf(shim) {
   for (const [page, world] of Object.entries(bank.modes ?? {})) {
     const made = JSON.parse(world.preset), seen = Number.isSafeInteger(world.view);
     for (const seed of Object.keys(world.seeds)) {
-      worlds.push({ page, seed: +seed, turns: made.spectate === true ? WATCHED_TURNS : 0, play(ask) {
+      worlds.push({ page, ahead, seed: +seed, turns: made.spectate === true ? WATCHED_TURNS : 0, play(ask) {
         ask("POST", "/new", { ...made, state: false });
         if (seen) ask("POST", "/view", { player: world.view, state: false });
         ask("POST", "/pace", { between_game_countdown_ms: bank.settings.between_game_countdown_ms, state: false });
@@ -939,7 +951,7 @@ const pressedAt = (pressed, turn) => pressed === "panels" ? (turn % 6 === 3 ? PA
 /// tools/engine_hints.mjs counts.
 const worldsOf = (shim) => [...openingsOf(shim).flatMap((world) => world.again === undefined ? [world]
   : [world, { ...world, stirred: 1, turns: LIMITS[CUT - 1] }, { ...world, stirred: 2, turns: LIMITS[CUT - 1] }, { ...world, again: undefined, stirred: 1, pressed: "clock" }]),
-  ...openingsOf(shim).filter((world) => world.again !== undefined).slice(0, 3).map((world) => ({ ...world, again: undefined, stirred: 1, pressed: "panels" })), { long: true, seed: LONG.seed, turns: LONG.turns, play(ask) {
+  ...openingsOf(shim).filter((world) => world.again !== undefined).slice(0, 3).map((world) => ({ ...world, again: undefined, stirred: 1, pressed: "panels" })), { long: true, ahead: aheadOf(shim), seed: LONG.seed, turns: LONG.turns, play(ask) {
   ask("POST", "/new", { seed: LONG.seed, num_players: 6, num_city_states: 9, width: 74, height: 46, map_script: "continents",
     map_topology: "planet", game_speed: "online", max_turns: 250, spectate: true, paused: false, force: true });
   ask("POST", "/pace", { ms: 0, paused: false });
@@ -949,7 +961,7 @@ const worldsOf = (shim) => [...openingsOf(shim).flatMap((world) => world.again =
 /// parts, `first` the engine's where it takes notes (`placeNotes`), and `most`
 /// a turn to stop at. `marks` is how it stood at each of the limits: what it
 /// had answered, and what it had run.
-async function playedOne({ seed, play, turns = 0, long, again = null, stirred = 0, pressed }, { modules, first = null, most = Infinity }) {
+async function playedOne({ seed, play, turns = 0, long, ahead, again = null, stirred = 0, pressed }, { modules, first = null, most = Infinity }) {
   const wasm = await together(...modules), notes = first ? placeNotes(wasm, first) : null, heard = crypto.createHash("sha256"), plain = asking(wasm, seed, heard), marks = [];
   // Before every request the engine is asked for room that is never given
   // back, more or less of it: no two visitors' memories are alike.
@@ -970,7 +982,7 @@ async function playedOne({ seed, play, turns = 0, long, again = null, stirred = 
         try { ask(...asked); } catch (error) { if (error instanceof WebAssembly.RuntimeError) throw error; }
       }
       while (marks.length < LIMITS.length && now >= LIMITS[marks.length]) mark();
-    });
+    }, ahead);
   }
   while (marks.length < LIMITS.length) mark();
   if (notes && long) marks.at(-1).calls = notes().calls;

@@ -112,14 +112,15 @@ function findableOnSearch(event) {
 addEventListener("keydown", findableOnSearch, true);
 addEventListener("load", () => setTimeout(makeSectionsFindable, SECTIONS_FINDABLE_AFTER_MS), {once:true});
 
-// ---- The turn buttons: -era, -10, -1, +1, +10, +era
+// ---- The turn buttons: Start, -era, -10, -1, +1, +10, +era
 //
 // Operator 2026-12-30: "buttons for moving forward and backward the
 // simulation". The engine keeps a watched game as it stood on some of its
 // turns, puts the nearest on the table and plays on from there, to the same
 // turns as before (`POST /seek`, src/server/watched.rs). Ask for the adjacent
 // turn even for a known era: the engine can otherwise take a saved turn and
-// skip all the ones on the way there. The simulation keeps its pause setting.
+// skip all the ones on the way there. Start alone goes straight to the first
+// saved turn. The simulation keeps its pause setting.
 const SEEK_INTERVAL_MS = 100;
 const SEEK_HOLD_MS = 300;
 const SEEK_REPLAY_LIMIT = 4; // the turns between nearby five-turn marks in watched.rs
@@ -130,10 +131,23 @@ function pressTurnSeek(button, key) {
   if (key) TURN_SEEK.held = {key, button, after: performance.now() + SEEK_HOLD_MS};
   const {step, steps} = TURN_SEEK, last = steps.at(-1);
   const by = Number(button.dataset.seek) || 0, era = Number(button.dataset.seekEra) || 0;
+  const start = button.dataset.seekStart !== undefined;
   TURN_SEEK.pressed = button;
-  if (by && last?.by) last.by += by;
-  else if (by && step?.by && !last) aimTurnSeek(step, step.to + by);
-  else steps.push({by, era});
+  if (start) {
+    // Finish any frame already requested, then go straight back even if
+    // the viewer was on the way to another era.
+    TURN_SEEK.held = null;
+    steps.length = 0;
+    steps.push({start});
+    TURN_SEEK.wake?.();
+  } else {
+    const target = last || step;
+    if (by && target?.by) {
+      if (last) last.by += by;
+      else aimTurnSeek(step, step.to + by);
+      if (Math.abs(by) > 1) target.showPause = true;
+    } else steps.push({by, era, showPause: !!era || Math.abs(by) > 1});
+  }
   if (step) syncTurnSeek(state);
   else void runTurnSeek();
 }
@@ -145,8 +159,9 @@ function aimTurnSeek(step, turn) {
 function nextTurnSeek() {
   let step;
   // Presses that came to nothing, as +1 and -1 do, are passed over.
-  do step = TURN_SEEK.steps.shift(); while (step && !step.by && !step.era);
+  do step = TURN_SEEK.steps.shift(); while (step && !step.by && !step.era && !step.start);
   if (!step) return null;
+  if (step.start) return {start: true, to: state.trail.first};
   const {first, eras} = state.trail, begun = eras.filter(([turn]) => turn <= state.turn);
   if (step.by) aimTurnSeek(step, state.turn + step.by);
   else if (step.era < 0) aimTurnSeek(step, begun.filter(([turn]) => turn < state.turn).at(-1)?.[0] ?? first);
@@ -211,6 +226,7 @@ async function runTurnSeek() {
         const wait = (there ? Math.max(ready, TURN_SEEK.held.after) : ready) - performance.now();
         if (wait > 0) await waitForTurnSeek(wait);
         if (!mine() || state?.seed !== seed || TURN_SEEK.stop || !SPEC || !state.trail) return;
+        if (TURN_SEEK.steps[0]?.start) break;
         // Another press can change the destination while a turn is being drawn.
         if (turnSeekReached(step)) {
           if (TURN_SEEK.steps.length || !canRepeatTurn()) break;
@@ -219,8 +235,9 @@ async function runTurnSeek() {
         const began = performance.now();
         const back = step.to < state.turn;
         if (!back && gameFinished(state)) break;
-        const shown = await seekOneTurn(state.turn + (back ? -1 : 1), seed, mine);
+        const shown = await seekOneTurn(step.start ? step.to : state.turn + (back ? -1 : 1), seed, mine);
         if (!mine() || !shown || state?.seed !== seed || !state.trail) return;
+        if (step.start) break;
         // Give slower computers breathing room proportional to the work
         // this turn took. A fast one shows at most ten turns a second.
         const now = performance.now();
@@ -283,8 +300,10 @@ function syncTurnSeek(st) {
   const noNextEra = trail.last_era || isBattlefieldMapScript(st.map?.script);
   for (const button of row.children) {
     const era = Number(button.dataset.seekEra) || 0;
-    const off = newSimulationBusy || (era || Number(button.dataset.seek) < 0
-      ? (era > 0 ? over || noNextEra : at <= trail.first) : over);
+    let off = newSimulationBusy;
+    if (button.dataset.seekStart !== undefined) off ||= !!step?.start || (!step && st.turn <= trail.first);
+    else if (era < 0 || Number(button.dataset.seek) < 0) off ||= at <= trail.first;
+    else off ||= over || (era > 0 && noNextEra);
     if (button.disabled !== off) button.disabled = off;
     if (button.classList.contains("going") !== (!!step && button === pressed)) button.classList.toggle("going");
   }

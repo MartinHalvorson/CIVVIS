@@ -1548,6 +1548,10 @@
   let engineHeard;
   const engineCame = new Promise((resolve) => { engineHeard = () => resolve(null); });
 
+  // An opening read without the units' next turns, for which the engine plays a
+  // turn on a copy of the world: a file has none, and what the engine answers
+  // beside a file is read by nobody. The first turn's own answer brings them.
+  const withoutPaths = (target) => target.replace(/&paths=\d+/, "");
   // The engine's answer or the baked one, whichever comes first. (A world made
   // ahead is on this computer: its file is waited for, as it is less to read
   // than the engine's answer, which would still have to be written.) When the
@@ -1558,7 +1562,7 @@
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
     const {read, view, ahead} = baked;
-    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target.replace(/&paths=\d+/, ""), body) : null;
+    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, withoutPaths(target), body) : null;
     const ready = check ? check.then(() => null, () => null) : ahead ? engineCame.then(() => sleep(NEXT_WORLD_READ_MS)) : engineCame;
     return Promise.race([read, ready]).then((opening) => {
       if (!opening) return check || ask(method, target, body);
@@ -1578,7 +1582,7 @@
         const marks = view == null && world.spectate === true && !world.finished &&
           world.seed === OPENING_SEED && world.turn === 1 && world.frame_sequence === 0 &&
           Number.isSafeInteger(opening.state_bytes) && opening.state_bytes > 0;
-        const path = marks ? target + "&baked=" + world.seed + ":1:0:0" : target;
+        const path = marks ? withoutPaths(target) + "&baked=" + world.seed + ":1:0:0" : target;
         const tiles = world.map?.tiles?.length || 0;
         ask(method, path, body, true).then((answer) => {
           report.fullMapFrames++;
