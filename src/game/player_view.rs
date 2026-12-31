@@ -508,7 +508,11 @@ struct CachedViewTiles {
     disputed: BTreeSet<usize>,
     visible_bits: TileBits,
     locked_resources: Vec<Name>,
-    view_cities_owners_stamp: u64,
+    /// The cities the view shows and whose they are, by ascending id.
+    view_cities: Vec<(u32, usize)>,
+    /// The tiles of cities it does not show and which city that is, by tile index. The
+    /// view leaves the city out of the tile.
+    redacted: Vec<(usize, u32)>,
     diplomacy_borders_stamp: u64,
     unseen_border_cids: Vec<(u32, Option<usize>)>,
     /// `(tile_idx, pos, foreign_owner)` sorted by `tile_idx` for all foreign
@@ -527,6 +531,24 @@ struct CachedViewTiles {
     closed_borders: Vec<Pos>,
     closed_border_indices: Vec<usize>,
     max_fallout_until: u32,
+}
+
+/// The cities in only one of two lists by ascending id, and those another player holds in
+/// the second.
+fn changed_cities(before: &[(u32, usize)], now: &[(u32, usize)]) -> Vec<u32> {
+    let (mut before, mut now) = (before.iter().peekable(), now.iter().peekable());
+    let mut changed = Vec::new();
+    loop {
+        let next = match (before.peek(), now.peek()) {
+            (None, None) => return changed,
+            (Some(&&(city, _)), None) | (None, Some(&&(city, _))) => city,
+            (Some(&&(old, _)), Some(&&(new, _))) => old.min(new),
+        };
+        let old = before.next_if(|&&(city, _)| city == next);
+        if old != now.next_if(|&&(city, _)| city == next) {
+            changed.push(next);
+        }
+    }
 }
 
 struct CachedObservedLoyalty {
@@ -588,6 +610,7 @@ struct FreshRedactedViewTiles {
     res: RedactedViewTilesResult,
     unseen_border_cids: Vec<(u32, Option<usize>)>,
     unseen_border_tiles: Vec<(usize, Pos, usize)>,
+    redacted: Vec<(usize, u32)>,
     unseen_major_border_indices: Vec<usize>,
     closed_border_indices: Vec<usize>,
     tile_wonder_indices: Vec<usize>,
@@ -3617,26 +3640,15 @@ impl Game {
         any_hidden_res: bool,
         locked: &[Name],
         resource_hidden: &impl Fn(Name) -> bool,
-        own_cities: &[u32],
-        remembered: &BTreeMap<u32, RememberedCity>,
         memory: &SharedMemory,
     ) -> RedactedViewTilesResult {
         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
         let unknown_terrain = crate::name!("unknown");
         let src_write_chain = self.map.tiles.write_chain();
         let memories = memory.epochs();
-        let (view_cities_owners_stamp, diplomacy_borders_stamp) = if visible_bits.is_some() {
-            let mut ch = StampMix::new(0x7663_6974_7931);
-            ch.usize(own_cities.len());
-            for &cid in own_cities {
-                ch.u64(u64::from(cid));
-                ch.usize(pid);
-            }
-            ch.usize(remembered.len());
-            for city in remembered.values() {
-                ch.u64(u64::from(city.id));
-                ch.usize(city.owner);
-            }
+        let (view_cities, diplomacy_borders_stamp) = if visible_bits.is_some() {
+            let shown = view.cities.values().map(|city| (city.id, city.owner));
+            let shown: Vec<(u32, usize)> = shown.collect();
             let mut dh = StampMix::new(0x6469_706c_3031);
             dh.usize(self.players.len());
             for p in self.players.iter() {
@@ -3648,9 +3660,9 @@ impl Game {
                 dh.bool(self.is_at_war(pid, p.id));
                 dh.bool(self.has_open_borders(pid, p.id));
             }
-            (ch.finish(), dh.finish())
+            (shown, dh.finish())
         } else {
-            (0, 0)
+            (Vec::new(), 0)
         };
 
         if let Some(cur_bits) = visible_bits {
@@ -3660,7 +3672,6 @@ impl Game {
                 let cache = &mut *cache_guard;
                 if let Some(Some(cached)) = cache.view_tiles.get_mut(pid) {
                     let base_matches = cached.rules_ptr == rules_ptr
-                        && cached.view_cities_owners_stamp == view_cities_owners_stamp
                         && *cached.locked_resources == *locked
                         && cached.view_tiles.len() == src_tiles.len()
                         && cached
@@ -3681,6 +3692,7 @@ impl Game {
                         cached.diplomacy_borders_stamp = diplomacy_borders_stamp;
                     }
                     if base_matches
+                        && cached.view_cities == view_cities
                         && cached.src_write_chain == src_write_chain
                         && cached.memories == memories
                         && cached.disputed.is_empty()
@@ -3700,6 +3712,7 @@ impl Game {
                         self.try_delta_patch_view_tiles(
                             cached,
                             view,
+                            &view_cities,
                             pid,
                             cur_bits,
                             src_write_chain,
@@ -3759,6 +3772,7 @@ impl Game {
             mut res,
             unseen_border_cids,
             unseen_border_tiles,
+            redacted,
             unseen_major_border_indices,
             closed_border_indices,
             tile_wonder_indices,
@@ -3828,7 +3842,8 @@ impl Game {
                 disputed,
                 visible_bits: cur_bits.clone(),
                 locked_resources,
-                view_cities_owners_stamp,
+                view_cities,
+                redacted,
                 diplomacy_borders_stamp,
                 unseen_border_cids,
                 unseen_border_tiles,
@@ -3904,6 +3919,7 @@ impl Game {
         &self,
         cached: &mut CachedViewTiles,
         view: &mut Game,
+        view_cities: &[(u32, usize)],
         pid: usize,
         cur_bits: &TileBits,
         src_write_chain: u64,
@@ -3942,8 +3958,20 @@ impl Game {
         let mut pending_closed_borders: Vec<(usize, Pos, bool)> = Vec::new();
         let mut pending_foreign_spaceports: Vec<(Pos, Option<u32>)> = Vec::new();
         let mut pending_foreign_defending: Vec<(Pos, Option<(u32, Name)>)> = Vec::new();
+        let mut pending_redacted: Vec<(usize, Option<u32>)> = Vec::new();
         let mut patch_max_fallout = cached.max_fallout_until;
         let mut border_masks: Option<(u64, u64)> = None;
+        // A city the view did not show, no longer shows or shows as another player's
+        // changes its own tiles and no others: what they are the border of, and whose
+        // district stands there.
+        let shown_before = std::mem::take(&mut cached.view_cities);
+        let changed_cities = changed_cities(&shown_before, view_cities);
+        let was_own_city = |cid: u32| {
+            let at = shown_before.binary_search_by_key(&cid, |&(id, _)| id);
+            at.is_ok_and(|at| shown_before[at].1 == pid)
+        };
+        let city_changed =
+            |city: Option<u32>| city.is_some_and(|city| changed_cities.contains(&city));
         let patched_ok = DELTA_VIEW_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             let (dirty_indices, patches) = &mut *scratch;
@@ -4007,6 +4035,14 @@ impl Game {
                 dirty_indices.push(idx);
             }
             dirty_indices.extend(&cached.disputed);
+            if !changed_cities.is_empty() {
+                let shown = cached.view_tiles.values().as_slice().iter().enumerate();
+                let shown = shown.filter(|(_, tile)| city_changed(tile.owner_city));
+                dirty_indices.extend(shown.map(|(idx, _)| idx));
+                let redacted = cached.redacted.iter();
+                let redacted = redacted.filter(|&&(_, city)| city_changed(Some(city)));
+                dirty_indices.extend(redacted.map(|&(idx, _)| idx));
+            }
             dirty_indices.sort_unstable();
             dirty_indices.dedup();
             if dirty_indices.len() > 512 {
@@ -4057,8 +4093,10 @@ impl Game {
                     let mut want_major_border = false;
                     let mut want_closed_border = false;
                     let mut want_border_owner: Option<usize> = None;
+                    let mut want_redacted: Option<u32> = None;
                     if let Some(cid) = new_tile.owner_city {
                         if view.cities.owner_of(cid).is_none() {
+                            want_redacted = Some(cid);
                             let border_owner = if is_seen {
                                 let o = self.cities.owner_of(cid);
                                 if !cached.unseen_border_cids.iter().any(|&(id, _)| id == cid)
@@ -4130,6 +4168,14 @@ impl Game {
                         } else {
                             (None, false, false)
                         };
+                    let had_redacted = cached
+                        .redacted
+                        .binary_search_by_key(&idx, |&(i, _)| i)
+                        .ok()
+                        .map(|at| cached.redacted[at].1);
+                    if want_redacted != had_redacted {
+                        pending_redacted.push((idx, want_redacted));
+                    }
                     if want_border_owner != prev_border_owner {
                         pending_border_tiles.push((idx, pos, want_border_owner));
                     }
@@ -4139,48 +4185,56 @@ impl Game {
                     if want_closed_border != had_closed {
                         pending_closed_borders.push((idx, pos, want_closed_border));
                     }
-                    if new_tile.same_contents(prev) {
+                    let same = new_tile.same_contents(prev);
+                    let another_city =
+                        city_changed(prev.owner_city) || city_changed(new_tile.owner_city);
+                    if same && !another_city {
                         continue;
                     }
                     let now_unknown = new_tile.terrain == unknown_terrain;
                     if !prev_unknown && now_unknown {
                         return false;
                     }
-                    let foreign_involved = prev.owner_city.is_some_and(|cid| !is_own_city(cid))
+                    let foreign_involved = prev.owner_city.is_some_and(|cid| !was_own_city(cid))
                         || new_tile.owner_city.is_some_and(|cid| !is_own_city(cid));
                     if foreign_involved
-                        && (prev.owner_city != new_tile.owner_city
+                        && (another_city
+                            || prev.owner_city != new_tile.owner_city
                             || prev.district != new_tile.district)
                     {
-                        let foreign_sp = |t: &Tile| -> Option<u32> {
+                        let foreign_sp = |t: &Tile, own: &dyn Fn(u32) -> bool| -> Option<u32> {
                             let cid = t.owner_city?;
-                            if is_own_city(cid) || t.district != Some(spaceport) {
+                            if own(cid) || t.district != Some(spaceport) {
                                 return None;
                             }
                             Some(cid)
                         };
-                        let foreign_def = |t: &Tile| -> Option<(u32, Name)> {
-                            let cid = t.owner_city?;
-                            let kind = t.district?;
-                            if !is_own_city(cid)
-                                && self.district_has_defenses(kind)
-                                && !self.district_is_family(kind, encampment)
-                            {
-                                Some((cid, kind))
-                            } else {
-                                None
-                            }
-                        };
-                        let old_sp = foreign_sp(prev);
-                        let new_sp = foreign_sp(&new_tile);
+                        let foreign_def =
+                            |t: &Tile, own: &dyn Fn(u32) -> bool| -> Option<(u32, Name)> {
+                                let cid = t.owner_city?;
+                                let kind = t.district?;
+                                if !own(cid)
+                                    && self.district_has_defenses(kind)
+                                    && !self.district_is_family(kind, encampment)
+                                {
+                                    Some((cid, kind))
+                                } else {
+                                    None
+                                }
+                            };
+                        let old_sp = foreign_sp(prev, &was_own_city);
+                        let new_sp = foreign_sp(&new_tile, &is_own_city);
                         if old_sp != new_sp {
                             pending_foreign_spaceports.push((pos, new_sp));
                         }
-                        let old_def = foreign_def(prev);
-                        let new_def = foreign_def(&new_tile);
+                        let old_def = foreign_def(prev, &was_own_city);
+                        let new_def = foreign_def(&new_tile, &is_own_city);
                         if old_def != new_def {
                             pending_foreign_defending.push((pos, new_def));
                         }
+                    }
+                    if same {
+                        continue;
                     }
                     if patches.len() >= 256 || cached.view_tiles.index_of(pos) != Some(idx) {
                         return false;
@@ -4316,6 +4370,25 @@ impl Game {
         if !pending_border_cids.is_empty() {
             cached.unseen_border_cids.extend(pending_border_cids);
         }
+        if !changed_cities.is_empty() {
+            // The view shows these now, so no border of theirs is read off the board.
+            cached
+                .unseen_border_cids
+                .retain(|&(city, _)| view.cities.owner_of(city).is_none());
+        }
+        for (idx, city) in pending_redacted {
+            match (
+                cached.redacted.binary_search_by_key(&idx, |&(i, _)| i),
+                city,
+            ) {
+                (Ok(at), Some(city)) => cached.redacted[at].1 = city,
+                (Err(at), Some(city)) => cached.redacted.insert(at, (idx, city)),
+                (Ok(at), None) => {
+                    cached.redacted.remove(at);
+                }
+                (Err(_), None) => {}
+            }
+        }
         for (idx, pos, owner_opt) in pending_border_tiles {
             match (
                 cached
@@ -4399,6 +4472,7 @@ impl Game {
                 }
             }
         }
+        cached.view_cities = view_cities.to_vec();
         cached.src_write_chain = src_write_chain;
         cached.memories = memory.epochs();
         cached.visible_bits = cur_bits.clone();
@@ -4444,6 +4518,7 @@ impl Game {
         let mut closed_border_indices: Vec<usize> = Vec::new();
         let mut unseen_border_cids: Vec<(u32, Option<usize>)> = Vec::new();
         let mut unseen_border_tiles: Vec<(usize, Pos, usize)> = Vec::new();
+        let mut redacted: Vec<(usize, u32)> = Vec::new();
         let (mut unknown_indices, mut known_indices) =
             VIEW_INDEX_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
         unknown_indices.clear();
@@ -4528,6 +4603,7 @@ impl Game {
                         remembered_owner
                     };
                     tile.owner_city = None;
+                    redacted.push((index, cid));
                     if let Some(owner) = owner.filter(|owner| *owner != pid) {
                         unseen_border_tiles.push((index, pos, owner));
                         if owner < 64 {
@@ -4598,6 +4674,7 @@ impl Game {
             },
             unseen_border_cids,
             unseen_border_tiles,
+            redacted,
             unseen_major_border_indices,
             closed_border_indices,
             tile_wonder_indices,
