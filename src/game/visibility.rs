@@ -2073,13 +2073,45 @@ impl Game {
     /// terrain obstruction; ground and naval units use their data-defined
     /// sight, promotions, elevation, and City Center/Encampment vantage.
     pub fn unit_visible_tiles(&self, uid: u32) -> BTreeSet<Pos> {
-        self.with_tls_height_field(None, |heights| self.unit_visible_tiles_via(heights, uid))
+        self.tiles_of(&self.unit_visible_bits(uid))
     }
 
-    fn unit_visible_tiles_via(&self, heights: &mut HeightField, uid: u32) -> BTreeSet<Pos> {
-        let mut seen = TileBits::with_capacity(self.map.tiles.len());
-        self.union_unit_vision(&mut seen, heights, uid);
-        self.tiles_of(&seen)
+    pub(super) fn unit_visible_bits(&self, uid: u32) -> TileBits {
+        self.with_tls_height_field(None, |heights| {
+            let mut seen = TileBits::with_capacity(self.map.tiles.len());
+            self.union_unit_vision(&mut seen, heights, uid);
+            seen
+        })
+    }
+
+    /// Host observations that lose their last spotter when `uid` moves.
+    /// Keep both sweeps as tile sets. The unit's new sight and each viewer's
+    /// borders and spies often cover the entire old sweep at home. Only a
+    /// host tile still in doubt needs the sight of the other units.
+    pub(super) fn lost_host_sight(&self, pid: usize, uid: u32, before: &TileBits) -> Vec<Pos> {
+        self.with_tls_height_field(None, |heights| {
+            let mut covered = TileBits::with_capacity(self.map.tiles.len());
+            self.union_unit_vision(&mut covered, heights, uid);
+            self.with_visibility_viewers(pid, |viewers| {
+                for &viewer in viewers {
+                    covered.union_with(&self.standing_sight(heights, viewer));
+                }
+                let mut lost: Vec<_> = self
+                    .map
+                    .tiles
+                    .positions_except(before, Some(&covered))
+                    .filter(|pos| self.host_observed.contains(pos))
+                    .collect();
+                for &viewer in viewers {
+                    if lost.is_empty() {
+                        break;
+                    }
+                    self.union_player_units_vision(&mut covered, heights, viewer);
+                    lost.retain(|pos| !self.sees(&covered, *pos));
+                }
+                lost
+            })
+        })
     }
 
     /// What one unit can see, from the sweep cache when the answer still
@@ -5679,8 +5711,7 @@ impl Game {
         let mut cities: BTreeMap<u32, &RememberedCity> = BTreeMap::new();
         for other in members.iter().filter(|&&other| other != pid) {
             let other = &self.players[*other];
-            let unknown = |pos: &&Pos| !seat.explored.contains(pos);
-            news.ground.extend(other.explored.iter().filter(unknown));
+            news.ground.extend(other.explored.beyond(&seat.explored));
             let theirs = &other.remembered_tiles;
             for (pos, tile) in theirs.iter() {
                 let (seen, known) = (theirs.seen_turn(pos), mine.seen_turn(pos));

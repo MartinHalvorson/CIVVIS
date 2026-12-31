@@ -292,6 +292,31 @@ impl Game {
         })
     }
 
+    /// What the empire's buildings pay `city` for the Governor established there.
+    ///
+    /// The Audience Chamber: `GOV_TALL_HOUSING_BUFF` and `GOV_TALL_AMENITY_BUFF` go to
+    /// all of the player's cities (`COLLECTION_PLAYER_CITIES`) that have a Governor
+    /// (`CITY_HAS_GOVERNOR_REQUIREMENTS`), not only to the one with the Plaza.
+    pub(super) fn paid_to_a_governed_city(&self, city: &City, effect: Name) -> f64 {
+        if self.city_governor_titles(city) == 0 {
+            return 0.0;
+        }
+        self.cities.with_ids_for_owner(city.owner, |ids| {
+            ids.iter()
+                // A projected city may hold a building the stored one does not.
+                .map(|id| {
+                    if *id == city.id {
+                        city
+                    } else {
+                        &self.cities[id]
+                    }
+                })
+                .filter(|source| !source.buildings.is_empty())
+                .map(|source| self.city_building_effect(source, effect))
+                .fold(0.0, |all, one| all + one)
+        })
+    }
+
     /// Non-stacking regional building yields and Amenities reaching a city.
     pub(super) fn regional_building_effects(&self, city: &City) -> (Yields, f64) {
         self.memo
