@@ -56,24 +56,31 @@ pub(crate) const X_FACTORS: &[&[&str]] = &[
     // friendships and 9 of those 13 empires were at war with us within thirty turns,
     // against 11 of 92 that were renewed.
     &["friends_with_leaders"],
+    // The Plaza of a seat that does not play for Religion takes the Grand Master's Chapel
+    // and not the Intelligence Agency, and its Faith buys soldiers once it is at war or
+    // has a launch behind it. In Games 11 and 12 such seats held 2,300 to 4,300 Faith at
+    // turn 150, when the wars on their ships began, and up to 5,700 at the end.
+    &["chapel"],
 ];
-/// The factors that `--turns 259` to 262 draw, and no others.
-pub(crate) const X_ORDERS: usize = 7;
+/// The factors that `--turns 260` to 266 draw, and no others. Factor 7 is the rule of the
+/// day since #13420 and nobody draws it.
 pub(crate) const X_WIDEN: usize = 8;
 pub(crate) const X_WIDEN_MORE: usize = 9;
 pub(crate) const X_PAD_FIRST: usize = 11;
 pub(crate) const X_WAR_ON_A_SHIP: usize = 13;
 pub(crate) const X_FRIENDS: usize = 14;
+pub(crate) const X_CHAPEL: usize = 15;
 
 impl AdvancedAi {
     pub fn x_set_key(&mut self, key: u64, turns: u32) {
         self.base.x_key = Some(key);
         self.base.x_only = match turns {
-            259 | 263 => Some(&[X_ORDERS]),
-            260 | 261 => Some(&[X_ORDERS, X_WIDEN]),
-            262 => Some(&[X_ORDERS, X_WIDEN_MORE]),
+            259 | 263 => Some(&[]),
+            260 | 261 => Some(&[X_WIDEN]),
+            262 => Some(&[X_WIDEN_MORE]),
             264 => Some(&[X_PAD_FIRST, X_WAR_ON_A_SHIP]),
             265 => Some(&[X_PAD_FIRST, X_WAR_ON_A_SHIP, X_FRIENDS]),
+            266 => Some(&[X_WIDEN_MORE, X_CHAPEL]),
             _ => None,
         };
         if self.x_set("spies_steal") {
@@ -91,6 +98,17 @@ impl AdvancedAi {
     /// [`Self::culture_leader_bars_pact`] for a friendship with no alliance on it.
     pub(super) fn x_leader_bars_a_friend(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.culture_leader_bars_pact(g, pid, rival) && !self.x_set("friends_with_leaders")
+    }
+
+    /// Factor 15: whether this seat's Plaza takes the Chapel.
+    pub(super) fn x_chapel(&self) -> bool {
+        self.x_set("chapel") && self.victory_target != Some(VictoryTarget::Religion)
+    }
+
+    /// Factor 15: whether its Faith buys soldiers on any plan this turn.
+    pub(super) fn x_faith_arms(&self, g: &Game, pid: usize) -> bool {
+        self.x_chapel()
+            && (g.at_war_with_a_major(pid) || !g.players[pid].science_projects.is_empty())
     }
 
     /// Factor 11: whether `item` repairs a Spaceport the seat's ship or its laser stations
@@ -132,8 +150,7 @@ impl AdvancedAi {
         } else {
             self.x_set("labs_always")
         };
-        (due
-            && self.victory_target != Some(VictoryTarget::Religion)
+        (due && self.victory_target != Some(VictoryTarget::Religion)
             && known(crate::name!("education"))
             && !known(crate::name!("chemistry"))
             && Self::science_drive_universities(g, pid) >= 1)
@@ -180,14 +197,21 @@ impl AdvancedAi {
         let scale = if kind == "trade" { 2.0 } else { 1.0 };
         let pays = |envoys: i64| {
             let mut sum = 0.0;
-            for (tier, (share, each)) in [1, 3, 6].into_iter().zip(shares.into_iter().zip([1.0, 2.0, 3.0])) {
+            for (tier, (share, each)) in [1, 3, 6]
+                .into_iter()
+                .zip(shares.into_iter().zip([1.0, 2.0, 3.0]))
+            {
                 if envoys >= tier {
                     sum += share * cities * each * scale;
                 }
             }
             sum
         };
-        let lane = if culture { GrandStrategy::Culture } else { GrandStrategy::Science };
+        let lane = if culture {
+            GrandStrategy::Culture
+        } else {
+            GrandStrategy::Science
+        };
         let best = [1, 3, 6]
             .into_iter()
             .filter(|&tier| tier > mine)
@@ -232,7 +256,9 @@ impl AdvancedAi {
         {
             return;
         }
-        let grants = Item::Project { project: crate::name!("campus_research_grants") };
+        let grants = Item::Project {
+            project: crate::name!("campus_research_grants"),
+        };
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             if plan.threatened_city == Some(cid)
@@ -261,7 +287,8 @@ impl AdvancedAi {
                         *head != grants
                             && *project != "repair_outer_defenses"
                             && g.rules.projects.get(*project).is_some_and(|spec| {
-                                spec.repeatable && spec.tech != Some(crate::name!("offworld_mission"))
+                                spec.repeatable
+                                    && spec.tech != Some(crate::name!("offworld_mission"))
                             })
                     }
                     Item::Unit { unit } => {
@@ -283,7 +310,10 @@ impl AdvancedAi {
             if g.can_produce(pid, cid, &item)
                 && g.apply(pid, &Action::Produce { city: cid, item }).is_ok()
             {
-                *g.players[pid].counters.entry("x_sprint".to_string()).or_insert(0) += 1;
+                *g.players[pid]
+                    .counters
+                    .entry("x_sprint".to_string())
+                    .or_insert(0) += 1;
             }
         }
     }
@@ -297,19 +327,6 @@ impl AdvancedAi {
 }
 
 impl BasicAi {
-    /// Whether this founder drew Religious Orders for good and has charges to spend.
-    pub(crate) fn x_orders(&self, g: &Game, pid: usize) -> bool {
-        self.x_level(X_ORDERS).is_some()
-            && g.players[pid].religion.is_some()
-            && g.player_unit_ids(pid)
-                .iter()
-                .map(|uid| &g.units[uid])
-                .filter(|unit| matches!(unit.kind.as_str(), "apostle" | "missionary"))
-                .map(|unit| unit.charges)
-                .sum::<i32>()
-                >= 3
-    }
-
     pub(crate) fn x_level(&self, factor: usize) -> Option<&'static str> {
         if self.x_only.is_some_and(|drawn| !drawn.contains(&factor)) {
             return None;

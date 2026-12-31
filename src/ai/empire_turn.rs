@@ -15,6 +15,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+/// What a card that must stay is worth to the policy review: more than any yield.
+const KEPT_CARD_WORTH: f64 = 1e6;
+
 impl BasicAi {
     /// Advanced reviews the host's unit bill once production orders are
     /// final. Until then the old queue can make a card look expendable.
@@ -359,8 +362,9 @@ impl BasicAi {
             self.deck_reads_player_income,
             queue_changed,
             &|board: &Game| {
-                if self.x_orders(board, pid) {
-                    return Some((crate::name!("religious_orders"), 1e6));
+                // The review prices yields, and this card pays none.
+                if self.keeps_religious_orders {
+                    return Some((crate::name!("religious_orders"), KEPT_CARD_WORTH));
                 }
                 self.retainers_coming_garrison_bonus(
                     board,

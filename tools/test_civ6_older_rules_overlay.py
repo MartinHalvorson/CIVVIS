@@ -443,6 +443,19 @@ class SmallDatabases(unittest.TestCase):
             "water_park", ours.file("districts")["entertainment_complex"].get("excludes", [])
         )
 
+    def test_a_feature_that_came_later_is_no_site_before(self):
+        table = "create table Improvement_ValidFeatures (ImprovementType text, FeatureType text)"
+        row = "insert into Improvement_ValidFeatures values ('IMPROVEMENT_LUMBER_MILL', '{}')"
+        woods, jungle = row.format("FEATURE_FOREST"), row.format("FEATURE_JUNGLE")
+        ours = bbg.Ours()
+        newest = self.database("newest", table, woods, jungle)
+        self.assertEqual(older.drop_late_sites(newest, ours), 0)
+        self.assertEqual(older.drop_late_sites(self.database("older", table, woods), ours), 1)
+        self.assertEqual(
+            self.changed(ours),
+            {"improvements": {"lumber_mill": {"feature_after_civic": {"jungle": None}}}},
+        )
+
 
 class WhatItWrote(unittest.TestCase):
     def rules(self, folder: Path) -> dict[str, dict]:

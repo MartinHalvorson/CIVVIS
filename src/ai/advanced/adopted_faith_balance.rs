@@ -1,6 +1,6 @@
 //! Count usable counter-faith Missionaries when funding religious defense.
 
-use super::{AdvancedAi, VictoryTarget};
+use super::AdvancedAi;
 use crate::game::Game;
 
 impl AdvancedAi {
@@ -10,9 +10,9 @@ impl AdvancedAi {
         pid: usize,
         threat: &str,
     ) -> usize {
-        let counterfaith_only = self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && g.victory_conditions.religious
-            && g.players[pid].religion.is_none();
+        // Count the same faiths this seat can recruit for home defense.
+        let counterfaith_only =
+            g.victory_conditions.religious && self.counterweight_lane_for(g, pid);
         g.units
             .values()
             .filter(|unit| unit.owner == pid && unit.kind == "missionary")

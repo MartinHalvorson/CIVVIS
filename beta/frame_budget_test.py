@@ -541,7 +541,7 @@ class IdentityBias(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class StageReveal(unittest.TestCase):
-    """The exhibition's stage is shown two frames after its first world is marked, or after the fallback."""
+    """The exhibition's stage is shown in the frame after its first world is marked, or after the fallback."""
 
     def shown(self, classes: list[str], steps: str):
         stand_in = (
@@ -557,14 +557,35 @@ class StageReveal(unittest.TestCase):
             "function setTimeout(fn, ms) { timer = {fn, ms}; return 1; }\n"
             "function clearTimeout() { timer = null; }\n"
             "const seen = [];\n"
-            "const look = () => seen.push(classes.has('stage-settled'));\n"
+            "let stageHeld = false;\n"
+            # Never one without the other: the turn that waits is the one drawn unseen.
+            "const look = () => { seen.push(classes.has('stage-settled'));"
+            " if (stageHeld !== (classes.has('exhibition-boot') && !classes.has('stage-settled'))) seen.push('held ' + stageHeld); };\n"
         )
         return node(stand_in + cut("app_setup.js", REVEAL, AFTER) + "\n" + steps +
                     "\nconsole.log(JSON.stringify(seen));\n")
 
-    def test_the_stage_waits_for_the_first_world_and_two_frames(self):
+    def test_the_stage_waits_for_the_first_world_and_a_frame(self):
         steps = "look(); frame(); look(); page.classList.add('seat-known'); look(); frame(); look(); frame(); look();"
-        self.assertEqual(self.shown(["exhibition-boot"], steps), [False, False, False, False, True])
+        self.assertEqual(self.shown(["exhibition-boot"], steps), [False, False, False, True, True])
+
+    def test_no_turn_is_drawn_while_the_first_world_is_out_of_sight(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        loop = source[source.index("(function specFrame(now) {"):]
+        loop = loop[:loop.index("  specPending = null;\n")]
+        steps = """
+            let lastSpecFrameAt = 0, answerOwed = false, turnStoodAside = false, panelsOwed = null, specRestUntil = 0,
+                turnGivesWayUntil = 0, handDragAt = 0, specPending = null, stageHeld = true, asked = 0;
+            const HAND_ON_CAMERA_MS = 0, handOnCamera = () => false, performance = {now: () => 1000}, seen = [];
+            let next = null; const requestAnimationFrame = fn => { next = fn; };
+            const specFetch = () => { asked++; };
+        """ + loop + """ seen.push(specPending.turn); specPending = null; })(0);
+            // The turn after is asked for all the while, and kept.
+            next(1); seen.push(asked); specPending = {turn: 2}; next(2); next(3); seen.push(specPending.turn);
+            stageHeld = false; next(4); seen.push(specPending);
+            console.log(JSON.stringify(seen));
+        """
+        self.assertEqual(node(steps), [2, 2, 2, None])
 
     def test_a_world_that_never_comes_shows_the_stage_anyway(self):
         steps = "look(); seen.push(timer.ms); timer.fn(); look();"
@@ -659,7 +680,7 @@ class TailRoutes(unittest.TestCase):
     def test_each_stroke_lands_where_it_did_with_its_ramp_from_head_to_tail(self):
         out = self.strokes("strokePlanetTailRoute([{x: 100.5, y: 40}, {x: 112, y: 52.25}, {x: 131, y: 49}], '#c03030', '#ffe08a', .6);")
         trim, tint = out["strokes"]
-        for stroke, width, colour in ((trim, 2.2, "#ffe08a"), (tint, 1.1, "#c03030")):
+        for stroke, width, colour in ((trim, 2.6, "#ffe08a"), (tint, 1.3, "#c03030")):
             for got, want in zip(stroke["path"], [[100.5, 40], [112, 52.25], [131, 49]]):
                 self.assertAlmostEqual(got[0], want[0], places=9); self.assertAlmostEqual(got[1], want[1], places=9)
             self.assertAlmostEqual(stroke["width"], width, places=9)
@@ -667,6 +688,40 @@ class TailRoutes(unittest.TestCase):
                 self.assertAlmostEqual(got, want, places=9)
             self.assertEqual(stroke["stops"], [[0, colour + "66"], [1, colour + "e6"]])
             self.assertEqual(stroke["alpha"], .6)
+
+    def test_future_uses_screen_dashes_and_fades_in_the_other_direction(self):
+        out = self.strokes("""
+cx.setLineDash = dash => originals.push(dash.map(n => n * Math.hypot(matrix[0], matrix[1])));
+const points = [{x: 20, y: 10}, {x: 20, y: 40}];
+strokePlanetTailRoute(points, '#c03030', '#ffe08a', .75, true);
+strokePlanetTailRoute(points, '#c03030', '#ffe08a', .75);
+""")
+        self.assertEqual(out["originals"], [[4, 5]])
+        self.assertEqual(out["strokes"][0]["axis"], [20, 40, 20, 10])
+        self.assertEqual(out["strokes"][2]["axis"], [20, 10, 20, 40])
+
+    def test_windows_follow_each_seat_across_the_turn_boundary(self):
+        script = function("app_setup.js", "unitMovementRoutes") + "\n}\n"
+        out = node(script + """
+let UNIT_TAIL_TURNS = 1, UNIT_FUTURE_TURNS = 1;
+const path = (owner, turn) => ({owner, turn, path:[[owner,turn],[owner,turn+1]]});
+const state = {turn:10, current:1,
+  unit_move_trails:[path(0,9), path(1,9), path(0,10)],
+  unit_future_paths:[path(1,10), path(0,11), path(1,11)]};
+const read = () => unitMovementRoutes().map(t => [t.future, ...t.path[0]]);
+const one = read();
+UNIT_TAIL_TURNS = 0;
+UNIT_FUTURE_TURNS = 2;
+const ahead = read();
+UNIT_TAIL_TURNS = 2;
+UNIT_FUTURE_TURNS = 0;
+console.log(JSON.stringify([one, ahead, read()]));
+""")
+        self.assertEqual(out, [
+            [[False, 1, 9], [False, 0, 10], [True, 1, 10], [True, 0, 11]],
+            [[True, 1, 10], [True, 0, 11], [True, 1, 11]],
+            [[False, 0, 9], [False, 1, 9], [False, 0, 10]],
+        ])
 
     def test_two_gradients_per_owner_however_many_routes_and_frames(self):
         steps = ("for (let frame = 0; frame < 60; frame++) for (let route = 0; route < 100; route++)"
@@ -1315,6 +1370,61 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["centerCalls"], 1)
         self.assertTrue(out["same"])
 
+    def test_the_build_tag_stands_before_the_hour_of_its_build_is_known(self):
+        out = node(
+            "const parts = {}, part = id => parts[id] ??= {id, hidden: true, textContent: '', title: '', setAttribute() {}, append(e) { this.textContent += e.textContent; }};\n"
+            "const document = {getElementById: part, createElement: () => ({})};\n"
+            "const formatBuildAge = date => `${date.getUTCHours()}h`, formatBuildSize = bytes => bytes ? `${bytes} MB` : '';\n"
+            "const BUILD_SIZE_MEANING = {}; let state = null, lastBuildMarkerKey = '', placed = 0;\n"
+            "const syncBuildMarkerPosition = () => { placed++; };\n"
+            + function("app.js", "updateBuildMarker") + "\n}\n"
+            "const seen = [], show = st => { updateBuildMarker(st); const tag = part('buildmark');\n"
+            "  seen.push([tag.hidden, part('buildmark-details').textContent, tag.title.split('\\n').slice(1), placed]); };\n"
+            "const first = {server_commit: 'abcdef0123', server_commit_time: '2026-12-31T08:00:00Z'};\n"
+            "show({}); show(first); show(first);\n"
+            "show({...first, server_built_at: '2026-12-31T09:00:00Z', server_artifact_bytes: 5, server_artifact_kind: 'download'});\n"
+            "show({...first, server_built_at: 'never'});\n"
+            "console.log(JSON.stringify(seen));\n"
+        )
+        committed, built = "Committed 2026-12-31T08:00:00Z", "Built 2026-12-31T09:00:00Z"
+        self.assertEqual(out[0], [True, "", [], 0])
+        self.assertEqual(out[1], [False, " · Commit is 8h old", [committed], 1])
+        self.assertEqual(out[2], out[1])  # said once
+        self.assertEqual(out[3], [False, " · Commit is 8h old · Build is 9h old · Build 5 MB",
+                                  [committed, built, "Download (compressed) 5 bytes"], 2])
+        self.assertTrue(out[4][0])  # an hour that is no hour hides it, as before
+
+    def test_the_ground_under_the_units_is_found_once_a_turn(self):
+        out = node(
+            "let planetFrameCellStamp = 0, keyCalls = 0;\n"
+            "const key = p => { keyCalls++; return `${p[0]},${p[1]}`; };\n"
+            "const c0 = {}, c1 = {}, t0 = {pos: [0, 0]}, t1 = {pos: [1, 0]};\n"
+            "let PLANET = {cells: new Map([['0,0', c0], ['1,0', c1]])};\n"
+            "const TMAP = new Map([['0,0', t0], ['1,0', t1]]);\n"
+            "let indexedTiles = [t0, t1];\n"
+            + function("app.js", "planetFrameCellIndex") + "\n}\n"
+            + "let planetUnitGroundsOf = {units: null};\n"
+            + function("app.js", "planetUnitGrounds") + "\n}\n"
+            "const units = [{pos: [1, 0]}, {pos: [0, 0]}, {pos: [9, 9]}];\n"
+            "const seen = [], frame = drawn => {\n"
+            "  const idx = planetFrameCellIndex(drawn, () => null, cell => cell === c1 ? null : {x: 1, y: 2, z: 0.9});\n"
+            "  const grounds = planetUnitGrounds(units), before = keyCalls;\n"
+            "  // By cell and tile, what its key finds: a drawn tile's entry, one asked for, and none.\n"
+            "  const same = units.map((unit, i) => idx.standing(grounds.cells[i], grounds.stands[i]) === idx.center(key(unit.pos)));\n"
+            "  keyCalls = before; seen.push(same); return grounds; };\n"
+            "const first = frame([]), drawn = frame([{cell: c1, center: {x: 5, y: 5, z: 1}}]), once = keyCalls;\n"
+            "const held = first === drawn && planetUnitGrounds(units) === first;\n"
+            "// A new turn's tiles under the same list, another world, another list.\n"
+            "const fresh = {pos: [0, 0]}; TMAP.set('0,0', fresh); indexedTiles = [fresh, t1];\n"
+            "const tiles = planetUnitGrounds(units).stands[1] === fresh;\n"
+            "PLANET = {cells: new Map()}; const world = planetUnitGrounds(units).cells[0] === undefined;\n"
+            "const list = planetUnitGrounds([units[1]]).stands.length;\n"
+            "console.log(JSON.stringify({seen, once, held, tiles, world, list}));\n"
+        )
+        self.assertEqual(out["seen"], [[True] * 3] * 2)
+        self.assertEqual(out["once"], 3)
+        self.assertEqual([out["held"], out["tiles"], out["world"], out["list"]], [True, True, True, 1])
+
     def test_active_movement_tails_resolve_cells_once_per_turn(self):
         stand_in = (
             "let UNIT_TAIL_TURNS = 3;\n"
@@ -1558,7 +1668,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},\n"
             "  stroke() { cxStrokes++; }, fill() { cxFills++; }};\n"
             "const mx2 = {fillStyle: '', globalAlpha: 1, beginPath() {}, fill() { mxFills++; }};\n"
-            "const cam = {x: 0, y: 0};\n"
+            "const cam = {x: 0, y: 0, scale: 1};\n"
             "const unitMapPoint = (p) => ({x: p[0] * 10, y: p[1] * 10});\n"
             "const mapPointToView = (pt) => [pt.x, pt.y];\n"
             "let lean = true; const HEALTH_FIGURE_FONT = ''; const leanEffects = () => lean;\n"
@@ -1572,7 +1682,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "]};\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", FLAT_BATCHING, DEFERRED_INIT) + "\n"
+            stand_in + function("app_setup.js", "unitMovementRoutes") + "\n}\n" + cut("app_setup.js", FLAT_BATCHING, DEFERRED_INIT) + "\n"
             "const onscreen = Array.from({length: 100}, (_, i) => [i, i, {pos: [i, 0], c: i % 2 ? '#111' : '#222', owner: i < 60 ? 0 : (i < 80 ? 9 : null)}]);\n"
             "strokeFlatHexBatch(onscreen, '#00000038');\n"
             "const gridStrokes = cxStrokes;\n"
@@ -1861,7 +1971,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const responsiveTextRange = { selectNodeContents(){}, getBoundingClientRect: () => ({width: 30}) };\n"
             "const responsiveTypeFits = new WeakMap(), responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
             "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
-            "let responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
+            "const responsiveTypeColumnCells = new Map(); let responsiveTypeReady = true, responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
             "const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000, RESPONSIVE_TYPE_SETTLE_MS = 4000;\n"
             "const setTimeout = () => 1, clearTimeout = () => {}, settleResponsiveType = () => {};\n"
             "const parent = { clientWidth: 100, clientHeight: 20 };\n"
@@ -2256,6 +2366,24 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["spriteCalls"], ["FrontEmpire", "FadingEmpire"])
         self.assertEqual(out["drawn"], 2)
 
+    def test_distant_globe_keeps_ice_on_canvas_and_the_simple_gpu_surface(self):
+        out = node(
+            function("app.js", "planetGpuColor") + "\n}\n"
+            + function("app.js", "drawPlanetGroundInk") + "\n}\n"
+            + """
+const PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 58;
+const tileGroundColor = () => "#183e62", rgbOf = hex => hex.slice(1).match(/../g).map(x => parseInt(x, 16));
+const ice = {feature: "ice"}, sea = {feature: null};
+const colour = tile => planetGpuColor(tile, null, true).map(x => Math.round(x * 255));
+const layers = [];
+function drawPlanetIceSheets() { layers.push("ice"); }
+function drawPlanetGroundWash() { layers.push("wash"); }
+drawPlanetGroundInk([], .05, 30, null, true, false);
+console.log(JSON.stringify({layers, ice: colour(ice), sea: colour(sea)}));
+"""
+        )
+        self.assertEqual(out, {"layers": ["ice", "wash"], "ice": [226, 240, 244], "sea": [24, 62, 98]})
+
     def test_wave14_gpu_mesh_reuses_tmap_and_empire_labels_drop_stale_state(self):
         out = node(
             "let getterHits = 0, tileSightCalls = 0, uploaded = 0;\n"
@@ -2330,7 +2458,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         setup_src = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         tail_start = setup_src.index("{\n  const fallback = drawPlanetUnitMovementTails;")
         tail_end = setup_src.index("// ---- Lean small health bars", tail_start)
-        tail_block = setup_src[tail_start:tail_end]
+        tail_block = function("app_setup.js", "unitMovementRoutes") + "\n}\n" + setup_src[tail_start:tail_end]
         out = node(
             # 1. ledgerRouteBetween O(1) index & looped-route semantics
             function("app.js", "ledgerRouteBetween") + "\n}\n"

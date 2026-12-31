@@ -88,6 +88,9 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        // At a league table of ten zones and Aqueducts go where they pay each other. See
+        // `advanced/production_first/zone_layout.rs`.
+        self.lay_out_the_zones(g, pid);
         self.take_simultaneous_turn_initiative(g, pid);
         let prev_prod_builders = self.base.prod_tiles_call_the_builders;
         let prev_band_stage = self.base.band_plays_its_stage;
@@ -255,6 +258,7 @@ impl AdvancedAi {
         self.take_the_weak_neighbour(g, pid);
         // RunUpTheScore's war for cities: see `advanced/runs_up_the_score.rs`.
         self.go_to_war_for_points(g);
+        self.turn_to_a_victory(g, pid);
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
@@ -653,8 +657,10 @@ impl AdvancedAi {
         // unspent stays unspent: the ancillary fallback must not place it.
         let banked_by_base = self.base.bank_envoys;
         self.base.bank_envoys |= self.envoy_order_budget.is_some();
+        self.base.keeps_religious_orders = self.religion_seat_keeps_the_orders(g, pid);
         self.base
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
+        self.base.keeps_religious_orders = false;
         self.base.bank_envoys = banked_by_base;
         self.strategic_government(g, pid, plan.strategy);
         self.advanced_products(g, pid, plan.strategy);

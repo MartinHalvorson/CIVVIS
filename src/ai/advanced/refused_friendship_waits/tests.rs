@@ -113,3 +113,48 @@ fn a_refusal_from_a_later_turn_than_the_board_is_not_read() {
     ai.propose_protective_friendship(&mut game, 0);
     assert_eq!(asked(&game), [refuser]);
 }
+
+/// Whether major 1 is held back `turns` after it refused, reading `state` of us.
+fn waits(turns: u32, state: &str, person: bool) -> bool {
+    let mut game = three_majors();
+    game.turn = 51 + turns;
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, state.to_string());
+    if person {
+        game.observed_person_rivals = std::sync::Arc::new(BTreeSet::from([1]));
+    }
+    let mut ai = seat(true);
+    ai.set_refused_friendships(BTreeMap::from([(1, 51)]));
+    ai.refused_friendship_waits_for(&game, 0, 1)
+}
+
+#[test]
+fn a_friendly_computer_player_is_asked_again_after_five_turns() {
+    assert!(waits(FRIENDLY_REFUSAL_WAIT_TURNS - 1, "FRIENDLY", false));
+    assert!(!waits(FRIENDLY_REFUSAL_WAIT_TURNS, "FRIENDLY", false));
+    for colder in ["NEUTRAL", "UNFRIENDLY"] {
+        assert!(waits(REFUSED_FRIENDSHIP_WAIT_TURNS - 1, colder, false));
+        assert!(!waits(REFUSED_FRIENDSHIP_WAIT_TURNS, colder, false));
+    }
+}
+
+#[test]
+fn a_person_is_left_alone_for_the_whole_wait() {
+    assert!(waits(REFUSED_FRIENDSHIP_WAIT_TURNS - 1, "FRIENDLY", true));
+    assert!(!waits(REFUSED_FRIENDSHIP_WAIT_TURNS, "FRIENDLY", true));
+}
+
+#[test]
+fn a_friendly_refuser_is_asked_on_the_fifth_turn() {
+    let refuser = first_choice();
+    let mut game = three_majors();
+    game.turn = 51 + FRIENDLY_REFUSAL_WAIT_TURNS;
+    game.players[refuser]
+        .observed_diplomatic_state
+        .insert(0, "FRIENDLY".to_string());
+    let mut ai = seat(true);
+    ai.set_refused_friendships(BTreeMap::from([(refuser, 51)]));
+    ai.propose_protective_friendship(&mut game, 0);
+    assert_eq!(asked(&game), [refuser]);
+}

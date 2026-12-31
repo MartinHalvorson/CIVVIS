@@ -732,12 +732,65 @@ each one from its first rating run on, and the game's own lists of agents (below
 roster. A strategy joins the tables the day a seat in Civilization VI is
 rated as it, which is a row in `TWINS`.
 
-**RunUpTheScore** (`tally`, 2026-12-30) plays for the highest score at the turn
-limit, on the deployment genome as it is. Where Score is the only victory open it
-has a plan of its own (`src/ai/advanced/runs_up_the_score.rs`): it builds in peace
-but befriends every neighbour except one, goes to war for that one's cities from
-turn 105 of 250, and spends the last 20 turns on what scores. 160 tables of six
-on 80 new maps, each played twice with the seats moved, Prince, Online, 250
+**RunUpTheScore** (`tally`, 2026-12-30) runs up the score for the first part of
+the game and then plays for whatever ends it
+(`src/ai/advanced/runs_up_the_score.rs`), on the deployment genome as it is. It
+fills every district slot, and from turn 60 of 250 its queues, Gold and Faith go
+to the cheapest points, mostly wonders and districts. What comes next depends on
+the victories open:
+
+- **Another victory is open:** at turn 80 it turns to Science, or to Diplomacy or
+  Culture where Science is closed. In a duel it takes the victory a stalled
+  conquest takes there: Diplomacy, or Culture with Religion closed. With three
+  players or more it stays on Science when it trails.
+- **Only Score is open:** it befriends every neighbour except one, goes to war for
+  that one's cities from turn 105, and spends the last 20 turns on what scores.
+
+Prince, Online, 250 turns, on Continents at six seats and on Pangaea in duels. The
+lead is its score less the mean of the other strategies at the table:
+
+| Table | Plan | Seats | Lead at turn 75 | Lead at turn 100 | Wins |
+| --- | --- | --- | --- | --- | --- |
+| Six seats, every victory open | Never turns | 160 | +5 | +44 | 3% |
+|  | Science at turn 75 | 320 | 0 | -2 | 22% |
+|  | **As it plays now** | 640 | +61 | +65 | 17% |
+| Six seats, Diplomacy closed | Never turns | 120 | +7 | +41 | 5% |
+|  | Science at turn 75 | 280 | +8 | +15 | 24% |
+|  | **As it plays now** | 480 | +60 | +59 | 19% |
+| Duel, every victory open | Never turns | 140 | +11 | +67 | 26% |
+|  | Its victory at turn 75 | 308 | +16 | +32 | 52% |
+|  | **As it plays now** | 168 | +84 | +106 | 52% |
+| Duel, Religion closed | Never turns | 120 | -3 | +74 | 20% |
+|  | Its victory at turn 75 | 288 | 0 | +22 | 62% |
+|  | **As it plays now** | 168 | +75 | +94 | 63% |
+
+The first two rows of each group are the same strategy without the points push,
+partly on other maps than the third. At six seats the push costs about 5 games of
+100 against turning to Science at turn 75 without it (standard error 2). It is kept
+because a high score is what this strategy is for. Turning at turn 100 instead
+won 5 games of 100 fewer than at turn 75 (standard error 1.4), and Culture won 0 to
+8 of 100.
+
+Until 2026-12-31 a Science seat that trailed was sent on to Diplomacy with every
+victory open and three to six players, and this one trails in about four games of
+five at turn 80. The table above is from before that ended. Both ways at every table,
+on new maps (at six seats a third version sat there too, so the lead is over three
+others):
+
+| Seats | Tables | Lead at turn 75 | Lead at turn 100 | Wins, sent to Diplomacy | Wins, stays on Science |
+| --- | --- | --- | --- | --- | --- |
+| 6 | 640 | +39 | +41 | 10% | **36%** |
+| 5 | 200 | +53 | +62 | 8% | **39%** |
+| 4 | 200 | +50 | +60 | 19% | **41%** |
+| 3 | 200 | +62 | +80 | 28% | **49%** |
+
+The leads are the seat's that stays. With Diplomacy or Religion closed it was sent
+to Culture instead, at most sizes, and staying won 17 to 36 more of 100 there. So
+now it stays wherever three or more play. `docs/VICTORY_GENES.md`, section 12, has
+those games and MoonshotFactory's, which gained as much.
+
+With Score alone, before the points push of 2026-12-31: 160 tables of six on
+80 new maps, each played twice with the seats moved, Prince, Online, 250
 turns, Score alone:
 
 | Seat | Its wins | Its mean score |
@@ -763,14 +816,46 @@ At smaller tables, Score alone again, against the same seat without the plan:
 The gain in wins is 9 points at four seats (standard error 6, so it may be
 chance) and 10 at two (standard error 5).
 
-With any other victory open the plan is off and it plays as it did before it had
-one: 12 wins in 300 seats over 600 tables with every victory open (4%, all
-Science), though it had the highest score at the table in 51% of them. No such
-table was settled on score. The plan was tried there and lost games: 2 wins in
-240 tables against 11 for the same seat without it, because every one of them
-ended before the limit. That is why it is played by name only
-(`strategies::BY_NAME_ONLY`): the Steam mod does not offer it and the watched
-table does not deal it.
+The points push on top of that plan, again with Score alone: 60 of 160 seats won
+(38%) against 45 of 160 without it (28%), and 97 points more at the end. Neither
+difference is more than chance (standard errors 5 and 115); the lead of 60 more
+points at turn 75 is.
+
+It is still played by name only (`strategies::BY_NAME_ONLY`): the Steam mod does not
+offer it and the watched table does not deal it.
+
+**SiegeTheDay** (`siege`) has a plan of its own since 2026-12-31
+(`src/ai/advanced/friendship_waits_for_the_war.rs`), on the operator's word: "we
+don't want siege the day befriending everyone. consider - when do i want to attack
+this person? how long does befriending them block me from attacking for? calculate
+when you want it and when you dont". A friendship or an alliance bars a war for 21
+turns on Online. For each rival it works out the turn it wants its war: turn 120 of
+250 at the earliest, once its army is one and a half times theirs, has marched
+there and has finished the wars before that one. If a pact signed now would still
+stand on that turn, it signs none and turns theirs down. Otherwise it signs,
+because a friend cannot attack it either.
+
+Prince, Online, 250 turns, only Domination and Score open, one SiegeTheDay at the
+table, each map played with and without the plan:
+
+| Seats | Maps | Wins without it | Wins with it | Cities of rivals it ended with |
+| --- | --- | --- | --- | --- |
+| 6 | 160 | 27 (17%) | 40 (25%) | 3.4, then 4.3 |
+| 4 | 431 | 98 (23%) | 103 (24%) | 3.3, then 4.1 |
+| 2 | 80 | 39 (49%) | 39 (49%) | 0.2, then 0.3 |
+
+At six seats it won 17 maps it had lost and lost 4 it had won, which is more than
+chance. At four and at two there is no difference in wins, nor at six on King (16
+of 55 maps with it, 15 without). From turn 120, on the
+turns when it was at peace with a rival in reach that it could beat, a pact barred
+every such rival 79% of the time without the plan and 39% with it. The price is
+that it is attacked a little more often at four seats, and was wiped out in 33 of
+those 431 games where it was in 25.
+
+With every victory open it still befriends everybody. It gives conquest up at turn
+75 there (turn 120 in a game in Civilization VI), before a war would pay, so it
+wants no war to keep the way free for. Playing conquest on to turn 130 won 8 of
+120 maps where leaving at turn 75 won 35.
 
 **The scale of cheating.** The home page carries the ranking too, over its
 benchmark, in the operator's format (2026-11-27: "put the elo chart at the

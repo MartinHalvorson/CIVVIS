@@ -62,42 +62,77 @@
   // engine, patched"), or downloads it as before if it cannot.
   const ENGINE_SEEN_KEY = "civvis-engine-seen";
   const ENGINE_DELTAS = null;
-  // And the engine in two parts, for a browser that holds none: a world plays
-  // from the moment the first is in, seven tenths of the download
-  // (`worker.js`, "an engine in two parts"; beta/engine_halves.mjs makes them
-  // and writes their addresses and sizes over the `null`). A browser that has
-  // both has the engine they are parts of, noted beside the other key as
-  // `{whole, first, second}`: the engine's address and the parts'.
+  // And the engine in parts, for a browser that holds none: a world plays from
+  // the moment the first is in, little more than two fifths of the download
+  // (`worker.js`, "an engine in parts"; beta/engine_halves.mjs makes them and
+  // writes their addresses, their sizes and how far each goes over the
+  // `null`). A browser that has them all has the engine they are parts of,
+  // noted beside the other key as `{whole, first, second, third, fourth, fifth}`:
+  // the engine's address and the parts'. A build from before 2026-12-31 had
+  // two, and those of that day three and four.
   const ENGINE_PARTS_KEY = "civvis-engine-parts";
   const ENGINE_HALVES = null;
+  // For a browser that holds an older engine, by that one's version: the
+  // difference that makes this build's first part of it, on which the world
+  // plays as on the first of those, the one that makes the second, and the one
+  // that brings all the rest (beta/engine_delta.mjs, over the `null`).
+  const ENGINE_STARTS = null;
+  // And for one whose engine is some days old, by the first sixteen digits of
+  // its version: the difference to the first part alone, its version and its
+  // size. The other parts it takes as a first visit does.
+  const ENGINE_FIRSTS = null;
+  const partsNamed = (table) => [table.first, table.second, table.third, table.fourth, table.fifth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
     const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
     let parts = null;
     try { parts = JSON.parse(kept(ENGINE_PARTS_KEY)); } catch (_) {}
-    const said = parts && [parts.whole, parts.first, parts.second].every((url) => typeof url === "string");
+    const said = parts && [parts.whole, parts.first, parts.second, ...partsNamed(parts)].every((url) => typeof url === "string");
     return { whole: kept(ENGINE_SEEN_KEY), parts: said ? parts : null };
   })();
   // This build's engine is in the browser's cache already, whole or in the
-  // two parts this build has it in: the same engine cut for other worlds is
-  // two other files.
-  const ENGINE_CUT = ENGINE_HALVES && ["first", "second"].map((part) => new URL(ENGINE_HALVES[part], here).href);
+  // parts this build has it in: the same engine cut for other worlds is other
+  // files.
+  const ENGINE_CUT = ENGINE_HALVES && partsNamed(ENGINE_HALVES).map((part) => new URL(part, here).href);
   const ENGINE_IN_PARTS = Boolean(ENGINE_CUT && ENGINE_HELD.parts && ENGINE_HELD.whole !== WASM_URL &&
-    [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ENGINE_HELD.parts.first, ENGINE_HELD.parts.second].join());
+    [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ...partsNamed(ENGINE_HELD.parts)].join());
   const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_IN_PARTS;
+  // The version of an engine of this site's by its address, or "" if it or one
+  // of the files it is `held` in is none.
+  const engineVersion = (whole, held) => {
+    try {
+      const urls = [whole, ...[held].flat()].map((url) => new URL(url));
+      if (urls.some((url) => url.origin !== window.location.origin) || !urls[0].pathname.endsWith("/civvis.wasm")) return "";
+      return urls[0].searchParams.get("v") || "";
+    } catch (_) {
+      return "";
+    }
+  };
   const ENGINE_FROM = (() => {
     if (!ENGINE_DELTAS || ENGINE_KEPT) return null;
     const made = (whole, held) => {
-      try {
-        const urls = [whole, ...[held].flat()].map((url) => new URL(url));
-        if (urls.some((url) => url.origin !== window.location.origin) || !urls[0].pathname.endsWith("/civvis.wasm")) return null;
-        const version = urls[0].searchParams.get("v") || "";
-        return Object.hasOwn(ENGINE_DELTAS, version) ? { held, delta: new URL(ENGINE_DELTAS[version], here).href } : null;
-      } catch (_) {
-        return null;
-      }
+      const version = engineVersion(whole, held);
+      return Object.hasOwn(ENGINE_DELTAS, version) ? { held, delta: new URL(ENGINE_DELTAS[version], here).href } : null;
     };
     const { whole, parts } = ENGINE_HELD;
-    return made(whole, whole) || (parts && made(parts.whole, [parts.first, parts.second]));
+    return made(whole, whole) || (parts && made(parts.whole, partsNamed(parts)));
+  })();
+  const ENGINE_START = (() => {
+    if (!ENGINE_FROM && !ENGINE_KEPT && ENGINE_FIRSTS && ENGINE_CUT) {
+      const { whole, parts } = ENGINE_HELD;
+      for (const [engine, held] of [[whole, whole], parts ? [parts.whole, partsNamed(parts)] : []]) {
+        const older = engineVersion(engine, held).slice(0, 16);
+        if (!older || !Object.hasOwn(ENGINE_FIRSTS.from, older)) continue;
+        const [version, size] = ENGINE_FIRSTS.from[older];
+        return { parts: [new URL(`assets/engine-deltas/${older}.first.bin.gz?v=${version}`, here).href, ...ENGINE_CUT.slice(1)],
+          bytes: [size, ...ENGINE_HALVES.bytes.slice(1)], turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut,
+          versions: [ENGINE_FIRSTS.version], held: false, from: held };
+      }
+    }
+    if (!ENGINE_FROM || !ENGINE_STARTS) return null;
+    const { turns, cut, versions, from } = ENGINE_STARTS;
+    const held = Object.keys(from).find((version) => new URL(ENGINE_DELTAS[version], here).href === ENGINE_FROM.delta);
+    return held ? { parts: from[held].parts.map((part) => new URL(part, here).href), bytes: from[held].bytes,
+      turns, cut, versions, held: false, from: ENGINE_FROM.held } : null;
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -123,7 +158,7 @@
   function applyPublishedViewDefaults(storage) {
     for (const [key, value] of [
       ["civvis-world-spin-2", "1"],
-      ["civvis-unit-tail-turns", "2"],
+      ["civvis-unit-tail-turns", "1"],
     ]) {
       if (storage.getItem(key) === null) storage.setItem(key, value);
     }
@@ -525,6 +560,8 @@
 
   function ask(method, path, body, raw = false) {
     if (takingOver) return takingOver.then(() => ask(method, path, body, raw));
+    if (turnOpening) return turnOpening.then(() => ask(method, path, body, raw));
+    if (!keepsTurnAhead(method, path)) dropTurnAhead();
     return new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject, path, raw });
@@ -630,12 +667,19 @@
 
   // A new engine that is `from` as it stands: its memory between two of its
   // requests, so it is everything `from` was asked before this, and nothing
-  // asked after.
-  async function forkOf(from) {
-    const { module, memory } = await tell(from, { fork: "leave", wasmUrl: WASM_URL }, [], "/forks", true);
+  // asked after. For a turn played ahead, the engine may be busy
+  // (`worker.js`, "leave") or the person may have moved on during the copy.
+  // In either case skip the new worker and the second copy of the game.
+  async function forkOf(from, turn = null) {
+    const left = await tell(from, { fork: "leave", idle: !!turn, wasmUrl: WASM_URL }, [], "/forks", true);
+    if (!left || turn?.gone) return null;
+    const { module, memory } = left;
     const home = new Worker(ENGINE_SCRIPT);
     home.onmessage = answered;
     home.onerror = (event) => release(home, event.message || "a world's engine stopped");
+    // A click during adoption can stop this worker too. The turn can
+    // answer the click only once this copy is ready (`takeTurnAhead`).
+    if (turn) turn.engine = home;
     await tell(home, { fork: "adopt", module, memory }, [memory], "/forks", true);
     return home;
   }
@@ -916,6 +960,8 @@
     if (!Number.isInteger(count) || count < 0 || count > FORKS_MOST) {
       throw new Error(`a count of forks is 0 to ${FORKS_MOST}`);
     }
+    // An engine about to be another one (`takeTurnAhead`) is not copied.
+    if (turnOpening) await turnOpening;
     const started = performance.now();
     while (forks.length > count) release(forks.pop(), "that fork was let go");
     if (count === 0) return { forks: 0 };
@@ -1064,7 +1110,7 @@
   // Called with the state the page is about to be handed, and the thought its
   // request for that state named: none (`null`) from a page whose reasoning
   // panel is folded, which will not name one next time either.
-  function readAhead(answer, askedThink, tileSight) {
+  function readAhead(answer, askedThink, tileSight, paths = null) {
     if (!answer || typeof answer !== "object") return;
     const cursor = answer.ai_reasoning ? answer.ai_reasoning.cursor : null;
     // Whether the page took in the reasoning it was handed last time. A page
@@ -1085,8 +1131,9 @@
     const think = askedThink === null ? null : keepsUp ? String(cursor) : askedThink;
     const sight = tileSight ? "&sight=tiles" : "";
     const id = typeof nextId === "number" ? nextId : 0;
-    const reading = { have, think, tileSight, id,
-      answer: ask("GET", `/state?have=${have}${think === null ? "" : `&think=${think}`}${sight}`, "") };
+    const preview = paths === null ? "" : `&paths=${paths}`;
+    const reading = { have, think, tileSight, paths, id,
+      answer: ask("GET", `/state?have=${have}${think === null ? "" : `&think=${think}`}${sight}${preview}`, "") };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
     reading.answer.catch(() => {});
@@ -1104,6 +1151,7 @@
     // The first prediction follows an ordinary opening read. Its explicit
     // sight lists work for any reader. A compact answer needs an opt-in.
     if (ahead.have === have && ahead.think === queryValue(target, "think") &&
+        ahead.paths === queryValue(target, "paths") &&
         (!ahead.tileSight || queryValue(target, "sight") === "tiles")) {
       const reading = ahead;
       ahead = null;
@@ -1339,17 +1387,18 @@
     const view = world !== OPENING_BANK && modeEyes(PAGE_MODE) && Number.isSafeInteger(world.view) ? world.view : null;
     return { seed: Number(seed), read, left: new Set(["state", "rules"]), view };
   })();
-  // The engine's two parts, for a visit that has none of it: said to its
-  // thread before it is first asked for anything. The first part is made for
-  // the bank's worlds (beta/engine_halves.mjs), so only a visit that opens on
-  // one of them starts on it: most others would stop for the second part within
-  // a few turns, and the two together are 6% more than the engine. Nor does
+  // The engine's parts, for a visit that has none of it: said to its thread
+  // before it is first asked for anything. The first part is made for the
+  // bank's worlds (beta/engine_halves.mjs), so only a visit that opens on one
+  // of them starts on it: most others would stop for the rest within a few
+  // turns, and the parts together are 14% more than the engine. Nor does
   // Moneyball, which plays its columns' futures on copies of the engine before
   // it shows its first figure, and a copy takes all of it.
   const ENGINE_PARTS = (() => {
     if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
     if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
-    return { first: ENGINE_CUT[0], second: ENGINE_CUT[1], bytes: ENGINE_HALVES.bytes, held: ENGINE_IN_PARTS };
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, held: ENGINE_IN_PARTS,
+      ...(ENGINE_START && { start: ENGINE_START }) };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   // One file of the bank: gzip the page decodes itself, so it reads the same
@@ -1399,6 +1448,7 @@
     if (!baked || method !== "GET") return null;
     const url = new URL(target, "https://engine.invalid");
     const query = url.searchParams;
+    query.delete("paths"); // A baked opening has no engine to play ahead yet.
     let name = null;
     if (url.pathname === "/rules" && !url.search) name = "rules";
     else if (url.pathname === "/state" &&
@@ -1422,7 +1472,7 @@
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
     const {read, view} = baked;
-    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target, body) : null;
+    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target.replace(/&paths=\d+/, ""), body) : null;
     const ready = check ? check.then(() => null, () => null) : engineCame;
     return Promise.race([read, ready]).then((opening) => {
       if (!opening) return check || ask(method, target, body);
@@ -1878,6 +1928,7 @@
     report.stopped = { error, seed: world && world.seed, turn: world && world.turn };
     console.error(`CIVVIS: the engine stopped: ${error}`);
     dropAhead(false);
+    dropTurnAhead();
     endPausedHolds();
     finaleEndsAt = null;
     const now = Date.now();
@@ -1906,6 +1957,133 @@
     const state = await window.fetch("/state").then((answer) => answer.json());
     if (state.error || typeof window.render !== "function" || typeof window.adoptTiles !== "function") return;
     window.render(window.adoptTiles(state));
+  }
+
+  // ------------------------------------------------ the next turn, played ahead
+  //
+  // In a played game every rival moves when the person ends the turn, and the
+  // person waited for all of them: 40 ms at turn 40 on a fast computer, 150
+  // at turn 125, and several times that on a slow one or at a large table.
+  // Before that the engine stood idle, for as long as the person looked at
+  // the map.
+  //
+  // So once the page says that nothing is left to order (`civvisTurnReady`,
+  // called by `drawTurnLoop` in web/assets/app.js), or that the person steps
+  // the AI Debugger a turn at a time (`debugStep`), the turn is ended on a
+  // fork (`forkOf`). When the person then ends it with the very request the
+  // fork was given, the answer is the fork's, and the fork is the page's
+  // engine from there on. A fork is the engine's memory, byte for byte, and
+  // the engine reads nothing else, so it is the turn the engine would have
+  // played: rivals, chance, saved game and all.
+  //
+  // Anything asked of the engine in between that may change the world drops
+  // the fork (`keepsTurnAhead`), and so does an answer that gives the page
+  // another list of tiles, since the request names the list (`tiles_held`).
+  // What does not work out costs nothing but the other core: the engine
+  // itself has not moved, and plays the turn as it always did.
+  //
+  // `?turnahead=0` turns it off, which is how its effect is measured. A phone
+  // or a computer with little memory never does it: late in a game the engine
+  // holds some 300 MB, and the fork as much again.
+  const TURN_AHEAD = GOES_ON && new URL(window.location.href).searchParams.get("turnahead") !== "0" &&
+    (navigator.hardwareConcurrency || 0) >= 4 && (navigator.deviceMemory || 8) > 4 &&
+    !/iPhone|iPad|Android/.test(navigator.userAgent) &&
+    !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // an iPad that says it is a Mac
+  // Orders come in bursts: units walked on as a turn opens, a city's queue.
+  const TURN_AHEAD_AFTER_MS = 60;
+  // Forks in one turn that the person then went on giving orders after, and
+  // forks in a row that could not be made or stopped: then no more of them.
+  const TURN_AHEAD_UNUSED_MOST = 4;
+  const TURN_AHEAD_FAILED_MOST = 3;
+  let turnSoon = null; // { body, timer }: about to be played
+  let turnAhead = null; // being copied, being played, or played
+  let turnOpening = null; // while the person's End Turn is answered by a fork
+  let turnAheadOf = null; // the turn the count below is of
+  let turnAheadUnused = 0;
+  let turnAheadFailed = 0;
+  report.turnAheadPlayed = 0; // turns a fork has played
+  report.turnAheadHits = 0;   // and those the person then ended just so
+  report.turnAheadMisses = 0;
+
+  // The requests that leave the world as it is (`only_reads`, src/server/panes.rs),
+  // but for a read that names the frame it holds: that one asks for the next.
+  function keepsTurnAhead(method, path) {
+    if (method === "GET") return !/[?&]have=/.test(path);
+    return path === "/route" || path === "/forecast" || path === "/shop" || path === "/intel";
+  }
+
+  function dropTurnAhead() {
+    if (turnSoon) { clearTimeout(turnSoon.timer); turnSoon = null; }
+    if (!turnAhead) return;
+    const held = turnAhead;
+    turnAhead = null;
+    held.gone = true;
+    report.turnAheadMisses++;
+    turnAheadUnused++;
+    if (held.engine) letTurnGo(held.engine);
+  }
+
+  function letTurnGo(engine) {
+    release(engine, "that turn was not the one played");
+    meters.delete(engine);
+  }
+
+  // The page has nothing left to order, and would end the turn with `body`.
+  // It says so each time it draws the button.
+  window.civvisTurnReady = (body, path = "/action") => {
+    const now = turnAhead || turnSoon;
+    if (!TURN_AHEAD || (now && now.body === body && now.path === path)) return;
+    dropTurnAhead();
+    turnSoon = { body, path, timer: setTimeout(() => { turnSoon = null; playTurnAhead(body, path); }, TURN_AHEAD_AFTER_MS) };
+  };
+
+  function playTurnAhead(body, path) {
+    if (takingOver || turnOpening || overForGood || halvesHeld || forks.length || !onTable || !onTable.played ||
+        document.visibilityState === "hidden" || turnAheadFailed >= TURN_AHEAD_FAILED_MOST) return;
+    const turn = `${onTable.seed}:${onTable.turn}`;
+    if (turnAheadOf !== turn) { turnAheadOf = turn; turnAheadUnused = 0; }
+    if (turnAheadUnused >= TURN_AHEAD_UNUSED_MOST) return;
+    const held = turnAhead = { body, path, engine: null, playing: false, answer: null, gone: false };
+    held.answer = forkOf(worker, held).then((engine) => {
+      if (!engine || held.gone) return null;
+      held.playing = true;
+      return tell(engine, { method: "POST", path, body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], path, true);
+    });
+    held.answer.then((bytes) => {
+      if (bytes) report.turnAheadPlayed++;
+      else if (turnAhead === held) turnAhead = null;
+    }, () => {
+      if (!held.gone) turnAheadFailed++;
+      if (turnAhead === held) { turnAhead = null; if (held.engine) letTurnGo(held.engine); }
+    });
+  }
+
+  // The person ends the turn: the fork's answer, where a fork is playing it or
+  // has. One that is still being made is behind an engine that starts now.
+  function takeTurnAhead(method, target, body) {
+    const held = turnAhead;
+    if (!held?.playing || method !== "POST" || target !== held.path || held.body !== body) return null;
+    turnAhead = null;
+    const was = worker;
+    const opened = held.answer.then((bytes) => {
+      const answer = JSON.parse(UTF8_DECODER.decode(bytes));
+      held.engine.onerror = was.onerror;
+      worker = held.engine;
+      report.turnAheadHits++;
+      turnAheadFailed = 0;
+      // The engine before it is let go behind whatever it was still asked.
+      const done = () => letTurnGo(was);
+      tell(was, { method: "GET", path: "/runtime", body: "", wasmUrl: WASM_URL, seed: OPENING_SEED }, [], "/runtime", true)
+        .then(done, done);
+      return answer;
+    }, () => {
+      letTurnGo(held.engine);
+      return tell(was, { method, path: target, body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], target, false);
+    });
+    // Whatever is asked meanwhile is asked of the engine that has the new turn.
+    const settled = () => { turnOpening = null; };
+    turnOpening = opened.then(settled, settled);
+    return opened;
   }
 
   // Another engine with a world in it. Says which: "save", "new", or null.
@@ -2110,12 +2288,12 @@
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
     const pausedKey = wantsNextTurn && paused
-      ? `${queryValue(target, "have") || ""}|${queryValue(target, "think") || ""}|${queryValue(target, "sight") || ""}|${queryValue(target, "planet") || ""}`
+      ? `${queryValue(target, "have") || ""}|${queryValue(target, "think") || ""}|${queryValue(target, "sight") || ""}|${queryValue(target, "planet") || ""}|${queryValue(target, "paths") || ""}`
       : null;
     const reusedPaused = pausedKey !== null && pausedAnswer !== null && pausedAnswer.key === pausedKey;
     let answer = reusedPaused
       ? clonePausedAnswer(pausedAnswer.answer)
-      : await ((worldRead && takeAhead(target)) || askOpening(method, target, body));
+      : await ((worldRead && takeAhead(target)) || takeTurnAhead(method, target, body) || askOpening(method, target, body));
     if (!reusedPaused && pausedKey !== null && paused && answer &&
         answer.paused === true && !answer.error && answer.autosave_due == null) {
       pausedAnswer = { key: pausedKey, answer: clonePausedAnswer(answer) };
@@ -2128,7 +2306,7 @@
     if (worldRead && !sought && (wantsNextTurn || /[?&]painted=/.test(target))) {
       // The opening read names a thought whatever the page shows (its baked
       // answer is found by it), so it does not say that one is read.
-      readAhead(answer, wantsNextTurn ? queryValue(target, "think") : null, queryValue(target, "sight") === "tiles");
+      readAhead(answer, wantsNextTurn ? queryValue(target, "think") : null, queryValue(target, "sight") === "tiles", queryValue(target, "paths"));
     }
     // Playing on sets the engine's pause from its own request, so this clock
     // has to be told, or the resumed world is priced and held as a paused one.
@@ -2499,8 +2677,8 @@
   // visible. center of screen when that needs to happen").
   const ENGINE_NOTE_DELAY_MS = 800;
   let engineLoad = null;
-  // How the second of the engine's two parts comes on, and whether something
-  // the visitor did waits for it (`worker.js`, "an engine in two parts").
+  // How the rest of the engine comes on behind its first part, and whether the
+  // world waits for it (`worker.js`, "an engine in parts").
   let engineRest = null;
   let engineWanted = false;
   let engineNote = null;
@@ -2562,7 +2740,11 @@
   // reports itself as 2G/3G, as the site's other pages fetch it ahead
   // (beta/cache_bust.py, `ENGINE_PREFETCH`). Until it has arrived a visit
   // patches the engine again, from files it already has.
+  //
+  // One that had only the first part of an older engine lacks no more than that
+  // part, and has it fetched.
   function keepWholeEngine() {
+    const part = ENGINE_START && ENGINE_START.versions.length === 1 ? ENGINE_CUT[0] : null;
     const line = navigator.connection;
     if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
     const fetchAhead = () => {
@@ -2570,8 +2752,9 @@
       hint.rel = "prefetch";
       hint.as = "fetch";
       hint.crossOrigin = "anonymous";
-      hint.href = WASM_URL;
+      hint.href = part || WASM_URL;
       hint.onload = () => {
+        if (part) return partsHeld();
         engineHeld();
         // The code this visit compiled goes with it (`worker.js`, "compiled code").
         if (worker) worker.postMessage({ engineHeld: WASM_URL });
@@ -2580,6 +2763,11 @@
     };
     if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
     else setTimeout(fetchAhead, 1500);
+  }
+  // Or it is there in its parts.
+  function partsHeld() {
+    const [first, second, third, fourth, fifth] = ENGINE_CUT;
+    try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth, fifth })); } catch (_) {}
   }
   function engineLoading(loading) {
     if (loading.codeKept) { report.codeKept = true; return; }
@@ -2594,24 +2782,29 @@
     }
     engineSay();
   }
-  // The world plays on the first part, and the second comes in behind it with
-  // nothing said, unless something was asked that waits for it.
+  // The world plays on the first part, and the others come in behind it with
+  // nothing said, unless something was asked that waits for them.
   function engineRestLoading(loading) {
     report.rest = loading;
     if (loading.wanted) {
       report.restWanted = true;
       engineWanted = true;
       engineNoteSoon();
-    } else {
+    } else if (loading.wanted === undefined) {
       engineRest = loading;
     }
-    if (loading.held) {
+    if (loading.held || loading.wanted === false) {
       engineWanted = false;
       if (report.ready) dropEngineNote();
-      // `whole`: the second part was not to be had, and the engine came whole.
+    }
+    if (loading.held) {
+      // `whole`: a part was not to be had, and the engine came whole.
+      // `patched`: they were made of an older engine, and lie nowhere.
       if (loading.whole) engineHeld();
-      const { first, second } = ENGINE_PARTS;
-      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second })); } catch (_) {}
+      else if (loading.patched) {
+        report.patched = true;
+        keepWholeEngine();
+      } else partsHeld();
     }
     engineSay();
   }

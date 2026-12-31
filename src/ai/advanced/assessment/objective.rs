@@ -101,16 +101,8 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         keep: impl Fn(&City) -> bool,
     ) -> Option<u32> {
-        let value = |city: &City| self.campaign_city_value(g, pid, city, strategy);
-        g.cities
-            .values()
-            .filter(|city| keep(city))
-            .min_by(|left, right| {
-                value(left)
-                    .total_cmp(&value(right))
-                    .then(left.id.cmp(&right.id))
-            })
-            .map(|city| city.id)
+        let kept = g.cities.values().filter(|city| keep(city));
+        self.cheapest_campaign_city(g, pid, strategy, kept)
     }
 
     fn siege(

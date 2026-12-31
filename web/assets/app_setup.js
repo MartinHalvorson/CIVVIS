@@ -95,22 +95,39 @@ function chooseTacticsFog(on) {
 // The engine keeps the setting (`/fog-honest`, `Session::set_fog_honest`) for
 // the tools and tests that compare the two.
 document.getElementById("specspeed").onchange = event => chooseWatchPace(event.currentTarget.value);
+// ---- A shut section has no body until the page has opened
+//
+// The stylesheet leaves the bodies of the deck's shut sections out for as long
+// as a section is not `findable`, so that what a browser asks of a page as it
+// loads does not lay them out (docs/VIEWER_SMOOTHNESS.md, 2026-12-31). Then,
+// or as soon as somebody goes looking for words, each is as it always was.
+const SECTIONS_FINDABLE_AFTER_MS = 15000;
+function makeSectionsFindable() {
+  window.removeEventListener("keydown", findableOnSearch, true);
+  for (const section of document.querySelectorAll(SIDEBAR_SECTIONS)) section.classList.add("findable");
+}
+function findableOnSearch(event) {
+  if (event.key === "F3" || ((event.ctrlKey || event.metaKey) && /^[fg]$/i.test(event.key))) makeSectionsFindable();
+}
+addEventListener("keydown", findableOnSearch, true);
+addEventListener("load", () => setTimeout(makeSectionsFindable, SECTIONS_FINDABLE_AFTER_MS), {once:true});
+
 // ---- The turn buttons: -era, -10, -1, +1, +10, +era
 //
 // Operator 2026-12-30: "buttons for moving forward and backward the
 // simulation". The engine keeps a watched game as it stood on some of its
 // turns, puts the nearest on the table and plays on from there, to the same
-// turns as before (`POST /seek`, src/server/watched.rs). A request plays a
-// stretch no longer than a glance: on the way forward each is drawn, and on
-// the way back only the turn arrived at. Presses are carried out in order,
-// and turns pressed while turns are running move the same goal. Whether the
-// simulation plays or is paused stays as it was.
-const SEEK_STRETCH_MS = 250;
-const SEEK_MOST_TURNS = 25; // PLAY_MOST in watched.rs
+// turns as before (`POST /seek`, src/server/watched.rs). Ask for the adjacent
+// turn even for a known era: the engine can otherwise take a saved turn and
+// skip all the ones on the way there. The simulation keeps its pause setting.
+const SEEK_INTERVAL_MS = 100;
+const SEEK_HOLD_MS = 300;
+const SEEK_REPLAY_LIMIT = 4; // the turns between nearby five-turn marks in watched.rs
 for (const button of document.querySelectorAll("#seek-row button"))
   button.onclick = () => pressTurnSeek(button);
-function pressTurnSeek(button) {
+function pressTurnSeek(button, key) {
   if (!SPEC || !state?.trail || newSimulationBusy || worldTransitionPending()) return;
+  if (key) TURN_SEEK.held = {key, button, after: performance.now() + SEEK_HOLD_MS};
   const {step, steps} = TURN_SEEK, last = steps.at(-1);
   const by = Number(button.dataset.seek) || 0, era = Number(button.dataset.seekEra) || 0;
   TURN_SEEK.pressed = button;
@@ -136,6 +153,42 @@ function nextTurnSeek() {
   else step.to_era = (begun.at(-1)?.[1] ?? 0) + 1;
   return step;
 }
+function turnSeekReached(step) {
+  return step.to_era === undefined ? state.turn === step.to
+    : state.trail.eras.some(([turn, era]) => turn <= state.turn && era >= step.to_era);
+}
+// Only repeat a key after the last turn has appeared. A slow board never
+// builds a queue of turns that would play after the key comes up.
+function canRepeatTurn() {
+  const held = TURN_SEEK.held;
+  return held && !held.button.disabled && !document.hidden && !screenHoldsKeyboard() &&
+    !document.activeElement?.isContentEditable && !newSimulationBusy && !worldTransitionPending();
+}
+function waitForTurnSeek(ms) {
+  return new Promise(resolve => {
+    const timer = setTimeout(wake, ms);
+    function wake() {
+      clearTimeout(timer);
+      TURN_SEEK.wake = null;
+      resolve();
+    }
+    TURN_SEEK.wake = wake;
+  });
+}
+// Rebuilding an earlier turn can take several requests from a distant
+// mark. Finish just that turn, even on Pause. Never show the rebuild.
+async function seekOneTurn(to, seed, mine) {
+  let at;
+  do {
+    at = await fetchJSON("/seek", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({to, most: SEEK_REPLAY_LIMIT})}, 60000);
+    if (!mine() || state?.seed !== seed) return;
+    if (at.error) throw new Error(at.error);
+    if (at.seed !== seed) return;
+  } while (!at.done && !at.finished);
+  return drawSoughtTurn(at.turn, mine);
+}
 async function runTurnSeek() {
   const run = ++TURN_SEEK.run, seed = state.seed, mine = () => run === TURN_SEEK.run;
   // A frame the loop asked for before the press is not the next one any more.
@@ -146,27 +199,32 @@ async function runTurnSeek() {
   specPending = null;
   workerGroundBakeCancelPending();
   TURN_SEEK.stop = false;
+  let ready = 0;
   try {
     while (!TURN_SEEK.stop && (TURN_SEEK.step = nextTurnSeek())) {
       updateSpecPauseButtons();
       syncTurnSeek(state);
       const step = TURN_SEEK.step;
-      for (let from = state.turn, there = false; !there;) {
-        const goal = step.to_era === undefined ? {to: step.to} : {to_era: step.to_era};
-        const most = Math.min(SEEK_MOST_TURNS, Math.max(1, Math.round(SEEK_STRETCH_MS / TURN_SEEK.turnMs)));
+      while (!TURN_SEEK.stop) {
+        const there = turnSeekReached(step);
+        if (there && (TURN_SEEK.steps.length || !canRepeatTurn())) break;
+        const wait = (there ? Math.max(ready, TURN_SEEK.held.after) : ready) - performance.now();
+        if (wait > 0) await waitForTurnSeek(wait);
+        if (!mine() || state?.seed !== seed || TURN_SEEK.stop || !SPEC || !state.trail) return;
+        // Another press can change the destination while a turn is being drawn.
+        if (turnSeekReached(step)) {
+          if (TURN_SEEK.steps.length || !canRepeatTurn()) break;
+          aimTurnSeek(step, state.turn + Number(TURN_SEEK.held.button.dataset.seek));
+        }
         const began = performance.now();
-        const at = await fetchJSON("/seek", {method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({...goal, most})}, 60000);
-        if (!mine() || state?.seed !== seed) return;
-        if (at.error) throw new Error(at.error);
-        if (at.seed !== seed) return; // somebody else began another game
-        if (at.turn > from) TURN_SEEK.turnMs = Math.max(1, (performance.now() - began) / (at.turn - from));
-        from = at.turn;
-        // The goal may have been moved by a press since it was named.
-        there = TURN_SEEK.stop || at.finished || (at.done && goal.to === step.to);
-        if (there || at.turn > state.turn) await drawSoughtTurn(at.turn, mine);
-        if (!mine() || state?.seed !== seed) return;
+        const back = step.to < state.turn;
+        if (!back && gameFinished(state)) break;
+        const shown = await seekOneTurn(state.turn + (back ? -1 : 1), seed, mine);
+        if (!mine() || !shown || state?.seed !== seed || !state.trail) return;
+        // Give slower computers breathing room proportional to the work
+        // this turn took. A fast one shows at most ten turns a second.
+        const now = performance.now();
+        ready = Math.max(began + SEEK_INTERVAL_MS, now + (now - began) / 4);
       }
     }
   } catch (error) {
@@ -175,19 +233,20 @@ async function runTurnSeek() {
     if (mine()) endTurnSeek();
   }
 }
-// Read and draw the turn the engine now has on its table. A turn on from the
-// one on screen comes as what changed. Any other comes whole, and so does one
-// whose changes do not fit what this page holds.
+// The engine compares the tiles against the frame the page holds in either
+// direction. Fall back to the whole map if the patch no longer fits.
 async function drawSoughtTurn(turn, mine) {
-  if (turn <= state.turn) tileStore = null;
+  if (turn === state.turn) tileStore = null;
   for (let whole = !tileStore; ; whole = true) {
     if (whole) tileStore = null;
     const st = await fetchJSON(`/state${paintedQuery()}&seek=1`);
     if (!mine() || st.seed !== state?.seed) return;
+    await new Promise(requestAnimationFrame);
+    if (!mine() || st.seed !== state?.seed) return;
     try { adoptTiles(st); } catch (error) { if (whole) throw error; continue; }
     TURN_SEEK.drawing = true;
     try { render(st); } finally { TURN_SEEK.drawing = false; }
-    return;
+    return true;
   }
 }
 // Pause, while the world is on its way to another turn: it stays where it has
@@ -195,13 +254,15 @@ async function drawSoughtTurn(turn, mine) {
 function stopTurnSeek() {
   if (!TURN_SEEK.step) return false;
   TURN_SEEK.stop = true;
+  TURN_SEEK.wake?.();
   TURN_SEEK.steps = [];
   return true;
 }
 // Nothing is on its way any more, whatever was asked for.
 function endTurnSeek() {
   TURN_SEEK.run++;
-  TURN_SEEK.step = TURN_SEEK.pressed = null;
+  TURN_SEEK.wake?.();
+  TURN_SEEK.held = TURN_SEEK.step = TURN_SEEK.pressed = null;
   TURN_SEEK.steps = [];
   if (!state) return;
   updateSpecPauseButtons();
@@ -211,7 +272,11 @@ function endTurnSeek() {
 function syncTurnSeek(st) {
   const row = document.getElementById("seek-row"), trail = SPEC ? st.trail : null, {step, pressed} = TURN_SEEK;
   // The picture of a game being played elsewhere has no turns to go to.
-  if (row.hidden !== (SPEC && !trail)) row.hidden = SPEC && !trail;
+  const none = SPEC && !trail;
+  if (row.hidden !== none) {
+    row.hidden = none;
+    document.querySelector(".shortcut-arrows")?.classList.toggle("no-turns", none); // the arrow keys go with the row
+  }
   if (!trail) return;
   const at = step?.to ?? st.turn, over = !step && gameFinished(st);
   // An arena is fought in one era. Every game sends `tactics`, so that says nothing.
@@ -2068,17 +2133,18 @@ const MAP_AREA_TOP_OVERLAP = 4;
     }
     return gradient;
   };
-  strokePlanetTailRoute = function (points, color, trim, alpha) {
+  strokePlanetTailRoute = function (points, color, trim, alpha, future = false) {
     if (points.length < 2 || alpha <= 0) return;
-    const start = points[0], end = points[points.length - 1];
+    const start = future ? points.at(-1) : points[0], end = future ? points[0] : points.at(-1);
     const dx = end.x - start.x, dy = end.y - start.y, length2 = dx * dx + dy * dy;
-    if (!(length2 > 1e-6) || ramps.size > 256) return stroke(points, color, trim, alpha);
+    if (!(length2 > 1e-6) || ramps.size > 256) return stroke(points, color, trim, alpha, future);
     const length = Math.sqrt(length2);
     cx.save();
     cx.globalAlpha = alpha;
     cx.lineCap = "round";
     cx.lineJoin = "round";
     cx.transform(dx, dy, -dy, dx, start.x, start.y);
+    if (future) cx.setLineDash([4 / length, 5 / length]);
     cx.beginPath();
     for (let at = 0; at < points.length; at++) {
       const x = points[at].x - start.x, y = points[at].y - start.y;
@@ -2086,9 +2152,9 @@ const MAP_AREA_TOP_OVERLAP = 4;
       if (at) cx.lineTo(u, v); else cx.moveTo(u, v);
     }
     // One path, stroked twice: the trim under the colour, as before.
-    cx.strokeStyle = ramp(trim); cx.lineWidth = 2.2 / length;
+    cx.strokeStyle = ramp(trim); cx.lineWidth = 2.6 / length;
     cx.stroke();
-    cx.strokeStyle = ramp(color); cx.lineWidth = 1.1 / length;
+    cx.strokeStyle = ramp(color); cx.lineWidth = 1.3 / length;
     cx.stroke();
     cx.restore();
   };
@@ -2194,9 +2260,12 @@ const VICTORY_ESTIMATE_HOLD_TURNS = 3;
 //
 // index.html holds the exhibition's stage unseen (`exhibition-boot`, PR
 // #6139) so that its first world does not arrive as a jump. `render` marks
-// the first world with `seat-known` before it draws it; the stage is shown two
-// frames later, once the standings, the tracker and the map area have taken
-// the sizes that world gives them (the map area's own refit waits a frame).
+// the first world with `seat-known` before it draws it; the stage is shown in
+// the frame after, once the standings, the tracker and the map area have taken
+// the sizes that world gives them. The next turn waits for that (`stageHeld`,
+// `specFrame`): until 2026-12-31 the stage took two frames, the turn was drawn
+// in them, and a slow computer kept its first world unseen for a quarter of a
+// second (docs/VIEWER_SMOOTHNESS.md).
 // A page whose world never comes shows its stage anyway after
 // `STAGE_REVEAL_FALLBACK_MS`, so nothing in it (an error, a notice) is
 // kept out of sight.
@@ -2205,12 +2274,14 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
   const page = document.documentElement;
   if (page.classList.contains("exhibition-boot") && !page.classList.contains("stage-settled")) {
     let watching = null, fallback = 0;
+    stageHeld = true;
     const settle = () => {
+      stageHeld = false;
       page.classList.add("stage-settled");
       watching?.disconnect();
       clearTimeout(fallback);
     };
-    const settleSoon = () => requestAnimationFrame(() => requestAnimationFrame(settle));
+    const settleSoon = () => requestAnimationFrame(settle);
     fallback = setTimeout(settle, STAGE_REVEAL_FALLBACK_MS);
     if (page.classList.contains("seat-known")) settleSoon();
     else if (typeof MutationObserver === "function") {
@@ -2345,6 +2416,9 @@ function clearResponsiveTextTargetsCache(root) {
     return fresh;
   };
 }
+// All that is not to be measured is known: the panels that wait are fitted.
+responsiveTypeReady = true;
+if (responsiveTypeRoots.size && !responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
 
 // Cache widestPlayerHudText span-probe widths per font-status, type size, and
 // computed face/text signature so repeated handles, ratings, and Elo deltas do
@@ -3080,7 +3154,7 @@ function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha, joined, al
   const data = planetGpuOverlayGrow(batch, 11, n * 2);
   const trim = planetGpuOverlayColor(trimColor), fill = planetGpuOverlayColor(fillColor);
   for (let pass = 0; pass < 2; pass++) {
-    const c = pass === 0 ? trim : fill, width = pass === 0 ? 2.2 : 1.1;
+    const c = pass === 0 ? trim : fill, width = pass === 0 ? 2.6 : 1.3;
     const a = c[3] * alpha * TRAIL_FADE_FULL, climb = 1 - TRAIL_FADE_FROM;
     for (let i = 0; i < segs.length; i += 4) {
       const at = batch.count * 11, step = i >> 2;
@@ -3378,6 +3452,12 @@ const UNIT_FLAG_SHEET_SIDE = 2048;
 const UNIT_FLAG_FULL_FINE = 1.8;
 const UNIT_FLAG_FULL_STEP = 1.118;
 const UNIT_FLAG_FULL_BOX = 128;
+// Up to this radius, in the screen's pixels, every type's icon is the same few specks of
+// ink, and up to the smaller one every plate is the same dot: such flags share a picture,
+// a warrior's. Another type or plate there changes the flag by less than an eighth of its
+// size does ("The smallest flags share a picture", docs/VIEWER_SMOOTHNESS.md).
+const UNIT_FLAG_SPECK = 1.6;
+const UNIT_FLAG_DOT = 1.26;
 const UNIT_FLAG_MAKING_MS = 3;
 const UNIT_FLAG_MAKING_SHARE = .2;
 const unitFlagMaking = {spent: 0, asOf: 0, canvas: null, context: null};
@@ -3481,7 +3561,7 @@ function wipeUnitFlagSheet() {
   const keys = new WeakMap();
   // The picture of a flag of radius `made`, in its place on the sheet; null
   // when it is too large for one.
-  const make = (unit, key, made, outline, fine, soft) => {
+  const make = (unit, key, made, outline, fine, soft, style, type) => {
     const sheet = unitFlagSheet, scale = DPR * fine, finer = fine > 1;
     // The plate's art reaches furthest: its box is the radius over the reach.
     const line = finer ? outline * Math.sqrt(UNIT_FLAG_FULL_STEP) : outline;
@@ -3510,7 +3590,7 @@ function wipeUnitFlagSheet() {
     g.beginPath(); g.rect(0, 0, box, box); g.clip();
     g.setTransform(scale, 0, 0, scale, half, half);
     cx = g;
-    try { paint(unit, 0, 0, made, line); } finally { cx = page; g.restore(); }
+    try { paint(unit, 0, 0, made, line, style, type); } finally { cx = page; g.restore(); }
     if (!own) sheet.context.drawImage(unitFlagMaking.canvas, 0, 0, box, box, place.x, place.y, box, box);
     const picture = {x: place.x, y: place.y, side: box, half: half / scale, made, own};
     sheet.places.set(key, picture);
@@ -3522,27 +3602,29 @@ function wipeUnitFlagSheet() {
     if (!fine || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
     const sheet = unitFlagSheet, finer = fine > 1;
     if (sheet.full && !pictureSheetHeld(sheet)) renewUnitFlagSheet();
-    const style = civ6UnitFlagStyle(unit);
+    const plate = civ6UnitFlagStyle(unit);
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
     const made = unitFlagPictureRadius(r, DPR, finer ? UNIT_FLAG_FULL_STEP : UNIT_FLAG_PICTURE_STEP);
+    // What the picture shows, which is less than the unit has on the smallest flags.
+    const style = made * DPR <= UNIT_FLAG_DOT ? "base" : plate, type = made * DPR <= UNIT_FLAG_SPECK ? "warrior" : unit.type;
     const shaped = !!civ6FlagPlateShape(style);
     const plated = typeof CIV6_FLAG_PLATE_SHAPES !== "undefined" ? shaped : !!civ6UnitFlagPlate(style, fill);
     const iconed = typeof CIV6_UNIT_ICON_ATLAS_READY !== "undefined" && typeof CIV6_UNIT_ICON_INDEX !== "undefined"
-      ? (CIV6_UNIT_ICON_ATLAS_READY && CIV6_UNIT_ICON_INDEX.has(unit.type))
-      : !!civ6UnitIconSprite(unit.type, tokenInk);
+      ? (CIV6_UNIT_ICON_ATLAS_READY && CIV6_UNIT_ICON_INDEX.has(type))
+      : !!civ6UnitIconSprite(type, tokenInk);
     let held = keys.get(unit);
-    if (!held || held.style !== style || held.fill !== fill || held.ink !== ink ||
+    if (!held || held.plate !== plate || held.fill !== fill || held.ink !== ink ||
         held.tokenInk !== tokenInk || held.outline !== outline || held.type !== unit.type ||
         held.made !== made || held.dpr !== DPR || held.reach !== CIV6_FLAG_PLATE_REACH ||
         held.shaped !== shaped || held.plated !== plated || held.iconed !== iconed || held.fine !== fine) {
-      const kind = [style, fill, ink, tokenInk, outline, unit.type, DPR, CIV6_FLAG_PLATE_REACH,
-                    shaped, plated, iconed, fine].join("|");
+      const look = [fill, ink, tokenInk, outline, DPR, CIV6_FLAG_PLATE_REACH, shaped, plated, iconed, fine].join("|");
+      const kind = plate + "|" + unit.type + "|" + look;
       // The same flag at the size it had: what to stamp until this one is made.
       const last = held?.kind === kind && held.wiped === sheet.wiped ? held.picture || held.last : null;
-      held = {style, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
+      held = {plate, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
               reach: CIV6_FLAG_PLATE_REACH, shaped, plated, iconed, fine,
-              kind, key: made + "|" + kind, picture: null, last, wiped: last ? sheet.wiped : -1};
+              kind, key: made + "|" + style + "|" + type + "|" + look, picture: null, last, wiped: last ? sheet.wiped : -1};
       keys.set(unit, held);
     }
     let picture = held.wiped === sheet.wiped ? held.picture : null;
@@ -3552,7 +3634,7 @@ function wipeUnitFlagSheet() {
       if (!picture) {
         const started = performance.now(), soft = typeof PLANET_GPU !== "undefined" && PLANET_GPU?.soft;
         if (soft || unitFlagTimeLeft(started)) {
-          picture = make(unit, held.key, made, outline, fine, soft);
+          picture = make(unit, held.key, made, outline, fine, soft, style, type);
           unitFlagMaking.spent += performance.now() - started;
         } else if (held.last && held.wiped === sheet.wiped) {
           // Up to a quarter off its size: more would show, even for the few frames it is for.
@@ -3571,10 +3653,10 @@ function wipeUnitFlagSheet() {
     const half = picture.half * r / picture.made;
     if (typeof planetGpuOverlayQueueUnitFlag === "function" &&
         planetGpuOverlayQueueUnitFlag(sheet, picture, x - half, y - half, half * 2, half * 2))
-      return style;
+      return plate;
     cx.drawImage(picture.own || sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                  x - half, y - half, half * 2, half * 2);
-    return style;
+    return plate;
   };
 }
 
@@ -4583,6 +4665,32 @@ function planetMarkStamper(cells, visible, spectator) {
 // resolving each position to its PLANET cell once per turn avoids walking all
 // 512 routes, concatenating coordinate keys, and building full 6-corner cell
 // geometry on every frame of a turning globe.
+// A move is stamped with the turn it was made on. At the start of turn
+// 12 the last move was on 11. Halfway through 12, only the seats that
+// already played have a new tail. Keep both windows relative to each seat.
+function unitMovementRoutes() {
+  const past = state.unit_move_trails, next = state.unit_future_paths;
+  const back = UNIT_TAIL_TURNS, ahead = next?.length ? UNIT_FUTURE_TURNS : 0;
+  const {turn, current} = state;
+  const kept = unitMovementRoutes.cache;
+  if (kept && kept.past === past && kept.next === next && kept.turn === turn &&
+      kept.current === current && kept.back === back && kept.ahead === ahead) return kept.routes;
+  const routes = [];
+  function add(trails, span, future) {
+    if (!span || !Array.isArray(trails)) return;
+    for (const {owner, path, turn: walked} of trails) {
+      const first = turn + (owner < current ? 1 : 0);
+      const age = future ? walked - first : Math.max(0, first - 1 - walked);
+      if (age < 0 || age >= span || (!future && walked > turn) || !Array.isArray(path) || path.length < 2) continue;
+      routes.push({owner, path, future, alpha: .75 * (1 - age / span)});
+    }
+  }
+  add(past, back, false);
+  add(next, ahead, true);
+  unitMovementRoutes.cache = {past, next, turn, current, back, ahead, routes};
+  return routes;
+}
+
 function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infinity) {
   if (camera.solid && !camera.chart) {
     const g = solidCellGeometry(cell, camera, scale, centerX, centerY, behind);
@@ -4596,34 +4704,26 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
   const fallback = drawPlanetUnitMovementTails;
   let kept = null;
   drawPlanetUnitMovementTails = function (cellByKey, onSheet, unitAlpha) {
-    if (UNIT_TAIL_TURNS <= 0) return;
-    const trails = state.unit_move_trails;
-    if (!Array.isArray(trails) || !trails.length) return;
+    const trails = unitMovementRoutes();
+    if (!trails.length) return;
     if (!cellByKey?.centerOf || !PLANET?.cells) return fallback(cellByKey, onSheet, unitAlpha);
-    if (!kept || kept.trails !== trails || kept.turn !== state.turn ||
-        kept.span !== UNIT_TAIL_TURNS || kept.planet !== PLANET || kept.tmap !== TMAP) {
+    if (!kept || kept.trails !== trails || kept.planet !== PLANET || kept.tmap !== TMAP) {
       const active = [];
       const groupMap = new Map();
-      for (const trail of trails) {
-        const age = state.turn - trail.turn;
-        if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
-        const path = trail.path;
-        if (!Array.isArray(path) || path.length < 2) continue;
+      for (const {owner, path, alpha, future} of trails) {
         const cells = new Array(path.length);
         for (let i = 0; i < path.length; i++) {
           const tileKey = key(path[i]);
           cells[i] = TMAP.has(tileKey) ? (PLANET.cells.get(tileKey) || null) : null;
         }
-        const alpha = 0.6 * (1 - age / UNIT_TAIL_TURNS);
-        const color = pcol(trail.owner), trim = pcol2(trail.owner);
-        active.push({cells, alpha, color, trim});
-        const gk = `${trail.owner}|${age}`;
+        const color = pcol(owner), trim = pcol2(owner);
+        active.push({cells, alpha, color, trim, future});
+        const gk = `${owner}|${alpha}|${future}`;
         let group = groupMap.get(gk);
-        if (!group) { group = {color, trim, alpha, trails: []}; groupMap.set(gk, group); }
+        if (!group) { group = {color, trim, alpha, future, trails: []}; groupMap.set(gk, group); }
         group.trails.push(cells);
       }
-      kept = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, planet: PLANET, tmap: TMAP,
-              active, groups: [...groupMap.values()]};
+      kept = {trails, planet: PLANET, tmap: TMAP, active, groups: [...groupMap.values()]};
     }
     const minZ = onSheet ?? .025;
     const cull = !onSheet && typeof planetGroundProjection === "function" && planetGroundProjection() >= .999999 &&
@@ -4635,20 +4735,36 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
         // A stretch in sight, which fades from its first point to its last as
         // the full page's own does (`strokePlanetTailRoute`). One that ends
         // where it began has no such line, and is drawn as one tone.
-        const flush = () => {
+        const flush = future => {
           const first = run[0], last = run[run.length - 1];
           const dx = last?.x - first?.x, dy = last?.y - first?.y, length2 = dx * dx + dy * dy;
           const at = p => length2 > 1e-6 ? ((p.x - first.x) * dx + (p.y - first.y) * dy) / length2 : .75;
-          let drawing = false;
+          let drawing = false, phase = 0;
           for (let i = 1; i < run.length; i++) {
             const a = run[i - 1], b = run[i];
             if (cull && ((a.x < -16 && b.x < -16) || (a.x > MAPW + 16 && b.x > MAPW + 16) ||
                          (a.y < -16 && b.y < -16) || (a.y > MAPH + 16 && b.y > MAPH + 16))) {
               drawing = false; continue;
             }
-            segs.push(a.x, a.y, b.x, b.y);
-            joined.push(drawing); drawing = true;
-            along.push(at(a), at(b));
+            if (!future) {
+              segs.push(a.x, a.y, b.x, b.y);
+              joined.push(drawing); drawing = true;
+              along.push(at(a), at(b));
+              continue;
+            }
+            // The overlay takes solid segments. Keep the dash phase across
+            // bends in a visible run, with the same spacing as Canvas.
+            const x = b.x - a.x, y = b.y - a.y, length = Math.hypot(x, y);
+            const start = 1 - at(a), slope = at(a) - at(b);
+            for (let d = -phase; d < length; d += 9) {
+              const lo = Math.max(0, d) / length, hi = Math.min(length, d + 4) / length;
+              if (!(hi > lo)) continue;
+              segs.push(a.x + x * lo, a.y + y * lo, a.x + x * hi, a.y + y * hi);
+              joined.push(d < 0 && drawing);
+              along.push(start + slope * lo, start + slope * hi);
+            }
+            phase = (phase + length) % 9;
+            drawing = true;
           }
           run.length = 0;
         };
@@ -4659,10 +4775,10 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
           for (const cells of group.trails) {
             for (const cell of cells) {
               const center = cell && cellByKey.centerOf(cell);
-              if (!center || center.z < minZ) flush();
+              if (!center || center.z < minZ) flush(group.future);
               else run.push(center);
             }
-            flush();
+            flush(group.future);
           }
           if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha, joined, along);
         }
@@ -4697,9 +4813,10 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
             prev = center;
           }
           if (hasSeg) {
+            if (group.future) cx.setLineDash([4, 5]);
             cx.globalAlpha = alpha;
-            cx.strokeStyle = group.trim; cx.lineWidth = 2.2; cx.stroke();
-            cx.strokeStyle = group.color; cx.lineWidth = 1.1; cx.stroke();
+            cx.strokeStyle = group.trim; cx.lineWidth = 2.6; cx.stroke();
+            cx.strokeStyle = group.color; cx.lineWidth = 1.3; cx.stroke();
           }
         }
       }
@@ -4711,7 +4828,7 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
       let run = [], minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       const flush = () => {
         if (run.length > 1 && (!cull || (maxX >= -16 && minX <= MAPW + 16 && maxY >= -16 && minY <= MAPH + 16)))
-          strokePlanetTailRoute(run, trail.color, trail.trim, alpha);
+          strokePlanetTailRoute(run, trail.color, trail.trim, alpha, trail.future);
         run = []; minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
       };
       for (const cell of trail.cells) {
@@ -5751,40 +5868,35 @@ function drawFlatMiniTiles(tiles, layout, visible) {
 {
   let keptFlat = null;
   drawUnitMovementTails = function (unitAlpha) {
-    if (UNIT_TAIL_TURNS <= 0) return;
-    const trails = state.unit_move_trails;
-    if (!Array.isArray(trails) || !trails.length) return;
-    if (!keptFlat || keptFlat.trails !== trails || keptFlat.turn !== state.turn ||
-        keptFlat.span !== UNIT_TAIL_TURNS) {
+    const trails = unitMovementRoutes();
+    if (!trails.length) return;
+    if (!keptFlat || keptFlat.trails !== trails) {
       const active = [];
       const groupMap = new Map();
-      for (const trail of trails) {
-        const age = state.turn - trail.turn;
-        if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
-        const path = trail.path;
-        if (!Array.isArray(path) || path.length < 2) continue;
-        const alpha = 0.6 * (1 - age / UNIT_TAIL_TURNS);
-        const color = pcol(trail.owner), trim = pcol2(trail.owner);
-        const gk = `${trail.owner}|${age}`;
+      for (const {owner, path, alpha, future} of trails) {
+        const color = pcol(owner), trim = pcol2(owner);
+        const gk = `${owner}|${alpha}|${future}`;
         let group = groupMap.get(gk);
-        if (!group) { group = {color, trim, alpha, paths: []}; groupMap.set(gk, group); }
+        if (!group) { group = {color, trim, alpha, future, paths: []}; groupMap.set(gk, group); }
         // The sheet ends at a portal. Keep the walk on each side, without
         // drawing a line through the other boards in between.
         const paths = state.map?.zones ? portalTrailSegments(path) : [path];
         for (const segment of paths) {
-          active.push({path:segment, alpha, color, trim});
+          active.push({path:segment, alpha, color, trim, future});
           group.paths.push(segment);
         }
       }
-      keptFlat = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, active, groups: [...groupMap.values()]};
+      keptFlat = {trails, active, groups: [...groupMap.values()]};
     }
     if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
       let opened = false;
+      const scale = Math.max(1, .55 / cam.scale);
       for (const group of keptFlat.groups) {
         const alpha = unitAlpha * group.alpha * 0.78;
         if (!(alpha > 0)) continue;
         if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
         cx.globalAlpha = alpha;
+        if (group.future) cx.setLineDash([4 * scale, 5 * scale]);
         for (const path of group.paths) { // a path a trail, as on the globe
           let nearX = cam.x, nearY = cam.y;
           cx.beginPath();
@@ -5794,8 +5906,8 @@ function drawFlatMiniTiles(tiles, layout, visible) {
             const [px, py] = mapPointToView(point);
             if (i) cx.lineTo(px, py + 7); else cx.moveTo(px, py + 7);
           }
-          cx.strokeStyle = group.trim; cx.lineWidth = 2.4; cx.stroke();
-          cx.strokeStyle = group.color; cx.lineWidth = 1.2; cx.stroke();
+          cx.strokeStyle = group.trim; cx.lineWidth = 2.8 * scale; cx.stroke();
+          cx.strokeStyle = group.color; cx.lineWidth = 1.4 * scale; cx.stroke();
         }
       }
       if (opened) cx.restore();
@@ -5808,7 +5920,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
         nearX = point.x; nearY = point.y;
         return mapPointToView(point);
       });
-      strokeUnitTailRoute(points, trail.color, trail.trim, unitAlpha * trail.alpha);
+      strokeUnitTailRoute(points, trail.color, trail.trim, unitAlpha * trail.alpha, trail.future);
     }
   };
 }
@@ -6782,8 +6894,8 @@ function planetSoftWaits(gpu) {
 // tools/globe_fill.rs by tools/globe_fill.py. It reads only its own memory, so
 // what it reads is kept there from the start (`planetSoftRoom`), and nothing
 // large is copied for a picture. A browser without them fills in JavaScript.
-const PLANET_SOFT_FILL_OF = "9261723b20ab27f2", PLANET_SOFT_FILL =
-  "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Ijv97AEgJ/3sASAbICj98gEgGiAm/fIB/fABIBkgJf3yAf3wASIl/ewB/fAB/fAB/fMBIij98gEiJ/3sAf3xASIm/e0BICYgJSAo/fIBIij9DAAAAAAAAAAAAAAAAAAAAAAiJf1J/VIgKCA7ICX9SSIm/VL98AH9/QEgFP23ASAV/bUBIBMgEyAo/ewB/fEBIij97QEgKCAnICX9Sf1SICcgJv1S/fAB/f0BIBT9twH9rgEiJ/0bAEEBdGovAQAiIU0NACAFICFBAnRqNQIAITILAkAgBiAEICf9GwFBAXRqLwEAIiFNDQAgBSAhQQJ0ajUCAEIghiAyhCEyC0IAITwCQCAGIAQgEyATIB4gKSAz/QwAAAAAAADwPwAAAAAAAAjAIif98gH98AEgNP0MAAAAAAAACEAAAAAAAADwPyIo/fIB/fABIib98gEgHSA1IDYgJ/3yAf3wASA3ICj98gH98AEiKf3yAf3wASAcIDggOSAn/fIB/fABIDogKP3yAf3wASIn/fIB/fABIiggEyAYICb98gEgFyAp/fIB/fABIBYgJ/3yAf3wASIz/ewBICj97AEgGyAm/fIBIBogKf3yAf3wASAZICf98gH98AEiKP3sAf3wAf3wAf3zASIm/fIBIif97AH98QEiKf3tASApICggJv3yASIoICX9Sf1SICggMyAl/UkiJv1S/fAB/f0BIBT9twEgFf21ASATIBMgKP3sAf3xASIo/e0BICggJyAl/Un9UiAnICb9Uv3wAf39ASAU/bcB/a4BIiX9GwBBAXRqLwEAIiFNDQAgBSAhQQJ0ajUCACE8CwJAIAYgBCAl/RsBQQF0ai8BACIhTQ0AIAUgIUECdGo1AgBCIIYgPIQhPAsgJCAjaiAypyIhQf+B/AdxIDJCIIinQf+B/AdxaiA8pyIHQf+B/AdxaiA8QiCIp0H/gfwHcWpBgoAIakECdkH/gfwHcSAhQQh2Qf8BcSAyQiiIp0H/AXFqIAdBCHZB/wFxaiA8QiiIp0H/AXFqQQZ0QYABakGA/g9xckGAgIB4cjYCAAsgKkEEaiEqIB9BBGohHyAgQQRqISAgCUEMaiEJICRBBGohJCAwICJBAWoiIkcNAAsLIC4gCEcNAAsLCwvIAgEAQYAgC8ACdG9vbHMvZ2xvYmVfZmlsbC5ycwAAAAAAAAAAAAAAAAAQABAAEAAQAAAAAAAAAAAADwAPAA8ADwABAAEAAQABAA4ADgAOAA4AAgACAAIAAgANAA0ADQANAAMAAwADAAMADAAMAAwADAAEAAQABAAEAAsACwALAAsABQAFAAUABQAKAAoACgAKAAYABgAGAAYACQAJAAkACQAHAAcABwAHAAgACAAIAAgACAAIAAgACAAHAAcABwAHAAkACQAJAAkABgAGAAYABgAKAAoACgAKAAUABQAFAAUACwALAAsACwAEAAQABAAEAAwADAAMAAwAAwADAAMAAwANAA0ADQANAAIAAgACAAIADgAOAA4ADgABAAEAAQABAA8ADwAPAA8AABAAABMAAAANAQAAMAAAAAAQAAATAAAA+wEAADIAAAA=";
+const PLANET_SOFT_FILL_OF = "073d2e5a9a498d4e", PLANET_SOFT_FILL =
+  "AGFzbQEAAAABKgRgBn9/f39/fwF/YAF/AGACf38AYBN/f39/f39/f39/fHx8fHx8fHx8AAMFBAABAgMFAwEAAQYNAn8BQYAgC38AQcAiCwcmBAZtZW1vcnkCAARmaWxsAAEEbWluaQADC19faGVhcF9iYXNlAwEKqj8E+AQEAX8DfQF/AnsCQCAFQQFxRQ0AIAAoAjAgAkECdCIGaioCACIHIAOylCAAKAIoIAZqKgIAkkMAAAA/kiAHQ2Zm5j9gIAdDZmZmQGBqIgNBF3RBgICA/ANzviIIlEMAAAC/kiIJQwAAAD9gRQ0AIAggByAEspQgACgCLCAGaioCAJJDAAAAP5KUQwAAAL+SIgdDAAAAP2BFDQAgCSAAKALEASADdUF+arIiCF9FDQAgByAIX0UNACAAIANBAnRqKAKcASAAKAI4IAJBAnQiBGooAgAgA3UgB/wAIgpqIAAoAsgBIAN1IgZsQQJ0aiAAKAI0IARqKAIAIAN1QQJ0aiAJ/AAiBEECdGoiAyAGQQJ0aiAD/V0AAP1XAAABIgv9U0UNAP0MAAEAAQABAAEAAQABAAEAASAJIASyk0MAAIBBlPwAQQR0/QAEoKCAgAAgC/2KASAL/YkBIgv9kQEgByAKspNDAACAQZT8AP0Q/ZUBIAtBBP2LAf2OAf2VASILIAsgC/0NCAkKCwwNDg8ICQoLDA0OD/2OAUEI/Y0BIgv9DIUAhQCFAIUAhQCFAIUAhQD9lQFBCP2NASALIAVBBHEbIgsgC/0NBgcGBwYHBgcODw4PDg8ODyIMIAxBB/2NAf2OAf2RASAB/RH9iQH9lQFBCP2NASAL/Y4BIgsgC/1m/RsAQYCAgHhyIQELAkAgBUECcUUNACAAKAIkIAJBAnQiBWovAQAiAv0QIAAoAiAgBWr9CQIA/YkB/ZUBQYACIAJr/RAgAf0R/YkB/ZUB/Y4BQQj9jQEgC/0NAAIEAAAAAAAAAAAAAAAAAP0bAEGAgIB4ciEBCyABC/wpEgJ/AnsBfwF9B38HewN/AX0Cewp/A3sOfwF9AnsBfwd7En8EfSOAgICAAEHAAGsiASSAgICAAAJAIAAoArQBIgJBAUgNACAA/QACzAEiAyAD/Q0AAQIDAAECAwABAgMAAQIDIQQgACgCwAEhBSAD/R8DIQYgAEGcAWohByAAQdQAaiEIIABBPGohCUEAIAAoArgBIgprIQsgACgCrAEiDEECdCENIAD9AALwASIOIAP9DQwNDg8MDQ4PDA0ODwwNDg8hDyAOIAP9DQABAgMAAQIDAAECAwABAgMhECAA/QAC7AEiDiAD/Q0MDQ4PDA0ODwwNDg8MDQ4PIREgDiAD/Q0AAQIDAAECAwABAgMAAQIDIRIgAP0AAugBIg4gA/0NDA0ODwwNDg8MDQ4PDA0ODyETIA4gA/0NAAECAwABAgMAAQIDAAECAyEUIAAoAgAiFSAAKAKwASIWIAxsQQJ0aiEXQwAAgD8gA/0fASIYlf0TIRkgA/0fAkMAAAC/kv0TIRogACgCNCEbIAAoAjghHCAAKALIASEdIAAoAighHiAAKAIsIR8gACgCxAEhICAAKAIwISEgACgCHCEiIAAoAhghIyAAKAKoASEkIAD9CQLkASElIAD9CQLgASEmIAD9CQLcASEnIAAoAgghKCAAKAIEISkgACgCvAEhKiAAKAIMISsgACgCFCEsIAAoAhAhLUEAIS5BACEvA0ACQCAtIC9BAnQiMGooAgAiMSAsIDBqKAIAIjJODQAgFSAMIBYgL2oiM2xBAnRqITQgKyAqIC9BAnZsQQJ0aiE1IAYgM7IiNpNDAAAAv5IgGJX9EyE3A0AgGSAx/RH9DAAAAAABAAAAAgAAAAMAAAD9rgH9+gEiOCAa/eUB/eYBIQMgKSAuQQJ0IjBqIjn9AAAAIQ4CQAJAICgNACA3IToMAQsgNyAoIDBq/QAAACI7/eYBITogAyA7/eYBIQMLAkACQAJAIA4gJ/3mASADIBT95gH95AEgOiAT/eYB/eQBIjv94AEiPCAOICb95gEgAyAS/eYB/eQBIDogEf3mAf3kASI9/eABIj79RiA8IA4gJf3mASADIBD95gH95AEgOiAP/eYB/eQBIjr94AEiP/1G/U4iA/2jAQ0AID4gP/1GIkAgA/1PIjz9owENAQJAIAMgQP1Q/VMNACA7IDv94QEgOv0MAAAAAAAAAAAAAAAAAAAAAP1EIgP9UiE7/QwEAAAABAAAAAQAAAAEAAAA/QwFAAAABQAAAAUAAAAFAAAAIAP9UiEDID394QEhOiA/ITwMAwsgOyA6/eEBIj8gOyAD/VIiPiA+/eEBIDsgPSA6IDz9UiAD/VIiQP0MAAAAAAAAAAAAAAAAAAAAAP1EIj79UiA8/VIhOyA+/QwBAAAAAQAAAAEAAAABAAAA/QwDAAAAAwAAAAMAAAADAAAA/QwFAAAABQAAAAUAAAAFAAAAIDz9UiAD/VL9rgEhAyA6ID8gPv1SID394QEgPP1SITogQP3gASE8DAILIDr94QEgOiA7/QwAAAAAAAAAAAAAAAAAAAAA/UQiA/1SITv9DAEAAAABAAAAAQAAAAEAAAAgA/1PIQMgPf3hASE6DAELIDogOv3hASA9/QwAAAAAAAAAAAAAAAAAAAAA/UQiA/1SITr9DAIAAAACAAAAAgAAAAIAAAD9DAMAAAADAAAAAwAAAAMAAAAgA/1SIQMgPiE8CyABIAQgBCA8/ecBIjwgOv3mAf3kAf34ASI6/QsEICABIAQgPCA7/eYB/eQB/fgBIjv9CwQQIAEgA/0LBAACQAJAAkACQAJAAkAgMiAxayIwQQNMDQAgA/0bACJBIAP9GwFHDQAgQSAD/RsCRw0AIEEgA/0bA0cNAEEBIUIgJCA6/RsBQQF0ai8BACFDICQgOv0bAEEBdGovAQAhRCAkIDr9GwJBAXRqLwEAIUUgJCA6/RsDQQF0ai8BACFGICQgO/0bAkEBdGovAQAhRyAkIDv9GwNBAXRqLwEAIUggJCA7/RsBQQF0ai8BACFJICQgO/0bAEEBdGovAQAhSgJAAkAgCSBBQQJ0IktqKAIAIkwNAP0MAAAAAAAAAAAAAAAAAAAAACEDQf//AyFNQf//AyFOQf//AyFPQf//AyFBDAELIEwgRkEIakEEdiAFbEEBdGogSEEIakEDdkH+/wBxai8BACFNIEwgRUEIakEEdiAFbEEBdGogR0EIakEDdkH+/wBxai8BACFOAkACQCBMIERBCGpBBHYgBWxBAXRqIEpBCGpBA3ZB/v8AcWovAQAiQSBMIENBCGpBBHYgBWxBAXRqIElBCGpBA3ZB/v8AcWovAQAiT0cNACBBIE5HDQAgQSBNRg0BC0EAIUxBACFCAkAgQUH//wNGDQAgIyBBQQJ0aigCACFCCwJAIE9B//8DRg0AICMgT0ECdGooAgAhTAtBACFQQQAhUQJAIE5B//8DRg0AICMgTkECdGooAgAhUQsCQCBNQf//A0YNACAjIE1BAnRqKAIAIVALIEL9ESBM/RwBIFH9HAIgUP0cAyEDQQAhQgwBCwJAIEFB//8DRw0AQQD9ESEDDAELICMgQUECdGooAgD9ESEDCyA0IDFBAnRqIUwCQCAD/aMBDQAgA/0bACAD/RsBciAD/RsCciAD/RsDcg0BIEwgNSAxIAprIjBBfHFqKAIANgIAIEwgNSAwQQFqQXxxaigCADYCBCBMIDUgMEECakF8cWooAgA2AgggTCA1IDBBA2pBfHFqKAIANgIMDAULIET9ECBD/RoBIEX9GgIgRv0aA/2pASE6IEj9ECBH/RoBIEn9GgIgSv0aA/2pASE7QQAhRAJAAkAgKEUNACAFIUMMAQsgBSFDAkAgDv0MzcwMP83MDD/NzAw/zcwMP/1G/aQBDhAAAgICAgICAgICAgICAgIBAgtBAiFEAkACQCAO/QxxPYo+cT2KPnE9ij5xPYo+/UP9pAEOEAADAwMDAwMDAwMDAwMDAwEDC0EBIUQLIAUgRHYiQ0EEdEFvaiIwQQBIDQMgO/0MCAAAAAgAAAAIAAAACAAAACIO/a4BIET9rQEiOyAO/UAgO/0M+P////j////4////+P///yI8/a4BIDD9ESI9/bcB/U4hOyA6IA79rgEgRP2tASI6IA79QCA6IDz9rgEgPf23Af1OIToLIAggREEYbGogS2ooAgAiMCA6/RsBIkdBBHYgQ2xBAnRqIDv9GwIiSEECdkH8////A3FqIkQgQ0ECdCI5aiBE/V0AAP1XAAABIg4gMCA6/RsAIklBBHYgQ2xBAnRqIDv9GwMiSkECdkH8////A3FqIkQgOWogRP1dAAD9VwAAASI8/VAgMCA6/RsCIktBBHYgQ2xBAnRqIDv9GwEiUEECdkH8////A3FqIkQgOWogRP1dAAD9VwAAASI9/VAgMCA6/RsDIlFBBHYgQ2xBAnRqIDv9GwAiUkECdkH8////A3FqIjAgOWogMP1dAAD9VwAAASI6/VD9UyFGICIgQWotAAAiMCFDIDAhOSAwIUQCQCBCDQAgIiBNai0AACFDICIgTmotAAAhOSAiIE9qLQAAIUQLIEQgMHIgOXIgQ3IhRSBGDQECQCBFQf8BcQ0AIEwgA/0LAAAMBQsgA/2KASE6IAP9iQEhAwwDCyAwQQQgMEEESBshRgJAIDIgMUYNACALIDFqIUIgFyAxQQJ0aiFBQQAhTCABITAgAUEQaiFNIAFBIGohQwNAAkACQAJAAkAgCSAwKAIAQQJ0IkVqKAIAIk5FDQAgTiAkIEMoAgBBAXRqLwEAIkdBCGoiT0EEdiAFbEEBdGogJCBNKAIAQQF0ai8BACJIQQhqIktBA3ZB/v8AcWovAQAiREH//wNGDQAgIyBEQQJ0aigCACJORQ0AQQAhSgJAIChFDQAgBSFJDAMLIAUhSSA5KgIAIlNDzcwMP11FDQIgBUECQQEgU0NxPYo+XRsiSnYiSUEEdEFvaiJIQX9MDQFBACBPIEp2IkdBeGoiTyBIIE8gSEkbIEdBCEkbIUdBACBLIEp2Ik9BeGoiSyBIIEsgSEkbIE9BCEkbIUgMAgsgNSBCIExqQXxxaigCACFODAILIAFBMGpBsKKAgAAQgoCAgAAACwJAIAggSkEYbGogRWooAgAgR0EEdiBJbEECdGogSEECdkH8////A3FqIkUgSUECdGogRf1dAAD9VwAAASID/VNFDQD9DAABAAEAAQABAAEAAQABAAEgSEEPcUEEdP0ABKCggIAAIAP9igEgA/2JASID/ZEBIEdBD3H9EP2VASADQQT9iwH9jgH9lQEiAyADIAP9DQgJCgsMDQ4PCAkKCwwNDg/9jgFBCP2NASIDIAP9DQYHBgcGBwYHDg8ODw4PDg8iDiAOQQf9jQH9jgH9kQEgTv0R/YkB/ZUBQQj9jQEgA/2OASIDIAP9Zv0bAEGAgIB4ciFOCyAiIERqLQAAIkVFDQAgACBOIEQgMSBMaiAzIEUQgICAgAAhTgsgQSBONgIAIEFBBGohQSA5QQRqITkgQ0EEaiFDIE1BBGohTSAwQQRqITAgRiBMQQFqIkxHDQALCyBGIC5qIS4gRiAxaiExDAQL/QwAAQABAAEAAQABAAEAAQABIjsgUEEPcUEEdP0ABKCggIAAID39igEgPf2JASI9/ZEBIEtBD3H9EP2VASA9QQT9iwH9jgH9lQEiPSBSQQ9xQQR0/QAEoKCAgAAgOv2KASA6/YkBIjr9kQEgUUEPcf0Q/ZUBIDpBBP2LAf2OAf2VASI6/Q0ICQoLDA0ODxgZGhscHR4fID0gOv0NAAECAwQFBgcQERITFBUWF/2OAUEI/Y0BIjogA/0NBgcGBwYHBgcODw4PDg8ODyI9ID1BB/2NAf2OAf2RASAD/YoB/ZUBQQj9jQEgOv2OAf0M/wD/AP8A/wD/AP8A/wD/ACI9/ZcBITogOyBKQQ9xQQR0/QAEoKCAgAAgPP2KASA8/YkBIjz9kQEgSUEPcf0Q/ZUBIDxBBP2LAf2OAf2VASI8IEhBD3FBBHT9AASgoICAACAO/YoBIA79iQEiDv2RASBHQQ9x/RD9lQEgDkEE/YsB/Y4B/ZUBIg79DQgJCgsMDQ4PGBkaGxwdHh8gPCAO/Q0AAQIDBAUGBxAREhMUFRYX/Y4BQQj9jQEiDiAD/Q0GBwYHBgcGBw4PDg8ODw4PIjwgPEEH/Y0B/Y4B/ZEBIAP9iQH9lQFBCP2NASAO/Y4BID39lwEhAwwBCyABQTBqQaCigIAAEIKAgIAAAAsgQiBFQQJxRXEhRgJAIEVB/wFxIkdFDQAgRkUNACAhIEFBAnQiSGoqAgAiUyA2lCAfIEhqKgIAkkMAAAA/kiBTQ2Zm5j9gIFNDZmZmQGBqIklBF3RBgICA/ANzviJUlEMAAAC/kiJVQwAAAD9gRQ0AIFUgICBJdUF+arIiVl9FDQAgVP0TIFP9EyA4/eYBIB4gSGr9CQIA/eQB/QwAAAA/AAAAPwAAAD8AAAA/Ijv95AH95gH9DAAAAL8AAAC/AAAAvwAAAL/95AEiDiBW/RP9RSAOIDv9Rv1O/aQBIkpFDQAgByBJQQJ0aigCACAcIEhqKAIAIEl1IFX8ACJQaiAdIEl1IkJsQQJ0aiFLIBsgSGooAgAgSXUhSCAO/QwAAIBBAACAQQAAgEEAAIBB/eYB/fgBIT79DAAAAAAAAAAAAAAAAAAAAAAiDiE7AkAgSkEBcUUNACBLIEhBAnRqID79GwBBBHVBAnRqIkkgQkECdGogSf1dAAD9VwAAASE7CyAOITwCQCBKQQJxRQ0AIEsgSEECdGogPv0bAUEEdUECdGoiSSBCQQJ0aiBJ/V0AAP1XAAABITwLIA4hPQJAIEpBBHFFDQAgSyBIQQJ0aiA+/RsCQQR1QQJ0aiJJIEJBAnRqIEn9XQAA/VcAAAEhPQsCQCBKQQhxRQ0AIEsgSEECdGogPv0bA0EEdUECdGoiSCBCQQJ0aiBI/V0AAP1XAAABIQ4LIDwgO/1QID39UCAO/VD9U0UNAP0MAAEAAQABAAEAAQABAAEAASI/ID79DA8AAAAPAAAADwAAAA8AAAD9TiI+/RsCQQR0/QAEoKCAgAAgPf2KASA9/YkBIjj9kQEgVSBQspNDAACAQZT8AP0QIj39lQEgOEEE/YsB/Y4B/ZUBIjggPv0bA0EEdP0ABKCggIAAIA79igEgDv2JASIO/ZEBID39lQEgDkEE/YsB/Y4B/ZUBIg79DQgJCgsMDQ4PGBkaGxwdHh8gOCAO/Q0AAQIDBAUGBxAREhMUFRYX/Y4BQQj9jQEiDv0MhQCFAIUAhQCFAIUAhQCFACI4/ZUBQQj9jQEgDiBFQQRxIkUbIg4gA/0NBgcGBwYHBgcODw4PDg8ODyJAIEBBB/2NAf2OAf2RASA6/ZUBQQj9jQEgDv2OASE6ID8gPv0bAEEEdP0ABKCggIAAIDv9igEgO/2JASIO/ZEBID39lQEgDkEE/YsB/Y4B/ZUBIg4gPv0bAUEEdP0ABKCggIAAIDz9igEgPP2JASI7/ZEBID39lQEgO0EE/YsB/Y4B/ZUBIjv9DQgJCgsMDQ4PGBkaGxwdHh8gDiA7/Q0AAQIDBAUGBxAREhMUFRYX/Y4BQQj9jQEiDiA4/ZUBQQj9jQEgDiBFGyIOIAP9DQYHBgcGBwYHDg8ODw4PDg8iOyA7QQf9jQH9jgH9kQEgA/2VAUEI/Y0BIA79jgEhAwsgTCAD/QwAAAAAAAAAAAAAAAAAAAAAIg79mAH9DP8A/wD/AP8A/wD/AP8A/wAiA/2WASA6IA79mAEgA/2WAf1m/QwAAAD/AAAA/wAAAP8AAAD//VAiA/0LAAAgR0UgRnINAAJAIDBB/wFxRQ0AIEwgACAD/RsAIEEgMSAzIDAQgICAgAA2AgALAkAgREH/AXFFDQAgTCAAIAP9GwEgTyAxQQFqIDMgRBCAgICAADYCBAsCQCA5Qf8BcUUNACBMIAAgA/0bAiBOIDFBAmogMyA5EICAgIAANgIICyBDQf8BcUUNACBMIAAgA/0bAyBNIDFBA2ogMyBDEICAgIAANgIMCyAuQQRqIS4gMUEEaiExCyAxIDJIDQALCyAXIA1qIRcgL0EBaiIvIAJHDQALCyABQcAAaiSAgICAAAsDAAALqxAHDHsGfwV7CH8Bfgl7AX4CQCAIRQ0AIAlBAXa4/RQhEyAJQX9q/REhFCAJ/REhFSAS/RQhFiAP/RQhFyAM/RQhGCAR/RQhGSAO/RQhGiAL/RQhGyAQ/RQhHCAN/RQhHSAK/RQhHkEAIR8DQAJAIAEgH0EDdGoiCSgCACIgIAkoAgQiIU8NACACICBBAnRqISIgACAgIB9qQQxsaiEJA0BBACEjQQAhJAJAIAYgBCATIBMgHCAJ/QAAACIlIAlBEGr9XQAAIib9DQgJCgsUFRYXAAECAwABAgP9XyIn/fIBIB4gJSAT/Q0AAQIDDA0ODwABAgMAAQID/V8iKP3yASAdICUgJv0NBAUGBxAREhMAAQIDAAECA/1fIiX98gH98AH98AEiJiATIBYgJ/3yASAYICj98gEgFyAl/fIB/fAB/fABIin97AEgJv3sASAZICf98gEgGyAo/fIBIBogJf3yAf3wAf3wASIn/ewB/fAB/fAB/fMBIij98gEiJf3sAf3xASIm/e0BICYgJyAo/fIBIif9DAAAAAAAAAAAAAAAAAAAAAAiKP1J/VIgJyApICj9SSIm/VL98AH9/QEgFP23ASAV/bUBIBMgEyAn/ewB/fEBIif97QEgJyAlICj9Sf1SICUgJv1S/fAB/f0BIBT9twH9rgEiJf0bAEEBdGovAQAiKk0NACAFICpBAnRqKAIAISQLAkAgBiAEICX9GwFBAXRqLwEAIipNDQAgBSAqQQJ0aigCACEjCyAiICQ2AgACQCAgQQFqICFPDQAgIkEEaiAjNgIACyAJQRhqIQkgIkEIaiEiICBBAmoiICAhSQ0ACwsgH0EBaiIfIAhHDQALIAdBDGwhKyACIAdBAnQiCWshLCACIAlqIS1BACEuA0AgLiIvQQFqIS4CQCABIC9BA3RqIgkoAgQiIiAJKAIAIglNDQAgCUECdCEjICIgCWsiMEF/aiExIAAgCSAvakEMbGohCUEAISIgLCEqIC0hHyACISAgAyEkA0AgICAjaiIHKAIAISECQAJAAkAgIkUNACAhIAdBfGooAgBHDQELAkAgMSAiRg0AICEgB0EEaigCAEcNAQsCQCAvRQ0AICEgKiAjaigCAEcNAQsCQCAuIAhGDQAgISAfICNqKAIARw0BCyAkICNqICE2AgAMAQtCACEyAkAgBiAEIBMgEyAeIAkqAgC7IhL9FCIpIAlBDGoqAgC7IBKhRAAAAAAAAMA/ov0UIjP9DAAAAAAAAPC/AAAAAAAACEAiJf3yAf3wASAJICtqIiFBDGoqAgC7IBKhRAAAAAAAAMA/ov0UIjT9DAAAAAAAAAjAAAAAAAAA8L8iJ/3yAf3wASIo/fIBIB0gCUEEaioCALsiEv0UIjUgCUEQaioCALsgEqFEAAAAAAAAwD+i/RQiNiAl/fIB/fABICFBEGoqAgC7IBKhRAAAAAAAAMA/ov0UIjcgJ/3yAf3wASIm/fIB/fABIBwgCUEIaioCALsiEv0UIjggCUEUaioCALsgEqFEAAAAAAAAwD+i/RQiOSAl/fIB/fABICFBFGoqAgC7IBKhRAAAAAAAAMA/ov0UIjogJ/3yAf3wASIl/fIB/fABIicgEyAYICj98gEgFyAm/fIB/fABIBYgJf3yAf3wASI7/ewBICf97AEgGyAo/fIBIBogJv3yAf3wASAZICX98gH98AEiJf3sAf3wAf3wAf3zASIo/fIBIif97AH98QEiJv3tASAmICUgKP3yASIo/QwAAAAAAAAAAAAAAAAAAAAAIiX9Sf1SICggOyAl/UkiJv1S/fAB/f0BIBT9twEgFf21ASATIBMgKP3sAf3xASIo/e0BICggJyAl/Un9UiAnICb9Uv3wAf39ASAU/bcB/a4BIif9GwBBAXRqLwEAIiFNDQAgBSAhQQJ0ajUCACEyCwJAIAYgBCAn/RsBQQF0ai8BACIhTQ0AIAUgIUECdGo1AgBCIIYgMoQhMgtCACE8AkAgBiAEIBMgEyAeICkgM/0MAAAAAAAA8D8AAAAAAAAIwCIn/fIB/fABIDT9DAAAAAAAAAhAAAAAAAAA8D8iKP3yAf3wASIm/fIBIB0gNSA2ICf98gH98AEgNyAo/fIB/fABIin98gH98AEgHCA4IDkgJ/3yAf3wASA6ICj98gH98AEiJ/3yAf3wASIoIBMgGCAm/fIBIBcgKf3yAf3wASAWICf98gH98AEiM/3sASAo/ewBIBsgJv3yASAaICn98gH98AEgGSAn/fIB/fABIij97AH98AH98AH98wEiJv3yASIn/ewB/fEBIin97QEgKSAoICb98gEiKCAl/Un9UiAoIDMgJf1JIib9Uv3wAf39ASAU/bcBIBX9tQEgEyATICj97AH98QEiKP3tASAoICcgJf1J/VIgJyAm/VL98AH9/QEgFP23Af2uASIl/RsAQQF0ai8BACIhTQ0AIAUgIUECdGo1AgAhPAsCQCAGIAQgJf0bAUEBdGovAQAiIU0NACAFICFBAnRqNQIAQiCGIDyEITwLICQgI2ogMqciIUH/gfwHcSAyQiCIp0H/gfwHcWogPKciB0H/gfwHcWogPEIgiKdB/4H8B3FqQYKACGpBAnZB/4H8B3EgIUEIdkH/AXEgMkIoiKdB/wFxaiAHQQh2Qf8BcWogPEIoiKdB/wFxakEGdEGAAWpBgP4PcXJBgICAeHI2AgALICpBBGohKiAfQQRqIR8gIEEEaiEgIAlBDGohCSAkQQRqISQgMCAiQQFqIiJHDQALCyAuIAhHDQALCwsLyAIBAEGAIAvAAnRvb2xzL2dsb2JlX2ZpbGwucnMAAAAAAAAAAAAAAAAAEAAQABAAEAAAAAAAAAAAAA8ADwAPAA8AAQABAAEAAQAOAA4ADgAOAAIAAgACAAIADQANAA0ADQADAAMAAwADAAwADAAMAAwABAAEAAQABAALAAsACwALAAUABQAFAAUACgAKAAoACgAGAAYABgAGAAkACQAJAAkABwAHAAcABwAIAAgACAAIAAgACAAIAAgABwAHAAcABwAJAAkACQAJAAYABgAGAAYACgAKAAoACgAFAAUABQAFAAsACwALAAsABAAEAAQABAAMAAwADAAMAAMAAwADAAMADQANAA0ADQACAAIAAgACAA4ADgAOAA4AAQABAAEAAQAPAA8ADwAPAAAQAAATAAAADQEAADAAAAAAEAAAEwAAAAMCAAAyAAAA";
 // Arrays by the name they have on an object, `make(object, name, ...)`, in the
 // fill's memory where there is one. That grows for a large window or a close
 // look, and cannot shrink: once three quarters of it are empty what is left moves
@@ -6835,6 +6947,13 @@ function planetSoftGl() {
     for (let level = 0; level < 3; level++) room.make(face.inks, level, Uint32Array, (width >> level) * (height >> level));
     return face;
   };
+  // For an 8-bit channel times alpha, round the product divided by 255 by
+  // adding 128, adding the high byte of that sum, then taking the high byte.
+  // Even 255 * 255 + 128 + 254 fits in 16 bits, so red cannot carry into blue.
+  function premultiplied(c, a) {
+    const rb = Math.imul(c & 0xff00ff, a) + 0x800080, g = Math.imul(c >>> 8 & 255, a) + 128;
+    return (a << 24 | (rb + (rb >>> 8 & 0xff00ff)) >>> 8 & 0xff00ff | g + (g >>> 8) & 0xff00) >>> 0;
+  }
   // A canvas's pixels, their colour multiplied by how opaque they are.
   const put = (to, x, y, width, height, canvas) => {
     const from = new Uint32Array(canvas.getContext("2d").getImageData(skip.x, skip.y, width, height).data.buffer), [ink] = to.inks;
@@ -6842,8 +6961,7 @@ function planetSoftGl() {
       let into = (y + row) * to.width + x;
       for (const end = at + width; at < end; at++, into++) {
         const c = from[at], a = c >>> 24;
-        ink[into] = a === 255 ? c : !a ? 0
-          : (a << 24 | Math.round((c >>> 16 & 255) * a / 255) << 16 | Math.round((c >>> 8 & 255) * a / 255) << 8 | Math.round((c & 255) * a / 255)) >>> 0;
+        ink[into] = a === 255 ? c : !a ? 0 : premultiplied(c, a);
       }
     }
     // And the same at half and at a quarter of the size, for the globe's edge.

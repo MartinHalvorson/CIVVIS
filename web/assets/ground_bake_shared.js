@@ -417,6 +417,7 @@
       for (const shape of shapes) trace(shape.sheet, true);
       ctx.fillStyle = "#e2f0f4";
       ctx.fill();
+      if (!unit) continue;
       ctx.strokeStyle = "#e2f0f4";
       ctx.lineWidth = 0.9;
       ctx.stroke();
@@ -502,7 +503,12 @@
       const {tile, cell, points, center} = entry;
       if (tile.feature !== "ice" || points.length < 3) continue;
       const inradius = planetCellInradius(entry);
-      if (inradius < 1.5) continue;
+      const corners = points.map(point => [point.x, point.y]);
+      const alpha = planetStrategicAlpha(entry, visible, spectator);
+      if (inradius < 1.5) {
+        sheets.push({shape: {sheet: corners}, unit: 0, alpha});
+        continue;
+      }
       const linked = [], share = [];
       for (let side = 0; side < points.length; side++) {
         const neighbor = getTile(env, cell.nbrs[side]);
@@ -511,10 +517,10 @@
         share.push(hash2(id * 41 + 3, id * 47 + 11));
       }
       sheets.push({
-        shape: iceSheetGeometry(points.map(point => [point.x, point.y]), [center.x, center.y],
+        shape: iceSheetGeometry(corners, [center.x, center.y],
                                 linked, share, tile.pos[0], tile.pos[1], inradius >= 6),
         unit: Math.max(1, Math.round(inradius / 3)) * 3,
-        alpha: planetStrategicAlpha(entry, visible, spectator),
+        alpha,
       });
     }
     paintIceSheets(ctx, sheets);
@@ -1045,10 +1051,9 @@
 
   function paintGround(ctx, entries, env) {
     const {scale, radius} = env;
-    if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
+    if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
       drawPlanetStrategicVolcanicSoil(ctx, entries, env);
-      drawPlanetIceSheets(ctx, entries, env);
-    }
+    drawPlanetIceSheets(ctx, entries, env);
     drawPlanetGroundWash(ctx, entries, env, false);
     if (radius >= SKY_MARKERS)
       drawPlanetSurveyGrid(ctx, entries, scale, entry => entry.magnification);

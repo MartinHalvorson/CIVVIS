@@ -113,8 +113,9 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn(RELEASE, guide)
         self.assertNotIn('class="bt-copy"', guide)
         self.assertNotIn(' hidden', guide.split('class="bt-phone"', 1)[0])
-        for label in ("Free public beta", "Single Player", "without a separate app",
-                      "Additional Content → Mods", "CIVVIS active", "Reports → Global"):
+        for label in ("Free public beta", "Single Player", "Replaces the AI brain",
+                      "normal rules", "beats Deity without cheats", "not an LLM", "without a separate app",
+                      "Additional Content → Mods", "CIVVIS active", "Reports → Global", "top-right toolbar"):
             self.assertIn(label, said(guide))
         actions = re.findall(r'<li class="bt-ws-step">(.*?)</li>', guide, re.S)
         self.assertEqual(len(actions), 3)
@@ -233,6 +234,8 @@ class SetupPage(unittest.TestCase):
             self.assertRegex(compare_html, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
         self.assertIn("8 strategies", said(compare_html))
         self.assertIn("CIVVIS plans cities", said(compare_html))
+        for fact in ("RHAI", "Real Strategy", "proven beating Lv 8 Deity", "not an LLM"):
+            self.assertIn(fact, said(compare_html))
 
     def test_structured_search_metadata_is_valid_json_ld(self):
         match = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
@@ -248,7 +251,9 @@ class SetupPage(unittest.TestCase):
         faq = by_type["FAQPage"]["mainEntity"]
         self.assertGreaterEqual(len(faq), 10)
         joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
-        for fact in ("open-source simulator", "deterministic", "fog of war", "first game", "Standard Rules",
+        for fact in ("open-source simulator", "deterministic", "fog of war", "human player",
+                     "Found a bug or questionable AI move?", "Suggest Feature / Report Issue",
+                     "first game", "Standard Rules",
                      "Quick Deals", "Better Balanced Game (BBG)", "Tech and Civic Shuffle", "CQUI",
                      "first 11 CIVVIS opponents", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns"):
             self.assertIn(fact, joined)

@@ -16,8 +16,10 @@
 //!   Smart Materials is known (level 1) or one technology short of Offworld Mission
 //!   (level 2). 264 draws the same, and with it factors 11 and 13 of
 //!   `ai/advanced/x_research.rs`. 265 adds factor 14 at a table whose rivals befriend us
-//!   and hold it against us when we do not renew (`rival_moods`). On film a rival at peace goes to war in 13% and 23% of the two turns after
-//!   our third launch, against 1.3% of all others.
+//!   and hold it against us when we do not renew (`rival_moods`). On film a rival at peace
+//!   goes to war in 13% and 23% of the two turns after our third launch, against 1.3% of
+//!   all others.
+//! - 266: 265's table, with factors 9 and 15 of `ai/advanced/x_research.rs` drawn alone.
 //!
 //! The one who loses its cities keeps its capital. A seat that founded a religion takes no
 //! part. "Ours" are the seats without the rivals' bonuses (`handicap_exempt`).
@@ -26,7 +28,7 @@ use super::*;
 
 impl Game {
     pub(super) fn x_merge(&mut self) {
-        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=265) {
+        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=266) {
             let ours: Vec<usize> = self.handicap_exempt.iter().copied().collect();
             for pid in ours {
                 if self.x_draws_every_eureka(pid) {

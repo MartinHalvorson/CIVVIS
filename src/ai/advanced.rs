@@ -4816,7 +4816,8 @@ pub struct AdvancedAi {
     /// bulldoze at the start of this turn (improvement, feature, pillaged),
     /// so a fresh placement on one can be undone before the turn ends.
     /// Empty while the gene is off.
-    bulldoze_snapshot: BTreeMap<Pos, (Option<Name>, Option<Name>, bool)>,
+    /// By position.
+    bulldoze_snapshot: Vec<(Pos, district_planning::Improved)>,
     /// `acropolis-before-the-deterrent`: a quick first Theater Square passes a
     /// deterrent unit at peace. See `advanced/acropolis_before_the_deterrent.rs`.
     acropolis_before_the_deterrent: bool,
@@ -8178,6 +8179,10 @@ pub struct AdvancedAi {
     /// gene: peace, then a war for cities, then a sprint to the count. See
     /// `advanced/runs_up_the_score.rs`.
     plays_for_points: bool,
+    /// SiegeTheDay's own plan, set by [`AdvancedAi::plan_wars_around_pacts`] and by
+    /// no gene: no friendship or alliance that outlasts the peace it wants. See
+    /// `advanced/friendship_waits_for_the_war.rs`.
+    plans_wars_around_pacts: bool,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
@@ -9951,6 +9956,11 @@ mod launched_racer;
 /// Under the league's rules the first real government is Autocracy. See
 /// `advanced/league_autocracy.rs`.
 mod league_autocracy;
+/// At a league table of ten a Science seat goes for the Colosseum early. See
+/// `advanced/league_colosseum.rs`.
+mod league_colosseum;
+/// And sends its Traders to Pingala's city. See `advanced/league_hub.rs`.
+mod league_hub;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
@@ -10318,6 +10328,8 @@ mod friendship_asks_the_embattled;
 /// `friendship-asks-the-neutral`: see
 /// `advanced/friendship_asks_the_neutral.rs`.
 mod friendship_asks_the_neutral;
+/// SiegeTheDay's own plan: see `advanced/friendship_waits_for_the_war.rs`.
+mod friendship_waits_for_the_war;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
 /// `lane-takes-the-weak-neighbour`: see
@@ -13473,15 +13485,15 @@ impl AdvancedAi {
     }
 
     fn victory_focus(&self, g: &Game, pid: usize) -> VictoryFocus {
-        // The lane table and the preferences below read the same empires;
-        // one memo for all of it. See `Game::query_memo`.
-        let _memo = g.query_memo();
         if let Some(target) = self.active_victory_target(g) {
             return VictoryFocus {
                 strategy: target.strategy(),
                 progress: 100,
             };
         }
+        // The lane table and the preferences below read the same empires;
+        // one memo for all of it. See `Game::query_memo`.
+        let _memo = g.query_memo();
         if !self.victory_planning {
             let preferred = if g.players[pid].civ == "Greece" {
                 GrandStrategy::Culture
@@ -14091,7 +14103,8 @@ impl AdvancedAi {
         }
         let visible = g.player_vision_frame(pid);
         let prior_strength = g.city_strength(prior_id);
-        g.cities
+        let open = g
+            .cities
             .values()
             .filter(|city| {
                 let weakened = city.hp <= CITY_MAX_HP - 20;
@@ -14119,13 +14132,8 @@ impl AdvancedAi {
                         && g.unit_strength(unit, false) >= minimum_strength
                         && g.wdist(unit.pos, city.pos) <= 3
                 })
-            })
-            .min_by(|left, right| {
-                self.campaign_city_value(g, pid, left, strategy)
-                    .total_cmp(&self.campaign_city_value(g, pid, right, strategy))
-                    .then(left.id.cmp(&right.id))
-            })
-            .map(|city| city.id)
+            });
+        self.cheapest_campaign_city(g, pid, strategy, open)
     }
 
     fn expansion_pays_back_for(&self, g: &Game, pid: usize, cid: u32) -> bool {
@@ -17772,10 +17780,12 @@ impl AdvancedAi {
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
-        if !matches!(
-            plan.strategy,
-            GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) || (below_modelled_floor && g.host_purchasable.is_empty())
+        if !(self.x_faith_arms(g, pid)
+            || matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            ))
+            || (below_modelled_floor && g.host_purchasable.is_empty())
         {
             return false;
         }
@@ -17801,10 +17811,12 @@ impl AdvancedAi {
     ) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
-        if !matches!(
-            plan.strategy,
-            GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) || (below_modelled_floor && g.host_purchasable.is_empty())
+        if !(self.x_faith_arms(g, pid)
+            || matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            ))
+            || (below_modelled_floor && g.host_purchasable.is_empty())
         {
             return false;
         }
@@ -17814,19 +17826,16 @@ impl AdvancedAi {
         }
         let mut options = Vec::new();
         let memo = g.query_memo();
-        for action in self.legal_purchase_actions(g, pid) {
+        for action in g.legal_faith_soldier_purchases(pid) {
             let Action::Buy {
                 city,
                 unit,
                 formation,
-                currency,
+                ..
             } = &action
             else {
                 continue;
             };
-            if currency != "faith" || g.rules.units[unit].class != "military" {
-                continue;
-            }
             // A ship is Faith-purchasable only under Gitarja, and only
             // `exalted-goddess-buys-the-coastal-guard` buys one: this scorer
             // never could, and keeps it that way.
@@ -18359,9 +18368,9 @@ impl AdvancedAi {
                 .values()
                 .filter(|city| city.owner == pid && city.queue.is_empty())
             {
-                for item in g.producible_items(pid, city.id) {
-                    let Item::Unit { unit } = item else { continue };
-                    if g.rules.units[&unit].class != "support" || unit == "military_engineer" {
+                let support = |spec: &crate::rules::UnitSpec| spec.class == "support";
+                for (unit, _) in g.matching_trainable_units(pid, city.id, support) {
+                    if unit == "military_engineer" {
                         continue;
                     }
                     let value =
@@ -22591,7 +22600,13 @@ impl AdvancedAi {
                                 )
                             },
                         );
-                    if unit != "scout" && power + 5.0 < best_role_power {
+                    if unit != "scout"
+                        && power + 5.0 < best_role_power
+                        && !(under_fire
+                            && partition_land_roles
+                            && !spec.siege
+                            && self.sole_native_defender_due(g, pid, cid, item))
+                    {
                         return -2_000.0;
                     }
                     let combat_power = if partition_land_roles && spec.siege && !missing_siege {
@@ -23785,7 +23800,7 @@ impl AdvancedAi {
     }
 
     /// The same valuation from a known origin. Where the host has priced this
-    /// exact pair (`Game::observed_route_options` — the shipped chooser's own
+    /// exact pair (`Game::route_offer` — the shipped chooser's own
     /// `CalculateOriginYieldFromPotentialRoute` sum, exported while a route
     /// slot is open), its figure stands in for the model's route yields: the
     /// model cannot see a destination's districts in fog. The premiums on top
@@ -23798,8 +23813,7 @@ impl AdvancedAi {
         city: &crate::game::City,
         strategy: GrandStrategy,
     ) -> f64 {
-        let observed =
-            origin.and_then(|origin| g.observed_route_options.get(&(origin, city.id)).copied());
+        let observed = origin.and_then(|origin| g.route_offer(origin, city.id));
         let yields = observed.unwrap_or_else(|| match origin {
             Some(origin) => g.trade_route_yields_from(pid, origin, city.id),
             None => g.trade_route_yields(pid, city.id),
@@ -23873,15 +23887,6 @@ impl AdvancedAi {
         objective: Pos,
     ) -> f64 {
         let visible = self.battlefront_visibility(g, pid);
-        let friendly: f64 = units
-            .iter()
-            .filter_map(|uid| {
-                let unit = &g.units[uid];
-                (g.rules.units[unit.kind].class == "military").then_some(
-                    crate::game::effective_strength(g.unit_strength(unit, true), unit.hp),
-                )
-            })
-            .sum();
         let hostile: f64 = g
             .units
             .values()
@@ -23934,10 +23939,18 @@ impl AdvancedAi {
                 0.0
             };
         if hostile <= 0.0 {
-            3.0
-        } else {
-            (friendly / hostile).clamp(0.0, 3.0)
+            return 3.0;
         }
+        let friendly: f64 = units
+            .iter()
+            .filter_map(|uid| {
+                let unit = &g.units[uid];
+                (g.rules.units[unit.kind].class == "military").then_some(
+                    crate::game::effective_strength(g.unit_strength(unit, true), unit.hp),
+                )
+            })
+            .sum();
+        (friendly / hostile).clamp(0.0, 3.0)
     }
 
     /// What a fogged enemy city at the objective is worth to
@@ -24814,6 +24827,22 @@ impl AdvancedAi {
         }
     }
 
+    /// Each strike is tried once on a copy of the board, and one alone not at all.
+    fn best_city_strike(&self, g: &Game, pid: usize, mut strikes: Vec<Action>) -> Option<Action> {
+        if strikes.len() < 2 {
+            return strikes.pop();
+        }
+        let valued = strikes
+            .into_iter()
+            .map(|strike| (self.defensive_strike_value(g, pid, &strike), strike));
+        valued
+            .max_by(|(left, one), (right, other)| {
+                left.total_cmp(right)
+                    .then_with(|| format!("{other:?}").cmp(&format!("{one:?}")))
+            })
+            .map(|(_, strike)| strike)
+    }
+
     /// Fire every available city-center strike, choosing each target from an
     /// exact cloned result. Explicit-victory agents do not run the Basic city
     /// governor after the opening, so this command phase is the authoritative
@@ -24825,12 +24854,9 @@ impl AdvancedAi {
                 .into_iter()
                 .filter(|action| matches!(action, Action::CityStrike { .. }))
                 .collect();
-            let best = candidates.into_iter().max_by(|left, right| {
-                self.defensive_strike_value(g, pid, left)
-                    .total_cmp(&self.defensive_strike_value(g, pid, right))
-                    .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
-            });
-            let Some(action) = best else { break };
+            let Some(action) = self.best_city_strike(g, pid, candidates) else {
+                break;
+            };
             let log_breach_strike = self.journal().wants(crate::reasoning::Level::Decision)
                 && match &action {
                     Action::CityStrike { city, target } => {
@@ -24898,7 +24924,7 @@ impl AdvancedAi {
             return;
         }
         let candidates: Vec<(Action, Pos, bool)> = g
-            .legal_actions_within(pid, ActionFamilies::EMPIRE)
+            .legal_nuclear_strikes(pid)
             .into_iter()
             .filter_map(|action| match action {
                 Action::WmdStrike {

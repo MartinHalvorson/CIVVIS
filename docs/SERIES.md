@@ -7,7 +7,7 @@
 > RHAI scales from Prince through Emperor and Immortal (plus RHAI's own AI-only
 > bonuses). Want to play against CIVVIS AI in Civilization VI yourself? Get the
 > free Steam Workshop mod at
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/) or
 > browse live results on
 > [ELO Rankings](https://civvis.ai/charts/elo-rankings/).
 
@@ -25,13 +25,20 @@ afterwards, so start the table through `tools/recording/film_table.py`
 ([how](../tools/recording/README.md#a-series-game)). `tools/recording/series_video.py`
 turns the film and the run's folder into the finished video on the same computer.
 
+**Civ VI's top bar names the game** (operator, 2026-12-30): **S6 G2** is Series 6
+Game 2, at the right end where RHAI writes "RHAI V5". Start every series game with
+`tools/civ6_hotseat.py --series 6 --game 2`; `tools/ops/series5.sh` does it by itself,
+and `--resume` keeps it. RHAI's files are not changed: CIVVIS Control loads a later row
+for the same text. A press of the button still shows RHAI's name and release. Games
+before this have "RHAI V5" there.
+
 **Each new game plays RHAI's newest release** (operator, 2026-12-29: "we should use
 the latest version always"). Name it in the game's row and in the video's title. A
 game under way keeps the release it started with.
 
 | | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) | [Series 6](#series-6) |
 |---|---|---|---|---|---|---|
-| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 | from Dec 30 |
+| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 | Dec 30 to 31 |
 | Players | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI |
 | Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself | each for itself |
 | CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
@@ -44,7 +51,7 @@ game under way keeps the release it started with.
 | Victories off | none | none | none | Diplomatic | Diplomatic | Diplomatic |
 | League mods | none | none | none | BBG, BBM, MPH | BBG, BBM, MPH | BBG, BBM, MPH |
 | Seats | CIVVIS first | CIVVIS first | drawn | drawn | drawn | drawn |
-| Result, CIVVIS first | 13 to 4 | 11 to 0 | 9 to 1 | 0 to 3 | see below | see below |
+| Result, CIVVIS first | 13 to 4 | 11 to 0 | 9 to 1 | 0 to 3 | see below | 3 to 0 |
 
 Prince gives neither side a difficulty bonus. Above it, RHAI's seats get the
 computer's usual ones. RHAI also gives its seats discounts of its own at every
@@ -266,6 +273,31 @@ restart drew a new map and leaders. The camera was intermittent on turns
 109–111 of the completed game. The video shows issued orders during the gaps,
 including any the game declined.
 
+Game 10 ran from the opening to turn 151 without a reload. When Congress
+returned control to India on turn 98, the game refused all four move
+orders issued during that handover. On turn 143, Civ VI ignored Mongolia's
+end of turn while the game was paused. The runner pressed Next Turn
+after voting had finished.
+Neither handover gave a player an extra move. The video shows the orders
+during gaps in the recording between turns 102 and 124.
+
+Brazil won Game 11 by Culture on turn 135, putting RHAI ahead 6–5.
+The game ran without a reload. The camera froze on Ottawa from turns
+2 to 15 and missed some orders on turns 54 and 76. During those gaps,
+the video uses the order log to show what players tried to do. Civ VI
+can decline an order.
+
+Macedon won Game 12 by Science on turn 173, extending RHAI's lead to 7–5.
+The game ran without a reload. The camera froze for 11 seconds on turn 1.
+The video identifies the two Warrior orders from Japan and Inca in that gap.
+On turn 111, it also marks two Scottish Builder moves during a
+1.43-second gap between frames.
+
+On turn 151, Congress returned control to Sumeria and Rome after they had
+played. Civ VI refused four unit orders and two city strikes. It reported
+two other orders as applied. The next reports still showed Victor unassigned
+and Cumae building the same Modern Armor.
+
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
@@ -277,6 +309,9 @@ including any the game declined.
 | 7 | `11ccfb71e` | -1967619967 | 0 KUBLAI_KHAN_CHINA **Holy** · 1 LADY_TRIEU **Tourist** · 2 BARBAROSSA · 3 ROBERT_THE_BRUCE · 4 SEONDEOK · 5 AMANITORE **Jack** · 6 POUNDMAKER · 7 MANSA_MUSA **Siege** · 8 JOAO_III · 9 GILGAMESH **Moonshot** | RHAI v5.227, Korea, Science, turn 165 (no film) |
 | 8 | `d91735927` | 1303034113 | 0 QIN_ALT **Moonshot** · 1 AMBIORIX · 2 GILGAMESH **Holy** · 3 CHANDRAGUPTA · 4 TAMAR · 5 ELEANOR_ENGLAND · 6 SALADIN **Jack** · 7 HARALD_ALT **Tourist** · 8 JAYAVARMAN **Siege** · 9 HOJO | RHAI v5.227, Georgia, Culture, turn 157 |
 | 9 | `867af36cc2` | -1809643903 | 0 ELEANOR_FRANCE **Moonshot** · 1 AMBIORIX **Tourist** · 2 JADWIGA · 3 SIMON_BOLIVAR **Holy** · 4 HAMMURABI · 5 MONTEZUMA · 6 T_ROOSEVELT · 7 MANSA_MUSA **Jack** · 8 KRISTINA · 9 PACHACUTI **Siege** | CIVVIS JackOfAllTrades, Science, turn 141 (vs RHAI v5.227) |
+| 10 | `3e7965f191` | -1946765951 | 0 KUBLAI_KHAN_MONGOLIA **Siege** · 1 PACHACUTI · 2 CHANDRAGUPTA **Jack** · 3 SALADIN · 4 SHAKA **Holy** · 5 SIMON_BOLIVAR · 6 TRAJAN **Moonshot** · 7 HARALD_ALT · 8 GILGAMESH · 9 LADY_TRIEU **Tourist** | CIVVIS LeapOfFaith, Religious, turn 151 (vs RHAI v5.227) |
+| 11 | `ce18221321` | -649836415 | 0 TOMYRIS **Jack** · 1 JADWIGA · 2 PEDRO · 3 LAURIER **Holy** · 4 T_ROOSEVELT_ROUGHRIDER · 5 HOJO · 6 ELEANOR_FRANCE **Moonshot** · 7 GANDHI · 8 NADER_SHAH **Tourist** · 9 JAYAVARMAN **Siege** | RHAI v5.227, Brazil, Culture, turn 135 |
+| 12 | `cf8996dfa3` | 411471745 | 0 GILGAMESH **Siege** · 1 ROBERT_THE_BRUCE **Moonshot** · 2 HOJO **Jack** · 3 ALEXANDER · 4 PACHACUTI **Holy** · 5 TRAJAN **Tourist** · 6 SHAKA · 7 JADWIGA · 8 JOHN_CURTIN · 9 LADY_TRIEU | RHAI v5.227, Macedon, Science, turn 173 |
 
 ### Series 6
 
@@ -290,3 +325,5 @@ its start. The games run on `mbp-m5-max-128`.
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `c5c96a8a` | 1917743489 | 0 PETER_GREAT **Jack** · 1 JAYAVARMAN · 2 VICTORIA **Holy** · 3 PHILIP_II · 4 PACHACUTI **Moonshot** · 5 DIDO · 6 MENELIK · 7 CHANDRAGUPTA **Siege** · 8 JOHN_CURTIN · 9 WILHELMINA **Tourist** | CIVVIS MoonshotFactory, Science, turn 149 |
+| 2 | `8122d43a` | -1075719423 | 0 AMANITORE **Moonshot** · 1 POUNDMAKER · 2 SHAKA **Holy** · 3 ROBERT_THE_BRUCE **Tourist** · 4 WILHELMINA **Siege** · 5 LAUTARO · 6 PHILIP_II · 7 GITARJA **Jack** · 8 CYRUS · 9 SALADIN | CIVVIS MoonshotFactory, Science, turn 153 (Civ VI crashed on turn 117; played on from the save of turn 110) |
+| 3 | `3f93c651` | 955981185 | 0 HAMMURABI **Holy** · 1 DIDO **Siege** · 2 TAMAR · 3 MATTHIAS_CORVINUS · 4 LAUTARO **Jack** · 5 ALEXANDER · 6 WU_ZETIAN **Tourist** · 7 CATHERINE_DE_MEDICI · 8 KRISTINA · 9 TRAJAN **Moonshot** | CIVVIS LeapOfFaith, Religious, turn 132 (Civ VI crashed on turn 104; played on from the save of turn 100) |

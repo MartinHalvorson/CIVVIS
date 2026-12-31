@@ -18,6 +18,7 @@
 use super::*;
 use crate::effect_map::EffectRows;
 use crate::rules::EffectFamily;
+use std::borrow::Cow;
 use std::cell::Cell;
 
 /// What a player's cards and attachments add of `N` effects
@@ -149,13 +150,24 @@ impl SeatSight<'_> {
 }
 
 impl Game {
-    pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
-        let mut effects = self
-            .player_gov_spec(pid)
-            .map(|s| s.effects)
-            .unwrap_or_default();
-        self.add_government_legacies(pid, &mut effects);
-        effects
+    /// What `pid`'s government pays, with the cards of those it has left. Few players
+    /// hold such a card, so for most this is the ruleset's own row and no copy of it.
+    pub fn gov_effects(&self, pid: usize) -> Cow<'_, crate::rules::GovEffects> {
+        let government = self.player_gov_spec(pid);
+        let mut legacies = self.government_legacies(pid);
+        let Some(first) = legacies.next() else {
+            // Returned where it is made: a row moved out of a variable is copied whole,
+            // though only a pointer to it is meant.
+            return match government {
+                Some(government) => Cow::Borrowed(&government.effects),
+                None => Cow::Owned(Default::default()),
+            };
+        };
+        let mut effects = government.map(|own| own.effects).unwrap_or_default();
+        for left in std::iter::once(first).chain(legacies) {
+            effects.add_legacy(left);
+        }
+        Cow::Owned(effects)
     }
 
     pub fn has_policy(&self, pid: usize, name: &str) -> bool {

@@ -1088,6 +1088,13 @@
   /* The content box does not take the section's spare height as a flex item,
      so on a tall window it is given it directly: everything but the label. */
   #strategysec[open]::details-content { height: calc(100% - 43px); }
+  /* While the page opens a shut section has no body at all. Chrome only hides
+     one, and lays it out whenever it is asked about something inside: its
+     form filler asks about each of the 92 controls in here as the page
+     finishes loading, section by section, and its page reader about the rest
+     a moment later. `app_setup.js` makes the sections `findable` after that:
+     Ctrl+F finds words in a shut section, and opens it. */
+  #side .sidebar-section:not([open], .findable)::details-content { display: none; }
   .section-label {
     min-height: 43px; display: flex; align-items: center; gap: 9px; padding: 8px 9px;
     color: #bac8c2; background: linear-gradient(135deg, #162622, #101c19);
@@ -1835,7 +1842,7 @@
   /* Keep distance and speed together. In the narrowest columns the meter
      and tooltip still give the destination, leaving room for the name. */
   .victory-value:has(.victory-rate) { font-size: clamp(10px, 8cqw, var(--vt-name, var(--type-small))); }
-  .victory-rate { margin-left: .25em; color: #a3b5ae; }
+  .victory-rate { margin-right: .25em; color: #a3b5ae; }
   @container (max-width: 129px) { .victory-target { display: none; } }
   /* Domination's rows print two figures: the share of the map's cities, then
      the capitals. The share is the quieter of the two, since capitals decide
@@ -4235,14 +4242,46 @@
     flex: 0 1 auto; width: auto; min-width: 0; min-height: 24px; height: 24px; margin: 0;
     padding-block: 0; font-size: var(--type-small); font-weight: 800;
   }
+  .unit-paths { container-type: inline-size; gap: 4px; }
+  .unit-paths label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .unit-paths label > span { border-bottom: 2px solid var(--gold); }
+  .unit-paths label:last-child > span { border-bottom-style: dashed; }
+  .unit-paths select {
+    width: auto; height: 24px; margin: 0; padding: 0 3px;
+    font: inherit; font-weight: 800;
+  }
+  @container (max-width: 270px) {
+    .unit-paths .long-label { display: none; }
+    .unit-paths label { gap: 3px; font-size: 11px; }
+    .unit-paths select { padding-inline: 1px; }
+  }
+  @container (max-width: 195px) {
+    .unit-paths label { position: relative; }
+    .unit-paths select { appearance: none; width: 53px; padding: 0 10px 0 3px; }
+    .unit-paths label::after {
+      content: ""; position: absolute; right: 4px; pointer-events: none;
+      border: 3px solid transparent; border-bottom: 0; border-top: 4px solid currentColor;
+    }
+  }
   /* Back on the left, on to the right, the nearest in the middle, and each as
      wide as its words ask on the narrowest deck. */
-  .seek-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 4px; margin-top: 6px; }
+  #specbar { container-type: inline-size; }
+  .seek-row { display: grid; grid-template-columns: 1.3fr 1fr 1.4fr 1.4fr 1fr 1.3fr; gap: 4px; margin-top: 6px; }
   .seek-row[hidden] { display: none !important; }
   .seek-row button {
     min-width: 0; min-height: 30px; margin: 0; padding: 0; color: #c7ccca;
     font-size: var(--type-secondary); font-weight: 800; font-variant-numeric: tabular-nums;
     letter-spacing: -.01em; white-space: nowrap;
+  }
+  .seek-row button[aria-keyshortcuts] {
+    display: flex; justify-content: center; align-items: center; gap: 3px; line-height: 1;
+  }
+  .seek-row kbd { margin: 0; padding: 0; min-width: 16px; height: 15px; border-radius: 4px; font-size: 12px; }
+  @container (max-width: 239px) {
+    .seek-row { grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 3px; }
+    .seek-row button { font-size: var(--type-small); }
+    .seek-row button[aria-keyshortcuts] { flex-direction: column; gap: 0; }
+    .seek-row kbd { order: 1; height: 12px; border: 0; background: none; box-shadow: none; color: inherit; }
   }
   .seek-row button:disabled { opacity: .4; }
   .seek-row button.going { color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435); border-color: #d8b763; }
@@ -4346,7 +4385,7 @@
   .shortcut-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
   .shortcut-grid span { color: var(--muted); font-size: var(--type-small); }
   body.watching-sim .shortcut-city, body:not(.watching-sim) .shortcut-turn { display: none; }
-  body.watching-sim:has(#seek-row[hidden]) .shortcut-arrows { display: none; }
+  body.watching-sim .shortcut-arrows.no-turns { display: none; }
   /* A four-group legend needs its groups named, and a heading is the one row
      that spans both columns. */
   kbd { display: inline-grid; min-width: 19px; height: 18px; place-items: center; margin-right: 5px; padding: 0 4px; border-radius: 5px; color: #cbd5d0; background: #091310; border: 1px solid #354c44; box-shadow: inset 0 -1px #000; font: 700 var(--type-label)/1 var(--font-ui); }
@@ -7675,7 +7714,7 @@
     background: #0a1512f5; border: 1px solid #d7b66a66; border-radius: 12px; box-shadow: 0 14px 38px #000a;
   }
   #combat-forecast[hidden] { display: none; }
-  body.civ6-frame:has(#combat-forecast:not([hidden])) #modeline { visibility: hidden; }
+  body.civ6-frame #combat-forecast:not([hidden]) ~ #modeline { visibility: hidden; }
   @media (min-width: 641px) and (max-width: 900px) and (min-height: 521px) {
     #combat-forecast {
       bottom: max(220px, calc(var(--solo-unit-height, 0px) + var(--panel-control-height, 40px) + 2 * var(--panel-edge, 8px) + 12px));
@@ -7692,7 +7731,7 @@
     .cf-hp { margin-top: 2px; font-size: 11px; }
     .cf-verdict { margin-top: 3px; font-size: 11.5px; }
     .cf-strike { min-height: 36px; margin-top: 5px; font-size: 14px; }
-    body.civ6-frame:has(#combat-forecast:not([hidden])) #moments { visibility: hidden; }
+    body.civ6-frame #moments:has(~ :where(#maparea) > #combat-forecast:not([hidden])) { visibility: hidden; }
   }
   .cf-head { font: 700 11px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: #a9bbb4; text-align: center; }
   .cf-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 6px; }
@@ -7770,10 +7809,10 @@
     body.civ6-frame #actionpanel.asks #actionoptions { display: grid; grid-column: 1 / -1; order: -1; max-height: 30vh; }
     body.civ6-frame #actionpanel.asks #actionoptions .action-sub { display: block; }
     body.civ6-frame #actionpanel.asks :is(.action-option, .ballot button, .ballot select) { min-height: 44px; }
-    body.civ6-frame:has(#actionpanel.asks) #ubar { bottom: calc(var(--solo-action-height) + 12px); }
-    body.civ6-frame:has(#actionpanel.asks) :is(#map-controls-dock, #notify) { display: none; }
-    body.civ6-frame:has(#actionpanel.asks) #modeline { visibility: hidden; }
-    body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
+    body.civ6-frame #ubar:has(~ #actionpanel.asks) { bottom: calc(var(--solo-action-height) + 12px); }
+    body.civ6-frame :is(#map-controls-dock, #notify):has(~ #actionpanel.asks) { display: none; }
+    body.civ6-frame #actionpanel.asks ~ #modeline { visibility: hidden; }
+    body.civ6-frame #moments:has(~ :where(#maparea) > #actionpanel.asks) { top: 8px; z-index: 10; }
     body.civ6-frame #actionpanel .action-title { font-size: 13.5px; line-height: 1.2; white-space: normal; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 8px 11px; font-size: 12px; letter-spacing: .04em; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }
@@ -8720,7 +8759,7 @@ CIVVIS AI fix</a>
           } catch (e) {}
         </script>
         <!-- Under New game and Pause (operator 2026-12-30): how fast the
-             simulation may play, then the buttons that take it back and on
+             simulation may play, unit paths, then the buttons to go back and on
              (`TURN_SEEK`, app_setup.js). -->
         <label class="pace-row" title="The fastest the simulation may play. None is as fast as this computer can; every other choice is a cap, in turns a second down to one and in seconds a turn below it"><span>Speed Ceiling:</span>
           <select id="specspeed" aria-label="Speed ceiling">
@@ -8734,11 +8773,35 @@ CIVVIS AI fix</a>
             <option value="10000">10 s/turn</option>
           </select>
         </label>
+        <div class="pace-row unit-paths" role="group" aria-label="Unit movement in turns">
+          <label title="Solid lines show where each unit moved over the last turns">
+            <span><span class="long-label">Unit </span>Tail</span>
+            <select id="unittail" aria-label="Unit tail turns">
+              <option value="0">Off</option>
+              <option value="1" selected>1 turn</option>
+              <option value="2">2 turns</option>
+              <option value="3">3 turns</option>
+              <option value="4">4 turns</option>
+              <option value="5">5 turns</option>
+            </select>
+          </label>
+          <label title="Dashed lines show where each unit is expected to move. Watch as a civilization to see only its plans.">
+            <span>Future<span class="long-label"> Path</span></span>
+            <select id="unitfuture" aria-label="Future path turns">
+              <option value="0">Off</option>
+              <option value="1" selected>1 turn</option>
+              <option value="2">2 turns</option>
+              <option value="3">3 turns</option>
+              <option value="4">4 turns</option>
+              <option value="5">5 turns</option>
+            </select>
+          </label>
+        </div>
         <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
           <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
           <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
-          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn (←)">−1</button>
-          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn (→)">+1</button>
+          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn. Hold ← to keep going."><kbd aria-hidden="true">←</kbd>−1</button>
+          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn. Hold → to keep going.">+1<kbd aria-hidden="true">→</kbd></button>
           <button type="button" data-seek="10" title="Play 10 turns">+10</button>
           <button type="button" data-seek-era="1" title="Play on to the start of the next era">+era</button>
         </div>
@@ -9324,17 +9387,6 @@ CIVVIS AI fix</a>
               <option value="spectator">Spectator - Full Map Visibility</option>
             </select>
           </div>
-          <div class="speed-row"><span>Unit Tail (Turns)</span>
-            <select id="unittail" aria-label="Unit tail turns"
-                    title="How many turns each unit’s walked tile route stays traced on the map — 0 draws no tail">
-              <option value="0">0 (no tail)</option>
-              <option value="1" selected>1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-            </select>
-          </div>
           <div class="speed-row"><span>Between-game countdown</span>
             <select id="between-game-countdown"
                     title="How long to show a completed game before the next one begins"
@@ -9598,7 +9650,7 @@ CIVVIS AI fix</a>
         <span><kbd>.</kbd>Next unit</span><span><kbd>,</kbd>Previous unit</span>
         <span><kbd>]</kbd>Next city</span><span><kbd>[</kbd>Previous city</span>
         <span><kbd>\</kbd>Capital</span>
-        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn</span></span>
+        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn (hold to repeat)</span></span>
         <span><kbd>T</kbd>Tech tree</span><span><kbd>C</kbd>Civics tree</span>
         <span><kbd>L</kbd>Religion</span><span><kbd>O</kbd>Great People</span>
         <span><kbd>D</kbd>Quick Deals</span><span><kbd>F7</kbd>Government</span>

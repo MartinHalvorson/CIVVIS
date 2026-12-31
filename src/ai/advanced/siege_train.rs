@@ -2003,20 +2003,27 @@ pub(super) fn is_siege_shooter(g: &Game, uid: u32) -> bool {
     arm_of(g, uid) == Arm::Shooter
 }
 
-/// `siege-counts-posted-shooters`: the shooters of `force` that hold a firing
-/// post on `cid` (`.0`), and those of them whose shot goes to the walls
-/// (`.1`). See [`shooter_hits_walls`].
+/// `siege-counts-posted-shooters`: the shooters of `force` within `radius` of
+/// `cid` that hold a firing post on it (`.0`), and those of them whose shot
+/// goes to the walls (`.1`). See [`shooter_hits_walls`]. Posts go to the
+/// nearest shooter first, so one farther out takes none from these.
 pub(super) fn posted_shooters(
     g: &Game,
     pid: usize,
     cid: u32,
     force: &[u32],
+    radius: i32,
 ) -> (BTreeSet<u32>, BTreeSet<u32>) {
     let Some(city) = CityView::of(g, cid) else {
         return (BTreeSet::new(), BTreeSet::new());
     };
-    let posts = siege_posts(g, pid, &city, force, None);
-    let posted: BTreeSet<u32> = force
+    let near: Vec<u32> = force
+        .iter()
+        .copied()
+        .filter(|uid| !is_siege_shooter(g, *uid) || g.wdist(g.units[uid].pos, city.pos) <= radius)
+        .collect();
+    let posts = siege_posts(g, pid, &city, &near, None);
+    let posted: BTreeSet<u32> = near
         .iter()
         .copied()
         .filter(|uid| arm_of(g, *uid) == Arm::Shooter && posts.contains_key(uid))
@@ -2219,9 +2226,7 @@ impl AdvancedAi {
                 return false;
             }
         }
-        let our_power: f64 = force.iter().map(|uid| unit_power(g, *uid)).sum();
-        let mut enemy_count = 0usize;
-        let mut enemy_power = 0.0;
+        let mut enemies = Vec::new();
         for unit in g.units.values() {
             if unit.owner == pid || unit.hp <= 0 || !g.is_at_war(pid, unit.owner) {
                 continue;
@@ -2231,11 +2236,11 @@ impl AdvancedAi {
                 continue;
             }
             if g.wdist(unit.pos, city.pos) <= STAGING_FAR + 1 && g.unit_visible_to(unit.id, pid) {
-                enemy_count += 1;
-                enemy_power += unit_power(g, unit.id);
+                enemies.push(unit.id);
             }
         }
-        enemy_count >= 4 && enemy_power >= 0.50 * our_power.max(1.0)
+        let power = |army: &[u32]| army.iter().map(|uid| unit_power(g, *uid)).sum::<f64>();
+        enemies.len() >= 4 && power(&enemies) >= 0.50 * power(force).max(1.0)
     }
 
     /// Stateless wrapper around [`Self::relief_army_contests`] using the land
@@ -2777,10 +2782,9 @@ impl AdvancedAi {
             horizon: SHOOTER_BREACH_TURNS,
             ..BreachReading::default()
         };
-        // `siege-counts-posted-shooters`: see `shooter_hits_walls`.
-        let wall_shooters = self
-            .siege_counts_posted_shooters
-            .then(|| posted_shooters(g, pid, city.id, force).1);
+        // `siege-counts-posted-shooters`: see `shooter_hits_walls`. Asked at
+        // the first shooter within `radius`: many a train has none there yet.
+        let posted = std::cell::LazyCell::new(|| posted_shooters(g, pid, city.id, force, radius));
         let mut users = false;
         for uid in force {
             let Some(unit) = g.units.get(uid) else {
@@ -2797,10 +2801,7 @@ impl AdvancedAi {
                         && Self::is_particle_beam_gdr(g, unit)
                     {
                         reading.guns += 1;
-                    } else if wall_shooters
-                        .as_ref()
-                        .is_none_or(|shooters| shooters.contains(uid))
-                    {
+                    } else if !self.siege_counts_posted_shooters || posted.1.contains(uid) {
                         reading.shooter_walls += wall_damage_per_shot_reading(
                             g,
                             *uid,
@@ -3974,6 +3975,7 @@ impl AdvancedAi {
     /// [`SIEGE_AIR_RELIEVER_RADIUS`] of it is worth more. Pillage and distant
     /// unit strikes wait. `None` with the gene off, with no walled siege, or
     /// with none in this bomber's reach — the ordinary argmax then decides.
+    /// `sorties` are the bomber's, from `air_sorties`.
     ///
     /// `advanced_air_action` took the best-valued sortie in reach and never read
     /// the siege train: a strike on 400 walls read about 74 (plus 45 on the
@@ -3989,9 +3991,7 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
-        uid: u32,
-        legal: &[Action],
-        plan: &StrategicPlan,
+        sorties: &[(f64, Pos, &Action)],
     ) -> Option<Action> {
         if !self.bombers_open_the_siege_walls {
             return None;
@@ -4027,20 +4027,8 @@ impl AdvancedAi {
         let mut wall: Option<(f64, Pos, Action)> = None;
         let mut guard: Option<(f64, Pos, Action)> = None;
         let mut reliever: Option<(f64, Pos, Action)> = None;
-        for action in legal {
-            let (target, value, city_strike) = match action {
-                Action::AirStrike { unit, target } if *unit == uid => (
-                    *target,
-                    self.air_strike_value(g, pid, uid, *target, plan),
-                    true,
-                ),
-                Action::PriorityTarget { unit, target } if *unit == uid => (
-                    *target,
-                    self.priority_target_value(g, pid, uid, *target),
-                    false,
-                ),
-                _ => continue,
-            };
+        for &(value, target, action) in sorties {
+            let city_strike = matches!(action, Action::AirStrike { .. });
             if value <= 0.0 {
                 continue;
             }
@@ -4090,7 +4078,10 @@ impl AdvancedAi {
                 .and_then(|cid| g.cities.get(&cid))
                 .map(|city| city.name.clone())
                 .unwrap_or_default();
-            let kind = g.units[&uid].kind;
+            let kind = match wall_action {
+                Action::AirStrike { unit, .. } => g.units[&unit].kind.as_str(),
+                _ => "aircraft",
+            };
             think!(self.journal(), Military, Detail,
                 "Bombers open the walls of {name}";
                 "the {kind} strikes the besieged city for {wall_value:.0} rather than a pillage \

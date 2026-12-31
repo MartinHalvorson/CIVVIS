@@ -399,6 +399,7 @@ impl AdvancedAi {
                     building.as_str(),
                     "royal_society"
                         | "intelligence_agency"
+                        | "grand_masters_chapel"
                         | "foreign_ministry"
                         | "audience_chamber"
                         | "ancestral_hall"
@@ -493,6 +494,10 @@ impl AdvancedAi {
                 ]
             };
             for &building_name in plaza_steps {
+                let building_name = match building_name {
+                    "intelligence_agency" if self.x_chapel() => "grand_masters_chapel",
+                    other => other,
+                };
                 let item = Item::Building {
                     building: Name::new(building_name),
                 };

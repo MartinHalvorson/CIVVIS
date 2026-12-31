@@ -929,6 +929,9 @@ test "$(wc -l < packed)" -eq 4
                 # exactly that build; what it names was compiled from the
                 # lane's own revision (tools/test_engine_cache.py).
                 "tools/engine_cache.py",
+                # Has the engine's own checks stop it without a message each:
+                # where it stops stays as it is (tools/test_engine_checks.py).
+                "tools/engine_checks.mjs",
                 # Says to the browser which branches of the finished engine a
                 # game hardly takes; the code it is about stays as it is
                 # (tools/test_engine_hints.py).

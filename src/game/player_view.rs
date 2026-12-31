@@ -562,7 +562,6 @@ struct CachedObservedLoyalty {
 /// known", which no later share matches: written as 0 it matched a city that
 /// had just lost its last one.
 type PerCityYieldRecord = (u32, u64, Option<i64>, crate::rules::Yields);
-type PartialCitySlot = (u32, u64, i64, Option<crate::rules::Yields>);
 
 struct CachedViewRivalModeled {
     rules_ptr: usize,
@@ -1055,6 +1054,7 @@ impl ViewRatesContext {
                     let (science, culture) = game.grand_embassy_lead(r.owner, host);
                     bh.usize(science);
                     bh.usize(culture);
+                    bh.u64(game.emergency_route_production(r.owner, host).to_bits());
                 }
                 let base_h = bh.finish();
                 let owner_gov_h = if (t1.is_some() || t2.is_some()) && r.owner < n {
@@ -1072,7 +1072,6 @@ impl ViewRatesContext {
                         dh.u64(u64::from(dc.id));
                         dh.usize(dc.owner);
                         dh.pos(dc.pos);
-                        dh.u64(dc.pop as i64 as u64);
                         dh.usize(dc.owned_tiles.len());
                         dh.bool(dc.encampment_pillaged);
                         dh.u64(dc.great_person_foreign_route_gold.to_bits());
@@ -1087,13 +1086,12 @@ impl ViewRatesContext {
                             for (&w, &wpos) in &dc.wonders {
                                 dh.u64(u64::from(w.id()));
                                 dh.pos(wpos);
+                                dh.bool(dc.wonder_works(&w));
                             }
                         }
-                        dh.u64(dc.atheist_pressure.to_bits());
-                        dh.usize(dc.pressure.len());
-                        for (rel, amt) in &dc.pressure {
-                            dh.bytes(rel.as_bytes());
-                            dh.u64(amt.to_bits());
+                        // Its owner learns to see a resource, or builds on its land.
+                        for count in game.land_that_routes_count(dc) {
+                            dh.usize(count);
                         }
                         dh.finish()
                     })
@@ -1348,6 +1346,7 @@ impl Game {
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,
+            route_menu: self.route_menu.clone(),
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             memory_follows: false,
@@ -1947,12 +1946,8 @@ impl Game {
         }
         if !player.alliances.is_empty() {
             for (&partner, alliance) in &player.alliances {
-                let active = alliance.ends > self.turn;
                 h.usize(partner);
-                h.bool(active);
-                if active {
-                    h.u64(self.players.seat_epoch(partner).unwrap_or(u64::MAX));
-                }
+                h.bool(alliance.ends > self.turn);
             }
         }
         self.stamp_works_abroad(&mut h, other);
@@ -2182,21 +2177,14 @@ impl Game {
                 h.bytes(promo.as_bytes());
             }
         }
+        // An ally's religion is in the stamp of the world. Its government and cards pay
+        // only along a Trade Route, and are in the stamp of each route it owns.
         h.usize(player.alliances.len());
         for (&partner, alliance) in &player.alliances {
             h.usize(partner);
             h.bytes(alliance.kind.as_bytes());
-            let active = alliance.ends > self.turn;
-            h.bool(active);
+            h.bool(alliance.ends > self.turn);
             h.u64(alliance.level as i64 as u64);
-            if active {
-                if let Some(rel) = self.players[partner].religion.as_deref() {
-                    h.bytes(rel.as_bytes());
-                } else {
-                    h.u64(0);
-                }
-                self.hash_player_gov_and_policies(&mut h, partner);
-            }
         }
         (h.finish(), pch.finish())
     }
@@ -2537,10 +2525,12 @@ impl Game {
             self.hash_a_suzerains_sight(&mut h, s);
         }
         h.u64(ctx.suzerained_stamp[other].finish());
-        h.u64(ctx.deals_stamp[other].finish());
         h.u64(player_stamp);
         let mut shared_h = h;
         shared_h.u64(shared_cities_stamp);
+        // A deal reaches a city only by the Luxuries it is dealt, and those are compared
+        // for each city.
+        h.u64(ctx.deals_stamp[other].finish());
         h.u64(owner_tile_epoch);
         h.u64(ctx.routes_stamp[other].finish());
         h.u64(cities_stamp);
@@ -2661,6 +2651,13 @@ impl Game {
         let full_hit = prev.is_some_and(|p| p.stamp == stamp);
         let shared_hit =
             !full_hit && prev.is_some_and(|p| p.shared_empire_stamp == shared_empire_stamp);
+        if out_city_sigs.is_empty() {
+            // No city changed since these were taken.
+            let cache = self.query_memo.public_city_rates.borrow();
+            let kept = cache.entries.get(other).and_then(Option::as_ref);
+            let kept = kept.into_iter().flat_map(|entry| &entry.per_city);
+            out_city_sigs.extend(kept.map(|&(cid, sig, _, _)| (cid, sig)));
+        }
         if full_hit {
             let prev = prev.unwrap();
             if prev.player_fast_key != player_fast_key || prev.cities_gen_key != cities_gen_key {
@@ -2719,44 +2716,7 @@ impl Game {
             return false;
         };
         if public_rate_audit_enabled() {
-            let fresh_lux = self.luxury_amenity_allocations_uncached(pid);
-            assert_eq!(
-                lux_alloc, fresh_lux,
-                "CIVVIS_PUBLIC_RATE_AUDIT own lux_alloc mismatch on turn {} for seat {}",
-                self.turn, pid
-            );
-            for &(cid, local_am) in &local_amenities {
-                let fresh_am = self.city_local_amenities_uncached(&self.cities[&cid]);
-                assert_eq!(
-                    local_am, fresh_am,
-                    "CIVVIS_PUBLIC_RATE_AUDIT own local_amenities mismatch on turn {} city {}",
-                    self.turn, cid
-                );
-            }
-            for &(cid, y) in &city_yields {
-                let fresh_y = self.city_yields_uncached(cid);
-                assert_eq!(
-                    (
-                        y.food.to_bits(),
-                        y.production.to_bits(),
-                        y.gold.to_bits(),
-                        y.science.to_bits(),
-                        y.culture.to_bits(),
-                        y.faith.to_bits(),
-                    ),
-                    (
-                        fresh_y.food.to_bits(),
-                        fresh_y.production.to_bits(),
-                        fresh_y.gold.to_bits(),
-                        fresh_y.science.to_bits(),
-                        fresh_y.culture.to_bits(),
-                        fresh_y.faith.to_bits(),
-                    ),
-                    "CIVVIS_PUBLIC_RATE_AUDIT own city_yields mismatch on turn {} city {}",
-                    self.turn,
-                    cid
-                );
-            }
+            self.audit_kept_cities(pid, &lux_alloc, &local_amenities, &city_yields);
         }
         let tables = &self.memo;
         tables.yields.keep_all(city_yields.iter().copied());
@@ -2766,77 +2726,92 @@ impl Game {
         true
     }
 
+    /// Whether what is kept of `pid`'s cities is what working it out now gives.
+    #[cold]
+    fn audit_kept_cities(
+        &self,
+        pid: usize,
+        luxuries: &BTreeMap<u32, i64>,
+        locals: &[(u32, i64)],
+        yields: &[(u32, crate::rules::Yields)],
+    ) {
+        let turn = self.turn;
+        for &(cid, local) in locals {
+            let fresh = self.city_local_amenities_uncached(&self.cities[&cid]);
+            assert_eq!(
+                local, fresh,
+                "CIVVIS_PUBLIC_RATE_AUDIT local_amenities mismatch on turn {turn} city {cid}"
+            );
+        }
+        let fresh = self.luxury_amenity_allocations_uncached(pid);
+        assert_eq!(
+            *luxuries, fresh,
+            "CIVVIS_PUBLIC_RATE_AUDIT lux_alloc mismatch on turn {turn} for seat {pid}"
+        );
+        let bits = |y: crate::rules::Yields| {
+            [y.food, y.production, y.gold, y.science, y.culture, y.faith].map(f64::to_bits)
+        };
+        for &(cid, kept) in yields {
+            assert_eq!(
+                bits(kept),
+                bits(self.city_yields_uncached(cid)),
+                "CIVVIS_PUBLIC_RATE_AUDIT city_yields mismatch on turn {turn} city {cid}"
+            );
+        }
+    }
+
+    /// Puts into the open tables what is kept of `pid`'s cities and still holds, though
+    /// something about them changed: what each one that nothing reached supplies itself
+    /// with, and its yields if it is dealt as many Luxuries as it was. Returns how many
+    /// each city is dealt, or nothing if none of it can be used.
     #[inline(never)]
-    fn preseed_own_city_cache_partial(
+    fn preseed_city_cache_partial(
         &self,
         pid: usize,
         shared_empire_stamp: u64,
         city_sigs: &[(u32, u64)],
     ) -> Option<BTreeMap<u32, i64>> {
-        if city_sigs.is_empty() {
-            return None;
-        }
-        let has_matching_entry = {
+        let mut unreached: Vec<PerCityYieldRecord> = Vec::new();
+        let mut locals: Vec<(u32, i64)> = Vec::new();
+        {
             let cache = self.query_memo.public_city_rates.borrow();
-            cache
-                .entries
-                .get(pid)
-                .and_then(Option::as_ref)
-                .is_some_and(|entry| {
-                    entry.stamps.shared_empire_stamp == shared_empire_stamp
-                        && entry.per_city.len() == city_sigs.len()
-                        && entry
-                            .per_city
-                            .iter()
-                            .zip(city_sigs)
-                            .all(|(a, b)| a.0 == b.0)
-                })
-        };
-        if !has_matching_entry {
-            return None;
+            let entry = cache.entries.get(pid)?.as_ref()?;
+            let cities = entry.per_city.iter().zip(city_sigs);
+            if city_sigs.is_empty()
+                || entry.stamps.shared_empire_stamp != shared_empire_stamp
+                || entry.per_city.len() != city_sigs.len()
+                || cities.clone().any(|(kept, now)| kept.0 != now.0)
+            {
+                return None;
+            }
+            let supplied = entry.amenities.as_ref().map(|(locals, _)| locals);
+            for (at, (kept, now)) in cities.enumerate() {
+                if kept.1 != now.1 {
+                    continue;
+                }
+                unreached.push(*kept);
+                let local = supplied.and_then(|locals| locals.get(at));
+                locals.extend(local.filter(|(cid, _)| *cid == kept.0));
+            }
         }
-        let lux_alloc = self
+        // First, as the Luxuries go to the cities that supply themselves with least.
+        self.memo.amenities.keep_all(locals.iter().copied());
+        let luxuries = self
             .memo
             .lux_alloc
             .remembered(pid, || self.luxury_amenity_allocations_uncached(pid));
-        let unchanged = {
-            let cache = self.query_memo.public_city_rates.borrow();
-            cache
-                .entries
-                .get(pid)
-                .and_then(Option::as_ref)
-                .filter(|entry| {
-                    entry.stamps.shared_empire_stamp == shared_empire_stamp
-                        && entry.per_city.len() == city_sigs.len()
-                })
-                .map(|entry| {
-                    let prev_locals = entry.amenities.as_ref().map(|(l, _)| l.as_slice());
-                    let mut out_y = Vec::with_capacity(city_sigs.len());
-                    let mut out_am = Vec::new();
-                    for (i, &(cid, csig)) in city_sigs.iter().enumerate() {
-                        let cur_lux = lux_alloc.get(&cid).copied().unwrap_or(0);
-                        let prev = entry.per_city[i];
-                        if prev.0 == cid && prev.1 == csig && prev.2 == Some(cur_lux) {
-                            out_y.push((cid, prev.3));
-                            if let Some(locals) = prev_locals {
-                                if let Some(&(lcid, lam)) = locals.get(i) {
-                                    if lcid == cid {
-                                        out_am.push((cid, lam));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    (out_y, out_am)
-                })
-        };
-        if let Some((unchanged_yields, unchanged_amenities)) = unchanged {
-            let tables = &self.memo;
-            tables.yields.keep_all(unchanged_yields.iter().copied());
-            tables.amenities.keep_all(unchanged_amenities);
-            self.credit_kept_yield_reuses(pid, unchanged_yields.iter().map(|&(cid, _)| cid));
+        let dealt = |cid: u32| luxuries.get(&cid).copied().unwrap_or(0);
+        let as_before = unreached
+            .iter()
+            .filter(|&&(cid, _, had, _)| had == Some(dealt(cid)));
+        let yields: Vec<(u32, crate::rules::Yields)> =
+            as_before.map(|&(cid, _, _, y)| (cid, y)).collect();
+        if public_rate_audit_enabled() {
+            self.audit_kept_cities(pid, &luxuries, &locals, &yields);
         }
-        Some(lux_alloc)
+        self.memo.yields.keep_all(yields.iter().copied());
+        self.credit_kept_yield_reuses(pid, yields.iter().map(|&(cid, _)| cid));
+        Some(luxuries)
     }
 
     fn capture_memo_amenities(&self, owner: usize, cids: &[u32]) -> Option<CachedAmenitySnapshot> {
@@ -2937,138 +2912,8 @@ impl Game {
                 return cached;
             }
         }
-        // Per-city partial hit: shared empire state matches; compute luxury
-        // allocations once and recompute `city_yields` only for cities whose
-        // per-city signature or luxury allotment changed.
-        if shared_hit && !city_sigs.is_empty() && !self.game_mode("monopolies") {
-            let has_match = {
-                let cache = self.query_memo.public_city_rates.borrow();
-                cache
-                    .entries
-                    .get(other)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|entry| {
-                        entry.stamps.shared_empire_stamp == stamps.shared_empire_stamp
-                            && entry.per_city.len() == city_sigs.len()
-                            && entry
-                                .per_city
-                                .iter()
-                                .zip(&city_sigs)
-                                .all(|(a, b)| a.0 == b.0)
-                    })
-            };
-            if has_match {
-                let lux_alloc = self
-                    .memo
-                    .lux_alloc
-                    .remembered(other, || self.luxury_amenity_allocations_uncached(other));
-                let slots = {
-                    let cache = self.query_memo.public_city_rates.borrow();
-                    cache
-                        .entries
-                        .get(other)
-                        .and_then(Option::as_ref)
-                        .filter(|entry| {
-                            entry.stamps.shared_empire_stamp == stamps.shared_empire_stamp
-                                && entry.per_city.len() == city_sigs.len()
-                        })
-                        .map(|entry| {
-                            let prev_locals = entry.amenities.as_ref().map(|(l, _)| l.as_slice());
-                            let mut kept_am = Vec::new();
-                            let slots: Vec<PartialCitySlot> = city_sigs
-                                .iter()
-                                .enumerate()
-                                .map(|(i, &(cid, csig))| {
-                                    let cur_lux = lux_alloc.get(&cid).copied().unwrap_or(0);
-                                    let prev = entry.per_city[i];
-                                    if prev.0 == cid && prev.1 == csig && prev.2 == Some(cur_lux) {
-                                        if let Some(locals) = prev_locals {
-                                            if let Some(&(lcid, lam)) = locals.get(i) {
-                                                if lcid == cid {
-                                                    kept_am.push((cid, lam));
-                                                }
-                                            }
-                                        }
-                                        (cid, csig, cur_lux, Some(prev.3))
-                                    } else {
-                                        (cid, csig, cur_lux, None)
-                                    }
-                                })
-                                .collect();
-                            (slots, kept_am)
-                        })
-                };
-                if let Some((slots, kept_am)) = slots {
-                    self.memo.amenities.keep_all(kept_am);
-                    self.credit_kept_yield_reuses(
-                        other,
-                        slots.iter().filter_map(|&(cid, _, _, y)| y.map(|_| cid)),
-                    );
-                    let per_city: Vec<PerCityYieldRecord> = slots
-                        .into_iter()
-                        .map(|(cid, csig, cur_lux, cached_y)| {
-                            (
-                                cid,
-                                csig,
-                                Some(cur_lux),
-                                cached_y.unwrap_or_else(|| self.city_yields(cid)),
-                            )
-                        })
-                        .collect();
-                    let extras = self.player_income_yields(other, false);
-                    let (mut science, mut culture) = (extras.science, extras.culture);
-                    for &(_, _, _, y) in &per_city {
-                        science += y.science;
-                        culture += y.culture;
-                    }
-                    (science, culture) = self.with_empire_percent(other, science, culture);
-                    let cids: Vec<u32> = per_city.iter().map(|&(cid, _, _, _)| cid).collect();
-                    let amenities = self.capture_memo_amenities(other, &cids);
-                    let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
-                    let cache = &mut *cache_guard;
-                    if cache.entries.len() <= other {
-                        cache.entries.resize_with(other + 1, || None);
-                    }
-                    cache.entries[other] = Some(PublicCityRatesEntry {
-                        stamps,
-                        per_city,
-                        amenities,
-                    });
-                    if public_rate_audit_enabled() {
-                        let fresh = self.public_science_and_culture(other);
-                        assert_eq!(
-                            (science.to_bits(), culture.to_bits()),
-                            (fresh.0.to_bits(), fresh.1.to_bits()),
-                            "CIVVIS_PUBLIC_RATE_AUDIT partial mismatch on turn {} for owner {}: got=({}, {}) fresh={:?}",
-                            self.turn,
-                            other,
-                            science,
-                            culture,
-                            fresh,
-                        );
-                    }
-                    return (science, culture);
-                }
-            }
-        }
-        if city_sigs.is_empty() {
-            let existing = {
-                let cache = self.query_memo.public_city_rates.borrow();
-                cache
-                    .entries
-                    .get(other)
-                    .and_then(Option::as_ref)
-                    .filter(|e| e.stamps.cities_gen_key == stamps.cities_gen_key)
-                    .map(|e| {
-                        e.per_city
-                            .iter()
-                            .map(|&(cid, sig, _, _)| (cid, sig))
-                            .collect()
-                    })
-            };
-            if let Some(sigs) = existing {
-                city_sigs = sigs;
-            }
+        if shared_hit && !self.game_mode("monopolies") {
+            self.preseed_city_cache_partial(other, stamps.shared_empire_stamp, &city_sigs);
         }
         let cids: Vec<u32> = self.cities.with_ids_for_owner(other, |ids| ids.to_vec());
         let yields_vec: Vec<crate::rules::Yields> =
@@ -5995,6 +5840,7 @@ use rival_seats::{CachedRedactedRival, CachedRivalPublicStats, RivalReader};
 mod treaty_terms;
 pub(in crate::game) use treaty_terms::TreatyTerms;
 mod route_quotes;
+pub(in crate::game) use route_quotes::RouteMenu;
 mod shared_memory;
 use shared_memory::{SharedMemory, Sighting};
 

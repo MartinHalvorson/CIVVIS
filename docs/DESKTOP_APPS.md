@@ -5,7 +5,7 @@
 > `CIVVIS Wasm.app`). To play against CIVVIS AI inside **Civilization VI**,
 > subscribe to [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
 > (no external app needed for Single Player) or follow
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#desktop-app)
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/#desktop-app)
 > for the optional Hot Seat / faster-turns desktop app.
 
 `CIVVIS Rust.app` and `CIVVIS Wasm.app` are two local presentations of one

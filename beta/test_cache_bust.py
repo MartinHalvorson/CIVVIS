@@ -355,12 +355,12 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
             lane = pathlib.Path(temporary)
             (lane / "assets" / "engine-halves").mkdir(parents=True)
             parts = []
-            for module in (b"first", b"second"):
+            for module in (b"first", b"second", b"third", b"fourth", b"fifth"):
                 version = hashlib.sha256(module).hexdigest()
                 parts.append(f"assets/engine-halves/{version[:16]}.wasm?v={version}")
                 (lane / parts[-1].split("?")[0]).write_bytes(module)
             (lane / "civvis.wasm").write_bytes(b"whole")
-            (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s"};' % tuple(parts), encoding="utf-8")
+            (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",fifth:"%s"};' % tuple(parts), encoding="utf-8")
             pages = [lane / "home" / "index.html", lane / "charts" / "general" / "index.html"]
             for page in pages:
                 page.parent.mkdir(parents=True)
@@ -369,7 +369,7 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
             self.assertEqual(held_versions.strangers(lane, held_versions.held(lane)), [])
             for page in pages:
                 text = page.read_text(encoding="utf-8")
-                self.assertEqual(text.count("engine-halves/"), 2)
+                self.assertEqual(text.count("engine-halves/"), 5)
                 # What verify.py takes for a picture beside the page.
                 self.assertEqual(re.findall(r"""["'](assets/[^"']+)["']""", text), [])
 
@@ -377,10 +377,15 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class APlainPageFetchesTheEngineAhead(unittest.TestCase):
     WHOLE = "https://civvis.ai/test/civvis.wasm?v=" + "a" * 64
-    PARTS = ["assets/engine-halves/1.wasm?v=1", "assets/engine-halves/2.wasm?v=2"]
-    NOTED = {"whole": WHOLE, "first": "https://civvis.ai/test/" + PARTS[0], "second": "https://civvis.ai/test/" + PARTS[1]}
-    SHIMS = {"as it is written": 'const ENGINE_HALVES = {"first":"%s","second":"%s","bytes":[1,2]};' % tuple(PARTS),
-             "minified": 'x=1,ENGINE_HALVES={first:"%s",second:"%s",bytes:[1,2]},y=2' % tuple(PARTS)}
+    NAMES = ("first", "second", "third", "fourth", "fifth")
+    PARTS = [f"assets/engine-halves/{at}.wasm?v={at}" for at in (1, 2, 3, 4, 5)]
+    NOTED = {"whole": WHOLE, **{name: "https://civvis.ai/test/" + part for name, part in zip(NAMES, PARTS)}}
+    SHIMS = {"as it is written": 'const ENGINE_HALVES = {"first":"%s","second":"%s","third":"%s","fourth":"%s","fifth":"%s","bytes":[1,2,3,4,5]};' % tuple(PARTS),
+             "minified": 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",fifth:"%s",bytes:[1,2,3,4,5]},y=2' % tuple(PARTS)}
+    #: As lanes of older revisions have it.
+    OLDER = {2: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",bytes:[1,2]},y=2' % tuple(PARTS[:2]),
+             3: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",bytes:[1,2,3],turns:[30,100]},y=2' % tuple(PARTS[:3]),
+             4: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",bytes:[1,2,3,4],turns:[30,50,100]},y=2' % tuple(PARTS[:4])}
 
     def visit(self, shim: str = "", notes: dict | None = None, line: str = "null") -> dict:
         import cache_bust
@@ -398,7 +403,17 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
-    def test_the_first_part_and_then_the_second_noted_as_the_shim_notes_them(self):
+    def test_an_older_lane_has_fewer_parts(self):
+        for count, shim in self.OLDER.items():
+            with self.subTest(count):
+                got = self.visit(shim)
+                self.assertEqual(got["asked"], self.PARTS[:count])
+                noted = {name: self.NOTED[name] for name in ("whole", *self.NAMES[:count])}
+                self.assertEqual(json.loads(got["notes"]["civvis-engine-parts"]), noted)
+                self.assertEqual(self.visit(shim, {"civvis-engine-parts": json.dumps(noted)})["asked"], [])
+                self.assertEqual(self.visit(self.SHIMS["minified"], {"civvis-engine-parts": json.dumps(noted)})["asked"], self.PARTS)
+
+    def test_one_part_after_the_other_noted_as_the_shim_notes_them(self):
         for how, shim in self.SHIMS.items():
             with self.subTest(how):
                 got = self.visit(shim)

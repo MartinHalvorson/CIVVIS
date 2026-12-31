@@ -115,9 +115,11 @@ local function guardMenu()
 	}) do
 		local button = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/" .. name);
 		if button ~= nil then
-			-- RestartButton and MPH HelperButton are never re-enabled by
-			-- InGameTopOptionsMenu on turn return; save prior disabled state to restore in endView().
-			if view.buttons[name] == nil then
+			-- Civ VI never enables these two again, so endView() does. The others it
+			-- sets itself whenever a turn begins or ends (InGameTopOptionsMenu.lua:734),
+			-- and what they were in the middle of a handoff must not come back: Save
+			-- would work while the next opponent plays, or stay grey in the person's turn.
+			if (name == "HelperButton" or name == "RestartButton") and view.buttons[name] == nil then
 				local was = false;
 				if button.IsDisabled then
 					local ok, dis = pcall(function() return button:IsDisabled(); end);
@@ -1466,6 +1468,20 @@ pcall(function()
 		end
 	end);
 end);
+-- The game core changes its lists of open talks and deals as it works, and a look from
+-- here at that moment stops Civ VI (`HasPendingDeal` while a save was loading, crash of
+-- 2026-12-31T00:16:49). So the checks between the rivals' turns wait until it rests, as
+-- ActionPanel.lua:541 does before it ends a turn. Half a minute at most: a rival Civ VI
+-- plays can wait for good for an answer nobody sees, and only these checks end that.
+-- Gives the time to count, or nil. Only the look after half a minute counts what it waited.
+local worked = 0;
+local function rested(dt)
+	if not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then worked = 0; return dt; end
+	worked = worked + dt;
+	if worked < 30 then return nil; end
+	dt, worked = worked, 0;
+	return dt;
+end
 -- One that never comes up is closed again after `LATE` seconds, for nobody can answer
 -- what they cannot see. The others wait while a leader is on the screen.
 local function unheard(dt)
@@ -1634,11 +1650,21 @@ local function governed(seat)
 end
 -- A rival whose turn the game kept ends its next 2 turns the old way, 4 after the second
 -- time, then 8, up to 32.
-local wary, strikes = {}, {};
+local wary, strikes, doubted = {}, {}, {};
 local function beware(open)
 	local seat = open.seat;
 	strikes[seat] = math.min((strikes[seat] or 0) + 1, 5);
 	wary[seat] = open.turn + 1 + 2 ^ strikes[seat];
+	doubted[seat] = open;
+end
+-- That was wrong if the turn then ended before End Turn was ever pressed: the game had
+-- only been slow to end it. On a PC short of memory six of six were, and each cost the
+-- rival its next 2 or 4 turns, at 4.1 s in place of 0.9 (three games on a 4 GB PC).
+local function pardon(open)
+	local seat, last = open.seat, doubted[open.seat];
+	if last == nil or last == open then return; end
+	doubted[seat] = nil;
+	if not last.presses then strikes[seat], wary[seat] = strikes[seat] - 1, nil; end
 end
 local function trusted(open)
 	local ok, fine = pcall(governed, open.seat);
@@ -1671,6 +1697,7 @@ local function quietly(open, dt)
 	-- nothing about the core, which has yet to be asked again after it.
 	dt = math.min(dt, 0.1);
 	if open.quiet == nil then
+		pardon(open);
 		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
 				or not Players[seat]:IsTurnActiveComplete() or open.turn < (wary[seat] or 0) then return false; end
 		-- A Governor appointed with the last orders gets its city only when the
@@ -1928,6 +1955,8 @@ ContextPtr:SetUpdate(function(dt)
 		since, seat = nil, nil;
 		if home() == nil then return; end
 		pcall(handedBack, dt);
+		dt = rested(dt);
+		if dt == nil then return; end
 		pcall(unheard, dt);
 		pcall(unanswered, dt);
 		if not busy then pcall(unseenOffer, dt); end

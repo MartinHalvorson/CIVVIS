@@ -74,8 +74,8 @@ mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
-pub(in crate::game) use tile_yields::CityTileBonuses;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
+pub(in crate::game) use tile_yields::{CityTileBonuses, EmpireTileBonuses};
 
 #[cfg(test)]
 mod farmed_floodplain_tests;
@@ -1770,6 +1770,22 @@ pub(super) fn audits_every_game() -> bool {
     *ENABLED.get_or_init(|| {
         std::env::var_os("CIVVIS_KEPT_YIELDS_AUDIT").is_some_and(|on| !on.is_empty() && on != "0")
     })
+}
+
+/// `read` of the two parts as one text, for a look-up: put together on the stack where it fits.
+#[inline]
+pub(crate) fn with_joined<R>(parts: [&str; 2], read: impl FnOnce(&str) -> R) -> R {
+    let mut text = [0; 96];
+    let [head, tail] = parts.map(str::as_bytes);
+    let len = head.len() + tail.len();
+    if len <= text.len() {
+        text[..head.len()].copy_from_slice(head);
+        text[head.len()..len].copy_from_slice(tail);
+        if let Ok(text) = std::str::from_utf8(&text[..len]) {
+            return read(text);
+        }
+    }
+    read(&parts.concat())
 }
 
 impl Game {
@@ -4727,29 +4743,20 @@ impl Game {
                 *found |= bit;
             };
         if !has_alliances {
-            let amani_owner = if !player.governor_roster.is_empty() {
-                self.established_governor_city(pid, CityYieldNames::get().amani)
-                    .and_then(|cid| self.cities.get(&cid))
-                    .map(|c| c.owner)
-            } else {
-                None
-            };
-            for &(minor_id, raw) in &player.envoys {
-                if raw < 3 && amani_owner != Some(minor_id) {
-                    continue;
-                }
-                if let Some(minor) = self.players.get(minor_id) {
-                    check_minor(minor, &mut found, &mut economic_partner);
-                    if found == wanted_mask {
-                        break;
-                    }
-                }
-            }
-            if found != wanted_mask {
-                if let Some(minor_id) = amani_owner {
-                    if let Some(minor) = self.players.get(minor_id) {
-                        check_minor(minor, &mut found, &mut economic_partner);
-                    }
+            // Either Governor who serves abroad brings Envoys that were not sent by hand.
+            let amani = self.established_governor_city(pid, CityYieldNames::get().amani);
+            let posts = [
+                amani.and_then(|cid| self.cities.owner_of(cid)),
+                self.emissary_minor(pid),
+            ];
+            let led = (player.envoys.iter())
+                .filter(|(minor, raw)| *raw >= 3 || posts.contains(&Some(*minor)))
+                .map(|&(minor, _)| minor)
+                .chain(posts.into_iter().flatten());
+            for minor in led.filter_map(|minor| self.players.get(minor)) {
+                check_minor(minor, &mut found, &mut economic_partner);
+                if found == wanted_mask {
+                    break;
                 }
             }
             return found;
@@ -5214,74 +5221,6 @@ impl Game {
         }
     }
 
-    #[inline(never)]
-    fn scan_city_routes_for_yields(
-        &self,
-        cid: u32,
-        city: &City,
-        player: &Player,
-        names: &CityYieldNames,
-    ) -> (bool, f64, f64, Yields) {
-        let mut derived_incoming_routes = 0.0;
-        let mut derived_incoming_foreign_routes = 0.0;
-        let mut iys = Yields::default();
-        let mut has_outgoing_route = false;
-        for route in &self.routes {
-            if route.origin == cid {
-                has_outgoing_route = true;
-            }
-            if route.dest != cid {
-                continue;
-            }
-            derived_incoming_routes += 1.0;
-            if route.owner != city.owner {
-                derived_incoming_foreign_routes += 1.0;
-                iys.production += self.emergency_route_production(route.owner, city.owner);
-            }
-            if self.government_trade_partner(route.owner, city.owner) {
-                let government = self.gov_effects(route.owner);
-                iys.food += government.allied_suzerain_trade_food;
-                iys.production += government.allied_suzerain_trade_production;
-                iys.gold += government.allied_suzerain_trade_gold;
-                // ...and the destination half, paid to the city receiving it.
-                iys.food += self.policy_effect(route.owner, names.allied_suzerain_trade_food);
-                iys.production +=
-                    self.policy_effect(route.owner, names.allied_suzerain_trade_production);
-            }
-            if !player.alliances.is_empty() {
-                if let Some(alliance) = self.alliance_with(city.owner, route.owner) {
-                    iys.add(alliance.route_yields());
-                }
-            }
-        }
-        (
-            has_outgoing_route,
-            derived_incoming_routes,
-            derived_incoming_foreign_routes,
-            iys,
-        )
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn apply_observed_incoming_route_deltas(
-        &self,
-        cid: u32,
-        derived_incoming_routes: f64,
-        derived_incoming_foreign_routes: f64,
-    ) -> (f64, f64) {
-        self.observed_incoming_route_deltas
-            .get(&cid)
-            .map(|(foreign_delta, domestic_delta)| {
-                let foreign = (derived_incoming_foreign_routes + *foreign_delta as f64).max(0.0);
-                let domestic = (derived_incoming_routes - derived_incoming_foreign_routes
-                    + *domestic_delta as f64)
-                    .max(0.0);
-                (foreign + domestic, foreign)
-            })
-            .unwrap_or((derived_incoming_routes, derived_incoming_foreign_routes))
-    }
-
     /// Whether a belief of these rules pays a city by its followers alone, as the
     /// Work Ethic of the two older rule sets does.
     pub(super) fn a_belief_pays_by_follower(&self) -> bool {
@@ -5722,6 +5661,10 @@ impl Game {
                 pct.faith += abroad;
             }
         }
+        // The league's Taj Mahal.
+        if matches!(player.age.as_str(), "golden" | "heroic") {
+            pct.gold += self.empire_wonder_effect(city.owner, crate::name!("golden_age_gold_pct"));
+        }
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
@@ -5729,13 +5672,22 @@ impl Game {
             // wherever the station stands. Snow Hills count. The row asks for
             // five, but `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE` starts its count
             // at one, so four are enough.
-            let required = self.rules.wonders[names.amundsen_scott_research_station]
-                .effects
-                .get_name(names.snow_condition_double)
-                .unwrap_or(0.0) as usize;
-            if required > 0
-                && self.held_plots_about(city, |tile| tile.terrain == names.snow) + 1 >= required
-            {
+            // The league asks for Tundra in its place.
+            let effects = &self.rules.wonders[names.amundsen_scott_research_station].effects;
+            let doubled = [
+                (names.snow_condition_double, names.snow),
+                (
+                    crate::name!("tundra_condition_double"),
+                    crate::name!("tundra"),
+                ),
+            ]
+            .into_iter()
+            .any(|(effect, terrain)| {
+                let required = effects.get_name(effect).unwrap_or(0.0) as usize;
+                required > 0
+                    && self.held_plots_about(city, |tile| tile.terrain == terrain) + 1 >= required
+            });
+            if doubled {
                 science_pct *= 2.0;
                 production_pct *= 2.0;
             }
@@ -5956,32 +5908,12 @@ impl Game {
         // the host's own capital ledger carried no such line. They now sit in
         // `player_policy_yields`, read by every consumer of the per-turn
         // figure alongside founder-belief income.
-        let (has_outgoing_route, derived_incoming_routes, derived_incoming_foreign_routes, mut iys) =
-            if !self.routes.is_empty() {
-                self.scan_city_routes_for_yields(cid, city, player, names)
-            } else {
-                (false, 0.0, 0.0, Yields::default())
-            };
-        if has_outgoing_route {
+        let routes = self.city_routes(city);
+        if routes.sends_some {
             self.add_trade_route_yields(cid, city, &mut ys, Some(cs_mask));
             self.amani_route_bonus(city, &mut ys);
             notes.flat(PaidBy::TradeRoutes, &ys);
         }
-        // A mirrored host can report that a foreign route enters this city
-        // while its origin city remains outside our visibility. Such a route
-        // cannot be materialized in `self.routes`, so prefer the host's
-        // aggregate `(foreign, domestic)` count whenever one is available.
-        // Native games leave the observation empty and keep the derived path.
-        let (incoming_routes, incoming_foreign_routes) =
-            if !self.observed_incoming_route_deltas.is_empty() {
-                self.apply_observed_incoming_route_deltas(
-                    cid,
-                    derived_incoming_routes,
-                    derived_incoming_foreign_routes,
-                )
-            } else {
-                (derived_incoming_routes, derived_incoming_foreign_routes)
-            };
         if let Some(row) = leader {
             self.add_leader_yields(row, city, &mut ys);
         }
@@ -6004,33 +5936,14 @@ impl Game {
         }
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
-        if incoming_foreign_routes > 0.0 {
-            let arrival = self.leader_foreign_arrival(city.owner);
-            iys.gold +=
-                incoming_foreign_routes * (arrival.gold + city.great_person_foreign_route_gold);
-            iys.culture += incoming_foreign_routes * arrival.culture;
-            if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
-                iys.gold += policy.host_route_gold * incoming_foreign_routes;
-            }
-            if !city.wonders.is_empty() && city.wonder_works(&names.university_of_sankore) {
-                iys.science += incoming_foreign_routes
-                    * self.rules.wonders[names.university_of_sankore]
-                        .effects
-                        .get_name(names.incoming_route_city_science)
-                        .unwrap_or(0.0);
-            }
-        }
-        if incoming_routes > 0.0 {
-            iys.gold += incoming_routes * self.leader_arrival_gold(city);
-        }
-        if iys != Yields::default() {
+        if let Some(paid) = routes.arrivals_pay {
             notes.flat(PaidBy::Governors, &ys);
-            ys.add(self.with_arrival_percents(city.owner, iys));
+            ys.add(paid);
             notes.flat(PaidBy::TradeRoutes, &ys);
         }
         if let Some(gov) = est_gov {
             if gov.incoming_foreign_trade_gold != 0.0 {
-                let passing = incoming_foreign_routes + self.foreign_routes_through(city);
+                let passing = routes.foreign_arrivals + self.foreign_routes_through(city);
                 ys.gold += passing * gov.incoming_foreign_trade_gold;
                 if self.base_ruleset.uses_bbg() && passing > 0.0 {
                     // Foreign Exchange uses the same routes as Land Acquisition,
@@ -7366,52 +7279,19 @@ impl Game {
         }
     }
 
+    /// `read` of [`Self::item_progress_key`]. A name alone is put together on the stack.
     #[inline]
-    pub(crate) fn with_item_progress_key<R>(item: &Item, f: impl FnOnce(&str) -> R) -> R {
-        use std::fmt::Write as _;
-        struct StackBuf {
-            buf: [u8; 96],
-            len: usize,
-            overflow: bool,
+    pub(crate) fn with_item_progress_key<R>(item: &Item, read: impl FnOnce(&str) -> R) -> R {
+        match item {
+            Item::Unit { unit } => with_joined(["unit:", unit.as_str()], read),
+            Item::Building { building } => with_joined(["building:", building.as_str()], read),
+            Item::Project { project } => with_joined(["project:", project.as_str()], read),
+            Item::Product { product } => with_joined(["product:", product.as_str()], read),
+            Item::Formation { .. }
+            | Item::District { .. }
+            | Item::Wonder { .. }
+            | Item::Repair { .. } => read(&Self::item_progress_key(item)),
         }
-        impl std::fmt::Write for StackBuf {
-            #[inline]
-            fn write_str(&mut self, s: &str) -> std::fmt::Result {
-                let b = s.as_bytes();
-                if self.len + b.len() <= self.buf.len() {
-                    self.buf[self.len..self.len + b.len()].copy_from_slice(b);
-                    self.len += b.len();
-                    Ok(())
-                } else {
-                    self.overflow = true;
-                    Err(std::fmt::Error)
-                }
-            }
-        }
-        let mut sb = StackBuf {
-            buf: [0; 96],
-            len: 0,
-            overflow: false,
-        };
-        let res = match item {
-            Item::Formation { unit, formation } => write!(sb, "formation:{unit}:{formation}"),
-            Item::Unit { unit } => write!(sb, "unit:{unit}"),
-            Item::Building { building } => write!(sb, "building:{building}"),
-            Item::District { district, pos } => {
-                write!(sb, "district:{district}:{},{}", pos.0, pos.1)
-            }
-            Item::Wonder { wonder, pos } => write!(sb, "wonder:{wonder}:{},{}", pos.0, pos.1),
-            Item::Repair { repair, pos } => write!(sb, "repair:{repair}:{},{}", pos.0, pos.1),
-            Item::Project { project } => write!(sb, "project:{project}"),
-            Item::Product { product } => write!(sb, "product:{product}"),
-        };
-        if res.is_ok() && !sb.overflow {
-            if let Ok(s) = std::str::from_utf8(&sb.buf[..sb.len]) {
-                return f(s);
-            }
-        }
-        let owned = Self::item_progress_key(item);
-        f(owned.as_str())
     }
 
     pub(super) fn unit_resource_is_committed(&self, cid: u32, item: &Item) -> bool {

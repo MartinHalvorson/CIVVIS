@@ -270,6 +270,25 @@ when a fresh compilation is intended. The two compilers may produce different
 page hashes even from identical sources. Both paths still require the build,
 verification and live site check before a Steam upload.
 
+### Keeping those pages when only a script changed
+
+A release branch can change `CivvisSoloEmbedded.lua` after GitHub tested the
+pages. The script is among the planner's inputs, so the certificate no longer
+fits, although no page is made from it. Do not build other pages for that: the
+tests in Civ VI and the comparison with the site were made with GitHub's. Test
+those again in the release checkout:
+
+```sh
+git worktree add --detach /tmp/CivvisTested "$RUN_COMMIT"
+python3 tools/workshop_retest.py "$RUN_ID" --checkout /tmp/CivvisTested > /tmp/CivvisPlannerReport.json
+```
+
+The import above runs in the second checkout. The tool then compares every input
+of the planner there and here, and stops with the names of the files if anything
+but that script differs. It plays all recordings with GitHub's pages against the
+native engine and the Wasm built here, and their orders must be the ones GitHub
+got. For version 19 one of 3,212 inputs differed.
+
 ### What the build checks
 
 1. Enumerate deployed planner IDs and handles from the compiled worker. Check
@@ -294,7 +313,9 @@ verification and live site check before a Steam upload.
    These are recorded boards. The next observation comes from the recording,
    so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
-   compare every output byte, including the genome and frame headers.
+   compare every output byte, including the genome and frame headers. Count the
+   Lua instructions between two breaks as well, since Civ VI cannot draw while
+   the planner works. More than 1.5 million at once stop the build.
 4. Cache only a completed run under `target/workshop-planner.zip`. The receipt
    identifies the sources and all generated pages by SHA-256. A changed input
    triggers a rebuild. A corrupt cache, unsupported instruction, missing

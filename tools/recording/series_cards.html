@@ -80,7 +80,10 @@ function score(d) {
   }
   line(925,292,995,muted,10);
   if (closing) text(960,432,d.result,43,colors[sides.indexOf(d.winner)],800,"center",1680);
-  else text(960,429,"•",29,quiet);
+  else if (rec) {                          // without a record the card's middle names them
+    text(960,416,d.map,29,muted,700,"center",400);
+    text(960,452,d.turns+" turns",29,muted,700,"center",400);
+  }
   line(left,486,right);
   if (!rec) {
     text(960,672,d.roster.length+" civilizations   ·   "+d.map+"   ·   "+d.turns+" turns",48);
@@ -171,11 +174,107 @@ function lineup(d) {
   });
   text(left,997,"Numbers show the starting seats. The colors match the game map.",25,muted,600,"left");
 }
+// Two lines a side stand out and carry their names. The others show the field.
+const lines = {CIVVIS: "#20a894", RHAI: "#d07c22"};
+function trend(d, key, title, x, y, w, h) {
+  const all=d.ranking.filter(r=>(d.trends[key][r.id]||[]).length>1), last=r=>d.trends[key][r.id].at(-1)[1];
+  text(x,y-34,title,25,muted,700,"left");
+  if (!all.length) { text(x+w/2,y+h/2,"No readings yet",26,quiet); return; }
+  const top=Math.max(1,...all.flatMap(r=>d.trends[key][r.id].map(p=>p[1])));
+  const unit=10**Math.floor(Math.log10(top)), step=[.2,.5,1,2,5].map(k=>k*unit).find(k=>top/k<=4), high=Math.ceil(top/step)*step;
+  const wide=w-206, X=t=>x+58+(t-1)/Math.max(1,d.turn-1)*(wide-58), Y=v=>y+h-v/high*h;
+  for (let v=0;v<=high+.001;v+=step) {
+    line(x+58,Y(v)-.5,x+wide,v?"#1d323c":rule,1);
+    text(x+46,Y(v),v>=1000?(v/1000)+"k":Math.round(v*10)/10,21,quiet,600,"right");
+  }
+  for (let t=0;t<=d.turn;t+=d.turn>60?50:25) text(X(Math.max(1,t)),y+h+22,Math.max(1,t),21,quiet,600);
+  const named=sides.flatMap(side=>all.filter(r=>r.side===side).sort((a,b)=>last(b)-last(a)).slice(0,2));
+  const path=r=>{
+    ctx.beginPath();
+    d.trends[key][r.id].forEach(([t,v],i)=>ctx[i?"lineTo":"moveTo"](X(t),Y(v)));
+    ctx.strokeStyle=lines[r.side]; ctx.stroke();
+  };
+  ctx.lineJoin="round";
+  ctx.globalAlpha=.42; ctx.lineWidth=1.6;
+  all.filter(r=>!named.includes(r)).forEach(path);
+  ctx.globalAlpha=1; ctx.lineWidth=3.2;
+  named.forEach(path);
+  // Names beside the lines' ends, moved apart where the ends are close.
+  const tags=named.map(r=>({r,at:Y(last(r))})).sort((a,b)=>a.at-b.at);
+  tags.forEach((tag,i)=>{ tag.y=Math.max(tag.at,i?tags[i-1].y+27:y+4); });
+  for (let i=tags.length-1,low=y+h-2;i>=0;i--) { tags[i].y=Math.min(tags[i].y,low); low=tags[i].y-27; }
+  for (const {r,at,y:here} of tags) {
+    const end=X(d.trends[key][r.id].at(-1)[0]);
+    ctx.lineWidth=1.2; ctx.strokeStyle="#ffffff40"; ctx.beginPath(); ctx.moveTo(end+7,at); ctx.lineTo(x+wide+14,here); ctx.stroke();
+    ctx.beginPath(); ctx.arc(end,at,5,0,7); ctx.fillStyle=lines[r.side]; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle="#08141d"; ctx.stroke();
+    ctx.fillStyle=lines[r.side]; ctx.beginPath(); ctx.roundRect(x+wide+18,here-9,7,18,3); ctx.fill();
+    text(x+wide+33,here,r.name,23,white,700,"left",w-wide-33);
+  }
+  ctx.lineWidth=1;
+}
+function recapSummary(d) {
+  // A new town can already be several turns old when a player first sees it.
+  // Use the same complete round as the tracker. Keep observed events separate.
+  const some=(n,one,many)=>n?[n+" "+(n===1?one:many)]:[];
+  const c=d.count, said=[...some(c.take,"city changed hands","cities changed hands"),...some(c.wonder,"wonder finished","wonders finished"),...some(c.war,"war began","wars began")];
+  const world=d.over?["TURN "+d.turn]:[];
+  if(d.cityTotal>0) world.push(d.cityTotal+(d.cityTotal===1?" city":" cities")+" worldwide on turn "+(d.turn-1));
+  if(said.length) said.unshift(d.over?"Reports":"Reports since turn "+Math.max(1,d.since));
+  return [world,said].filter(row=>row.length).map(row=>row.join("  ·  "));
+}
+function recap(d) {
+  text(left,187,d.over?"How the game went":"Turn "+d.turn,65,white,800,"left");
+  const summary=recapSummary(d);
+  summary.forEach((row,i)=>text(right,summary.length===1?190:168+41*i,row,i?26:29,i?muted:white,700,"right",d.over?1000:1170));
+  line(left,240,right);
+  trend(d,"score","SCORE",left,316,540,258);
+  trend(d,"science","SCIENCE PER TURN",672,316,540,258);
+  trend(d,"culture","CULTURE PER TURN",left,694,540,258);
+  trend(d,"mil","ARMY STRENGTH",672,694,540,258);
+  const x=1262;
+  text(x,282,"RANKING BY SCORE",25,muted,700,"left");
+  d.ranking.forEach((r,i)=>{
+    const y=321+i*Math.min(31,310/d.ranking.length);
+    text(x+24,y,i+1,23,quiet,700,"right");
+    ctx.fillStyle=r.colors[0]; ctx.beginPath(); ctx.arc(x+49,y,9,0,7); ctx.fill(); ctx.strokeStyle=r.colors[1]; ctx.lineWidth=2.5; ctx.stroke(); ctx.lineWidth=1;
+    text(x+72,y,r.name,25,r.gone?quiet:white,700,"left",230);
+    text(x+312,y,r.side,20,r.gone?quiet:colors[sides.indexOf(r.side)],700,"left",70);
+    // Eliminated players have no rank change. Give their status the arrow's space.
+    const edge=r.gone?right:x+476;
+    text(edge,y,r.gone?"eliminated":!r.met?"not met":r.score??"–",r.gone||!r.met?20:25,r.gone||!r.met?quiet:white,700,"right",edge-(x+394));
+    if (!r.gone&&r.moved&&!d.over) text(right,y,(r.moved>0?"▲ ":"▼ ")+Math.abs(r.moved),21,r.moved>0?"#8fe6ad":"#ff9d8f",700,"right",66);
+  });
+  let y=664;
+  text(x,y,"CLOSEST TO A VICTORY",25,muted,700,"left");
+  for (const r of d.races) {
+    y+=33;
+    text(x,y,r.race,20,quiet,700,"left");
+    text(x+146,y,r.name,24,colors[sides.indexOf(r.side)],700,"left",160);
+    text(right,y,r.text,23,white,600,"right",240);
+  }
+  y+=48;
+  text(x,y,d.over?"HOW IT WAS WON":"WHAT HAPPENED",25,muted,700,"left");
+  const room=Math.max(0,Math.floor((1000-y)/31));
+  // The page gets more events than fit. The weightiest stay, in the order they happened.
+  const kept=d.events.map((e,i)=>({e,i})).sort((a,b)=>(b.e.weight-a.e.weight)||a.i-b.i).slice(0,room).sort((a,b)=>a.i-b.i);
+  if (!kept.length) text(x,y+33,"A quiet stretch: no wars, no wonders",23,white,600,"left");
+  for (const {e} of kept) {
+    y+=31;
+    text(x,y,"T"+e.turn,21,quiet,700,"left");
+    text(x+62,y,e.text,23,white,600,"left",right-x-62);
+  }
+  sides.forEach((side,i)=>{
+    ctx.fillStyle=lines[side]; ctx.beginPath(); ctx.roundRect(left+i*190,1019,34,7,3); ctx.fill();
+    text(left+46+i*190,1023,side,24,white,700,"left");
+  });
+  text(left+400,1023,"The two best of each side are named",23,muted,600,"left");
+}
 function draw(d) {
   ctx.setTransform(2,0,0,2,0,0);
   background();
   header(d);
-  if (d.kind==="lineup") lineup(d);
+  if (d.kind==="recap") recap(d);
+  else if (d.kind==="lineup") lineup(d);
   else if (d.kind==="settings") settings(d);
   else score(d);
 }

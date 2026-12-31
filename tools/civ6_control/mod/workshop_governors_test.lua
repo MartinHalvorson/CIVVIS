@@ -121,6 +121,10 @@ local function buildGameInfo(opts)
             prereqList[#prereqList + 1] = {GovernorPromotionType = p[3], PrereqGovernorPromotion = req}
         end
     end
+    if opts.rules then
+        govList, promoList = opts.rules.governors, opts.rules.promotions
+        setList, prereqList = opts.rules.sets, opts.rules.prereqs
+    end
     local districts = {
         {Index = 0, DistrictType = "DISTRICT_CITY_CENTER"},
         {Index = 1, DistrictType = "DISTRICT_CAMPUS"},
@@ -686,4 +690,25 @@ do
     assert(next(row.env.ExposedMembers) == nil)
 end
 
+-- The Python test also calls this with the last game's promotion tree.
+-- The same simulated host checks each requested operation against that tree.
+local function checkGovernorTree(rules)
+    local lanes = 0
+    for lane in pairs(expectedChains) do
+        local h = harness({points = 10, rules = rules})
+        local promoted = false
+        for _ = 1, 20 do
+            local before = #h.ops
+            if not h.step(lane) then break end
+            assert(#h.ops == before + 1, lane .. " must send one operation at a time")
+            if h.ops[#h.ops].op == "promote" then promoted = true end
+        end
+        assert(promoted, lane .. " never promoted a governor")
+        lanes = lanes + 1
+    end
+    return lanes
+end
+
+assert(checkGovernorTree(nil) == 6)
 print("ok: legal zero-cheat Governor steering (all 6 lanes, defense override, prereq & title guards, XP1/XP2/Base Game)")
+return checkGovernorTree

@@ -39,6 +39,11 @@
 //! does it loses nothing by it. Free seats spare each other: most of them play for
 //! Culture, and a table that fought its own leader lost more games to a stranger.
 //!
+//! **The seat that plays for Religion stays out of it when the leader is a person**
+//! (2026-12-31, [`AdvancedAi::converts_a_person`]). At war they may condemn every
+//! Missionary it sends. The others fight as before. A strong person among four won 187
+//! of 300 games against three that all fought and 149 against two that did.
+//!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, with one exception: **the Workshop's rivals answer a person
 //! who runs away with the game** ([`AdvancedAi::a_person_runs_away`]). Whoever knows
@@ -71,9 +76,9 @@ const PERSON_RUNS_FROM: usize = 40;
 /// seats do not lock into 15-30 turn Open Borders pacts right before a fast
 /// Online-speed Culture finish (Series 5 Game 1 Greece t95, Game 4 Mapuche t88)
 /// without breaking Medieval Research/Cultural Alliances with peaceful neighbors.
-const LARGE_NOBARB_BBG_PACT_BAR_ERA: usize = 3;
-const LARGE_NOBARB_BBG_PACT_BAR_TOURISTS: i64 = 6;
-const LARGE_NOBARB_BBG_PACT_BAR_PRESSURE: i32 = 12;
+const EARLY_CULTURE_ERA: usize = 3;
+const EARLY_CULTURE_TOURISTS: i64 = 6;
+const EARLY_CULTURE_PRESSURE: i32 = 12;
 
 /// On large No-Barbarians planning boards, keep any active war (chosen or
 /// unchosen, live or simulated) against a runaway Culture leader once its
@@ -143,6 +148,7 @@ impl AdvancedAi {
             && g.players[rival].alive
             && g.players[rival].is_major()
             && g.has_met(pid, rival)
+            && !self.converts_a_person(g, pid, rival)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && (!self.plays_as_a_live_seat(g, pid) || self.a_person_runs_away(g, pid, rival))
             && ((!self.large_no_barbarians_planning_game(g)
@@ -152,6 +158,19 @@ impl AdvancedAi {
                     && (self.answers_an_ordinary_leader(g, pid, rival)
                         || self.science_seat_among_three(g, pid)
                         || Self::knows_most(g, rival)))
+    }
+
+    /// Whether we play for Religion with a faith of our own and `rival` is a person: we
+    /// open no war over their race and may be their friend, so that our Missionaries
+    /// reach their cities.
+    pub(super) fn converts_a_person(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.plays_planning_rules()
+            && self.victory_target == Some(VictoryTarget::Religion)
+            && g.victory_conditions.religious
+            && g.players[pid].religion.is_some()
+            && g.is_human_seat(rival)
+            && !g.is_human_seat(pid)
+            && !self.plays_as_a_live_seat(g, pid)
     }
 
     /// Whether we play for Science among three, where the leader of the Culture
@@ -211,22 +230,57 @@ impl AdvancedAi {
             .map(|other| other.id)
     }
 
-    /// Whether `rival` gets no friendship or alliance from us: its race is one
-    /// we answer and the first tourists have visited it, or (under BBG) it has
-    /// crossed the early Open Borders tourism threat bar so we do not lock in
-    /// a 30-turn pact with a runaway Culture leader. In a live game a person who
-    /// runs away gets none either, whatever their race.
+    /// A long trade commitment can outlast the race even while World
+    /// Rankings has no finish date. Canada sent a Trader to Egypt on turn
+    /// 88 of Deity 030424Z at 6/49 visitors, 160 domestic and 268 Tourism.
+    /// The route was still running when Egypt won on turn 111.
+    ///
+    /// Use the early pact thresholds for the engine clock only when the
+    /// rival has twice the domestic tourists of its strongest opponent.
+    /// Require the public target even if some opponents remain unmet.
+    /// This changes the price of granting Tourism, never the war clock.
+    pub(super) fn runaway_culture_trade_threat(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        if !self.culture_reads_the_engine_clock
+            || !self.plays_planning_rules()
+            || !g.victory_conditions.culture
+            || g.world_era < EARLY_CULTURE_ERA
+            || rival == pid
+            || !g.players[rival].alive
+            || !g.players[rival].is_major()
+            || g.shares_the_win(pid, rival)
+            || !g.has_met(pid, rival)
+        {
+            return false;
+        }
+        let Some(required) = g.observed_culture_target(rival) else {
+            return false;
+        };
+        let bar = required - 1;
+        let visitors = g.foreign_tourists(rival);
+        g.culture_turns_to_victory(rival).is_some()
+            && bar >= super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS
+            && visitors >= EARLY_CULTURE_TOURISTS
+            && 100 * visitors >= i64::from(EARLY_CULTURE_PRESSURE) * required
+            && g.domestic_tourists(rival) >= 2 * bar
+            && g.observed_tourism_per_turn
+                .get(&rival)
+                .is_some_and(|&tourism| tourism >= TOURISM_LEADER_FLOOR)
+    }
+
+    /// Withhold a pact from a rival whose race CIVVIS is answering.
+    /// An alliance also grants Open Borders for its full term.
     pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
         let large_nobarb_bbg_bar = self.large_no_barbarians_planning_game(g)
             && g.base_ruleset.uses_bbg()
-            && g.world_era >= LARGE_NOBARB_BBG_PACT_BAR_ERA
-            && g.foreign_tourists(rival) >= LARGE_NOBARB_BBG_PACT_BAR_TOURISTS
-            && self.is_culture_threat_at(g, pid, rival, LARGE_NOBARB_BBG_PACT_BAR_PRESSURE);
+            && g.world_era >= EARLY_CULTURE_ERA
+            && g.foreign_tourists(rival) >= EARLY_CULTURE_TOURISTS
+            && self.is_culture_threat_at(g, pid, rival, EARLY_CULTURE_PRESSURE);
         self.a_person_runs_away(g, pid, rival)
             || self.space_race_bars_pact(g, pid, rival)
             || (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
             || (g.base_ruleset.uses_bbg() && self.is_culture_open_borders_threat(g, pid, rival))
             || large_nobarb_bbg_bar
+            || self.runaway_culture_trade_threat(g, pid, rival)
     }
 
     /// Percent of the way to a Culture Victory, for a rival far enough along to

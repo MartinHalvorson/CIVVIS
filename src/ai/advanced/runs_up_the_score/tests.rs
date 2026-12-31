@@ -103,6 +103,43 @@ fn the_plan_waits_for_a_game_only_the_count_can_end() {
     }
 }
 
+/// At turn 80 of 250 the seat turns to the first of its victories that is open,
+/// and stays with Score where none of them is.
+#[test]
+fn the_points_turn_on_an_open_victory() {
+    let cases: [(&[&str], Option<VictoryTarget>); 5] = [
+        (&["science", "diplomatic"], Some(VictoryTarget::Science)),
+        (&["culture", "diplomatic"], Some(VictoryTarget::Diplomacy)),
+        (&["culture"], Some(VictoryTarget::Culture)),
+        (&["religious", "domination"], None),
+        (&[], None),
+    ];
+    for (open, victory) in cases {
+        let mut game = table();
+        let rules = &mut game.victory_conditions;
+        rules.science = open.contains(&"science");
+        rules.culture = open.contains(&"culture");
+        rules.religious = open.contains(&"religious");
+        rules.diplomatic = open.contains(&"diplomatic");
+        rules.domination = open.contains(&"domination");
+        let mut ai = plan_seat();
+        game.turn = 79;
+        ai.turn_to_a_victory(&game, 0);
+        assert_eq!(ai.victory_target, Some(VictoryTarget::Score));
+        game.turn = 80;
+        ai.turn_to_a_victory(&game, 0);
+        assert_eq!(ai.victory_target, victory.or(Some(VictoryTarget::Score)));
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
+        ai.turn_to_a_victory(&game, 0);
+        assert_eq!(
+            ai.victory_target,
+            Some(VictoryTarget::Score),
+            "not its plan"
+        );
+    }
+}
+
 #[test]
 fn one_neighbour_is_kept_as_prey_and_the_other_may_be_a_friend() {
     let mut game = table();

@@ -154,7 +154,8 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether a race given up among [`CONGRESS_RIVALS`] goes to Diplomacy: on
+    /// Whether a conquest given up among [`CONGRESS_RIVALS`] goes to Diplomacy (a
+    /// Science seat that trails did too until 2026-12-31, and now stays): on
     /// level terms with every victory open, off a live board. The World Congress
     /// is won first there since its leader outbids (#10525).
     ///
@@ -335,7 +336,7 @@ impl AdvancedAi {
     /// ([`Self::stalled_duel_lane`]), Diplomacy with three to six players
     /// ([`Self::a_race_given_up_goes_to_diplomacy`]), Culture where that wins most
     /// ([`Self::stalled_conquest_plays_culture`]), then Science, then Culture.
-    fn stalled_conquest_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+    pub(super) fn stalled_conquest_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if let Some(lane) = self.stalled_duel_lane(g, pid) {
             return Some(lane);
         }
@@ -389,7 +390,7 @@ impl AdvancedAi {
     /// The earliest turn on which the non-duel handover clock is eligible to
     /// fire (the later of [`STALLED_CONQUEST_STANDARD`] and the turn
     /// `phase_specialization_active` opens for a Domination seat).
-    fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
+    pub(super) fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
         let base = g.standard_duration(STALLED_CONQUEST_STANDARD);
         if !self.plays_planning_rules() || g.max_turns == 0 {
             return base;

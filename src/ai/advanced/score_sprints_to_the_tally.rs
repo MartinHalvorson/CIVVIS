@@ -64,6 +64,7 @@
 //! the Aztec seat lost the tally by 27 while its distant assault still lacked
 //! a working breach and several safe city menus had finishable alternatives.
 
+use super::runs_up_the_score::POINTS_SHOP_TURNS;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
@@ -343,7 +344,9 @@ impl AdvancedAi {
     /// outside the window.
     pub(super) fn claim_score_sprint_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let Some(turns) = native.or_else(|| self.points_sprint_left(g)) else {
+        let sprint = native.or_else(|| self.points_sprint_left(g));
+        let shopping = sprint.is_none() && self.points_shopping(g);
+        let Some(turns) = sprint.or(shopping.then_some(POINTS_SHOP_TURNS)) else {
             return;
         };
         // The host tallies this turn's acquisitions before the next
@@ -381,7 +384,9 @@ impl AdvancedAi {
             cities = priority.into_iter().map(|(cid, _)| cid).collect();
         }
         for cid in cities {
-            if !Self::score_sprint_may_take(g, plan, cid, at_war) {
+            if !Self::score_sprint_may_take(g, plan, cid, at_war)
+                || (shopping && Self::points_shopping_leaves(g, pid, cid))
+            {
                 continue;
             }
             let head = g.cities[&cid].queue.first().cloned();
@@ -567,7 +572,9 @@ impl AdvancedAi {
     /// fewest coins a point. Exact no-op off and outside the window.
     pub(super) fn score_sprint_purchases(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let Some(left) = native.or_else(|| self.points_sprint_left(g)) else {
+        let sprint = native.or_else(|| self.points_sprint_left(g));
+        let shopping = self.points_shopping(g).then_some(POINTS_SHOP_TURNS);
+        let Some(left) = sprint.or(shopping) else {
             return;
         };
         let tag = if native.is_some() {

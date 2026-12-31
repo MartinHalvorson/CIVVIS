@@ -81,12 +81,15 @@ mod host_deaths;
 mod kept_ground;
 mod laser_power;
 mod league_board;
+mod military_retirements;
+pub(crate) use military_retirements::military_disbands_this_turn;
 mod native_builder_denials;
 mod native_city_rules;
 mod odd_rows;
 mod plot_index;
 mod previewed_cards;
 mod products;
+mod royal_society;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
 pub use products::product_resource;
@@ -489,6 +492,8 @@ pub struct Snapshot {
     revealed: plot_index::PlotIndex,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
+    retirements: military_retirements::Retirements,
+    contributions: Vec<royal_society::Contribution>,
     // Plot names temporarily missing from a captured city on this turn.
     transfers: Vec<captured_wonders::Transfer>,
 }
@@ -780,7 +785,13 @@ pub fn snapshot_from_events_at(
     // Avoid indexing concert callbacks until a board can use them.
     if let Some(((start, end), (board_turn, frame))) = selected {
         snapshot.confirm_transfers(&raw, start, board_turn, frame);
+        snapshot.retirements = military_retirements::read(&raw, start, end, board_turn);
         let board = &raw.as_bytes()[start..end];
+        if memchr::memmem::find(board, b"\"BUILDING_GOV_SCIENCE\"").is_some()
+            || memchr::memmem::find(board, b"\"BUILDING_ROYAL_SOCIETY\"").is_some()
+        {
+            snapshot.contributions = royal_society::read(&raw, start, end, board_turn);
+        }
         if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
@@ -1764,12 +1775,12 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
             state_line_can_match_turn_in_log(raw, range, Some(turn))
         })
         .find_map(|(start, end)| {
-            let state = state_from_json(&raw[start..end]).ok()?;
-            if state.turn != turn {
-                return None;
-            }
             #[cfg(target_arch = "wasm32")]
-            embedded_history::remember(raw, (start, end), &state);
+            let state = embedded_history::read_requested(raw, (start, end), turn)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let state = state_from_json(&raw[start..end])
+                .ok()
+                .filter(|s| s.turn == turn)?;
             Some(((start, end), state))
         })
 }
@@ -4074,7 +4085,10 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     if let Some(state) = json_tape::read(line) {
         return Ok(state);
     }
+    state_from_text(line)
+}
 
+fn state_from_text(line: &str) -> serde_json::Result<StateSnapshot> {
     let value: serde_json::Value = serde_json::from_str(line)?;
     let mut schema_gaps = state_schema_gaps(&value);
     let mut state = match serde_json::from_value::<StateSnapshot>(value) {
@@ -4887,11 +4901,11 @@ fn sync_mirrored_unit_name(rules: &crate::rules::Rules, u: &StateUnit) -> Option
     }
     if u.combat > 0.0 || u.ranged > 0.0 {
         if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-            if let Some(rep) = stand_ins::of_class(rules, class, u.combat, u.ranged) {
+            if let Some(rep) = stand_ins::of_class(rules, class, u.combat, u.ranged, u.range) {
                 return Some(rep.to_string());
             }
         }
-        if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged) {
+        if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged, u.range) {
             return Some(rep.to_string());
         }
     }
@@ -4927,7 +4941,7 @@ fn resolve_mirrored_unit_name(
         }
     }
     if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-        let rep = stand_ins::of_class(rules, class, u.combat, u.ranged)
+        let rep = stand_ins::of_class(rules, class, u.combat, u.ranged, u.range)
             .or_else(|| class_representative(class, rules));
         if let Some(rep) = rep {
             let label = class
@@ -4941,7 +4955,7 @@ fn resolve_mirrored_unit_name(
             return Some(rep.to_string());
         }
     }
-    if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged) {
+    if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged, u.range) {
         dropped.push(format!(
             "{}@{},{}:approximated_as_{rep}_by_strength",
             u.kind, u.x, u.y
@@ -8918,6 +8932,8 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     // `band_closed_hosts`.
     band_closed_hosts::apply(ctx.game, ctx.snapshot, ctx.state);
     band_concert_history::apply(ctx);
+    military_retirements::apply(ctx);
+    royal_society::apply(ctx);
 }
 
 /// The derived net income, and the treasury reading the next call differences
@@ -10007,7 +10023,7 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
     // outside the reconstructed sight radius. Older exports lack plot sight.
     if sight_exported {
         let seat = &mut game.players[crate::game::MIRRORED_SEAT];
-        seat.turn_visible = observed.clone();
+        seat.turn_visible = observed.clone().into();
         // A different set can have exactly the same length.
         seat.turn_visible_bits = Default::default();
     }
@@ -10442,7 +10458,7 @@ impl LiveMirror {
         // the synthetic views from the pieces planted during reconciliation.
         let same_turn = self.game.turn == state.turn.max(1);
         let us = &mut self.game.players[crate::game::MIRRORED_SEAT];
-        let mut earlier = std::mem::take(&mut us.turn_visible);
+        let earlier = std::mem::take(&mut us.turn_visible);
         us.turn_visible_bits = Default::default();
         self.observed_gold_income = state.gold_per_turn.filter(|net| net.is_finite());
         // ⚠ Bisect switches. Persistent sync silences CIVVIS completely — 0 actions on
@@ -11543,7 +11559,7 @@ impl LiveMirror {
         if same_turn && !earlier.is_empty() {
             self.game.players[crate::game::MIRRORED_SEAT]
                 .turn_visible
-                .append(&mut earlier);
+                .extend(&earlier);
         }
         // The posting can name a newly observed foreign city. Resolve it
         // after the same whole-board reconstruction as the district itself.

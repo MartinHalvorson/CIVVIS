@@ -83,31 +83,24 @@ impl Game {
         })
     }
 
-    /// Add what `pid`'s legacy cards keep to the government in power.
+    /// What each of `pid`'s legacy cards keeps of the government that left it.
     #[inline]
-    pub(super) fn add_government_legacies(&self, pid: usize, effects: &mut GovEffects) {
+    pub(super) fn government_legacies(&self, pid: usize) -> impl Iterator<Item = &GovEffects> {
         if self.query_memo.policy_reads_on.get() {
             self.note_government_legacy_reads();
         }
-        let Some(player) = self.players.get(pid) else {
-            return;
+        let holds_some = |player: &&Player| {
+            !player.policies.is_empty()
+                && player.anarchy_turns == 0
+                && self.deck_fact(pid).holds_legacy
         };
-        if player.policies.is_empty()
-            || player.anarchy_turns > 0
-            || !self.deck_fact(pid).holds_legacy
-        {
-            return;
-        }
-        for card in &player.policies {
-            if let Some(kept) = self
-                .rules
-                .policies
-                .get_interned(*card)
-                .and_then(|spec| spec.legacy_effects.as_deref())
-            {
-                effects.add_legacy(kept);
-            }
-        }
+        (self.players.get(pid).filter(holds_some))
+            .into_iter()
+            .flat_map(|player| player.policies.iter())
+            .filter_map(|&card| {
+                let card = self.rules.policies.get_interned(card)?;
+                card.legacy_effects.as_deref()
+            })
     }
 
     /// Whether `owner` holds this legacy card, outside Anarchy.
@@ -125,29 +118,7 @@ impl Game {
         let own = self
             .player_gov_spec(pid)
             .map_or(0.0, |spec| read(&spec.effects));
-        if self.query_memo.policy_reads_on.get() {
-            self.note_government_legacy_reads();
-        }
-        let player = &self.players[pid];
-        if player.policies.is_empty()
-            || player.anarchy_turns > 0
-            || !self.deck_fact(pid).holds_legacy
-        {
-            return own;
-        }
-        let left = |card: &Name| {
-            self.rules
-                .policies
-                .get_interned(*card)?
-                .legacy_effects
-                .as_deref()
-        };
-        own + player
-            .policies
-            .iter()
-            .filter_map(left)
-            .map(read)
-            .sum::<f64>()
+        own + self.government_legacies(pid).map(read).sum::<f64>()
     }
 
     /// The units of [`Reach::Card`], and those a government adds to them.
@@ -160,41 +131,70 @@ impl Game {
             }
     }
 
+    #[inline]
+    fn strength_from(&self, effects: &GovEffects, u: &Unit) -> f64 {
+        let mut strength = 0.0;
+        if effects.combat_strength != 0.0 && self.government_reaches(effects, u) {
+            strength += effects.combat_strength;
+        }
+        if effects.melee_combat_strength != 0.0
+            && Self::oligarchy_applies(&self.rules.units[u.kind])
+        {
+            strength += effects.melee_combat_strength;
+        }
+        if effects.promotion_combat_strength != 0.0 && !u.promotions.is_empty() {
+            let spec = &self.rules.units[u.kind];
+            if spec.class == "military" && spec.promotion_class != "giant_death_robot" {
+                strength += effects.promotion_combat_strength * u.promotions.len() as f64;
+            }
+        }
+        strength
+    }
+
+    #[inline]
+    fn attack_strength_from(&self, effects: &GovEffects, u: &Unit) -> f64 {
+        if effects.attack_combat_strength != 0.0 && self.government_reaches(effects, u) {
+            effects.attack_combat_strength
+        } else {
+            0.0
+        }
+    }
+
     /// Combat Strength `u` has of its government and of the cards of those its
     /// owner has left, whoever attacks.
     #[inline]
     pub(super) fn government_strength(&self, u: &Unit) -> f64 {
-        self.government_sum(u.owner, |effects| {
-            let mut strength = 0.0;
-            if effects.combat_strength != 0.0 && self.government_reaches(effects, u) {
-                strength += effects.combat_strength;
-            }
-            if effects.melee_combat_strength != 0.0
-                && Self::oligarchy_applies(&self.rules.units[u.kind])
-            {
-                strength += effects.melee_combat_strength;
-            }
-            if effects.promotion_combat_strength != 0.0 && !u.promotions.is_empty() {
-                let spec = &self.rules.units[u.kind];
-                if spec.class == "military" && spec.promotion_class != "giant_death_robot" {
-                    strength += effects.promotion_combat_strength * u.promotions.len() as f64;
-                }
-            }
-            strength
-        }) + self.previewed_oligarchic_strength(u)
+        self.government_sum(u.owner, |effects| self.strength_from(effects, u))
+            + self.previewed_oligarchic_strength(u)
     }
 
     /// ... and what it has more when it attacks: Fascism's
     /// `FASCISM_REQUIREMENTS` is a single `REQUIREMENT_PLAYER_IS_ATTACKING`.
     #[inline]
     pub(super) fn government_attack_strength(&self, u: &Unit) -> f64 {
-        self.government_sum(u.owner, |effects| {
-            if effects.attack_combat_strength != 0.0 && self.government_reaches(effects, u) {
-                effects.attack_combat_strength
-            } else {
-                0.0
-            }
-        })
+        self.government_sum(u.owner, |effects| self.attack_strength_from(effects, u))
+    }
+
+    /// [`Self::government_strength`] and [`Self::government_attack_strength`], read together.
+    #[inline]
+    pub(super) fn government_strengths(&self, u: &Unit) -> (f64, f64) {
+        let read = |effects: &GovEffects| {
+            (
+                self.strength_from(effects, u),
+                self.attack_strength_from(effects, u),
+            )
+        };
+        let own = self.player_gov_spec(u.owner);
+        let (always, attacking) = own.map_or((0.0, 0.0), |spec| read(&spec.effects));
+        let (mut kept, mut kept_attacking) = (0.0, 0.0);
+        for (always, attacking) in self.government_legacies(u.owner).map(read) {
+            kept += always;
+            kept_attacking += attacking;
+        }
+        (
+            always + kept + self.previewed_oligarchic_strength(u),
+            attacking + kept_attacking,
+        )
     }
 
     /// ... and in a fight on `ground`, the tile under attack, if that is not its

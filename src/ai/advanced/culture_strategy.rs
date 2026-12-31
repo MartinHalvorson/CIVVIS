@@ -514,19 +514,14 @@ impl AdvancedAi {
         }
     }
 
-    /// Met, living, non-allied-team rivals at or above the Open Borders
-    /// pressure threshold (`world_era >= 4`, 35%, 25 tourists in stock rules;
-    /// `world_era >= 3`, 20%, 12 tourists in BBG) who must not be sold one-way
-    /// Open Borders (+25% incoming Tourism) or boosted in World Congress
-    /// `heritage_organization`.
+    /// Price a grant of passage the same way whether CIVVIS offers it
+    /// or the other civilization asks for it.
     pub(super) fn culture_open_borders_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        let (min_era, min_tourists, min_pressure) = Self::culture_open_borders_thresholds(g);
-        if g.world_era < min_era {
-            return BTreeSet::new();
-        }
-        self.culture_threats_at(g, pid, min_pressure)
-            .into_iter()
-            .filter(|&rival| g.foreign_tourists(rival) >= min_tourists)
+        g.players
+            .iter()
+            .filter(|p| p.alive && p.is_major() && p.id != pid)
+            .map(|p| p.id)
+            .filter(|&rival| self.is_culture_open_borders_threat(g, pid, rival))
             .collect()
     }
 
@@ -611,9 +606,10 @@ impl AdvancedAi {
         target: usize,
     ) -> bool {
         let (min_era, min_tourists, min_pressure) = Self::culture_open_borders_thresholds(g);
-        g.world_era >= min_era
+        (g.world_era >= min_era
             && g.foreign_tourists(target) >= min_tourists
-            && self.is_culture_threat_at(g, pid, target, min_pressure)
+            && self.is_culture_threat_at(g, pid, target, min_pressure))
+            || self.runaway_culture_trade_threat(g, pid, target)
     }
 
     /// Late tourism defense is useful even when someone else holds the
@@ -677,8 +673,83 @@ impl AdvancedAi {
             || atomic_censorship
         {
             cards.push("music_censorship");
+        } else if g.world_era >= 4
+            && g.players[pid].civics.contains(&crate::name!("space_race"))
+            && threats
+                .iter()
+                .any(|&rival| self.tourists_closing_on_us(g, pid, rival))
+        {
+            // The surge is only a warning. Keep active city-state bonuses
+            // ahead of this precaution, especially the Culture growing our bar.
+            let mut keep = Vec::new();
+            if g.players
+                .iter()
+                .any(|p| p.alive && p.is_city_state() && g.suzerain_of(p.id) == Some(pid))
+            {
+                for card in ["collective_activism", "international_space_agency"] {
+                    if g.has_policy(pid, card) {
+                        keep.push(card);
+                    } else if g.policy_available(pid, Name::new(card)) {
+                        // A change of government can reseat the deck. Wait
+                        // for the ordinary plan to claim the yields first.
+                        return cards;
+                    }
+                }
+            }
+            // A wildcard might already be needed by another policy.
+            if g.gov_slots(pid).diplomatic > keep.len() as i64
+                && Self::censorship_keeps_city_yields(g, pid)
+            {
+                cards.extend(keep);
+                cards.push("music_censorship");
+            }
         }
         cards
+    }
+
+    /// Music Censorship costs one Amenity in each city of at least ten.
+    /// Compare the two happiness bands even if the card is already in.
+    fn censorship_keeps_city_yields(g: &Game, pid: usize) -> bool {
+        let _memo = g.query_memo();
+        let active = g.has_policy(pid, "music_censorship");
+        g.player_city_ids(pid).into_iter().all(|cid| {
+            let city = &g.cities[&cid];
+            if city.pop < 10 {
+                return true;
+            }
+            let free = g.city_amenity_surplus(city) + i64::from(active);
+            let yields = |n| g.rules.parameters.happiness_at(n).yields;
+            yields(free - 1) >= yields(free)
+        })
+    }
+
+    /// A negative ETA can persist while a rival goes from below half to
+    /// three fifths of the visitors needed. Protect the player setting
+    /// that target when the absolute gap is closing too. This is only a
+    /// reason to slot Music Censorship. Leave the war and trade clocks alone.
+    fn tourists_closing_on_us(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        use super::denial_nearest_finish::CULTURE_CURVE_MIN_SPAN;
+        let Some(target) = g.observed_culture_target(rival) else {
+            return false;
+        };
+        let Some(curve) = self.culture_curves.get(&rival) else {
+            return false;
+        };
+        let (Some(&(start, earlier, bar)), Some(&(end, visitors, current))) =
+            (curve.first(), curve.last())
+        else {
+            return false;
+        };
+        end == g.turn
+            && end.saturating_sub(start) >= g.standard_duration(CULTURE_CURVE_MIN_SPAN).max(2)
+            && current == target - 1
+            && current == g.domestic_tourists(pid)
+            && current >= bar
+            && earlier >= CULTURE_THREAT_MIN_TOURISTS
+            && 100 * earlier < i64::from(CULTURE_THREAT_PRESSURE) * (bar + 1)
+            && 100 * visitors >= i64::from(CULTURE_ATOMIC_CENSORSHIP_PRESSURE) * target
+            && current - visitors < bar - earlier
+            && self.engine_culture_clock(g, rival) == Some(None)
     }
 
     /// The observed simulator intentionally omits foreign civic names. A
@@ -826,6 +897,48 @@ impl AdvancedAi {
         horizon * if offense { chain.max(defense) } else { defense }
     }
 
+    /// Canada had no Gold and income of -9.3 when Egypt offered 12 Gold.
+    /// A domestic detour paid nothing. Cardiff offered 13. If redirecting
+    /// a Trader risks bankruptcy this turn, compare the legal quotes that
+    /// cover the deficit. The rival itself can still win if it alone pays.
+    pub(super) fn solvent_route_past_culture_leader(
+        &self,
+        g: &Game,
+        pid: usize,
+        origin: u32,
+        strategy: GrandStrategy,
+    ) -> Option<(f64, u32)> {
+        let player = &g.players[pid];
+        let shortfall = -(player.gold + player.gold_per_turn);
+        if !self.culture_reads_the_engine_clock
+            || shortfall <= 0.0
+            || g.observed_route_options.is_empty()
+            || self.decision_objective(strategy) == GrandStrategy::Culture
+        {
+            return None;
+        }
+        let offers = g.route_offers_from(origin);
+        let solvent = || {
+            offers
+                .iter()
+                .filter(|&&(dest, yields)| {
+                    yields.gold >= shortfall && g.can_establish_trade_route(pid, origin, dest)
+                })
+                .map(|&(dest, _)| &g.cities[&dest])
+        };
+        if !solvent().any(|city| self.runaway_culture_trade_threat(g, pid, city.owner)) {
+            return None;
+        }
+        solvent()
+            .map(|city| {
+                (
+                    self.trade_route_destination_value_from(g, pid, Some(origin), city, strategy),
+                    city.id,
+                )
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+    }
+
     /// One route per rival unlocks the modifier; extra destinations in the
     /// same empire do not stack it. City-states, teammates, dead players and
     /// our own cities are not tourism markets. Ordinary route yields remain
@@ -872,11 +985,13 @@ impl AdvancedAi {
                 .is_some_and(|alliance| alliance.kind == "research");
             let sever_alliance_route = self.large_no_barbarians_planning_game(g)
                 && self.is_culture_threat_at(g, pid, target, 55);
-            return if g.world_era >= min_era
+            if research_alliance && !sever_alliance_route {
+                return 0.0;
+            }
+            let threat = g.world_era >= min_era
                 && g.foreign_tourists(target) >= min_tourists
-                && (!research_alliance || sever_alliance_route)
-                && self.is_culture_threat_at(g, pid, target, min_pressure)
-            {
+                && self.is_culture_threat_at(g, pid, target, min_pressure);
+            return if threat || self.runaway_culture_trade_threat(g, pid, target) {
                 -75.0
             } else {
                 0.0

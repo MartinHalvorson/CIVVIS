@@ -19,7 +19,7 @@
 //! - Game 5's Science seat gave it up for Robber Barons on turn 151: Science 441 to 399,
 //!   Culture 168 to 149 and 37 Gold a turn, the same turn.
 //!
-//! The comparison is the review's own measure (`measured_worth`) with the plan's yield
+//! The comparison is the review's own measure (`CardPrices`) with the plan's yield
 //! counted double. A card that answers a danger, a race or an unpaid army keeps its seat.
 //!
 //! So does one that drives the victory itself, which the measure cannot see: it counts no
@@ -28,6 +28,7 @@
 //! Culture seats ended with 12 fewer foreign tourists of 130 (z -2.0).
 
 use super::deck::{Deck, Outlook};
+use super::measured::Worths;
 use super::*;
 
 const LEGACY: &str = "gov_classical_republic";
@@ -51,11 +52,11 @@ impl AdvancedAi {
         cards.dedup();
         let mut beside = self.worth_beside_the_deck(g, now, &cards);
         let planning = self.plays_planning_rules();
-        for (card, worth) in &mut beside {
+        for card in &cards {
             if self.drives_the_victory(g, now, card, planning)
                 || (planning && Self::active_unmeasured_card(g, now, deck, card.as_str()))
             {
-                *worth = f64::INFINITY;
+                beside.set(*card, f64::INFINITY);
             }
         }
         deck.beside_the_legacy = beside;
@@ -63,7 +64,7 @@ impl AdvancedAi {
 
     /// Whether `card` is an active timed production, Builder-charge, or combat
     /// card whose effect is invisible to per-turn `city_yields` diffs
-    /// (`measured_worth` reads it as `0.0`), so Republican Legacy must not
+    /// (`CardPrices` reads it as `0.0`), so Republican Legacy must not
     /// evict it while it is actively earning its slot.
     fn active_unmeasured_card(g: &Game, now: &Outlook, deck: &Deck, card: &str) -> bool {
         if !deck.wants(card) || deck.without_yield.contains(card) {
@@ -183,14 +184,14 @@ impl AdvancedAi {
     /// Whether Republican Legacy takes the seat of `current`: it is worth more, and
     /// `current` answers nothing that cannot wait. `None` when nothing was measured.
     pub(super) fn legacy_takes_the_seat(deck: &Deck, current: &str) -> Option<bool> {
-        let worth = deck.beside_the_legacy.get(&Name::new(LEGACY))?;
+        let worth = deck.beside_the_legacy.get(Name::new(LEGACY))?;
         let seated = Name::new(current);
         Some(
             !deck.is_spoken_for(current)
                 && !deck.answers_an_emergency(current)
                 && !deck.leads_out_of_the_drain(current)
                 && !deck.kept_for_the_army.contains_key(&seated)
-                && *worth > deck.worth_beside_the_legacy(&seated),
+                && worth > deck.worth_beside_the_legacy(&seated),
         )
     }
 
@@ -206,12 +207,12 @@ impl AdvancedAi {
 
 impl Deck {
     fn worth_beside_the_legacy(&self, card: &Name) -> f64 {
-        self.beside_the_legacy.get(card).copied().unwrap_or(0.0)
+        self.beside_the_legacy.get(*card).unwrap_or(0.0)
     }
 
     /// What was measured for the seat of `current`: Republican Legacy's own comparison when
     /// it was made, else the league's.
-    pub(super) fn measured_for(&self, current: Name) -> &BTreeMap<Name, f64> {
+    pub(super) fn measured_for(&self, current: Name) -> &Worths {
         if current == LEGACY && !self.beside_the_legacy.is_empty() {
             &self.beside_the_legacy
         } else {

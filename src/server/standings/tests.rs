@@ -115,7 +115,9 @@ fn game_elo_reads_the_hosts_figures_by_model_seat() {
                 "foreign_tourists":5,"culture_tourists_required":50,
                 "science_projects":["PROJECT_LAUNCH_EARTH_SATELLITE"],
                 "rivals":[{"player":1,"score":610,"military":570,"techs":39,"gold_per_turn":97,
-                    "science":136,"culture":153,"dvp":3,"public_stats":theirs}]}),
+                    "science":136,"culture":153,"dvp":3,"public_stats":theirs,
+                    "science_victory_points":19,"science_victory_points_needed":25,
+                    "science_victory_points_per_turn":4}]}),
         ],
         "figures",
     );
@@ -127,23 +129,42 @@ fn game_elo_reads_the_hosts_figures_by_model_seat() {
         (Some(88.0), 0.1, 0.25)
     );
     assert_eq!(table.figures[&2].techs, 39.0);
+    // Six light years at four a turn, and no expedition of ours.
+    assert_eq!((us.arrives, table.figures[&2].arrives), (None, Some(2.0)));
 
     let mut game = Game::new_with(crate::game::GameOptions::new(3, 32, 22, 7, 250, 0));
     game.turn = state.turn;
     game.difficulty = "deity".to_string();
     game.human_seats.insert(0);
-    let forecast = table.forecast(&game).unwrap();
+    let forecast = table.forecast(&game, None).unwrap();
     let ours = forecast[&0].reading.unwrap();
     assert!(!ours.rated && ours.if_lost < ours.elo && ours.elo < ours.if_won);
     assert_eq!(forecast[&2].reading.unwrap().own, 1944.0);
+    assert!(forecast[&2].now > 0.8, "its expedition is all but there");
     assert!(forecast[&1].reading.is_none(), "nobody has met it");
     // The odds at the start wait for no contact and no turn.
-    let start = table.start(&game).unwrap();
+    let start = table.start(&game, None).unwrap();
     assert!(start[&0] < start[&1] && start[&1] == start[&2], "{start:?}");
+    // Our agent plays every rival under our own Workshop item and the seats a worker of
+    // ours was launched for, and nobody else's.
+    let fixed = table.start(&game, Some(AI_FIX)).unwrap();
+    assert!(fixed[&0] < start[&0] && fixed[&1] == fixed[&2], "{fixed:?}");
+    assert_eq!(table.start(&game, Some("RHAI v5.222 Beta")).unwrap(), start);
+    assert!(table.forecast(&game, Some(AI_FIX)).unwrap()[&0].now < forecast[&0].now);
+    let mut hotseat = table.clone();
+    hotseat.rows.insert(2, json!({"hotseat_lane": "science"}));
+    let seated = hotseat.start(&game, None).unwrap();
+    assert!(
+        seated[&2] > seated[&1] && seated[&0] < start[&0],
+        "{seated:?}"
+    );
     // Another turn's board, or another era's, is not this one.
     game.turn += 1;
-    assert!(table.forecast(&game).is_none());
-    assert_eq!(table.start(&game).unwrap(), start);
+    assert!(table.forecast(&game, None).is_none());
+    assert_eq!(table.start(&game, None).unwrap(), start);
     game.start_era = 1;
-    assert!(table.start(&game).is_none(), "nothing was measured there");
+    assert!(
+        table.start(&game, None).is_none(),
+        "nothing was measured there"
+    );
 }

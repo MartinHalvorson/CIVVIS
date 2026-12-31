@@ -162,7 +162,7 @@ impl<'a> Table<'a> {
             kind: batch_rival_mode_kind(profile.faithful, profile.oldguard, seed),
             rhai_live: rival_mod.is_some_and(fights_as_live_rhai),
             // EXPERIMENT, arm 265: the ten-player table with friendships.
-            rhai_moods: rival_mod == Some(RHAI_MOODS) || profile.turns == 265,
+            rhai_moods: rival_mod == Some(RHAI_MOODS) || matches!(profile.turns, 265 | 266),
             rhai_sieges: rival_mod == Some(RHAI_SIEGES),
         }
     }
@@ -497,7 +497,7 @@ impl<'a> Table<'a> {
         rival_war_pace::Pace {
             // The moods' own fit stands at 100, the plain hazard's at 560.
             pct: match self.profile.rival_war_pace.unwrap_or(0) {
-                pct if self.profile.turns == 265 => pct * 100 / 560,
+                pct if matches!(self.profile.turns, 265 | 266) => pct * 100 / 560,
                 pct => pct,
             },
             walls_pct: self.profile.rival_walls,

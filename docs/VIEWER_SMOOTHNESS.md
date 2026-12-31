@@ -495,6 +495,49 @@ they were: the finer pictures take some six times the room.
 
 Not measured: a whole game on the site.
 
+## The smallest flags share a picture (2026-12-31)
+
+With a seventh of an M5 Pro's speed the front page's thread is full, and the units are
+nearly half of what a picture of the globe costs there. Two things in it repeated:
+
+* **The page made 110 to 250 pictures of flags a second for some 250 units.** A globe
+  that turns takes every unit from the middle to the limb, through each rung of the
+  ladder, and each kind of unit had a picture on each rung. A quarter were for flags up
+  to 1.6 pixels in radius, where the icon is a pixel or two. Those now show a warrior's
+  icon (`UNIT_FLAG_SPECK`), and up to 1.26 the plain plate too (`UNIT_FLAG_DOT`).
+* **Each unit's tile was looked up in every picture**, in two maps, by a string made for
+  it. It is found once for a turn's list of units (`planetUnitGrounds`).
+
+How far apart two such flags are, root mean square over the flag's pixels, out of 255,
+for 137 types and 8 plates in six colours, the worse of a dark ground and a light one:
+
+| radius, screen pixels | another type: median, 95% | another plate: median, most | the same flag 12% larger |
+|---|---:|---:|---:|
+| 1.00 | 0, 0 | 17, 25 | 26 |
+| 1.25 | 0.2, 7 | 24, 34 | 29 |
+| 1.56 | 13, 28 | 26, 51 | 31 |
+| 1.95 | 34, 57 | 33, 57 | 35 |
+
+A flag is stamped from a picture up to 12% larger than itself (25% on a lean page), so
+the last column is a difference the page had already. At turn 120 of game 7, with the
+camera held, 63 of 501,924 pixels of the map moved by more than 8 of 255 on a lean page
+and 36 on a full one; two runs of the old page differed in none.
+
+Old scripts and new on `/test`, game 7, both at once:
+
+| | before | after |
+|---|---:|---:|
+| flag pictures made, turns 60 to 140, lean page (5 runs) | 1,083 to 1,231 | 824 to 834 |
+| the same, full page (5 runs) | 1,676 to 1,724 | 1,334 to 1,356 |
+| one draw of the map at turn 140, 700 in a row, lean page | 0.19 ms | 0.17 ms |
+| a seventh of the speed, lean page: script a picture (6 pairs) | 16.5 ms | 15.6 ms |
+| the same: pictures a second (more in 6 of 6) | 38.7 | 40.0 |
+
+Turns a second were the same. Two leads that came to nothing: the width that
+`turnPlateMaxWidth` reads each turn costs a layout that the next reader pays when it does
+not; and a slow page may not draw its panels for some turns only, since every turn gets
+its complete picture (`finishTurnPicture`).
+
 ## Writes that said nothing new woke the browser (2026-12-24)
 
 A trace names the tasks a browser runs for itself, and one of them was the
@@ -3910,6 +3953,81 @@ columns kept the width of the number before, in Safari only, so it is a flex row
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
 
+## One rule that asked the whole page (2026-12-30)
+
+`body:has(X) Y` lets a panel follow something far away on the page. It costs far more
+than it looks. Chrome cannot tell what a changed text might have matched, so after
+every one it asks each `:has()` above it again, and then restyles whatever any `:has()`
+rule of the page reaches under that element. Under `body` that is everything. Two
+rules like it had been taken out before, with a test that looked for the words
+`body:has(`. On December 29 and 30 two came in as `html.fronts:has(` and
+`body.watching-sim:has(`, which are not those words. The second hides one line of the
+list of shortcuts, on every page that watches a game.
+
+Both now follow a class that the script sets when the answer changes, and so does a
+third on At World's End. The six that only a player's own game had go by an element's
+place among its siblings (`#ubar:has(~ #actionpanel.asks)`), as `#livepause` does.
+
+The live pages with and without the change, both at once so that other work on the
+computer falls on both, quarter speed, 1366x768, 8 s from turn 60, medians of three:
+
+| | turns a second | pictures a second | 19 in 20 waits under | styles, ms a turn | page's thread, ms a turn |
+|---|---|---|---|---|---|
+| Three Fronts | 8.1 → 11.1 | 25.3 → 33.6 | 67 → 50 ms | 40.2 → 5.0 | 121 → 89 |
+| front page | 8.6 → 8.8 | 41.1 → 50.1 | 50 → 33 ms | 21.7 → 4.8 | 104 → 94 |
+
+A turn of Three Fronts restyled 2,600 elements and now 340. The slowed thread is the
+page's alone; the engine ran at full speed.
+
+- **Taking the rule out of a page that is already open changes nothing.** Chrome marks
+  the elements a `:has()` looked at once and keeps the mark. Take it out of the text
+  before the page loads.
+- A trace with `disabled-by-default-devtools.timeline.invalidationTracking` names the
+  element: `BODY`, reason `has`, then "Invalidation set invalidates subtree".
+- A rule inside `@media` costs nothing on a screen the query does not fit.
+- The panels concerned were compared in each state, old page and new, on a phone, a
+  short window and a desktop: none differs.
+
+`no_has_selector_is_anchored_on_the_body_or_the_map_area` (`src/server/tests.rs`) now
+reads the whole selector before each `:has(`, in the page and in the styles its
+scripts carry.
+
+## The rules are read without building the stock rules again (2026-12-31)
+
+A page asks for `/rules` when it opens on a world that was not baked, and again
+at each new world the front page goes on to. In the engine's part of a returning
+visit's opening that one answer was 32 of 134 ms, and two thirds of it was work
+with nothing to show:
+
+* The World Congress's words compare this game's resolutions with the stock
+  game's, and to have the stock ones each answer built the whole stock ruleset:
+  every data file parsed, every modifier followed. `Parameters::shipped` reads
+  the one file, once.
+* What a building does in words is looked for under 33 places times six yields.
+  Each name was written into memory of its own and held against the table of
+  160 sentences before anyone looked whether the building had such an effect.
+  Now the effect is looked for first, by a name written over the last one.
+
+Two engines built alike (release, no record of games), by turns, in Node on an
+M5 Pro. "First-pass" is `--liftoff-only`: code that runs once at the start of a
+visit is never compiled better than that, and is what a visit runs it on.
+
+| request | first-pass, before | after | optimised, before | after |
+|---|---:|---:|---:|---:|
+| `/rules` | 30.1 ms | 10.3 ms | 18.1 ms | 6.1 ms |
+| `/pedia` | 26.4 ms | 12.7 ms | 16.3 ms | 8.3 ms |
+
+Every answer is the same, byte for byte: 220 opening answers, `/rules` and
+`/pedia` in each ruleset, and 60 turns of a game with its saved file.
+
+`Parameters::shipped` goes by way of a `serde_json::Value`, as the ruleset
+does. Read straight from the text it made the engine 43 KB larger: a second
+reader of every type in the file.
+
+What is left of the opening is spread thin: making the world is 73 ms of
+first-pass code, of which the globe's lattice is 16, the ruleset 13, the
+natural wonders 11 and the painted terrain 9.
+
 ## A new border repaints its own tile (2026-12-23)
 
 In a spectated game a turn changes about twelve borders and two roads on the painted
@@ -4910,6 +5028,178 @@ The world is therefore seen whole about a tenth of a second later than it was. T
 two frames and kept the old fade, which cost half a second; it was measured on Doctor Strange and At
 World's End too, and nothing moved in sight there either. `beta/shim_test.py` holds the card to this.
 
+## The first world was drawn and then kept out of sight (2026-12-31)
+
+The front page and Three Fronts draw their first world unseen, so that it does not arrive
+as a jump, and showed it two frames later. The second turn was ready by then and was drawn
+in those two frames, so nobody ever saw the first, and a slow computer held a finished
+picture back for a quarter of a second.
+
+The next turn waits for the stage now (`stageHeld`, `specFrame`), and the stage is shown in
+the first frame after the world is drawn. The second frame had one thing left to hide. The
+site learns the hour of its build from a file that may come after the first world, the build
+tag stood down until it had it, and on the second turn the tracker made room for the tag: 28
+pixels. The tag stands from the first turn now, and says the hour of the build when it is
+known.
+
+Old scripts and new on `/test`, game 7, warm visits by turns, medians of 8 (6 in the last two rows):
+
+| | drawn to in sight, before | after | world in sight sooner in |
+|---|---:|---:|---:|
+| a seventh of an M5 Pro's speed, lean, 1366x768 | 275 ms | 170 ms | 6 of 8 |
+| a quarter, 1366x768 | 144 ms | 72 ms | 8 of 8 |
+| half, 1920x1080 | 81 ms | 55 ms | 5 of 8 |
+| a quarter, a phone's size | 66 ms | 22 ms | 5 of 6 |
+| a quarter, Three Fronts, 1366x768 | 336 ms | 71 ms | 6 of 6 |
+
+The gap was shorter in every pair but the time before it differs by more from visit to visit,
+hence the last column. Turn 8 came when it did before or sooner in all rows but the first, where
+the runs do not say (3 of 8 sooner, 0.08 s later in the middle). Every panel's box was read in
+the five frames after the stage is shown: on the front page the same ones move as before, by 1 to
+3 pixels. On Three Fronts the standings lose 13 pixels with the next turn, which was unseen.
+
+Tried and left: one pixel of a canvas that is read back (`willReadFrequently`) used early, as
+is done for a plain one ("The first plain canvas waited for the globe's surface"). Its first
+use waits 6 ms for the graphics process, 40 at a seventh of the speed, but the first world
+came no sooner here, where that process is quick. Also the rule that keeps the stage unseen,
+written without its `*`: 614 elements are styled again when it is let go and not 946, 15 ms at a
+seventh of the speed, and the world came no sooner for it.
+
+## An opening fitted its text five times (2026-12-31)
+
+The text fitter went over all its text twice before there was a world, once with it, and twice
+more in the half second after. Two of the five were owed.
+
+- **Before the page's scripts were all there.** The rule that leaves out the text of shut
+  sections stands in `app_setup.js`, and the fitter ran at the end of `app.js`: it had 472
+  elements styled and 186 laid out inside sections nobody had opened, and then ran again.
+  It waits for that rule now (`responsiveTypeReady`).
+- **For a width it had just been fitted at.** The watcher of the standings' width tells of
+  it first when the table is new, after the fit, and all 128 texts were fitted again. A fit
+  from nothing notes the width it is for (`standingsWidthFitted`).
+- **For one pixel of height.** A panel that is as wide as it was, and taller or shorter, has
+  its boxes gone over, which is cheap where nothing moved, and only the text whose room is
+  another now is measured (`recheckResponsiveType`). A new width still means all of it.
+
+One size was wrong before this and hidden by the extra fits. A column of names has the size its
+longest needs. On Three Fronts three of four empires leave the standings with the second turn,
+and "Rome" went on at 11 px where it has room for 13, until something else had the table fitted
+again. A column that has another number of cells is measured again.
+
+The page thread's own processor time, not the clock's, at an M5 Pro's full speed; game 7, lean,
+warm visits by turns:
+
+| | until the first world, before | after | less in | until turn 8, before | after | less in |
+|---|---:|---:|---:|---:|---:|---:|
+| front page, 1366x768 | 168.7 ms | 163.9 ms | 14 of 14 | 307.4 ms | 295.9 ms | 13 of 14 |
+| front page, a phone's size | 196.7 ms | 185.0 ms | 12 of 12 | 334.4 ms | 327.2 ms | 12 of 12 |
+| Three Fronts, 1366x768 | 188.3 ms | 178.7 ms | 11 of 12 | 340.0 ms | 329.7 ms | 10 of 12 |
+
+By the clock, with the page thread held back and the machine busy with other work, single visits
+differ by 100 ms and more. At a quarter of the speed the world was in sight 54 ms sooner in the
+middle of 24 pairs (16 of them sooner) and turn 8 came 47 ms sooner (19 of 24). At a seventh one run
+of 14 pairs said 20 ms sooner and 37 later, a second of 16 said 40 and 59 sooner; of the 30 pairs
+19 had the world sooner and 20 had turn 8 sooner.
+
+Every size was checked against a fit from nothing: at six moments of an opening and after the
+window was made shorter, taller, narrower and wider, on five sizes of window and on Three Fronts,
+9,629 texts and none at another size. The same check finds 26 where a new width is passed over on
+purpose.
+
+Looked at and left:
+
+- **The 65 ms style pass when `app.js` starts** is not there. A trace that names the script
+  behind each pass has the browser work out the lines of a megabyte of script, once, inside the
+  first pass it names. Half the stylesheet taken out changed nothing; without the names it is gone.
+- **The fonts a Mac searches for the page's symbols.** In a fresh process a warm opening makes
+  69 searches, 155 ms at a seventh of the speed. A list that names the fonts makes none and has
+  110 ms less layout, but the world came no sooner in six pairs, and 21 to 26 of the site's 126
+  symbols change their shape or width. Windows has had its own font named since 2026-12-24.
+
+## Chrome read the shut sections as the page opened (2026-12-31)
+
+A tenth of an opening's work on the page thread was the layout of text and controls nobody could
+see, and no script had asked for it. The deck has nine shut sections with 92 controls in them. The browser hides the body of a shut `<details>` (`content-visibility: hidden`) and does
+not lay it out, unless something asks about an element inside. Two parts of Chrome ask:
+
+- its form filler, about every control, inside `Document::FinishedParsing` and once more after:
+  each section it comes to is styled and laid out for the answer, eight passes in a row, between
+  the first world being drawn and being seen;
+- its page reader (`AIPageContentAgent`), about all the text, once, half a second or so later:
+  1,295 elements styled and 654 boxes laid out in one task, 90 ms at a seventh of an M5 Pro's speed.
+
+A shut section has no body now while the page opens (`display: none`), and both pass it by.
+Fifteen seconds after the page has loaded, or with the first Ctrl+F, the sections are `findable`
+and hidden as before, so the browser's search still finds words in a shut section. That costs
+5 ms for all nine at a seventh of the speed, and Chrome did not come back to read them.
+
+Old and new by turns, game 7, lean, warm visits. The page thread's own processor time at full speed:
+
+| | until the first world, before | after | less in | until turn 8, before | after | less in |
+|---|---:|---:|---:|---:|---:|---:|
+| front page, 1366x768 | 164.5 ms | 157.9 ms | 10 of 12 | 298.9 ms | 274.9 ms | 12 of 12 |
+| front page, a phone's size | 186.3 ms | 173.5 ms | 12 of 12 | 326.9 ms | 300.3 ms | 12 of 12 |
+| Three Fronts, 1366x768 | 183.4 ms | 176.1 ms | 12 of 12 | 332.5 ms | 307.3 ms | 12 of 12 |
+
+By the clock, front page, the middle of 16 pairs:
+
+| | world in sight | sooner in | turn 8 | sooner in |
+|---|---:|---:|---:|---:|
+| a seventh of the speed | 128 ms sooner | 16 of 16 | 208 ms sooner | 16 of 16 |
+| a quarter | 58 ms sooner | 14 of 16 | 102 ms sooner | 14 of 16 |
+
+This is Chrome 159 without a window. Which readers a visitor's browser has is up to the browser;
+one with neither gains nothing and loses nothing. The deck's 87 boxes are where they were, before
+and after the sections are `findable`, at a laptop's and a phone's size, and each section opened
+during the opening and after it shows what it did.
+
+To find such work: no script is named for the pass, so `devtools.timeline` alone says nothing.
+Trace `blink` and `toplevel` as well and read what the pass stands in.
+
+## The engine's own checks stop it without a message each (2026-12-31)
+
+Rust checks every index, every empty `Option` and every growing list. Each such place in the
+engine calls a function that writes the message of a crash, with where in the source it was. No
+game comes to one, and a visitor downloads and compiles nearly twenty thousand of the calls.
+
+`tools/engine_checks.mjs` empties eight of the standard library's functions by name before
+`wasm-opt` shrinks the module, and wasm-opt puts `unreachable` in place of each call. The engine
+stops where it did and plays the same games. The published engine of the day (`178343d36`), as it
+was and with this, both with their rare branches marked:
+
+| | before | after |
+|---|---:|---:|
+| the engine, brotli | 4,716 KB | 4,640 KB |
+| its first part, which a first visit waits for | 3,271 KB | 3,215 KB |
+| functions | 36,172 | 34,673 |
+
+The engine's instructions in node, compiling included, in both orders; the same file twice differs
+by up to 0.5%:
+
+| | seed 7 | seed 8 | seed 9 |
+|---|---:|---:|---:|
+| to turn 3 | -1.6% | -1.8% | -2.1% |
+| to turn 15 | -3.1% | -3.1% | -3.6% |
+| to turn 40 | -2.4% | -2.5% | -2.9% |
+| to turn 110 | -1.2% | -1.2% | -1.3% |
+| to turn 230 | -0.4% | -0.6% | |
+
+So the engine does not play faster. The saving is about 0.7 billion instructions however long the
+game is: there is less for the browser to compile, and it compiles at the start of a visit.
+
+What is lost is the wording of these crashes ("index out of bounds: the len is 3 but the index is
+5"). The page gives the engine's functions on the way there instead (`stoppedAt`, `beta/worker.js`),
+by number; the `functions.map` of the build, in the `civvis-wasm-symbols` artifact of the run that
+published it, has their names. A crash with words of its own (`panic!`, `expect`, an `Err`
+unwrapped) says them as before.
+
+Weighed and left: every crash without its message, and the places in the source out of the data
+too. That is 3.4% of the download and 4 to 5% of the work to turn 15, and no crash of the engine
+would say anything. `CIVVIS_ENGINE_CHECKS=0` publishes an engine with every message.
+
+A short game says nothing about a long one: to turn 110 this looked like an engine 1.2% faster.
+Take two lengths before saying what a saving is made of.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the
@@ -5449,6 +5739,240 @@ Three things were weighed:
   second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
 - What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.
 
+### An empty function is not a short one (2026-12-31)
+
+A game on the two parts had come to cost more than the same game on the engine whole, and a first visit
+plays all of its game on the parts. The engine published that day (`10742df8c`), to turn 110 in Node,
+instructions counted, seeds 7, 8 and 9; play is a process that plays the game three times less one that
+plays it once, halved, and the rest is the browser's compiling and the start:
+
+| against the engine whole | play | compiling and the start |
+|---|---:|---:|
+| the two parts, as published | +4.8, +4.4, +4.1% | +11.8, +12.5, +13.3% |
+| what stands in for a function made 50 bytes long | +0.3, +0.3, 0.0% | +1.7, +1.6, +2.3% |
+
+Chrome counts the functions of a module shorter than 50 bytes. At half of them or more it takes the
+module for one whose compiler opened up no calls, and opens up ten times as much itself; at a quarter or
+less it leaves that be (`BudgetScaleFactor` in V8's `src/wasm/inlining-tree.h`). In the engine they are
+23.5%. What stands in for a function that is in the other part was 3 to 20 bytes, and there are 22,000 of
+these in the first part: 66%. They are made up to 50 bytes with instructions that do nothing (`TINY`,
+`beta/engine_halves.mjs`), which leaves 4.7% in the first part and 19% in the second. To turn 230 (seed 7)
+a game with all its compiling was 6.0% over the engine whole and is 1.0%.
+
+- It costs 15 KB more to download in the first part and 13 KB in the second (0.5% and 0.7%), in brotli.
+- With Chrome's opening up of calls switched off (`--no-wasm-inlining`) the published parts were 1% over the
+  engine whole, in place of 8%. Leaving out the hints about rare branches changed nothing.
+- On a computer with processors to spare most of this is done beside the game. By the clock, four games
+  here told nothing: the same engine differed by more from one time to the next.
+- The count of 2026-12-25 above, "2.7 to 4.5% more engine time" with only ten turns' functions in the first
+  part, may have been this and not the functions: a smaller first part has more empty ones. Cut to the
+  openings' first 20 turns and the functions the long game calls 3,000 times, 2,824 KB in place of 3,250,
+  the parts took what the published ones took, within 0.2% (before this change, three seeds).
+- The engine itself has to stay under a quarter as well. It was 25.7% on 2026-12-26.
+
+### Three parts, and the page's own order (2026-12-31)
+
+The first part held what an opening calls in its first hundred turns, and a first visit waits for all of
+it. It is now what the first thirty call, and what a long game calls 3,000 times or more. A second part
+goes on to turn 100 and a third has the rest. Of the engine of `3f1bcea68`, in brotli:
+
+| | first | second | third | together |
+|---|---:|---:|---:|---:|
+| two parts | 3,222 KB | 1,721 KB | | 4,944 KB |
+| three parts | 2,869 KB | 431 KB | 1,756 KB | 5,057 KB |
+
+The front page of that build served from this Mac over one line that every file shares, this branch's
+page script, engine thread and parts against `main`'s by turns; Chrome, its processor held to a quarter
+except where it says otherwise. Each number is the middle of the visits:
+
+| the world plays | visits each | two parts | three parts |
+|---|---:|---:|---:|
+| 10 Mbit/s | 3 | 4.4 s | 4.0 s |
+| 5 Mbit/s | 4 | 8.3 s | 7.4 s |
+| 5 Mbit/s, processor at a seventh | 1 | 8.3 s | 7.6 s |
+| 1.6 Mbit/s | 1 | 22.7 s | 20.7 s |
+| 1.6 Mbit/s, processor at full speed | 1 | 23.5 s | 21.3 s |
+
+- A world opens at up to fifty turns a second. On the slowest line it is at turn 30 before the second part
+  is in, and waits there: 0.8 s with the processor at a quarter, 2.0 s at full speed. In that last visit
+  it was level with the two parts from turn 40 on, and no longer ahead. At 5 and 10 Mbit/s no visit waited.
+- That wait is a wait and no more. Before, a world that outran its part stopped the engine, and a new one
+  played every turn again when the rest was in. That is still what happens to anything else that is asked
+  too soon.
+- A game costs what it did. Against the engine whole, to turn 110 and measured as above, play is 0.4, 0.3
+  and 0.3% more and compiling and the start 2.4, 2.3 and 2.2%; to turn 230 (seed 7) all of it is 1.4%.
+- The parts are 2.3% more to download together than the two were, all of it behind a world that is playing.
+
+The count had asked for the whole world and the rules, where a page that draws its map from a file asks for
+the map's marks and the next turn. That mattered once: in the build of `10742df8c` two of the eight openings
+wanted a function of 25 bytes that the count had not seen, at turns 3 and 9, on every visit, and stood
+still until the second part was in (2.7 s at 5 Mbit/s). With the engine's memory stirred at random 13 of
+40 openings did, before turn 100. They were slow paths of the engine's allocator. The next build has none
+of these (it opens up more calls), and two things now keep it so: the count asks what the page asks, in
+its order, and a function under 50 bytes goes with the first part that calls it (`short`). Stirred again,
+eight times for each of the eight worlds, none of 64 stopped on the first part before turn 30, and none of
+64 on the first two before turn 100.
+
+### The code that runs, and no more (2026-12-31)
+
+A function that is called is not all run. Taken in the straight stretches that are run from end to end or
+not at all (690,178 of them in the engine of `3f1bcea68`), the openings run 28% of its code in their first
+thirty turns, and the functions they are in are over half. So the first part is cut inside functions now:
+where something was not run stands the one instruction that stops the engine. In brotli:
+
+| | first | second | third | fourth | together |
+|---|---:|---:|---:|---:|---:|
+| whole functions | 2,869 KB | 431 KB | 1,756 KB | | 5,057 KB |
+| the code that runs | 2,078 KB | 1,130 KB | 386 KB | 1,680 KB | 5,275 KB |
+
+Measured as above, on that build's front page over one shared line, by turns; Chrome at full speed except
+in the last row. Each number is the middle of the visits, from the press to a world that moves:
+
+| the world plays | visits each | whole functions | the code that runs |
+|---|---:|---:|---:|
+| 10 Mbit/s | 2 | 4.1 s | 3.3 s |
+| 5 Mbit/s | 3 | 8.0 s | 6.1 s |
+| 1.6 Mbit/s | 1 | 21.4 s | 16.8 s |
+| 5 Mbit/s, processor at a seventh | 2 | 7.6 s | 5.9 s |
+
+- **The second part is an engine, and the game goes over to it.** A function that had lacked something
+  would else be reached through a table for the rest of the game, by everything that calls it. Those are
+  the busiest: with functions swapped one by one a game to turn 181 was 15% more instructions than on the
+  engine whole. The second part is an engine of its own, on the memory, table and variables of the first.
+  Instructions in Node, whole games of two openings, against the engine whole:
+
+  | | whole functions | the code that runs | the same, all in from the start |
+  |---|---:|---:|---:|
+  | to turn 30 | -0.8, -0.9% | -29.2, -28.7% | |
+  | to the end (turns 181 and 194) | +1.4, +1.4% | +6.5, +5.7% | +2.1, +2.0% |
+
+  Less to compile makes the start cheaper. Later the browser makes its best code a second time, for the
+  part the game went over to, beside the game: the engine's own thread was 3 to 4% busier than on the
+  engine whole, with either cut. Going over late costs more, since the first part has its best code by
+  then: with a second change of engine at turn 100 the game was 13% more, with one at turn 10 3%.
+  Memory is 65 to 71 MB more at the end, most of it that code.
+- **The world keeps an even pace.** It opens at up to fifty turns a second, and the second part is larger
+  than it was: at 5 Mbit/s the world was at turn 30 in 0.6 s and then stood still for 2 s. `worker.js` knows
+  the pace of the line, and spreads the turns the world can still take over the time the next part needs
+  (`heldFor`). So it is at turn 30 when it would have been, and moves until then. Past turn 50 it is behind
+  what it was, by 1.5 s at turn 80 on 5 Mbit/s: there is more to download, and the turns are spread. A
+  computer too slow to run ahead is not held at all.
+- **What goes by the memory is all there.** Which code runs depends on the world, the same for every
+  visitor, and on the memory, which is not. With only what had been run, 6 of 96 openings in memories
+  stirred at random stopped before turn 30. All of them were the allocator (`src/pools.rs`): it is opened
+  up in thousands of places, and what each does when a list is empty is run at one visitor's and not at
+  the next. That code is known by the address it looks at, and is always kept, with every function that ran
+  otherwise in one of three memories. It is 17 KB. Of 480 openings of two builds then none stopped on the
+  first part before turn 30, none on the first two before turn 50, and none on three before turn 100.
+- **Nothing is downloaded twice.** The later parts are sent as differences from the ones before, in the
+  format of the engine's own (`beta/engine_delta.mjs`), lined up by the splitter, which knows where each
+  piece is from. The generic tool's difference was 730 KB larger. Putting them together is 10 ms.
+- **Pause and speed answer at once.** Until all the parts were in, a press on the clock (pause, speed, whose
+  eyes) wanted code no opening runs: its answer is the whole world, which the page asks for at no other time.
+  So every one of them stopped the engine and waited for the last part, up to 5 s on 5 Mbit/s, and so it was
+  with whole functions. Each opening is now counted with the clock pressed all along, two turns of six
+  through one civilization's eyes, and a function a press runs more of than the openings do is not cut. Of 160
+  presses, five kinds in the eight openings at turns 4, 14, 22 and 29, none stopped on the first part. It is
+  8 KB. What is behind the panels (`/pedia`, `/reasoning`, `/stat-sources` and the like) is in the second.
+- Closed: a stretch left out for every 8 bytes rather than 12 (13 KB less in the first part, 15 KB more in
+  all), and what a long game calls less often in the second part (12% larger, no quicker).
+
+### A visit back after an update (2026-12-31)
+
+A browser that holds the engine of the build before took the difference to this one, all of it, and then
+played: 2.03 MB between two builds of the front page six hours apart, where the first part a stranger plays on
+is 2.08 MB. A visit back waited as long as a first one.
+
+- It now takes the difference from the engine it holds to the first part, and plays; then the one from those two
+  to the rest, which is one engine on the memory of the first (`comesBack` in `beta/engine_halves.mjs`). The
+  splitter knows which of the engine's bytes each part has, and `make` where those lie in the older engine, so the
+  two are put together and nothing is searched for: 928 KB and 1,418 KB. Searched for they were 1,049 and 1,545.
+- When the world plays, by a real page over one line that everything shares, the older engine in its cache and
+  nothing else of the page (two visits each):
+
+  | line, processor | before | now |
+  |---|---|---|
+  | 5 Mbit/s | 6.0 s | 3.6 s |
+  | 10 Mbit/s | 3.3 s | 2.0 s |
+  | 5 Mbit/s, 1/7 | 5.8 s | 3.6 s |
+  | 50 Mbit/s, 1/7 | 2.1 s | 2.0 s |
+
+  Turn 30 comes no later than before (6.6 s after the visit began for 6.7, at 5 Mbit/s): until the rest is in the
+  turns are spread over the wait, as on a first visit.
+- The cost: 16% more to download from one front page to the next (2.35 MB for 2.03), and 547 KB for 351 where the
+  builds are one publish apart. The visit after the next finds the whole engine in the cache but no compiled code
+  beside it, since what ran was another module.
+- An engine of five days before is 3.9 MB away and gets no difference; its first part would be 1.68 MB for 2.08.
+
+### Ten turns' code, and then thirty's (2026-12-31)
+
+How much of the engine the openings run by a turn, in brotli: 1,611 KB by turn 5, 1,731 by turn 10, 1,977 by turn
+20 and 2,087 by turn 30. That is some 18 KB a turn, 0.03 s of 5 Mbit/s, where a watched turn takes 0.08 s. So
+the first part has ten turns' code, and a new second part brings what is wanted by turn 30 while those are
+played. (With the first cut to ten turns and nothing between, the world stood at 0.4 s a turn until all of the
+next was in.) There are five parts now:
+
+| | first | second | third | fourth | fifth | together |
+|---|---:|---:|---:|---:|---:|---:|
+| four parts | 2,087 KB | | 1,181 KB | 323 KB | 1,679 KB | 5,269 KB |
+| five parts | 1,736 KB | 442 KB | 1,203 KB | 323 KB | 1,680 KB | 5,384 KB |
+
+When the world plays, and turn 30, by a real page over one line that everything shares (two visits each):
+
+| line, processor | plays | turn 10 | turn 30 |
+|---|---|---|---|
+| 5 Mbit/s | 6.1 -> 5.3 s | 6.9 -> 6.2 s | 8.6 -> 8.9 s |
+| 10 Mbit/s | 3.3 -> 2.9 s | 3.7 -> 3.3 s | 4.5 -> 4.7 s |
+| 5 Mbit/s, 1/7 | 6.0 -> 5.2 s | 6.8 -> 6.0 s | 8.7 -> 8.4 s |
+| 100 Mbit/s | 0.8 -> 0.7 s | 1.1 -> 0.9 s | 1.5 -> 1.6 s |
+| 5 Mbit/s, an older engine held | 3.6 -> 3.1 s | 4.4 -> 4.1 s | 6.6 -> 7.0 s |
+| 10 Mbit/s, an older engine held | 2.0 -> 1.7 s | 2.4 -> 2.2 s | 3.5 -> 3.8 s |
+
+- A part that has been over is compiled for little: with the second put in the game takes 4% more instructions to
+  turn 30 on a fast line, and 11% more where it plays long on it. So the second is only put in if the third is not
+  expected within 0.3 s (`SOON` in `beta/worker.js`), and never when all of them are in the browser's cache.
+- What stands in for a function that is not there is copied too, where the part before has the same around it: the
+  second part is 442 KB for 521.
+- 384 openings in memories of another disorder, 96 on each number of parts: none stopped. Of the buttons a visitor
+  may press at turns 2 to 9 those that stop are the six that open a list or a page of numbers, as before. With a
+  press counted by the first ten turns only, another civilization's eyes stopped one world of eight at turn 8, so
+  what a press runs by turn 30 is in both (5 KB).
+
+### A visit back after days (2026-12-31)
+
+The front page has a new engine every six hours and carried differences from two or three: with its gaps, by which
+the next build wrote the old engine back out, one from the front page before was 3.7 MB of the 8 there are. So a
+visitor who came back after more than half a day waited as long as a stranger.
+
+- The difference from an older engine to the first part grows slowly with its age. The first part is 1,723 KB in
+  brotli; from the engines of that day's main branch it was
+
+  | the engine held is from | to the first part | all of this engine |
+  |---|---:|---:|
+  | 17 hours before | 890 KB | 2,553 KB |
+  | 24 hours | 901 KB | 2,591 KB |
+  | 48 hours | 1,046 KB | 3,049 KB |
+  | 72 hours | 1,095 KB | 3,265 KB |
+
+  So an engine past the budget now has the difference to the first part alone, and the visit goes on with the second
+  to the fifth part as a first visit does. That is one file in place of four, and as soon under way.
+- The older engines lie in the lane themselves in place of the gaps, twelve of the front page's and four of the test
+  lane's. They are 6 MB each and no page asks for them. A file that is the same as before is not uploaded again, and
+  the gaps were new with every build.
+- When the world plays, by a real page over one line that everything shares, the older engine in its cache and nothing
+  else of the page (two visits each, three on the last line):
+
+  | line, processor | engine held | before | now |
+  |---|---|---|---|
+  | 5 Mbit/s | 48 hours old | 5.3 s | 3.8 s |
+  | 10 Mbit/s | 72 hours old | 2.8 s | 2.2 s |
+  | 5 Mbit/s, 1/7 | 48 hours old | 5.2 s | 3.8 s |
+  | 100 Mbit/s | 48 hours old | 0.70 s | 0.64 s |
+  | 100 Mbit/s, 1/7 | 48 hours old | 2.0 s | 2.0 s |
+
+- Afterwards the browser has every part but the first, so that one is fetched for the next visit, 1.7 MB, where after
+  a whole difference it is the whole engine, 4.6 MB.
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
@@ -5586,3 +6110,45 @@ positions and sizes of the cards and figures after each turn.
 
 These are times for updating and laying out the masthead. The engine runs
 on a separate thread.
+
+## The rivals' turn is ready when the person ends theirs (2026-12-30)
+
+In a played game every rival moves when the person presses Next turn, and the
+person waited for all of them while the engine had stood idle until then. The
+page now plays that turn ahead. Once nothing is left to order, the engine is
+forked (`beta/worker.js`, "forks": a copy of its memory on another thread) and
+the fork ends the turn. If the person then ends it with the very request the
+fork was given, and has ordered nothing since, the fork's answer is the turn and
+the fork is the page's engine from there on. Otherwise the fork is dropped and
+the engine, which has not moved, plays the turn as before
+(`beta/shim.js`, "the next turn, played ahead").
+
+It reaches a seat played by hand in the Single player view (the AI Debugger with
+that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
+the seat's Civ AI plays as well: there a turn is played ahead once the person has
+stepped one. A phone, a computer that reports 4 GB or less and
+one with fewer than four threads do without: at turn 125 the engine held
+309 MB, and a fork is that much again until the turn is over.
+
+From pressing the button to the new turn drawn, in headless Chrome on a busy M5
+Max, the production engine of `bc1c9f9e19` under this page, a player who settles
+every question and then thinks for half a second or more:
+
+| turns | played ahead | `?turnahead=0`, two runs |
+|---|---:|---:|
+| 9 to 18, seed 21 | 41 ms | 57, 57 ms |
+| 91 to 97, seed 7 | 58 ms | 133, 138 ms |
+| 21 to 28, seed 21, Debugger view | 31 ms | 61, 49 ms |
+| 101 to 107, seed 7, Debugger view | 38 ms | 189, 172 ms |
+
+What is left is the page's own drawing. Asked of the shim alone, with nothing
+drawn, the wait at turns 96 to 107 fell from 87 ms to 1 ms.
+
+The turn is the same turn. On three seeds, 31 turns ended on the engine and on a
+copy of it gave the same answer and the same saved game, byte for byte. In the
+runs above the saved games of the arm that played ahead and of one that did not
+are equal in every field. The two runs without it differ from each other only in
+what the agent that opened the game for the test remembers of the person's own
+seat. Copying the memory kept the engine from other requests for 8 ms at turn
+40 and 27 ms at turn 125.
+`beta/turn_ahead_test.py` holds the page's half, over a toy engine.

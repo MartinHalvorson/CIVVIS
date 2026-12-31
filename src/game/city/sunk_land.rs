@@ -221,7 +221,7 @@ impl Game {
                 yields.add(row.for_land(land.was));
             }
         }
-        if bonuses.mother_russia {
+        if bonuses.empire.mother_russia {
             self.add_mother_russia_plot(city, land.pos, land.was, yields);
         }
         asked

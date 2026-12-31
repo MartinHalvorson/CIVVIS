@@ -1,13 +1,14 @@
-//! The two longest sources of a city's yields: its buildings and the trade
-//! routes it sends.
+//! The longest sources of a city's yields: its buildings and its trade routes.
 //!
 //! `city_yields_inner` adds up everything a city makes, one source after the
 //! next. Its buildings are read here, by what `tables.rs` holds about each,
-//! and its routes in `route_sender.rs`.
+//! the routes it sends in `route_sender.rs`, and those that reach it in
+//! `route_arrivals.rs`.
 
 use super::placed_districts::Seat;
 use super::*;
 
+mod route_arrivals;
 mod route_sender;
 mod tables;
 pub(crate) use tables::BuildingYieldTables;
@@ -127,6 +128,11 @@ impl Game {
             {
                 yields.science +=
                     self.empire_wonder_effect(city.owner, crate::name!("empire_shrine_science"));
+            }
+            // The league's Nuclear Program.
+            if *building == crate::name!("research_lab") {
+                yields.science +=
+                    self.tree_effect(city.owner, crate::name!("research_lab_science"));
             }
             // BBG adds two building yield rows per Harbor tier. The
             // separate two Power per active building stays in power.rs.

@@ -6,7 +6,7 @@
 > [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/); to play
 > against the resulting zero-cheat AI inside normal Civilization VI (no modded
 > units or balance changes, 100% offline, not an LLM), see
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/).
 
 ⚠ `ai_eval` was removed in #2351 (2026-08-23): the paired evaluator and its arm registry were retired in favour of the gene screen (`docs/GENE_SCREEN.md`). Every `ai_eval` command in this document is kept as the record of how a result was measured — it does not run against this tree.
 
@@ -6483,3 +6483,85 @@ change to the globe with `--workload site` or `--shape planet`.
 Built beside it and dropped: keeping the Trade Routes that lie far from a
 changed tile (#10248). It saved 0.05% on flat maps, 0.13% on the site's world
 and 0.30% on the gate's shape on a globe, for two hundred lines.
+
+## 2026-12-31: late turns, what paid in two days and what did not
+
+Turns 110 to 170 of four games, counted by callgrind on both sides of each change.
+Every change plays the same games: recorded decisions, and whole random games on
+flat maps and on the globe, line for line.
+
+| Change | Instructions |
+| --- | ---: |
+| a Trader's routes are looked for when the seat asks about them (#13356) | -2.34% |
+| what holds for a whole empire, tour or review is read once (#13388) | -1.81% |
+| a seat asks only for what it uses (#13384) | -1.75% |
+| a rival's kept numbers outlive a deal, an ally's cards and a missionary (#13311) | -1.43% |
+| dear questions are asked only where the answer is read (#13247) | -1.60% |
+| a card that pays Amenities reads again only the cities whose mood it moves (#13240) | -1.1% |
+| six small savings that look something up once (#13323) | -1.09% |
+| a raider's reach on a globe, an army's strength, Faith's list, units in sight (#13375) | -1.06% |
+| a Trader is bought in the cheapest safe city, a route shows its own way (#13363) | -1.01% |
+| which cities a regional building reaches is measured once (#13289) | -0.61% |
+| a Settler near home and a soldier after a civilian ask the cheap question first (#13238) | -0.56% |
+| whether a land road exists is asked of the kept land areas first (#13245) | -0.54% |
+| ground without a way out is searched once, a unit's two strengths come from one question (#13433) | -0.53% |
+| what an empire's government and Wonders give is asked once (#13273) | -0.53% |
+| a view changes in place when a city is founded or captured (#13228) | -0.5% |
+| demand for Power reads only the buildings that need some (#13235) | -0.47% |
+| what a city's citizens can work is kept until its ground changes (#13412) | -0.44% |
+| a gun's way to its post is searched toward the post (#13224) | -0.43% |
+| war first, saved work, kept tables: three small questions (#13300) | -0.40% |
+| what a turn has seen is written down from new ground alone (#13404) | -0.30% |
+
+A shared sort that compares through one indirect call instead of three (#13298) shows
+only in WebAssembly: 1.27% to 0.70% of a late turn in the browser.
+
+### Where they were
+
+- A condition on the whole world that turned a fast path off: one open deal, one
+  ally, one Emergency anywhere.
+- A dear question asked before the cheap one that settles it.
+- The stamp of a kept answer that holds more than the answer reads.
+- Work that does not change inside a loop, done again for each item.
+- An answer prepared for every item though few are asked about: a Trader's routes
+  from every city, a price for every policy card. Keep the board the question was
+  about (a copy costs about 30,000 instructions, and one copy of every city if the
+  real board's cities change while it is held) and answer from it when asked.
+- A whole family of actions listed to use one kind of them.
+- A row of numbers copied where a pointer to it was meant: `let mut row = match ...
+  { Some(kept) => Cow::Borrowed(kept), ... }` moves the whole `Cow`, as large as
+  the row, out of the variable again.
+
+⚠ A `Game` is about 7,700 bytes. Past 8,192 the C library copies with `rep movsb`,
+which callgrind counts byte by byte: a field that takes the struct over that line
+looks like a loss of its own. Keep new tables behind a pointer.
+
+### Counted and left out
+
+The first two were built and played the same; the others were only counted.
+
+- Regional buildings in each city's stamp instead of the empire's (#13319): +0.09%,
+  and +1.13% with what holds at a turn's start taken over. Filling the rates a view
+  lends costs about 190,000 instructions each time, and it was filled more often.
+- A far mountain keeps what a view knows of its rivals (#13314): +0.02%. All the
+  times a view forgets its rivals come to 0.4% at most, before the check.
+- Skipping a policy card's second reading where only Housing or Amenities move:
+  about 6,000 of 26,000 come out the same, and proving which costs the reading.
+- What stands around a district, kept and compared with the ground before each use
+  (#13399): -0.08%. The six neighbours were counted 418,017 times instead of
+  1,029,370, but finding and comparing a kept answer costs about 700 instructions,
+  nearly what the count costs.
+- Whole roads kept for any board where the ground, the rules and the unit are the same:
+  4,102 of 58,739 searches, but only 4% of the tiles looked at. Searches that find
+  nothing look at 12% of them, and closed ground is what is kept now (#13433).
+
+⚠ A kept answer that is compared before each use pays only if it is dear and seldom
+thrown out. The list of tiles a city can work (#13412) cost 0.46% at first and saves
+0.44% now, with the same tiles kept. A seat's view has a `Rules` object of its own, so
+one list for view and board was thrown out by each in turn. And what an owner has learned
+differs between them, though it seldom changes what a tile pays: compare what is paid.
+
+⚠ How often a kept answer is thrown out for one reason is not what that reason costs.
+Most cities thrown out by an ally's rank change for another reason too: sparing 16% of
+them spared 0.5% of the calls. Count a change first and prove its play after: the first
+two above were proven the same before the count closed them.

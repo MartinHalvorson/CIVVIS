@@ -19,13 +19,27 @@ const SHOOTERS: [&str; 5] = [
     "field_cannon",
     "machine_gun",
 ];
+/// The shooters who must stand beside what they shoot.
+const SHORT_SHOOTERS: [&str; 3] = ["slinger", "saka_horse_archer", "crouching_tiger"];
+
+/// The shooters who reach as far as Civ VI says this one does (`Unit:GetRange`).
+///
+/// Anansi has a Range of 1 and stood here as a Field Cannon, who has 2: his rival
+/// aimed him from two tiles away and Civ VI refused each of his shots.
+fn shooters_at(range: Option<i32>) -> &'static [&'static str] {
+    if range == Some(1) {
+        &SHORT_SHOOTERS
+    } else {
+        &SHOOTERS
+    }
+}
 
 /// The soldiers of a promotion class, from the first on, covering Heroes &
 /// Legends as well as modded combat units across all military branches.
-fn line_of(class: &str) -> &'static [&'static str] {
+fn line_of(class: &str, range: Option<i32>) -> &'static [&'static str] {
     match class {
         "PROMOTION_CLASS_MELEE" => &FOOT,
-        "PROMOTION_CLASS_RANGED" => &SHOOTERS,
+        "PROMOTION_CLASS_RANGED" => shooters_at(range),
         "PROMOTION_CLASS_ANTI_CAVALRY" => &[
             "spearman",
             "pikeman",
@@ -72,8 +86,9 @@ pub(super) fn of_class(
     class: &str,
     combat: f64,
     ranged: f64,
+    range: Option<i32>,
 ) -> Option<&'static str> {
-    nearest(rules, line_of(class), combat, ranged)
+    nearest(rules, line_of(class, range), combat, ranged)
 }
 
 /// The soldier nearest in strength to one that neither its name, nor the unit it
@@ -87,8 +102,17 @@ pub(super) fn of_class(
 /// that stands in for it changes with the game.
 ///
 /// `None` for a unit that does not fight.
-pub(super) fn by_strength(rules: &Rules, combat: f64, ranged: f64) -> Option<&'static str> {
-    let line: &[&'static str] = if ranged > 0.0 { &SHOOTERS } else { &FOOT };
+pub(super) fn by_strength(
+    rules: &Rules,
+    combat: f64,
+    ranged: f64,
+    range: Option<i32>,
+) -> Option<&'static str> {
+    let line: &[&'static str] = if ranged > 0.0 {
+        shooters_at(range)
+    } else {
+        &FOOT
+    };
     nearest(rules, line, combat, ranged)
 }
 

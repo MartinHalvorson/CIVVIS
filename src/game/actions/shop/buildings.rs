@@ -33,6 +33,18 @@ fn family_of(game: &Game, spec: &BuildingSpec) -> Option<Name> {
 }
 
 impl Shop<'_, '_> {
+    /// [`Game::building_purchase_cost`] in Gold, for a caller that asks one city about many
+    /// buildings.
+    pub(crate) fn gold_price_unless_ordered(&self, building: Name) -> Option<f64> {
+        let is_ordered = (self.city.queue.iter()).any(
+            |item| matches!(item, Item::Building { building: ordered } if *ordered == building),
+        );
+        if is_ordered {
+            return None;
+        }
+        self.building_price(building, Currency::Gold)
+    }
+
     /// What the city asks for the building now, whether or not its owner has that much.
     /// `None` where it does not sell it for this currency.
     pub(in crate::game::actions) fn building_price(
@@ -204,15 +216,27 @@ impl Shop<'_, '_> {
         currency: Currency,
         purchases: &mut Vec<Action>,
     ) {
-        for &building in self.building_candidates() {
+        let sells = |&building: &Name| {
             let price = self.building_price(building, currency);
-            if price.is_some_and(|price| self.is_affordable(price, currency)) {
-                purchases.push(Action::BuyBuilding {
-                    city: self.cid,
-                    building,
-                    currency: currency.name().to_string(),
-                });
-            }
+            price.is_some_and(|price| self.is_affordable(price, currency))
+        };
+        let buy = |building| Action::BuyBuilding {
+            city: self.cid,
+            building,
+            currency: currency.name().to_string(),
+        };
+        // Faith buys few buildings, and most cities have none of those left. Without
+        // the city's list at hand, ask that before what it could build.
+        if currency == Currency::Faith
+            && self.building_candidates.get().is_none()
+            && self.host_offers("building:").is_none()
+        {
+            let few = (self.menu)
+                .buildings_among(|building, spec| self.takes_faith_for_building(building, spec));
+            purchases.extend(few.filter(sells).map(buy));
+        } else {
+            let listed = self.building_candidates().iter().copied();
+            purchases.extend(listed.filter(sells).map(buy));
         }
     }
 }

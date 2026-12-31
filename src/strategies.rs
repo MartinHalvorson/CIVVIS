@@ -116,6 +116,9 @@ pub enum OwnPlan {
     /// Peace, a war for cities, then a sprint to the count
     /// (`AdvancedAi::play_for_points`).
     Points,
+    /// No friendship or alliance that would outlast the peace it wants
+    /// (`AdvancedAi::plan_wars_around_pacts`).
+    Conquest,
 }
 
 /// The controller a strategy is built on.
@@ -268,7 +271,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Builds an army early and comes for your capital.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Domination),
-        plan: OwnPlan::Ordinary,
+        plan: OwnPlan::Conquest,
         genes: &[],
         aliases: &[],
     },
@@ -323,7 +326,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         id: "tally",
         handle: "RunUpTheScore",
         tilt: "Score",
-        blurb: "Plays for the highest score at the turn limit. If only Score can win, it also takes a neighbour's cities.",
+        blurb: "Runs up the score first, then goes for Science. If only Score can win, it takes a neighbour's cities instead.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Score),
         plan: OwnPlan::Points,
@@ -397,10 +400,10 @@ pub const ROSTER: &[PlayerStrategy] = &[
 /// not offer them, and the watched table does not deal them, because the mod's
 /// civvis.ai lineup has to seat the players the website seats.
 ///
-/// `tally` waits here for a reason to go to players. With every victory open
-/// almost no game is settled on score: 4 of 3,000 of the standard tables of the
-/// batch of 2026-12-30, where a Score seat won 4.7% and the average seat 16.7%
-/// (`docs/gene_screens/2026-12-30-*.json`, `by_table`).
+/// `tally` waits here for the Steam mod, which has to offer it on the day the
+/// watched table deals it. Until 2026-12-31 it was kept from players: almost no
+/// game with every victory open is settled on score, and it won 3 to 5 of 100.
+/// It now turns to a victory in time and wins its share.
 pub const BY_NAME_ONLY: &[&str] = &["tally"];
 
 impl PlayerStrategy {
@@ -606,6 +609,7 @@ impl Named<'_> {
             OwnPlan::Ordinary => {}
             OwnPlan::IndustryFirst => ai.play_industry_first(),
             OwnPlan::Points => ai.play_for_points(),
+            OwnPlan::Conquest => ai.plan_wars_around_pacts(),
         }
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -953,7 +957,7 @@ fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
         row.chassis == Chassis::Deployment
             && row.target == target
             && row.genes.is_empty()
-            && row.plan == OwnPlan::Ordinary
+            && matches!(row.plan, OwnPlan::Ordinary | OwnPlan::Conquest)
     })
 }
 
@@ -1669,6 +1673,25 @@ mod tests {
         assert!(!held.contains("forward"));
     }
 
+    /// SiegeTheDay alone plans its wars around its pacts, on the deployment genome.
+    #[test]
+    fn only_siege_the_day_plans_its_wars_around_its_pacts() {
+        for row in ROSTER {
+            assert_eq!(
+                row.plan == OwnPlan::Conquest,
+                row.id == "siege",
+                "{}",
+                row.id
+            );
+        }
+        assert!(planner_named("siege").unwrap().0.has_war_pact_plan());
+        assert!(!planner_named("jack@domination")
+            .unwrap()
+            .0
+            .has_war_pact_plan());
+        assert_eq!(genes_on("siege").unwrap().1, genes_on("jack").unwrap().1);
+    }
+
     /// RunUpTheScore plays for Score on a plan of its own, with the deployment
     /// genome as it is, and no watched table deals it, rated or not.
     #[test]
@@ -1885,7 +1908,7 @@ mod tests {
             .filter(|row| {
                 row.chassis == Chassis::Deployment
                     && row.genes.is_empty()
-                    && row.plan == OwnPlan::Ordinary
+                    && matches!(row.plan, OwnPlan::Ordinary | OwnPlan::Conquest)
                     && !row.by_name_only()
             })
             .map(|row| row.id)

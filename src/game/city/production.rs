@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::ops::Bound;
 
 /// `Districts.Cost` of `DISTRICT_CITY_CENTER`, before the game speed.
 const CITY_CENTER_REPAIR: f64 = 54.0;
@@ -108,13 +109,12 @@ impl Game {
                 .copied()
                 .unwrap_or(0)
                 .max(counters.get("purchased:rock_band").copied().unwrap_or(0)),
-            other => counters
-                .get(&format!("trained:{other}"))
-                .copied()
-                .unwrap_or(0),
+            other => {
+                with_joined(["trained:", other], |key| counters.get(key).copied()).unwrap_or(0)
+            }
         };
         // The game counts a unit given to a city with those trained and bought.
-        let given = counters.get(&format!("given:{unit}")).copied().unwrap_or(0);
+        let given = with_joined(["given:", unit], |key| counters.get(key).copied()).unwrap_or(0);
         copies.max(0) + given
     }
 
@@ -389,20 +389,30 @@ impl Game {
     /// under any plot counts. Every other item's work is keyed exactly.
     pub(crate) fn saved_item_progress(city: &City, item: &Item) -> f64 {
         match item {
-            Item::Wonder { wonder, .. } => {
-                let prefix = format!("wonder:{wonder}:");
-                city.production_progress
-                    .range(prefix.clone()..)
-                    .take_while(|(key, _)| key.starts_with(&prefix))
-                    .map(|(_, work)| *work)
-                    .sum()
+            Item::Wonder { wonder, .. } => Self::saved_wonder_rows(city, *wonder).sum(),
+            _ if city.production_progress.is_empty() => 0.0,
+            _ => {
+                let saved = |key: &str| city.production_progress.get(key).copied();
+                Self::with_item_progress_key(item, saved).unwrap_or(0.0)
             }
-            _ => city
-                .production_progress
-                .get(&Self::item_progress_key(item))
-                .copied()
-                .unwrap_or(0.0),
         }
+    }
+
+    /// The work saved for `wonder` on each plot it was begun on, in the order of the rows. A
+    /// city keeps a few rows at most and seldom one of a Wonder, so they are looked through
+    /// before any row's name is written out.
+    pub(in crate::game) fn saved_wonder_rows(
+        city: &City,
+        wonder: Name,
+    ) -> impl Iterator<Item = f64> + '_ {
+        let from = (Bound::Included("wonder:"), Bound::Unbounded);
+        let rows = city.production_progress.range::<str, _>(from);
+        rows.map_while(|(row, work)| Some((row.strip_prefix("wonder:")?, *work)))
+            .filter(move |(row, _)| {
+                let plot = row.strip_prefix(wonder.as_str());
+                plot.is_some_and(|plot| plot.starts_with(':'))
+            })
+            .map(|(_, work)| work)
     }
 
     /// Remove and return [`Game::saved_item_progress`]: the work `item`
@@ -609,6 +619,23 @@ impl Game {
             || self.host_buildable.contains_key(&cid)
     }
 
+    /// The league's Ikanda takes off more with each of four civics.
+    fn league_corps_discount(&self, city: &City) -> f64 {
+        let each = self.city_district_effect(city, "corps_army_discount_civic_pct");
+        if each == 0.0 {
+            return 0.0;
+        }
+        let civics = &self.players[city.owner].civics;
+        let named = [
+            crate::name!("mercenaries"),
+            crate::name!("nationalism"),
+            crate::name!("mobilization"),
+            crate::name!("ideology"),
+        ];
+        let known = named.iter().filter(|civic| civics.contains(*civic)).count();
+        each * known as f64
+    }
+
     pub(in crate::game) fn formation_discount_pct(&self, city: &City, naval: bool) -> f64 {
         // MODIFIER_CITY_CORPS_ARMY_ADJUST_DISCOUNT applies by domain.
         if naval {
@@ -616,6 +643,7 @@ impl Game {
         } else {
             self.city_building_effect(city, crate::name!("corps_army_production_pct"))
                 + self.city_district_effect(city, "corps_army_discount_pct")
+                + self.league_corps_discount(city)
                 // RHAI v5's AI-only Corps/Army discount, a player attachment.
                 + self.policy_effect(city.owner, crate::name!("player_corps_army_discount_pct"))
         }

@@ -568,6 +568,42 @@ fn a_warship_reaches_the_embarked_unit_and_not_the_shore() {
     assert_eq!(ai.religious_unit_evades_raiders(&mut g, 0, apostle), None);
 }
 
+/// The Barbarians' ships are this rule's to read, and were read by neither
+/// until 2026-12-31.
+#[test]
+fn a_barbarian_ship_reaches_the_embarked_unit_and_not_the_shore() {
+    let (mut g, _, _, _) = field();
+    g.barb_pid = Some(1);
+    for x in 20..=26 {
+        g.map.tiles.get_mut(&(x, 8)).unwrap().terrain = crate::name!("coast");
+    }
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    let ashore = spawn(&mut g, "apostle", 0, (19, 8), 100, 3);
+    let ship = g.spawn_unit("galley", 1, (21, 8));
+    let ai = home_alive();
+    assert!(
+        ai.condemners_near(&g, 0, ashore).is_empty(),
+        "the rule on soldiers at war leaves the Barbarians out"
+    );
+    assert_eq!(ai.religious_raider_threats(&g, 0).len(), 1);
+    assert_eq!(
+        ai.religious_unit_evades_raiders(&mut g, 0, ashore),
+        None,
+        "a unit on the shore is out of a ship's reach"
+    );
+    let afloat = spawn(&mut g, "apostle", 0, (20, 8), 100, 3);
+    assert!(soldier_reach(&g, ship).contains(&(20, 8)));
+    assert_eq!(
+        ai.religious_unit_evades_raiders(&mut g, 0, afloat),
+        Some(true)
+    );
+    let threats = ai.religious_raider_threats(&g, 0);
+    assert!(
+        !AdvancedAi::religious_tile_in_reach(&g, 0, g.units[&afloat].pos, &threats),
+        "the Apostle ends where the ship cannot sail onto it"
+    );
+}
+
 #[test]
 fn a_soldier_at_peace_is_no_threat() {
     let (mut g, _, _, _) = field();
@@ -576,6 +612,30 @@ fn a_soldier_at_peace_is_no_threat() {
     let ai = home_alive();
     assert!(ai.condemners_near(&g, 0, apostle).is_empty());
     assert_eq!(ai.religious_unit_evades_raiders(&mut g, 0, apostle), None);
+}
+
+/// Only soldiers of a player at war count, whoever else stands as near.
+#[test]
+fn soldiers_are_looked_for_among_players_at_war() {
+    let (mut g, _, _, _) = field();
+    let apostle = spawn(&mut g, "apostle", 0, (20, 8), 100, 3);
+    let near = g.spawn_unit("warrior", 1, (21, 8));
+    g.spawn_unit("missionary", 1, (20, 9));
+    if let Some(barbarians) = g.barb_pid {
+        g.spawn_unit("warrior", barbarians, (19, 8));
+    }
+    let ai = home_alive();
+    let found = |g: &Game| -> Vec<Vec<Pos>> {
+        let near = ai.condemners_of(g, 0, apostle, false).into_iter();
+        near.map(|threat| threat.capture_tiles).collect()
+    };
+    assert!(found(&g).is_empty());
+    g.at_war.insert((0, 1));
+    let reach = soldier_reach(&g, near);
+    assert_eq!(found(&g), [reach.clone()]);
+    // With the answer about wars kept for a while, and without.
+    let _memo = g.query_memo();
+    assert_eq!(found(&g), [reach]);
 }
 
 #[test]

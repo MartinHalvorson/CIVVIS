@@ -329,6 +329,13 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
   const asking = (address) => {
     const request = new Request("https://civvis.ai" + address, init);
     if (accepts) Object.defineProperty(request, "cf", { value: { clientAcceptEncoding: accepts } });
+    // As the edge hands on a request that names no encoding: with one of its
+    // own in the header, and no word that the header is not the visitor's.
+    if (accepts === "") {
+      const get = request.headers.get.bind(request.headers);
+      Object.defineProperty(request, "cf", { value: { colo: "MSP" } });
+      Object.defineProperty(request.headers, "get", { value: (name) => /^accept-encoding$/i.test(name) ? "br, gzip" : get(name) });
+    }
     return request;
   };
   const count = { lists: 0 };
@@ -658,7 +665,7 @@ def brotli_copies(hit: Hit, check) -> None:
     check("and its renderer",
           renderer["body"] == "asset:/assets/app.js.br" and renderer["contentEncoding"] == "br",
           f"got {renderer['body']!r} {renderer['contentEncoding']!r}")
-    # Its two parts (beta/engine_halves.mjs), by names of their own.
+    # Its parts (beta/engine_halves.mjs), by names of their own.
     for part in ("/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-halves/0123456789abcdef.wasm"):
         packed = hit(path=part + V, accepts="gzip, br", compressed=True)
         check(f"{part} is served from its brotli copy",
@@ -682,9 +689,9 @@ def what_the_edge_may_keep(hit: Hit, check) -> None:
     own = "private, max-age=31536000, immutable"
     for path in ("/assets/app.js", "/test/shim.js", "/test/assets/openings/123.json.gz", "/civvis.wasm",
                  "/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-deltas/abc.bin.gz"):
-        for accepts in ("gzip", "identity", None):
+        for accepts in ("gzip", "identity", "", None):
             got = hit(path=path + V, accepts=accepts, compressed=True)
-            check(f"{path} to a request for {accepts or 'no encoding'} is its asker's to keep",
+            check(f"{path} to a request for {accepts or 'no encoding'}{' at the edge' if accepts == '' else ''} is its asker's to keep",
                   got["status"] == 200 and got["contentEncoding"] != "br" and got["cacheControl"] == own,
                   f"got {got['status']} {got['contentEncoding']!r} {got['cacheControl']!r}")
         got = hit(path=path + V, accepts="gzip, deflate, br, zstd", compressed=True)

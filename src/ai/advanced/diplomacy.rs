@@ -15,6 +15,7 @@ use super::*;
 use crate::game::EmergencyProposal;
 
 mod closing_ballot;
+mod envoy_risk;
 mod home_front_truce;
 mod host_world_leader;
 mod live_world_leader;
@@ -935,6 +936,7 @@ impl AdvancedAi {
                         // within thirty turns that did not ally. Never off.
                         && !self.alliance_refusal_barred(g, pid, other.id)
                         && !self.only_opposing_team(g, pid, other.id)
+                        && !self.war_comes_before_a_pact_ends(g, pid, other.id)
                         // `faith-war-at-match-point-2`: nor a founder whose faith
                         // threatens our religious veto. Never off.
                         && !self.faith_war_v2_bars_pact(g, pid, other.id)
@@ -2223,12 +2225,13 @@ impl AdvancedAi {
         let liquidity_reserve = self.banked_envoy_liquidity_reserve(g, pid);
         let mut placed = 0usize;
         let budget = self.envoy_order_budget.unwrap_or(usize::MAX);
+        let exposed = envoy_risk::exposed(g, pid, self.envoy_order_budget);
         while g.players[pid].envoys_free > 0 && placed < budget {
             let target = g
                 .players
                 .iter()
                 .filter(|minor| g.can_send_envoy(pid, minor.id))
-                .map(|minor| {
+                .filter_map(|minor| {
                     let mine = g.envoys_at(pid, minor.id);
                     let rival = g
                         .players
@@ -2237,6 +2240,11 @@ impl AdvancedAi {
                         .map(|p| g.envoys_at(p.id, minor.id))
                         .max()
                         .unwrap_or(0);
+                    if exposed.contains(&minor.id)
+                        && !envoy_risk::can_protect(g, pid, minor.id, rival, budget - placed)
+                    {
+                        return None;
+                    }
                     let needed = (3_i64.max(rival + 1) - mine).max(1);
                     let kind = g.cs_type(&minor.civ);
                     let alignment = match (strategy, kind) {
@@ -2394,12 +2402,12 @@ impl AdvancedAi {
                         score
                     };
                     let score = self.x_envoy_score(g, pid, minor.id, score);
-                    (
+                    Some((
                         score,
                         std::cmp::Reverse(needed),
                         std::cmp::Reverse(minor.id),
                         minor.id,
-                    )
+                    ))
                 })
                 .max()
                 .map(|(score, _, _, id)| (id, score));

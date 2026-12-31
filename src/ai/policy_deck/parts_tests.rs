@@ -119,6 +119,31 @@ fn a_percentage_on_the_empire_reads_the_same_by_parts() {
     every_card_reads_the_same_by_parts(game);
 }
 
+/// Heritage Tourism makes a painting draw as much as a song, so the slots for
+/// any work take the paintings first, in every city that has such slots.
+#[test]
+fn a_card_that_moves_great_works_reads_the_same_by_parts() {
+    let mut game = empire();
+    let museum = *game.player_city_ids(0).last().unwrap();
+    let city = game.cities.get_mut(&museum).unwrap();
+    city.buildings.push(crate::name!("national_history_museum"));
+    for number in 0..4 {
+        game.grant_great_work(0, "art", 3, &format!("painter {number}"));
+        game.grant_great_work(0, "music", 5, &format!("composer {number}"));
+    }
+    game.board_written();
+    let mut hung = game.clone();
+    hung.players[0]
+        .policies
+        .insert(crate::name!("heritage_tourism"));
+    hung.board_written();
+    for cid in [game.player_city_ids(0)[0], museum] {
+        let (before, after) = (game.city_yields(cid), hung.city_yields(cid));
+        assert_ne!(before.culture, after.culture, "city {cid}");
+    }
+    every_card_reads_the_same_by_parts(game);
+}
+
 fn every_card_reads_the_same_by_parts(mut game: Game) {
     let weights = Weights {
         policy_deck: PolicyDeck::Live,

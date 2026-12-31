@@ -48,8 +48,6 @@ NOTHING = 48  # an empty answer, for `civvis_last_panic`
 REQUEST = 1024  # where a request is written
 STOPS_ON = 600  # a request longer than this stops the toy, as an error stops the engine
 TEXT = b'{"n":0,"l":0}'
-N_AT = ANSWER + 4 + TEXT.index(b"0")
-L_AT = ANSWER + 4 + TEXT.rindex(b"0")
 
 
 def leb(value: int) -> bytes:
@@ -75,8 +73,13 @@ def sleb(value: int) -> bytes:
             return bytes(out)
 
 
-def toy_engine() -> bytes:
-    """The toy module: the engine's five exports over one counter."""
+def toy_engine(text: bytes = TEXT) -> bytes:
+    """The toy module: the engine's five exports over one counter.
+
+    `text` is what it answers with, the count written over the first 0 in it
+    and the request's length over the last.
+    """
+    n_at, l_at = ANSWER + 4 + text.index(b"0"), ANSWER + 4 + text.rindex(b"0")
     const = lambda value: b"\x41" + sleb(value)  # noqa: E731
     load, store, store8 = b"\x28\x02\x00", b"\x36\x02\x00", b"\x3a\x00\x00"
     add, rem_u, drop, end = b"\x6a", b"\x70", b"\x1a", b"\x0b"
@@ -87,8 +90,8 @@ def toy_engine() -> bytes:
         # civvis_request(ptr, len) -> ptr
         b"\x20\x01" + const(STOPS_ON) + b"\x4b\x04\x40\x00\x0b"
         + const(COUNT) + const(COUNT) + load + const(1) + add + store
-        + const(N_AT) + const(COUNT) + load + digit + store8
-        + const(L_AT) + b"\x20\x01" + digit + store8
+        + const(n_at) + const(COUNT) + load + digit + store8
+        + const(l_at) + b"\x20\x01" + digit + store8
         + const(1) + b"\x40\x00" + drop
         + const(ANSWER) + end,
         # civvis_free(ptr, len)
@@ -113,7 +116,7 @@ def toy_engine() -> bytes:
         name("civvis_free") + b"\x00\x02",
         name("civvis_last_panic") + b"\x00\x03",
     ])
-    held = len(TEXT).to_bytes(4, "little") + TEXT
+    held = len(text).to_bytes(4, "little") + text
     return (
         b"\x00asm\x01\x00\x00\x00"
         + section(1, types)

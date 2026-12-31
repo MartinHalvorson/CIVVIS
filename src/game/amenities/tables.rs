@@ -113,6 +113,9 @@ pub(in crate::game) struct WonderEntry {
     pub(super) regional_amenity: f64,
     pub(super) regional_faith: f64,
     pub(super) regional_faith_range: i32,
+    /// To each of its owner's cities this near, its own included.
+    pub(in crate::game) regional_housing: f64,
+    pub(in crate::game) regional_housing_range: i32,
 }
 
 pub(in crate::game) struct AmenityRuleTables {
@@ -377,6 +380,9 @@ fn wonders(rules: &Rules) -> SpecMap<WonderEntry> {
             regional_amenity: spec.amenity,
             regional_faith: worth(&spec.effects, names.regional_faith),
             regional_faith_range: worth(&spec.effects, names.regional_faith_range) as i32,
+            regional_housing: worth(&spec.effects, crate::name!("regional_housing")),
+            regional_housing_range: worth(&spec.effects, crate::name!("regional_housing_range"))
+                as i32,
         };
         (wonder, row)
     });

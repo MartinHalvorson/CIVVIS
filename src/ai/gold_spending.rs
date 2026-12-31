@@ -11,6 +11,7 @@
 //! method of `ai` had; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::{Buyer, Shop};
 
 impl BasicAi {
     pub(super) fn buy_gold_unit(
@@ -138,6 +139,11 @@ impl BasicAi {
                         None => true,
                     };
                     if !matches_role {
+                        continue;
+                    }
+                    // A weaker one than the best so far is not bought at any
+                    // price, and the price is the dear question.
+                    if best.is_some_and(|(strongest, ..)| power <= strongest - 1e-9) {
                         continue;
                     }
                     // Current controllers budget the actual purchase quote.
@@ -302,15 +308,17 @@ impl BasicAi {
             })
             .collect();
         let mut best: Option<(f64, f64, f64, Name, u32)> = None;
+        let buyer = Buyer::of(g, pid);
         for cid in city_ids {
+            let Some(shop) = Shop::of(&buyer, *cid) else {
+                continue;
+            };
             let city = &g.cities[cid];
             let housing_need = (city.pop as f64 + 2.0 - g.city_housing(city)).max(0.0);
             let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
             for &(building, spec, available, is_granary) in &candidates {
-                if city.buildings.contains(&building) {
-                    continue;
-                }
-                let Some(price) = g.building_purchase_cost(pid, *cid, &building, "gold") else {
+                // Nothing the city has already, or has on order, has a price.
+                let Some(price) = shop.gold_price_unless_ordered(building) else {
                     continue;
                 };
                 if price > available + 1e-9 {

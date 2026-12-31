@@ -38,13 +38,15 @@ impl Game {
         &self,
         pid: usize,
     ) -> GreatPersonBuildingYields {
-        let given = |counter| self.great_person_bonus(pid, counter) as i16;
+        let tallies = self.players[pid].counters.gp_building_yield_rules();
+        let [library_science, university_science, research_lab_science, workshop_culture, factory_production] =
+            tallies.map(|given| given as f64 as i16);
         GreatPersonBuildingYields {
-            library_science: given("great_person:library_science"),
-            university_science: given("great_person:university_science"),
-            research_lab_science: given("great_person:research_lab_science"),
-            workshop_culture: given("great_person:workshop_culture"),
-            factory_production: given("great_person:factory_production"),
+            library_science,
+            university_science,
+            research_lab_science,
+            workshop_culture,
+            factory_production,
         }
     }
 
@@ -67,10 +69,19 @@ impl Game {
                 Some(false) => self.players[pid].civic_overflow += amount,
             }
         }
-        let sites = effect("science_per_adjacent_mountain") * self.best_mountain_view(pid) as f64
-            + effect("science_per_rainforest") * self.best_rainforest_view(pid) as f64
-            + effect("science_per_natural_wonder") * self.best_natural_wonder_view(pid) as f64
-            + effect("science_per_artifact") * self.artifacts_held(pid) as f64;
+        // Few people are paid for what stands anywhere, and a view is a search of the whole map.
+        let paid = |key: &str, count: fn(&Self, usize) -> usize| {
+            let each = effect(key);
+            if each == 0.0 {
+                0.0
+            } else {
+                each * count(self, pid) as f64
+            }
+        };
+        let sites = paid("science_per_adjacent_mountain", Self::best_mountain_view)
+            + paid("science_per_rainforest", Self::best_rainforest_view)
+            + paid("science_per_natural_wonder", Self::best_natural_wonder_view)
+            + paid("science_per_artifact", Self::artifacts_held);
         self.players[pid].research_overflow += self.game_speed.scale(sites);
         for _ in 0..effect("relics") as usize {
             self.grant_great_work(pid, "relic", spec.era, &spec.name);
@@ -306,7 +317,7 @@ impl Game {
             cities
                 .iter()
                 .map(|city| &self.cities[city].keepsakes)
-                .filter(|kept| !kept.is_empty())
+                .filter(|kept| kept.may_keep_luxuries())
                 .flat_map(CityKeepsakes::luxuries)
                 .collect()
         })

@@ -254,3 +254,68 @@ fn a_game_somebody_plays_is_the_debuggers_to_walk() {
         assert!(!moved);
     }
 }
+
+fn preview(session: &mut Session, turns: u32) -> Value {
+    let mut state = json!({});
+    session.add_unit_paths(&format!("/state?paths={turns}"), &mut state);
+    state
+}
+
+#[test]
+fn unit_paths_are_the_next_walks_without_advancing_the_table_or_its_journal() {
+    for simultaneous in [false, true] {
+        let mut session = table(7);
+        if simultaneous {
+            session.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
+        }
+        play_to(&mut session, 8);
+        if !simultaneous {
+            session.step_quietly();
+        }
+        let now = (session.game.turn, session.game.current);
+        let before = world(&session);
+        let thoughts = session.journal.len();
+        let units = session.game.units.clone();
+        let far = preview(&mut session, 6);
+        assert_eq!(far["unit_future_turns"], 5);
+        let near = preview(&mut session, 1);
+        assert_eq!(world(&session), before);
+        assert_eq!(session.journal.len(), thoughts);
+        assert!(session.trail.preview.as_ref().unwrap().cursor().0 >= now.0 + 5);
+        assert!(!near["unit_future_paths"].as_array().unwrap().is_empty());
+        let mut walked = Vec::new();
+        for (length, expected) in [(1, near), (5, far)] {
+            while (session.game.turn, session.game.current) < (now.0 + length, now.1) {
+                let old = session.game.chronicle.unit_move_trails.len();
+                session.step_quietly();
+                for trail in session.game.chronicle.unit_move_trails.iter().skip(old) {
+                    if units.contains_key(&trail.unit) {
+                        walked.push(trail.clone());
+                    }
+                }
+            }
+            assert_eq!(expected["unit_future_paths"], json!(walked));
+        }
+    }
+}
+
+#[test]
+fn unit_paths_follow_the_view_and_are_discarded_on_rewind_or_off() {
+    let mut session = table(7);
+    play_to(&mut session, 10);
+    let all = preview(&mut session, 2);
+    let paths = all["unit_future_paths"].as_array().unwrap();
+    assert!(paths.iter().any(|path| path["owner"] != 0));
+    session.set_view_player(Some(0)).unwrap();
+    let own: Vec<_> = paths.iter().filter(|path| path["owner"] == 0).collect();
+    assert!(!own.is_empty());
+    assert_eq!(preview(&mut session, 2)["unit_future_paths"], json!(own));
+    go(&mut session, json!({"by": -1}));
+    assert!(session.trail.preview.is_none());
+    assert_eq!(preview(&mut session, 1)["unit_future_turns"], 1);
+    assert_eq!(preview(&mut session, 0), json!({}));
+    assert!(session.trail.preview.is_none());
+    session.params.spectate = false;
+    assert_eq!(preview(&mut session, 1), json!({}));
+    assert!(session.trail.preview.is_none());
+}

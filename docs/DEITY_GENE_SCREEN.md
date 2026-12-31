@@ -97,7 +97,9 @@ same 300 maps (seeds 991200000 and 991300000):
 | `9934b38185` and `471d337f38`, `main` of 12-30 23:45 UTC and 12-31 01:22 | 58 and 60 | lost 76, gained 16 (z -6.3) |
 | that `main`, chairs that guard no faith (#13233) | **106** | gained 70, lost 24 (z 4.7) |
 
-106 and 120 are level (z -1.5). Do not compare a Religion seat's wins against Firaxis
+106 and 120 are level (z -1.5). Before that day a chair already did all this to a founder
+with more bonuses than its own, the RHAI ones too, so an older Religion number for a seat
+with a bonus is far too low: 27 of 96 then, 88 of 150 now, with Emperor's against RHAI. Do not compare a Religion seat's wins against Firaxis
 chairs from in between with any others. Since #13233 no chair that stands for a
 player of the game does this (`AdvancedAi::set_rival_guards_no_faith`). Any other rule
 meant for our own seats still reaches the Firaxis chairs, which play the current
@@ -872,4 +874,94 @@ lost 13, and was not merged.
 
 **Which victory the seat plays for matters far more than any of these.** On
 `deity-no-diplo` the seat without a bonus won 40 of 96 games on Religion and 2 on
-Science. With Emperor's bonuses it is the other way round, 26 and 90 (#12811).
+Science. With Emperor's bonuses it read the other way round, 26 and 90 (#12811), but
+only because the simulated rivals went to war with a founder that had more bonuses than
+they did. Without that the two are level, 149 and 144 of 150.
+
+## What the Religion plan is worth at Deity (2026-12-31)
+
+A dated study; do not update it by hand. `python3 tools/codemap.py --gene TAG` prints a
+rule's row, and [the table](gene_screens/studies/2026-12-31-deity-religion-list.json) has them
+all, with the hand-set numbers.
+
+**The games.** 8,000 whole games on `deity-no-diplo` at `3117e383da`, our seat dealt Religion:
+the seat of the 100-game benchmark. It plays 640 rules, 608 of them in simulated games; in each
+game each of those stayed on with probability 0.9. In the same games each of 21 numbers the plan sets by
+hand (how many Missionaries, when an Apostle retreats, what a Holy Site is worth) kept its
+value in half of the games and took one of two others in the rest. One regression reads
+all of them, on the win and on the mean of four standardised results (win, turn margin, majors
+that follow us and Faith a turn, both at turn 100). What would count was written down before the games.
+
+**What it says**
+
+- **About ten rules carry the plan.** `religion-seat-spends-the-bank` is worth 17.4 ± 1.7 points of
+  win rate, `religion-seat-builds-holy-sites` 14.0, `engine-faith-price` 9.8,
+  `domination-specializes-earlier` 7.4, `religion-seat-takes-the-faith-beliefs` 6.3 and
+  `religion-seat-founds-first` 6.0. Without the ten strongest, the squares of the other 598 z values add up
+  to 576, where chance gives 598.
+- **No rule should come off.** The twelve that read worst cost 3.6 points each on average in
+  these games. In 3,000 new ones, with only those twelve drawn, they cost 0.2.
+- **The numbers are right where they are.** None of the 41 other values reached z 2 with more
+  wins. Nor does the best value depend on the state at turn 60, beyond what chance gives.
+- **Early Faith goes with winning.** The third of the games with the most Faith a turn at
+  turn 60 won 45%, the third with the least 8%. Read together at turn 60, one standard deviation of Faith
+  is worth 10.9 points of wins and one of Production 7.8, or about 0.45 points for one a turn
+  of either. More cities or more Science, at the same Faith and Production, are worth nothing.
+
+**A Holy Site first in every new city was tried on that reading and is not in.** A city founded by turn 50
+finishes its Holy Site a median 27 turns later, because the claim waits for a second
+citizen and an idle queue. Without that wait the seat made more Faith (z 6 at turn 60 in each block) and
+about 3 less Production at turn 100. On the maps it was chosen on it won 129 of 300 against 110; on 600
+new ones, 239 against 225 (z 1.3). The bar was +3 points and z 2.
+
+**The pantheon does not decide games either.** Desert Folklore, Dance of the Aurora and Sacred
+Path pay a Holy Site for the ground beside it, Work Ethic pays that Faith again as Production, and
+the seat prices all three at nothing. In 4,000 more games two thirds of the seats drew their
+pantheon, the better the ground paid it the likelier. Which one a seat held did not move its wins (χ² 21.6
+on 17). The best-paid of the three read between 0.1 more and 0.8 fewer points than the seat's own choice on
+ground that pays up to 4 Faith, and less where it pays more. The choice stays.
+
+### The numbers of its opening (2026-12-31)
+
+A dated study; do not update it by hand. Until turn 120 the Religion seat fills its queues with
+`production-first` ([its page](PRODUCTION_FIRST.md)), a rule written for a seat that turns to
+Science. It prices Faith at a fifth of a Production, never prices a Holy Site and leans every citizen on
+Production, so its numbers looked wrong for this seat. **None of the other values tried was worth a change.**
+
+4,000 whole games on `deity-no-diplo` at `3117e383da`, our seat dealt Religion, 1,435 won. In each
+game each of 16 numbers kept its value with probability a half and took one of two others in the rest.
+With every number at its own value the program replayed the shipped games exactly. One regression reads
+all of them. The last column joins the win with the chance of winning read from the
+state at turns 80 and 100. To be tried further a value needed more wins and z 2.5 there; that was
+written down before the games.
+
+| Number | Shipped | Tried | Wins, points | z, joined |
+| --- | --- | --- | --- | --- |
+| Faith, in Production † | 0.2 | 0.6 / 1.0 | +0.5 / +1.0 | +0.7 / +0.8 |
+| Science to turn 50 † | 0.3 | 0.1 / 0.8 | -0.9 / +0.4 | -0.4 / +0.2 |
+| Science from turn 50 | 0.6 | 0.2 / 1.2 | -0.1 / +1.3 | -1.4 / +0.3 |
+| Culture to turn 50 | 0.3 | 0.1 † / 0.8 | 0.0 / +0.3 | +0.1 / -0.8 |
+| Culture from turn 50 | 0.6 | 0.2 / 1.2 | -1.3 / -2.0 | -1.0 / -1.5 |
+| Food | 0.5 | 0.2 † / 0.9 | -1.0 / +0.1 | +0.2 / +1.0 |
+| Gold | 0.3 | 0.1 / 0.6 | -3.6 / -3.1 | -1.4 / -1.9 |
+| A trade route | 4 | 2 / 7 | -1.9 / -0.3 | -1.6 / -0.3 |
+| Holy Site priced like the other districts | no | yes | +0.1 | +0.4 |
+| Campus left out | no | yes | +0.7 | +0.3 |
+| Citizens' lean on Production | 0.4 | 0 / 1 | +4.5 / +1.5 | **+1.9** / 0.0 |
+| Citizens' lean on Faith | 0 | 0.4 / 1 | +1.1 / -2.5 | +1.2 / -2.2 |
+| Citizens' lean on Food | 0 | -0.3 / 0.5 | +0.7 / +0.7 | +0.2 / -0.1 |
+| Longest payback a queue takes, turns | 80 | 40 / 160 | -4.0 / -2.2 | **-3.0** / -0.9 |
+| Longest payback a Builder takes, turns | 40 | 20 / 80 | -1.0 / +1.0 | +0.5 / +0.3 |
+| Turn the opening ends | 120 | 50 / 80 | -1.1 / -4.9 | -1.1 / -2.0 |
+
+† Hardly acts. On 48 maps with all else as shipped, the other values of Science to turn 50 and the lower
+one of Culture changed no game to turn 100; those of Faith and the lower one of Food changed three. These rows
+say that the number does not matter to this seat, not that its value is right. Almost nothing the
+rule prices pays Faith.
+
+- **The best of 30 values reads z 1.9**, about what the best of 30 reads by luck, and luck it was. No
+  lean on Production, +4.5 points here, was played once more on 1,800 maps nobody had used: 675 wins
+  against 699 with the lean (165 maps gained, 189 lost, z -1.3).
+- **Do not shorten the queue's payback.** 40 turns for 80 is the clearest reading of all, and it is worse.
+- **What it could have missed.** One value's wins carry a standard error of about 1.8 points, so a
+  gain under about 4 points may be there and not show.

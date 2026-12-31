@@ -832,14 +832,8 @@ fn browser_offers_host_load_caps_and_display_guidance() {
     }
 }
 
-/// The one movement-history control: the engine's walked-route ledger,
-/// held on the map for a chosen number of turns and traced tile by tile.
-/// Turn tails replaced the wall-clock wake linger (#1308) outright — a
-/// turn is the unit fast watching actually measures in — so this also
-/// pins the linger's absence. Pin the whole chain: the control under
-/// Watch pace, the persisted preference, the turn-aged painter behind
-/// the empire-lens gate, and the ledger route that lets a spectator
-/// tween walk the exact tiles instead of teleporting a multi-hex step.
+/// The map keeps its actual moves and previews separate. The tween
+/// always follows the executed tiles, even with the preview turned on.
 #[test]
 fn browser_traces_each_units_walked_route_for_n_turns() {
     for gone in ["unittrails", "UNIT_TRAIL_LINGER", "drawLingeringUnitTrails"] {
@@ -850,13 +844,15 @@ fn browser_traces_each_units_walked_route_for_n_turns() {
     }
     for contract in [
         "id=\"unittail\" aria-label=\"Unit tail turns\"",
-        "<option value=\"0\">0 (no tail)</option>",
-        "<option value=\"1\" selected>1</option>",
-        "<option value=\"5\">5</option>",
+        "id=\"unitfuture\" aria-label=\"Future path turns\"",
+        "<option value=\"0\">Off</option>",
+        "<option value=\"1\" selected>1 turn</option>",
+        "<option value=\"5\">5 turns</option>",
         "const UNIT_TAIL_TURNS_STORAGE_KEY = \"civvis-unit-tail-turns\";",
         "const UNIT_TAIL_TURNS_MAX = 5;",
-        "function setUnitTailTurns(value) {",
-        "tail.onchange = () => setUnitTailTurns(tail.value);",
+        "bindUnitPaths(\"unittail\", UNIT_TAIL_TURNS_STORAGE_KEY",
+        "bindUnitPaths(\"unitfuture\", UNIT_FUTURE_TURNS_STORAGE_KEY",
+        "state.unit_future_paths",
         "if (mapLens !== \"empire\") drawUnitMovementTails(unitAlpha);",
         "function drawUnitMovementTails(unitAlpha) {",
         "function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {",
@@ -901,16 +897,16 @@ fn browser_does_not_shade_tiles_based_on_unit_presence() {
 fn browser_paints_every_movement_trail_in_its_owners_jersey() {
     for contract in [
         "function strokeUnitTrail(points, color, trim, alpha) {",
-        "function strokeUnitTailRoute(points, color, trim, alpha) {",
-        "function strokePlanetTailRoute(points, color, trim, alpha) {",
+        "function strokeUnitTailRoute(points, color, trim, alpha, future = false) {",
+        "function strokePlanetTailRoute(points, color, trim, alpha, future = false) {",
         "strokeUnitTrail(trailPoints, pcol(u.owner), pcol2(u.owner),",
         "strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),",
         "const color = pcol(trail.owner), trim = pcol2(trail.owner);",
-        "if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha);",
+        "if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);",
         // Both layers ride the same head-to-tail ramp, so a fading route
         // stays two jersey colours instead of collapsing to its outline.
         "function trailRamp(points, hex, from, to) {",
-        "const edge = trailRamp(points, trim, \"66\", \"e6\");",
+        "const edge = trailRamp(points, trim, from, to);",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(contract),
@@ -8112,8 +8108,12 @@ fn strategic_units_use_a_complete_civ6_icon_atlas() {
     assert!(
         EMBEDDED_INDEX.contains("drawUnitPictogram(u.type, seat.x, seat.y, seat.size, tokenInk)")
     );
-    assert!(EMBEDDED_INDEX
-        .contains("drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk)"));
+    // The globe's flag shows the unit's own type unless it is told another,
+    // which only the pictures of flags too small to show one are.
+    assert!(EMBEDDED_INDEX.contains(
+        "function drawPlanetUnitFlag(unit, x, y, r, outline, style = civ6UnitFlagStyle(unit), type = unit.type) {"
+    ));
+    assert!(EMBEDDED_INDEX.contains("drawUnitPictogram(type, seat.x, seat.y, seat.size, tokenInk)"));
     assert!(
         EMBEDDED_INDEX.contains("drawUnitPictogram(d.type, seat.x, seat.y, seat.size, tokenInk)")
     );
@@ -12247,14 +12247,75 @@ fn the_civ6_endpoints_answer_on_any_host() {
 /// style and layout time while spectating. The two rules that did it ask the
 /// same question of the element itself through its later siblings, which
 /// only holds while those siblings follow it in `#maparea` — pinned here.
+///
+/// Until 2026-12-30 this looked for `body:has(` as it is written, so
+/// `body.watching-sim:has(` and `html.fronts:has(` went past it: a turn of
+/// Three Fronts restyled 2,600 elements where 340 do. The whole compound is
+/// read now, in the page and in the styles its scripts carry.
 #[test]
 fn no_has_selector_is_anchored_on_the_body_or_the_map_area() {
-    for anchor in ["body:has(", "html:has(", ":root:has(", "#maparea:has("] {
-        assert!(
-            !EMBEDDED_INDEX.contains(anchor),
-            "a `{anchor}` rule restyles the whole subtree at every text change inside it"
-        );
+    /// The compound selector the `:has(` at the end of `before` belongs to.
+    /// One that is alone in a `:not(` or a `:where(` belongs to what that is on.
+    fn anchor(before: &str) -> &str {
+        let (mut depth, mut end) = (0, before.len());
+        for (at, letter) in before.char_indices().rev() {
+            match letter {
+                ')' => depth += 1,
+                '(' if depth > 0 => depth -= 1,
+                '(' if at + 1 == end => end = before[..at].rfind(':').unwrap_or(at),
+                '(' | '{' | '}' | ',' | '>' | '~' | '+' | '`' if depth == 0 => {
+                    return &before[at + 1..end];
+                }
+                _ if depth == 0 && letter.is_whitespace() => {
+                    return &before[at + letter.len_utf8()..end];
+                }
+                _ => {}
+            }
+        }
+        &before[..end]
     }
+    fn holds_the_page(anchor: &str) -> bool {
+        ["body", "html", ":root", "#maparea"].iter().any(|root| {
+            anchor.strip_prefix(root).is_some_and(|rest| {
+                !rest.starts_with(|next: char| next.is_alphanumeric() || "-_".contains(next))
+            })
+        })
+    }
+    for (rule, held) in [
+        ("body:has(", true),
+        ("a, body.watching-sim:not(.x, .y > b):has(", true),
+        ("html.fronts:has(", true),
+        ("}\n:root:not(:has(", true),
+        ("body.civ6-frame #ubar:has(", false),
+        ("#winner:not(:has(", false),
+        ("body > .body-row:has(", false),
+    ] {
+        let before = rule.strip_suffix(":has(").unwrap();
+        assert_eq!(holds_the_page(anchor(before)), held, "{rule}");
+    }
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/assets");
+    let scripts = std::fs::read_dir(assets)
+        .expect("the page's scripts")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|kind| kind == "js"))
+        .map(|path| {
+            (
+                path.display().to_string(),
+                std::fs::read_to_string(&path).unwrap(),
+            )
+        });
+    let mut read = 0;
+    for (name, text) in scripts.chain([("web/index.html".into(), EMBEDDED_INDEX.to_string())]) {
+        for (at, _) in text.match_indices(":has(") {
+            let anchor = anchor(&text[..at]);
+            read += 1;
+            assert!(
+                !holds_the_page(anchor),
+                "{name}: `{anchor}:has(` restyles everything under it at every text change there"
+            );
+        }
+    }
+    assert!(read > 50, "only {read} `:has()` rules were found");
     for piece in [
         "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {\n    z-index: 14;",
         ":where(body.overlay-players-hidden) #victoryhud, #victoryhud:where(:has(~ #playerhud.standings-collapsed)) {",

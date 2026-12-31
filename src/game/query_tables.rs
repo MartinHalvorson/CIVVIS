@@ -10,7 +10,8 @@
 //! To keep something new, add a [`Table`] to [`QueryTables`] and name the sets
 //! it belongs to in [`QueryTables::each`]: nothing else lists them.
 
-use super::city::{BuilderImprovements, CityTileBonuses};
+use super::city::{BuilderImprovements, CityTileBonuses, EmpireTileBonuses};
+use super::tourism::GreatWorkSlots;
 use super::*;
 use crate::fast_map::FastMap;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -33,9 +34,12 @@ impl<K, V> Default for Table<K, V> {
 }
 
 impl<K: Hash + Eq, V> Table<K, V> {
-    /// A table that grew past this gives its memory back when it shuts: wiping
-    /// it would cost more than the next query saves by finding it ready.
-    const KEPT_CAPACITY: usize = 256;
+    /// A table that grew past this gives its memory back when it shuts. Wiping
+    /// one sets a byte for each place it has, while growing there again moves
+    /// every answer many times over: a large empire's plots, or the prices of all
+    /// its units, are far more than the 256 that stood here before. The whole
+    /// map's plots, which one look at a finished frame asks for, are not kept.
+    const KEPT_CAPACITY: usize = 2048;
 
     #[inline]
     pub(crate) fn is_open(&self) -> bool {
@@ -150,6 +154,8 @@ pub(crate) struct QueryTables {
     /// By city: what it adds to each of its tiles, which is asked for one tile
     /// at a time.
     pub(in crate::game) tile_bonuses: Table<u32, Arc<CityTileBonuses>>,
+    /// By player: what of that is the same in every city.
+    pub(in crate::game) empire_tiles: Table<usize, Arc<EmpireTileBonuses>>,
     /// `district_yields` of a standing district, which one city's yields ask
     /// three times.
     pub(in crate::game) district_yields: Table<(Name, Pos), Yields>,
@@ -184,17 +190,19 @@ pub(crate) struct QueryTables {
     /// Each city-state's Suzerain, a poll of every major's Envoys. A route
     /// search asks it at every border it crosses.
     pub(in crate::game) suzerain: Table<usize, Option<usize>>,
-    /// Every Great Work slot an empire has, by city.
-    pub(in crate::game) gw_slots: Table<usize, Vec<(u32, String)>>,
+    /// Every Great Work slot an empire has, by city, and how many of each kind.
+    pub(in crate::game) gw_slots: Table<usize, GreatWorkSlots>,
     /// Whether so many more works of a kind would find a home.
     pub(in crate::game) gw_housing: Table<(usize, String, usize), bool>,
     /// What every regional building of the empire sends this city: yields and
     /// Amenities.
     pub(in crate::game) regional: Table<u32, (Yields, f64)>,
     pub(in crate::game) powered: Table<u32, bool>,
+    /// By player and effect: what the empire's buildings pay a city with a Governor.
+    pub(in crate::game) paid_to_governed: Table<(usize, Name), f64>,
     pub(in crate::game) national_parks: Table<usize, Vec<(u32, [Pos; 4])>>,
     /// Where each empire's regional buildings stand and how far they reach.
-    pub(in crate::game) regional_slots: Table<usize, Arc<Vec<RegionalSlot>>>,
+    pub(in crate::game) regional_slots: Table<usize, Arc<amenities::RegionalSlots>>,
     /// Each empire's Wonders, added up for every effect at the first ask.
     pub(in crate::game) wonder_effects: Table<usize, FastMap<Name, f64>>,
     /// `city_tourism`: a Trader's price for every pair of cities asks it.
@@ -304,6 +312,7 @@ impl QueryTables {
             appeal: CITY | NEXT_CITY | ANY_DECK,
             tile_yields: TILES,
             tile_bonuses: TILES,
+            empire_tiles: CITY | NEXT_CITY | ANY_DECK,
             district_yields: CITY,
             traversal: MOVEMENT,
             movement: MOVEMENT,
@@ -316,13 +325,14 @@ impl QueryTables {
             unit_territory_access: MOVEMENT,
             lux_alloc: CITY | NEXT_CITY | LIKE_DECK,
             lux_names: CITY | NEXT_CITY | ANY_DECK,
-            housed_works: CITY | NEXT_CITY,
+            housed_works: CITY | NEXT_CITY | LIKE_DECK,
             housed_pieces: CITY | NEXT_CITY,
             suzerain: CITY | MOVEMENT | NEXT_CITY,
             gw_slots: CITY,
             gw_housing: CITY,
             regional: CITY | NEXT_CITY | LIKE_DECK,
             powered: CITY | NEXT_CITY | LIKE_DECK,
+            paid_to_governed: CITY | NEXT_CITY | ANY_DECK,
             national_parks: CITY | NEXT_CITY | ANY_DECK,
             regional_slots: CITY | NEXT_CITY | ANY_DECK,
             wonder_effects: CITY | NEXT_CITY | ANY_DECK,

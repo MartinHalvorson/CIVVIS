@@ -16,7 +16,9 @@ use local::EmpireAmenities;
 
 mod abroad;
 mod local;
+mod regional_reach;
 pub(super) mod tables;
+pub(super) use regional_reach::{KeptRegionalReaches, RegionalSlots};
 use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities};
 
 #[cfg(test)]
@@ -315,6 +317,18 @@ impl Game {
         if self.city_governor_titles(city) == 0 {
             return 0.0;
         }
+        let paid = || self.paid_by_the_empires_buildings(city, effect);
+        // Every city with a Governor is paid the same, unless this one is a projection.
+        let stored = self.cities.get(&city.id);
+        if stored.is_some_and(|stored| std::ptr::eq(stored, city)) {
+            let kept = &self.memo.paid_to_governed;
+            kept.remembered((city.owner, effect), paid)
+        } else {
+            paid()
+        }
+    }
+
+    fn paid_by_the_empires_buildings(&self, city: &City, effect: Name) -> f64 {
         self.cities.with_ids_for_owner(city.owner, |ids| {
             ids.iter()
                 // A projected city may hold a building the stored one does not.
@@ -338,10 +352,11 @@ impl Game {
             .remembered(city.id, || self.regional_building_effects_uncached(city))
     }
 
-    pub(super) fn regional_slots(&self, pid: usize) -> Arc<Vec<RegionalSlot>> {
-        self.memo
-            .regional_slots
-            .remembered(pid, || Arc::new(self.regional_slots_uncached(pid)))
+    pub(super) fn regional_slots(&self, pid: usize) -> Arc<RegionalSlots> {
+        self.memo.regional_slots.remembered(pid, || {
+            let slots = self.regional_slots_uncached(pid);
+            Arc::new(RegionalSlots::of(self, pid, slots))
+        })
     }
 
     /// Every active regional building `pid` owns, in city then building
@@ -558,22 +573,9 @@ impl Game {
         }
         let names = AmenityNames::get();
         let tables = amenity_rule_tables(&self.rules);
-        let flat_cylinder_width = (self.map.sphere().is_none()
-            && self.map.topology == crate::world::Topology::Cylinder)
-            .then_some(self.map.width);
         let mut integrate_industry: Option<bool> = None;
         let mut own_plant: Option<f64> = None;
-        for slot in slots.iter() {
-            if flat_cylinder_width.is_some() && (slot.origin.1 - city.pos.1).abs() > slot.range {
-                continue;
-            }
-            let dist = match flat_cylinder_width {
-                Some(w) => crate::hex::wdistance(slot.origin, city.pos, w),
-                None => self.wdist_capped(slot.origin, city.pos, slot.range),
-            };
-            if dist > slot.range {
-                continue;
-            }
+        for slot in slots.reaching(self, city) {
             let reg = &tables.regional_buildings[slot.building];
             let powered = reg.uses_power && self.city_is_powered(&self.cities[&slot.source]);
             let mut source_yields = if powered {
@@ -617,7 +619,10 @@ impl Game {
             paid.faith = paid.faith.max(source_yields.faith);
             *amenity = amenity.max(source_amenity);
         }
-        groups.sort_by_key_shared(|&(group, ..)| group);
+        // The slots mostly come in the order of their groups.
+        if groups.windows(2).any(|pair| pair[0].0 > pair[1].0) {
+            groups.sort_by_key_shared(|&(group, ..)| group);
+        }
         groups
     }
 
@@ -1154,13 +1159,11 @@ impl Game {
         Some(new_local + luxury - 1 - self.players[pid].bankruptcy_amenity_penalty)
     }
 
-    pub(in crate::game) fn regional_amenity_at(&self, pos: Pos, slots: &[RegionalSlot]) -> f64 {
+    /// What the buildings of `slots`, all in reach, pay in Amenities: the best of each kind.
+    fn regional_amenity_of<'a>(&self, slots: impl Iterator<Item = &'a RegionalSlot>) -> f64 {
         let regional = &amenity_rule_tables(&self.rules).regional_buildings;
         let mut groups = SmallList::<(usize, f64), 8>::new((0, 0.0));
         for slot in slots {
-            if self.wdist_capped(slot.origin, pos, slot.range) > slot.range {
-                continue;
-            }
             let row = &regional[slot.building];
             let powered = row.uses_power && self.city_is_powered(&self.cities[&slot.source]);
             let paid = slot.amenity

@@ -15,6 +15,7 @@
 //! board without a tunnel, which is most, pays one lookup a search.
 
 use super::*;
+use std::rc::Rc;
 
 /// `MOVEMENT_PORTAL_COST`, for a unit that goes in from ground without a road.
 const PORTAL_COST: f64 = 2.0;
@@ -45,7 +46,22 @@ pub(crate) struct Tunnels {
 struct KeptTunnels {
     grid: crate::world::TileGridWeak,
     tunnels: Option<Arc<Tunnels>>,
+    // A mountain range survives a change to a shore. Its exits do not.
+    exits: Option<Box<Exits>>,
 }
+
+struct Exits {
+    shape: (crate::world::Topology, i32),
+    rules: u64,
+    from: BTreeMap<usize, Rc<[usize]>>,
+    room: usize,
+}
+
+// Bound both the number of lists (including empty lists) and their combined
+// length. Many small mountain ranges can have more doors than one long range
+// and still need less space for their exits.
+const KEPT_DOORS: usize = 128;
+const KEPT_DESTINATIONS: usize = 4096;
 
 thread_local! {
     static KEPT: std::cell::RefCell<Vec<KeptTunnels>> =
@@ -147,12 +163,18 @@ impl Tunnels {
         }
     }
 
-    /// No way from the tile at `from` that goes through the mountains comes
-    /// within `range` tiles of the one at `to` in fewer steps: it leads to a
-    /// tunnel, takes one trip or more, and on from the last.
-    pub(in crate::game) fn fewest_steps(&self, from: usize, to: usize, range: i32) -> i32 {
-        let after = i32::from(self.to_door[to]) - range;
-        i32::from(self.to_door[from]) + 1 + after.max(0)
+    /// A road by tunnel leads to an entrance, takes at least one trip
+    /// and continues from the exit. The last part of the lower bound
+    /// is the same at every tile in a search. For a goal off the board
+    /// only the trip itself was counted.
+    pub(in crate::game) fn fewest_steps_to(
+        &self,
+        goal: Option<usize>,
+        range: i32,
+    ) -> impl Fn(usize) -> i32 + '_ {
+        let distance = self.to_door.as_slice();
+        let tail = goal.map(|to| 1 + (i32::from(distance[to]) - range).max(0));
+        move |from| tail.map_or(1, |after| i32::from(distance[from]) + after)
     }
 
     /// No trip is longer than this, in tiles.
@@ -244,6 +266,7 @@ impl Game {
                 KeptTunnels {
                     grid: grid.weak_token(),
                     tunnels: tunnels.clone(),
+                    exits: None,
                 },
             );
             tunnels
@@ -266,18 +289,82 @@ impl Game {
     /// The tiles one trip takes `unit` to from the tile at index `from`, in
     /// map order. It says nothing of what stands there: ask that as of a
     /// neighbour. Whose mountains the tunnels are in does not matter.
+    #[inline]
     pub(in crate::game) fn ways_through(
         &self,
         tunnels: &Tunnels,
         unit: &Unit,
         from: usize,
     ) -> Vec<usize> {
+        self.tunnel_exits(tunnels, unit, from)
+            .as_deref()
+            .unwrap_or_default()
+            .to_vec()
+    }
+
+    /// A road search asks at every tile. Only set up the exit list at
+    /// the few tiles which actually touch a tunnel. A road only reads it,
+    /// so it can use the very slice the board keeps, even if another
+    /// movement query changes the most recently used board.
+    #[inline]
+    pub(in crate::game) fn tunnel_exits(
+        &self,
+        tunnels: &Tunnels,
+        unit: &Unit,
+        from: usize,
+    ) -> Option<Rc<[usize]>> {
         if tunnels.to_door[from] != 0
             || movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0
         {
-            return Vec::new();
+            return None;
         }
-        self.ways_from(tunnels, from)
+        Some(self.ways_at_door(tunnels, from))
+    }
+
+    fn ways_at_door(&self, tunnels: &Tunnels, from: usize) -> Rc<[usize]> {
+        // A rival can search thousands of roads through the same few
+        // entrances. Keep their exits on the exact board that was read.
+        // Bound the space even if every door leads to every other one.
+        use crate::world::Topology;
+        let map = &self.map;
+        if !matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
+            || map.sphere().is_some()
+        {
+            return self.ways_from(tunnels, from).into();
+        }
+        KEPT.with_borrow_mut(|kept| {
+            let Some(board) = kept.first_mut().filter(|board| {
+                board.grid.matches(&map.tiles)
+                    && board
+                        .tunnels
+                        .as_deref()
+                        .is_some_and(|t| std::ptr::eq(t, tunnels))
+            }) else {
+                return self.ways_from(tunnels, from).into();
+            };
+            let shape = (map.topology, map.width);
+            let rules = self.rules.id();
+            let exits = board.exits.get_or_insert_with(|| {
+                Box::new(Exits {
+                    shape,
+                    rules,
+                    from: BTreeMap::new(),
+                    room: KEPT_DESTINATIONS,
+                })
+            });
+            if exits.shape != shape || exits.rules != rules {
+                return self.ways_from(tunnels, from).into();
+            }
+            if let Some(ways) = exits.from.get(&from) {
+                return ways.clone();
+            }
+            let ways: Rc<[usize]> = self.ways_from(tunnels, from).into();
+            if exits.from.len() < KEPT_DOORS && ways.len() <= exits.room {
+                exits.room -= ways.len();
+                exits.from.insert(from, ways.clone());
+            }
+            ways
+        })
     }
 
     /// The same for the Trader of a route, which no borders stop, from every
@@ -305,12 +392,13 @@ impl Game {
             return Vec::new();
         }
         let mut ways: Vec<usize> = Vec::new();
-        let mut entered: Vec<usize> = Vec::new();
+        // Tunnels::of records all the holes of one range together.
+        let mut entered = None;
         for &(_, range) in holes {
-            if entered.contains(&range) {
+            if entered == Some(range) {
                 continue;
             }
-            entered.push(range);
+            entered = Some(range);
             for &(door, _) in &tunnels.ranges[range].doors {
                 let to = door as usize;
                 if to != from

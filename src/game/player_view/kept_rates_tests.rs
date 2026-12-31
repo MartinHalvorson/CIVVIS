@@ -24,6 +24,13 @@ fn board() -> (Game, u32, u32, usize) {
     (g, home, away, minor)
 }
 
+/// The Science and Culture of `pid`, by what the board keeps from one view to the next. A
+/// view asks this of every civilization, and its tests ask it of a city-state too.
+fn kept_rates(g: &Game, pid: usize) -> (f64, f64) {
+    assert!(g.can_use_public_city_rates_cache());
+    g.public_science_and_culture_cached(pid, &LentRates::of(g))
+}
+
 /// What `cid` makes, derived with nothing kept.
 fn fresh(g: &Game, cid: u32) -> Yields {
     let mut clean = g.clone();
@@ -53,7 +60,7 @@ fn a_view_pays_the_routes_of_an_empire_that_has_become_culturally_dominant() {
 }
 
 #[test]
-fn a_view_pays_a_city_state_for_what_its_suzerain_learns_to_see() {
+fn kept_rates_pay_a_city_state_for_what_its_suzerain_learns_to_see() {
     let (mut g, _, _, minor) = board();
     let city = g.player_city_ids(minor)[0];
     let center = g.cities[&city].pos;
@@ -68,10 +75,7 @@ fn a_view_pays_a_city_state_for_what_its_suzerain_learns_to_see() {
     }
     g.players[0].envoys = vec![(minor, 6)];
     assert_eq!(g.suzerain_of(minor), Some(0));
-    let told = |g: &Game| {
-        let view = g.player_decision_view(0);
-        view.public_science_and_culture(minor).0 + view.observed_yield_adjustments[&minor].science
-    };
+    let told = |g: &Game| kept_rates(g, minor).0;
     let before = g.public_science_and_culture(minor).0;
     assert!((told(&g) - before).abs() < 1e-9);
 
@@ -231,7 +235,7 @@ fn next_door(g: &mut Game, city: u32, builder: u32, kind: &str, buildings: &[&st
 /// The census of 2026-12-30: a city-state held an Ice Hockey Rink that Canada had built, and
 /// went on with the Culture it had before the Stadium beside it.
 #[test]
-fn a_view_pays_a_rink_for_the_stadium_a_neighbour_builds_beside_it() {
+fn kept_rates_pay_a_rink_for_the_stadium_a_neighbour_builds_beside_it() {
     let (mut g, home, _, minor) = board();
     let city = g.player_city_ids(minor)[0];
     let (plot, _) = next_door(
@@ -243,9 +247,7 @@ fn a_view_pays_a_rink_for_the_stadium_a_neighbour_builds_beside_it() {
     );
     g.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("ice_hockey_rink"));
     let culture = |g: &Game| {
-        let view = g.player_decision_view(0);
-        let told = view.public_science_and_culture(minor).1
-            + view.observed_yield_adjustments[&minor].culture;
+        let told = kept_rates(g, minor).1;
         let now = fresh(g, city).culture;
         assert!((told - now).abs() < 1e-9, "told {told}, pays {now}");
         now
@@ -299,4 +301,154 @@ fn a_view_pays_a_city_for_the_grove_its_sister_builds_beside_its_land() {
     let building = crate::name!("grove");
     assert!(g.complete_item(1, sister, &Item::Building { building }));
     assert!(culture(&g) > before, "fixture: the plot is breathtaking");
+}
+
+/// What another seat's view is told `pid` makes, which has to be what it makes, and the
+/// stamps that is kept under.
+fn told(g: &Game, pid: usize) -> ((f64, f64), OwnerRatesStamp) {
+    let memo = g.query_memo();
+    let told = g.public_science_and_culture_cached(pid, &LentRates::of(g));
+    drop(memo);
+    let mut clean = g.clone();
+    clean.board_written();
+    assert_eq!(told, clean.public_science_and_culture(pid));
+    let rates = g.query_memo.public_city_rates.borrow();
+    (told, rates.entries[pid].as_ref().unwrap().stamps)
+}
+
+/// `from` gives `to` one copy of a Luxury for thirty turns.
+fn give(g: &mut Game, from: usize, to: usize, luxury: &str) {
+    let mut offer = DealItems::default();
+    offer.resources.insert(luxury.into(), 1);
+    g.active_trade_deals.push(ActiveTradeDeal {
+        id: g.active_trade_deals.len() as u32,
+        from,
+        to,
+        offer,
+        request: DealItems::default(),
+        started: g.turn,
+        ends: g.turn + 30,
+    });
+}
+
+#[test]
+fn a_deal_reaches_a_city_by_the_luxuries_it_is_dealt_and_by_nothing_else() {
+    let (mut g, home, away, _) = board();
+    for (pid, city) in [(0, home), (1, away)] {
+        // As many citizens as make one Luxury more tell.
+        let tells = |g: &Game, pop: i32| {
+            let mut g = g.clone();
+            g.cities.get_mut(&city).unwrap().pop = pop;
+            let without = fresh(&g, city);
+            give(&mut g, 1 - pid, pid, "silk");
+            fresh(&g, city) != without
+        };
+        let pop = (2..20).find(|&pop| tells(&g, pop));
+        g.cities.get_mut(&city).unwrap().pop = pop.expect("fixture: a city short of Amenities");
+    }
+    let start = g;
+    for (pid, city) in [(0, home), (1, away)] {
+        let mut g = start.clone();
+        let own = |g: &Game| g.player_decision_view(pid).city_yields(city);
+        let (_, kept) = told(&g, pid);
+        let before = own(&g);
+
+        give(&mut g, 1 - pid, pid, "silk");
+        let now = fresh(&g, city);
+        assert_ne!(now, before, "player {pid}");
+        let (_, dealt) = told(&g, pid);
+        assert_eq!(own(&g), now);
+        assert_ne!(dealt.stamp, kept.stamp);
+        assert_eq!(dealt.shared_empire_stamp, kept.shared_empire_stamp);
+
+        // A second copy serves nobody.
+        give(&mut g, 1 - pid, pid, "silk");
+        assert_eq!(fresh(&g, city), now);
+        assert_eq!(own(&g), now);
+        told(&g, pid);
+    }
+}
+
+#[test]
+fn an_allys_cards_reach_a_city_along_its_trade_routes_alone() {
+    let (mut g, home, away, _) = board();
+    let shares = crate::name!("allied_suzerain_trade_food");
+    let mut cards = g.rules.policies.iter();
+    let card = cards.find(|(_, card)| card.effects.get_name(shares).is_some());
+    let card = *card.expect("fixture: a card that pays an ally's city").0;
+    for (one, other) in [(0, 1), (1, 0)] {
+        let alliance = AllianceState {
+            kind: "military".into(),
+            points: 0.0,
+            level: 1,
+            ends: g.turn + 30,
+        };
+        g.players[one].alliances.insert(other, alliance);
+    }
+    let (_, kept) = told(&g, 1);
+    g.players[0].policies.insert(card);
+    let (_, now) = told(&g, 1);
+    assert_eq!(now.stamp, kept.stamp, "no route, no share");
+
+    g.players[0].policies.remove(&card);
+    g.routes.push(TradeRoute {
+        origin: home,
+        dest: away,
+        owner: 0,
+        ends: g.turn + 30,
+    });
+    let own = |g: &Game| g.player_decision_view(1).city_yields(away);
+    told(&g, 1);
+    let before = own(&g);
+    assert_eq!(before, fresh(&g, away));
+    g.players[0].policies.insert(card);
+    let paid = fresh(&g, away);
+    assert!(paid.food > before.food, "{} {}", paid.food, before.food);
+    told(&g, 1);
+    assert_eq!(own(&g), paid);
+}
+
+#[test]
+fn a_route_pays_the_same_whatever_its_city_abroad_believes() {
+    let (mut g, home, away, _) = board();
+    g.routes.push(TradeRoute {
+        origin: home,
+        dest: away,
+        owner: 0,
+        ends: g.turn + 30,
+    });
+    let (_, kept) = told(&g, 0);
+    let abroad = g.cities.get_mut(&away).unwrap();
+    abroad.pressure.insert("Buddhism".into(), 500.0);
+    abroad.pop += 3;
+    let (_, now) = told(&g, 0);
+    assert_eq!(now.stamp, kept.stamp);
+}
+
+#[test]
+fn a_route_pays_for_what_the_owner_of_its_city_abroad_learns_to_see() {
+    let (mut g, home, away, _) = board();
+    let center = g.cities[&away].pos;
+    let mut land = g.cities[&away].owned_tiles.clone();
+    land.retain(|&plot| plot != center && g.wdist(center, plot) <= 3);
+    for (&plot, resource) in land.iter().zip(["oil", "oil", "silk"]) {
+        g.map.tiles.get_mut(&plot).unwrap().resource = Some(Name::new(resource));
+    }
+    g.players[0].policies.insert(crate::name!("market_economy"));
+    g.routes.push(TradeRoute {
+        origin: home,
+        dest: away,
+        owner: 0,
+        ends: g.turn + 30,
+    });
+    let own = |g: &Game| g.player_decision_view(0).city_yields(home);
+    told(&g, 0);
+    let before = own(&g);
+    assert_eq!(before, fresh(&g, home));
+
+    g.players[1].techs.insert(crate::name!("refining"));
+    let now = fresh(&g, home);
+    assert!(now.gold > before.gold, "{} {}", now.gold, before.gold);
+    told(&g, 0);
+    assert_eq!(own(&g), now);
 }
