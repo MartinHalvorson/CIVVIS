@@ -432,8 +432,9 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
 * When a table needs a larger array, Lua counts and moves all of it on a write:
   5 to 60 ms on a fast Mac, in one go. It takes a larger one only when every word in
   front of its end has a value; until then it counts again and again. So `M.grow`
-  gives each of them one, step by step, waits for a rival's turn (`yield(true)`) and
-  has Lua do it there. Copies of more than 32 KB stop every 16 KB.
+  gives each of them one, step by step, waits for a rival's turn (`yield("large")`) and
+  has Lua do it there. A copy of more than 128 KB asks the clock after each 128 KB
+  whether the draw is over (`yield(true)`).
 * A byte or half word promises nothing about the alignment of the record it is
   in. Fields 16 bytes or more from their pointer, and half words 4 or more, are
   read as if the record were aligned: `m[a/4+4]%256` instead of a remainder, a
