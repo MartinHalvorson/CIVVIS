@@ -1312,6 +1312,40 @@ impl<'b> Sim<'b> {
         v
     }
 
+    /// Whether [`Self::blow_value`] is sure to be no more than `best`: the
+    /// same sum in double precision, wrong by less than a millionth of the two
+    /// values. The Steam mod has to round every step in single precision by
+    /// hand, and most blows a unit weighs are far from its best.
+    fn falls_short(
+        &self,
+        i: usize,
+        (dealt, taken): (f32, f32),
+        hp: i32,
+        target_value: f32,
+        best: f32,
+    ) -> bool {
+        const KILL: f64 = 0.8_f32 as f64;
+        let me = &self.s.units[i];
+        let (hp, my_hp) = (f64::from(hp), f64::from(me.hp));
+        let (dealt, taken) = (f64::from(dealt), f64::from(taken));
+        let (target_value, my_value) = (f64::from(target_value), f64::from(me.value));
+        let killed = dealt >= hp;
+        let gain = if killed {
+            hp / 100.0 + KILL
+        } else {
+            dealt / 100.0
+        };
+        let loss = if taken < my_hp {
+            taken / 100.0
+        } else if killed {
+            my_hp / 100.0
+        } else {
+            my_hp / 100.0 + KILL
+        };
+        let margin = (target_value.abs() + my_value.abs()) * 2e-6;
+        gain * target_value - loss * my_value + margin <= f64::from(best)
+    }
+
     fn enemy_near_active(&self, tile: u32) -> (u32, u32) {
         let mut best = (NO_TILE, FAR);
         let row = &self.b.dist[tile as usize * self.b.tiles..];
@@ -1403,6 +1437,10 @@ impl<'b> Sim<'b> {
                     if best.is_some() && (in_range || me.adjacent_shot == 0.0) {
                         let (att, def) = self.ranged_strengths(i, j);
                         let dealt = self.b.combat.mean_damage(att, def);
+                        let blow = (dealt, 0.0);
+                        if self.falls_short(i, blow, other.hp, other.value, best_value) {
+                            continue;
+                        }
                         let v = self.blow_value(i, dealt, 0.0, other.hp, other.value);
                         if v <= best_value {
                             continue;
@@ -1462,6 +1500,10 @@ impl<'b> Sim<'b> {
                         let (att, def) = self.melee_strengths(i, j);
                         let dealt = self.b.combat.mean_damage(att, def);
                         let taken = self.b.combat.mean_damage(def, att);
+                        let blow = (dealt, taken);
+                        if self.falls_short(i, blow, other.hp, other.value, best_value) {
+                            continue;
+                        }
                         let v = self.blow_value(i, dealt, taken, other.hp, other.value);
                         if v <= best_value {
                             continue;
