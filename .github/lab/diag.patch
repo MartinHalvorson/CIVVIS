@@ -1,294 +1,167 @@
-diff --git a/src/game/pathfinding.rs b/src/game/pathfinding.rs
-index fca55a6fe5..390c4764b6 100644
---- a/src/game/pathfinding.rs
-+++ b/src/game/pathfinding.rs
-@@ -1301,6 +1301,86 @@ impl Game {
-                 .all(|&next| told(next as usize))
-             && trips_from(start_index).into_iter().all(told);
-         let want_caller_bits = range == 0 && reachable_component.is_some();
-+        if self.turn >= 110 {
-+            let nbrs = self.map.neighbor_indices(start_index);
-+            let shut = nbrs
-+                .as_slice()
-+                .iter()
-+                .filter(|&&next| !told(next as usize))
-+                .count();
-+            let class = neg_key.class;
-+            let (same_class, holds) = UNREACHABLE_COMPONENT_CACHE.with_borrow(|cache| {
-+                let of_it = || {
-+                    cache
-+                        .iter()
-+                        .filter(|e| e.key.owner == neg_key.owner && e.key.class == class)
-+                };
-+                (
-+                    of_it().count(),
-+                    of_it()
-+                        .map(|e| {
-+                            let k = &e.key;
-+                            let bad_borders = e
-+                                .border_blockers
-+                                .iter()
-+                                .filter(|&&(idx, expected)| {
-+                                    self.map.tiles.values().as_slice()[idx as usize].owner_city
-+                                        != expected
-+                                })
-+                                .count();
-+                            format!(
-+                                "[{}{}{}{}{}{}{} b{bad_borders}/{}]",
-+                                if e.bits.contains(start_index) {
-+                                    "in"
-+                                } else {
-+                                    "out"
-+                                },
-+                                if k.rules_ptr == neg_key.rules_ptr {
-+                                    ""
-+                                } else {
-+                                    "-rules"
-+                                },
-+                                if k.slot_ptr == neg_key.slot_ptr {
-+                                    ""
-+                                } else {
-+                                    "-slot"
-+                                },
-+                                if k.city_slots_ptr == neg_key.city_slots_ptr {
-+                                    ""
-+                                } else {
-+                                    "-cityslots"
-+                                },
-+                                if k.zones_ptr == neg_key.zones_ptr {
-+                                    ""
-+                                } else {
-+                                    "-zones"
-+                                },
-+                                if k.cities_loc_stamp == neg_key.cities_loc_stamp {
-+                                    ""
-+                                } else {
-+                                    "-loc"
-+                                },
-+                                if k.access_key == neg_key.access_key {
-+                                    ""
-+                                } else {
-+                                    "-access"
-+                                },
-+                                e.border_blockers.len()
-+                            )
-+                        })
-+                        .collect::<Vec<_>>(),
-+                )
-+            });
-+            eprintln!(
-+                "NONE t{} u{uid} keep{} off{} openstart{} shut{shut} size{} kept{same_class} {}",
-+                self.turn,
-+                u8::from(can_cache_component),
-+                u8::from(roads.first_step_off_ground),
-+                u8::from(ground.open(self, start_index)),
-+                roads.tiles().count(),
-+                holds.join("")
-+            );
-+        }
-         if !can_cache_component && !want_caller_bits {
-             return;
-         }
-diff --git a/src/game/pathfinding/roads.rs b/src/game/pathfinding/roads.rs
-index acd2eca4a2..e1562b7df3 100644
---- a/src/game/pathfinding/roads.rs
-+++ b/src/game/pathfinding/roads.rs
-@@ -26,6 +26,77 @@ const PER_TILE_WITH_MODERN_ROADS: u32 = 6;
- /// The least Movement any unit has on any ground, and the least a step off the roads costs.
- const ONE_MOVE: u32 = 4;
- 
-+/// What one search read, and what it found.
-+#[derive(Clone)]
-+struct Kept {
-+    unit: u32,
-+    turn: u32,
-+    payer: movement::StepPayer,
-+    least: u32,
-+    whole: (u32, Option<(bool, u32)>, bool),
-+    per_tile: u32,
-+    tunnels: bool,
-+    cliffs: bool,
-+    rules: u64,
-+    cities: usize,
-+    zones: usize,
-+    class_open: usize,
-+    first: (u32, u32),
-+    grounds: Vec<(u32, u64, u64)>,
-+    looked: u32,
-+    road: Option<Vec<Pos>>,
-+}
-+
-+impl Kept {
-+    fn differs(&self, o: &Kept) -> String {
-+        let mut out = Vec::new();
-+        let mut say = |name: &'static str, same: bool| {
-+            if !same {
-+                out.push(name);
-+            }
-+        };
-+        say("payer", self.payer == o.payer);
-+        say("left", self.least == o.least);
-+        say("whole", self.whole == o.whole);
-+        say("pt", self.per_tile == o.per_tile);
-+        say("tunnel", !self.tunnels && !o.tunnels);
-+        say("cliffs", self.cliffs == o.cliffs);
-+        say("rules", self.rules == o.rules);
-+        say("one", self.whole.2);
-+        say("first", self.first == o.first);
-+        let stamps = |k: &Kept| k.grounds.iter().map(|g| (g.0, g.1)).collect::<Vec<_>>();
-+        let opens = |k: &Kept| k.grounds.iter().map(|g| (g.0, g.2)).collect::<Vec<_>>();
-+        say("ground", stamps(self) == stamps(o));
-+        say("zero", self.grounds.iter().all(|g| g.1 != 0));
-+        say("open", opens(self) == opens(o));
-+        if out.is_empty() {
-+            // Not needed for the same road: would a cheaper key say so too?
-+            if self.cities != o.cities {
-+                out.push("(cities)");
-+            }
-+            if self.zones != o.zones {
-+                out.push("(zones)");
-+            }
-+            if self.class_open != o.class_open {
-+                out.push("(masks)");
-+            }
-+            if self.unit != o.unit {
-+                out.push("(unit)");
-+            }
-+            if self.turn != o.turn {
-+                out.push("(turn)");
-+            }
-+            return format!("ALL{}", out.join(""));
-+        }
-+        out.join("+")
-+    }
-+}
-+
-+type AskedFor = (usize, crate::name::Name, usize, Pos, i32);
-+thread_local! {
-+    static KEPT: RefCell<std::collections::HashMap<AskedFor, Vec<Kept>>> = RefCell::default();
-+}
-+
- /// No tile comes before the first.
- const NONE: u32 = u32::MAX;
- 
-@@ -406,11 +477,16 @@ impl Game {
-         roads.queue.held = (kind, kind);
-         roads.queue.wait(kind, least, start as u32);
-         let mut end = None;
-+        let mut looked = 0u32;
-+        let mut first = (0u32, 0u32);
-+        let mut chunks = std::collections::BTreeSet::new();
-         while let Some((kind, spent, at)) = roads.queue.next() {
-             let at = at as usize;
-             if reached[at].spent != spent {
-                 continue;
-             }
-+            looked += 1;
-+            chunks.insert(at >> 6);
-             let from = &tiles[at];
-             if kind as u32 + least == spent {
-                 end = Some(at);
-@@ -457,6 +533,7 @@ impl Game {
-                 } else {
-                     beside[way] as usize
-                 };
-+                chunks.insert(index >> 6);
-                 let known_price = known_prices % PRICES;
-                 known_prices /= PRICES;
-                 let there = &reached[index];
-@@ -539,6 +616,8 @@ impl Game {
-                     let steps = self.can_enter_neighbor(uid, from.pos, tile.pos);
-                     let ground = ground_open(index);
-                     roads.first_step_off_ground |= steps && !ground;
-+                    first.0 |= u32::from(steps) << way;
-+                    first.1 |= u32::from(ground) << way;
-                     steps
-                 } else {
-                     through
-@@ -561,7 +640,85 @@ impl Game {
-             }
-         }
-         roads.prices.push(prices);
--        end.map(|at| roads.road_to(at, tiles))
-+        let road = end.map(|at| roads.road_to(at, tiles));
-+        if self.turn >= 110 {
-+            let far = self.wdist(here.pos, to);
-+            let (steps, spent) = end.map_or((0, 0), |at| {
-+                (roads.reached[at].steps, roads.reached[at].spent - least)
-+            });
-+            let open = |chunk: usize| {
-+                let from = chunk << 6;
-+                (from..(from + 64).min(tiles.len())).fold(0u64, |bits, index| {
-+                    bits | u64::from(ground_open(index)) << (index & 63)
-+                })
-+            };
-+            let stamps = self.map.tiles.stamps();
-+            let grounds = chunks
-+                .iter()
-+                .map(|&c| (c as u32, stamps[c], open(c)))
-+                .collect();
-+            let kept = Kept {
-+                unit: uid,
-+                turn: self.turn as u32,
-+                payer: self.step_payer(unit),
-+                least,
-+                whole: (here_whole, other_sample, one_on_all_ground),
-+                per_tile,
-+                tunnels: tunnels.is_some(),
-+                cliffs: self.climbs_cliffs(unit),
-+                rules: self.rules.id(),
-+                cities: Arc::as_ptr(self.city_by_pos.slots()) as usize,
-+                zones: zones.as_ptr() as usize,
-+                class_open: blocked_bits.map_or(0, |bits| bits.as_ptr() as usize),
-+                first,
-+                grounds,
-+                looked,
-+                road: road.clone(),
-+            };
-+            let key = (unit.owner, unit.kind, start, to, range);
-+            let said = KEPT.with_borrow_mut(|all| {
-+                let list = all.entry(key).or_default();
-+                let mut said = "NEW".to_owned();
-+                for (back, old) in list.iter().rev().enumerate() {
-+                    let how = kept.differs(old);
-+                    let all_same = how.starts_with("ALL");
-+                    if back == 0 || all_same {
-+                        let same = old.road == kept.road && old.looked == kept.looked;
-+                        said = format!(
-+                            "{how} back{back} age{} {}",
-+                            kept.turn - old.turn,
-+                            if same {
-+                                "same"
-+                            } else if old.road == kept.road {
-+                                "road"
-+                            } else {
-+                                "OTHER"
-+                            }
-+                        );
-+                    }
-+                    if all_same {
-+                        break;
-+                    }
-+                }
-+                if !said.starts_with("ALL") {
-+                    list.push(kept.clone());
-+                    if list.len() > 6 {
-+                        list.remove(0);
-+                    }
-+                }
-+                said
-+            });
-+            eprintln!(
-+                "ROAD t{} p{} u{} {} far{far} r{range} looked{looked} {} s{steps} q{spent} chunks{} KEPT {said}",
-+                self.turn,
-+                unit.owner,
-+                uid,
-+                unit.kind,
-+                if road.is_some() { "found" } else { "none" },
-+                chunks.len(),
-+            );
-+        }
-+        road
+diff --git a/src/game/player_view.rs b/src/game/player_view.rs
+index 94193e48f4..b32f90a178 100644
+--- a/src/game/player_view.rs
++++ b/src/game/player_view.rs
+@@ -686,6 +686,12 @@ fn public_rate_audit_enabled() -> bool {
      }
+ }
  
-     /// `uid` asked for another road and was answered without a search: the one kept for it is no
++thread_local! {
++    static RATE_PARTS: RefCell<Vec<(&'static str, u64)>> = const { RefCell::new(Vec::new()) };
++    static CITY_PARTS: RefCell<BTreeMap<u32, Vec<(&'static str, u64)>>> = const { RefCell::new(BTreeMap::new()) };
++    static LAST_RATES: RefCell<BTreeMap<usize, (Vec<(&'static str, u64)>, BTreeMap<u32, Vec<(&'static str, u64)>>)>> = const { RefCell::new(BTreeMap::new()) };
++}
++
+ #[derive(Clone, Copy)]
+ struct StampMix(u64);
+ 
+@@ -2300,6 +2306,20 @@ impl Game {
+                 ch.bool(c.encampment_pillaged);
+                 ch.bool(c.center_pillaged);
+                 ch.u64(cache.city_tile_epoch.get(&cid).copied().unwrap_or(0));
++                let mut parts = vec![
++                    (
++                        "tiles",
++                        cache.city_tile_epoch.get(&cid).copied().unwrap_or(0),
++                    ),
++                    ("pop", c.pop as i64 as u64),
++                    ("land", c.owned_tiles.len() as u64),
++                    (
++                        "buildings",
++                        c.buildings.len() as u64 * 1000 + c.pillaged_buildings.len() as u64,
++                    ),
++                    ("districts", c.districts.len() as u64),
++                    ("wonders", c.wonders.len() as u64),
++                ];
+ 
+                 ch.usize(c.buildings.len());
+                 for &b in &c.buildings {
+@@ -2409,6 +2429,7 @@ impl Game {
+                 if has_any_routes {
+                     if let Some(rs) = ctx.city_routes_stamp.get(&cid) {
+                         ch.u64(rs.finish());
++                        parts.push(("routes", rs.finish()));
+                     }
+                 }
+                 if has_directives {
+@@ -2462,6 +2483,34 @@ impl Game {
+                     }
+                 }
+                 let csig = ch.finish();
++                parts.push(("queue", {
++                    let mut q = StampMix::new(1);
++                    q.bytes(format!("{:?}", c.queue.first()).as_bytes());
++                    q.finish()
++                }));
++                parts.push((
++                    "project-work",
++                    match c.queue.first() {
++                        Some(item @ Item::Project { .. }) => {
++                            let cost = self.item_cost_for_city(c.owner, cid, item).to_bits();
++                            Self::leftover_production(c).to_bits() ^ cost.rotate_left(7)
++                        }
++                        _ => 0,
++                    },
++                ));
++                parts.push((
++                    "power",
++                    owner_player.city_power.get(&cid).map_or(0, |p| p.to_bits()),
++                ));
++                parts.push(("directive", {
++                    let mut q = StampMix::new(1);
++                    q.bytes(format!("{:?}", owner_player.city_directives.get(&cid)).as_bytes());
++                    q.bytes(format!("{:?}", owner_player.citizen_focus.get(&cid)).as_bytes());
++                    q.bytes(format!("{:?}", owner_player.citizen_locks.get(&cid)).as_bytes());
++                    q.bytes(format!("{:?}", owner_player.specialist_locks.get(&cid)).as_bytes());
++                    q.finish()
++                }));
++                CITY_PARTS.with_borrow_mut(|all| all.insert(cid, parts));
+                 out_city_sigs.push((cid, csig));
+                 full_fold.u64(csig);
+             }
+@@ -2526,6 +2575,24 @@ impl Game {
+         }
+         h.u64(ctx.suzerained_stamp[other].finish());
+         h.u64(player_stamp);
++        RATE_PARTS.with_borrow_mut(|parts| {
++            *parts = vec![
++                ("global", ctx.global_stamp),
++                ("tiles-global", global_tile_epoch),
++                ("tiles-shared", owner_shared_tile_epoch),
++                ("handicap", handicap_hash),
++                ("suzerain", suzerain.map_or(u64::MAX, |s| s as u64)),
++                ("war-any", u64::from(at_war_any)),
++                ("war", ctx.at_war_stamp[other].finish()),
++                ("suzerained", ctx.suzerained_stamp[other].finish()),
++                ("player", player_stamp),
++                ("cities-shared", shared_cities_stamp),
++                ("deals", ctx.deals_stamp[other].finish()),
++                ("tiles-owner", owner_tile_epoch),
++                ("routes", ctx.routes_stamp[other].finish()),
++                ("cities", cities_stamp),
++            ];
++        });
+         let mut shared_h = h;
+         shared_h.u64(shared_cities_stamp);
+         // A deal reaches a city only by the Luxuries it is dealt, and those are compared
+@@ -2945,6 +3012,60 @@ impl Game {
+                 (cid, csig, lux, y)
+             })
+             .collect();
++        if self.turn >= 110 {
++            let now = RATE_PARTS.with_borrow(Clone::clone);
++            let cities = CITY_PARTS.with_borrow(|all| {
++                cids.iter()
++                    .filter_map(|cid| Some((*cid, all.get(cid)?.clone())))
++                    .collect::<BTreeMap<_, _>>()
++            });
++            let before = LAST_RATES
++                .with_borrow_mut(|last| last.insert(other, (now.clone(), cities.clone())));
++            let differing = |a: &[(&'static str, u64)], b: &[(&'static str, u64)]| {
++                let gone = |x: &(&'static str, u64), of: &[(&'static str, u64)]| !of.contains(x);
++                let mut names: Vec<&'static str> =
++                    a.iter().filter(|x| gone(x, b)).map(|x| x.0).collect();
++                names.extend(b.iter().filter(|x| gone(x, a)).map(|x| x.0));
++                names.sort_unstable();
++                names.dedup();
++                names.join("+")
++            };
++            let cache = self.query_memo.public_city_rates.borrow();
++            let kept = cache.entries.get(other).and_then(Option::as_ref);
++            let (mut sig, mut lux, mut worth, mut waste) = (0, 0, 0, 0);
++            let mut why = BTreeMap::<String, (u32, u32)>::new();
++            for row in &per_city {
++                let old = kept.and_then(|entry| entry.per_city.iter().find(|old| old.0 == row.0));
++                let same = old.is_some_and(|old| old.3 == row.3);
++                let same_sig = old.is_some_and(|old| old.1 == row.1);
++                let same_lux = old.is_some_and(|old| old.2 == row.2);
++                sig += u32::from(!same_sig);
++                lux += u32::from(same_sig && !same_lux);
++                worth += u32::from(!same);
++                waste += u32::from(same && !(shared_hit && same_sig && same_lux));
++                if !same_sig {
++                    let was = before.as_ref().and_then(|(_, all)| all.get(&row.0));
++                    let how = was.map_or_else(
++                        || "new".to_owned(),
++                        |was| differing(was, cities.get(&row.0).map_or(&[][..], |now| now.as_slice())),
++                    );
++                    let slot = why.entry(how).or_default();
++                    slot.0 += 1;
++                    slot.1 += u32::from(same);
++                }
++            }
++            let reason = before
++                .as_ref()
++                .map_or_else(|| "first".to_owned(), |(was, _)| differing(was, &now));
++            eprintln!(
++                "RATE t{} o{other} minor{} n{} {} sig{sig} lux{lux} changed{worth} waste{waste} [{reason}] {}",
++                self.turn,
++                u8::from(self.players[other].is_minor),
++                per_city.len(),
++                if shared_hit { "shared" } else if full_hit { "full" } else { "none" },
++                why.iter().map(|(k, v)| format!("<{k}:{}/{}>", v.0, v.1)).collect::<Vec<_>>().join(""),
++            );
++        }
+         let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
+         let cache = &mut *cache_guard;
+         if cache.entries.len() <= other {
