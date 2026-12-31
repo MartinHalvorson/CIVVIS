@@ -6495,6 +6495,7 @@ flat maps and on the globe, line for line.
 | a Trader's routes are looked for when the seat asks about them (#13356) | -2.34% |
 | what holds for a whole empire, tour or review is read once (#13388) | -1.81% |
 | a seat asks only for what it uses (#13384) | -1.75% |
+| a city's rates are kept until its land pays something else, a view takes all but the routes (#13455) | -1.66% |
 | a rival's kept numbers outlive a deal, an ally's cards and a missionary (#13311) | -1.43% |
 | dear questions are asked only where the answer is read (#13247) | -1.60% |
 | a card that pays Amenities reads again only the cities whose mood it moves (#13240) | -1.1% |

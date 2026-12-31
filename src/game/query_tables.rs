@@ -10,7 +10,7 @@
 //! To keep something new, add a [`Table`] to [`QueryTables`] and name the sets
 //! it belongs to in [`QueryTables::each`]: nothing else lists them.
 
-use super::city::{BuilderImprovements, CityTileBonuses, EmpireTileBonuses};
+use super::city::{BeforeRoutes, BuilderImprovements, CityTileBonuses, EmpireTileBonuses};
 use super::tourism::GreatWorkSlots;
 use super::*;
 use crate::fast_map::FastMap;
@@ -145,6 +145,8 @@ pub(crate) struct QueryTables {
     /// [`CITY`] and [`MOVEMENT`] while a guard that opened them lives.
     scopes: Cell<u8>,
     pub(in crate::game) yields: Table<u32, Yields>,
+    /// By city: the part of its yields that no Trade Route of its own has a say in.
+    pub(in crate::game) before_routes: Table<u32, BeforeRoutes>,
     /// The settle and district planners sweep whole regions of the map, and
     /// every sweep asks the same tiles again.
     pub(in crate::game) appeal: Table<Pos, i32>,
@@ -230,6 +232,9 @@ pub(crate) struct QueryTables {
     /// The city last asked about and what its Production would be with another
     /// kind of order. A menu prices many items in one city.
     pub(in crate::game) alternate_production: Cell<Option<(u32, OrderKind, f64)>>,
+    /// Whether the citizens placed last might work other jobs if Trade Routes brought
+    /// their city other Food.
+    pub(in crate::game) placed_by_routes: Cell<bool>,
     /// Every unit flying a patrol, as `(owner, tile)`. Entering a tile asks
     /// whether an enemy fighter patrols it, so a flood asks it at every step.
     pub(in crate::game) air_patrols: RefCell<Option<AirPatrols>>,
@@ -297,6 +302,7 @@ impl QueryTables {
                 let Self {
                     scopes: _,
                     alternate_production: _,
+                    placed_by_routes: _,
                     air_patrols: _,
                     city_state_names: _,
                     war_mask_last: _,
@@ -309,6 +315,7 @@ impl QueryTables {
         }
         each_table! {
             yields: CITY,
+            before_routes: CITY,
             appeal: CITY | NEXT_CITY | ANY_DECK,
             tile_yields: TILES,
             tile_bonuses: TILES,

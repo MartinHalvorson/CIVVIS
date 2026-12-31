@@ -101,7 +101,8 @@ impl<'a> OwnCityBridge<'a> {
     }
 
     /// Fills in each unknown yield that must be the board's. What the board kept
-    /// of such a city goes to the view with it.
+    /// of such a city goes to the view with it. Where only the Trade Routes may pay
+    /// otherwise, the view has what the city makes ahead of them from the board.
     pub(super) fn take_the_boards_answers(
         &self,
         view: &Game,
@@ -113,13 +114,27 @@ impl<'a> OwnCityBridge<'a> {
     ) {
         let share = |split: &BTreeMap<u32, i64>, cid| split.get(&cid).copied().unwrap_or(0);
         for ((&cid, &yields), known) in cities.iter().zip(observed).zip(known) {
-            if known.is_some()
-                || share(&self.luxuries, cid) != share(view_luxuries, cid)
-                || !self.pays_the_same(view, cid)
-            {
+            if known.is_some() || share(&self.luxuries, cid) != share(view_luxuries, cid) {
                 continue;
             }
-            *known = Some(yields);
+            let routes_pay_the_same = self.routes_pay_the_same(view, cid);
+            let before_routes = if routes_pay_the_same {
+                None
+            } else {
+                let before = self.board.memo.before_routes.get(&cid);
+                match before.filter(|before| self.places_the_same(view, cid, *before)) {
+                    None => continue,
+                    before => before,
+                }
+            };
+            if !self.land_pays_the_same(view, cid) {
+                continue;
+            }
+            if let Some(before) = before_routes {
+                view.memo.before_routes.keep(cid, before);
+            } else {
+                *known = Some(yields);
+            }
             if let Some(held) = view.kept_derivations_for(self.pid) {
                 let mut held = held.borrow_mut();
                 if let Some(board_kept) = board_kept.as_deref_mut() {
@@ -127,20 +142,23 @@ impl<'a> OwnCityBridge<'a> {
                 } else if let Some(kept) = self.board.kept_derivations_for(self.pid) {
                     kept.borrow().copy_city_to(cid, &mut held);
                 }
-                held.yields.insert(cid, yields);
+                if routes_pay_the_same {
+                    held.yields.insert(cid, yields);
+                }
                 (held.luxuries.entry(self.pid)).or_insert_with(|| view_luxuries.clone());
             }
         }
     }
 
-    /// Whether the view has the same Trade Routes and the same land for `cid`.
-    fn pays_the_same(&self, view: &Game, cid: u32) -> bool {
+    /// Whether the citizens of `cid` work the same jobs in the view, as far as its Trade
+    /// Routes have a say in that.
+    fn places_the_same(&self, view: &Game, cid: u32, before: BeforeRoutes) -> bool {
+        !before.placed_by_routes || self.board.routes_feed_as_on(view, cid)
+    }
+
+    /// Whether the view has the same land for `cid`.
+    fn land_pays_the_same(&self, view: &Game, cid: u32) -> bool {
         let (board, pid) = (self.board, self.pid);
-        // Late in a game its routes part a city far more often than its land does, and all
-        // of its land takes longer to compare.
-        if !self.routes_pay_the_same(view, cid) {
-            return false;
-        }
         let city = &board.cities[&cid];
         let tiles = board.map.tiles.values().as_slice();
         let seen = view.map.tiles.values().as_slice();
@@ -240,14 +258,13 @@ impl KeptDerivations {
         copy(&self.district_yields, &mut to.district_yields, cid);
     }
 
-    /// Moves what is kept about one city to `to`.
+    /// Moves what is kept about one city, but for its yields, to `to`.
     fn hand_city_over(&mut self, cid: u32, to: &mut Self) {
         fn hand<T>(from: &mut BTreeMap<u32, T>, to: &mut BTreeMap<u32, T>, cid: u32) {
             if let Some(kept) = from.remove(&cid) {
                 to.insert(cid, kept);
             }
         }
-        hand(&mut self.yields, &mut to.yields, cid);
         hand(&mut self.plans, &mut to.plans, cid);
         hand(&mut self.housing, &mut to.housing, cid);
         hand(&mut self.local_amenities, &mut to.local_amenities, cid);

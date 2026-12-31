@@ -76,6 +76,8 @@ mod wonder_ground;
 mod yield_sources;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
 pub(in crate::game) use tile_yields::{CityTileBonuses, EmpireTileBonuses};
+pub(in crate::game) use yield_sources::BeforeRoutes;
+use yield_sources::UpToRoutes;
 
 #[cfg(test)]
 mod farmed_floodplain_tests;
@@ -4491,22 +4493,42 @@ impl Game {
         let tables = worked_yield_tables(&self.rules);
         let names = CityYieldNames::get();
         let cs_mask = self.city_yield_cs_bonus_mask(owner, CS_BONUS_ALL_CITY_YIELDS);
-        let ys = self.city_yields_before_districts_with_cs(
-            cid,
-            weights,
-            Some(cs_mask),
-            tables,
-            names,
-            notes,
-        );
-        let base =
-            self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask), names, notes);
+        // A policy review records what is read, and an audit takes nothing that is kept.
+        let as_it_is = weights.is_none()
+            && !N::KEPT
+            && !self.query_memo.policy_reads_on.get()
+            && !self.query_memo.auditing_rival_yields.get();
+        let known = (as_it_is.then(|| self.memo.before_routes.get(&cid))).flatten();
+        let by_routes = &self.memo.placed_by_routes;
+        let outer = by_routes.replace(false);
+        let base = if known.is_some() {
+            Yields::default()
+        } else {
+            let ys = self.city_yields_before_districts_with_cs(
+                cid,
+                weights,
+                Some(cs_mask),
+                tables,
+                names,
+                notes,
+            );
+            self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask), names, notes)
+        };
+        let placed_by_routes = by_routes.replace(outer);
+        // Singapore pays a city for whom it trades with, ahead of the routes themselves.
+        let singapore = (cs_mask & CS_BONUS_SINGAPORE) != 0 && !self.base_ruleset.uses_bbg();
+        let up_to_routes = match known {
+            Some(before) => UpToRoutes::Known(before.paid),
+            None if as_it_is && !singapore => UpToRoutes::Kept { placed_by_routes },
+            None => UpToRoutes::Paid,
+        };
         self.city_yields_for_order_with_cs(
             cid,
             base,
             apply_observation,
             None,
             Some(cs_mask),
+            up_to_routes,
             tables,
             names,
             notes,
@@ -5114,6 +5136,7 @@ impl Game {
             apply_observation,
             order,
             None,
+            UpToRoutes::Paid,
             tables,
             names,
             &mut NoNotes,
@@ -5787,6 +5810,7 @@ impl Game {
         apply_observation: bool,
         order: Option<OrderKind>,
         precomputed_cs_mask: Option<u16>,
+        up_to_routes: UpToRoutes,
         tables: &WorkedYieldTables,
         names: &CityYieldNames,
         notes: &mut N,
@@ -5908,6 +5932,17 @@ impl Game {
         // the host's own capital ledger carried no such line. They now sit in
         // `player_policy_yields`, read by every consumer of the per-turn
         // figure alongside founder-belief income.
+        match up_to_routes {
+            UpToRoutes::Paid => {}
+            UpToRoutes::Kept { placed_by_routes } => {
+                let before = BeforeRoutes {
+                    paid: ys,
+                    placed_by_routes,
+                };
+                self.memo.before_routes.keep(cid, before);
+            }
+            UpToRoutes::Known(paid) => ys = paid,
+        }
         let routes = self.city_routes(city);
         if routes.sends_some {
             self.add_trade_route_yields(cid, city, &mut ys, Some(cs_mask));
