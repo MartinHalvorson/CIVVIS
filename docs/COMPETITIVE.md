@@ -367,6 +367,33 @@ another amount, and these do something else:
 
 That is the mod's database. Its text for Initiation Rites says 30%.
 
+Wonders are compared row by row too (`tools/civ6_bbg_wonders.py`): the tool fails when a
+Wonder gains, loses or changes a modifier and nothing of CIVVIS's answers for it. Beside
+new costs and sites, these do something else:
+
+| Wonder | In the league |
+|---|---|
+| University of Sankore | +1 Trade Route, and +1 Science and +2 Gold on every route of its owner. Others' routes to it bring them no Science |
+| Great Zimbabwe | +2 Trade Routes and 2 Traders |
+| Colossus | A foreign route to its city pays 2 Gold to both ends |
+| Chichen Itza | +1 Culture and +1 Production on every Rainforest of the empire |
+| Mont St. Michel | +1 Culture and +1 Food on every Floodplains tile of the empire |
+| Huey Teocalli | +2 Culture on every Lake tile of the empire as well |
+| Great Bath | +1 Food on the Floodplains of its city |
+| Hanging Gardens | +1 Housing in each city of its owner within 6 tiles |
+| Taj Mahal | +10% Gold in every city in a Golden or Heroic Age |
+| Országház | 2 Envoys, +50% Influence Points and four times the Favor of a Suzerain |
+| Amundsen-Scott Research Station | Doubled by Tundra, not by Snow |
+| Venetian Arsenal | +75% Production toward ships in every city. No second ship |
+| Terracotta Army, Torre de Belém | A promotion for each land unit, and for each ship. Torre de Belém's own effects are gone |
+| Cristo Redentor, St. Basil's Cathedral | 1 Relic |
+| Sydney Opera House | 2 Rock Bands |
+| Pyramids | No free Builder |
+
+That is the mod's database. Its text for Országház says 25%. Not carried: Jebel Barkal's
+Amenities from improved Strategic resources, the Natural Wonders that Machu Picchu counts
+as Mountains, Warrior Monks for Faith beside Kotoku-in, and Gorgo's bonus from the Alhambra.
+
 The World Congress is the league's too, 16 of its resolutions
 (`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has CIVVIS's):
 

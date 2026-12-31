@@ -163,6 +163,7 @@ impl Game {
             ("spearman", "free_spearmen"),
             ("battering_ram", "free_battering_rams"),
             ("warrior_monk", "free_warrior_monks"),
+            ("rock_band", "free_rock_bands"),
         ] {
             // "Warrior Monks can only be received if player has founded a religion
             // or if there is a majority religion for this player or city."
@@ -174,6 +175,9 @@ impl Game {
             }
         }
         self.apply_wonder_granted_promotions(pid, spec);
+        for _ in 0..effect("relics") as usize {
+            self.grant_great_work(pid, "relic", self.world_era, wonder);
+        }
 
         if effect("free_adjacent_canals") > 0.0 {
             self.open_canals_beside(position);
@@ -387,7 +391,7 @@ impl Game {
     /// The Venetian Arsenal's second ship. `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
     /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER` name class tags, and a raider
     /// carries `CLASS_NAVAL_RANGED` with its own: that is every ship.
-    fn arsenal_copies(&self, pid: usize, unit: Name) -> bool {
+    pub(in crate::game) fn arsenal_copies(&self, pid: usize, unit: Name) -> bool {
         self.rules.units[unit].domain.as_deref() == Some("sea")
             && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
     }

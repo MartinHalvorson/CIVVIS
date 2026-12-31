@@ -374,6 +374,11 @@ impl<T: Tally> BuildSpeed<'_, T> {
                 self.add_cards(crate::name!("naval_raider_production_pct"));
             }
             self.add_buildings_here(crate::name!("naval_unit_production_pct"));
+            // The league's Venetian Arsenal, for every class of ship.
+            self.add(
+                PaidBy::FarWonders,
+                game.empire_wonder_effect(pid, crate::name!("empire_naval_unit_production_pct")),
+            );
         }
         if is_military {
             self.add(

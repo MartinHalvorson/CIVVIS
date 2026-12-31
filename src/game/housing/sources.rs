@@ -210,7 +210,28 @@ impl<'g> CityHousing<'g> {
         let (game, city) = (self.game, self.city);
         let own = city.working_wonders();
         let own = own.map(|(wonder, _)| self.tables.wonders[*wonder].housing);
-        own.sum::<f64>() + game.empire_wonder_effect(city.owner, crate::name!("empire_housing"))
+        own.sum::<f64>()
+            + game.empire_wonder_effect(city.owner, crate::name!("empire_housing"))
+            + self.in_wonders_near()
+    }
+
+    /// The league's Hanging Gardens house each city of their owner within six tiles.
+    fn in_wonders_near(&self) -> f64 {
+        let (game, city) = (self.game, self.city);
+        if game.empire_wonder_effect(city.owner, crate::name!("regional_housing")) == 0.0 {
+            return 0.0;
+        }
+        game.cities.with_ids_for_owner(city.owner, |cids| {
+            let wonders = cids
+                .iter()
+                .flat_map(|cid| game.cities[cid].working_wonders());
+            let rows = wonders.map(|(&wonder, &at)| (at, &self.tables.wonders[wonder]));
+            let near = rows.filter(|(at, row)| {
+                row.regional_housing != 0.0
+                    && game.wdist(*at, city.pos) <= row.regional_housing_range
+            });
+            near.map(|(_, row)| row.regional_housing).sum()
+        })
     }
 
     fn by_cards(&self) -> f64 {

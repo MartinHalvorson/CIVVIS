@@ -1,5 +1,9 @@
 {
   "amundsen_scott_research_station": {
+    "effects": {
+      "snow_condition_double": null,
+      "tundra_condition_double": 5
+    },
     "terrain": [
       "snow",
       "tundra"
@@ -22,13 +26,30 @@
   "broadway": {
     "cost": 1450
   },
+  "chichen_itza": {
+    "effects": {
+      "city_rainforest_culture": null,
+      "city_rainforest_production": null,
+      "empire_rainforest_culture": 1,
+      "empire_rainforest_production": 1
+    }
+  },
   "colosseum": {
     "yields": {
       "culture": 1
     }
   },
+  "colossus": {
+    "effects": {
+      "incoming_foreign_route_gold": 2,
+      "incoming_route_city_gold": 2
+    }
+  },
   "cristo_redentor": {
-    "cost": 1240
+    "cost": 1240,
+    "effects": {
+      "relics": 1
+    }
   },
   "etemenanki": {
     "effects": {
@@ -38,9 +59,20 @@
   "forbidden_city": {
     "cost": 1060
   },
+  "great_bath": {
+    "effects": {
+      "city_floodplain_food": 1
+    }
+  },
   "great_library": {
     "civic": "drama_poetry",
     "cost": 500
+  },
+  "great_zimbabwe": {
+    "effects": {
+      "free_trader": 2,
+      "trade_route_capacity": 2
+    }
   },
   "hagia_sophia": {
     "effects": {
@@ -50,13 +82,20 @@
   },
   "hanging_gardens": {
     "cost": 220,
+    "effects": {
+      "regional_housing": 1,
+      "regional_housing_range": 6
+    },
     "housing": 1
   },
   "hermitage": {
     "cost": 1360
   },
   "huey_teocalli": {
-    "cost": 500
+    "cost": 500,
+    "effects": {
+      "empire_lake_culture": 2
+    }
   },
   "jebel_barkal": {
     "adjacent_improvement": "mine",
@@ -81,6 +120,19 @@
       "gurus": null
     }
   },
+  "mont_st_michel": {
+    "effects": {
+      "empire_floodplain_culture": 1,
+      "empire_floodplain_food": 1
+    }
+  },
+  "orszaghaz": {
+    "effects": {
+      "envoys": 2,
+      "influence_pct": 50,
+      "suzerain_diplomatic_favor_pct": 300
+    }
+  },
   "oxford_university": {
     "civic": "urbanization",
     "cost": 1450,
@@ -91,13 +143,31 @@
   "panama_canal": {
     "tech": "industrialization"
   },
+  "pyramids": {
+    "effects": {
+      "free_builder": null
+    }
+  },
+  "st_basils_cathedral": {
+    "effects": {
+      "relics": 1
+    }
+  },
   "statue_of_zeus": {
     "effects": {
       "anti_cavalry_production_pct": 35
     }
   },
   "sydney_opera_house": {
-    "cost": 1620
+    "cost": 1620,
+    "effects": {
+      "free_rock_bands": 2
+    }
+  },
+  "taj_mahal": {
+    "effects": {
+      "golden_age_gold_pct": 10
+    }
   },
   "temple_artemis": {
     "cost": 220,
@@ -107,10 +177,33 @@
     }
   },
   "terracotta_army": {
+    "effects": {
+      "promote_all_current_units": null,
+      "promote_current_land_units": 1
+    },
     "hills": null,
     "terrain": null
   },
   "torre_de_belem": {
-    "cost": 800
+    "cost": 800,
+    "effects": {
+      "free_foreign_continent_city_center_building": null,
+      "origin_international_luxury_gold": null,
+      "promote_current_ships": 1
+    }
+  },
+  "university_of_sankore": {
+    "effects": {
+      "empire_route_gold": 2,
+      "empire_route_science": 1,
+      "incoming_foreign_route_science": null,
+      "trade_route_capacity": 1
+    }
+  },
+  "venetian_arsenal": {
+    "effects": {
+      "duplicate_naval_units": null,
+      "empire_naval_unit_production_pct": 75
+    }
   }
 }
