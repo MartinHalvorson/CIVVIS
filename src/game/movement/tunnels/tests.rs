@@ -186,6 +186,57 @@ fn only_mountains_that_touch_join_two_tunnels() {
     assert_eq!(g.tunnels().unwrap().ranges.len(), 2);
 }
 
+/// A seat looks at the same mountains on a new board each time it plans.
+#[test]
+fn a_new_board_keeps_the_tunnels_until_its_mountains_change() {
+    let mut g = walled(&[NORTH, SOUTH]);
+    let holes = [NORTH, SOUTH].map(|hole| g.map.tiles.index_of(hole).unwrap() as u32);
+    let write_all = |g: &mut Game, change: &dyn Fn(Pos, &mut Tile)| {
+        for (pos, tile) in &mut g.map.tiles {
+            change(pos, tile);
+        }
+    };
+    let terrain = |g: &mut Game, at: Pos, name: &str| {
+        write_all(g, &|pos, tile| {
+            if pos == at {
+                tile.terrain = Name::new(name);
+            }
+        });
+    };
+    let first = g.tunnels().unwrap();
+    // Not one of them moves a mountain or a tunnel.
+    write_all(&mut g, &|pos, tile| tile.hills = pos.1 == 7);
+    write_all(&mut g, &|pos, tile| tile.road = u8::from(pos.1 == 3));
+    terrain(&mut g, (6, 9), "coast");
+    terrain(&mut g, (6, 11), "mountain");
+    assert!(Arc::ptr_eq(&first, &g.tunnels().unwrap()));
+    // A mountain at the foot of the range, the end of one, and no change.
+    for (at, name, same) in [
+        ((6, 6), "mountain", false),
+        ((6, 6), "plains", false),
+        ((6, 5), "plains", false),
+        ((6, 5), "plains", true),
+    ] {
+        let before = g.tunnels().unwrap();
+        terrain(&mut g, at, name);
+        let now = g.tunnels().unwrap();
+        assert!(
+            *now == Tunnels::measured(&g, holes.to_vec()),
+            "{at:?} {name}"
+        );
+        assert_eq!(*now == *before, same, "{at:?} {name}");
+    }
+    // One tunnel fewer, and none.
+    write_all(&mut g, &|pos, tile| {
+        if pos == SOUTH {
+            tile.improvement = None;
+        }
+    });
+    assert!(*g.tunnels().unwrap() == Tunnels::measured(&g, vec![holes[0]]));
+    write_all(&mut g, &|_, tile| tile.improvement = None);
+    assert!(g.tunnels().is_none());
+}
+
 #[test]
 fn a_tunnel_built_later_opens_the_way() {
     let mut g = walled(&[]);

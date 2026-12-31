@@ -15,6 +15,7 @@
 //! board without a tunnel, which is most, pays one lookup a search.
 
 use super::*;
+use crate::world::Topology;
 use std::rc::Rc;
 
 /// `MOVEMENT_PORTAL_COST`, for a unit that goes in from ground without a road.
@@ -23,6 +24,7 @@ const PORTAL_COST: f64 = 2.0;
 const KEPT_BOARDS: usize = 8;
 
 /// A mountain range that has a tunnel.
+#[derive(PartialEq)]
 struct Range {
     /// Its mountains, by tile index.
     peaks: Vec<u32>,
@@ -31,10 +33,14 @@ struct Range {
 }
 
 /// The tunnels of a board and what they join.
+#[derive(PartialEq)]
 pub(crate) struct Tunnels {
+    topology: Topology,
     /// The tunnels themselves, in map order.
     holes: Vec<u32>,
     ranges: Vec<Range>,
+    /// The tiles beside those ranges, none of them a mountain.
+    foot: Vec<u32>,
     /// By a tile beside a tunnel: the tunnel, and its range.
     beside: BTreeMap<u32, Vec<(u32, usize)>>,
     /// For every tile, how many tiles away the nearest one beside a tunnel is.
@@ -51,7 +57,7 @@ struct KeptTunnels {
 }
 
 struct Exits {
-    shape: (crate::world::Topology, i32),
+    shape: (Topology, i32),
     rules: u64,
     from: BTreeMap<usize, Rc<[usize]>>,
     room: usize,
@@ -86,19 +92,51 @@ impl MovementTables {
 }
 
 impl Tunnels {
-    fn of(game: &Game) -> Option<Self> {
+    /// The tunnels of this board: those of `kept`, boards of the same size,
+    /// where they are still what one of them had.
+    fn of<'a>(game: &Game, mut kept: impl Iterator<Item = &'a Arc<Self>>) -> Option<Arc<Self>> {
         let tables = movement_tables(&game.rules);
-        let tiles = game.map.tiles.values().as_slice();
-        let holes: Vec<u32> = (0..tiles.len())
-            .filter(|&at| tables.is_tunnel(&tiles[at]))
-            .map(|at| at as u32)
-            .collect();
+        let mut holes = Vec::new();
+        for (at, tile) in game.map.tiles.values().as_slice().iter().enumerate() {
+            if tile.improvement.is_some() && tables.is_tunnel(tile) {
+                holes.push(at as u32);
+            }
+        }
         if holes.is_empty() {
             return None;
         }
+        if let Some(same) = kept.find(|kept| kept.holds_for(game, &holes)) {
+            debug_assert!(**same == Self::measured(game, holes));
+            return Some(Arc::clone(same));
+        }
+        Some(Arc::new(Self::measured(game, holes)))
+    }
+
+    /// Whether these are the tunnels at `holes`, in the same ranges. The rest
+    /// follows from that, and no other tile has a say in it.
+    fn holds_for(&self, game: &Game, holes: &[u32]) -> bool {
+        let tables = movement_tables(&game.rules);
+        let tiles = game.map.tiles.values().as_slice();
+        let is_peak = |&at: &u32| tables.is_peak(&tiles[at as usize]);
+        let flat = matches!(self.topology, Topology::Cylinder | Topology::Rectangle)
+            && game.map.sphere().is_none();
+        flat && self.topology == game.map.topology
+            && self.holes == holes
+            && self
+                .ranges
+                .iter()
+                .all(|range| range.peaks.iter().all(is_peak))
+            && !self.foot.iter().any(is_peak)
+    }
+
+    fn measured(game: &Game, holes: Vec<u32>) -> Self {
+        let tables = movement_tables(&game.rules);
+        let tiles = game.map.tiles.values().as_slice();
         let mut tunnels = Self {
+            topology: game.map.topology,
             holes,
             ranges: Vec::new(),
+            foot: Vec::new(),
             beside: BTreeMap::new(),
             to_door: vec![u8::MAX; tiles.len()],
             longest: 0,
@@ -121,6 +159,9 @@ impl Tunnels {
                         if is_hole {
                             range.doors.push((near, peak));
                         }
+                        if !std::mem::replace(&mut seen[near as usize], true) {
+                            tunnels.foot.push(near);
+                        }
                     } else if !std::mem::replace(&mut seen[near as usize], true) {
                         range.peaks.push(near);
                     }
@@ -141,7 +182,7 @@ impl Tunnels {
             tunnels.ranges.push(range);
         }
         tunnels.measure_to_doors(game);
-        Some(tunnels)
+        tunnels
     }
 
     fn measure_to_doors(&mut self, game: &Game) {
@@ -258,7 +299,10 @@ impl Game {
             };
             let tunnels = match kept.iter().position(still) {
                 Some(at) => kept[at].tunnels.clone(),
-                None => Tunnels::of(self).map(Arc::new),
+                None => {
+                    let alike = kept.iter().filter(|board| board.grid.same_shape(grid));
+                    Tunnels::of(self, alike.filter_map(|board| board.tunnels.as_ref()))
+                }
             };
             kept.truncate(KEPT_BOARDS - 1);
             kept.insert(
@@ -325,7 +369,6 @@ impl Game {
         // A rival can search thousands of roads through the same few
         // entrances. Keep their exits on the exact board that was read.
         // Bound the space even if every door leads to every other one.
-        use crate::world::Topology;
         let map = &self.map;
         if !matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
             || map.sphere().is_some()

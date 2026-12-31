@@ -2614,10 +2614,7 @@ impl Game {
             );
         }
         // Beside a tunnel the ends of its trips are more ways on, after the neighbours.
-        let trips = |index: usize| {
-            let tunnels = tunnels.filter(|tunnels| tunnels.is_door(index))?;
-            self.tunnel_exits(tunnels, unit, index)
-        };
+        let trips = |index: usize| self.tunnel_exits(tunnels?, unit, index);
         let and_trips = |neighbors: &[u32], ends: &[usize]| -> Vec<u32> {
             let ends = ends.iter().map(|&end| end as u32);
             neighbors.iter().copied().chain(ends).collect()
