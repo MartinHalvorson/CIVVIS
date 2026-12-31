@@ -714,7 +714,7 @@ impl Game {
     pub(super) fn amenity_kinds(&self, pid: usize) -> Arc<BTreeSet<Name>> {
         self.memo.lux_names.remembered(pid, || {
             self.kept_luxury_names(pid).unwrap_or_else(|| {
-                let kinds = Arc::new(self.amenity_kinds_uncached(pid));
+                let kinds = self.kinds_from_the_same_sources(pid);
                 self.keep_luxury_names(pid, &kinds);
                 kinds
             })

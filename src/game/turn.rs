@@ -984,10 +984,11 @@ impl Game {
             city.border_culture += ys.culture * border_mult;
             if city.border_culture >= need_b {
                 city.border_culture -= need_b;
+                // Without a tile to take, only the Culture of its borders is spent.
                 if self.expand_borders(cid) {
                     self.cities.get_mut(&cid).unwrap().border_tiles_grown += 1;
+                    mutated_yield_inputs = true;
                 }
-                mutated_yield_inputs = true;
             }
         }
         if let Some(memo) = carried {
