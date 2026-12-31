@@ -130,7 +130,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<(Pos, f64)> {
-        self.stalled_settler_site_with_arrival(g, pid, uid, false)
+        self.stalled_settler_site_with_arrival(g, pid, uid, false, false)
     }
 
     /// Prefer an accepted site only after it clears the same guards and
@@ -141,6 +141,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         arrived: bool,
+        seen_first: bool,
     ) -> Option<(Pos, f64)> {
         let here = g.units[&uid].pos;
         let visible = self.battlefront_visibility(g, pid);
@@ -184,7 +185,15 @@ impl AdvancedAi {
                 }
                 Some((pos, worth))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))?;
+            .max_by(|a, b| {
+                // Compare only candidates that passed every guard. If all
+                // are unseen the usual value and position still decide.
+                let fog = |pos| seen_first && Self::plot_is_unseen(g, pos);
+                fog(b.0)
+                    .cmp(&fog(a.0))
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| b.0.cmp(&a.0))
+            })?;
         // A better site need not cost another turn. On t33 (141023Z)
         // the Settler moved from (11,17) to (10,17) and founded there.
         // Keep the better offer when the walk leaves movement to found.

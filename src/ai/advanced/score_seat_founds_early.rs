@@ -135,7 +135,14 @@ impl AdvancedAi {
             && g.host_observed.contains(&here)
             && self.settler_targets.get(&uid) == Some(&here)
             && self.settler_relaxed_targets.get(&uid) == Some(&here);
-        let (site, worth) = self.stalled_settler_site_with_arrival(g, pid, uid, arrived)?;
+        // India in Series 5 Game 10 had a site in view, then named four
+        // unseen plots in four turns. The first failed its Loyalty check
+        // on approach. Honor the fallback's preference for seen
+        // ground in this earlier pass, before it takes the Settler's move.
+        let seen_first =
+            g.host_observed.contains(&here) && self.exhaustion_prefers_seen_ground(g, pid);
+        let (site, worth) =
+            self.stalled_settler_site_with_arrival(g, pid, uid, arrived, seen_first)?;
         let why = if homeward {
             "the home corridor would turn it back toward the capital".to_string()
         } else {

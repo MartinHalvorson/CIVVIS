@@ -514,3 +514,45 @@ fn a_home_walk_resuming_mid_turn_keeps_the_early_steps_progress() {
         assert_eq!(ai.settler_targets[&uid], expected);
     }
 }
+
+/// Reaching a detour is no help if the seat cannot yet read its Loyalty.
+/// The unknown plot has rich neighbours. Its value alone must not decide.
+#[test]
+fn a_legal_near_site_on_seen_ground_precedes_a_richer_guess() {
+    let start = (11, 8);
+    let seen = (12, 8);
+    let fog = (15, 8);
+    let mut world = early_sites(&[seen, fog]);
+    world.edit_rules().enable_unknown_terrain();
+    let tile = world.map.tiles.get_mut(&fog).unwrap();
+    tile.terrain = crate::name!("unknown");
+    tile.assumed_traversable = true;
+    tile.feature = None;
+    tile.hills = false;
+    world.host_observed = std::sync::Arc::new([start, seen].into_iter().collect());
+    let uid = world.spawn_test_unit("settler", 0, start);
+    for case in 0..5 {
+        let mut g = world.clone();
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_settler_fallback_takes_seen_ground();
+        set_out(&mut ai, &g, uid, 12);
+        assert_eq!(ai.stalled_settler_site(&g, 0, uid).unwrap().0, fog);
+        match case {
+            1 => ai.disable_settler_fallback_takes_seen_ground(),
+            2 => {
+                std::sync::Arc::make_mut(&mut g.blocked_city_sites).insert(seen);
+            }
+            3 => {
+                g.host_observed = Default::default();
+            }
+            4 => {
+                ai.settler_capture_scars.insert(seen, g.turn);
+            }
+            _ => {}
+        }
+        assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
+        let wanted = if case == 0 { seen } else { fog };
+        assert_eq!(ai.settler_targets[&uid], wanted, "case {case}");
+        assert_eq!(ai.settler_relaxed_targets[&uid], wanted);
+    }
+}
