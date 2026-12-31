@@ -332,6 +332,7 @@ fn a_passing_ship_cannot_empty_a_post_or_summon_the_reserves() {
         "weak",
         "ranged ship",
         "local garrison",
+        "land cover",
         "another city",
         "adjacent post",
         "friendship",
@@ -362,6 +363,9 @@ fn a_passing_ship_cannot_empty_a_post_or_summon_the_reserves() {
             }
             "local garrison" => {
                 g.spawn_test_unit("warrior", 0, FRONTIER);
+            }
+            "land cover" => {
+                g.spawn_test_unit("warrior", 0, (11, 10));
             }
             "another city" => {
                 g.place_city(0, STAGING, None);

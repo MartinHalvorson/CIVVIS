@@ -254,7 +254,7 @@ impl AdvancedAi {
         if !BasicAi::city_is_coastal(g, cid) {
             return false;
         }
-        g.units.values().any(|u| {
+        let ship = g.units.values().any(|u| {
             let rival = u.owner;
             let spec = &g.rules.units[u.kind];
             rival != pid
@@ -285,6 +285,16 @@ impl AdvancedAi {
                         && g.wdist(p, u.pos) <= 1
                         && g.map.get(p).is_some_and(|t| g.is_open_water(t))
                 })
+        });
+        // Do not draw another unit away from home if a healthy land
+        // defender already covers this coast. At Setia a Legion was close
+        // while one Galley patrolled, then moved away before the invasion.
+        ship && !g.units.values().any(|u| {
+            u.owner == pid
+                && u.hp >= MIN_DEFENDER_HP
+                && g.wdist_capped(u.pos, pos, 3) <= 3
+                && frontier_soldier(g, u, true)
+                && g.city_at(u.pos).is_none()
         })
     }
 }
