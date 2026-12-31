@@ -32,6 +32,7 @@ six blue buttons on the pages, six black ones in the simulator. Now a button
 says where it goes, and says the same thing on every page:
 
     Home, Other and the charts under it          the pages' blue
+    Steam Mod: CIVVIS AI fix                     Steam's button blue
     CIVVIS                                       gold
     AI Debugger                                  the simulator's black, and
                                                  a green bug after the name
@@ -95,18 +96,21 @@ GOLD = (
 )
 #: The white it wore for that day, which no page's list is to carry now.
 WHITE = ("#cfd6dd", "#e3e8ee", "#12171d")
-#: The Steam link keeps the same red across the site.
+#: The Steam link is Steam's button blue across the site (operator,
+#: 2026-12-30: "make steam mod civvis ai fix button on civvis.ai the blue
+#: steam color"; battle red from 2026-12-03 until then), the dark end under
+#: the name so it reads, ringed in the light blue of Steam's own links.
 BATTLE_NAME = "Steam Mod:\nCIVVIS AI fix"
 BATTLE = (
     '  .site-link[href$="/steam-mod-civvis-ai-fix/"] {\n'
     "    text-transform: none; letter-spacing: normal;\n"
     "    white-space: pre; text-align: center; line-height: 1.15; padding-block: 3px;\n"
-    "    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;\n"
-    "    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);\n"
+    "    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;\n"
+    "    box-shadow: inset 0 0 0 1px #66c0f4, 0 0 6px rgba(71, 191, 255, 0.5);\n"
     "  }\n"
     '  .site-link[href$="/steam-mod-civvis-ai-fix/"]:hover,\n'
     '  .site-link[href$="/steam-mod-civvis-ai-fix/"]:focus-visible '
-    "{ background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }\n"
+    "{ background: linear-gradient(90deg, #2352d6 35%, #2480de); color: #fff; }\n"
 )
 #: AI Debugger's little green bug, drawn after the name (an SVG in the CSS,
 #: not a word in the link), the same green on the pages and the simulator.
@@ -260,11 +264,16 @@ class Pages(unittest.TestCase):
                 ring = page[page.index(RING):]
                 self.assertIn("{ box-shadow: inset 0 0 0 2px #fff; }\n", ring[:ring.index("}") + 2])
 
-    def test_the_battle_link_wears_battle_red_on_every_page(self):
+    def test_the_steam_link_wears_steam_blue_on_every_page(self):
         for source in lists():
             page = (BETA / source).read_text(encoding="utf-8")
             with self.subTest(page=source):
                 self.assertEqual(page.count(BATTLE), 1)
+                # The link at the foot of a page is the same button, in the
+                # same blue.
+                foot = re.search(r"  \.foot-link\.is-battle \{\n(.*?)  \}\n", page, re.S)
+                if foot:
+                    self.assertIn("background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;", foot.group(1))
                 self.assertNotIn("#d4b9f6", page)
                 self.assertNotIn("#2c1748", page)
 
@@ -316,7 +325,7 @@ class Pages(unittest.TestCase):
 
     def test_the_simulator_is_never_the_page_on_screen_here(self):
         # The page on screen here is always one of the blue pages, or the
-        # setup page, which keeps its battle red when it is on screen.
+        # setup page, which keeps its Steam blue when it is on screen.
         for source in lists():
             page = (BETA / source).read_text(encoding="utf-8")
             current = re.findall(r'href="([^"]*)" aria-current="page"', NAV.search(page).group(1))
@@ -352,15 +361,15 @@ class Simulator(unittest.TestCase):
         self.assertIn('  #homelink:hover, #otherlink:hover, .home-menu > [href*="charts/"]:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }\n', VIEWER)
         self.assertNotIn("chaoslink", VIEWER)
 
-    def test_the_battle_link_is_the_pages_battle_red(self):
+    def test_the_steam_link_is_the_pages_steam_blue(self):
         self.assertIn(
             "  #civ6betalink {\n"
-            "    color: #fff3e8; border-color: #c9d1d8;\n"
-            "    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;\n",
+            "    color: #fff; border-color: #66c0f4;\n"
+            "    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0) border-box;\n",
             VIEWER,
         )
         self.assertIn("  #civ6betalink:hover { color: #fff; border-color: #fff; "
-                      "background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }\n", VIEWER)
+                      "background: linear-gradient(90deg, #2352d6 35%, #2480de) border-box; }\n", VIEWER)
 
     def test_the_steam_link_shows_the_workshop_name_on_the_second_line(self):
         self.assertIn(
