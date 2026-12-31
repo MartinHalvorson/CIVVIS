@@ -3070,6 +3070,16 @@ impl BasicAi {
                     .is_some_and(|tile| game.rules.is_water(tile))
         };
         let previous = self.patrol_targets.get(&uid).copied();
+        let rests = self.idle_rest != 0 && g.turn >= 75;
+        if rests && self.idle_rest & 1 != 0 {
+            crate::ai::player::look_ahead::count_ground("idle: rests", g.turn);
+            return false;
+        }
+        if rests && previous.is_none_or(|post| post == current) && self.patrol_tile(g, pid, uid, current) {
+            self.patrol_targets.insert(uid, current);
+            crate::ai::player::look_ahead::count_ground("idle: keeps its post", g.turn);
+            return false;
+        }
         if let Some(target) = previous {
             if target != current && self.patrol_tile(g, pid, uid, target) {
                 let next = g
@@ -3085,6 +3095,7 @@ impl BasicAi {
                     // sends the selection below after a post it has not
                     // already worn out.
                     if self.path_move(g, pid, uid, next) {
+                        crate::ai::player::look_ahead::count_ground("idle: walks its patrol", g.turn);
                         return true;
                     }
                 }
@@ -3138,6 +3149,7 @@ impl BasicAi {
                 return false;
             }
             self.patrol_targets.insert(uid, target);
+            crate::ai::player::look_ahead::count_ground("idle: walks to a new post", g.turn);
             return true;
         }
         false

@@ -2485,6 +2485,8 @@ pub struct BasicAi {
     /// Persistent peacetime destinations keep surplus troops patrolling the
     /// empire's frontier instead of permanently stacking around the capital.
     patrol_targets: FastMap<u32, Pos>,
+    /// Experiment, see `ai/player/look_ahead.rs` (`idle_rest`).
+    pub(crate) idle_rest: u8,
     /// Frontier posts are identical for military units in the same movement
     /// domain. Reuse the scan for the rest of this player's turn instead of
     /// walking the whole map once per idle unit.
@@ -4281,6 +4283,7 @@ impl BasicAi {
             book_settler_pending: false,
             recovering_units: FastSet::default(),
             patrol_targets: FastMap::default(),
+            idle_rest: 0,
             patrol_posts: std::sync::Arc::default(),
             patrol_posts_by_class: std::sync::Arc::default(),
             settler_targets: FastMap::default(),

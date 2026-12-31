@@ -374,6 +374,7 @@ impl<'a> Table<'a> {
             if looks < 100 || (self.seed as usize + index).is_multiple_of(2) {
                 ai.look_ahead.looks = looks % 100;
                 ai.look_ahead.chosen = true;
+                ai.set_idle_rest(civvis::ai::player::look_ahead::idle_rest());
             }
         }
         if ASSIGNED_LANES_STAY.get().is_some() {

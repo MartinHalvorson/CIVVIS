@@ -615,7 +615,16 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
                 view.players[pid].city_directives.clone(),
             )
         });
-    let orders = view.log.since(begin).cloned().collect();
+    let orders: Vec<(usize, Action)> = view.log.since(begin).cloned().collect();
+    for (_, order) in orders.iter().filter(|(seat, _)| *seat == pid) {
+        let kind = match order {
+            Action::Move { .. } | Action::MoveTo { .. } => "order: move",
+            Action::Fortify { .. } => "order: fortify",
+            _ => "order: other",
+        };
+        count_ground(kind, game.turn);
+    }
+    count_ground("order: plans", game.turn);
     let notes = view.players[pid].counters.clone();
     let posts = ai.snapshot_planned_post_positions(&view);
     let left = Left::of(&view, pid);
@@ -1163,8 +1172,14 @@ pub(super) fn later(ai: &mut AdvancedAi, game: &Game, pid: usize, orders: &[&(us
     }
 }
 
+/// What an idle soldier of a chosen seat does from turn 75, where it would go on patrol:
+/// `restpatrol` (1): stays where it is. `postpatrol` (2): walks to one post and keeps it.
+pub fn idle_rest() -> u8 {
+    u8::from(told("restpatrol")) + 2 * u8::from(told("postpatrol"))
+}
+
 /// `CIVVIS_AHEAD_LOG`: what became of the early plans, by fifty turns.
-fn count_ground(what: &'static str, turn: u32) {
+pub(crate) fn count_ground(what: &'static str, turn: u32) {
     static SEEN: std::sync::Mutex<BTreeMap<(u32, &'static str), u32>> =
         std::sync::Mutex::new(BTreeMap::new());
     static LOGS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

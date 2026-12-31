@@ -20232,6 +20232,11 @@ impl AdvancedAi {
         self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
+    /// Experiment, see `ai/player/look_ahead.rs` (`idle_rest`).
+    pub fn set_idle_rest(&mut self, how: u8) {
+        self.base.idle_rest = how;
+    }
+
     fn clone_for_production_preview(&self) -> Self {
         let mut preview = self.clone();
         // EndTurn has cleared the frame. Rank settlement sites in batches
