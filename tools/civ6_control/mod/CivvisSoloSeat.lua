@@ -72,7 +72,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end
 	Game = CivvisSolo.over(Game, {
 		GetCurrentGameTurn = function()
-			return CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
+			return CivvisSolo.counted(CivvisSolo.coming or CivvisSolo.shipped.Game.GetCurrentGameTurn());
 		end,
 		GetLocalPlayer = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
@@ -944,10 +944,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- the agent's other parts never see a read of theirs in it.
 		local function stretch(read)
 			local outer = CivvisTiles.reading;
-			CivvisTiles.reading, CivvisSolo.looking = read, true;
+			CivvisTiles.reading, CivvisSolo.looking, CivvisSolo.coming = read, true, read.open.turn;
 			read.slice = CivvisK.wallSeconds();
 			local ok, why = coroutine.resume(read.thread);
-			CivvisTiles.reading, CivvisSolo.looking = outer, nil;
+			CivvisTiles.reading, CivvisSolo.looking, CivvisSolo.coming = outer, nil, nil;
 			if not ok then CivvisK.noteError(why, "look ahead"); end
 			return ok and coroutine.status(read.thread) == "suspended";
 		end
@@ -959,16 +959,24 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return false;
 		end
 		-- Called by the scheduler: true for more to come, "done" when the board is with
-		-- the engine, false when there is none this turn.
-		function CivvisSolo.look(limit)
+		-- the engine, false when there is none this turn. `round` is the game's turn that
+		-- it is for: the next one while the city-states play. Not if the World Congress
+		-- meets in between: what it passes, no plan made before would know.
+		local function meets()
+			local ok, left = pcall(function() return Game.GetWorldCongress():GetMeetingStatus().TurnsLeft; end);
+			return ok and type(left) == "number" and left <= 1;
+		end
+		function CivvisSolo.look(limit, round)
 			if reading == nil then
 				local pid = CivvisSolo.seat;
-				local player, turn = Players[pid], CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
+				local now = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+				round = round or now;
+				local player, turn = Players[pid], CivvisSolo.counted(round);
 				plan = nil;
 				-- An answer of the game's to an earlier order is still on its way.
 				if CivvisFrames == nil or CivvisTiles.publish == nil or not CivvisTiles.settledOrders()
-						or young(player, turn) then return false; end
-				local read = { open = { seat = pid, turn = CivvisSolo.shipped.Game.GetCurrentGameTurn() }, turn = turn, ahead = true };
+						or young(player, turn) or (round > now and meets()) then return false; end
+				local read = { open = { seat = pid, turn = round }, turn = turn, ahead = true };
 				read.pause = function()
 					local now = CivvisK.wallSeconds();
 					if not now or not read.slice or now - read.slice >= read.limit then coroutine.yield(); end

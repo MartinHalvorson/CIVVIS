@@ -75,7 +75,8 @@ local function world(set)
 	end
 	local shared = {
 		ExposedMembers = X, Players = Players,
-		Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return g.turn end },
+		Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return g.turn end,
+			GetWorldCongress = function() return { GetMeetingStatus = function() return { TurnsLeft = g.congress or 30 } end } end },
 		GameConfiguration = { IsAnyMultiplayer = function() return false end, GetStartTurn = function() return (set.start or 0) + 1 end,
 			GetValue = function() end },
 		PlayersVisibility = setmetatable({}, { __index = function() return { IsRevealed = function(_, x) return x < 60 end } end }),
@@ -135,7 +136,7 @@ local function world(set)
 			for part = 1, 3 do
 				a.CivvisSolo.channel.emit("tiles", { turn = turn }, "ground " .. turn .. (read and " early " or " ") .. part)
 				if read then
-					assert(a.Game.GetLocalPlayer() == pid)
+					assert(a.Game.GetLocalPlayer() == pid and a.Game.GetCurrentGameTurn() == turn)
 					seat.part, g.now = turn .. "/" .. part, g.now + 0.02
 					read.pause()
 				end
@@ -251,10 +252,11 @@ do
 	h.turn, h.active = 12, 0
 	h.draws_(200)
 	check("the fourth city", heads(h, 5), "1@12 ahead")
-	h.play(1); h.close(1); h.play(2); h.close(2)
-	h.turn, h.active = 60, 0
+	h = world()
+	h.speed, h.turn = 50, 59
+	h.round()
 	h.draws_(200)
-	check("turn 60 with none", heads(h, 7), "1@60 ahead, 2@60 ahead")
+	check("turn 60 with none", heads(h, 3), "1@60 ahead, 2@60 ahead")
 end
 
 -- What breaks a plan, and that it is then taken back and the true board asked.
@@ -266,9 +268,10 @@ local function broken(name, change, back)
 	check(name .. ": the answer is the new one", got and got[1].verb, "NR_" .. before + 1)
 	check(name .. ": on a new board", g.seats[1].reads, reads + 1)
 	check(name .. ": without what was early", g.asked[before + 1].input:find("early", 1, true), nil)
-	g.close(1); g.play(2); g.close(2)
-	g.turn, g.active = g.turn + 1, 0
+	g.close(1); g.play(2)
 	if back then back() end
+	g.close(2)
+	g.turn, g.active = g.turn + 1, 0
 	g.draws_(200)
 end
 local own, city, foe = g.units[1][1], g.cities[1][1], g.units[3][1]
@@ -431,11 +434,12 @@ input = g.asked[n + 1].input
 check("the read is no plan", heads(g, n + 1):match("^[^,]+"), "1@" .. g.turn)
 check("all of its ground", input:find("ground " .. g.turn .. " early 3", 1, true) ~= nil, true)
 check("not its board", input:find("board " .. g.turn .. " early", 1, true), nil)
-g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+g.close(1); g.play(2)
 
 -- Not while the core works, or while the export still follows up an order of its own.
 g.busy = true
 n = g.seats[1].reads
+g.close(2); g.turn, g.active = g.turn + 1, 0
 g.draws_(100)
 check("a busy core is left alone", g.seats[1].reads, n)
 g.busy, g.unsettled = false, true
@@ -475,11 +479,79 @@ g.play(2)
 check("and is ready", #g.asked, n + 1)
 g.draws_(100)
 check("nobody who has played plans again", #g.asked, n + 1)
+
+-- Between the last rival's turn and the person's the city-states play. The first rivals
+-- of the next round use that time: as early, as good and as easily taken back.
+local function minors(draws) g.active = nil; g.draws_(draws or 100) end
 g.close(2)
-g.active = nil
+minors()
+check("the next round is begun", heads(g, n + 2), "1@" .. g.turn + 1 .. " ahead, 2@" .. g.turn + 1 .. " ahead")
+g.turn = g.turn + 1
+minors()
+g.active = 0
 g.draws_(100)
-check("nothing between the turns", #g.asked, n + 1)
+check("and not planned twice", #g.asked, n + 3)
+rows = g.play(1)
+check("it is the answer", rows and rows[1].verb == "NR_" .. n + 2 and g.seats[1].waited <= 2, true)
+check("with nothing new", g.seats[1].env.CivvisSolo.news, nil)
+minors()
+check("not before the last has played", #g.asked, n + 3)
+g.play(2); g.close(2)
+minors()
 g.turn, g.active = g.turn + 1, 0
+n = #g.asked
+own.x = own.x + 1
+rows = g.play(1)
+check("a turn that opens differently", heads(g, n + 1):match("^[^,]+"), "1@" .. g.turn .. " undo")
+check("has a new answer", rows and rows[1].verb, "NR_" .. n + 1)
+g.close(1)
+
+-- A read that the person's turn interrupts goes on in it.
+g.play(2)
+local reads = g.seats[1].reads
+X.CivvisSoloOpen, g.active = nil, nil
+until_(function() return g.seats[1].part == g.turn + 1 .. "/2" end)
+g.turn, g.active = g.turn + 1, 0
+n = #g.asked
+g.draws_(100)
+check("one read over both", g.seats[1].reads, reads + 1)
+check("for one plan", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
+g.play(1)
+check("that stands", #g.asked, n + 2)
+g.close(1); g.play(2)
+
+-- What stands in the way then does not in the person's turn: an order still on its way,
+-- or a World Congress that meets first.
+n = #g.asked
+g.unsettled = true
+g.close(2)
+minors()
+check("an order on its way", #g.asked, n)
+g.unsettled, g.turn, g.active = false, g.turn + 1, 0
+g.draws_(100)
+check("has come by then", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
+g.play(1); g.close(1); g.play(2)
+n = #g.asked
+g.congress = 1
+g.close(2)
+minors()
+check("a World Congress in between", #g.asked, n)
+g.congress, g.turn, g.active = 30, g.turn + 1, 0
+g.draws_(100)
+check("has met by then", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
+-- An engine that has to grow does so there: the person waits anyway.
+g.play(1); g.close(1); g.play(2)
+n = #g.asked
+g.grow, g.grown = 1, nil
+g.close(2)
+minors()
+check("a plan that grows", g.grown == "person" and g.asked[n + 1].done, true)
+g.grow = nil
+g.turn, g.active = g.turn + 1, 0
+g.play(1); g.close(1); g.play(2)
+g.congress = 1
+g.close(2)
+g.congress, g.turn, g.active = 30, g.turn + 1, 0
 
 -- The engine's memory has to grow, which takes longer than a draw: not while the person
 -- plays. The plan waits for the turn of another, or for its own, and the next seat goes on.

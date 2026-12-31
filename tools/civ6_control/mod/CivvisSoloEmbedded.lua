@@ -282,7 +282,7 @@ do
 		-- a draw. A plan made ahead leaves that for a turn that is not the person's.
 		local function checkpoint(large)
 			if large then
-				if foresight and foresight.working and not X.CivvisSoloOpen then co.yield(true); end
+				if foresight and foresight.working == true and not X.CivvisSoloOpen then co.yield(true); end
 				return;
 			end
 			budget = budget - 1;
@@ -365,13 +365,17 @@ do
 			if resting then return; end
 			return moving and math.min(share, 0.004) or share;
 		end
+		-- Whether the city-states' time is used (`idly`), and whether a rival reads its
+		-- coming board while the core is at work, when the person is waiting anyway.
+		local BETWEEN, WHILE_BUSY = true, false;
 		local function shelve(w, turn)
 			w.skipped = turn;
 			if scout == w then scout = nil; end
 		end
 		-- One draw of work for a turn that has not opened yet.
 		-- `current`: the seat whose turn it is, while its orders are carried out.
-		local function ahead(turn, seconds_, current)
+		-- `between`: all of ours have had their turn, and `turn` is the next one.
+		local function ahead(turn, seconds_, current, between)
 			if foresight == nil then
 				if scout and (scout.turn or turn) >= turn then scout = nil; end
 				if not scout then
@@ -387,6 +391,7 @@ do
 						-- whose turn this round is still to come.
 						if (not current or id > current) and w.look and w.engine and not w.whole and w.skipped ~= turn
 								and (w.turn or turn) < turn and not (w.ahead and w.ahead.round == turn)
+								and not (between and w.waited == turn)
 								and not resting(id) and Players[id]:IsAlive() then
 							scout = w;
 							break;
@@ -397,12 +402,15 @@ do
 				-- The core may be at work on what the person just asked for.
 				local busy = false;
 				pcall(function() busy = UI.IsGameCoreBusy() or UI.IsProcessingMessages(); end);
-				if busy then return; end
+				if busy and not (WHILE_BUSY and (current or between)) then return; end
 				local w = scout;
 				w.reading = true;
-				local ok, state = pcall(w.look, seconds_);
+				local ok, state = pcall(w.look, seconds_, turn);
 				w.reading = nil;
-				if not ok or not state then
+				if ok and not state and between then
+					-- Not yet. It is asked again in the person's turn.
+					w.waited, scout = turn, nil;
+				elseif not ok or not state then
 					shelve(w, turn);
 				elseif state == "done" then
 					scout = nil;
@@ -417,7 +425,7 @@ do
 			budget, stride, longWait = wall and 1536 or 96, 8, false;
 			deadline, wallDeadline = begin + seconds_, wall and wall + seconds_;
 			nextProbe = budget - stride;
-			job.working = true;
+			job.working = between and "between" or true;
 			local resumed, result = co.resume(job.thread, job);
 			job.working = nil;
 			stride, wallDeadline = 32, nil;
@@ -446,8 +454,18 @@ do
 				ahead(open.turn, 0.018, open.seat);
 			else
 				local turn, me = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
-				if type(turn) ~= "number" or not me or me < 0 or workers[me] or not Players[me]:IsTurnActive() then
+				local known = type(turn) == "number" and me and me >= 0 and not workers[me];
+				if not known or not Players[me]:IsTurnActive() then
 					calm, hush = nil, 0.5;
+					-- City-states and barbarians play now: 3 s a round on a fast Mac, 9 on
+					-- one three times slower. The person waits already, so the first rivals
+					-- of the next round get on with it. A turn that opens differently is
+					-- taken back, as one planned while the person plays.
+					if not known or not BETWEEN then return; end
+					for _, id in ipairs(order) do
+						if (workers[id].turn or turn) < turn and not resting(id) and Players[id]:IsAlive() then return; end
+					end
+					ahead(turn + 1, 0.018, nil, true);
 					return;
 				end
 				local time = allowance(dt, moving);
