@@ -218,6 +218,12 @@ impl Tunnels {
         move |from| tail.map_or(1, |after| i32::from(distance[from]) + after)
     }
 
+    /// Whether a trip through the mountains can begin on this tile.
+    #[inline]
+    pub(in crate::game) fn is_door(&self, index: usize) -> bool {
+        self.to_door[index] == 0
+    }
+
     /// No trip is longer than this, in tiles.
     pub(crate) fn longest(&self) -> i32 {
         self.longest
@@ -357,7 +363,7 @@ impl Game {
         unit: &Unit,
         from: usize,
     ) -> Option<Rc<[usize]>> {
-        if tunnels.to_door[from] != 0
+        if !tunnels.is_door(from)
             || movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0
         {
             return None;

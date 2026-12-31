@@ -434,6 +434,11 @@ impl Game {
         if ground.len() == tiles.len() && written.is_some_and(|written| written.is_empty()) {
             return;
         }
+        let written = written.filter(|_| ground.len() == tiles.len());
+        let now = self.tunnels();
+        // A trip begins and ends on land, so a write beside a tunnel counts.
+        let beside = |index: usize| now.as_ref().is_some_and(|now| now.is_door(index));
+        let mut trips_moved = written.is_none();
         let mut read = |index: usize, ground: &mut Vec<u8>| {
             let found = self.trade_ground(index);
             if ground[index] != found {
@@ -446,12 +451,13 @@ impl Game {
             }
         };
         match written {
-            Some(written) if ground.len() == tiles.len() => {
+            Some(written) => {
                 for index in written.iter().filter_map(|&(_, _, at)| tiles.index_of(at?)) {
+                    trips_moved |= beside(index);
                     read(index, ground);
                 }
             }
-            _ => {
+            None => {
                 ground.clear();
                 ground.resize(tiles.len(), u8::MAX);
                 for index in 0..tiles.len() {
@@ -460,8 +466,7 @@ impl Game {
             }
         }
         *state = tiles.state_id();
-        let now = self.tunnels();
-        if now.as_ref().map(Arc::as_ptr) != tunnels.as_ref().map(Arc::as_ptr) {
+        if trips_moved || now.as_ref().map(Arc::as_ptr) != tunnels.as_ref().map(Arc::as_ptr) {
             let lead = now.as_ref().map(|now| self.trader_trips(now));
             let lead = lead.unwrap_or_default();
             if *trips != lead {

@@ -63,11 +63,14 @@ fn board(seed: u64, tunnels: bool) -> (Game, Vec<u32>) {
     (g, uids)
 }
 
+/// The tiles a flood reached, and those whose occupants it asked for.
+type Reached = (Vec<(usize, Pos)>, Vec<u32>);
+
 /// Everything the floods of one unit answer, in the order they answer it.
 #[derive(Debug, PartialEq)]
 struct Answers {
     left: Vec<(Pos, f64)>,
-    reached: [(Vec<(usize, Pos)>, Vec<u32>); 3],
+    reached: [Reached; 3],
     parents: Vec<(Pos, Pos)>,
     stands: Vec<(Pos, f64)>,
     paths: Vec<Option<Vec<Pos>>>,
