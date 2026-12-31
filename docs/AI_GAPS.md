@@ -5,7 +5,7 @@
 > [Win Analytics](https://civvis.ai/charts/win-analytics/), or play against
 > CIVVIS AI inside *Civilization VI* with the free
 > [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)). This page is an
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)). This page is an
 > internal engineering assessment log.
 
 ⚠ `ai_eval` was removed in #2351 (2026-08-23): the paired evaluator and its arm registry were retired in favour of the gene screen (`docs/GENE_SCREEN.md`). Every `ai_eval` command in this document is kept as the record of how a result was measured — it does not run against this tree.
