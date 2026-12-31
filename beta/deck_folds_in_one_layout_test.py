@@ -110,6 +110,7 @@ const run = act => {
   const page = {SIDEBAR_SECTIONS: "deck", document: {querySelectorAll: what => what === "deck" ? sections.map(classList => ({classList})) : []},
     addEventListener: (what, heard) => { on[what] = heard; }, removeEventListener: (what, heard) => { if (on[what] === heard) delete on[what]; },
     setTimeout: (work, wait) => timers.push([work, wait])};
+  page.window = page;
   new Function(...Object.keys(page), BLOCK)(...Object.values(page));
   act(on, timers);
   return [sections.map(classes => [...classes].join()).join("|"), "keydown" in on];

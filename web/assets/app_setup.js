@@ -103,7 +103,7 @@ document.getElementById("specspeed").onchange = event => chooseWatchPace(event.c
 // or as soon as somebody goes looking for words, each is as it always was.
 const SECTIONS_FINDABLE_AFTER_MS = 15000;
 function makeSectionsFindable() {
-  removeEventListener("keydown", findableOnSearch, true);
+  window.removeEventListener("keydown", findableOnSearch, true);
   for (const section of document.querySelectorAll(SIDEBAR_SECTIONS)) section.classList.add("findable");
 }
 function findableOnSearch(event) {
