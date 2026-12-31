@@ -189,9 +189,8 @@ impl AdvancedAi {
             }
         }
         has_spy
-            && !Self::science_denial_pad(g, pid, rival)
-                .and_then(|(_, pad)| g.map.get(pad))
-                .is_some_and(|tile| !tile.pillaged)
+            && !Self::known_pads(g, pid, rival)
+                .any(|(_, pad)| g.map.get(pad).is_some_and(|tile| !tile.pillaged))
     }
 }
 
