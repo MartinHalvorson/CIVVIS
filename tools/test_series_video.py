@@ -401,6 +401,35 @@ class Reasons(unittest.TestCase):
 
 
 class Recaps(unittest.TestCase):
+    def test_confirmed_finish_replaces_a_stale_race_without_changing_earlier_rankings(self):
+        story = video.Story({0: "CIVVIS", 1: "RHAI"})
+
+        def result(victory, current, other=None):
+            rows = [dict.fromkeys(video.Story.KEYS) | {"id": p, "name": name, "met": True, "gone": False, "colors": []} | values
+                    for p, (name, values) in enumerate([("Zulu", current), ("Rome", other or {})])]
+            story.note({"turn": 151, "rows": rows})
+            win = {"who": 0, "how": victory, "turn": 151}
+            news = [{"turn": i, "kind": "war", "text": "Opponent eliminated", "who": (0,)} for i in range(1, 10)]
+            card = story.recap(151, 0, news, result=win)
+            self.assertGreater(card["events"][-1]["weight"], max(e["weight"] for e in card["events"][:-1]))
+            self.assertEqual(card["events"][-1]["text"], f"Zulu wins a {victory} victory")
+            race = "RELIGION" if victory == "Religious" else victory.upper()
+            entry, = [r for r in card["races"] if r["race"] == race]
+            self.assertEqual((entry["side"], entry["name"]), ("CIVVIS", "Zulu"))
+            return entry["text"]
+
+        # Game 10's last rankings still said 8/10 when Shaka won.
+        faith = {"converted": 8, "religionTarget": 10, "faiths": 99}
+        self.assertEqual(result("Religious", faith), "99 cities  WON")
+        self.assertEqual(story.recap(151, 125, [])["races"][0]["text"], "99 cities  8/10 civs")
+        self.assertEqual(result("Religious", {**faith, "converted": 10}), "99 cities  10/10 civs")
+        self.assertEqual(result("Science", {"techs": 68}, {"distance": 15, "goal": 25}), "68 techs  WON")
+        self.assertEqual(result("Science", {"distance": 31, "goal": 25, "speed": 15}), "31/25 ly  +15 ly/t")
+        self.assertEqual(result("Culture", {"tourists": 70, "needed": 110, "civics": 45}), "45 civics  WON")
+        self.assertEqual(result("Domination", {"capitals": 1, "city": 12}, {"mil": 5000}), "12 cities  WON")
+        self.assertEqual(result("Diplomatic", {}), "WON")
+        self.assertEqual(result("Score", {}), "WON")
+
     def test_the_last_turn_can_have_a_recurring_recap_and_a_result(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(video, "Page") as page:
             def draw(card, path):
@@ -620,6 +649,10 @@ assert.ok(win('Score', {score: 1156}).includes('1156'));
 assert.ok(!win('Science', {launched: true, distance: 8, goal: 0, speed: 2}).includes('8/0'));
 assert.ok(!win('Culture', {tourists: 145, needed: 146}).includes('145/146'));
 assert.ok(!win('Religious', {faiths: 56, converted: 1, religionTarget: 2}).includes('>1/2<'));
+assert.ok(win('Religious', {faiths: 99, converted: 8, religionTarget: 10}).includes('99 cities</small><strong>WON'));
+assert.ok(win('Science', {techs: 69, distance: 8, goal: 25}).includes('69 techs</small><strong>WON'));
+assert.ok(win('Culture', {civics: 42, tourists: 68, needed: 105}).includes('42 civics</small><strong>WON'));
+assert.ok(win('Domination', {city: 22, capitals: 1}).includes('22 cities</small><strong>WON'));
 assert.ok(!win('Domination', {capitals: 1, city: 24}).includes('>1/2<'));
 assert.ok(!win('Diplomatic', {dvp: 19}).includes('19/20'));
 assert.ok(!win('Score', {score: 799}).includes('799'));
