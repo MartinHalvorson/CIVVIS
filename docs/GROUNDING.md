@@ -5,7 +5,7 @@
 > technical note explains how we verify that simulator mechanics behave like a
 > real running Civ VI game. Want to try the AI yourself? Subscribe to the free
 > [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> or follow [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+> or follow [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/).
 
 `docs/FIDELITY.md` measures CIVVIS' rules *data* against the game's shipped
 database, and that audit now stands at **0 divergent fields across 27 tables**

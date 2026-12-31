@@ -196,6 +196,64 @@ for seed = 1, 60 do
 end
 assert(compared == 60 and closedMenus > 5, 'the comparison met empty menus: ' .. closedMenus)
 
+-- With a Trader that can leave, only the cities where Traders stand are asked. Where
+-- they offer nothing, all are.
+do
+    GameInfo = { Units = { [7] = { MakeTradeRoute = true }, [8] = {}, [9] = { MakeTradeRoute = 1 } } }
+    broken = nil
+    local fewer, whole = 0, 0
+    for seed = 1, 60 do
+        wall = 1000
+        local player = world(seed, 4 + seed % 7, 3 + seed % 8)
+        local towns, stand = {}, {}
+        for _, city in player:GetCities():Members() do towns[#towns + 1] = city end
+        local function unit(kind, x, y) return { GetType = function() return kind end, GetX = function() return x end, GetY = function() return y end } end
+        local units = { unit(8, towns[1]:GetX(), towns[1]:GetY()) }
+        for n = 1, 1 + seed % 2 do
+            local city = towns[1 + (seed + n) % #towns]
+            units[#units + 1] = unit(n == 1 and 7 or 9, city:GetX(), city:GetY())
+            for _, town in ipairs(towns) do
+                if town:GetX() == city:GetX() and town:GetY() == city:GetY() then stand[town:GetID()] = true end
+            end
+        end
+        player.GetUnits = function() return { Members = function() return ipairs(units) end } end
+        local cities = rows(player)
+        local all, pairsOfAll = before(player, 0, cities) or {}, asked
+        asked = 0
+        before(player, 0, rows(player))
+        pairsOfAll = asked
+        local want, first = {}, {}
+        for _, row in ipairs(all) do if stand[row.origin] then want[#want + 1] = row end end
+        local part = #want > 0
+        if part then
+            for _, city in ipairs(cities) do if not stand[city.id] then city.no_trade_route = nil end end
+        else
+            want = all
+        end
+        local got = board(player)
+        assert(got == text(#want > 0 and want or nil, cities), 'the routes of the moment, seed ' .. seed)
+        if part then
+            assert(asked * #towns <= pairsOfAll * (1 + seed % 2), asked .. ' of ' .. pairsOfAll)
+            fewer = fewer + 1
+        else
+            assert(asked == pairsOfAll)
+            whole = whole + 1
+        end
+        -- Every Trader on its way, none in a city, or units that cannot be read: as before.
+        local full = text(#all > 0 and all or nil, (function() local c = rows(player); before(player, 0, c); return c end)())
+        units = { unit(7, -5, -5) }
+        assert(board(player) == full and asked == pairsOfAll, 'a Trader between cities')
+        units = { unit(8, 1, 1) }
+        assert(board(player) == full and asked == pairsOfAll, 'no Trader')
+        player.GetUnits = function() error('gone') end
+        assert(board(player) == full and asked == pairsOfAll, 'unknown Traders')
+    end
+    assert(fewer > 30 and whole > 0, fewer .. ' and ' .. whole)
+    assert(CivvisK.departures({ GetUnits = function() return { Members = function() return ipairs({
+        { GetType = function() return 7 end, GetX = function() return 1 end, GetY = function() return 2 end } }) end } end }, 1) == nil,
+        'the only one is on its route')
+end
+
 -- A large world takes several draws, and its board comes in a draw of its own.
 wall, broken = 1000, nil
 local big = world(7, 12, 12)

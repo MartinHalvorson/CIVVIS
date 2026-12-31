@@ -4,7 +4,7 @@
 > the free **CIVVIS AI fix** Steam Workshop mod — normal Civ VI rules (no modded
 > units or balance changes), fast deterministic AI (not an LLM) running 100%
 > offline inside Single Player, proven beating Lv 8 Deity with zero AI bonuses
-> (see [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/)
+> (see [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/)
 > or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)). This page documents an internal
 > verification mode where CIVVIS auto-plays the human seat in Civ VI.
 

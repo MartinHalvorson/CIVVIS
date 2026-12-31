@@ -3910,6 +3910,45 @@ columns kept the width of the number before, in Safari only, so it is a flex row
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
 
+## One rule that asked the whole page (2026-12-30)
+
+`body:has(X) Y` lets a panel follow something far away on the page. It costs far more
+than it looks. Chrome cannot tell what a changed text might have matched, so after
+every one it asks each `:has()` above it again, and then restyles whatever any `:has()`
+rule of the page reaches under that element. Under `body` that is everything. Two
+rules like it had been taken out before, with a test that looked for the words
+`body:has(`. On December 29 and 30 two came in as `html.fronts:has(` and
+`body.watching-sim:has(`, which are not those words. The second hides one line of the
+list of shortcuts, on every page that watches a game.
+
+Both now follow a class that the script sets when the answer changes, and so does a
+third on At World's End. The six that only a player's own game had go by an element's
+place among its siblings (`#ubar:has(~ #actionpanel.asks)`), as `#livepause` does.
+
+The live pages with and without the change, both at once so that other work on the
+computer falls on both, quarter speed, 1366x768, 8 s from turn 60, medians of three:
+
+| | turns a second | pictures a second | 19 in 20 waits under | styles, ms a turn | page's thread, ms a turn |
+|---|---|---|---|---|---|
+| Three Fronts | 8.1 → 11.1 | 25.3 → 33.6 | 67 → 50 ms | 40.2 → 5.0 | 121 → 89 |
+| front page | 8.6 → 8.8 | 41.1 → 50.1 | 50 → 33 ms | 21.7 → 4.8 | 104 → 94 |
+
+A turn of Three Fronts restyled 2,600 elements and now 340. The slowed thread is the
+page's alone; the engine ran at full speed.
+
+- **Taking the rule out of a page that is already open changes nothing.** Chrome marks
+  the elements a `:has()` looked at once and keeps the mark. Take it out of the text
+  before the page loads.
+- A trace with `disabled-by-default-devtools.timeline.invalidationTracking` names the
+  element: `BODY`, reason `has`, then "Invalidation set invalidates subtree".
+- A rule inside `@media` costs nothing on a screen the query does not fit.
+- The panels concerned were compared in each state, old page and new, on a phone, a
+  short window and a desktop: none differs.
+
+`no_has_selector_is_anchored_on_the_body_or_the_map_area` (`src/server/tests.rs`) now
+reads the whole selector before each `:has(`, in the page and in the styles its
+scripts carry.
+
 ## A new border repaints its own tile (2026-12-23)
 
 In a spectated game a turn changes about twelve borders and two roads on the painted
@@ -5586,3 +5625,45 @@ positions and sizes of the cards and figures after each turn.
 
 These are times for updating and laying out the masthead. The engine runs
 on a separate thread.
+
+## The rivals' turn is ready when the person ends theirs (2026-12-30)
+
+In a played game every rival moves when the person presses Next turn, and the
+person waited for all of them while the engine had stood idle until then. The
+page now plays that turn ahead. Once nothing is left to order, the engine is
+forked (`beta/worker.js`, "forks": a copy of its memory on another thread) and
+the fork ends the turn. If the person then ends it with the very request the
+fork was given, and has ordered nothing since, the fork's answer is the turn and
+the fork is the page's engine from there on. Otherwise the fork is dropped and
+the engine, which has not moved, plays the turn as before
+(`beta/shim.js`, "the next turn, played ahead").
+
+It reaches a seat played by hand in the Single player view (the AI Debugger with
+that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
+the seat's Civ AI plays as well: there a turn is played ahead once the person has
+stepped one. A phone, a computer that reports 4 GB or less and
+one with fewer than four threads do without: at turn 125 the engine held
+309 MB, and a fork is that much again until the turn is over.
+
+From pressing the button to the new turn drawn, in headless Chrome on a busy M5
+Max, the production engine of `bc1c9f9e19` under this page, a player who settles
+every question and then thinks for half a second or more:
+
+| turns | played ahead | `?turnahead=0`, two runs |
+|---|---:|---:|
+| 9 to 18, seed 21 | 41 ms | 57, 57 ms |
+| 91 to 97, seed 7 | 58 ms | 133, 138 ms |
+| 21 to 28, seed 21, Debugger view | 31 ms | 61, 49 ms |
+| 101 to 107, seed 7, Debugger view | 38 ms | 189, 172 ms |
+
+What is left is the page's own drawing. Asked of the shim alone, with nothing
+drawn, the wait at turns 96 to 107 fell from 87 ms to 1 ms.
+
+The turn is the same turn. On three seeds, 31 turns ended on the engine and on a
+copy of it gave the same answer and the same saved game, byte for byte. In the
+runs above the saved games of the arm that played ahead and of one that did not
+are equal in every field. The two runs without it differ from each other only in
+what the agent that opened the game for the test remembers of the person's own
+seat. Copying the memory kept the engine from other requests for 8 ms at turn
+40 and 27 ms at turn 125.
+`beta/turn_ahead_test.py` holds the page's half, over a toy engine.

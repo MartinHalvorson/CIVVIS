@@ -8,7 +8,7 @@
 > [ELO Rankings](https://civvis.ai/charts/elo-rankings/)). Just want to play
 > against CIVVIS AI yourself in Single Player? Subscribe to
 > [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)) — normal Civ VI
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)) — normal Civ VI
 > rules (no modded units or balance changes), 100% offline inside Civ VI (not an
 > LLM), proven beating Lv 8 Deity with zero AI bonuses.
 

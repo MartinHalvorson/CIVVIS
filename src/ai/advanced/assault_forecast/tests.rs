@@ -457,7 +457,7 @@ fn the_turn_pays_once() {
         curve.map(|read| read.by_turn),
         first.as_ref().map(|read| read.by_turn)
     );
-    assert_eq!(ai.assault_forecasts_computed(&g), 1);
+    assert_eq!(ai.assault_forecasts_computed(&g), 1, "all of it was read");
     let fewer = &force[..2];
     ai.assault_capture_curve(&g, 0, cid, fewer);
     assert_eq!(ai.assault_forecasts_computed(&g), 2);
@@ -480,11 +480,11 @@ fn a_siege_asks_what_it_is_short_of_only_when_it_looks_hopeless() {
         .siege_forecast(&g, 0, cid, &taking)
         .unwrap();
     assert_eq!(read.short_of, None, "nobody asked: {read:?}");
-    let unasked = AssaultForecast {
-        short_of: None,
-        ..full.clone()
+    let answers = |read: &AssaultForecast| {
+        let soon = read.within(GO_HORIZON);
+        (soon >= GO_P, soon >= HOLD_P, read.p() >= HOPELESS_P)
     };
-    assert_eq!(read, unasked, "the rest of the reading is the same");
+    assert_eq!(answers(&read), answers(&full), "{read:?} for {full:?}");
 
     let journal = Journal::recording();
     let mut told = AdvancedAi::new();
@@ -874,8 +874,10 @@ fn the_corps_is_the_smallest_set_that_reaches() {
     );
 }
 
-#[test]
-fn a_city_sure_to_stand_is_never_taken() {
+/// Siege `case` of a drawn set: walls or none, a wounded or whole city with or
+/// without a defender, and one to nine soldiers of ours one to four tiles off.
+/// The last is another draw for the caller, 0 or 1.
+fn drawn_siege(case: u64) -> (Game, u32, Vec<u32>, usize) {
     let kinds = [
         "warrior",
         "archer",
@@ -888,19 +890,102 @@ fn a_city_sure_to_stand_is_never_taken() {
         "musketman",
         "bombard",
     ];
+    let pick = |salt: u64, n: usize| (mix(case * 64 + salt) % n as u64) as usize;
+    let walls = [0, 100, 200, 300][pick(1, 4)];
+    let (mut g, cid) = front(walls, 15.0 + 5.0 * pick(2, 11) as f64);
+    if pick(3, 2) == 0 {
+        g.spawn_test_unit("spearman", 1, TARGET);
+    }
+    let mut force = Vec::new();
+    for k in 0..1 + pick(4, 9) as u64 {
+        let kind = kinds[pick(8 + 2 * k, kinds.len())];
+        force.extend(army(&mut g, &[kind], 1 + pick(9 + 2 * k, 4) as i32));
+    }
+    (g, cid, force, pick(5, 2))
+}
+
+/// What a siege under way acts on reads the same however few of the rollouts
+/// it took.
+#[test]
+fn a_siege_acts_on_the_answers_of_the_full_reading() {
+    let (mut go, mut hold, mut low, mut nothing) = (0, 0, 0, 0);
+    let mut fewer = 0;
+    for case in 0..120_u64 {
+        let (g, cid, force, _) = drawn_siege(case);
+        let reader = || {
+            let mut ai = AdvancedAi::new();
+            ai.enable_siege_goes_on_the_forecast();
+            ai
+        };
+        let full = reader().assault_forecast(&g, 0, cid, &force);
+        let read = reader().siege_forecast(&g, 0, cid, &force);
+        let (Some(full), Some(read)) = (&full, &read) else {
+            assert_eq!(full, read, "case {case}");
+            continue;
+        };
+        let city = &g.cities[&cid];
+        let answers = |read: &AssaultForecast| {
+            let soon = read.within(GO_HORIZON);
+            let hopeless = looks_hopeless(city, read);
+            let helped = hopeless.then(|| read.short_of != Some(ShortOf::Nothing));
+            (soon >= GO_P, soon >= HOLD_P, hopeless, helped)
+        };
+        assert_eq!(
+            answers(read),
+            answers(full),
+            "case {case}: {read:?} for {full:?}"
+        );
+        assert_eq!(read.gathered(), full.gathered(), "case {case}");
+        fewer += u32::from(read.by_turn != full.by_turn);
+        go += u32::from(answers(full).0);
+        hold += u32::from(answers(full).1);
+        low += u32::from(answers(full).2);
+        nothing += u32::from(answers(full).3 == Some(false));
+    }
+    assert!(go >= 10 && hold >= go, "{go} go, {hold} hold");
+    assert!(
+        low >= 10 && nothing >= 3,
+        "{low} are low, {nothing} for good"
+    );
+    assert!(fewer >= 10, "and {fewer} were settled early");
+}
+
+/// The bound reads a city's wounds as the rollouts do.
+#[test]
+fn wounds_cost_a_city_the_same_strength_in_whole_numbers() {
+    for hp in -5..=205 {
+        let rolled = (10.0 - hp.clamp(0, 200) as f32 / 20.0).round();
+        assert_eq!(wounds_at(hp) as f32, rolled, "at {hp}");
+    }
+}
+
+/// The rollouts already seen are the first of a longer reading.
+#[test]
+fn a_reading_goes_on_from_the_rollouts_already_seen() {
+    let mut taken = 0;
+    for case in 0..60_u64 {
+        let (g, cid, force, _) = drawn_siege(case);
+        let hostiles = g.player_unit_ids(1);
+        let Some(posed) = pose(&g, 0, cid, &force, &hostiles, &[], &BTreeMap::new()) else {
+            continue;
+        };
+        let ask = captures(HORIZON, 0);
+        let reads = Reads::Captures(&ask);
+        let first = play_out_inner(&posed, None, case, 24, &[], reads);
+        let on = play_on(&posed, None, case, first, 64, &[], reads);
+        let whole = play_out_inner(&posed, None, case, 64, &[], reads);
+        assert_eq!((on.captured, on.runs), (whole.captured, 64), "case {case}");
+        assert_eq!(on.turn_sum, whole.turn_sum, "case {case}");
+        taken += u32::from(whole.taken > 0);
+    }
+    assert!(taken >= 20, "{taken} of the cities can fall");
+}
+
+#[test]
+fn a_city_sure_to_stand_is_never_taken() {
     let (mut sure, mut open) = (0, 0);
     for case in 0..160_u64 {
-        let pick = |salt: u64, n: usize| (mix(case * 64 + salt) % n as u64) as usize;
-        let walls = [0, 100, 200, 300][pick(1, 4)];
-        let (mut g, cid) = front(walls, 15.0 + 5.0 * pick(2, 11) as f64);
-        if pick(3, 2) == 0 {
-            g.spawn_test_unit("spearman", 1, TARGET);
-        }
-        let mut force = Vec::new();
-        for k in 0..1 + pick(4, 9) as u64 {
-            let kind = kinds[pick(8 + 2 * k, kinds.len())];
-            force.extend(army(&mut g, &[kind], 1 + pick(9 + 2 * k, 4) as i32));
-        }
+        let (g, cid, force, flies) = drawn_siege(case);
         let hostiles = g.player_unit_ids(1);
         let Some(posed) = pose(&g, 0, cid, &force, &hostiles, &[], &BTreeMap::new()) else {
             continue;
@@ -909,19 +994,27 @@ fn a_city_sure_to_stand_is_never_taken() {
             walls: 20,
             health: 15,
         }; HORIZON];
-        let air = &bombers[..[0, HORIZON][pick(5, 2)]];
+        let air = &bombers[..[0, HORIZON][flies]];
         // `play_out` reads every round and never asks the bound.
         let full = play_out(&posed, None, case, 48, air);
+        let mut stand = LastStand::new(&posed, &posed.enter, air);
+        let nobody = vec![false; posed.state.units.len()];
         for rounds in [2, 6, HORIZON] {
-            let captures = full.captured[rounds - 1];
-            if city_is_sure_to_stand(&posed, &posed.enter, air, rounds as u8) {
-                assert_eq!(captures, 0, "case {case}: taken within {rounds}");
+            let taken = full.captured[rounds - 1];
+            if (stand.may_fall(&posed.state, &nobody, 1, rounds as u8)).is_none() {
+                assert_eq!(taken, 0, "case {case}: taken within {rounds}");
                 sure += 1;
-            } else if captures > 0 {
+            } else if taken > 0 {
                 open += 1;
             }
-            let quick = play_out_inner(&posed, None, case, 48, air, rounds, true, 0);
-            assert_eq!(quick.captured[HORIZON - 1], captures, "case {case}");
+            // Asked again before each turn, it ends no siege that is won.
+            let ask = captures(rounds, 0);
+            let quick = play_out_inner(&posed, None, case, 48, air, Reads::Captures(&ask));
+            assert_eq!(
+                quick.captured[..rounds],
+                full.captured[..rounds],
+                "case {case}"
+            );
             assert_eq!(quick.runs, 48);
         }
     }

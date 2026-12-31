@@ -6,7 +6,7 @@
 > [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/); to play
 > against the resulting zero-cheat AI inside normal Civilization VI (no modded
 > units or balance changes, 100% offline, not an LLM), see
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/).
 
 ⚠ `ai_eval` was removed in #2351 (2026-08-23): the paired evaluator and its arm registry were retired in favour of the gene screen (`docs/GENE_SCREEN.md`). Every `ai_eval` command in this document is kept as the record of how a result was measured — it does not run against this tree.
 
