@@ -183,7 +183,7 @@ pub(super) fn empire_terms(
     net_maintenance: bool,
     player_income: bool,
 ) -> EmpireTerms {
-    let observed = g.observed_yield_adjustments.get(&pid).map(|y| {
+    let observed = g.yield_correction(pid).map(|y| {
         w.pol_food * y.food
             + w.pol_production * y.production
             + w.pol_gold * y.gold
@@ -954,7 +954,7 @@ fn empire_terms_traced(
     PolicyReadSet,
     PolicyReadSet,
 ) {
-    let observed = g.observed_yield_adjustments.get(&pid).map(|y| {
+    let observed = g.yield_correction(pid).map(|y| {
         w.pol_food * y.food
             + w.pol_production * y.production
             + w.pol_gold * y.gold

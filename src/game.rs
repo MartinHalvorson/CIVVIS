@@ -569,6 +569,7 @@ mod hidden_future_tree;
 mod notes;
 mod policy_ledger;
 mod stat_sources;
+mod told_yields;
 mod unseen_units;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
@@ -876,6 +877,8 @@ mod zone_of_control;
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
 pub(crate) use stat_sources::{ProductionRates, StatLine, StatSources};
+pub use told_yields::RivalYields;
+pub(crate) use told_yields::ToldYields;
 
 #[cfg(test)]
 mod area_damage_unit_removal_tests;
@@ -11537,7 +11540,12 @@ pub struct HostMirror {
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
     /// counterfactual deltas when the AI evaluates a policy or build on a clone.
+    ///
+    /// ⚠ A rival whose figures the host told is not in here until one of its cities
+    /// changes hands. Ask [`Game::yield_correction`], which knows both.
     pub observed_yield_adjustments: Arc<BTreeMap<usize, crate::rules::Yields>>,
+    /// Each rival's own figures, as the host told them with this board (`told_yields`).
+    pub observed_rival_yields: Arc<BTreeMap<usize, RivalYields>>,
     /// Public empire-wide figures from an authoritative host which cannot be
     /// reconstructed from fog-limited city and unit records. Native games leave
     /// this empty and derive every standing from their full board.
@@ -12865,6 +12873,8 @@ impl Game {
             .get(&cid)
             .is_some_and(|city| city.owner != owner);
         if changed {
+            self.settle_yields_of(self.cities[&cid].owner);
+            self.settle_yields_of(owner);
             self.move_to_the_list_of(cid, owner);
         }
         if let Some(city) = self.cities.get_mut(&cid) {
@@ -12878,6 +12888,9 @@ impl Game {
     /// Remove a city that the authoritative mirror says this seat no longer owns.
     /// A later observed owner can place it again in the same synchronization pass.
     pub(crate) fn mirror_remove_city(&mut self, cid: u32) {
+        if let Some(owner) = self.cities.owner_of(cid) {
+            self.settle_yields_of(owner);
+        }
         let Some(city) = self.cities.remove(&cid) else {
             return;
         };
