@@ -532,7 +532,7 @@ class Board:
             self.town(seat, city, followed=followed)
         for rival in event.get("rivals") or []:
             player = rival["player"]
-            if player not in self.table.seats:
+            if player not in self.table.seats and player not in self.gone:
                 self.rivals[player] = rival
                 for city in rival.get("cities") or []:
                     self.town(player, city)
@@ -735,10 +735,14 @@ class Board:
         table = [self.row(player) for player in range(self.table.count)]
         table.sort(key=lambda r: (r["gone"], not r["met"], -(r["score"] or 0)))
         minor = ["#d9dde0", "#30363c"]
-        units = [{"x": u["x"], "y": u["y"], "o": seat} for seat, state in self.state.items() for u in state.get("units") or []]
+        # An eliminated observer's last report can survive for the rest of
+        # the film. Keep the row and city history for later capture reports.
+        active = {seat: state for seat, state in self.state.items() if seat not in self.gone}
+        units = [{"x": u["x"], "y": u["y"], "o": seat} for seat, state in active.items() for u in state.get("units") or []]
         seen = {(owner["player"], u["id"]): {"x": u["x"], "y": u["y"], "o": owner["player"]}
-                for state in self.state.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
-                if owner["player"] not in self.table.seats for u in owner.get("units") or []}
+                for state in active.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
+                if owner["player"] not in self.table.seats and owner["player"] not in self.gone for u in owner.get("units") or []}
+        cities = [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values() if t["o"] not in self.gone]
         era = max([state.get("world_era") or 0 for state in self.state.values()] or [0])
         full = self.standard_trees is True and self.tech_total <= GS_TREES[0] and self.civic_total <= GS_TREES[1]
         techs, civics = GS_TREES if full else (self.tech_total, self.civic_total)
@@ -746,8 +750,9 @@ class Board:
                 "cityTotal": None, "diplomatic": not self.table.no_diplomacy,
                 "techTotal": techs, "civicTotal": civics, "fullTrees": full,
                 "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "over": None,
-                "rows": table, "units": units + list(seen.values()), "cities": [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values()],
-                "colors": {**{p: minor for p in self.minors}, **{r["id"]: r["colors"] for r in table}}}
+                "rows": table, "units": units + list(seen.values()), "cities": cities,
+                # Cached tiles keep their terrain until a new owner is seen.
+                "colors": {**{p: minor for p in self.minors}, **{r["id"]: r["colors"] for r in table if not r["gone"]}}}
 
 
 def boards(events: list[tuple[float, int, dict]]):

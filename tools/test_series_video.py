@@ -607,6 +607,39 @@ class News(unittest.TestCase):
     def said(self):
         return [line["text"] for line in self.board.news]
 
+    def test_a_defeated_seat_leaves_the_map_but_can_still_lose_a_named_city(self):
+        # Series 5 Game 12 kept drawing eleven Japanese units and a city after turn 166.
+        town = city("Kawa", 5, 0)
+        self.board.take(0, state(166, [town], [rival(1, units=[dict(id=8, x=1, y=2)])],
+                                 units=[dict(id=7, x=4, y=3)]))
+        self.board.take(2, state(166, [], units=[dict(id=10, x=2, y=3)]))
+        before = self.board.shot()
+        self.assertEqual(sorted(u["o"] for u in before["units"]), [0, 1, 2])
+        self.assertIn(0, before["colors"])
+        self.board.take(0, {"kind": "defeat", "player": 0, "turn": 166})
+        after = self.board.shot()
+        self.assertEqual([u["o"] for u in after["units"]], [2])
+        self.assertEqual(after["cities"], [])
+        self.assertNotIn(0, after["colors"])  # The page caches earlier terrain.
+        self.assertEqual(len(after["rows"]), 3)
+        self.assertTrue(after["rows"][-1]["gone"])
+        self.assertEqual(after["rows"][-1]["colors"], before["colors"][0])
+        self.board.take(2, state(167, [], [rival(1, [town], units=[dict(id=8, x=4, y=5)])]))
+        fresh = self.board.shot()
+        self.assertEqual([(c["name"], c["o"]) for c in fresh["cities"]], [("Kawa", 1)])
+        self.assertEqual(fresh["units"], [dict(x=4, y=5, o=1)])
+        self.assertEqual(self.said(), ["Zulu is eliminated", "Germany takes Kawa from Zulu"])
+
+    def test_defeated_rivals_leave_the_map_even_if_an_observer_remembers_them(self):
+        rival_report = rival(1, [city("Bonn", 7, 1)], units=[dict(id=3, x=5, y=1)])
+        self.board.take(0, state(5, [], [rival_report]))
+        self.board.take(2, {"kind": "defeat", "turn": 5, "player": 1})
+        self.board.take(2, state(6, [], [rival_report]))
+        shot = self.board.shot()
+        self.assertNotIn(1, shot["colors"])
+        self.assertEqual(shot["units"], [])
+        self.assertEqual(shot["cities"], [])
+
     def test_first_sighting_of_a_small_rival_city_is_not_a_founding_date(self):
         # In Series 5 Game 11 a city first seen on turn 123 had production on turn 96.
         self.board.take(0, state(122, [], [rival(1)]))
@@ -1375,6 +1408,15 @@ const complete = standings({...s, field: sample});
 for (const text of ['T59', 'L+S', '600', '350', '>19<', '>12<']) assert(complete.includes(text), text);
 assert(!complete.includes('701') && !complete.includes('>40<') && !complete.includes('UNITS</span><span>MIL'));
 assert.equal(standings(s), current);
+""")
+
+    def test_only_surviving_civilizations_can_lead_a_column(self):
+        self.check_map("""
+const rows = [{...civ(0, 'Mali'), techs: 40, mil: 150}, {...civ(1, 'Japan'), gone: true, techs: 41, mil: 150}];
+for (const r of rows) r.colors = ['#224466', '#ffffff'];
+const [active, gone] = standings({turn: 167, rows}).split('row p gone');
+assert(active.includes('class="best">40<') && active.includes('class="best">150<'));
+assert(gone.includes('eliminated') && !gone.includes('class="best"'));
 """)
 
     def test_civs_follow_known_homes_and_exit_on_defeat(self):

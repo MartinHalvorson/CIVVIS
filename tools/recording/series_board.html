@@ -588,11 +588,12 @@ function standings(s) {
     return {...r, prod, units};
   }) : s.rows;
   const note = supplied ? '<span class="source">* T' + (s.turn - 1) + ' · L+S = land and naval units</span>' : '';
-  const best = Object.fromEntries(columns.map(([, k]) => [k, Math.max(...rows.map(r => r[k] ?? -1e9))]));
+  const active = rows.filter(r => !r.gone);
+  const best = Object.fromEntries(columns.map(([, k]) => [k, Math.max(...active.map(r => r[k] ?? -1e9))]));
   return '<div class="row h"><span>#</span><span>CIV</span><span>STATUS</span><span>PLAYER' + note + '</span>' + columns.map(c => `<span>${c[0]}</span>`).join('') + '</div>' +
     rows.map((r, i) => `<div class="row p ${r.gone ? 'gone' : ''}" style="--k:${r.colors[0]};--i:${labelInk(r.colors[0])}"><span>#${i + 1}</span><span>${esc(r.name)}</span>` +
       `<span class="s">${r.won ? '<b style="background:#c79a2b">WINNER</b>' : r.gone ? 'eliminated' : !r.met ? 'not met' : r.war ? '<b>AT WAR</b>' : 'at peace'}</span><span class="who">${esc(r.player)}</span>` +
-      columns.map(([, k, c]) => `<span style="color:${c}" class="${best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
+      columns.map(([, k, c]) => `<span style="color:${c}" class="${!r.gone && best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
 }
 
 function victoryRule(s) {
