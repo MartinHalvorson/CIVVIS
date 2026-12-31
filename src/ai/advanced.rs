@@ -5916,6 +5916,11 @@ pub struct AdvancedAi {
     /// person is asked for a friendship every few turns. See
     /// `advanced/friendship_asks_the_embattled.rs`. Off by default.
     friendship_asks_the_embattled: bool,
+    /// `free-technologies-count-as-science`: a Science seat buys a Great
+    /// Person who gives free technologies as it buys a space person,
+    /// whatever their class. See
+    /// `advanced/free_technologies_count_as_science.rs`. Off by default.
+    free_technologies_count_as_science: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -9765,6 +9770,9 @@ mod founding_waits_out_the_raiders;
 /// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
 /// `free-shot-is-taken`; see `advanced/free_shot.rs`.
 mod free_shot;
+/// `free-technologies-count-as-science`: see
+/// `advanced/free_technologies_count_as_science.rs`.
+mod free_technologies_count_as_science;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
 /// A siege staging for ten turns with nothing taken off an outmatching
@@ -12038,6 +12046,7 @@ impl AdvancedAi {
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
             friendship_asks_the_embattled: false,
+            free_technologies_count_as_science: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -16223,9 +16232,19 @@ impl AdvancedAi {
             {
                 continue;
             }
+            // See `advanced/free_technologies_count_as_science.rs`.
+            let gives_technologies =
+                science_seat && self.free_technologies_count_as_science(g, pid, kind);
             let live_science_affinity = science_seat
                 .then(|| Self::science_live_great_person_affinity(g, pid, kind))
-                .flatten();
+                .flatten()
+                .map(|affinity| {
+                    if gives_technologies {
+                        affinity.max(free_technologies_count_as_science::AFFINITY)
+                    } else {
+                        affinity
+                    }
+                });
             // A fully named host offer lets a Science seat make this a real
             // choice rather than a generic “Great Person = good” spend. Keep
             // the bank for a direct research/Space Race person instead of
@@ -16299,7 +16318,8 @@ impl AdvancedAi {
                         .get("space_race_production_pct")
                         .is_some_and(|v| *v > 0.0)
                     || live_science_affinity.is_some_and(|v| v >= 3.0)))
-                || bbg_science_gp;
+                || bbg_science_gp
+                || gives_technologies;
             let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
@@ -16417,6 +16437,7 @@ impl AdvancedAi {
                     )
                     && !live_science_affinity.is_some_and(|affinity| affinity >= 1.0)
                     && !bbg_science_gp
+                    && !gives_technologies
                 {
                     continue;
                 }
