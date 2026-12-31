@@ -196,6 +196,27 @@ impl Tile {
         self.pillaged_road = 0;
     }
 
+    /// A number for all that can pay somebody for this tile: for every field but `pos`,
+    /// roads and a passing storm.
+    pub fn paying_key(&self) -> u64 {
+        let still = Tile {
+            road: 0,
+            pillaged_road: 0,
+            storm: None,
+            ..*self
+        };
+        let silt = [
+            still.disaster_faith,
+            still.disaster_food,
+            still.disaster_production,
+        ];
+        let parts = still.packed().into_iter().chain(silt.map(f64::to_bits));
+        let key = parts.fold(0u64, |key, part| {
+            (key.rotate_left(5) ^ part).wrapping_mul(0x517c_c1b7_2722_0a95)
+        });
+        key ^ (key >> 32)
+    }
+
     /// Whether every field but `pos` is the same. Nearly every pair asked about
     /// is, so on a CPU we read all of them before the first branch.
     #[inline]

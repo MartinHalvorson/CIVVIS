@@ -284,7 +284,12 @@ impl Game {
 
     /// The share the way of that route has now.
     pub(in crate::game) fn route_share(&self, origin: u32, dest: u32) -> u16 {
-        self.kept_way(origin, dest).map_or(0, |way| way.share)
+        self.known_route_share(origin, dest).unwrap_or(0)
+    }
+
+    /// The same, or nothing if the way of that route is not known.
+    pub(in crate::game) fn known_route_share(&self, origin: u32, dest: u32) -> Option<u16> {
+        self.kept_way(origin, dest).map(|way| way.share)
     }
 
     /// The way of the route on the road from `origin` to `dest`.

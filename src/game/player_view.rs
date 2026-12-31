@@ -460,6 +460,9 @@ pub(in crate::game) struct PublicCityRatesCache {
     owner_tile_epoch: Vec<u64>,
     owner_shared_tile_epoch: Vec<u64>,
     city_tile_epoch: crate::fast_map::FastMap<u32, u64>,
+    /// Of each tile at `last_write_chain`: its `Tile::paying_key`, and the city it
+    /// belonged to. Empty until a tile is written: many boards are asked only once.
+    paid_tiles: Vec<(u64, Option<u32>)>,
     max_fallout_until: u32,
     entries: Vec<Option<PublicCityRatesEntry>>,
     view_tiles: Vec<Option<CachedViewTiles>>,
@@ -470,6 +473,18 @@ pub(in crate::game) struct PublicCityRatesCache {
     rival_public_stats: Vec<Option<CachedRivalPublicStats>>,
     zero_strategic_income: Vec<Option<(usize, StrategicIncomeMap)>>,
     strategic_income: Vec<Option<CachedStrategicIncome>>,
+}
+
+impl PublicCityRatesCache {
+    /// Forgets what every city makes.
+    fn start_over(&mut self, tiles: &crate::world::TileGrid) {
+        self.entries.clear();
+        self.city_tile_epoch.clear();
+        self.global_tile_epoch = self.global_tile_epoch.wrapping_add(1);
+        self.last_write_chain = tiles.write_chain();
+        let fallout = tiles.values().map(|tile| tile.fallout_until);
+        self.max_fallout_until = fallout.max().unwrap_or(0);
+    }
 }
 
 impl Players {
@@ -663,7 +678,6 @@ struct ViewRatesContext {
     city_routes_stamp: crate::fast_map::FastMap<u32, StampMix>,
     dest_route_hash: crate::fast_map::FastMap<u32, u64>,
     has_outgoing_route: Vec<bool>,
-    gov_policy_hash: Vec<Option<u64>>,
 }
 
 #[inline]
@@ -881,8 +895,6 @@ impl ViewRatesContext {
         self.city_routes_stamp.clear();
         self.has_outgoing_route.clear();
         self.has_outgoing_route.resize(n, false);
-        self.gov_policy_hash.clear();
-        self.gov_policy_hash.resize(n, None);
 
         let amani = ViewNames::get().amani;
         let mut suz_minors = SmallList::<(usize, usize), 32>::new((0, 0));
@@ -1041,7 +1053,10 @@ impl ViewRatesContext {
                 bh.u64(u64::from(r.dest));
                 bh.usize(r.owner);
                 bh.u64(u64::from(r.ends));
-                bh.u64(game.route_share(r.origin, r.dest).into());
+                // An old save does not know the way its Traders took. The best way there is
+                // now stands for it, and may change with any tile.
+                let share = game.known_route_share(r.origin, r.dest);
+                bh.u64(share.map_or_else(|| game.map.tiles.write_chain(), u64::from));
                 // A concert or a turn's Tourism is enough to tip it, and it
                 // pays Gold on every route to that empire at once.
                 bh.bool(
@@ -1057,22 +1072,20 @@ impl ViewRatesContext {
                     bh.u64(game.emergency_route_production(r.owner, host).to_bits());
                 }
                 let base_h = bh.finish();
-                let owner_gov_h = if (t1.is_some() || t2.is_some()) && r.owner < n {
-                    *self.gov_policy_hash[r.owner].get_or_insert_with(|| {
-                        let mut gh = StampMix::new(0x676f_7670_3031);
-                        game.hash_player_gov_and_policies(&mut gh, r.owner);
-                        gh.finish()
-                    })
-                } else {
-                    0
-                };
+                // All that reaches the city from its sender's government and cards.
+                let mut shared_h = StampMix::new(0x7368_6172_6531);
+                if t2.is_some_and(|host| game.government_trade_partner(r.owner, host)) {
+                    for part in game.shared_with_partners(r.owner) {
+                        shared_h.u64(part.to_bits());
+                    }
+                }
+                let shared_h = shared_h.finish();
                 let dest_h = if let Some(dc) = dest_city {
                     *self.dest_route_hash.entry(dc.id).or_insert_with(|| {
                         let mut dh = StampMix::new(0x6465_7374_3031);
                         dh.u64(u64::from(dc.id));
                         dh.usize(dc.owner);
                         dh.pos(dc.pos);
-                        dh.usize(dc.owned_tiles.len());
                         dh.bool(dc.encampment_pillaged);
                         dh.u64(dc.great_person_foreign_route_gold.to_bits());
                         dh.usize(dc.districts.len());
@@ -1108,9 +1121,6 @@ impl ViewRatesContext {
                     orig_slot.u64(base_h);
                     orig_slot.u64(dest_h);
                     orig_slot.u64(loc_stamp);
-                    if orig_owner.is_some_and(|oo| oo != r.owner) {
-                        orig_slot.u64(owner_gov_h);
-                    }
                 }
                 {
                     let dest_slot = self
@@ -1118,9 +1128,7 @@ impl ViewRatesContext {
                         .entry(r.dest)
                         .or_insert_with(|| StampMix::new(0x6372_7431));
                     dest_slot.u64(base_h);
-                    if dest_owner.is_some_and(|do_| do_ != r.owner) {
-                        dest_slot.u64(owner_gov_h);
-                    }
+                    dest_slot.u64(shared_h);
                 }
                 for p in [t0, t1, t2].into_iter().flatten() {
                     if p >= n {
@@ -1128,7 +1136,7 @@ impl ViewRatesContext {
                     }
                     self.routes_stamp[p].u64(base_h);
                     if r.owner != p {
-                        self.routes_stamp[p].u64(owner_gov_h);
+                        self.routes_stamp[p].u64(shared_h);
                     }
                     if dest_owner.is_some_and(|do_| do_ != p) {
                         self.routes_stamp[p].u64(dest_h);
@@ -1564,7 +1572,7 @@ impl Game {
     /// Returns whether any fallout tile or nuclear strike can expire on `self.turn`.
     fn sync_public_city_rates_tiles(&self) -> bool {
         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
-        let cur_chain = self.map.tiles.write_chain();
+        let tiles = &self.map.tiles;
         let n_players = self.players.len();
         let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
         let cache = &mut *cache_guard;
@@ -1575,90 +1583,55 @@ impl Game {
             cache.owner_shared_tile_epoch.resize(n_players, 0);
         }
         if !cache.initialized || cache.rules_ptr != rules_ptr {
-            cache.entries.clear();
-            cache.city_tile_epoch.clear();
             cache.view_tiles.clear();
             cache.view_loyalty.clear();
             cache.view_modeled.clear();
             cache.rival_public_stats.clear();
             cache.zero_strategic_income.clear();
             cache.strategic_income.clear();
-            cache.global_tile_epoch = cache.global_tile_epoch.wrapping_add(1);
             cache.rules_ptr = rules_ptr;
-            cache.last_write_chain = cur_chain;
-            cache.max_fallout_until = self
-                .map
-                .tiles
-                .values()
-                .map(|t| t.fallout_until)
-                .max()
-                .unwrap_or(0);
             cache.initialized = true;
-            return cache.max_fallout_until >= self.turn
-                || !self.chronicle.nuclear_strikes.is_empty();
+            cache.paid_tiles.clear();
+            cache.start_over(tiles);
+        } else if cache.last_write_chain != tiles.write_chain() {
+            match tiles.single_writes_since_chain(cache.last_write_chain) {
+                Some(written) if cache.paid_tiles.len() == tiles.len() => {
+                    self.bring_cities_up_to_date(cache, written);
+                }
+                _ => {
+                    cache.start_over(tiles);
+                    cache.paid_tiles.clear();
+                    let paid = tiles.values().map(|it| (it.paying_key(), it.owner_city));
+                    cache.paid_tiles.extend(paid);
+                }
+            }
         }
-        if cache.last_write_chain == cur_chain {
-            return cache.max_fallout_until >= self.turn
-                || !self.chronicle.nuclear_strikes.is_empty();
-        }
-        let Some(written) = self
-            .map
-            .tiles
-            .single_writes_since_chain(cache.last_write_chain)
-        else {
-            cache.entries.clear();
-            cache.city_tile_epoch.clear();
-            cache.global_tile_epoch = cache.global_tile_epoch.wrapping_add(1);
-            cache.last_write_chain = cur_chain;
-            cache.max_fallout_until = self
-                .map
-                .tiles
-                .values()
-                .map(|t| t.fallout_until)
-                .max()
-                .unwrap_or(0);
-            return cache.max_fallout_until >= self.turn
-                || !self.chronicle.nuclear_strikes.is_empty();
-        };
-        if written.iter().any(|&(_, _, pos)| pos.is_none()) {
-            cache.entries.clear();
-            cache.global_tile_epoch = cache.global_tile_epoch.wrapping_add(1);
-            cache.last_write_chain = cur_chain;
-            cache.max_fallout_until = self
-                .map
-                .tiles
-                .values()
-                .map(|t| t.fallout_until)
-                .max()
-                .unwrap_or(0);
-            return cache.max_fallout_until >= self.turn
-                || !self.chronicle.nuclear_strikes.is_empty();
-        }
-        cache.last_write_chain = cur_chain;
+        cache.max_fallout_until >= self.turn || !self.chronicle.nuclear_strikes.is_empty()
+    }
+
+    /// Marks each city and each empire that a tile of `written` reaches, if what the tile
+    /// pays is no longer what it was. Many tiles are only opened for writing.
+    fn bring_cities_up_to_date(
+        &self,
+        cache: &mut PublicCityRatesCache,
+        written: crate::world::WriteLogSlice<'_>,
+    ) {
+        cache.last_write_chain = self.map.tiles.write_chain();
         let tf_table = TerrainFlagsTable::get(&self.rules);
         let feitoria = crate::name!("feitoria");
         let national_park = crate::name!("national_park");
         let amani = crate::name!("amani");
         let monopolies_mode = self.game_mode("monopolies");
-        let mut global_cleared = false;
-        let mut route_impassable_bumped = false;
-        for &(_, _, pos_opt) in written {
-            let Some(pos) = pos_opt else {
-                unreachable!("checked above");
-            };
-            let Some(tile) = self.map.get(pos) else {
-                cache.entries.clear();
-                cache.city_tile_epoch.clear();
-                cache.global_tile_epoch = cache.global_tile_epoch.wrapping_add(1);
-                global_cleared = true;
-                continue;
-            };
-            if tile.fallout_until > cache.max_fallout_until {
-                cache.max_fallout_until = tile.fallout_until;
-            }
-            if global_cleared {
+        let tiles = self.map.tiles.values().as_slice();
+        let mut all_forgotten = false;
+        for index in (written.iter()).filter_map(|&(_, _, at)| self.map.tiles.index_of(at?)) {
+            let tile = &tiles[index];
+            let now = (tile.paying_key(), tile.owner_city);
+            let (key, held_by) = std::mem::replace(&mut cache.paid_tiles[index], now);
+            if all_forgotten || (key == now.0 && !self.tells_a_rink(tile)) {
                 continue;
             }
+            cache.max_fallout_until = cache.max_fallout_until.max(tile.fallout_until);
             let owner_city_obj = tile.owner_city.and_then(|cid| self.cities.get(&cid));
             let owner_is_minor = owner_city_obj.is_some_and(|c| self.players[c.owner].is_minor);
             let non_bonus_resource = tile.resource.is_some_and(|r| {
@@ -1674,10 +1647,8 @@ impl Game {
                 || (is_national_park && owner_city_obj.is_none())
                 || (monopolies_mode && non_bonus_resource);
             if global_impact {
-                cache.entries.clear();
-                cache.city_tile_epoch.clear();
-                cache.global_tile_epoch = cache.global_tile_epoch.wrapping_add(1);
-                global_cleared = true;
+                cache.start_over(&self.map.tiles);
+                all_forgotten = true;
                 continue;
             }
             let is_shared_district = tile.district.is_some_and(|d| {
@@ -1724,107 +1695,68 @@ impl Game {
                         }
                     }
                 };
-            if !route_impassable_bumped
-                && !self.routes.is_empty()
-                && tile.feature.is_some_and(|f| {
-                    tf_table
-                        .impassable_feature
-                        .get(f.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                })
-            {
-                route_impassable_bumped = true;
-                for route in &self.routes {
-                    let ep = cache.city_tile_epoch.entry(route.origin).or_insert(0);
-                    *ep = ep.wrapping_add(1);
+            if let Some(city) = owner_city_obj {
+                let owner = city.owner;
+                bump_owner(owner, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
+                if is_shared_district || is_power_tile || is_national_park || tile.wonder.is_some()
+                {
                     bump_owner(
-                        route.owner,
+                        owner,
+                        &mut touched_shared_mask,
+                        &mut cache.owner_shared_tile_epoch,
+                    );
+                }
+                if non_bonus_resource {
+                    bump_deal_partners_local(
+                        owner,
                         &mut touched_owner_mask,
                         &mut cache.owner_tile_epoch,
                     );
                 }
-            }
-            if let Some(cid) = tile.owner_city {
-                if let Some(city) = owner_city_obj {
-                    let owner = city.owner;
-                    bump_owner(owner, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
-                    if is_shared_district
-                        || is_power_tile
-                        || is_national_park
-                        || tile.wonder.is_some()
-                    {
-                        bump_owner(
-                            owner,
-                            &mut touched_shared_mask,
-                            &mut cache.owner_shared_tile_epoch,
-                        );
-                    }
-                    if non_bonus_resource {
+                if owner_is_minor && tile.resource.is_some() {
+                    if let Some(suz) = self.suzerain_of(owner) {
+                        bump_owner(suz, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
                         bump_deal_partners_local(
-                            owner,
+                            suz,
                             &mut touched_owner_mask,
                             &mut cache.owner_tile_epoch,
                         );
                     }
-                    if owner_is_minor && tile.resource.is_some() {
-                        if let Some(suz) = self.suzerain_of(owner) {
-                            bump_owner(suz, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
+                    for p in self.players.iter() {
+                        if p.is_major()
+                            && p.governor_roster
+                                .get(amani)
+                                .is_some_and(|st| st.city.is_some() && !st.promotions.is_empty())
+                            && self
+                                .amani_city_state_for_effect(p.id, "luxury_resources")
+                                .is_some_and(|(_, m)| m == owner)
+                        {
+                            bump_owner(p.id, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
                             bump_deal_partners_local(
-                                suz,
+                                p.id,
                                 &mut touched_owner_mask,
                                 &mut cache.owner_tile_epoch,
                             );
                         }
-                        for p in self.players.iter() {
-                            if p.is_major()
-                                && p.governor_roster.get(amani).is_some_and(|st| {
-                                    st.city.is_some() && !st.promotions.is_empty()
-                                })
-                                && self
-                                    .amani_city_state_for_effect(p.id, "luxury_resources")
-                                    .is_some_and(|(_, m)| m == owner)
-                            {
-                                bump_owner(
-                                    p.id,
-                                    &mut touched_owner_mask,
-                                    &mut cache.owner_tile_epoch,
-                                );
-                                bump_deal_partners_local(
-                                    p.id,
-                                    &mut touched_owner_mask,
-                                    &mut cache.owner_tile_epoch,
-                                );
-                            }
-                        }
-                    }
-                }
-                for route in &self.routes {
-                    if route.dest == cid {
-                        let ep = cache.city_tile_epoch.entry(route.origin).or_insert(0);
-                        *ep = ep.wrapping_add(1);
-                        bump_owner(
-                            route.owner,
-                            &mut touched_owner_mask,
-                            &mut cache.owner_tile_epoch,
-                        );
                     }
                 }
             }
-            let ruler = self.map.ruler(pos);
-            for c in self.cities.values() {
-                if tile.owner_city == Some(c.id) || ruler.reaches(c.pos, 5) {
-                    let ep = cache.city_tile_epoch.entry(c.id).or_insert(0);
-                    *ep = ep.wrapping_add(1);
-                    bump_owner(
-                        c.owner,
-                        &mut touched_owner_mask,
-                        &mut cache.owner_tile_epoch,
-                    );
+            // A city is paid for its own land, and by what stands or grows beside it.
+            let beside = self.map.neighbor_indices(index);
+            let beside = beside.as_slice().iter();
+            let around = beside.filter_map(|&at| tiles[at as usize].owner_city);
+            let mut reached = SmallList::<u32, 8>::new(0);
+            for cid in held_by.into_iter().chain(tile.owner_city).chain(around) {
+                if !reached.push_new(cid) {
+                    continue;
+                }
+                let ep = cache.city_tile_epoch.entry(cid).or_insert(0);
+                *ep = ep.wrapping_add(1);
+                if let Some(owner) = self.cities.owner_of(cid) {
+                    bump_owner(owner, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
                 }
             }
         }
-        cache.max_fallout_until >= self.turn || !self.chronicle.nuclear_strikes.is_empty()
     }
 
     fn public_city_rates_global_stamp(&self, fallout_active: bool) -> u64 {

@@ -36,14 +36,13 @@ impl Game {
                 paid.production += self.emergency_route_production(route.owner, city.owner);
             }
             if self.government_trade_partner(route.owner, city.owner) {
-                let government = self.gov_effects(route.owner);
-                paid.food += government.allied_suzerain_trade_food;
-                paid.production += government.allied_suzerain_trade_production;
-                paid.gold += government.allied_suzerain_trade_gold;
-                // ...and the destination half, paid to the city receiving it.
-                paid.food += self.policy_effect(route.owner, names.allied_suzerain_trade_food);
-                paid.production +=
-                    self.policy_effect(route.owner, names.allied_suzerain_trade_production);
+                let [food, production, gold, card_food, card_production] =
+                    self.shared_with_partners(route.owner);
+                paid.food += food;
+                paid.production += production;
+                paid.gold += gold;
+                paid.food += card_food;
+                paid.production += card_production;
             }
             if !self.players[city.owner].alliances.is_empty() {
                 if let Some(alliance) = self.alliance_with(city.owner, route.owner) {
@@ -71,6 +70,20 @@ impl Game {
             routes.arrivals_pay = Some(self.with_arrival_percents(city.owner, paid));
         }
         routes
+    }
+
+    /// What a route of `pid`'s pays the city of a partner it reaches: Food, Production and
+    /// Gold by the government, and Food and Production by a card.
+    pub(in crate::game) fn shared_with_partners(&self, pid: usize) -> [f64; 5] {
+        let names = CityYieldNames::get();
+        let government = self.gov_effects(pid);
+        [
+            government.allied_suzerain_trade_food,
+            government.allied_suzerain_trade_production,
+            government.allied_suzerain_trade_gold,
+            self.policy_effect(pid, names.allied_suzerain_trade_food),
+            self.policy_effect(pid, names.allied_suzerain_trade_production),
+        ]
     }
 
     fn add_foreign_arrivals(

@@ -171,6 +171,14 @@ impl Game {
         }
     }
 
+    /// Whether a write to `tile` that changes nothing there may be a Stadium's word to the
+    /// Rinks beside it ([`Self::tell_the_rinks_beside`]).
+    pub(in crate::game) fn tells_a_rink(&self, tile: &Tile) -> bool {
+        let complex = crate::name!("entertainment_complex");
+        let is_one = |district| self.district_is_family(district, complex);
+        tile.district.is_some_and(is_one) && self.is_beside_a_rink(tile.pos)
+    }
+
     pub(in crate::game) fn is_beside_a_rink(&self, pos: Pos) -> bool {
         let rink = Some(crate::name!("ice_hockey_rink"));
         (self.nbrs(pos).iter()).any(|beside| self.map.tiles[beside].improvement == rink)
