@@ -1,0 +1,91 @@
+//! EXPERIMENT, never merged: what one of our seats is worth with a neighbour's cities.
+//!
+//! The arm is the last turn of the game, so that every arm plays the same maps:
+//! - 250: nothing.
+//! - 251: at turn 60 the larger of the two nearest seats of ours gets the other's cities.
+//! - 252: the same for two pairs of our seats.
+//! - 253: at turn 100 our largest seat gets the cities of the nearest rival.
+//!
+//! The one who loses its cities keeps its capital. A seat that founded a religion takes no
+//! part. "Ours" are the seats without the rivals' bonuses (`handicap_exempt`).
+
+use super::*;
+
+impl Game {
+    pub(super) fn x_merge(&mut self) {
+        let pairs = match (self.max_turns, self.turn) {
+            (251, 60) => 1,
+            (252, 60) => 2,
+            (253, 100) => 0,
+            _ => return,
+        };
+        let mut ours: Vec<usize> = self
+            .handicap_exempt
+            .iter()
+            .copied()
+            .filter(|&pid| self.players[pid].alive && self.players[pid].religion.is_none())
+            .collect();
+        if pairs == 0 {
+            let Some(&taker) = ours.iter().max_by_key(|&&pid| self.x_people(pid)) else {
+                return;
+            };
+            let rival = (0..self.players.len())
+                .filter(|&pid| self.players[pid].alive && self.players[pid].is_major())
+                .filter(|pid| !self.handicap_exempt.contains(pid))
+                .filter_map(|pid| Some((self.x_gap(taker, pid)?, pid)))
+                .min();
+            if let Some((gap, rival)) = rival {
+                self.x_take(taker, rival, gap);
+            }
+            return;
+        }
+        for _ in 0..pairs {
+            let nearest = ours
+                .iter()
+                .enumerate()
+                .flat_map(|(at, &a)| ours[at + 1..].iter().map(move |&b| (a, b)))
+                .filter_map(|(a, b)| Some((self.x_gap(a, b)?, a, b)))
+                .min();
+            let Some((gap, a, b)) = nearest else {
+                return;
+            };
+            let (taker, giver) = if self.x_people(a) >= self.x_people(b) {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            self.x_take(taker, giver, gap);
+            ours.retain(|&pid| pid != a && pid != b);
+        }
+    }
+
+    fn x_people(&self, pid: usize) -> i64 {
+        let cities = self.cities.values().filter(|city| city.owner == pid);
+        cities.map(|city| i64::from(city.pop)).sum()
+    }
+
+    /// Tiles between the two nearest cities of two players.
+    fn x_gap(&self, a: usize, b: usize) -> Option<i32> {
+        let of = |pid: usize| self.cities.values().filter(move |city| city.owner == pid);
+        of(a)
+            .flat_map(|x| of(b).map(move |y| self.map.distance(x.pos, y.pos)))
+            .min()
+    }
+
+    fn x_take(&mut self, taker: usize, giver: usize, gap: i32) {
+        let cities: Vec<u32> = self
+            .cities
+            .iter()
+            .filter(|(_, city)| city.owner == giver && !city.is_capital)
+            .map(|(&cid, _)| cid)
+            .collect();
+        eprintln!(
+            "x_merge t{} seat {taker} takes {} cities of {giver}, {gap} tiles away",
+            self.turn,
+            cities.len()
+        );
+        for cid in cities {
+            self.transfer_city(cid, taker, false);
+        }
+    }
+}

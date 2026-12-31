@@ -10229,6 +10229,7 @@ mod charge_spent_at_the_gate;
 mod chase_every_boost;
 /// `chemistry-before-the-rocket`: see `advanced/chemistry_before_the_rocket.rs`.
 mod chemistry_before_the_rocket;
+mod x_research;
 
 mod builder_policy;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it

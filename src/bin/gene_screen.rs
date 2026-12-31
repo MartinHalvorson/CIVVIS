@@ -1838,6 +1838,16 @@ struct TraceSample {
     /// with more than 4 surplus food: the growth the ceiling holds back. Live
     /// Deity Online reads 59% of city-turns t30-100 within 2, and 54% of
     /// those over +4 food (11-04). Absent in older batches.
+    /// EXPERIMENT: Universities, Research Labs, Chemistry known, and the cost of the
+    /// known technologies that do not lead to it.
+    #[serde(default)]
+    unis: usize,
+    #[serde(default)]
+    labs: usize,
+    #[serde(default)]
+    chem: bool,
+    #[serde(default)]
+    off_path: f64,
     #[serde(default)]
     near_housing: usize,
     #[serde(default)]
@@ -1980,6 +1990,18 @@ impl TraceSample {
                     .count()
             }),
             walled,
+            unis: x_count(g, &cities, "university"),
+            labs: x_count(g, &cities, "research_lab"),
+            chem: g.players[pid].techs.contains(&civvis::name!("chemistry")),
+            off_path: {
+                let road = g.rules.tech_ancestors.get("chemistry");
+                let leads = |tech: &civvis::name::Name| {
+                    *tech == civvis::name!("chemistry")
+                        || road.is_some_and(|all| all.iter().any(|node| *node == tech.as_str()))
+                };
+                let techs = g.players[pid].techs.iter();
+                techs.filter(|tech| !leads(tech)).map(|tech| g.rules.techs[tech].cost).sum()
+            },
             near_housing,
             near_housing_fed,
             units_killed: Some(g.combat_ledger(pid).units_killed),
@@ -11616,6 +11638,10 @@ mod tests {
             cities_following: 0,
             majors_following: 0,
             walled: 0,
+            unis: 0,
+            labs: 0,
+            chem: false,
+            off_path: 0.0,
             near_housing: 0,
             near_housing_fed: 0,
             units_killed: Some(3),
@@ -13521,4 +13547,12 @@ mod tests {
         assert!(mask_report(&plain, &plain_rows).is_none());
         print_victory_masks(&header, &rows);
     }
+}
+
+/// EXPERIMENT: how many of these cities hold a building.
+fn x_count(g: &Game, cities: &[u32], building: &str) -> usize {
+    let held = |cid: &&u32| {
+        g.cities[cid].buildings.iter().any(|b| b.as_str() == building || g.rules.buildings[b].replaces.as_deref() == Some(building))
+    };
+    cities.iter().filter(held).count()
 }
