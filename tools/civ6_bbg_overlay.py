@@ -54,6 +54,7 @@ import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_dedications as dedications  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
+import civ6_bbg_plaza as plaza  # noqa: E402
 import civ6_bbg_preachers as preachers  # noqa: E402
 import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
@@ -2422,6 +2423,10 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Huszár combat grants differ from the city-state roster or suzerainty rules")
     try:
         written["Building resource grants"] = supplies.apply(modded.tables, ours.file("buildings"))
+    except ValueError as error:
+        problems.append(str(error))
+    try:
+        written["Plaza buildings"] = plaza.apply(modded.tables, ours.file("buildings"))
     except ValueError as error:
         problems.append(str(error))
     if robot_air_defense_matches(modded.tables):
