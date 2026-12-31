@@ -223,7 +223,7 @@ impl AdvancedAi {
                     city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory;
                 plan.threatened_city != Some(*cid)
                     && !hit
-                    && Self::city_pressure_from_hostiles(g, pid, *cid, &hostiles) <= 0.0
+                    && Self::hostile_strength_near(g, *cid, &hostiles) <= 0.0
             })
             .collect()
     }

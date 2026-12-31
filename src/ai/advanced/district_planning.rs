@@ -45,6 +45,7 @@ use crate::rules::Yields;
 use crate::think;
 use crate::world::DistrictFoundation;
 use crate::Pos;
+use civvis_foundation::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
 /// A purchased site must carry at least this much raw adjacency — Gold buys

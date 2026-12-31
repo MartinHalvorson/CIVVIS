@@ -532,6 +532,27 @@ impl AdvancedAi {
         best.map(|(_, goal)| goal)
     }
 
+    /// The one of `cities` with the lowest [`Self::campaign_city_value`]. Each is valued once,
+    /// and one alone not at all.
+    pub(super) fn cheapest_campaign_city<'a>(
+        &self,
+        g: &Game,
+        pid: usize,
+        strategy: GrandStrategy,
+        mut cities: impl Iterator<Item = &'a crate::game::City>,
+    ) -> Option<u32> {
+        let first = cities.next()?;
+        let Some(second) = cities.next() else {
+            return Some(first.id);
+        };
+        [first, second]
+            .into_iter()
+            .chain(cities)
+            .map(|city| (self.campaign_city_value(g, pid, city, strategy), city.id))
+            .min_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)))
+            .map(|(_, city)| city)
+    }
+
     /// Lower is a better operational objective. Unlike a nearest-city rule,
     /// this combines approach geometry, live defenses, staged forces,
     /// occupation pressure, development, and victory-denial value. It is the

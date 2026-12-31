@@ -19,7 +19,7 @@ impl AdvancedAi {
         }
         let visible = g.player_vision_frame(pid);
         let hostiles = Self::visible_hostile_strengths(g, pid, &visible);
-        Self::city_pressure_from_hostiles(g, pid, cid, &hostiles) <= 0.0
+        Self::hostile_strength_near(g, cid, &hostiles) <= 0.0
     }
 
     pub(super) fn domination_air_readiness_active(&self, g: &Game, pid: usize) -> bool {

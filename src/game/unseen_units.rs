@@ -61,7 +61,10 @@ impl Game {
         let unit = self.units.get(&uid)?;
         let (owner, from) = (unit.owner, unit.pos);
         let apart = self.wdist(from, to);
-        let beside_the_way = |pos| self.wdist(from, pos) + self.wdist(pos, to) <= apart + 3;
+        let beside_the_way = |pos| {
+            let so_far = self.wdist(from, pos);
+            so_far <= apart + 3 && so_far + self.wdist(pos, to) <= apart + 3
+        };
         if apart > 1 && self.unseen_units_stand(owner, beside_the_way) {
             return self.without_unseen_units(owner).path_to(uid, to);
         }

@@ -14099,7 +14099,8 @@ impl AdvancedAi {
         }
         let visible = g.player_vision_frame(pid);
         let prior_strength = g.city_strength(prior_id);
-        g.cities
+        let open = g
+            .cities
             .values()
             .filter(|city| {
                 let weakened = city.hp <= CITY_MAX_HP - 20;
@@ -14127,13 +14128,8 @@ impl AdvancedAi {
                         && g.unit_strength(unit, false) >= minimum_strength
                         && g.wdist(unit.pos, city.pos) <= 3
                 })
-            })
-            .min_by(|left, right| {
-                self.campaign_city_value(g, pid, left, strategy)
-                    .total_cmp(&self.campaign_city_value(g, pid, right, strategy))
-                    .then(left.id.cmp(&right.id))
-            })
-            .map(|city| city.id)
+            });
+        self.cheapest_campaign_city(g, pid, strategy, open)
     }
 
     fn expansion_pays_back_for(&self, g: &Game, pid: usize, cid: u32) -> bool {
@@ -18367,9 +18363,9 @@ impl AdvancedAi {
                 .values()
                 .filter(|city| city.owner == pid && city.queue.is_empty())
             {
-                for item in g.producible_items(pid, city.id) {
-                    let Item::Unit { unit } = item else { continue };
-                    if g.rules.units[&unit].class != "support" || unit == "military_engineer" {
+                let support = |spec: &crate::rules::UnitSpec| spec.class == "support";
+                for (unit, _) in g.matching_trainable_units(pid, city.id, support) {
+                    if unit == "military_engineer" {
                         continue;
                     }
                     let value =
