@@ -148,7 +148,17 @@ impl Game {
     /// The route's own yields and what an alliance adds, which the host's sum
     /// includes and `trade_route_yields_from` leaves to its callers.
     pub(crate) fn quoted_route_yields(&self, pid: usize, origin: u32, dest: u32) -> Yields {
-        let mut yields = self.trade_route_yields_from(pid, origin, dest);
+        let yields = self.trade_route_yields_from(pid, origin, dest);
+        self.with_alliance_route_yields(pid, dest, yields)
+    }
+
+    /// `yields` with what an alliance adds to a route of `pid`'s to `dest`.
+    pub(in crate::game) fn with_alliance_route_yields(
+        &self,
+        pid: usize,
+        dest: u32,
+        mut yields: Yields,
+    ) -> Yields {
         if let Some(alliance) = self.alliance_with(pid, self.cities[&dest].owner) {
             yields.add(alliance.route_yields());
         }

@@ -185,11 +185,11 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         "prophet_pending": p.prophet_pending,
         "routes": g.routes.iter().filter(|r| r.owner == pid)
             .map(|r| {
-                // What it pays, as the offer of the same route said it.
+                // What it pays, by the way its Trader took.
                 let pays = [r.origin, r.dest]
                     .iter()
                     .all(|city| g.cities.contains_key(city))
-                    .then(|| tenths(&g.quoted_route_yields(pid, r.origin, r.dest)));
+                    .then(|| tenths(&g.running_route_yields(r)));
                 json!({"origin": r.origin, "dest": r.dest, "ends": r.ends, "yields": pays})
             })
             .collect::<Vec<_>>(),
