@@ -110,7 +110,8 @@ impl Game {
             || !self.host_observed.is_empty()
             || !self.observed_route_options.is_empty()
             || self.route_menu.is_some()
-            || self.active_routes(pid) >= self.trade_capacity(pid)
+            || (self.active_routes(pid) >= self.trade_capacity(pid)
+                && !self.players[pid].counters.contains_key("exp_allied"))
         {
             return;
         }
@@ -133,6 +134,18 @@ impl Game {
         self.observed_route_options.get(&(origin, dest)).copied()
     }
 
+    /// EXPERIMENT: the whole pay of a route of `pid`'s between these two, on the road or not,
+    /// from the game's board where this is a seat's view of it.
+    pub(crate) fn exp_route_pay(&self, pid: usize, origin: u32, dest: u32) -> Yields {
+        if let Some(menu) = &self.route_menu {
+            let menu = menu.menu();
+            if menu.known.iter().any(|(_, id, _)| *id == dest) {
+                return menu.board.exp_offered_route_yields(pid, origin, dest);
+            }
+        }
+        self.exp_offered_route_yields(pid, origin, dest)
+    }
+
     /// Every such route from `origin`, by destination.
     pub fn route_offers_from(&self, origin: u32) -> Vec<(u32, Yields)> {
         if let Some(menu) = &self.route_menu {
@@ -148,6 +161,11 @@ impl Game {
     /// The route's own yields and what an alliance adds, which the host's sum
     /// includes and `trade_route_yields_from` leaves to its callers.
     pub(crate) fn quoted_route_yields(&self, pid: usize, origin: u32, dest: u32) -> Yields {
+        // EXPERIMENT: by coin with the cards and the government too, the third of the three
+        // parts `TradeRouteChooser.lua` adds up (`CalculateOriginYieldFromModifiers`).
+        if self.players[pid].counters.contains_key("exp_allied") {
+            return self.exp_offered_route_yields(pid, origin, dest);
+        }
         let yields = self.trade_route_yields_from(pid, origin, dest);
         self.with_alliance_route_yields(pid, dest, yields)
     }

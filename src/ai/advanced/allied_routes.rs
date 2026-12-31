@@ -52,7 +52,7 @@ impl AdvancedAi {
             let (mut partner, mut other) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
             let anew = native_route_offers::destinations(g, pid, route.origin).map(|city| city.id);
             for dest in anew.chain([route.dest]) {
-                let paid = g.exp_offered_route_yields(pid, route.origin, dest);
+                let paid = g.exp_route_pay(pid, route.origin, dest);
                 let worth = self.yield_value(paid, strategy);
                 if g.exp_partner_route(pid, dest) {
                     partner = partner.max(worth - if held { each } else { 0.0 });

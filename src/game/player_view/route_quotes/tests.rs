@@ -90,6 +90,49 @@ fn an_alliance_is_in_the_quote() {
     assert_eq!(allied.unwrap().science, plain.unwrap().science + 2.0);
 }
 
+/// EXPERIMENT: by coin the cards and the government are in the quote, and a seat whose
+/// Traders are all on the road still reads what they are paid.
+#[test]
+fn by_coin_the_quote_is_what_the_city_is_paid() {
+    let (mut game, home, _, abroad) = a_rich_neighbour();
+    let alliance = crate::game::AllianceState {
+        kind: "research".to_string(),
+        points: 0.0,
+        level: 1,
+        ends: game.turn + 60,
+    };
+    game.players[0].alliances.insert(1, alliance.clone());
+    game.players[1].alliances.insert(0, alliance);
+    game.players[0].policies = [crate::name!("wisselbanken")].into_iter().collect();
+    let without = game
+        .player_decision_view(0)
+        .route_offer(home, abroad)
+        .unwrap();
+    (game.players[0].counters).insert("exp_allied".to_string(), 1);
+    let quote = game
+        .player_decision_view(0)
+        .route_offer(home, abroad)
+        .unwrap();
+    assert_eq!(quote.food - without.food, 2.0);
+    assert_eq!(quote.production - without.production, 2.0);
+    assert_eq!(quote.science, without.science);
+    let before = game.city_yields(home);
+    game.routes.push(TradeRoute {
+        origin: home,
+        dest: abroad,
+        owner: 0,
+        ends: game.turn + 30,
+    });
+    let after = game.city_yields(home);
+    assert_eq!(after.production - before.production, quote.production);
+    let view = game.player_decision_view(0);
+    assert_eq!(view.route_offer(home, abroad), None, "it runs already");
+    assert_eq!(
+        view.exp_route_pay(0, home, abroad).production,
+        quote.production
+    );
+}
+
 #[test]
 fn only_routes_the_seat_could_start_are_quoted() {
     let (game, home, second, abroad) = a_rich_neighbour();
