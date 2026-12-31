@@ -374,6 +374,19 @@ class News(unittest.TestCase):
         self.assertIsNone(c["distance"])
         self.assertIsNone(c["launches"])
 
+    def test_space_race_names_only_a_confirmed_sequence(self):
+        projects = ["PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE"]
+        for turn, observed, count, label in [
+            (100, [], 0, None),
+            (101, [projects[1]], 1, None),
+            (102, [projects[0]] * 2 + ["PROJECT_CAMPUS_RESEARCH_GRANTS"], 1, "Satellite"),
+            (103, projects[1::-1], 2, "Moon"),
+            (104, projects, 3, "Mars"),
+        ]:
+            self.board.take(0, state(turn, [], science_projects=observed))
+            r = self.board.row(0)
+            self.assertEqual((r["launches"], r["spaceMilestone"]), (count, label))
+
     def test_a_city_that_changes_hands_is_told_once(self):
         self.board.take(0, state(30, [city("Kawa", 5, 0)]))
         self.board.take(0, state(31, [], [rival(1, [city("Kawa", 5, 0)])]))
@@ -610,6 +623,9 @@ class Recaps(unittest.TestCase):
             return next((r["name"], r["text"]) for r in story.races(125) if r["race"] == lane)
 
         self.assertEqual(leader({"techs": 55, "launches": 2}, {"techs": 62, "launches": 2}), ("P1", "2 of 4 launches"))
+        self.assertEqual(leader({"launches": 2, "spaceMilestone": "Moon"}, {"techs": 70}), ("P0", "Moon  2/4"))
+        self.assertEqual(leader({"launched": True}, {"launches": 3}), ("P0", "Expedition launched"))
+        self.assertEqual(leader({"distance": 10, "speed": 2}, {}), ("P0", "10 ly  +2 ly/t"))
         fast = {"launches": 4, "distance": 12, "goal": 25, "speed": 7}
         self.assertEqual(leader({"launches": 4, "distance": 6, "goal": 25}, fast), ("P1", "12/25 ly  +7 ly/t"))
         self.assertEqual(leader({"techs": 70}, {"distance": 8, "goal": 25}), ("P1", "8/25 ly"))
@@ -804,6 +820,13 @@ const early = tracker({...s, rows: [{...row, launched: false, launches: 2, dista
 assert.equal((early.match(/class="on"/g) || []).length, 2);
 assert.ok(early.includes('2/4') && early.includes('9/20') && !early.includes('0/25 ly') && !early.includes('MILITARY'));
 assert.ok(!early.includes('35%</small>'));
+const race = values => tracker({...s, rows: [{...row, ...values}]}).split('CULTURE')[0];
+const moon = race({launched: false, launches: 2, spaceMilestone: 'Moon', distance: 0});
+assert.ok(moon.includes('Moon 2/4') && moon.includes('>76</small>') && !moon.includes('ly/t'));
+assert.ok(race({goal: null}).includes('12 ly') && !race({goal: null}).includes('~'));
+const missing = race({distance: null, speed: null});
+assert.ok(missing.includes('Expedition') && !missing.includes(' ly'));
+assert.ok(!race({distance: null, launches: null, launched: false}).includes('/4'));
 const end = tracker({...s, victory: 'Science', over: 'Won', rows: [{...row, won: true}]});
 assert.equal(end.match(/>WON</g).length, 1);
 assert.ok(!end.includes('12/25 ly') && !end.includes('~11t'));
