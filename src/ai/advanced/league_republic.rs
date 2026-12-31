@@ -8,9 +8,11 @@
 //! each city with a specialty district. Given free, three Amenities a city won 13.5 more of
 //! 100 games and three Housing 4.6.
 //!
-//! By the coin `exp_republic` the seat runs Autocracy until its Plaza is begun, changes to
-//! the Republic on the next civic, and keeps the card in its deck. No earlier test did: the
-//! card is on no list of ours, so any listed card takes its seat.
+//! By the coin `exp_republic` the seat runs Autocracy until that building is under way,
+//! changes to the Republic on the next civic, and keeps the card in its deck. No earlier test
+//! did: the card is on no list of ours, so any listed card takes its seat. A first look (40
+//! maps) changed as soon as the Plaza was begun: 68% had left Autocracy by turn 40, and they
+//! made 11% less Production and 15% less Science at turn 80 than the others.
 
 use super::AdvancedAi;
 use crate::game::Game;
@@ -20,7 +22,7 @@ use crate::think;
 const CITIES: usize = 3;
 
 impl AdvancedAi {
-    /// The Republic, once the seat with the coin has begun its Government Plaza.
+    /// The Republic, once the seat with the coin is building its Plaza's first building.
     pub(super) fn exp_republic_choice(&self, g: &Game, pid: usize) -> Option<String> {
         let player = &g.players[pid];
         let republic = g.rules.governments.get("classical_republic")?;
@@ -28,14 +30,12 @@ impl AdvancedAi {
         if !player.counters.contains_key("exp_republic") || !known {
             return None;
         }
-        let plaza = crate::name!("government_plaza");
         let runs_it = player.government.as_deref() == Some("classical_republic");
+        // Its first building fixes the card, so Autocracy pays until that is being built.
         let begun = || {
             g.player_city_ids(pid).into_iter().any(|cid| {
-                let city = &g.cities[&cid];
-                g.city_has_district_family(city, plaza)
-                    || matches!(city.queue.first(), Some(crate::game::Item::District { district, .. })
-                        if g.district_family(*district) == plaza)
+                matches!(g.cities[&cid].queue.first(), Some(crate::game::Item::Building { building })
+                    if g.rules.buildings[building].government_tier == 1)
             })
         };
         if !runs_it && !begun() {
