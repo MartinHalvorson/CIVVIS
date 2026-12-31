@@ -737,6 +737,31 @@ impl Game {
         self.process_city_carrying(pid, cid, None)
     }
 
+    /// `ask`, with what `saved` holds of the turn of the city before, and put by in it what
+    /// holds for the next one.
+    fn carrying<R>(&self, saved: &mut CarriedAnswers, ask: impl FnOnce() -> R) -> R {
+        let _memo = self.city_yields_query_memo();
+        if saved.good {
+            self.memo.swap(&saved.tables, NEXT_CITY);
+        }
+        let answer = ask();
+        self.memo.swap(&saved.tables, NEXT_CITY);
+        saved.good = true;
+        answer
+    }
+
+    /// Changes with whatever the turn of `cid` may do to what an empire's cities are fed by,
+    /// but for what it builds and the tiles it takes.
+    fn what_cities_are_fed_by(&self, cid: u32) -> (i32, u64, usize, u64, u64) {
+        (
+            self.cities[&cid].pop,
+            self.map.tiles.write_chain(),
+            self.cities.len(),
+            self.players.epoch_beyond_sight(),
+            self.units.sight_epoch(),
+        )
+    }
+
     fn process_city_carrying(
         &mut self,
         pid: usize,
@@ -795,16 +820,7 @@ impl Game {
         };
         let (ys, surplus) = if let Some(saved) = carried.as_deref_mut() {
             let reused = saved.good;
-            let (ys, surplus) = {
-                let _memo = self.city_yields_query_memo();
-                if reused {
-                    self.memo.swap(&saved.tables, NEXT_CITY);
-                }
-                let result = self.city_turn_yields(pid, cid);
-                self.memo.swap(&saved.tables, NEXT_CITY);
-                saved.good = true;
-                result
-            };
+            let (ys, surplus) = self.carrying(saved, || self.city_turn_yields(pid, cid));
             if reused && Self::begin_turn_rate_audit_enabled() {
                 let (fresh_y, fresh_s) = self.city_turn_yields(pid, cid);
                 assert_eq!(
@@ -836,10 +852,7 @@ impl Game {
             let _memo = self.city_yields_query_memo();
             self.city_turn_yields(pid, cid)
         };
-        let wc_mid = self.map.tiles.write_chain();
-        let cities_len_mid = self.cities.len();
-        let players_epoch_mid = self.players.epoch_beyond_sight();
-        let units_epoch_mid = self.units.sight_epoch();
+        let mut asked_at = self.what_cities_are_fed_by(cid);
         let mut mutated_yield_inputs = false;
         self.give_up_a_lost_wonder(cid);
         self.stop_work_on_pillaged_ground(cid);
@@ -949,13 +962,24 @@ impl Game {
         // The build comes first and the growth after it (`33445c` in the library). A
         // placed Settler has already taken its citizen: the smaller city works for its
         // Food, even when it grows straight back.
-        let surplus = if self.cities[&cid].pop < pop {
-            self.city_turn_yields(pid, cid).1
-        } else {
-            finished
-                .and_then(|item| self.surplus_with_the_new(pid, cid, &item, ys.food))
-                .unwrap_or(surplus)
+        let smaller = self.cities[&cid].pop < pop;
+        let asked_again = || {
+            if smaller {
+                return Some(self.city_turn_yields(pid, cid).1);
+            }
+            self.surplus_with_the_new(pid, cid, finished.as_ref()?, ys.food)
         };
+        let asked_again = match carried.as_deref_mut() {
+            // Nor does the next city's turn change what is asked of the empire now.
+            Some(memo) if smaller || finished.is_some() => {
+                memo.forget();
+                asked_at = self.what_cities_are_fed_by(cid);
+                mutated_yield_inputs = false;
+                self.carrying(memo, asked_again)
+            }
+            _ => asked_again(),
+        };
+        let surplus = asked_again.unwrap_or(surplus);
         self.bank_city_food(cid, surplus);
         if self.annexes_tiles_with_own_yields(pid)
             && (self.active_congress_effects.is_empty()
@@ -992,14 +1016,7 @@ impl Game {
             }
         }
         if let Some(memo) = carried {
-            if memo.good
-                && (mutated_yield_inputs
-                    || self.cities[&cid].pop != pop
-                    || self.map.tiles.write_chain() != wc_mid
-                    || self.cities.len() != cities_len_mid
-                    || self.players.epoch_beyond_sight() != players_epoch_mid
-                    || self.units.sight_epoch() != units_epoch_mid)
-            {
+            if memo.good && (mutated_yield_inputs || self.what_cities_are_fed_by(cid) != asked_at) {
                 memo.forget();
             }
         }
