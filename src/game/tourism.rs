@@ -555,7 +555,6 @@ impl GwSlotsBoardSet {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct HousedGwBoardKey {
     slots_key: GwSlotsBoardKey,
-    owner_cities_gen: u64,
     counts: [usize; 6],
     legacy_artists: i64,
     knowledge: u64,
@@ -568,7 +567,6 @@ impl HousedGwBoardKey {
     fn tag(&self) -> u64 {
         let h = self.slots_key.tag()
             ^ self.extra_sig.wrapping_mul(0xBF58_476D_1CE4_E5B9)
-            ^ self.owner_cities_gen.wrapping_mul(0x94D0_49BB_1331_11EB)
             ^ (self.counts[0] as u64)
             ^ ((self.counts[5] as u64) << 8);
         if h == 0 {
@@ -1106,6 +1104,9 @@ impl Game {
         })
     }
 
+    /// What housing the works of `pid` depends on. Of a city that is its slots and
+    /// what multiplies the Tourism of a work there, both signed here one by one: a
+    /// citizen more or another order in the queue leaves the works where they are.
     #[inline]
     fn housed_gw_board_key(
         &self,
@@ -1288,7 +1289,6 @@ impl Game {
         };
         Some(HousedGwBoardKey {
             slots_key,
-            owner_cities_gen: self.cities.owner_generation(pid),
             counts,
             legacy_artists,
             knowledge: self.knowledge_key(pid),

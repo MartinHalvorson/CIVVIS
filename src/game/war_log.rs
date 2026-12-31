@@ -215,44 +215,31 @@ impl Game {
                     .map(|(player, _)| (*player, declarer_side, Some(principal))),
             );
         }
-        let desired_players: BTreeSet<usize> =
-            desired.iter().map(|(player, _, _)| *player).collect();
-        let active_strengths = self.wars[&key]
-            .participants
-            .iter()
-            .filter(|entry| entry.exited.is_none())
-            .map(|entry| {
-                (
-                    (entry.player, entry.entered),
-                    strengths.of(self, entry.player),
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
+        let fighting = self.wars[&key].participants.iter();
+        let strengths_now: Vec<Option<i64>> = fighting
+            .map(|entry| (entry.exited.is_none()).then(|| strengths.of(self, entry.player)))
+            .collect();
         let entering: Vec<(usize, bool, Option<usize>, i64)> = desired
-            .into_iter()
+            .iter()
             .filter(|(player, _, _)| {
                 !self.wars[&key]
                     .participants
                     .iter()
                     .any(|entry| entry.player == *player && entry.exited.is_none())
             })
-            .map(|(player, side, suzerain)| (player, side, suzerain, strengths.of(self, player)))
+            .map(|&(player, side, suzerain)| (player, side, suzerain, strengths.of(self, player)))
             .collect();
         let turn = self.turn;
         let war = self.wars.get_mut(&key).unwrap();
-        for participant in war
-            .participants
-            .iter_mut()
-            .filter(|entry| entry.exited.is_none())
-        {
-            let total = active_strengths[&(participant.player, participant.entered)];
+        for (participant, total) in war.participants.iter_mut().zip(strengths_now) {
+            let Some(total) = total else { continue };
             participant.peak_strength = Some(
                 participant
                     .peak_strength
                     .unwrap_or(participant.strength)
                     .max(total),
             );
-            if !desired_players.contains(&participant.player) {
+            if !(desired.iter()).any(|(player, _, _)| *player == participant.player) {
                 participant.exited = Some(turn);
             }
         }
