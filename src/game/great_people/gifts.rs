@@ -67,10 +67,19 @@ impl Game {
                 Some(false) => self.players[pid].civic_overflow += amount,
             }
         }
-        let sites = effect("science_per_adjacent_mountain") * self.best_mountain_view(pid) as f64
-            + effect("science_per_rainforest") * self.best_rainforest_view(pid) as f64
-            + effect("science_per_natural_wonder") * self.best_natural_wonder_view(pid) as f64
-            + effect("science_per_artifact") * self.artifacts_held(pid) as f64;
+        // Few people are paid for what stands anywhere, and a view is a search of the whole map.
+        let paid = |key: &str, count: fn(&Self, usize) -> usize| {
+            let each = effect(key);
+            if each == 0.0 {
+                0.0
+            } else {
+                each * count(self, pid) as f64
+            }
+        };
+        let sites = paid("science_per_adjacent_mountain", Self::best_mountain_view)
+            + paid("science_per_rainforest", Self::best_rainforest_view)
+            + paid("science_per_natural_wonder", Self::best_natural_wonder_view)
+            + paid("science_per_artifact", Self::artifacts_held);
         self.players[pid].research_overflow += self.game_speed.scale(sites);
         for _ in 0..effect("relics") as usize {
             self.grant_great_work(pid, "relic", spec.era, &spec.name);
