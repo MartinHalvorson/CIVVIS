@@ -1,8 +1,6 @@
-//! `space-person-is-worth-the-wait`: a Science seat PASSES on a non-space
-//! Atomic or Information era Great Engineer or Great Scientist while a
-//! space-race person of the same class is still to come, so the banked points
-//! meet Wernher von Braun, Sergei Korolev, Stephanie Kwolek or Carl Sagan on
-//! the turn the host offers them.
+//! `space-person-is-worth-the-wait`: a Science seat saves points for Wernher
+//! von Braun, Sergei Korolev, Stephanie Kwolek and Carl Sagan. It can pass on
+//! other late Engineers or Scientists while a space specialist is still to come.
 //!
 //! **Why (live T11/T12, 2026-12-05..08).** The four space-race people (the
 //! ones `space-people-call-the-projects` chases) were offered 104 times and
@@ -25,9 +23,9 @@
 //! `gp-pass-reads-the-reserved-claim`: before it, the control mod refused
 //! every live pass as `gp_pass_not_offered`.
 //!
-//! **What the gene does.** While the seat races Science (`raced_target`), the
-//! class's live offer is one of [`WAITED_OUT`], and a space person of the
-//! class has not yet been seen leaving the offer, the seat holds the points.
+//! **What the gene does.** A Science seat (`raced_target`) can skip the
+//! people in [`WAITED_OUT`] and sometimes Shah Jahan. It only waits when a
+//! space specialist in that class could still come up for recruitment.
 //! Patronage spends the whole earned points too. On 225622Z t164 we paid
 //! for Paxton with 599 points and von Braun appeared in the same turn with
 //! zero points left. Keep both currencies available for other purchases.
@@ -151,7 +149,9 @@ impl AdvancedAi {
             return None;
         }
         let now = g.live_great_person_offer_individual(pid, kind)?;
-        if !WAITED_OUT.contains(&(kind, now))
+        let idle_engineer =
+            (kind, now) == ("engineer", "shah_jahan") && Self::can_pass_on_shah_jahan(g, pid);
+        if (!idle_engineer && !WAITED_OUT.contains(&(kind, now)))
             || (kind == "scientist" && self.launch_eureka_expected(g, pid, now))
         {
             return None;
@@ -163,6 +163,35 @@ impl AdvancedAi {
                 k == kind && Some(name) != last && !self.space_people_gone.contains(name)
             })
             .then_some(now)
+    }
+
+    /// In Series 5 Games 5 and 10 the seat spent 425 Engineer points on
+    /// Shah Jahan, never saw a place to use him, and saw Korolev next turn.
+    /// Keep every queued wonder. Only bank the points after Industrialization
+    /// when a rival can reach the full price by next turn at its public rate.
+    fn can_pass_on_shah_jahan(g: &Game, pid: usize) -> bool {
+        let player = &g.players[pid];
+        if !player.techs.contains(&crate::name!("industrialization")) {
+            return false;
+        }
+        let price = g.gp_cost(pid, "engineer");
+        let Some(rivals) = player
+            .live_great_person_rival_points
+            .as_ref()
+            .and_then(|market| market.get("engineer"))
+        else {
+            return false;
+        };
+        if !rivals.iter().any(|[points, rate]| points + rate >= price) {
+            return false;
+        }
+        g.cities.with_ids_for_owner(pid, |cities| {
+            !cities.is_empty()
+                && !cities
+                    .iter()
+                    .flat_map(|id| &g.cities[id].queue)
+                    .any(|item| matches!(item, crate::game::Item::Wonder { .. }))
+        })
     }
 
     /// The host draws three Atomic or Information Eurekas for Schrödinger
