@@ -1,0 +1,43 @@
+name: exp-repeat-diag
+# TEMPORARY, on this branch only: main with .github/lab/repeat-diag.patch, which prints what it
+# counts to stderr, over late turns of the site's bench.
+on:
+  push:
+    branches: ['agent/*/claude-late-end/repeat-answer-counts-*']
+    paths: ['.github/lab/repeat-diag.patch']
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_DEBUG_ASSERTIONS: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/lab
+      - id: base
+        run: |
+          cp .github/lab/repeat-diag.patch "$RUNNER_TEMP/diag.patch"
+          echo "ref=b0289605c76c091475ab4e94fa25b4b5bc34b094" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.base.outputs.ref }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+      - run: git apply --allow-empty "$RUNNER_TEMP/diag.patch" && cargo build --profile ci --bin civvis && mkdir out
+      - run: |
+          for s in 101 102 103 104; do ./target/ci/civvis site-bench --seed $s --turns 170 > out/$s.txt 2> out/$s.err || echo $s >> out/failed.txt & done; wait
+          if [ -e out/failed.txt ]; then tail -n 5 out/*.err; fi
+          gzip out/*.err; ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repeat-diag
+          path: out
+          retention-days: 7

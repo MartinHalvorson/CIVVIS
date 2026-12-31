@@ -1,0 +1,564 @@
+diff --git a/src/ai/attack_envelopes.rs b/src/ai/attack_envelopes.rs
+index 387b7937db..7c6bf56b25 100644
+--- a/src/ai/attack_envelopes.rs
++++ b/src/ai/attack_envelopes.rs
+@@ -742,6 +742,7 @@ impl BasicAi {
+     /// A board that is already the seat's observation (its decision view, the
+     /// live mirror) holds only hostiles it saw, so it is read whole: see
+     /// `Game::rival_unit_sight`.
++    #[track_caller]
+     pub(crate) fn enemy_attack_envelopes(
+         &self,
+         g: &Game,
+@@ -784,6 +785,7 @@ impl BasicAi {
+ 
+     /// Every hostile's envelope whatever this seat can see, the table
+     /// [`Self::enemy_attack_envelopes`] filters for a fog-honest seat.
++    #[track_caller]
+     fn enemy_attack_envelopes_through_fog(
+         &self,
+         g: &Game,
+@@ -898,6 +900,7 @@ impl BasicAi {
+         // only when an enemy actually misses `store` and needs a fresh flood.
+         // Zero-invalidation reuses, peacetime empty exits, and all-hit boards pay
+         // zero memo setup/teardown.
++        let diag_clock = crate::game::diag::start();
+         let envelopes = self.compute_enemy_attack_envelopes(
+             g,
+             pid,
+@@ -907,6 +910,13 @@ impl BasicAi {
+             full_units_fold,
+             prior_envelopes,
+         );
++        g.diag_reach(
++            pid,
++            &format!("{reach_key:?} {belligerence} {city_fp}"),
++            &format!("{envelopes:?}"),
++            &diag_clock,
++            std::panic::Location::caller(),
++        );
+         *slot = Some(std::sync::Arc::new(AttackEnvelopeCache {
+             key,
+             envelopes: std::sync::Arc::clone(&envelopes),
+diff --git a/src/game.rs b/src/game.rs
+index 771ebf7c75..97c1a2d2f9 100644
+--- a/src/game.rs
++++ b/src/game.rs
+@@ -2,6 +2,7 @@
+ use crate::shared_sort::SharedSort;
+ use serde::ser::SerializeMap;
+ mod army_sums;
++pub(crate) mod diag;
+ mod duel_deals;
+ #[cfg(test)]
+ mod favor_migration_tests;
+diff --git a/src/game/amenities.rs b/src/game/amenities.rs
+index c743036797..eefe4aa2db 100644
+--- a/src/game/amenities.rs
++++ b/src/game/amenities.rs
+@@ -924,6 +924,7 @@ impl Game {
+         &self,
+         pid: usize,
+     ) -> BTreeMap<u32, i64> {
++        let _lux = crate::game::diag::lux();
+         let cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
+             cids.iter().map(|cid| &self.cities[cid]).collect()
+         });
+diff --git a/src/game/city/citizens.rs b/src/game/city/citizens.rs
+index 938cd72c01..4f15512ad8 100644
+--- a/src/game/city/citizens.rs
++++ b/src/game/city/citizens.rs
+@@ -508,11 +508,24 @@ impl Game {
+         self.citizen_strategy_with_food_inner(cid, true, None)
+     }
+ 
++    #[track_caller]
+     fn citizen_strategy_with_food_inner(
+         &self,
+         cid: u32,
+         need_focus: bool,
+         cs_mask: Option<u16>,
++    ) -> (CitizenStrategy, f64, f64) {
++        let clock = crate::game::diag::start();
++        let out = self.citizen_strategy_counted(cid, need_focus, cs_mask);
++        self.diag_strategy(cid, need_focus, &out, &clock, std::panic::Location::caller());
++        out
++    }
++
++    fn citizen_strategy_counted(
++        &self,
++        cid: u32,
++        need_focus: bool,
++        cs_mask: Option<u16>,
+     ) -> (CitizenStrategy, f64, f64) {
+         let city = &self.cities[&cid];
+         let player = &self.players[city.owner];
+diff --git a/src/game/diag.rs b/src/game/diag.rs
+new file mode 100644
+index 0000000000..4b98005cef
+--- /dev/null
++++ b/src/game/diag.rs
+@@ -0,0 +1,379 @@
++//! TEMPORARY, never merged: how often late turns work the same answer out again.
++use super::*;
++use std::cell::{Cell, RefCell};
++use std::collections::BTreeMap;
++use std::hash::{Hash, Hasher};
++use std::panic::Location;
++use std::sync::Arc;
++use std::time::Instant;
++
++type Held = std::collections::HashMap<(&'static str, u64), (u64, Vec<u64>)>;
++type Known = std::collections::HashMap<(&'static str, u64, u64), u64>;
++
++thread_local! {
++    static OVER: Cell<u64> = const { Cell::new(0) };
++    static LUX: Cell<u64> = const { Cell::new(0) };
++    static HELD: RefCell<Held> = RefCell::new(Held::new());
++    static KNOWN: RefCell<Known> = RefCell::new(Known::new());
++    static SIGHT: RefCell<BTreeMap<usize, (u64, Arc<TileBits>)>> = const { RefCell::new(BTreeMap::new()) };
++}
++
++/// A stretch of work, without what the counting itself takes.
++pub(crate) struct Clock {
++    started: Instant,
++    over: u64,
++    lux: u64,
++}
++
++pub(crate) fn start() -> Clock {
++    Clock {
++        started: Instant::now(),
++        over: OVER.with(Cell::get),
++        lux: LUX.with(Cell::get),
++    }
++}
++
++impl Clock {
++    fn spent(&self) -> (u64, u64) {
++        let all = self.started.elapsed().as_nanos() as u64;
++        (
++            all.saturating_sub(OVER.with(Cell::get) - self.over),
++            LUX.with(Cell::get) - self.lux,
++        )
++    }
++}
++
++/// The Luxury split, which other work asks for.
++pub(crate) struct Lux(Clock);
++
++pub(crate) fn lux() -> Lux {
++    Lux(start())
++}
++
++impl Drop for Lux {
++    fn drop(&mut self) {
++        let (spent, inner) = self.0.spent();
++        LUX.with(|lux| lux.set(lux.get() + spent - inner));
++    }
++}
++
++fn hash(bytes: &[u8]) -> u64 {
++    let mut state = std::collections::hash_map::DefaultHasher::new();
++    bytes.hash(&mut state);
++    state.finish()
++}
++
++fn json(value: &impl serde::Serialize) -> u64 {
++    hash(&serde_json::to_vec(value).unwrap_or_default())
++}
++
++/// One answer. `parts[0]` is the stamp of the ground, the rest the key that is tried.
++#[allow(clippy::too_many_arguments)]
++fn note(
++    kind: &'static str,
++    turn: u32,
++    who: u64,
++    answer: u64,
++    parts: Vec<u64>,
++    (spent, lux): (u64, u64),
++    extra: &str,
++    at: &Location<'_>,
++) {
++    let mut key = who;
++    for part in &parts[1..] {
++        key = (key.rotate_left(7) ^ part).wrapping_mul(0x517c_c1b7_2722_0a95);
++    }
++    let known = KNOWN.with(
++        |known| match known.borrow_mut().insert((kind, who, key), answer) {
++            None => "new",
++            Some(old) if old == answer => "proven",
++            Some(_) => "WRONG",
++        },
++    );
++    let (same, moved) = HELD.with(|held| {
++        let mut held = held.borrow_mut();
++        let old = held.insert((kind, who), (answer, parts.clone()));
++        match old {
++            None => ("first", 0u32),
++            Some((was, before)) => (
++                if was == answer { "same" } else { "other" },
++                before
++                    .iter()
++                    .zip(&parts)
++                    .enumerate()
++                    .fold(0, |mask, (at, (a, b))| mask | (u32::from(a != b) << at)),
++            ),
++        }
++    });
++    if turn >= 110 {
++        let file = at.file().rsplit('/').next().unwrap_or_default();
++        eprintln!(
++            "DIAG {kind} {turn} {who} {same} {moved} {known} {spent} {lux} {file}:{} {extra}",
++            at.line()
++        );
++    }
++}
++
++fn done(began: Instant) {
++    OVER.with(|over| over.set(over.get() + began.elapsed().as_nanos() as u64));
++}
++
++impl Game {
++    fn diag_player(&self, pid: usize) -> u64 {
++        let player = &self.players[pid];
++        json(&(
++            &player.policies,
++            &player.government,
++            &player.techs,
++            &player.civics,
++            &player.pantheon,
++            &player.religion_beliefs,
++            &player.great_people,
++            &player.lasting_gifts,
++            &player.improved_abroad,
++        ))
++    }
++
++    fn diag_city(&self, city: &City) -> u64 {
++        json(&(
++            &city.buildings,
++            &city.districts,
++            &city.pillaged_buildings,
++            &city.wonders,
++            &city.keepsakes,
++            &city.owned_tiles,
++            &city.palace,
++            city.is_capital,
++            city.encampment_pillaged,
++        ))
++    }
++
++    fn diag_land(&self, city: &City) -> u64 {
++        city.owned_tiles.iter().fold(0, |key: u64, at| {
++            let tile = self.map.get(*at).map_or(0, |tile| tile.paying_key());
++            (key.rotate_left(5) ^ tile).wrapping_mul(0x517c_c1b7_2722_0a95)
++        })
++    }
++
++    fn diag_told(&self, city: &City) -> u64 {
++        let told = (self.city_governor_titles(city), self.city_religion(city));
++        hash(format!("{told:?}").as_bytes())
++    }
++
++    fn diag_wonders(&self, pid: usize) -> u64 {
++        self.cities.with_ids_for_owner(pid, |cids| {
++            cids.iter().fold(0, |key: u64, cid| {
++                let city = &self.cities[cid];
++                (key.rotate_left(5) ^ json(&(cid, &city.wonders)))
++                    .wrapping_mul(0x517c_c1b7_2722_0a95)
++            })
++        })
++    }
++
++    fn diag_units(&self, pid: usize) -> u64 {
++        self.units.with_owner_ids(pid, |uids| {
++            uids.iter().fold(0, |key: u64, uid| {
++                let Some(unit) = self.units.get(uid) else {
++                    return key;
++                };
++                let one = json(&(uid, unit.pos, unit.kind.id(), &unit.promotions));
++                (key.rotate_left(5) ^ one).wrapping_mul(0x517c_c1b7_2722_0a95)
++            })
++        })
++    }
++
++    /// Why no kept answer was asked: whose city it is, and what shut the store.
++    fn diag_store(&self, owner: usize) -> String {
++        let memo = &self.query_memo;
++        format!(
++            "{} {} acting{} own{} epoch{}",
++            if owner == self.current {
++                "own"
++            } else {
++                "rival"
++            },
++            if memo.keeps_rival_yields.get() {
++                "keeps"
++            } else {
++                "shut"
++            },
++            u32::from(memo.acting.get() != 0),
++            u32::from(memo.keeps_own_yields.get()),
++            u32::from(memo.rival_yields_epoch.get() == self.map.tiles.epoch()),
++        )
++    }
++
++    pub(in crate::game) fn diag_housing(
++        &self,
++        city: &City,
++        sources: &HousingSources,
++        stored: bool,
++        clock: &Clock,
++        at: &Location<'_>,
++    ) {
++        let (spent, began) = (clock.spent(), Instant::now());
++        let parts = vec![
++            self.map.tiles.epoch(),
++            self.diag_city(city),
++            self.diag_land(city),
++            self.diag_player(city.owner),
++            self.diag_told(city),
++            self.diag_wonders(city.owner),
++        ];
++        let answer = hash(format!("{sources:?}").as_bytes());
++        let extra = format!(
++            "stored{} {}",
++            u32::from(stored),
++            self.diag_store(city.owner)
++        );
++        note(
++            "housing",
++            self.turn,
++            u64::from(city.id),
++            answer,
++            parts,
++            spent,
++            &extra,
++            at,
++        );
++        done(began);
++    }
++
++    pub(in crate::game) fn diag_strategy(
++        &self,
++        cid: u32,
++        need_focus: bool,
++        out: &(CitizenStrategy, f64, f64),
++        clock: &Clock,
++        at: &Location<'_>,
++    ) {
++        let (spent, began) = (clock.spent(), Instant::now());
++        let city = &self.cities[&cid];
++        let player = &self.players[city.owner];
++        let parts = vec![
++            self.map.tiles.epoch(),
++            self.diag_city(city),
++            self.diag_land(city),
++            self.diag_player(city.owner),
++            self.diag_told(city),
++            self.diag_wonders(city.owner),
++            json(&city.queue),
++            json(&(city.pop, city.food.to_bits())),
++            json(&(
++                player.citizen_food_bias.to_bits(),
++                player.city_directives.get(&cid),
++            )),
++        ];
++        let answer = hash(format!("{out:?}").as_bytes());
++        let who = u64::from(cid) * 2 + u64::from(need_focus);
++        note(
++            "strategy",
++            self.turn,
++            who,
++            answer,
++            parts,
++            spent,
++            &self.diag_store(city.owner),
++            at,
++        );
++        done(began);
++    }
++
++    pub(in crate::game) fn diag_sight(
++        &self,
++        pid: usize,
++        visible: &Arc<TileBits>,
++        geometry: u64,
++        clock: &Clock,
++        at: &Location<'_>,
++    ) {
++        let (spent, began) = (clock.spent(), Instant::now());
++        // Every different sight of one player gets its own number.
++        let answer = SIGHT.with(|sight| {
++            let mut sight = sight.borrow_mut();
++            match sight.get(&pid) {
++                Some((number, old)) if **old == **visible => *number,
++                old => {
++                    let number = old.map_or(1, |(number, _)| number + 1);
++                    sight.insert(pid, (number, Arc::clone(visible)));
++                    number
++                }
++            }
++        });
++        let parts = vec![
++            self.map.tiles.epoch(),
++            geometry,
++            self.diag_units(pid),
++            self.cities.generation(),
++            self.players.epoch_beyond_sight(),
++        ];
++        note(
++            "sight",
++            self.turn,
++            pid as u64,
++            answer,
++            parts,
++            spent,
++            &self.diag_store(pid),
++            at,
++        );
++        done(began);
++    }
++
++    pub(in crate::game) fn diag_union(
++        &self,
++        pid: usize,
++        stamp: u64,
++        clock: &Clock,
++        at: &Location<'_>,
++    ) {
++        let (spent, began) = (clock.spent(), Instant::now());
++        let parts = vec![self.map.tiles.epoch(), stamp, self.diag_units(pid)];
++        note(
++            "union",
++            self.turn,
++            pid as u64,
++            1,
++            parts,
++            spent,
++            &self.diag_store(pid),
++            at,
++        );
++        done(began);
++    }
++
++    pub(crate) fn diag_reach(
++        &self,
++        pid: usize,
++        asked: &str,
++        reach: &str,
++        clock: &Clock,
++        at: &Location<'_>,
++    ) {
++        let (spent, began) = (clock.spent(), Instant::now());
++        let others =
++            (0..self.players.len())
++                .filter(|other| *other != pid)
++                .fold(0, |key: u64, other| {
++                    (key.rotate_left(5) ^ self.diag_units(other))
++                        .wrapping_mul(0x517c_c1b7_2722_0a95)
++                });
++        let parts = vec![
++            self.map.tiles.epoch(),
++            hash(asked.as_bytes()),
++            others,
++            self.diag_units(pid),
++        ];
++        note(
++            "reach",
++            self.turn,
++            pid as u64,
++            hash(reach.as_bytes()),
++            parts,
++            spent,
++            "-",
++            at,
++        );
++        done(began);
++    }
++}
+diff --git a/src/game/housing.rs b/src/game/housing.rs
+index cc192fbfd4..3948f63dc2 100644
+--- a/src/game/housing.rs
++++ b/src/game/housing.rs
+@@ -230,6 +230,7 @@ impl Game {
+     ///   the host's list. They are reported separately rather than hidden
+     ///   inside a category the host also fills, because a category that mixes
+     ///   comparable and incomparable terms cannot be compared at all.
++    #[track_caller]
+     pub fn city_housing_sources(&self, city: &City) -> HousingSources {
+         // The citizen plan and the growth and production forecasts often
+         // price the same city. Only the stored city can use its id as a key
+@@ -251,7 +252,9 @@ impl Game {
+                 return kept;
+             }
+         }
++        let clock = crate::game::diag::start();
+         let sources = self.city_housing_sources_uncached(city);
++        self.diag_housing(city, &sources, is_stored_city, &clock, std::panic::Location::caller());
+         if is_stored_city {
+             self.memo.housing.keep(city.id, sources);
+             self.keep_housing_sources(city, sources);
+diff --git a/src/game/visibility.rs b/src/game/visibility.rs
+index 80381ec693..ea12522d67 100644
+--- a/src/game/visibility.rs
++++ b/src/game/visibility.rs
+@@ -2480,11 +2480,24 @@ impl Game {
+         span
+     }
+ 
++    #[track_caller]
+     fn union_player_units_vision(
+         &self,
+         into: &mut TileBits,
+         heights: &mut HeightField,
+         pid: usize,
++    ) {
++        let clock = crate::game::diag::start();
++        let stamp = heights.stamp;
++        self.union_player_units_vision_counted(into, heights, pid);
++        self.diag_union(pid, stamp, &clock, std::panic::Location::caller());
++    }
++
++    fn union_player_units_vision_counted(
++        &self,
++        into: &mut TileBits,
++        heights: &mut HeightField,
++        pid: usize,
+     ) {
+         let audit = Self::ray_cache_audit_enabled();
+         let stamp = heights.stamp;
+diff --git a/src/game/vision_memo.rs b/src/game/vision_memo.rs
+index 91d059a262..3c7e53025f 100644
+--- a/src/game/vision_memo.rs
++++ b/src/game/vision_memo.rs
+@@ -1203,23 +1203,28 @@ impl Game {
+     /// Like [`Self::vision_frame`], acquiring a warm TLS [`HeightField`] only
+     /// when the board's frame cache misses, and reusing the geometry stamp
+     /// already computed for the input stamp.
++    #[track_caller]
+     pub(super) fn vision_frame_cached(&self, pid: usize) -> Arc<TileBits> {
+         self.vision_frame_cached_with_shared_key(pid, None).1
+     }
+ 
++    #[track_caller]
+     pub(super) fn vision_frame_cached_with_shared_key(
+         &self,
+         pid: usize,
+         shared: Option<&mut Option<PrecomputedVisionKey>>,
+     ) -> (u64, Arc<TileBits>) {
++        let at = std::panic::Location::caller();
+         self.with_vision_input_stamp_and_geometry_shared(pid, shared, |input_stamp, geometry| {
+             if let Some(visible) = self.matching_vision_frame(pid, input_stamp) {
+                 return (input_stamp, visible);
+             }
+             self.with_suzerain_read_memo(|| {
++                let clock = crate::game::diag::start();
+                 let visible = self.with_tls_height_field(Some(geometry), |heights| {
+                     Arc::new(self.player_vision(heights, pid))
+                 });
++                self.diag_sight(pid, &visible, geometry, &clock, at);
+                 self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
+                 (input_stamp, visible)
+             })
