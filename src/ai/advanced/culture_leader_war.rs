@@ -39,6 +39,11 @@
 //! does it loses nothing by it. Free seats spare each other: most of them play for
 //! Culture, and a table that fought its own leader lost more games to a stranger.
 //!
+//! **The seat that plays for Religion stays out of it when the leader is a person**
+//! (2026-12-31, [`AdvancedAi::converts_a_person`]). At war they may condemn every
+//! Missionary it sends. The others fight as before. A strong person among four won 187
+//! of 300 games against three that all fought and 149 against two that did.
+//!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, with one exception: **the Workshop's rivals answer a person
 //! who runs away with the game** ([`AdvancedAi::a_person_runs_away`]). Whoever knows
@@ -155,8 +160,9 @@ impl AdvancedAi {
                         || Self::knows_most(g, rival)))
     }
 
-    /// TRIAL, not for merging: whether we play for Religion with a faith of our own and
-    /// `rival` is a person. At war they may condemn every Missionary we send.
+    /// Whether we play for Religion with a faith of our own and `rival` is a person: we
+    /// open no war over their race and may be their friend, so that our Missionaries
+    /// reach their cities.
     pub(super) fn converts_a_person(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.plays_planning_rules()
             && self.victory_target == Some(VictoryTarget::Religion)
