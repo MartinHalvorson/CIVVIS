@@ -244,7 +244,45 @@ fn a_policy_trace_sees_what_a_citys_tiles_ask_of_the_deck() {
     let trace = g.trace_policy_reads(0);
     g.modeled_tile_yields(g.nbrs(CENTER)[0]);
     let asked = trace.finish().effects;
-    assert!(asked.contains_name(crate::name!("improved_strategic_production")));
+    assert!(asked.contains_name(Game::card_effect_on_tiles()));
+}
+
+/// A review of the deck keeps what plots yield from one card to the next, so
+/// that must ask the deck for one effect only, in both rulesets and with every
+/// technology and civic, a pantheon and a governor.
+#[test]
+fn what_plots_yield_asks_the_deck_for_one_effect_only() {
+    for league in [false, true] {
+        let (mut g, city) = city_on("plains");
+        if league {
+            g.rules = Rules::better_balanced_game();
+        }
+        let techs: Vec<Name> = g.rules.techs.keys().copied().collect();
+        let civics: Vec<Name> = g.rules.civics.keys().copied().collect();
+        g.players[0].techs.extend(techs);
+        g.players[0].civics.extend(civics);
+        g.players[0].pantheon = Some("god_of_craftsmen".to_string());
+        let kinds: Vec<Name> = g.rules.improvements.keys().copied().collect();
+        let plots: Vec<Pos> = g.cities[&city].owned_tiles.iter().copied().collect();
+        for kind in kinds {
+            for pos in &plots {
+                let tile = g.map.tiles.get_mut(pos).unwrap();
+                tile.improvement = (*pos != CENTER).then_some(kind);
+                tile.resource = Some(crate::name!("iron"));
+            }
+            g.board_written();
+            let _memo = g.query_memo();
+            let trace = g.trace_policy_reads(0);
+            for pos in &plots {
+                g.modeled_tile_yields(*pos);
+            }
+            let asked = trace.finish();
+            for effect in &asked.effects {
+                assert_eq!(*effect, Game::card_effect_on_tiles(), "{kind}");
+            }
+            assert!(asked.cards.is_empty(), "{kind}: {asked:?}");
+        }
+    }
 }
 
 #[test]

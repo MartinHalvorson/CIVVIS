@@ -581,6 +581,8 @@ pub(super) struct ReadingParts {
     shared_memo: QueryTables,
     /// The answers no card has a say in, handed from one reading to the next.
     deck_free_memo: QueryTables,
+    /// The same for what plots yield, which a few cards change.
+    tile_memo: QueryTables,
     empire: EmpireTerms,
     strength_reads: PolicyReadSet,
     influence_reads: PolicyReadSet,
@@ -641,6 +643,8 @@ struct CandidateEffectIndex {
 struct CompiledCandidate {
     card: Name,
     unknown: bool,
+    /// Whether every plot yields the same with it and without.
+    keeps_tiles: bool,
     mask: u128,
     overflow: Vec<u32>,
 }
@@ -678,11 +682,13 @@ impl CandidateEffectIndex {
         let mut bit_by_id: crate::fast_map::FastMap<u32, u32> = Default::default();
         let mut overflow_ids: Vec<u32> = Vec::new();
         let mut compiled = Vec::with_capacity(candidates.len());
+        let on_tiles = Game::card_effect_on_tiles();
         for &(_, _, card) in candidates {
             let Some(spec) = rules.policies.get_interned(card) else {
                 compiled.push(CompiledCandidate {
                     card,
                     unknown: true,
+                    keeps_tiles: false,
                     mask: 0,
                     overflow: Vec::new(),
                 });
@@ -710,6 +716,7 @@ impl CandidateEffectIndex {
             compiled.push(CompiledCandidate {
                 card,
                 unknown: false,
+                keeps_tiles: spec.effects.get_name(on_tiles).is_none(),
                 mask,
                 overflow,
             });
@@ -1066,6 +1073,7 @@ impl ReadingParts {
             has_shared_memo,
             shared_memo,
             deck_free_memo,
+            tile_memo,
             empire,
             strength_reads,
             influence_reads,
@@ -1101,12 +1109,15 @@ impl ReadingParts {
                 empire_terms_traced(probe, pid, w, net_maintenance, player_income);
             let deck_free_memo = QueryTables::default();
             probe.swap_deck_free_tables(&deck_free_memo);
+            let tile_memo = QueryTables::default();
+            probe.swap_tile_tables(&tile_memo);
             (
                 cities,
                 shared_reads,
                 true,
                 shared_memo,
                 deck_free_memo,
+                tile_memo,
                 empire,
                 strength_reads,
                 influence_reads,
@@ -1126,6 +1137,7 @@ impl ReadingParts {
                 cities,
                 PolicyReadSet::default(),
                 false,
+                QueryTables::default(),
                 QueryTables::default(),
                 QueryTables::default(),
                 empire,
@@ -1150,6 +1162,7 @@ impl ReadingParts {
             has_shared_memo,
             shared_memo,
             deck_free_memo,
+            tile_memo,
             empire,
             strength_reads,
             influence_reads,
@@ -1175,6 +1188,7 @@ impl ReadingParts {
         pid: usize,
         w: &Weights,
         shared: SharedReach,
+        keeps_tiles: bool,
         any_city_affected: bool,
         needs_memo: bool,
         strength_affected: bool,
@@ -1187,6 +1201,9 @@ impl ReadingParts {
         let outermost = memo.as_ref().is_some_and(|memo| memo.is_outermost());
         if outermost {
             g.swap_deck_free_tables(&self.deck_free_memo);
+            if keeps_tiles {
+                g.swap_tile_tables(&self.tile_memo);
+            }
             if shared == SharedReach::Nothing && self.has_shared_memo {
                 g.start_from_deck_tables(&self.shared_memo);
             }
@@ -1264,6 +1281,9 @@ impl ReadingParts {
         };
         if outermost {
             g.swap_deck_free_tables(&self.deck_free_memo);
+            if keeps_tiles {
+                g.swap_tile_tables(&self.tile_memo);
+            }
         }
         empire.finish(w, value)
     }
@@ -1388,6 +1408,7 @@ fn policy_card_score_by_parts_buf(
         parts,
         current_reading,
         shared,
+        false,
         any_city_affected,
         needs_memo,
         strength_affected,
@@ -1449,6 +1470,7 @@ fn policy_card_score_by_parts_compiled(
         parts,
         current_reading,
         shared,
+        compiled_candidate.keeps_tiles,
         any_city_affected,
         needs_memo,
         strength_affected,
@@ -1468,6 +1490,7 @@ fn score_classified_candidate(
     parts: &ReadingParts,
     current_reading: f64,
     shared: SharedReach,
+    keeps_tiles: bool,
     any_city_affected: bool,
     needs_memo: bool,
     strength_affected: bool,
@@ -1492,6 +1515,7 @@ fn score_classified_candidate(
                 pid,
                 w,
                 shared,
+                keeps_tiles,
                 any_city_affected,
                 needs_memo,
                 strength_affected,
@@ -1509,6 +1533,7 @@ fn score_classified_candidate(
                 pid,
                 w,
                 shared,
+                keeps_tiles,
                 any_city_affected,
                 needs_memo,
                 strength_affected,
