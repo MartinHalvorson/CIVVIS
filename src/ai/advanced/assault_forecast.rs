@@ -2027,9 +2027,20 @@ fn place(sim: &mut Sim, posed: &Posed, i: usize) -> bool {
     let tile = if free(want) {
         Some(want)
     } else {
-        (0..b.tiles as u16)
-            .filter(|t| free(*t) && b.d(*t, city_tile) >= 2)
-            .min_by_key(|t| (b.d(want, *t), *t))
+        // The nearest, and the first of those as near. Most tiles are no nearer
+        // than one already found, so that is asked before the rest.
+        let mut nearest: Option<(u8, u16)> = None;
+        for t in 0..b.tiles as u16 {
+            let away = b.d(want, t);
+            if nearest.is_none_or(|(least, _)| away < least) && free(t) && b.d(t, city_tile) >= 2 {
+                nearest = Some((away, t));
+                // Only `want` itself is nearer, and it is taken.
+                if away <= 1 {
+                    break;
+                }
+            }
+        }
+        nearest.map(|(_, t)| t)
     };
     let Some(tile) = tile else {
         return false;

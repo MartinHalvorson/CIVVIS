@@ -133,6 +133,13 @@ impl ExploredSnapshot {
                 .all(|pos| other.sets.overflow.contains(pos))
     }
 
+    /// Whether `set` holds every position this did.
+    pub fn is_subset_of(&self, set: &ExploredSet) -> bool {
+        let now = |word: usize| set.sets.bits.get(word).copied().unwrap_or(0);
+        (self.bits.iter().enumerate()).all(|(word, then)| then & !now(word) == 0)
+            && (self.overflow.iter()).all(|pos| set.sets.overflow.contains(pos))
+    }
+
     /// Append every position present in exactly one of `self` or `other`.
     /// When neither set has out-of-range overflow coordinates (100% of
     /// standard maps), runs a single ~92-word XOR scan over the inline 2D
@@ -799,10 +806,16 @@ mod tests {
         assert!(set.insert((5, 5)));
         assert_eq!(Arc::as_ptr(&set.sets), ptr_before);
         assert!(!snap.matches(&set));
+        assert!(snap.is_subset_of(&set));
 
         // Reverting back to the exact same contents matches again via fallback.
         assert!(set.remove(&(5, 5)));
         assert!(snap.matches(&set));
+        for gone in [(51, 45), (-200, 300)] {
+            let mut less = set.clone();
+            less.remove(&gone);
+            assert!(snap.is_subset_of(&set) && !snap.is_subset_of(&less));
+        }
 
         // Diff against snapshot on an inline-only set matches added positions.
         let mut inline_set = ExploredSet::new();
