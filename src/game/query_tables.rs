@@ -33,9 +33,12 @@ impl<K, V> Default for Table<K, V> {
 }
 
 impl<K: Hash + Eq, V> Table<K, V> {
-    /// A table that grew past this gives its memory back when it shuts: wiping
-    /// it would cost more than the next query saves by finding it ready.
-    const KEPT_CAPACITY: usize = 256;
+    /// A table that grew past this gives its memory back when it shuts. Wiping
+    /// one sets a byte for each place it has, while growing there again moves
+    /// every answer many times over: a large empire's plots, or the prices of all
+    /// its units, are far more than the 256 that stood here before. The whole
+    /// map's plots, which one look at a finished frame asks for, are not kept.
+    const KEPT_CAPACITY: usize = 2048;
 
     #[inline]
     pub(crate) fn is_open(&self) -> bool {
