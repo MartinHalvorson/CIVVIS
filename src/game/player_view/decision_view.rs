@@ -383,7 +383,7 @@ impl Game {
                 seeded = self.preseed_own_city_cache(pid, resolved.stamp);
             } else if shared_hit && !self.game_mode("monopolies") {
                 kept_luxuries =
-                    self.preseed_own_city_cache_partial(pid, resolved.shared_empire_stamp, &sigs);
+                    self.preseed_city_cache_partial(pid, resolved.shared_empire_stamp, &sigs);
             }
             stamps = Some(resolved);
         }
@@ -408,19 +408,6 @@ impl Game {
         // population producing its pressure is outside their observations.
         let loyalty = self.resolve_observed_city_loyalty(pid, &ids, &yields, rates.is_some());
         if let Some(stamps) = stamps.filter(|_| !seeded) {
-            if sigs.is_empty() {
-                let cache = self.query_memo.public_city_rates.borrow();
-                let kept = cache.entries.get(pid).and_then(Option::as_ref);
-                if let Some(kept) =
-                    kept.filter(|kept| kept.stamps.cities_gen_key == stamps.cities_gen_key)
-                {
-                    sigs = kept
-                        .per_city
-                        .iter()
-                        .map(|&(cid, sig, _, _)| (cid, sig))
-                        .collect();
-                }
-            }
             self.store_own_city_cache(pid, stamps, &sigs, kept_luxuries.as_ref(), &ids, &yields);
         }
         OwnCities {
