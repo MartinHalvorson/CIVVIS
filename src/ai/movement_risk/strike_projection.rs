@@ -31,6 +31,8 @@ struct Projection {
     id: u32,
     raw: Option<Arc<EnvelopeReach>>,
     bounds: Option<(Pos, i32)>,
+    /// The danger field's strike reach, where it has read one beside `raw`.
+    strikes: OnceCell<Arc<[Pos]>>,
     combined: OnceCell<Arc<EnvelopeReach>>,
 }
 
@@ -39,9 +41,25 @@ impl Projection {
         self.combined.get_or_init(|| {
             EnvelopeReach::including_strikes(
                 self.raw.as_ref(),
-                crate::ai::advanced::movement_strike_reach(g, pid, self.id),
+                match self.strikes.get() {
+                    Some(strikes) => strikes.to_vec(),
+                    None => crate::ai::advanced::movement_strike_reach(g, pid, self.id),
+                },
             )
         })
+    }
+
+    /// Take the strike reach the danger field has read for this very envelope,
+    /// so that the first tile past `raw` does not flood the hostile once more.
+    fn share_strikes(&self, pid: usize) {
+        if self.strikes.get().is_some() || self.combined.get().is_some() {
+            return;
+        }
+        if let Some(raw) = self.raw.as_ref() {
+            if let Some(strikes) = crate::ai::advanced::kept_strike_reach(pid, self.id, raw) {
+                let _ = self.strikes.set(strikes);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -81,6 +99,9 @@ impl Projection {
         }
         if self.raw.as_ref().is_some_and(|reach| reach.contains(&pos)) {
             return true;
+        }
+        if let Some(strikes) = self.strikes.get() {
+            return strikes.binary_search(&pos).is_ok();
         }
         self.complete(g, pid).contains(&pos)
     }
@@ -186,6 +207,7 @@ impl MovementReachCache {
                             if ai.envelope_cache_across_own_moves {
                                 hit.complete(g, pid);
                             }
+                            hit.share_strikes(pid);
                             rows.push(Rc::clone(hit));
                             return;
                         }
@@ -207,6 +229,7 @@ impl MovementReachCache {
                             id,
                             raw: Some(Arc::clone(reach)),
                             bounds,
+                            strikes: OnceCell::new(),
                             combined,
                         });
                         self.enemies.insert((pid, id), Rc::clone(&row));
@@ -228,8 +251,10 @@ impl MovementReachCache {
                     id,
                     raw: reach.cloned(),
                     bounds,
+                    strikes: OnceCell::new(),
                     combined: OnceCell::new(),
                 });
+                row.share_strikes(pid);
                 // Preserve the original read time when the evaluator deliberately
                 // shares a snapshot across moves, or there is no trusted bound.
                 if ai.envelope_cache_across_own_moves || bounds.is_none() {
@@ -381,6 +406,7 @@ impl MovementReachCache {
                     id,
                     raw: None,
                     bounds: Some((unit.pos, -1)),
+                    strikes: OnceCell::new(),
                     combined: OnceCell::new(),
                 }));
             }
@@ -467,6 +493,7 @@ impl MovementReachCache {
                             id,
                             raw: Some(Arc::clone(reach)),
                             bounds: Some((cand.origin, cand.bound)),
+                            strikes: OnceCell::new(),
                             combined,
                         });
                         self.enemies.insert((pid, id), Rc::clone(&row));
@@ -487,6 +514,7 @@ impl MovementReachCache {
                     id,
                     raw: reach.cloned(),
                     bounds,
+                    strikes: OnceCell::new(),
                     combined: OnceCell::new(),
                 });
                 if reach.is_some() {

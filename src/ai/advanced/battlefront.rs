@@ -140,7 +140,9 @@ impl AdvancedAi {
                 }
             }
             let _ = memo.get_or_insert_with(|| g.movement_query_memo());
-            g.attack_reach(unit.id).binary_search(&city_pos).is_ok()
+            crate::ai::BasicAi::kept_attack_reach(g, unit.id)
+                .binary_search(&city_pos)
+                .is_ok()
         };
         if let Some(mut mask) = war_mask {
             let by_owner = g.units.by_owner_arc();

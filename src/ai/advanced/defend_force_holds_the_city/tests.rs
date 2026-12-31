@@ -265,6 +265,38 @@ fn a_city_founded_after_posts_were_drawn_keeps_its_escort_under_naval_fire() {
     assert!(ai.defend_hold_plan.cities.is_empty());
 }
 
+/// The nearest unit that can take the city is found in one pass over its
+/// surroundings: a ship counts while it can close with the city, however near
+/// it lies.
+#[test]
+fn a_ship_that_cannot_close_with_the_city_does_not_hide_the_soldier_behind_it() {
+    let (mut g, centre) = front();
+    let beside = at(9, 8);
+    let ship = at(10, 8);
+    for pos in [beside, ship] {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = name!("coast");
+    }
+    spawn(&mut g, "warrior", 0, centre);
+    spawn(&mut g, "galley", 1, ship);
+    let ai = v2_on();
+    let within = |g: &Game| -> Vec<i32> {
+        (1..=HOLD_ENEMY_RADIUS)
+            .filter(|radius| ai.capturer_within(g, 0, centre, *radius))
+            .collect()
+    };
+    let nearest = |g: &Game| ai.nearest_capturer(g, 0, centre, HOLD_ENEMY_RADIUS);
+    assert_eq!(nearest(&g), Some(2));
+    assert_eq!(within(&g), vec![2, 3, 4, 5, 6]);
+    g.map.tiles.get_mut(&beside).unwrap().terrain = name!("grassland");
+    assert_eq!(nearest(&g), None);
+    assert!(ai.held_cities_v2(&g, 0).is_empty());
+    spawn(&mut g, "swordsman", 1, at(11, 8));
+    assert_eq!(nearest(&g), Some(3));
+    assert_eq!(within(&g), vec![3, 4, 5, 6]);
+    let cid = g.city_at(centre).unwrap();
+    assert_eq!(ai.held_cities_v2(&g, 0), vec![(cid, centre)]);
+}
+
 #[test]
 fn an_exposed_coastal_shooter_can_still_fire_from_the_centre() {
     let (mut g, centre) = front();

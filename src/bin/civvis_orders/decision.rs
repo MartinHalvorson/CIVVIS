@@ -22,6 +22,8 @@ mod incoming_peace;
 mod plot_upkeep;
 #[path = "decision/production_focus.rs"]
 mod production_focus;
+#[path = "decision/walk_allowance.rs"]
+mod walk_allowance;
 
 /// The immutable live-arm identity. Keeping it as one value prevents a new
 /// experimental gene from growing the already busy turn-decider signature.
@@ -164,6 +166,14 @@ fn play_turn<'a>(
         &turn.memory.host_order_refusals,
     );
     turn.note("deferred_air_breach_steps", held);
+    let held = walk_allowance::hold(
+        &mut turn.orders,
+        &turn.memory.host_move_refusals,
+        turn.mirror,
+        turn.snapshot,
+        turn.state,
+    );
+    turn.note("walk_waits_for_full_allowance", held);
     turn.record_moves(&walks);
     let peace_waits = turn.limit_the_batch();
 

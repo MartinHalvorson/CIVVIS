@@ -399,7 +399,9 @@ impl AdvancedAi {
     /// The best melee body a city of ours can train now: its strength and
     /// Production cost.
     fn score_take_trainable(g: &Game, pid: usize) -> Option<(f64, f64, f64)> {
-        let cities = g.player_city_ids(pid);
+        let cities: Vec<_> = (g.player_city_ids(pid).into_iter())
+            .map(|cid| (cid, g.can_train(pid, cid)))
+            .collect();
         g.rules
             .units
             .iter()
@@ -408,9 +410,8 @@ impl AdvancedAi {
                 let item = Item::Unit { unit: *name };
                 cities
                     .iter()
-                    .copied()
-                    .filter(|cid| g.can_produce(pid, *cid, &item))
-                    .map(|cid| g.item_remaining_cost_for_city(pid, cid, &item))
+                    .filter(|(_, can_train)| can_train(*name))
+                    .map(|&(cid, _)| g.item_remaining_cost_for_city(pid, cid, &item))
                     .min_by(f64::total_cmp)
                     .map(|cost| (spec.strength, cost, spec.maintenance))
             })

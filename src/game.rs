@@ -6566,6 +6566,12 @@ mod city_roster {
             Arc::make_mut(&mut self.map).values_mut()
         }
 
+        /// Room for `more` cities. The cities themselves stay as they are, so nothing
+        /// that was worked out from them is dropped.
+        pub(super) fn reserve(&mut self, more: usize) {
+            Arc::make_mut(&mut self.map).reserve(more);
+        }
+
         pub fn insert(&mut self, id: u32, city: City) -> Option<City> {
             self.refold_vision_of(id);
             self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
