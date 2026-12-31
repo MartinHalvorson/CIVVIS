@@ -788,10 +788,72 @@ fn main() {
             }
         }
         let mut faith_trace: Vec<Value> = Vec::new();
+        // TRIAL, not for merging: what each computer founder's spreaders do.
+        let mut mission: Vec<Value> = Vec::new();
+        let mut corps: std::collections::BTreeMap<u32, (usize, i32)> = Default::default();
+        let mut turned: std::collections::BTreeSet<(usize, u32)> = Default::default();
         while game.winner.is_none() && game.turn <= game.max_turns {
             if faith_turn != Some(game.turn) {
                 faith_turn = Some(game.turn);
                 told.clear();
+                if game.turn >= 50 {
+                    let founders: Vec<usize> = majors
+                        .iter()
+                        .copied()
+                        .filter(|pid| !game.human_seats.contains(pid))
+                        .filter(|&pid| game.players[pid].religion.is_some())
+                        .collect();
+                    let now: std::collections::BTreeMap<u32, (usize, i32)> = game
+                        .units
+                        .values()
+                        .filter(|unit| founders.contains(&unit.owner))
+                        .filter(|unit| game.rules.units[unit.kind].class == "religious")
+                        .map(|unit| (unit.id, (unit.owner, unit.charges)))
+                        .collect();
+                    let mut held = std::collections::BTreeSet::new();
+                    for &pid in &founders {
+                        let faith = game.players[pid].religion.clone().unwrap_or_default();
+                        for city in game.cities.values() {
+                            if game.human_seats.contains(&city.owner)
+                                && game.city_religion(city) == Some(faith.as_str())
+                            {
+                                held.insert((pid, city.id));
+                            }
+                        }
+                        let mine = || now.values().filter(move |(owner, _)| *owner == pid);
+                        let before = || corps.iter().filter(move |(_, (owner, _))| *owner == pid);
+                        let spent: i32 = before()
+                            .map(|(id, (_, had))| match now.get(id) {
+                                Some((_, left)) => (had - left).max(0),
+                                None if *had == 1 => 1,
+                                None => 0,
+                            })
+                            .sum();
+                        let lost = before()
+                            .filter(|(id, (_, had))| *had > 1 && !now.contains_key(*id))
+                            .count();
+                        let of = |set: &std::collections::BTreeSet<(usize, u32)>| -> Vec<u32> {
+                            set.iter()
+                                .filter(|(who, _)| *who == pid)
+                                .map(|(_, c)| *c)
+                                .collect()
+                        };
+                        let (had, has) = (of(&turned), of(&held));
+                        mission.push(json!([
+                            game.turn,
+                            pid,
+                            game.players[pid].faith.round() as i64,
+                            mine().count(),
+                            mine().map(|(_, charges)| *charges).sum::<i32>(),
+                            spent,
+                            lost,
+                            has.iter().filter(|c| !had.contains(c)).count(),
+                            had.iter().filter(|c| !has.contains(c)).count(),
+                        ]));
+                    }
+                    corps = now;
+                    turned = held;
+                }
                 if let Some(entry) = holdouts(&game, &majors) {
                     if tell {
                         eprintln!("HOLD seed {seed} {entry}");
@@ -927,7 +989,7 @@ fn main() {
             "winners": game.winning_players(), "end_turn": game.turn,
             "victory": game.victory_type,
             "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
-            "pulse": pulse, "samples": samples, "holdouts": faith_trace,
+            "pulse": pulse, "samples": samples, "holdouts": faith_trace, "mission": mission,
             "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
                 .filter(|(name, _)| name.starts_with("condemned:"))
                 .map(|(_, n)| *n).sum::<i64>()).collect::<Vec<_>>(),

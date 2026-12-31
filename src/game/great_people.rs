@@ -823,9 +823,6 @@ impl Game {
     /// Revelation can close for its owner before the last religion
     /// slot fills. Stonehenge and a normal recruitment use the same cap.
     pub(super) fn receive_great_prophet(&mut self, pid: usize) {
-        if self.human_seats.contains(&pid) {
-            return;
-        }
         self.players[pid].prophet_pending = true;
         self.retire_class_policies("prophet");
         self.send_last_prophet();
@@ -1084,10 +1081,6 @@ impl Game {
     /// [`Self::unused_great_person_faith`].
     pub fn great_person_class_earnable(&self, pid: usize, kind: &str) -> bool {
         if self.leader_never_attracts(pid, kind) {
-            return false;
-        }
-        // TRIAL, not for merging: a person's chair never earns a Great Prophet.
-        if kind == "prophet" && self.human_seats.contains(&pid) {
             return false;
         }
         if kind == "prophet" {
