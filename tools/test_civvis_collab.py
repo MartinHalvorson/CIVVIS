@@ -680,6 +680,17 @@ class ShipResumeTests(unittest.TestCase):
         self.assertEqual(calls["rerun_required_check"].call_count, 2)
         self.assertEqual(calls["elapsed"], 180)
 
+    def test_a_cancelled_engine_build_is_run_again(self):
+        """Not among `REQUIRED_CHECKS`, yet waited for where a change starts it."""
+        build = lambda conclusion: {
+            "name": "wasm-qualify", "status": "COMPLETED", "conclusion": conclusion,
+            "startedAt": "2026-09-22T01:18:13Z"}
+        good = self.policy_rows(replacement="SUCCESS")
+        calls = self.run_ship(rollups=[good + [build("CANCELLED")]] * 4
+            + [good + [build("SUCCESS")]], rerun_ok=True)
+        calls["rerun_required_check"].assert_called_once()
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
     def test_retry_recovers_without_waiting_for_other_pending_workflow(self):
         rows = self.policy_rows()
         cargo = next(row for row in rows if row["name"] == "cargo-test")
