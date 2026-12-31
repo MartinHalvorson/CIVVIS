@@ -708,8 +708,8 @@ reports=$(mktemp -d)
 play_civvis_trial() { python3 tools/workshop_trial.py "$stage" --turns 4 "$@"; }
 compare_civvis_trial() { play_civvis_trial --compare-native "$worker" "$@"; }
 play_civvis_trial --lineup split --reload > "$reports/plain.json"
-compare_civvis_trial --map-size MAPSIZE_STANDARD > "$reports/ranked.json"
-compare_civvis_trial --map-size MAPSIZE_STANDARD --live-rules > "$reports/experimental.json"
+compare_civvis_trial --map-size MAPSIZE_LARGE > "$reports/ranked.json"
+compare_civvis_trial --map-size MAPSIZE_LARGE --live-rules > "$reports/experimental.json"
 compare_civvis_trial --map-size MAPSIZE_DUEL --lineup forward --reload > "$reports/forward.json"
 compare_civvis_trial --map-size MAPSIZE_DUEL --lineup siege --start-era ERA_INFORMATION \
   --map InlandSea.lua --reload > "$reports/edges.json"

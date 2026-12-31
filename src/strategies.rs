@@ -731,7 +731,7 @@ fn watched_players() -> &'static [&'static PlayerStrategy] {
             .into_iter()
             .filter(|row| !row.by_name_only())
             .collect();
-        players.sort_by_key(|row| row.chassis != Chassis::Deployment);
+        players.sort_by_key_shared(|row| row.chassis != Chassis::Deployment);
         players
     })
 }

@@ -6,9 +6,9 @@
     python3 tools/workshop_trial.py STAGE/content --turns 5 --compare-native target/release/civvis_orders
     python3 tools/workshop_trial.py STAGE/content --map InlandSea.lua --start-era ERA_INFORMATION --reload
 
-Cover all seven ranked plans with --map-size MAPSIZE_STANDARD in Gathering
-Storm. Run the same comparison with --map-size MAPSIZE_DUEL --lineup forward
-to exercise the other named plan. The verifier checks the requested strategy
+Cover all nine ranked strategies with --map-size MAPSIZE_LARGE in Gathering
+Storm. Repeat with --map-size MAPSIZE_DUEL --lineup forward to check a
+fixed assignment. The verifier checks the requested strategy
 on every decision, even when another name would give identical orders.
 Play each optional game mode once with --game-mode, and all of them together
 by repeating it. The game itself has to say that exactly these were on.
