@@ -900,3 +900,56 @@ fn a_drained_seat_slots_conscription_over_urban_planning() {
         );
     }
 }
+
+#[test]
+fn a_new_native_board_cannot_spend_the_same_disband_allowance_twice() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_bankruptcy_exits_the_drain_2();
+    for (prior, expected) in [(0, 3), (1, 2), (2, 1), (3, 0), (9, 0)] {
+        let (mut g, _, units) = fixture();
+        g.players[0].gold = 39.0;
+        g.players[0].gold_per_turn = -20.0;
+        for pos in [(5, 6), (6, 7), (7, 8), (8, 9)] {
+            g.spawn_test_unit("crossbowman", 0, pos);
+        }
+        g.players[0]
+            .counters
+            .insert("host_military_disband_turn".into(), i64::from(g.turn));
+        g.players[0]
+            .counters
+            .insert("host_military_disbands".into(), prior);
+        let before = g.units.len();
+        ai.exit_the_drain(&mut g, 0);
+        assert_eq!(before - g.units.len(), expected);
+        assert!(g.units.contains_key(&units[0]), "the garrison stays");
+        if prior == 3 {
+            g.turn += 1;
+            ai.exit_the_drain(&mut g, 0);
+            assert_eq!(before - g.units.len(), 3, "a new turn has a new allowance");
+        }
+    }
+}
+
+#[test]
+fn version_two_stops_as_soon_as_the_projected_bill_fits_five_turns() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_bankruptcy_exits_the_drain_2();
+    for (cash, income, expected) in [
+        (12.0, -4.0, 2),
+        (15.0, -4.0, 1),
+        (14.0, -4.0, 2),
+        (0.0, -4.0, 3),
+        (0.0, -0.1, 1),
+    ] {
+        let (mut g, _, units) = fixture();
+        g.players[0].gold = cash;
+        g.players[0].gold_per_turn = income;
+        for pos in [(5, 6), (6, 7), (7, 8)] {
+            g.spawn_test_unit("archer", 0, pos);
+        }
+        let before = g.units.len();
+        ai.exit_the_drain(&mut g, 0);
+        assert_eq!(before - g.units.len(), expected, "{cash} at {income}/turn");
+        assert!(g.units.contains_key(&units[0]));
+    }
+}

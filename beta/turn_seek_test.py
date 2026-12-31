@@ -37,11 +37,11 @@ let onSeek = null;
 const stateNow = () => ({seed: engine.seed, turn: engine.turn, finished: engine.turn >= engine.over, map: {script: engine.script}, tactics: {fog: true},
   trail: {first: 1, eras: engine.eras.filter(([t]) => t <= engine.reached), last_era: engine.turn >= 55}});
 engine.reached = 30;
-const classes = () => { const held = new Set(); return {contains: c => held.has(c), toggle: c => { held.has(c) ? held.delete(c) : held.add(c); }}; };
+const classes = () => { const held = new Set(); return {contains: c => held.has(c), toggle: (c, on = !held.has(c)) => { on ? held.add(c) : held.delete(c); }}; };
 const make = dataset => ({dataset, disabled: false, classList: classes()});
 const buttons = [{seekEra: "-1"}, {seek: "-10"}, {seek: "-1"}, {seek: "1"}, {seek: "10"}, {seekEra: "1"}].map(make);
-const row = {hidden: false, children: buttons};
-const document = {querySelectorAll: () => buttons, getElementById: () => row};
+const row = {hidden: false, children: buttons}, arrows = make({});
+const document = {querySelectorAll: () => buttons, getElementById: () => row, querySelector: () => arrows};
 let SPEC = true, newSimulationBusy = false, specFetchGeneration = 0, specFetchAbort = null, specFetching = true, specPending = {}, tileStore = {};
 let state = stateNow(), labels = 0;
 const isBattlefieldMapScript = id => id === "battlefield";
@@ -169,8 +169,13 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
     def test_a_button_with_nowhere_to_go_is_off(self):
         out = self.play("syncTurnSeek(state); const mid = off(); engine.turn = 1; state = stateNow(); syncTurnSeek(state); const first = off();"
                         "engine.turn = 60; engine.reached = 60; state = stateNow(); syncTurnSeek(state); const last = off();"
-                        "syncTurnSeek({...state, trail: undefined}); console.log(JSON.stringify([mid, first, last, row.hidden]));")
-        self.assertEqual(out, ["000000", "111000", "000111", True])
+                        "const gone = () => [row.hidden, arrows.classList.contains('no-turns')]; const here = gone();"
+                        "syncTurnSeek({...state, trail: undefined}); const away = gone(); syncTurnSeek(state);"
+                        "console.log(JSON.stringify([mid, first, last, here, away, gone()]));")
+        # The list of shortcuts names the arrow keys while there are turns to go to.
+        self.assertEqual(out, ["000000", "111000", "000111", [False, False], [True, True], [False, False]])
+        page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("  body.watching-sim .shortcut-arrows.no-turns { display: none; }", page)
 
     def test_an_arena_has_no_era_to_go_on_to(self):
         """Every game sends `tactics`, an arena or not, so it is the map that says."""

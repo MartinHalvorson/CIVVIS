@@ -116,6 +116,25 @@ pub struct GreatWorkRates {
 }
 
 impl Parameters {
+    /// The shipped constants, ignoring any installed mod, read once: what a
+    /// screen holds the rules in play against. [`Rules::shipped`] builds the
+    /// whole ruleset for them.
+    pub fn shipped() -> &'static Parameters {
+        static SHIPPED: OnceLock<Parameters> = OnceLock::new();
+        SHIPPED.get_or_init(|| {
+            let (_, text) = DATA_FILES
+                .iter()
+                .find(|(name, _)| *name == "parameters")
+                .expect("the shipped ruleset has its constants");
+            // By way of a value, as the ruleset reads them: straight from the
+            // text is a second reader of every type here in the engine a page
+            // downloads.
+            serde_json::from_str(text)
+                .and_then(serde_json::from_value::<Parameters>)
+                .expect("the shipped constants are well formed")
+        })
+    }
+
     /// Printed values before theming, player modifiers and slot restrictions.
     #[inline]
     pub fn great_work(&self, kind: &str) -> GreatWorkRate {
@@ -262,6 +281,11 @@ impl Parameters {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_constants_read_alone_are_the_shipped_rulesets() {
+        assert_eq!(*Parameters::shipped(), Rules::shipped().parameters);
+    }
 
     #[test]
     fn the_stock_game_rolls_twenty_four_to_thirty_five() {

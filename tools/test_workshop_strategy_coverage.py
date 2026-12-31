@@ -21,7 +21,7 @@ def lanes(source: str) -> dict[str, str]:
             continue
         key = re.search(r'\bid:\s*"(\w+)"', row)[1]
         target = re.search(r"\btarget:\s*(?:None|Some\(VictoryTarget::(\w+)\))\s*,", row)[1]
-        plan = re.search(r"\bplan:\s*OwnPlan::(Ordinary|IndustryFirst|Points)\s*,", row)[1]
+        plan = re.search(r"\bplan:\s*OwnPlan::(Ordinary|IndustryFirst|Points|Conquest)\s*,", row)[1]
         if key in result or (plan == "IndustryFirst" and target):
             raise ValueError(f"ambiguous Workshop strategy {key}")
         lane = {"Religion": "religious", "Diplomacy": "diplomatic"}.get(target, (target or "civvis").lower())

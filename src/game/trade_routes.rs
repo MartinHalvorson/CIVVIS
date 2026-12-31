@@ -550,6 +550,11 @@ impl Game {
         {
             return Err("host rejected that trade route");
         }
+        if let Some(menu) = &self.route_menu {
+            if menu.bars(origin_city.pos, dc.pos) {
+                return Err("no Trader gets there");
+            }
+        }
         if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
             let banned = |of| {
                 let policy = self.congress_side_on("trade_policy", of);
@@ -562,9 +567,21 @@ impl Game {
         // The native chooser's CanStartRoute offers account for extended
         // range and trading posts. A current offer for this exact pair is
         // stronger evidence than the search of `trade_routes/range.rs`.
-        if !self.observed_route_options.contains_key(&(origin, dest)) {
+        // TradeRouteChooser.lua:227 asks CanStartRoute for a directed
+        // city pair. Firaxis offers a destination already served from a
+        // different city, including our own capital.
+        let active = || {
+            self.routes
+                .iter()
+                .any(|route| route.owner == pid && route.origin == origin && route.dest == dest)
+        };
+        if self.route_offer(origin, dest).is_none() {
             if self.observed_empty_route_menus.contains(&origin) {
                 return Err("host offers no routes from this city");
+            }
+            // Asked before the search, which is long.
+            if active() {
+                return Err("route already active");
             }
             if !reaches(origin_city.pos, dc.pos) {
                 return Err("destination out of range");
@@ -581,14 +598,7 @@ impl Game {
                 return Err("Portugal trades abroad between coastal cities only");
             }
         }
-        // TradeRouteChooser.lua:227 asks CanStartRoute for a directed
-        // city pair. Firaxis offers a destination already served from a
-        // different city, including our own capital.
-        if self
-            .routes
-            .iter()
-            .any(|route| route.owner == pid && route.origin == origin && route.dest == dest)
-        {
+        if active() {
             return Err("route already active");
         }
         Ok(())

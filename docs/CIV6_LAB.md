@@ -3,7 +3,7 @@
 > **Want to play against CIVVIS AI in Civilization VI?** You do **not** need
 > this benchmark lab. Subscribe to the free
 > [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)) — normal Civ VI
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)) — normal Civ VI
 > rules (no modded units or balance changes), fast deterministic AI (not an LLM)
 > running 100% offline inside Single Player with no external app, proven beating
 > Lv 8 Deity with zero AI bonuses. This page documents the internal parallel

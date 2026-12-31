@@ -495,3 +495,46 @@ fn the_tiger_prices_the_firing_stand_and_the_current_target_tile() {
     sim.s.units[0].tile = 4;
     assert_eq!(sim.ranged_strengths(0, 1).0, 40.0);
 }
+
+#[test]
+fn a_blow_passed_over_unrounded_is_never_better_rounded() {
+    let mut state = 7u64;
+    let mut draw = |n: u32| {
+        state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+        (state >> 33) as u32 % n
+    };
+    let board = plain_board(4, 4, &[unit(5, OURS, F_MELEE)], 10);
+    let (mut passed, mut kept) = (0, 0);
+    for _ in 0..20_000 {
+        let mut me = unit(5, OURS, F_MELEE);
+        me.hp = 1 + draw(100) as i32;
+        me.value = draw(4000) as f32 / 7.0;
+        let sim = Sim::new(
+            &board,
+            &State::new(&board, vec![me], vec![]),
+            Weights::default(),
+            None,
+        );
+        let hp = 1 + draw(100) as i32;
+        let target = draw(4000) as f32 / 7.0;
+        let blow = (draw(2000) as f32 / 19.0, draw(2000) as f32 / 19.0);
+        let value = sim.blow_value(0, blow.0, blow.1, hp, target);
+        // Just beside its own value, at it, and at another blow's.
+        for best in [
+            value,
+            f32::from_bits(value.to_bits() ^ 1),
+            value + 0.01,
+            -12.0,
+            draw(4000) as f32 / 9.0,
+        ] {
+            if sim.falls_short(0, blow, hp, target, best) {
+                assert!(value <= best, "{value} {best} {blow:?}");
+                passed += 1;
+            } else {
+                assert!(value > best - 0.01, "{value} {best} {blow:?}");
+                kept += 1;
+            }
+        }
+    }
+    assert!(passed > 20_000 && kept > 20_000, "{passed} {kept}");
+}

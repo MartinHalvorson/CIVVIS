@@ -129,3 +129,85 @@ fn other_work_stays_with_its_own_item() {
     assert_eq!(saved_for(&game, city, wonder), 120.0);
     assert_eq!(game.item_invested_production(city, &other), 0.0);
 }
+
+/// A name put together on the stack is the one the row was written under, however long.
+#[test]
+fn a_name_for_a_look_up_is_the_one_written_out() {
+    let long = "x".repeat(100);
+    for (head, tail) in [("unit:", "settler"), ("", ""), ("unit:", long.as_str())] {
+        assert_eq!(
+            with_joined([head, tail], str::to_string),
+            format!("{head}{tail}")
+        );
+    }
+    let name = Name::new("industrial_zone");
+    let pos = (-3, 12);
+    let items = [
+        Item::Formation {
+            unit: name,
+            formation: 2,
+        },
+        Item::Unit { unit: name },
+        Item::Building { building: name },
+        Item::District {
+            district: name,
+            pos,
+        },
+        Item::Wonder { wonder: name, pos },
+        Item::Repair { repair: name, pos },
+        Item::Project { project: name },
+        Item::Product { product: name },
+    ];
+    for item in items {
+        let row = Game::item_progress_key(&item);
+        assert_eq!(Game::with_item_progress_key(&item, str::to_string), row);
+    }
+}
+
+/// Rows of other works, and of a Wonder whose name only begins alike, are nobody else's.
+#[test]
+fn saved_work_is_found_among_the_other_rows() {
+    let mut game = Game::new_full(2, 24, 16, 5, 200, 0, false);
+    let settler = game.player_unit_ids(0)[0];
+    let site = game.units[&settler].pos;
+    game.found_city_for(0, site, None);
+    let cid = game.player_city_ids(0)[0];
+    let on = |wonder: &str, pos: Pos| Item::Wonder {
+        wonder: Name::new(wonder),
+        pos,
+    };
+    let hut = Item::Unit {
+        unit: Name::new("settler"),
+    };
+    let quarter = |x: i32| Item::District {
+        district: Name::new("campus"),
+        pos: (x, 4),
+    };
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.queue.clear();
+    city.production_progress.clear();
+    for item in [on("oracle", (3, 4)), hut.clone(), quarter(3)] {
+        assert_eq!(Game::saved_item_progress(city, &item), 0.0);
+    }
+    assert!(!Game::wonder_is_begun_at(city, Name::new("oracle"), (3, 4)));
+    for (item, work) in [
+        (on("oracle", (3, 4)), 10.0),
+        (on("oracle", (5, 6)), 20.5),
+        (on("oracle_of_old", (3, 4)), 400.0),
+        (hut.clone(), 7.0),
+        (quarter(3), 9.0),
+    ] {
+        let row = Game::item_progress_key(&item);
+        city.production_progress.insert(row, work);
+    }
+    let saved = |item: &Item| Game::saved_item_progress(city, item);
+    // Any plot's work is the Wonder's; a district's is that plot's alone.
+    assert_eq!(saved(&on("oracle", (9, 9))), 30.5);
+    assert_eq!(saved(&on("oracle_of_old", (9, 9))), 400.0);
+    assert_eq!(saved(&on("petra", (3, 4))), 0.0);
+    assert_eq!(saved(&hut), 7.0);
+    assert_eq!((saved(&quarter(3)), saved(&quarter(4))), (9.0, 0.0));
+    let begun = |wonder: &str, pos| Game::wonder_is_begun_at(city, Name::new(wonder), pos);
+    assert!(begun("oracle", (3, 4)) && begun("oracle", (5, 6)));
+    assert!(!begun("oracle", (3, 6)) && !begun("petra", (3, 4)));
+}

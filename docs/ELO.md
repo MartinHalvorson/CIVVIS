@@ -773,6 +773,39 @@ ended before the limit. That is why it is played by name only
 (`strategies::BY_NAME_ONLY`): the Steam mod does not offer it and the watched
 table does not deal it.
 
+**SiegeTheDay** (`siege`) has a plan of its own since 2026-12-31
+(`src/ai/advanced/friendship_waits_for_the_war.rs`), on the operator's word: "we
+don't want siege the day befriending everyone. consider - when do i want to attack
+this person? how long does befriending them block me from attacking for? calculate
+when you want it and when you dont". A friendship or an alliance bars a war for 21
+turns on Online. For each rival it works out the turn it wants its war: turn 120 of
+250 at the earliest, once its army is one and a half times theirs, has marched
+there and has finished the wars before that one. If a pact signed now would still
+stand on that turn, it signs none and turns theirs down. Otherwise it signs,
+because a friend cannot attack it either.
+
+Prince, Online, 250 turns, only Domination and Score open, one SiegeTheDay at the
+table, each map played with and without the plan:
+
+| Seats | Maps | Wins without it | Wins with it | Cities of rivals it ended with |
+| --- | --- | --- | --- | --- |
+| 6 | 160 | 27 (17%) | 40 (25%) | 3.4, then 4.3 |
+| 4 | 431 | 98 (23%) | 103 (24%) | 3.3, then 4.1 |
+| 2 | 80 | 39 (49%) | 39 (49%) | 0.2, then 0.3 |
+
+At six seats it won 17 maps it had lost and lost 4 it had won, which is more than
+chance. At four and at two there is no difference in wins, nor at six on King (16
+of 55 maps with it, 15 without). From turn 120, on the
+turns when it was at peace with a rival in reach that it could beat, a pact barred
+every such rival 79% of the time without the plan and 39% with it. The price is
+that it is attacked a little more often at four seats, and was wiped out in 33 of
+those 431 games where it was in 25.
+
+With every victory open it still befriends everybody. It gives conquest up at turn
+75 there (turn 120 in a game in Civilization VI), before a war would pay, so it
+wants no war to keep the way free for. Playing conquest on to turn 130 won 8 of
+120 maps where leaving at turn 75 won 35.
+
 **The scale of cheating.** The home page carries the ranking too, over its
 benchmark, in the operator's format (2026-11-27: "put the elo chart at the
 top of home/ too, above the benchmarks. expand the format to: Player. Scale

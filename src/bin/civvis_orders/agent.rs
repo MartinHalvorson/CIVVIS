@@ -22,14 +22,19 @@ pub(super) const DEFAULT_VICTORY: &str = "science";
 /// The names are those [`civvis::ai::VictoryTarget`] reads, aliases included. A target
 /// says what to win by; whom to fight, how large an army and what each city builds stay
 /// with CIVVIS. `civvis` names no target and leaves that choice to it as well.
+///
+/// The Domination seat goes by the name SiegeTheDay (`strategies::live_seat_json`), so
+/// it plays that strategy's own plan too.
 pub(super) fn victory_lane(victory: &str) -> Option<civvis::ai::AdvancedAi> {
     if victory == "civvis" {
         return Some(civvis::ai::AdvancedAi::new());
     }
-    victory
-        .parse::<civvis::ai::VictoryTarget>()
-        .ok()
-        .map(civvis::ai::AdvancedAi::targeting)
+    let target = victory.parse::<civvis::ai::VictoryTarget>().ok()?;
+    let mut ai = civvis::ai::AdvancedAi::targeting(target);
+    if target == civvis::ai::VictoryTarget::Domination {
+        ai.plan_wars_around_pacts();
+    }
+    Some(ai)
 }
 
 /// What a strategy of civvis.ai also plays with as a computer rival inside Civ VI.

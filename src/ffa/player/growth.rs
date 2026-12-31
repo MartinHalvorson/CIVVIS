@@ -170,7 +170,7 @@ fn bid(v: &Game, city: &City, y: Yields) -> f64 {
 }
 
 fn route(v: &Game, pid: usize, traders: &[u32], spend: f64) -> Option<Order> {
-    if v.observed_route_options.is_empty() || v.trade_capacity(pid) <= v.active_routes(pid) {
+    if v.trade_capacity(pid) <= v.active_routes(pid) {
         return None;
     }
     let queued = v
@@ -190,13 +190,21 @@ fn route(v: &Game, pid: usize, traders: &[u32], spend: f64) -> Option<Order> {
     }
     let mut best = 0.0_f64;
     let mut choice = None;
-    for (&(city, dest), &y) in v.observed_route_options.iter() {
+    let routes = v
+        .player_city_ids(pid)
+        .into_iter()
+        .filter(|city| v.cities[city].loyalty >= 80. && v.cities[city].pop <= 6)
+        .flat_map(|city| {
+            let offers = v.route_offers_from(city).into_iter();
+            offers.map(move |(dest, y)| (city, dest, y))
+        });
+    for (city, dest, y) in routes {
         // A legal route can appear on the trade panel without a city
         // in our current view. Only invest in a verified domestic pair.
         let (Some(c), Some(to)) = (v.cities.get(&city), v.cities.get(&dest)) else {
             continue;
         };
-        if c.owner != pid || c.loyalty < 80. || c.pop > 6 || to.owner != pid || y.production <= 0. {
+        if to.owner != pid || y.production <= 0. {
             continue;
         }
         let mut value = bid(v, c, y);

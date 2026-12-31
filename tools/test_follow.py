@@ -228,6 +228,40 @@ class FollowTest(unittest.TestCase):
                              + "\n")
             self.assertIsNone(follow.decider_lane(run_dir))
 
+    def test_the_first_picture_names_its_players(self) -> None:
+        """Every other seat read "Firaxis" until the next turn's board."""
+        won = json.dumps({"kind": "victory", "turn": 9, "team": 0}).encode()
+        for lane, rivals, seats, lines, sent in (
+                ("science", "RHAI v5.227 Beta", {2: "religious"}, [], True),
+                (None, None, {2: "religious"}, [], True),
+                (None, None, {}, [won], True),
+                (None, None, {}, [b'{"kind":"state"}'], False)):
+            with self.subTest(lane=lane, seats=seats, lines=lines), \
+                 mock.patch.object(follow, "decider_lane", return_value=lane), \
+                 mock.patch.object(follow, "rivals_mod", return_value=rivals), \
+                 mock.patch.object(follow, "table_seats", return_value=seats), \
+                 mock.patch.object(follow, "apply_game_result", side_effect=lambda game, _won: game), \
+                 mock.patch.object(follow, "http_get", return_value=json.dumps(
+                     {"format": "civvis.save", "game": {"turn": 9}})) as get, \
+                 mock.patch.object(follow, "http_post", return_value="{}") as post:
+                follow.name_the_first_picture("/runs/r", lines)
+                self.assertEqual(post.called, sent)
+                if sent:
+                    self.assertEqual(get.call_args.args, (follow.PORT, "/save"))
+                    self.assertEqual(post.call_args.args[:2], (follow.PORT, "/load"))
+                    self.assertEqual(post.call_args.args[2], follow.mirror_frame_body(
+                        {"turn": 9}, lane, rivals, seats))
+
+    def test_a_first_picture_without_names_is_still_a_page(self) -> None:
+        said = []
+        with mock.patch.object(follow, "decider_lane", return_value="science"), \
+             mock.patch.object(follow, "rivals_mod", return_value=None), \
+             mock.patch.object(follow, "table_seats", return_value={}), \
+             mock.patch.object(follow, "http_get", side_effect=OSError("refused")), \
+             mock.patch.object(follow, "log", said.append):
+            follow.name_the_first_picture("/runs/r", [])
+        self.assertIn("refused", said[0])
+
     def test_visible_server_refreshes_an_existing_tab_after_starting(self) -> None:
         class LiveProcess:
             pid = 4242

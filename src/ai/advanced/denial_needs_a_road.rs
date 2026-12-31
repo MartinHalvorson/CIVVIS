@@ -88,147 +88,126 @@ impl AdvancedAi {
         rival: usize,
         closed: Option<usize>,
     ) -> bool {
-        let tiles = g.map.tiles.values().as_slice();
-        let n_tiles = tiles.len();
-        if n_tiles == 0 {
-            return false;
-        }
-        // Precompute once per search which owners' territory is crossable.
-        let n_players = g.players.len();
-        let mut allowed_mask: u64 = 0;
-        let mut allowed_vec: Vec<bool> = Vec::new();
-        if n_players <= 64 {
-            for owner in 0..n_players {
-                if owner == pid
-                    || owner == rival
-                    || (g.is_at_war(pid, owner) && Some(owner) != closed)
-                    || g.has_open_borders(pid, owner)
-                {
-                    allowed_mask |= 1u64 << owner;
-                }
-            }
-        } else {
-            allowed_vec.resize(n_players, false);
-            for (owner, slot) in allowed_vec.iter_mut().enumerate() {
-                *slot = owner == pid
-                    || owner == rival
-                    || (g.is_at_war(pid, owner) && Some(owner) != closed)
-                    || g.has_open_borders(pid, owner);
-            }
-        }
-        let owner_allowed = |owner: usize| -> bool {
-            if n_players <= 64 {
-                owner < 64 && (allowed_mask & (1u64 << owner)) != 0
-            } else {
-                allowed_vec.get(owner).copied().unwrap_or(false)
-            }
-        };
-        let adj = g.map.cached_neighbor_indices();
-        DENIAL_ROAD_BFS_SCRATCH.with(|cell| {
-            let mut scratch = cell.borrow_mut();
-            scratch.goal_gen_cur = scratch.goal_gen_cur.wrapping_add(1);
-            if scratch.goal_gen_cur == 0 {
-                scratch.goal_gen.fill(0);
-                scratch.goal_gen_cur = 1;
-            }
-            scratch.seen_gen_cur = scratch.seen_gen_cur.wrapping_add(1);
-            if scratch.seen_gen_cur == 0 {
-                scratch.seen_gen.fill(0);
-                scratch.seen_gen_cur = 1;
-            }
-            if scratch.goal_gen.len() < n_tiles {
-                scratch.goal_gen.resize(n_tiles, 0);
-            }
-            if scratch.seen_gen.len() < n_tiles {
-                scratch.seen_gen.resize(n_tiles, 0);
-            }
-            let ggen = scratch.goal_gen_cur;
-            let sgen = scratch.seen_gen_cur;
-            let mut any_goal = false;
-            g.cities.with_ids_for_owner(rival, |cids| {
-                for &cid in cids {
-                    let pos = g.cities[&cid].pos;
-                    if let Some(idx) = g.map.tiles.index_of(pos) {
-                        scratch.goal_gen[idx] = ggen;
-                        any_goal = true;
-                        let fallback_nbrs;
-                        let nbrs = match adj {
-                            Some(a) => a[idx].as_slice(),
-                            None => {
-                                fallback_nbrs = g.map.neighbor_indices(idx);
-                                fallback_nbrs.as_slice()
-                            }
-                        };
-                        for &n in nbrs {
-                            scratch.goal_gen[n as usize] = ggen;
-                        }
-                    }
-                }
-            });
-            if !any_goal {
-                return false;
-            }
-            scratch.queue.clear();
-            let mut reached = false;
-            g.cities.with_ids_for_owner(pid, |cids| {
-                for &cid in cids {
-                    let pos = g.cities[&cid].pos;
-                    if let Some(idx) = g.map.tiles.index_of(pos) {
-                        if scratch.goal_gen[idx] == ggen {
-                            reached = true;
-                            return;
-                        }
-                        if scratch.seen_gen[idx] != sgen {
-                            scratch.seen_gen[idx] = sgen;
-                            scratch.queue.push_back(idx);
-                        }
-                    }
-                }
-            });
-            if reached {
-                return true;
-            }
-            while let Some(idx) = scratch.queue.pop_front() {
-                let fallback_nbrs;
-                let nbrs = match adj {
-                    Some(a) => a[idx].as_slice(),
-                    None => {
-                        fallback_nbrs = g.map.neighbor_indices(idx);
-                        fallback_nbrs.as_slice()
-                    }
-                };
-                for &n in nbrs {
-                    let ni = n as usize;
-                    if scratch.seen_gen[ni] == sgen {
-                        continue;
-                    }
-                    let tile = &tiles[ni];
-                    if !g.rules.is_passable(tile) || g.rules.is_water(tile) {
-                        continue;
-                    }
-                    if let Some(cid) = tile.owner_city {
-                        if let Some(city) = g.cities.get(&cid) {
-                            if !owner_allowed(city.owner) {
-                                continue;
-                            }
-                        }
-                    }
-                    if scratch.goal_gen[ni] == ggen {
-                        return true;
-                    }
-                    scratch.seen_gen[ni] = sgen;
-                    scratch.queue.push_back(ni);
-                }
-            }
-            false
+        land_road(g, pid, rival, |owner| {
+            (g.is_at_war(pid, owner) && Some(owner) != closed) || g.has_open_borders(pid, owner)
         })
     }
+}
+
+/// Whether a walk over land leads from a city of `pid`'s to one of `rival`'s or to a tile
+/// beside it: over ground that is nobody's, theirs, or of an owner whose ground is `open`.
+pub(super) fn land_road(g: &Game, pid: usize, rival: usize, open: impl Fn(usize) -> bool) -> bool {
+    let tiles = g.map.tiles.values().as_slice();
+    let n_tiles = tiles.len();
+    let adj = g.map.cached_neighbor_indices();
+    let neighbors = |idx: usize| match adj {
+        Some(all) => all[idx],
+        None => g.map.neighbor_indices(idx),
+    };
+    DENIAL_ROAD_BFS_SCRATCH.with(|cell| {
+        let mut scratch = cell.borrow_mut();
+        scratch.goal_gen_cur = scratch.goal_gen_cur.wrapping_add(1);
+        if scratch.goal_gen_cur == 0 {
+            scratch.goal_gen.fill(0);
+            scratch.goal_gen_cur = 1;
+        }
+        scratch.seen_gen_cur = scratch.seen_gen_cur.wrapping_add(1);
+        if scratch.seen_gen_cur == 0 {
+            scratch.seen_gen.fill(0);
+            scratch.seen_gen_cur = 1;
+        }
+        if scratch.goal_gen.len() < n_tiles {
+            scratch.goal_gen.resize(n_tiles, 0);
+        }
+        if scratch.seen_gen.len() < n_tiles {
+            scratch.seen_gen.resize(n_tiles, 0);
+        }
+        let ggen = scratch.goal_gen_cur;
+        let sgen = scratch.seen_gen_cur;
+        let piece_of = g.pieces_of_land();
+        let mut pieces: Vec<u32> = Vec::new();
+        g.cities.with_ids_for_owner(rival, |cids| {
+            for cid in cids {
+                let Some(center) = g.map.tiles.index_of(g.cities[cid].pos) else {
+                    continue;
+                };
+                let around = neighbors(center);
+                let around = around.as_slice().iter().map(|&at| at as usize);
+                for goal in std::iter::once(center).chain(around) {
+                    scratch.goal_gen[goal] = ggen;
+                    let piece = piece_of(goal);
+                    if !pieces.contains(&piece) {
+                        pieces.push(piece);
+                    }
+                }
+            }
+        });
+        if pieces.is_empty() {
+            return false;
+        }
+        scratch.queue.clear();
+        let mut reached = false;
+        // On no piece of land that a goal is on, a city of ours has no road there.
+        let mut overseas = true;
+        g.cities.with_ids_for_owner(pid, |cids| {
+            for cid in cids {
+                let Some(idx) = g.map.tiles.index_of(g.cities[cid].pos) else {
+                    continue;
+                };
+                reached |= scratch.goal_gen[idx] == ggen;
+                let piece = piece_of(idx);
+                overseas &= piece != 0 && !pieces.contains(&piece);
+                if scratch.seen_gen[idx] != sgen {
+                    scratch.seen_gen[idx] = sgen;
+                    scratch.queue.push_back(idx);
+                }
+            }
+        });
+        if reached {
+            return true;
+        }
+        // A debug build searches all the same, to show that there is none.
+        if overseas && !cfg!(debug_assertions) {
+            return false;
+        }
+        let passes = |owner| owner == pid || owner == rival || open(owner);
+        let passes: Vec<bool> = (0..g.players.len()).map(passes).collect();
+        while let Some(idx) = scratch.queue.pop_front() {
+            for &next in neighbors(idx).as_slice() {
+                let next = next as usize;
+                if scratch.seen_gen[next] == sgen {
+                    continue;
+                }
+                let tile = &tiles[next];
+                if !g.rules.is_passable(tile) || g.rules.is_water(tile) {
+                    continue;
+                }
+                let city = tile.owner_city.and_then(|cid| g.cities.get(&cid));
+                if city.is_some_and(|city| !passes[city.owner]) {
+                    continue;
+                }
+                if scratch.goal_gen[next] == ggen {
+                    debug_assert!(
+                        !overseas,
+                        "a land road to {rival} from another piece of land"
+                    );
+                    return true;
+                }
+                scratch.seen_gen[next] = sgen;
+                scratch.queue.push_back(next);
+            }
+        }
+        false
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{AdvancedAi, VictoryTarget};
+    use super::land_road;
     use crate::game::Game;
+    use crate::Pos;
+    use std::collections::BTreeSet;
 
     /// A rival behind a third party's closed borders is unreachable; open
     /// borders or a war on the third party opens the road.
@@ -274,6 +253,112 @@ mod tests {
         // Past Early Empire: the middle civilization closes its borders.
         g.players[1].borders_enforced = Some(true);
         (g, AdvancedAi::targeting(VictoryTarget::Domination))
+    }
+
+    /// The search as it was first written, tile by tile.
+    fn plain_road(g: &Game, pid: usize, rival: usize, open: &dyn Fn(usize) -> bool) -> bool {
+        let centers = |pid: usize| {
+            g.player_city_ids(pid)
+                .into_iter()
+                .map(|cid| g.cities[&cid].pos)
+        };
+        let goals: Vec<Pos> = centers(rival)
+            .flat_map(|pos| std::iter::once(pos).chain(g.nbrs(pos)))
+            .collect();
+        let mut queue: Vec<Pos> = centers(pid).collect();
+        let mut seen: BTreeSet<Pos> = queue.iter().copied().collect();
+        while let Some(pos) = queue.pop() {
+            if goals.contains(&pos) {
+                return true;
+            }
+            for next in g.nbrs(pos) {
+                let passable = g.map.get(next).is_some_and(|tile| {
+                    let city = tile.owner_city.and_then(|cid| g.cities.get(&cid));
+                    let owner = city.map(|city| city.owner);
+                    g.rules.is_passable(tile)
+                        && !g.rules.is_water(tile)
+                        && owner.is_none_or(|owner| owner == pid || owner == rival || open(owner))
+                });
+                if passable && seen.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        false
+    }
+
+    /// On flat maps and globes of islands, mountains, unseen ground and borders, the land
+    /// areas never rule out a road there is. A debug build also searches where they do.
+    #[test]
+    fn the_land_areas_rule_out_only_roads_there_are_not() {
+        let mut rng = crate::rng::Rng::new(77_012);
+        let (mut roads, mut shut, mut overseas) = (0, 0, 0);
+        for seed in 0..12 {
+            let mut g = Game::new_full(4, 30, 16, 40_100 + seed, 300, 0, false);
+            g.edit_rules().enable_unknown_terrain();
+            if seed % 2 == 0 {
+                g.map = crate::world::WorldMap::globe(6);
+            }
+            for unit in g.units.keys().copied().collect::<Vec<_>>() {
+                g.remove_unit(unit);
+            }
+            let mut ground: Vec<Pos> = Vec::new();
+            for tile in g.map.tiles.values_mut() {
+                tile.feature = None;
+                tile.owner_city = None;
+                // From one continent to many islands.
+                tile.terrain = match rng.below(20) {
+                    roll if roll < 7 + (seed / 2) as usize => crate::name!("ocean"),
+                    17..=18 => crate::name!("mountain"),
+                    19 => crate::name!("unknown"),
+                    _ => crate::name!("grassland"),
+                };
+                if tile.terrain == crate::name!("grassland") {
+                    ground.push(tile.pos);
+                }
+            }
+            for pid in (0..4).cycle().take(6) {
+                let site = ground[rng.below(ground.len())];
+                if g.city_at(site).is_none() {
+                    g.place_city(pid, site, None);
+                }
+            }
+            let cities: Vec<u32> = g.cities.keys().copied().collect();
+            for tile in g.map.tiles.values_mut() {
+                if tile.owner_city.is_none() && rng.below(3) == 0 {
+                    tile.owner_city = Some(cities[rng.below(cities.len())]);
+                }
+            }
+            let piece_of = g.pieces_of_land();
+            let pieces = |pid: usize| -> BTreeSet<u32> {
+                let centers = g.player_city_ids(pid).into_iter();
+                centers
+                    .map(|cid| piece_of(g.map.tiles.index_of(g.cities[&cid].pos).unwrap()))
+                    .collect()
+            };
+            for (pid, rival) in (0..4).flat_map(|pid| (0..4).map(move |rival| (pid, rival))) {
+                if pid == rival || g.player_city_ids(rival).is_empty() {
+                    continue;
+                }
+                for opened in [None, Some((rival + 1) % 4), Some((rival + 2) % 4)] {
+                    let open = |owner: usize| Some(owner) == opened;
+                    let road = land_road(&g, pid, rival, open);
+                    assert_eq!(
+                        road,
+                        plain_road(&g, pid, rival, &open),
+                        "{seed} {pid} {rival}"
+                    );
+                    let apart = pieces(pid).is_disjoint(&pieces(rival));
+                    roads += usize::from(road);
+                    overseas += usize::from(!road && apart);
+                    shut += usize::from(!road && !apart);
+                }
+            }
+        }
+        assert!(
+            roads > 20 && shut > 20 && overseas > 20,
+            "{roads} roads, {shut} shut, {overseas} overseas"
+        );
     }
 
     /// See `war_holds_the_road`: the war on the middle civilization is the

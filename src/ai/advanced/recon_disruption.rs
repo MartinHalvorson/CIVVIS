@@ -58,6 +58,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::AdvancedAi;
+use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::think;
 use crate::Pos;
@@ -534,10 +535,10 @@ impl AdvancedAi {
         walkable: &dyn Fn(Pos) -> bool,
         cut: Option<Pos>,
     ) -> Option<Vec<Pos>> {
-        let mut parent: BTreeMap<Pos, Pos> = BTreeMap::new();
-        let mut seen: BTreeSet<Pos> = BTreeSet::new();
+        // Where the walk came from, for every tile it has seen.
+        let mut parent: FastMap<Pos, Pos> = FastMap::default();
         let mut queue = VecDeque::new();
-        seen.insert(from);
+        parent.insert(from, from);
         queue.push_back(from);
         while let Some(cur) = queue.pop_front() {
             if cur == to {
@@ -554,10 +555,9 @@ impl AdvancedAi {
                 return Some(walk);
             }
             for next in g.nbrs(cur) {
-                if seen.contains(&next) || Some(next) == cut || !walkable(next) {
+                if parent.contains_key(&next) || Some(next) == cut || !walkable(next) {
                     continue;
                 }
-                seen.insert(next);
                 parent.insert(next, cur);
                 queue.push_back(next);
             }
@@ -599,10 +599,15 @@ impl AdvancedAi {
             })
             .collect();
         let first = *candidates.first()?;
-        let pass = candidates
-            .iter()
-            .copied()
-            .find(|cut| Self::land_walk(g, away, home, &walkable, Some(*cut)).is_none());
+        // Every walk found around one of them clears the others it goes around too.
+        let mut doubtful = candidates;
+        let mut pass = None;
+        while let (None, Some(&cut)) = (pass, doubtful.first()) {
+            match Self::land_walk(g, away, home, &walkable, Some(cut)) {
+                Some(around) => doubtful.retain(|pos| around.contains(pos)),
+                None => pass = Some(cut),
+            }
+        }
         Some(PicketPost {
             at: pass.unwrap_or(first),
             read_on: g.turn,

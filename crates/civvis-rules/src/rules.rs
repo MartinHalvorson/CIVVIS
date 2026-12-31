@@ -3213,7 +3213,8 @@ pub struct EffectIndex {
     /// A replacement or mod that grants the same effect removes this shortcut.
     pub sole_building: SpecMap<Name>,
     pub districts: SpecMap<()>,
-    pub wonders: SpecMap<()>,
+    /// With the Wonders that grant it, a [`wonder_bit`] for each.
+    pub wonders: SpecMap<u32>,
     pub beliefs: SpecMap<()>,
     pub governors: SpecMap<()>,
     /// The union of every family above, including the trees.
@@ -3305,6 +3306,13 @@ impl EffectIndex {
 /// rival loading Standard or Rise and Fall pays for that work in Lua.
 fn effect_key_set<'a>(keys: impl Iterator<Item = &'a String>) -> SpecMap<()> {
     keys.map(|key| (Name::new(key), ())).collect()
+}
+
+/// The bit that stands for a Wonder in a set of them. Two Wonders may share one, so a set
+/// without the bit has no such Wonder and a set with it may have another.
+#[inline]
+pub fn wonder_bit(wonder: Name) -> u32 {
+    1 << (wonder.id() % 32)
 }
 
 fn shuffle_strings(values: &mut [Name], rng: &mut Rng) {
@@ -5332,6 +5340,12 @@ impl RuleSheet {
                     .or_insert(Some(*building));
             }
         }
+        let mut wonders = BTreeMap::<Name, u32>::new();
+        for (&wonder, spec) in &self.wonders {
+            for (key, _) in spec.effects.iter_named() {
+                *wonders.entry(key).or_default() |= wonder_bit(wonder);
+            }
+        }
         let beliefs = [
             &self.beliefs.pantheon,
             &self.beliefs.founder,
@@ -5348,7 +5362,7 @@ impl RuleSheet {
                 .filter_map(|(key, only)| only.map(|building| (key.to_string(), building)))
                 .collect(),
             districts: effect_key_set(self.districts.values().flat_map(|spec| spec.effects.keys())),
-            wonders: effect_key_set(self.wonders.values().flat_map(|spec| spec.effects.keys())),
+            wonders: wonders.into_iter().collect(),
             beliefs: effect_key_set(
                 beliefs
                     .into_iter()
@@ -5377,12 +5391,12 @@ impl RuleSheet {
             &index.civs,
             &index.buildings,
             &index.districts,
-            &index.wonders,
             &index.beliefs,
             &index.governors,
         ]
         .into_iter()
         .flat_map(|family| family.keys())
+        .chain(index.wonders.keys())
         .chain(self.tree_effects.keys())
         .map(|&key| (key, ()))
         .collect();
