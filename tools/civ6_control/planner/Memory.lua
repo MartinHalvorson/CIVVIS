@@ -130,10 +130,31 @@ do
         local old = m.size
         if n > maximum-old then return 4294967295 end
         if n==0 then return old end
-        -- Beyond its room, or 256 pages, Lua counts or moves the table as a whole
-        -- on the next writes: 5 to 45 ms in one go. A scheduler can choose its
-        -- moment.
-        if m.yield and (old+n)*page>(m.room or 256*page) then m.yield(true) end
+        -- Past the words its array has place for (`edge`) Lua counts the whole table
+        -- and moves it to a larger array: 5 to 60 ms in one go. Left to the next write
+        -- there, that came up to turns later, and several times over: Lua takes a
+        -- larger array only once every word in front of the edge has a value, and a
+        -- copy of absent words leaves some without anywhere. So give those one, let a
+        -- scheduler choose the moment, and have Lua do it then.
+        while m.yield do
+            local edge = m.edge or m.room
+            if not edge then
+                edge = page
+                while edge<old*page do edge = 2*edge end
+            end
+            if (old+n)*page<=edge then break end
+            for i=0,edge-1,1024 do
+                -- Past the end of the memory an absent word reads as nil.
+                for j=i,i+1023 do if (m[j] or 0)==0 then m[j]=0 end end
+                M.step(m,1024)
+            end
+            local wide = page
+            while wide<=edge do wide = 2*wide end
+            m.edge = wide
+            m.yield(true)
+            -- The first few still find a free slot beside the array.
+            for i=edge,edge+63 do m[i] = 0 end
+        end
         -- Later pages stay absent, so writes have room before Lua doubles
         -- the array at 256 pages. A table made to measure has its zeros.
         if not m.room and old+n<=192 then
@@ -291,6 +312,20 @@ do
         until j>stop
         for i=j,last-1 do m[i]=m[i+k] end
     end
+    -- 1.3 MB take 3 ms on a fast computer, so stop every 16 KB on the way.
+    local function long(m,j,last,k)
+        while last-j>8192 do
+            if words then
+                bulk(m,j,j+4096,k)
+            else
+                for i=j,j+4095 do m[i]=m[i+k] end
+            end
+            j=j+4096
+            M.step(m,4096)
+        end
+        if words then return bulk(m,j,last,k) end
+        for i=j,last-1 do m[i]=m[i+k] end
+    end
     function M.copy(m,d,s,n)
         local end_d, end_s, limit = d+n, s+n, m.limit
         if end_d>limit or end_s>limit then trap() end
@@ -299,13 +334,19 @@ do
             -- Read a whole word before storing it, even for overlapping slices.
             local k = (s-d)/4
             if d>s and d<end_s then
-                for j=end_d/4-1,d/4,-1 do m[j]=m[j+k] end
-            elseif n>=128 and words then
-                bulk(m,d/4,end_d/4,k)
+                local first, last = d/4, end_d/4-1
+                while last-first>8192 do
+                    for j=last,last-4095,-1 do m[j]=m[j+k] end
+                    last = last-4096
+                    M.step(m,4096)
+                end
+                for j=last,first,-1 do m[j]=m[j+k] end
+            elseif n>=128 then
+                long(m,d/4,end_d/4,k)
             else
                 for j=d/4,end_d/4-1 do m[j]=m[j+k] end
             end
-            if n>=256 then M.step(m,n/4) end
+            if n>=256 then M.step(m,math.min(n/4,4096)) end
         elseif d>s and d<end_s then
             while n>=4 do
                 n=n-4
@@ -318,9 +359,12 @@ do
             -- word left. Copy its low bytes together, keeping the high bytes.
             local k = (s-d)/4
             local last = (end_d-rest)/4
-            for j=d/4,last-1 do m[j]=m[j+k] end
+            if n>=128 then long(m,d/4,last,k) else
+                for j=d/4,last-1 do m[j]=m[j+k] end
+            end
             local high, u = shift[rest], m[last]
             m[last] = u-u%high+m[last+k]%high
+            if n>=256 then M.step(m,math.min((n-rest)/4,4096)) end
         else
             -- Finish each block before yielding, even when a partial
             -- word straddles the checkpoint.
