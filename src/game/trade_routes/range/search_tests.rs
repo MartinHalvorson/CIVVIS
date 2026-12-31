@@ -164,7 +164,7 @@ fn the_search_finds_what_following_every_trader_finds() {
                     |ground: &[u8], trips: &Trips, least: &[[u8; 2]], range: &TraderRange| {
                         game.cities_a_trader_reaches(ground, trips, least, *origin, range)
                     };
-                let (found, read) = search(&ground, &trips, &least, &range);
+                let (found, stood) = search(&ground, &trips, &least, &range);
                 let plain = plain_search(&game, &ground, &trips, *origin, &range);
                 assert_eq!(found, plain, "board {board}, {water:?}, {origin:?}");
                 paid += found.values().filter(|way| way.share > 0).count();
@@ -177,7 +177,7 @@ fn the_search_finds_what_following_every_trader_finds() {
                 past_a_post += usize::from(bare != found);
                 let (round, _) = search(&ground, &Trips::new(), &least, &range);
                 through += usize::from(round != found);
-                // Whatever becomes of tiles it did not read, it finds the same.
+                // Whatever becomes of tiles it did not ask about, it finds the same.
                 let mut after = ground.clone();
                 for _ in 0..1 + roll(3) {
                     let (at, like) = (roll(after.len() as u64), roll(after.len() as u64));
@@ -186,12 +186,13 @@ fn the_search_finds_what_following_every_trader_finds() {
                     }
                 }
                 let least_after = Game::least_of_use(&after, &to_a_city);
-                let same = |at: usize| {
-                    (ground[at] == after[at] || !read.ground.contains(at))
-                        && (least[at] == least_after[at] || !read.least.contains(at))
-                };
+                let mut changed = TileBits::with_capacity(ground.len());
+                (0..ground.len())
+                    .filter(|&at| ground[at] != after[at] || least[at] != least_after[at])
+                    .for_each(|at| changed.insert(at));
+                let asked_by = game.a_step_from(changed, &trips);
                 let (again, _) = search(&after, &trips, &least_after, &range);
-                if (0..ground.len()).all(same) {
+                if !share_a_tile(&stood, &asked_by) {
                     assert_eq!(found, again, "board {board}, {water:?}, {origin:?}");
                     untouched += 1;
                 } else {
