@@ -2613,6 +2613,33 @@ Religion victories fell from 148 to 111. Five were not played.
 **Not against named players.** The same war on whoever led the technologies, from 65% of the
 tree on, cost the standard player 52 to 36 of 160 mixed games with Diplomacy closed.
 
+### At six without the Congress and Religion our seats race a person to space (2026-12-30)
+
+With Diplomacy and Religion closed every seat of ours opened on Culture, and an even person
+who went to space alone was there first: 86 of 200 six-player games, where 33 is an even
+share. At that table our seats now open on Science as well (`only_a_person_is_a_stranger` in
+`reads_the_line_up.rs`).
+
+The person's wins with six players and both closed, the same 660 maps, not used before.
+"Strong" plays with King's bonuses:
+
+| The person | Maps | Before | Now |
+|---|---:|---:|---:|
+| Even, on Science | 200 | 86 | **32** |
+| Even, on Culture or free | 160 | 10 | **3** |
+| Even, on Science, our seats with King's bonuses | 100 | 19 | **0** |
+| Even, on Science, our seats with Emperor's bonuses | 100 | 2 | **0** |
+| Strong, on Science | 100 | 92 | **97** |
+
+**One mark was missed**, and the operator took the change with it: a strong person was to win
+at most 3 of 100 more, and won 5 more (p = 0.18). Such a person wins nearly every one of these
+games either way. Games end 7 turns earlier, and 657 of the 660 are now decided by Science.
+
+**Only at six.** Among five a person on Science won 37 of 200 games, no more than a share, and
+in a trial on 60 maps more against this than without it (13 to 17). Among four it was 16 to 29
+of 100, among seven 16 to 12 of 80, which is no more than chance. From eight on
+`big_table_opening.rs` decides.
+
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
 
 The seat that plays for Diplomacy is what most often beats a strong player to the
