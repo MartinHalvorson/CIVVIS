@@ -228,7 +228,7 @@ fn a_late_question_is_answered_from_the_board_the_view_was_made_of() {
     game.at_war.insert((0, 1));
     game.routes.clear();
     let rich = game.cities.get_mut(&abroad).unwrap();
-    rich.districts.remove(&crate::name!("campus"));
+    rich.districts.remove(crate::name!("campus"));
     for x in 9..14 {
         for y in 0..24 {
             let wall = game.map.tiles.get_mut(&(x, y));
