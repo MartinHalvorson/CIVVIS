@@ -18,6 +18,8 @@ pub struct LookAhead {
     pub chosen: bool,
     /// `light`: the look about to come leaves the units where they are.
     pub light: bool,
+    /// `tiny`: and with it everything but research, government, cards and Governors.
+    pub tiny: bool,
     pub restore: bool,
     pub dispose: bool,
     plan: Option<Plan>,
@@ -405,7 +407,11 @@ fn calm(view: &Game, pid: usize) -> bool {
         (view.units.values())
             .filter(|unit| unit.owner == pid)
             .map(|unit| unit.pos)
-            .chain((view.cities.values()).filter(|city| city.owner == pid).map(|city| city.pos))
+            .chain(
+                (view.cities.values())
+                    .filter(|city| city.owner == pid)
+                    .map(|city| city.pos),
+            )
             .any(|own| crate::hex::distance(own, pos) <= far)
     };
     !(view.units.values())
@@ -598,9 +604,10 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         }
         plan_ordinary(ai, &mut view, pid);
         count_ground("planned twice", game.turn);
-        let more = view.log.since(first).filter(|(seat, action)| {
-            *seat == pid && !matches!(action, Action::EndTurn)
-        });
+        let more = view
+            .log
+            .since(first)
+            .filter(|(seat, action)| *seat == pid && !matches!(action, Action::EndTurn));
         if more.count() == 0 {
             count_ground("planned twice for nothing", game.turn);
         }
@@ -875,11 +882,32 @@ pub(super) fn play(
             let is = Left::of(game, pid);
             let was = &plan.left;
             let names: [&'static str; 6] = if plan.learned {
-                ["civic: cards", "civic: government", "civic: research", "civic: civic", "civic: queues", "civic: envoys"]
+                [
+                    "civic: cards",
+                    "civic: government",
+                    "civic: research",
+                    "civic: civic",
+                    "civic: queues",
+                    "civic: envoys",
+                ]
             } else {
-                ["plain: cards", "plain: government", "plain: research", "plain: civic", "plain: queues", "plain: envoys"]
+                [
+                    "plain: cards",
+                    "plain: government",
+                    "plain: research",
+                    "plain: civic",
+                    "plain: queues",
+                    "plain: envoys",
+                ]
             };
-            count_ground(if plan.learned { "civic: plans" } else { "plain: plans" }, game.turn);
+            count_ground(
+                if plan.learned {
+                    "civic: plans"
+                } else {
+                    "plain: plans"
+                },
+                game.turn,
+            );
             for (name, differs) in names.into_iter().zip([
                 is.policies != was.policies,
                 is.government != was.government,
@@ -969,6 +997,7 @@ pub(super) fn play(
             ai.look_ahead.light = told("light")
                 && stop().is_some_and(|end| game.turn >= end)
                 && (!told("civiconly") || left == Some("open: research, civic"));
+            ai.look_ahead.tiny = told("tiny");
             ai.look_ahead.restore = ai.look_ahead.light && told("restore");
             ai.look_ahead.dispose = told("dispose");
             record_replan(game, pid);

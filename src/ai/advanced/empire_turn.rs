@@ -108,6 +108,20 @@ impl AdvancedAi {
         let production_stands = std::mem::take(&mut self.production_stands);
         let spending_begins = g.log.len();
         self.advanced_research(g, pid, plan);
+        // `tiny`: such a look chooses what to study, the government, its cards and the
+        // Governors, and leaves all else as the plan of this turn has it.
+        if self.look_ahead.light && self.look_ahead.tiny {
+            self.look_ahead.light = false;
+            self.production_kept = true;
+            self.govern(g, pid, plan);
+            self.strategic_policies(g, pid, self.policy_lane(plan));
+            self.close_the_turn(g, pid, reviews, early_walls);
+            self.base.prod_tiles_call_the_builders = prev_prod_builders;
+            self.base.band_plays_its_stage = prev_band_stage;
+            self.base.bands_draw_from_the_bar = prev_band_bar;
+            self.base.band_plays_at_level_three = prev_band_l3;
+            return;
+        }
         let defense = self.buy_the_defense(g, pid, plan);
         let acropolis_site = self.buy_at_peace(g, pid, plan, defense);
         self.modernize_the_army(g, pid, plan);
