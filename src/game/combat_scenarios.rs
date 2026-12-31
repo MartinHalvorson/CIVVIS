@@ -4161,6 +4161,41 @@ fn theological_combat_cannot_reach_into_a_rival_city() {
 }
 
 #[test]
+fn a_theological_attack_needs_passage_across_the_border() {
+    let (mut g, start, ring) = controlled_game(3_209);
+    g.at_war.clear();
+    g.players[0].religion = Some("A".to_string());
+    g.players[1].religion = Some("B".to_string());
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    let city = g.found_city_for(1, ring[1], None);
+    let target = ring[0];
+    g.map.tiles.get_mut(&target).unwrap().owner_city = Some(city);
+    g.spawn_unit("missionary", 1, target);
+    for (kind, grant, allowed) in [
+        ("apostle", false, true),
+        ("inquisitor", false, false),
+        ("inquisitor", true, true),
+    ] {
+        let mut game = g.clone();
+        if grant {
+            game.players[1].open_borders_until.insert(0, 40);
+        }
+        let unit = game.spawn_unit(kind, 0, start);
+        let fight = Action::TheologicalAttack { unit, target };
+        assert_eq!(
+            game.legal_actions(0).contains(&fight),
+            allowed,
+            "{kind}, grant {grant}"
+        );
+        assert_eq!(
+            game.apply(0, &fight).is_ok(),
+            allowed,
+            "{kind}, grant {grant}"
+        );
+    }
+}
+
+#[test]
 fn theological_combat_needs_the_movement_to_enter_the_plot() {
     let fight_offered = |moves: f64, hills: bool| {
         let (mut g, center, ring) = controlled_game(3172);
@@ -4909,13 +4944,15 @@ fn enforced_borders_share_one_rule_across_steps_and_routes() {
     let trader = g.spawn_unit("trader", 0, start);
     assert!(g.can_move(trader, target), "Traders ignore closed borders");
     g.remove_unit(trader);
-    let missionary = g.spawn_unit("missionary", 0, start);
-    assert!(
-        g.can_move(missionary, target),
-        "religious units ignore closed borders"
-    );
+    for kind in ["missionary", "apostle", "guru"] {
+        let visitor = g.spawn_unit(kind, 0, start);
+        assert!(
+            g.can_move(visitor, target),
+            "{kind} can enter foreign lands"
+        );
+        g.remove_unit(visitor);
+    }
 
-    g.remove_unit(missionary);
     g.map.tiles.get_mut(&target).unwrap().owner_city = None;
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("mountain");
@@ -4928,6 +4965,20 @@ fn enforced_borders_share_one_rule_across_steps_and_routes() {
         g.map.tiles.get_mut(&position).unwrap().owner_city = None;
     }
     g.map.tiles.get_mut(&closed).unwrap().owner_city = Some(foreign_city);
+    let missionary = g.spawn_unit("missionary", 0, start);
+    assert_eq!(g.route_step(missionary, goal, 0), Some(first));
+    g.remove_unit(missionary);
+    let inquisitor = g.spawn_unit("inquisitor", 0, start);
+    assert_eq!(
+        g.route_step(inquisitor, goal, 0),
+        None,
+        "an Inquisitor cannot use the Missionary's route across a closed border"
+    );
+    g.players[1].open_borders_until.insert(0, 40);
+    assert_eq!(g.route_step(inquisitor, goal, 0), Some(first));
+    g.players[1].open_borders_until.clear();
+    assert_eq!(g.route_step(inquisitor, goal, 0), None);
+    g.remove_unit(inquisitor);
     let scout = g.spawn_unit("warrior", 0, start);
     assert_eq!(
         g.route_step(scout, goal, 0),
@@ -4942,6 +4993,61 @@ fn enforced_borders_share_one_rule_across_steps_and_routes() {
         None,
         "a cached route must be invalidated when access expires"
     );
+}
+
+#[test]
+fn an_inquisitor_needs_access_even_though_it_shares_a_tile_with_a_warrior() {
+    let (mut g, start, ring) = controlled_game(3_206);
+    g.at_war.clear();
+    let target = ring[0];
+    let city = g.found_city_for(1, ring[1], None);
+    g.map.tiles.get_mut(&target).unwrap().owner_city = Some(city);
+    g.spawn_unit("warrior", 1, target);
+    let unit = g.spawn_unit("inquisitor", 0, start);
+    assert!(g.can_move(unit, target));
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    assert!(!g.can_move(unit, target));
+    g.players[0].open_borders_until.insert(1, 40);
+    assert!(
+        !g.can_move(unit, target),
+        "the grant is in the wrong direction"
+    );
+    g.players[1].open_borders_until.insert(0, 40);
+    assert!(g.can_move(unit, target));
+    g.players[1].open_borders_until.clear();
+    g.at_war.insert(pair(0, 1));
+    assert!(g.can_move(unit, target));
+
+    // A known closed tile can outlive the seat's view of its owning city.
+    g.at_war.clear();
+    g.map.tiles.get_mut(&target).unwrap().owner_city = None;
+    g.closed_borders.insert(target);
+    assert!(!g.can_move(unit, target));
+    g.remove_unit(unit);
+    let missionary = g.spawn_unit("missionary", 0, start);
+    assert!(g.can_move(missionary, target));
+}
+
+#[test]
+fn an_inquisitor_loses_city_state_access_when_envoys_tie() {
+    // Series 5 Game 9, Hattusa. The same plots opened again with the eighth envoy.
+    let (mut g, start, ring) = controlled_game_of(3, 3_208);
+    g.at_war.clear();
+    g.players[2].is_minor = true;
+    g.players[2].borders_enforced = Some(true);
+    let city = g.found_city_for(2, ring[1], None);
+    let target = ring[0];
+    g.map.tiles.get_mut(&target).unwrap().owner_city = Some(city);
+    let unit = g.spawn_unit("inquisitor", 0, start);
+    g.set_envoys(0, 2, 7);
+    assert_eq!(g.suzerain_of(2), Some(0));
+    assert!(g.can_move(unit, target));
+    g.set_envoys(1, 2, 7);
+    assert_eq!(g.suzerain_of(2), None);
+    assert!(!g.can_move(unit, target));
+    g.set_envoys(0, 2, 8);
+    assert_eq!(g.suzerain_of(2), Some(0));
+    assert!(g.can_move(unit, target));
 }
 
 #[test]
@@ -4969,9 +5075,11 @@ fn enforced_or_expired_borders_expel_only_units_that_need_access() {
     expired.players[1].open_borders_until.insert(0, 5);
     let warrior = expired.spawn_unit("warrior", 0, foreign);
     let trader = expired.spawn_unit("trader", 0, foreign);
+    let inquisitor = expired.spawn_unit("inquisitor", 0, foreign);
     expired.turn = 5;
     expired.begin_turn(0);
     assert_ne!(expired.units[&warrior].pos, foreign);
+    assert_ne!(expired.units[&inquisitor].pos, foreign);
     assert_ne!(
         expired.territory_owner_at(expired.units[&warrior].pos),
         Some(1)
