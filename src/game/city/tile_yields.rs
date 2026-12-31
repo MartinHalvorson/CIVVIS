@@ -307,10 +307,32 @@ struct GovernorTileYields {
     floodplain_volcanic_production: f64,
 }
 
+/// What an empire adds to the common improvements: its technologies and civics, and for a Mine
+/// its civilization.
+#[derive(Clone, Copy, PartialEq)]
+struct ImprovementPay {
+    mine: Yields,
+    pasture: Yields,
+    plantation: Yields,
+    camp: Yields,
+    fishing_boats: Yields,
+    quarry_production: f64,
+    lumber_mill_production: f64,
+    oil_production: f64,
+    /// Food of a Farm for each Farm beside it, and for each two.
+    farm_beside_farm: f64,
+    farm_beside_two: f64,
+    /// A Pasture is paid for an Outback Station beside it.
+    knows_steam_power: bool,
+    /// A Plantation is paid for each Hacienda beside it, not for each two.
+    knows_rapid_deployment: bool,
+}
+
 /// What an empire adds to the tiles of each of its cities alike. No policy card has a say
 /// in it.
 pub(in crate::game) struct EmpireTileBonuses {
     neighbors: Arc<AdjYieldNeighborMask>,
+    improvements: ImprovementPay,
     /// What Wonders anywhere in the empire add to its tiles.
     marsh: Yields,
     lake: Yields,
@@ -354,6 +376,7 @@ impl CityTileBonuses {
         let of_the_empire = |bonuses: &Self| {
             let EmpireTileBonuses {
                 neighbors: _,
+                improvements,
                 marsh,
                 lake,
                 woods_rainforest_faith,
@@ -365,6 +388,7 @@ impl CityTileBonuses {
             (
                 (*marsh, *lake, *woods_rainforest_faith, *leader_land),
                 (*mother_russia, *last_best_west, *great_mountains),
+                *improvements,
             )
         };
         self.pantheon == other.pantheon
@@ -472,9 +496,9 @@ impl Game {
     }
 
     /// Whether [`Self::known_tile_yields`] reads nothing for this tile of `city` but the tile,
-    /// its `neighbors`, the city's bonuses and what its owner has learned. An answer may then
-    /// be kept until one of them changes (`citizens::kept_ground`). Whatever else a tile comes
-    /// to ask for has to be named here.
+    /// its `neighbors`, the city's bonuses and whether its owner sees the resource. An answer
+    /// may then be kept until one of them changes (`citizens::kept_ground`). Whatever else a
+    /// tile comes to ask for has to be named here.
     pub(super) fn tile_pays_by_the_ground<'a>(
         &self,
         tables: &WorkedYieldTables,
@@ -528,7 +552,16 @@ impl Game {
             .improvement
             .map(|improvement| tables.imp_kind(improvement));
         let bonuses = city.map(|(_, bonuses)| bonuses);
-        let wanted = self.wanted_beside(pid, tile, kind, bonuses);
+        let of_nobodys_city;
+        let improvements = match (kind, bonuses) {
+            (None, _) => None,
+            (Some(_), Some(bonuses)) => Some(&bonuses.empire.improvements),
+            (Some(_), None) => {
+                of_nobodys_city = self.improvement_pay(pid);
+                Some(&of_nobodys_city)
+            }
+        };
+        let wanted = self.wanted_beside(tile, kind, improvements, bonuses);
         let mut beside = Beside::default();
         let city_center = city.is_some_and(|(city, _)| city.pos == pos);
         let mut yields = self.paying_tile_yields_with_tables(
@@ -541,8 +574,9 @@ impl Game {
             bonuses.map(|bonuses| &*bonuses.empire.neighbors),
             |neighbor| self.count_beside(tables, pid, tile, neighbor, &wanted, &mut beside),
         );
-        if let Some(kind) = kind {
-            self.add_improvement_yields(tables, pid, pos, tile, kind, beside.partners, &mut yields);
+        if let Some((kind, pay)) = kind.zip(improvements) {
+            let partners = beside.partners;
+            self.add_improvement_yields(tables, pid, pos, tile, kind, pay, partners, &mut yields);
         }
         if self.base_ruleset == BaseRuleset::CplPractice && self.players[pid].civ == "Thule" {
             self.hunters_house_neighbors(pid, pos, tile, city_center, &mut yields);
@@ -569,9 +603,9 @@ impl Game {
 
     fn wanted_beside(
         &self,
-        pid: usize,
         tile: &crate::world::Tile,
         kind: Option<ImpYieldKind>,
+        improvements: Option<&ImprovementPay>,
         bonuses: Option<&CityTileBonuses>,
     ) -> Wanted {
         let names = CityYieldNames::get();
@@ -579,8 +613,7 @@ impl Game {
             bonuses.is_none_or(|bonuses| is_there(&bonuses.empire.neighbors))
         };
         let farms_pay = || {
-            self.tree_effect(pid, names.farm_adjacency_food) > 0.0
-                || self.tree_effect(pid, names.farm_pair_adjacency_food) != 0.0
+            improvements.is_some_and(|pay| pay.farm_beside_farm > 0.0 || pay.farm_beside_two != 0.0)
         };
         let partner = match kind {
             Some(ImpYieldKind::Farm) => farms_pay().then_some(names.farm),
@@ -666,11 +699,11 @@ impl Game {
         pos: Pos,
         tile: &crate::world::Tile,
         kind: ImpYieldKind,
+        pay: &ImprovementPay,
         partners: usize,
         yields: &mut Yields,
     ) {
         let names = CityYieldNames::get();
-        let research = |effect: Name| self.tree_effect(pid, effect);
         let partners = partners as f64;
         let partner_pays = |partner: Name, effect: &str| {
             let effects = &self.rules.improvements[partner].effects;
@@ -678,16 +711,12 @@ impl Game {
         };
         match kind {
             ImpYieldKind::Other => {}
-            ImpYieldKind::Mine => yields.add(self.mine_yield_changes(pid)),
+            ImpYieldKind::Mine => yields.add(pay.mine),
             ImpYieldKind::Pasture => {
-                self.add_pasture_research(pid, yields);
+                yields.add(pay.pasture);
                 // `Pasture_Outback_Production` asks who owns the Pasture
                 // for Steam Power and nobody for the Outback Station.
-                if partners > 0.0
-                    && self.players[pid]
-                        .techs
-                        .contains(&crate::name!("steam_power"))
-                {
+                if partners > 0.0 && pay.knows_steam_power {
                     yields.production += partners
                         * partner_pays(
                             names.outback_station,
@@ -695,65 +724,56 @@ impl Game {
                         );
                 }
             }
-            ImpYieldKind::Quarry => yields.production += research(names.quarry_production),
+            ImpYieldKind::Quarry => yields.production += pay.quarry_production,
             ImpYieldKind::Plantation => {
-                yields.food += research(names.plantation_food);
-                yields.gold += research(names.plantation_gold);
+                yields.add(pay.plantation);
                 if !tile.hills {
                     yields.production += partner_pays(names.plantation, "flat_production");
                 }
                 if partners > 0.0 {
-                    yields.production +=
-                        if self.players[pid].civics.contains(&names.rapid_deployment) {
-                            partners
-                                * partner_pays(
-                                    names.hacienda,
-                                    "adjacent_hacienda_production_after_rapid_deployment",
-                                )
-                        } else {
-                            (partners / 2.0).floor()
-                                * partner_pays(names.hacienda, "adjacent_hacienda_pair_production")
-                        };
+                    yields.production += if pay.knows_rapid_deployment {
+                        partners
+                            * partner_pays(
+                                names.hacienda,
+                                "adjacent_hacienda_production_after_rapid_deployment",
+                            )
+                    } else {
+                        (partners / 2.0).floor()
+                            * partner_pays(names.hacienda, "adjacent_hacienda_pair_production")
+                    };
                 }
             }
             ImpYieldKind::Camp => {
-                yields.food += research(names.camp_food);
-                yields.production += research(names.camp_production);
-                yields.gold += research(names.camp_gold);
+                yields.add(pay.camp);
             }
             ImpYieldKind::FishingBoats => {
-                yields.food += research(names.fishing_boats_food);
-                yields.gold += research(names.fishing_boats_gold);
+                yields.add(pay.fishing_boats);
                 if tile.jahazi_boats
                     && self.base_ruleset == BaseRuleset::CplPractice
                     && self.owns_civ_unique(pid, "Swahili")
                 {
                     yields.gold += 2.0;
                 }
-                // Colonialism's +1 Production (Improvement_BonusYieldChanges,
-                // the row a duplicate Id hid from the audit — see
-                // civ6_fidelity.py TABLE_KEYS).
-                yields.production += research(names.fishing_boats_production);
                 if partners > 0.0 {
                     yields.production += partners
                         * partner_pays(names.seastead, "adjacent_fishing_boats_production");
                 }
             }
             ImpYieldKind::LumberMill => {
-                yields.production += research(names.lumber_mill_production);
+                yields.production += pay.lumber_mill_production;
             }
-            ImpYieldKind::Oil => yields.production += research(names.oil_improvement_production),
+            ImpYieldKind::Oil => yields.production += pay.oil_production,
             ImpYieldKind::Farm => {
                 // Farms_MedievalAdjacency pays Feudalism +1 Food per TWO
                 // adjacent Farms and carries ObsoleteTech
                 // TECH_REPLACEABLE_PARTS; Farms_MechanizedAdjacency then pays
                 // +1 per Farm. The second replaces the first rather than
                 // stacking with it, exactly as Stirrups does to the Kurgan.
-                let mechanized = research(names.farm_adjacency_food);
+                let mechanized = pay.farm_beside_farm;
                 yields.food += if mechanized > 0.0 {
                     partners * mechanized
                 } else {
-                    (partners / 2.0).floor() * research(names.farm_pair_adjacency_food)
+                    (partners / 2.0).floor() * pay.farm_beside_two
                 };
             }
             _ => self.apply_unique_improvement_tile_yields(tables, pid, pos, tile, kind, yields),
@@ -1094,10 +1114,50 @@ impl Game {
         }
     }
 
+    fn improvement_pay(&self, pid: usize) -> ImprovementPay {
+        let names = CityYieldNames::get();
+        let research = |effect: Name| self.tree_effect(pid, effect);
+        let player = &self.players[pid];
+        let mut pasture = Yields::default();
+        self.add_pasture_research(pid, &mut pasture);
+        ImprovementPay {
+            mine: self.mine_yield_changes(pid),
+            pasture,
+            plantation: Yields {
+                food: research(names.plantation_food),
+                gold: research(names.plantation_gold),
+                ..Yields::default()
+            },
+            camp: Yields {
+                food: research(names.camp_food),
+                production: research(names.camp_production),
+                gold: research(names.camp_gold),
+                ..Yields::default()
+            },
+            fishing_boats: Yields {
+                food: research(names.fishing_boats_food),
+                gold: research(names.fishing_boats_gold),
+                // Colonialism's +1 Production (Improvement_BonusYieldChanges,
+                // the row a duplicate Id hid from the audit — see
+                // civ6_fidelity.py TABLE_KEYS).
+                production: research(names.fishing_boats_production),
+                ..Yields::default()
+            },
+            quarry_production: research(names.quarry_production),
+            lumber_mill_production: research(names.lumber_mill_production),
+            oil_production: research(names.oil_improvement_production),
+            farm_beside_farm: research(names.farm_adjacency_food),
+            farm_beside_two: research(names.farm_pair_adjacency_food),
+            knows_steam_power: player.techs.contains(&crate::name!("steam_power")),
+            knows_rapid_deployment: player.civics.contains(&names.rapid_deployment),
+        }
+    }
+
     fn empire_tile_bonuses(&self, pid: usize, tables: &WorkedYieldTables) -> EmpireTileBonuses {
         let wonders = |effect: Name| self.empire_wonder_effect(pid, effect);
         EmpireTileBonuses {
             neighbors: self.adj_yield_neighbor_mask(tables),
+            improvements: self.improvement_pay(pid),
             marsh: Yields {
                 science: wonders(crate::name!("empire_marsh_science")),
                 production: wonders(crate::name!("empire_marsh_production")),

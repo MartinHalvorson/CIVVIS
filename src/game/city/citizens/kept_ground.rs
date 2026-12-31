@@ -6,15 +6,16 @@
 //! was read from, and all of that is compared before the list is used again: it holds for any
 //! copy of the board where that is the same, such as a seat's own view.
 //!
-//! The ground is compared by the map's stamps, and tile by tile where a stamp has moved. A tile
-//! that asks for more than the ground ([`Game::tile_pays_by_the_ground`]) is on the list without
-//! its yields. `CIVVIS_PUBLIC_RATE_AUDIT=1` compares each list with one made afresh, and so does
-//! every test.
+//! The ground is compared by the map's stamps, and tile by tile where a stamp has moved. What
+//! an empire's research pays is compared as part of the bonuses, not what it has learned: a
+//! view hides most of what a rival knows, and few technologies pay a tile. A tile that asks for
+//! more than that ([`Game::tile_pays_by_the_ground`]) is on the list without its yields.
+//! `CIVVIS_PUBLIC_RATE_AUDIT=1` compares each list with one made afresh, and so does every test.
 
 use super::*;
 use crate::fast_map::FastMap;
 use crate::setup::BaseRuleset;
-use crate::world::{Tile, TileGrid};
+use crate::world::{Tile, TileGrid, Topology};
 use std::cell::RefCell;
 
 /// A tile that a citizen can work.
@@ -33,9 +34,10 @@ pub(super) struct WorkTile {
 /// What else of the board and the city the list was read from.
 #[derive(PartialEq)]
 struct Asked {
+    /// Which tiles lie beside each other.
+    world: (Topology, i32, i32),
     base: BaseRuleset,
     owner: usize,
-    knowledge: u64,
     center: Pos,
     range: i32,
 }
@@ -43,9 +45,9 @@ struct Asked {
 impl Asked {
     fn of(game: &Game, city: &City) -> Self {
         Self {
+            world: (game.map.topology, game.map.width, game.map.height),
             base: game.base_ruleset,
             owner: city.owner,
-            knowledge: game.knowledge_key(city.owner),
             center: city.pos,
             range: game.city_work_range(city.id),
         }
@@ -63,7 +65,6 @@ struct Patch {
 
 struct Kept {
     asked: Asked,
-    civ: String,
     owned: Vec<Pos>,
     bonuses: CityTileBonuses,
     /// Whether the owner sees the resources that not everybody sees.
@@ -81,7 +82,6 @@ thread_local! {
     /// By the rules and the city's number: a seat's view has rules of its own, and is asked in
     /// turn with the board. The lists belong to no board, for each says what it was read from.
     static LISTS: RefCell<FastMap<(u64, u32), Kept>> = RefCell::default();
-    static INDICES: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
 fn is_audited() -> bool {
@@ -90,6 +90,19 @@ fn is_audited() -> bool {
         || *ON.get_or_init(|| {
             std::env::var_os("CIVVIS_PUBLIC_RATE_AUDIT").is_some_and(|value| value != "0")
         })
+}
+
+/// `tile` without what no citizen's yields ask about: roads, a passing storm, and whose the
+/// land is if it is not `city`'s.
+#[inline]
+fn as_read(tile: &Tile, city: u32) -> Tile {
+    Tile {
+        road: 0,
+        pillaged_road: 0,
+        storm: None,
+        owner_city: tile.owner_city.filter(|owner| *owner == city),
+        ..*tile
+    }
 }
 
 impl Kept {
@@ -104,13 +117,12 @@ impl Kept {
         let sees = |resource: Name| game.resource_visible_to(city.owner, resource);
         self.asked == *asked
             && self.owned == city.owned_tiles
-            && self.civ == game.players[city.owner].civ
             && (self.deposits.iter()).all(|&(resource, seen)| sees(resource) == seen)
             && self.bonuses.pays_like(bonuses)
-            && self.stands_on(&game.map.tiles)
+            && self.stands_on(&game.map.tiles, city.id)
     }
 
-    fn stands_on(&mut self, map: &TileGrid) -> bool {
+    fn stands_on(&mut self, map: &TileGrid, city: u32) -> bool {
         let stamps = map.stamps();
         let tiles = map.values().as_slice();
         let mut ground = self.ground.as_slice();
@@ -122,8 +134,8 @@ impl Kept {
                 continue;
             }
             let is_so = |(index, was): &(usize, Tile)| {
-                (tiles.get(*index))
-                    .is_some_and(|tile| tile.pos == was.pos && tile.same_contents(was))
+                let tile = tiles.get(*index).filter(|tile| tile.pos == was.pos);
+                tile.is_some_and(|tile| as_read(tile, city).same_contents(was))
             };
             if !here.iter().all(is_so) {
                 return false;
@@ -133,23 +145,94 @@ impl Kept {
         true
     }
 
-    fn new(game: &Game, city: &City, asked: Asked, bonuses: &CityTileBonuses) -> Self {
-        Self {
-            asked,
-            civ: game.players[city.owner].civ.clone(),
-            owned: city.owned_tiles.clone(),
-            bonuses: bonuses.clone(),
-            deposits: Vec::new(),
-            patches: Vec::new(),
-            ground: Vec::new(),
-            tiles: Vec::new(),
+    /// The list `tiles` of `city`, written down in place of the one that was `kept`.
+    fn renewed(
+        kept: Option<Self>,
+        game: &Game,
+        city: &City,
+        asked: Asked,
+        bonuses: &CityTileBonuses,
+        tiles: &[WorkTile],
+    ) -> Self {
+        let places = |tiles: &[WorkTile]| tiles.iter().map(|tile| tile.pos).collect::<Vec<_>>();
+        // The same tiles have the same ones beside them.
+        let same_places = kept.filter(|kept| {
+            kept.asked == asked
+                && kept.owned == city.owned_tiles
+                && places(&kept.tiles) == places(tiles)
+        });
+        let map = &game.map.tiles;
+        let mut kept = match same_places {
+            Some(kept) => Self {
+                bonuses: bonuses.clone(),
+                ..kept
+            },
+            None => {
+                let ground = Self::ground(game, city, tiles);
+                let one_stamp = |a: &(usize, Tile), b: &(usize, Tile)| {
+                    a.0 / TileGrid::STAMPED_TOGETHER == b.0 / TileGrid::STAMPED_TOGETHER
+                };
+                let patch = |tiles: &[(usize, Tile)]| Patch {
+                    at: tiles[0].0 / TileGrid::STAMPED_TOGETHER,
+                    stamp: 0,
+                    tiles: tiles.len(),
+                };
+                Self {
+                    asked,
+                    owned: city.owned_tiles.clone(),
+                    bonuses: bonuses.clone(),
+                    deposits: Vec::new(),
+                    patches: ground.chunk_by(one_stamp).map(patch).collect(),
+                    ground,
+                    tiles: Vec::new(),
+                }
+            }
+        };
+        kept.note_ground(map, city.id);
+        kept.note_deposits(game, city, tiles);
+        kept.tiles.clear();
+        kept.tiles.extend_from_slice(tiles);
+        kept
+    }
+
+    /// The tiles of `city` and all beside the ones that its citizens can work.
+    fn ground(game: &Game, city: &City, tiles: &[WorkTile]) -> Vec<(usize, Tile)> {
+        let map = &game.map.tiles;
+        let mut indices: Vec<usize> = Vec::with_capacity(city.owned_tiles.len() + 6 * tiles.len());
+        indices.extend(city.owned_tiles.iter().filter_map(|&pos| map.index_of(pos)));
+        for tile in tiles {
+            let beside = game.map.neighbor_indices(tile.index);
+            indices.extend(beside.as_slice().iter().map(|&index| index as usize));
+        }
+        indices.sort_unstable_by_key_shared(|index| *index);
+        indices.dedup();
+        let all = map.values().as_slice();
+        (indices.into_iter())
+            .map(|index| (index, all[index]))
+            .collect()
+    }
+
+    /// Write down the tiles under every stamp that has moved.
+    fn note_ground(&mut self, map: &TileGrid, city: u32) {
+        let stamps = map.stamps();
+        let tiles = map.values().as_slice();
+        let mut ground = self.ground.as_mut_slice();
+        for patch in &mut self.patches {
+            let (here, others) = ground.split_at_mut(patch.tiles);
+            ground = others;
+            let stamp = stamps.get(patch.at).copied().unwrap_or(0);
+            if stamp == 0 || stamp != patch.stamp {
+                for (index, was) in here {
+                    *was = as_read(&tiles[*index], city);
+                }
+                patch.stamp = stamp;
+            }
         }
     }
 
-    /// Write down the ground of `city`, whose citizens can work `tiles`.
-    fn note_ground(&mut self, game: &Game, city: &City, tiles: &[WorkTile]) {
-        let map = &game.map.tiles;
-        let all = map.values().as_slice();
+    fn note_deposits(&mut self, game: &Game, city: &City, tiles: &[WorkTile]) {
+        let all = game.map.tiles.values().as_slice();
+        self.deposits.clear();
         for tile in tiles {
             let Some(resource) = all[tile.index].resource else {
                 continue;
@@ -161,32 +244,6 @@ impl Kept {
                 self.deposits.push((resource, seen));
             }
         }
-        INDICES.with(|indices| {
-            let mut indices = indices.borrow_mut();
-            indices.clear();
-            indices.extend(city.owned_tiles.iter().filter_map(|&pos| map.index_of(pos)));
-            for tile in tiles {
-                let beside = game.map.neighbor_indices(tile.index);
-                indices.extend(beside.as_slice().iter().map(|&index| index as usize));
-            }
-            indices.sort_unstable_by_key_shared(|index| *index);
-            indices.dedup();
-            self.ground
-                .extend(indices.iter().map(|&index| (index, all[index])));
-        });
-        let stamps = map.stamps();
-        let under_one_stamp = |a: &(usize, Tile), b: &(usize, Tile)| {
-            a.0 / TileGrid::STAMPED_TOGETHER == b.0 / TileGrid::STAMPED_TOGETHER
-        };
-        for tiles in self.ground.chunk_by(under_one_stamp) {
-            let at = tiles[0].0 / TileGrid::STAMPED_TOGETHER;
-            self.patches.push(Patch {
-                at,
-                stamp: stamps.get(at).copied().unwrap_or(0),
-                tiles: tiles.len(),
-            });
-        }
-        self.tiles.extend_from_slice(tiles);
     }
 }
 
@@ -231,13 +288,13 @@ impl Game {
         if !holds {
             self.work_tiles_afresh(city, bonuses, cs_mask, asked, true, work);
             if let Some(paid) = bonuses.as_ref() {
-                let mut kept = Kept::new(self, city, key, paid);
-                kept.note_ground(self, city, work);
                 LISTS.with(|lists| {
                     let mut lists = lists.borrow_mut();
+                    let kept = lists.remove(&place);
                     if lists.len() >= KEPT {
                         lists.clear();
                     }
+                    let kept = Kept::renewed(kept, self, city, key, paid, work);
                     lists.insert(place, kept);
                 });
             }

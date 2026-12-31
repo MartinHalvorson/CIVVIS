@@ -81,6 +81,38 @@ fn a_list_follows_the_ground_and_what_the_owner_learns() {
     assert_eq!(food_and_production(&game, city, pos), bare);
 }
 
+/// Whether the list of `city` would be used again.
+fn is_good(game: &Game, city: u32) -> bool {
+    let city = &game.cities[&city];
+    let bonuses = game.city_tile_bonuses(city, None);
+    let asked = Asked::of(game, city);
+    LISTS.with(|lists| {
+        let mut lists = lists.borrow_mut();
+        let kept = lists.get_mut(&(game.rules.id(), city.id)).unwrap();
+        kept.holds(game, city, &asked, &bonuses)
+    })
+}
+
+#[test]
+fn what_pays_no_tile_leaves_the_list_as_it_is() {
+    let (mut game, city, around) = board();
+    let pos = around[0];
+    work(&game, city);
+    let owned = &game.cities[&city].owned_tiles;
+    let abroad = (around.iter().flat_map(|&pos| game.nbrs(pos)))
+        .find(|pos| !owned.contains(pos))
+        .unwrap();
+    game.map.tiles.get_mut(&pos).unwrap().road = 1;
+    game.map.tiles.get_mut(&abroad).unwrap().owner_city = Some(city + 1);
+    game.players[0].techs.insert(crate::name!("writing"));
+    assert!(is_good(&game, city));
+
+    game.map.tiles.get_mut(&pos).unwrap().hills = true;
+    assert!(!is_good(&game, city));
+    work(&game, city);
+    assert!(is_good(&game, city));
+}
+
 #[test]
 fn oil_that_a_great_person_shows_pays_at_once() {
     let (mut game, city, around) = board();
