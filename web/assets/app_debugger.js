@@ -1306,15 +1306,21 @@ async function debugStep() {
   if (autoplaying) return null;
   debugSay("");
   autoplaying = true;
+  let stepped = false;
   try {
     const next = await debugOp({op: "step", strategy: debugStrategy()}, AUTOPLAY_BATCH_TIMEOUT_MS);
     if (next && !next.error) debugSayStop((next.debug || {}).stopped);
+    stepped = !!next && !next.error;
     return next;
   } finally {
     autoplaying = false;
     drawDebugBar();
     drawTurnLoop();
     currentPolicyLedger();
+    // Who steps once steps again: the browser build plays that turn on a copy of
+    // its engine meanwhile (`beta/shim.js`, "the next turn, played ahead").
+    if (window.civvisTurnReady && stepped && DEBUG_PANE === null && debuggerView() && !gameFinished(state))
+      window.civvisTurnReady(JSON.stringify({op: "step", strategy: debugStrategy()}), "/debug");
   }
 }
 // One action of the agent's turn in a few words, and where on the map it was.
