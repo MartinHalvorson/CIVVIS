@@ -24,6 +24,13 @@ fn board() -> (Game, u32, u32, usize) {
     (g, home, away, minor)
 }
 
+/// The Science and Culture of `pid`, by what the board keeps from one view to the next. A
+/// view asks this of every civilization, and its tests ask it of a city-state too.
+fn kept_rates(g: &Game, pid: usize) -> (f64, f64) {
+    assert!(g.can_use_public_city_rates_cache());
+    g.public_science_and_culture_cached(pid, &LentRates::of(g))
+}
+
 /// What `cid` makes, derived with nothing kept.
 fn fresh(g: &Game, cid: u32) -> Yields {
     let mut clean = g.clone();
@@ -53,7 +60,7 @@ fn a_view_pays_the_routes_of_an_empire_that_has_become_culturally_dominant() {
 }
 
 #[test]
-fn a_view_pays_a_city_state_for_what_its_suzerain_learns_to_see() {
+fn kept_rates_pay_a_city_state_for_what_its_suzerain_learns_to_see() {
     let (mut g, _, _, minor) = board();
     let city = g.player_city_ids(minor)[0];
     let center = g.cities[&city].pos;
@@ -68,10 +75,7 @@ fn a_view_pays_a_city_state_for_what_its_suzerain_learns_to_see() {
     }
     g.players[0].envoys = vec![(minor, 6)];
     assert_eq!(g.suzerain_of(minor), Some(0));
-    let told = |g: &Game| {
-        let view = g.player_decision_view(0);
-        view.public_science_and_culture(minor).0 + view.observed_yield_adjustments[&minor].science
-    };
+    let told = |g: &Game| kept_rates(g, minor).0;
     let before = g.public_science_and_culture(minor).0;
     assert!((told(&g) - before).abs() < 1e-9);
 
@@ -231,7 +235,7 @@ fn next_door(g: &mut Game, city: u32, builder: u32, kind: &str, buildings: &[&st
 /// The census of 2026-12-30: a city-state held an Ice Hockey Rink that Canada had built, and
 /// went on with the Culture it had before the Stadium beside it.
 #[test]
-fn a_view_pays_a_rink_for_the_stadium_a_neighbour_builds_beside_it() {
+fn kept_rates_pay_a_rink_for_the_stadium_a_neighbour_builds_beside_it() {
     let (mut g, home, _, minor) = board();
     let city = g.player_city_ids(minor)[0];
     let (plot, _) = next_door(
@@ -243,9 +247,7 @@ fn a_view_pays_a_rink_for_the_stadium_a_neighbour_builds_beside_it() {
     );
     g.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("ice_hockey_rink"));
     let culture = |g: &Game| {
-        let view = g.player_decision_view(0);
-        let told = view.public_science_and_culture(minor).1
-            + view.observed_yield_adjustments[&minor].culture;
+        let told = kept_rates(g, minor).1;
         let now = fresh(g, city).culture;
         assert!((told - now).abs() < 1e-9, "told {told}, pays {now}");
         now
