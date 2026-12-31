@@ -111,11 +111,14 @@ fn play_turn<'a>(
 
     // A Workshop rival looks at a turn up to three times. Like a simulated seat, it
     // keeps what the look before chose for the same cities, while none stands idle.
+    // Its plan can be a named one or, in a new Single Player game, a plain victory:
+    // what tells it from the ladder's seat is that the computer plays it.
     let look = Some((
         state.turn,
         state.cities.iter().map(|city| city.id).collect(),
     ));
-    ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
+    let rival = arm.roster_plan || state.seat.computer;
+    ai.expect_standing_production(rival && memory.last_look == look);
     memory.last_look = look;
 
     let mut turn = Turn::plan(

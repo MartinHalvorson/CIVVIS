@@ -91,7 +91,9 @@ pub(crate) fn translate_with_pos(
         Action::Ranged { unit, target } => bridge.ranged(*unit, *target),
         // A ranged shot would hit the escort. The player targets its
         // support with the plot command in WorldInput_Expansion1.lua:100-106.
-        Action::PriorityTarget { unit, target } => bridge.aim(*unit, "PRIORITY_TARGET", *target),
+        Action::PriorityTarget { unit, target } => {
+            bridge.aim_when_settled(*unit, "PRIORITY_TARGET", *target)
+        }
         // Strategic bombing is an air attack too (`UnitPanel.lua:3629`).
         Action::AirStrike { unit, target } | Action::AirPillage { unit, target } => {
             bridge.aim(*unit, "AIR_ATTACK", *target)
@@ -100,9 +102,9 @@ pub(crate) fn translate_with_pos(
         // The host command has no parameters. Send the planned site as a
         // guard against plundering the wrong route after a shortened walk.
         Action::PlunderTradeRoute { unit } => {
-            bridge.aim(*unit, "PLUNDER_TRADE_ROUTE", bridge.stands(*unit)?)
+            bridge.aim_when_settled(*unit, "PLUNDER_TRADE_ROUTE", bridge.stands(*unit)?)
         }
-        Action::Pillage { unit } => bridge.act(*unit, "PILLAGE"),
+        Action::Pillage { unit } => bridge.act_when_settled(*unit, "PILLAGE"),
         Action::Fortify { unit } => bridge.fortify(*unit),
         Action::CityStrike { city, target } => {
             bridge.city("city_strike", *city, None, Some(plot(*target)))
@@ -123,14 +125,16 @@ pub(crate) fn translate_with_pos(
         } => bridge.launch(*city, *target, *thermonuclear),
 
         // ---- a unit works
-        Action::FoundCity { unit } => bridge.act(*unit, "FOUND_CITY"),
-        Action::Improve { unit, improvement } => bridge.act(*unit, civ6_improve_verb(improvement)),
+        Action::FoundCity { unit } => bridge.act_when_settled(*unit, "FOUND_CITY"),
+        Action::Improve { unit, improvement } => {
+            bridge.act_when_settled(*unit, civ6_improve_verb(improvement))
+        }
         Action::ImproveBeside {
             unit,
             improvement,
             pos,
-        } => bridge.aim(*unit, civ6_improve_verb(improvement), *pos),
-        Action::RepairImprovement { unit } => bridge.act(*unit, "REPAIR"),
+        } => bridge.aim_when_settled(*unit, civ6_improve_verb(improvement), *pos),
+        Action::RepairImprovement { unit } => bridge.act_when_settled(*unit, "REPAIR"),
         Action::BuildRailroad { unit } => bridge.aim(*unit, "BUILD_RAILROAD", bridge.stands(*unit)?),
         Action::BuildRoad { unit } => bridge.aim(*unit, "BUILD_ROAD", bridge.stands(*unit)?),
         Action::PillageRoad { unit } => bridge.aim(*unit, "PILLAGE_ROUTE", bridge.stands(*unit)?),
@@ -151,9 +155,9 @@ pub(crate) fn translate_with_pos(
         Action::TransferTrader { unit, city } => {
             bridge.aim(*unit, "TELEPORT_TO_CITY", bridge.city_pos(*city)?)
         }
-        Action::PerformConcert { unit } => bridge.act(*unit, "TOURISM_BOMB"),
+        Action::PerformConcert { unit } => bridge.act_when_settled(*unit, "TOURISM_BOMB"),
         Action::RetireGreatPerson { unit } => bridge.act(*unit, "ACTIVATE_GREAT_PERSON"),
-        Action::UpgradeUnit { unit } => bridge.act(*unit, "UPGRADE"),
+        Action::UpgradeUnit { unit } => bridge.act_when_settled(*unit, "UPGRADE"),
         Action::DisbandUnit { unit } => bridge.act(*unit, "DELETE"),
         // A Spy's id is its unit's (`seat_live_spies`).
         Action::Promote { unit, promotion }
@@ -454,6 +458,28 @@ impl Bridge<'_> {
         self.unit(unit, verb, Some(plot(at)))
     }
 
+    /// Whether an unfortified unit without a move earlier in this plan still
+    /// has an in-flight host walk on a replan frame (`frame > 0`).
+    fn busy_host_walk(&self, unit: u32, host_unit: i64) -> bool {
+        self.state.frame > 0
+            && !self.running_pos.contains_key(&unit)
+            && own_unit(self.state, host_unit).is_some_and(|actor| {
+                actor.activity.as_deref() == Some("operation")
+                    && !actor.fortified
+                    && actor.fortify_turns == 0
+            })
+    }
+
+    fn act_when_settled(&self, unit: u32, verb: impl Into<String>) -> Option<Order> {
+        let order = self.act(unit, verb)?;
+        (!self.busy_host_walk(unit, order.subject?)).then_some(order)
+    }
+
+    fn aim_when_settled(&self, unit: u32, verb: impl Into<String>, at: Pos) -> Option<Order> {
+        let order = self.aim(unit, verb, at)?;
+        (!self.busy_host_walk(unit, order.subject?)).then_some(order)
+    }
+
     /// A unit's order aimed at another of our units: not a plot, but that unit's
     /// owner and id.
     fn join(&self, unit: u32, verb: &str, with: u32) -> Option<Order> {
@@ -588,14 +614,7 @@ impl Bridge<'_> {
     /// wake to fire, so only unfortified mid-operation units wait for their
     /// walk to finish.
     fn ranged(&self, unit: u32, target: Pos) -> Option<Order> {
-        let order = self.aim(unit, "RANGE_ATTACK", target)?;
-        let busy_walk = self.state.frame > 0
-            && own_unit(self.state, order.subject?).is_some_and(|actor| {
-                actor.activity.as_deref() == Some("operation")
-                    && !actor.fortified
-                    && actor.fortify_turns == 0
-            });
-        (!busy_walk).then_some(order)
+        self.aim_when_settled(unit, "RANGE_ATTACK", target)
     }
 
     /// Only spend a charge observed by the host. A simulated arrival or
@@ -742,6 +761,9 @@ impl Bridge<'_> {
     fn trade(&self, player: usize, offer: &DealItems, request: &DealItems) -> Option<Order> {
         let game = &self.mirror.game;
         let seat = &self.state.seat;
+        if seat.no_trading_all == Some(true) {
+            return None;
+        }
         let touches_gold = offer.gold > 0.0
             || offer.gold_per_turn > 0.0
             || request.gold > 0.0
@@ -765,6 +787,34 @@ impl Bridge<'_> {
                         .get(res.as_str())
                         .is_some_and(|spec| spec.class == "strategic")
                 })
+        {
+            return None;
+        }
+        if seat.no_trading_luxuries == Some(true)
+            && offer
+                .resources
+                .keys()
+                .chain(request.resources.keys())
+                .any(|res| {
+                    game.rules
+                        .resources
+                        .get(res.as_str())
+                        .is_some_and(|spec| spec.class == "luxury")
+                })
+        {
+            return None;
+        }
+        if seat.no_trading_greatworks == Some(true)
+            && (!offer.great_works.is_empty() || !request.great_works.is_empty())
+        {
+            return None;
+        }
+        if seat.no_trading_agreements == Some(true) && (offer.open_borders || request.open_borders)
+        {
+            return None;
+        }
+        if seat.no_trading_cities == Some(true)
+            && (!offer.cities.is_empty() || !request.cities.is_empty())
         {
             return None;
         }

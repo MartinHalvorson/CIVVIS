@@ -264,7 +264,7 @@ SEATS = 5
 #: and `AGENT_LANES` have them (the test holds them together). Spelled here so
 #: the window can start without importing the harness.
 AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("LeapOfFaith", "religious"),
-          "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotMaven", "science"),
+          "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotFactory", "science"),
           "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
 SEAT_KEYS = tuple(AGENTS)
 #: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
@@ -767,7 +767,7 @@ def opponents_note(opponents: str, ratings: dict[str, float] | None = None) -> s
                 "in every CIVVIS row with zero AI cheats.")
     if opponents == "mix":
         return ("Seats JackOfAllTrades, LeapOfFaith (religion), CultureShock (culture), "
-                "MoonshotMaven (science), and SiegeTheDay (conquest) — zero AI cheats.")
+                "MoonshotFactory (science), and SiegeTheDay (conquest) — zero AI cheats.")
     return ""
 
 

@@ -8169,6 +8169,13 @@ pub struct AdvancedAi {
     /// by no gene: the same opening with no race chosen at the start, and the
     /// victory named when it closes. See `advanced/production_first.rs`.
     plays_industry_first: bool,
+    /// RunUpTheScore's own plan, set by [`AdvancedAi::play_for_points`] and by no
+    /// gene: peace, then a war for cities, then a sprint to the count. See
+    /// `advanced/runs_up_the_score.rs`.
+    plays_for_points: bool,
+    /// That plan's war is on: the seat plays the Domination army for the points
+    /// its captures add.
+    points_war_is_on: bool,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
@@ -10232,6 +10239,8 @@ mod chop_feeds_the_long_build;
 /// one. See `advanced/chop_for_expansion.rs`.
 mod chop_for_expansion;
 
+/// RunUpTheScore's own plan: see `advanced/runs_up_the_score.rs`.
+mod runs_up_the_score;
 /// `safe-capital-yields-the-falling-city`: see
 /// `advanced/safe_capital_yields_the_falling_city.rs`.
 mod safe_capital_yields_the_falling_city;
@@ -12579,6 +12588,8 @@ impl AdvancedAi {
     fn active_victory_target(&self, g: &Game) -> Option<VictoryTarget> {
         self.victory_target.filter(|target| {
             g.victory_conditions.is_enabled(target.as_str())
+                // RunUpTheScore takes cities for the points they add.
+                || self.conquers_for_points()
                 // The lobby may have switched Domination off, but a world
                 // played on to its last civilization has no other lane.
                 || (*target == VictoryTarget::Domination && g.plays_to_the_last_civ())
@@ -25579,7 +25590,12 @@ impl Ai for AdvancedAi {
         let plan = self.plan.as_ref()?;
         Some(PlanReport {
             strategy: plan.strategy.as_str(),
-            victory_target: self.victory_target.map(VictoryTarget::as_str),
+            victory_target: if self.conquers_for_points() {
+                Some(VictoryTarget::Score)
+            } else {
+                self.victory_target
+            }
+            .map(VictoryTarget::as_str),
             target_player: plan.target_player,
             target_city: plan.target_city,
             threatened_city: plan.threatened_city,

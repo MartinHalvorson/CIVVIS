@@ -6769,6 +6769,15 @@ impl Game {
         {
             return;
         }
+        // Modded host improvements and districts CIVVIS has no ruleset entry for:
+        // rebuilt each sync so Builders never treat occupied modded tiles as bare ground.
+        if (!self.host_unmapped_improvements.is_empty()
+            && self.host_unmapped_improvements.contains(&pos))
+            || (!self.host_unmapped_districts.is_empty()
+                && self.host_unmapped_districts.contains(&pos))
+        {
+            return;
+        }
         // A Great Person is standing there. The host will not let a builder end
         // its move on that plot, so an improvement it "could" build there is one
         // it walks toward forever; see `great_person_plots`.

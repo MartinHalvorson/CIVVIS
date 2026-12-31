@@ -476,7 +476,7 @@ plan as the fallback. Shorter turn limits shorten the opening.
 | --- | --- | --- |
 | LeapOfFaith | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
 | CultureShock | Theaters and writers | Museums, Flight, Computers and tourism |
-| MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
+| MoonshotFactory | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
 
@@ -1773,7 +1773,7 @@ work without the app.
 **Mixed, Strongest and CIVVIS + Firaxis.** The app keeps each mode's
 assignment rules and honors saved goals when the mod supplies them.
 For each CIVVIS opponent it runs the matching site strategy. For example,
-a Science opponent gets MoonshotMaven and a Culture opponent gets CultureShock.
+a Science opponent gets MoonshotFactory and a Culture opponent gets CultureShock.
 An adaptive opponent gets JackOfAllTrades. This also works with version 9,
 which sends the game seed and lineup but has no saved-goal handoff.
 Firaxis keeps its own seats.

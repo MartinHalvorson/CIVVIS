@@ -63,11 +63,25 @@ fn an_adaptive_seat_leaves_religion_to_a_seat_that_plays_for_it() {
 
 #[test]
 fn several_adaptive_seats_share_out_the_races() {
-    for (difficulty, dealt) in [
-        ("deity", [Religion, Culture, Culture, Science, Science]),
-        ("prince", [Culture, Culture, Religion, Science, Science]),
+    for (difficulty, diplomacy, dealt) in [
+        (
+            "deity",
+            true,
+            [Religion, Culture, Culture, Science, Science],
+        ),
+        (
+            "prince",
+            true,
+            [Culture, Culture, Religion, Science, Science],
+        ),
+        (
+            "prince",
+            false,
+            [Religion, Culture, Culture, Science, Science],
+        ),
     ] {
-        let g = lobby(6, difficulty, 1);
+        let mut g = lobby(6, difficulty, 1);
+        g.victory_conditions.diplomatic = diplomacy;
         let races = (0..5).map(|me| {
             let mut table = ["jack"; 5].map(String::from);
             table[me].push_str(":me");
@@ -81,19 +95,37 @@ fn several_adaptive_seats_share_out_the_races() {
 /// opens as it does among strangers, and a load no longer costs it the plan.
 #[test]
 fn a_seat_alone_at_the_table_opens_as_before() {
-    for difficulty in ["prince", "deity"] {
-        for majors in [2, 3, 4, 5, 6] {
-            let g = lobby(majors, difficulty, 1);
+    let every = "science,culture,religious,diplomatic,domination,score";
+    let no_diplomacy = "science,culture,religious,domination,score";
+    let neither = "science,culture,domination,score";
+    for (majors, victories, bonus) in [
+        (2, every, 0),
+        (3, every, 0),
+        (4, every, 0),
+        (5, every, 0),
+        (6, every, 0),
+        (6, no_diplomacy, 0),
+        (6, no_diplomacy, 4),
+        (6, neither, 0),
+    ] {
+        for difficulty in ["prince", "deity"] {
+            let at = |turn| {
+                let mut g = lobby(majors, difficulty, turn);
+                g.victory_conditions = VictoryConditions::parse(victories).unwrap();
+                g.seat_cheat_levels = [(0, bonus)].into();
+                g
+            };
+            let case = format!("{difficulty}, {majors}, {victories}, {bonus}");
             let (mut stranger, _) = planner_named("jack").unwrap();
-            stranger.choose_early_victory(&g, 0);
+            stranger.choose_early_victory(&at(1), 0);
             let opens = stranger.victory_target();
-            assert!(opens.is_some());
-            let mut alone = seated(&g, "jack:me");
-            assert_eq!(alone.victory_target(), opens, "{difficulty}, {majors}");
-            // No other seat of ours leaves the Prophets to it.
-            assert!(!alone.table_has_one_faith);
-            alone = seated(&lobby(majors, difficulty, 90), "jack:me");
-            assert_eq!(alone.victory_target(), opens, "{difficulty}, {majors}");
+            assert!(opens.is_some(), "{case}");
+            for turn in [1, 90] {
+                let alone = seated(&at(turn), "jack:me");
+                assert_eq!(alone.victory_target(), opens, "{case}, turn {turn}");
+                // No other seat of ours leaves the Prophets to it.
+                assert!(!alone.table_has_one_faith);
+            }
         }
     }
 }

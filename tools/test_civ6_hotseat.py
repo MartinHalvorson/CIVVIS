@@ -2342,14 +2342,19 @@ class ResumeRestoresTheGameTest(unittest.TestCase):
         self.assertEqual((table["leader"], table["name"], table["resumed_from"], table["started"]),
                          ("LEADER_GILGAMESH", "dev", "hotseat-20261128T031456Z", "2026-11-28T03:14:56Z"))
         self.assertEqual(table["names"], {**LIVE_6P["HotseatNames"], "1": "CIVVIS LeapOfFaith",
-                                          "2": "CIVVIS CultureShock"})
+                                          "2": "CIVVIS CultureShock",
+                                          "3": "CIVVIS MoonshotFactory"})
         # The table has the new handle even if the saved game still carries the original.
         head = hotseat.save_head(args.resume_save)
         self.assertTrue(hotseat.save_is_of(head, table))
         self.assertTrue(hotseat.save_is_of(head.replace(b"HolyRoller", b"LeapOfFaith"), table))
         self.assertTrue(hotseat.save_is_of(head.replace(b"TouristTrap", b"CultureShock"), table))
+        self.assertTrue(hotseat.save_is_of(head.replace(b"MoonshotMaven", b"MoonshotFactory"), table))
         self.assertFalse(hotseat.save_is_of(head.replace(b"TouristTrap", b"SwingVote"), table))
         self.assertFalse(hotseat.save_is_of(head.replace(b"HolyRoller", b"SwingVote"), table))
+        # A save from before MoonshotFactory's rename, resumed by a table that says the new name.
+        self.assertTrue(hotseat.save_is_of(b"CIVVIS MoonshotMaven", {"names": {"0": "CIVVIS MoonshotFactory"}}))
+        self.assertFalse(hotseat.save_is_of(b"CIVVIS MoonshotMaven", {"names": {"0": "CIVVIS SwingVote"}}))
         self.assertFalse(hotseat.save_is_of(head, {**table, "name": "another person"}))
         self.assertIn("resuming AutoSave_0016.Civ6Save, the game of hotseat-20261128T031456Z",
                       (run_dir / "hotseat.log").read_text())
@@ -5193,7 +5198,7 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
         self.assertEqual(config["HotseatSeatLanes"], {"4": "religious", "0": "culture", "3": "science"})
         self.assertEqual(
             config["HotseatNames"],
-            {"4": "CIVVIS LeapOfFaith", "0": "CIVVIS CultureShock", "3": "CIVVIS MoonshotMaven"},
+            {"4": "CIVVIS LeapOfFaith", "0": "CIVVIS CultureShock", "3": "CIVVIS MoonshotFactory"},
         )
         # Every seat with a player of ours has its log relayed. Live
         # (seatorder-20261226T1933) seats 3 and 4 were not, and got no order.

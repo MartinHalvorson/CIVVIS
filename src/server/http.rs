@@ -249,7 +249,7 @@ pub(super) fn page_of_the_site(path: &str) -> Option<String> {
     };
     let known = matches!(
         page,
-        "home" | "charts" | "download" | "battle-civvis-ai-in-civ-6"
+        "home" | "charts" | "download" | "battle-civvis-ai-in-civ-6" | "steam-mod-civvis-ai-fix"
     ) || page.strip_prefix("charts/").is_some_and(plain);
     known.then(|| format!("https://civvis.ai/{page}"))
 }

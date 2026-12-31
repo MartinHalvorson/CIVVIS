@@ -348,10 +348,10 @@ fn a_record_opened_this_frame_does_not_restart_the_host_minimum_on_a_live_frame(
     );
 }
 
-/// Native 151911's journal had enough paper strength but no staged units.
-/// Keep this distinction explicit while evaluating a replacement siege veto.
+/// Native 151911's journal had enough paper strength but no staged units: a
+/// Science seat asks for peace there, and only the frozen rivals keep the war.
 #[test]
-fn paper_feasibility_vetoes_science_peace_with_an_entirely_distant_army() {
+fn paper_feasibility_does_not_veto_science_peace() {
     let (mut g, plan) = two_majors();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_unchosen_war_takes_the_first_peace();
@@ -391,6 +391,8 @@ fn paper_feasibility_vetoes_science_peace_with_an_entirely_distant_army() {
     assert!(ai.staged_campaign_units(&g, 0, 1, target).is_empty());
     let (feasible, bill, roster) = ai.war_policy_siege_against(&g, 0, 1);
     assert!(feasible && roster >= bill);
+    assert!(ai.unchosen_war_peace_since(&g, 0, 1, &plan).is_some());
+    ai.set_rival_rules_frozen();
     assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), None);
     let trace = journal.since(0);
     let detail = &trace.thoughts.last().unwrap().detail;
@@ -551,22 +553,32 @@ fn peaceful_religion_seat_offers_early_peace_despite_city_count_or_paper_siege()
 }
 
 #[test]
-fn science_seat_still_reads_the_planned_city_count() {
-    let (mut g, mut plan) = two_majors();
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_unchosen_war_takes_the_first_peace();
-    ai.observe_unchosen_wars(&g, 0);
-    g.turn += 1;
-    g.at_war.insert((0, 1));
-    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+fn science_and_diplomacy_seats_ask_whatever_their_city_count() {
+    for target in [VictoryTarget::Science, VictoryTarget::Diplomacy] {
+        let (mut g, mut plan) = two_majors();
+        let mut ai = AdvancedAi::targeting(target);
+        ai.enable_unchosen_war_takes_the_first_peace();
+        ai.observe_unchosen_wars(&g, 0);
+        g.turn += 1;
+        g.at_war.insert((0, 1));
+        let declared = g.turn;
+        watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+        plan.desired_cities = g.player_city_ids(0).len();
+        plan.strategy = GrandStrategy::Science;
+        assert_eq!(
+            ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+            Some(declared),
+            "{target:?}"
+        );
 
-    plan.desired_cities = g.player_city_ids(0).len();
-    plan.strategy = GrandStrategy::Science;
-    assert_eq!(
-        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
-        None,
-        "the exemption covers the Culture and Religion lanes only"
-    );
+        plan.strategy = GrandStrategy::Conquest;
+        plan.target_player = Some(1);
+        assert_eq!(
+            ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+            None,
+            "{target:?}: a counter-war of our own choosing is kept"
+        );
+    }
 }
 
 #[test]

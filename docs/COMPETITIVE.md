@@ -4,7 +4,10 @@
 > fair competitive principles rather than relying on AI stat cheats. This
 > document covers how CIVVIS aligns with Civilization Players League (CPL)
 > conventions. To play against CIVVIS AI in Single Player, subscribe to
-> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)) — normal Civ VI
+> rules (no modded units or balance changes), 100% offline inside Civ VI (not an
+> LLM), proven beating Lv 8 Deity with zero AI bonuses.
 
 The **Civilization Players League (CPL)** is CIVVIS's source of truth for
 competitive Civ VI rules, mods and tournament conventions. CIVVIS is working

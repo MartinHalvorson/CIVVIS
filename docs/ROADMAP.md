@@ -1,11 +1,14 @@
 # Roadmap
 
-> **New to CIVVIS?** CIVVIS builds stronger, no-cheat AI opponents for
-> Civilization VI. [Watch the simulator live](https://civvis.ai/), browse live
-> progress on [Project Chronology](https://civvis.ai/charts/project-chronology/)
-> and [ELO Rankings](https://civvis.ai/charts/elo-rankings/), or play against
-> the AI inside Civilization VI via
-> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+> **New to CIVVIS?** CIVVIS replaces Civilization VI's Single Player AI brain
+> while keeping normal Civ VI rules (no modded units or balance changes) —
+> fast deterministic game AI (not an LLM), 100% offline, proven beating Lv 8
+> Deity with zero AI bonuses. [Watch the simulator live](https://civvis.ai/),
+> browse live progress on [Project Chronology](https://civvis.ai/charts/project-chronology/)
+> and [ELO Rankings](https://civvis.ai/charts/elo-rankings/), or play inside
+> Civilization VI via
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
 
 Where the project actually is, and what it is doing next. History below is
 kept for orientation; the current-state section and the ranked objectives are

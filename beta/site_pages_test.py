@@ -59,7 +59,7 @@ class Home(Page):
         #
         # The order was asked on 2026-12-25 (operator: "first lets have battle
         # civvis... then civvis, then ai debugger, then home, then other").
-        # Battle CIVVIS AI in Civ 6 opens the site's own setup page. Charts/
+        # The Steam link opens the site's own setup page. Charts/
         # became Other the same day, the three games went to its foot under
         # their own caption, and the link to Civ 6 on Steam came off ("lets
         # change charts/ to Other and lets move thought exercises to the
@@ -68,9 +68,8 @@ class Home(Page):
             ('<header class="shell site-header">\n'
              "    <!-- The site's pages,"),
             ('<nav class="site-nav" aria-label="CIVVIS sites">\n'
-             '      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for '
-             'Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 '
-             '⚔️</a>\n'
+             '      <a class="site-link" href="../steam-mod-civvis-ai-fix/" title="Get CIVVIS AI fix from the Steam Workshop for '
+             'Single Player or set up the desktop app for Hot Seat.">Steam Mod:\nCIVVIS AI fix</a>\n'
              '      <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
              '      <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the '
              'rest.">AI Debugger</a>\n'
@@ -104,14 +103,12 @@ class Home(Page):
             ('    text-transform: uppercase;\n'
              '  }\n'
              '  .site-link:hover,'),
-            '.site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 5px; }',
+            '.site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: stretch; gap: 5px; }',
             ('.site-link[aria-current="page"],\n'
              '  .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }'),
             '.site-link[href$="../"] { background: linear-gradient(145deg, #dec176, #aa7d30); color: #17130c;',
         ))
-        # Every name stands on one line (operator, 2026-11-21: "make sure it
-        # fits on one line"): the row wraps between names, and no rule
-        # narrows a name to its longest word.
+        # Buttons wrap as a whole, including the two-line Steam label.
         self.lacks(self.landing, ("min-content",))
 
     def test_the_title_the_projects_links_and_the_videos_are_there(self):

@@ -38,20 +38,18 @@
 //! first turns, so a third seat plays for Diplomacy as well.
 //!
 //! A **live Civilization VI board** has nobody to split with either: its other
-//! seats are the host's players. That seat keeps the order the split replaced
-//! ([`AdvancedAi::opening_among_strangers`]). Above Prince with four or more
-//! civilizations it opens on Religion where it can found one, and keeps it
-//! while a rival holds to another: rivals that are not after it seldom take it
-//! back. Until 2026-12-24 it opened on Diplomacy, or on Science with Diplomacy
-//! closed. On the same maps against rivals held to real ones' yields
-//! (`docs/GENE_SCREEN.md`), a seat assigned Religion won 26 of 60 games at Deity
-//! and 46 of 59 at Emperor, and one assigned Science 4 and 31 of 60; with
-//! Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
-//! assigned Diplomacy 13 and 60. The same opponent-general rule applies
-//! regardless of which rival AI mod is installed. With Religion and Diplomacy
-//! both closed it opens on Science. From 2026-12-24 to 12-30 it was Culture; on
-//! 300 fresh maps a level against the Firaxis AI that won 162 games at King, 93
-//! at Emperor, 32 at Immortal and 12 at Deity, and Science 254, 121, 56 and 23.
+//! seats are the host's players. That seat opens on Religion where it can found one
+//! ([`AdvancedAi::opening_among_strangers`]), and among four or more keeps it while
+//! a rival holds to another: rivals that are not after it seldom take it back. Only
+//! at Prince with Diplomacy open does it still open on Culture among five or more,
+//! where every race wins nearly every game. On the same maps against rivals held to
+//! real ones' yields (`docs/GENE_SCREEN.md`), a seat assigned Religion won 26 of 60
+//! games at Deity and 46 of 59 at Emperor, and one assigned Science 4 and 31 of 60;
+//! with Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
+//! assigned Diplomacy 13 and 60. The same rule applies regardless of which rival AI
+//! mod is installed. Where it founds none and Diplomacy is closed, it plays for
+//! Science. Until 2026-12-30 that was Culture, and at Prince so was the opening
+//! itself with five or more. `docs/VICTORY_GENES.md` has what both cost.
 //!
 //! That is a seat without a bonus. One that was given Emperor's or more itself
 //! opens on Science with Diplomacy closed. Of 96 Deity games each, a seat
@@ -149,14 +147,11 @@ impl AdvancedAi {
         // Use the game's clock. Durations such as a trade agreement scale
         // differently. Enter only during the first tenth and leave at least
         // four fifths of a normal game on the lobby's clock in total. A race
-        // dealt at a table of ours is the same whenever the game was loaded.
+        // dealt at a table of ours is the same whenever the game was loaded, and
+        // a seat alone at its table opens as among strangers on any turn.
         let normal = g.game_speed.turn_limit();
         let opens = g.turn <= normal / 10;
-        let dealt = dealt
-            .get(self.place_at_the_table)
-            .copied()
-            .flatten()
-            .filter(|_| in_company || !opens);
+        let dealt = dealt.get(self.place_at_the_table).copied().flatten();
         if dealt.is_none() && !opens || g.turn_limit().is_none_or(|end| end < 4 * normal / 5) {
             return;
         }
@@ -166,7 +161,7 @@ impl AdvancedAi {
         }
         let mut from_the_line_up = false;
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
-            Some(_) if dealt.is_some() => dealt,
+            Some(_) if in_company && dealt.is_some() => dealt,
             None => Self::team_opening(g, pid),
             Some(majors) if majors > 2 && self.plays_as_a_live_seat(g, pid) => {
                 self.opening_among_strangers(g, pid, majors)
@@ -387,62 +382,59 @@ impl AdvancedAi {
 
     /// On a live Civilization VI board the other seats are the host's own
     /// players and split nothing with us, so take the race that wins most
-    /// often for one seat: Religion with up to four civilizations on level
-    /// terms and Culture with more; against a difficulty bonus Religion
-    /// ([`Self::strangers_at_a_bonus`]) or, on a bonus of its own, Science
-    /// ([`Self::launches_on_its_own_bonus`]); Science with both Religion and
-    /// Diplomacy closed, and Culture without it.
+    /// often for one seat: Science where it lands first
+    /// ([`Self::science_lands_first`]) or ten would have to be converted, else
+    /// Religion. A seat that can found none takes Science with Diplomacy closed
+    /// as well, and what the lobby favours otherwise. So does a seat among five
+    /// or more on level terms with Diplomacy open.
     fn opening_among_strangers(
         &self,
         g: &Game,
         pid: usize,
         majors: usize,
     ) -> Option<VictoryTarget> {
-        use VictoryTarget::{Culture, Diplomacy, Religion, Science};
+        use VictoryTarget::{Culture, Religion, Science};
         let rules = &g.victory_conditions;
         if self.science_lands_first(g, pid, majors) {
             return Some(Science);
         }
-        if self.strangers_at_a_bonus(g, pid, majors) {
-            // On a large table (8+ majors) against difficulty-bonus rivals
-            // with Diplomatic Victory closed, converting 8-10 civilizations
-            // is a low-odds crusade compared with racing Science (or Culture).
-            if self.plays_planning_rules() && majors >= 8 && !rules.diplomatic {
-                if rules.science {
-                    return Some(Science);
-                }
-                if rules.culture {
-                    return Some(Culture);
-                }
-            }
-            if Self::may_found(g, pid, majors) {
-                return Some(Religion);
-            }
-            if rules.science && !rules.religious && !rules.diplomatic {
+        // On a large table (8+ majors) with Diplomatic Victory closed, converting
+        // 8-10 civilizations is a low-odds crusade compared with racing Science
+        // (or Culture).
+        if self.plays_planning_rules() && majors >= 8 && !rules.diplomatic {
+            if rules.science {
                 return Some(Science);
             }
+            if rules.culture {
+                return Some(Culture);
+            }
         }
-        let builder = Self::opening_beside_religion(g, majors);
-        let crusade = if Self::on_level_terms(g) {
-            majors <= CRUSADE_MAJORS || !(rules.culture || rules.diplomatic)
-        } else {
-            majors < CRUSADE_MAJORS || !matches!(builder, Some(Science | Diplomacy))
-        };
-        if crusade && Self::may_found(g, pid, majors) {
-            Some(Religion)
-        } else {
-            builder
+        if (majors <= CRUSADE_MAJORS || self.crusade_among_strangers(g, pid, majors))
+            && Self::may_found(g, pid, majors)
+        {
+            return Some(Religion);
         }
+        if self.strangers_leave_religion_for_science(g, pid, majors) {
+            return Some(Science);
+        }
+        Self::opening_beside_religion(g, majors)
     }
 
-    /// A live board of four or more civilizations with the host's players on a
-    /// difficulty bonus. The space race is the wrong one there: ours lands
-    /// around turn 205 at every difficulty, and theirs comes sooner the higher
-    /// it is, at a median turn 188 at Deity. Twenty Diplomatic points take as
-    /// long once the others vote against us. Applied uniformly to every live
-    /// opponent rather than branching on installed rival mod IDs.
-    fn strangers_at_a_bonus(&self, g: &Game, pid: usize, majors: usize) -> bool {
-        majors >= CRUSADE_MAJORS && !Self::on_level_terms(g) && self.plays_as_a_live_seat(g, pid)
+    /// Whether a live seat that founds no religion plays for Science: with
+    /// Diplomacy closed, among four or more.
+    fn strangers_leave_religion_for_science(&self, g: &Game, pid: usize, majors: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.science && !rules.diplomatic && self.crusade_among_strangers(g, pid, majors)
+    }
+
+    /// A live board of four or more civilizations where Religion is the race to
+    /// take. A Religion seat stays in it while a rival holds to its own faith: the
+    /// host's players seldom take a convert back. On level terms with Diplomacy
+    /// open every race wins nearly every game, so nothing changes there.
+    fn crusade_among_strangers(&self, g: &Game, pid: usize, majors: usize) -> bool {
+        majors >= CRUSADE_MAJORS
+            && !(Self::on_level_terms(g) && g.victory_conditions.diplomatic)
+            && self.plays_as_a_live_seat(g, pid)
     }
 
     /// Whether Science is this seat's best race among the host's players: they
@@ -452,15 +444,17 @@ impl AdvancedAi {
     pub(super) fn science_lands_first(&self, g: &Game, pid: usize, majors: usize) -> bool {
         g.victory_conditions.science
             && !g.victory_conditions.diplomatic
-            && self.strangers_at_a_bonus(g, pid, majors)
+            && !Self::on_level_terms(g)
+            && self.crusade_among_strangers(g, pid, majors)
             && Self::launches_on_its_own_bonus(g, pid)
     }
 
-    /// Whether this seat has a bonus of its own big enough to land first.
-    /// [`Self::strangers_at_a_bonus`] speaks of a seat without one. With
-    /// Emperor's, ours lands around turn 150 and theirs around 165 to 180;
-    /// with King's the two races won alike. The live board says which it was
-    /// given (`apply_cheat_levels`).
+    /// Whether this seat has a bonus of its own big enough to land first. Without
+    /// one our space race lands around turn 205 at every difficulty and theirs
+    /// sooner the higher it is, at a median turn 188 at Deity. With Emperor's,
+    /// ours lands around turn 150 and theirs around 165 to 180; with King's the
+    /// two races won alike. The live board says which it was given
+    /// (`apply_cheat_levels`).
     fn launches_on_its_own_bonus(g: &Game, pid: usize) -> bool {
         g.seat_cheat_level(pid)
             .is_some_and(|level| level >= LAUNCH_BONUS_LEVEL)
@@ -589,6 +583,9 @@ impl AdvancedAi {
                 return;
             }
             match majors {
+                Some(majors) if self.strangers_leave_religion_for_science(g, pid, majors) => {
+                    Some(VictoryTarget::Science)
+                }
                 Some(majors) => Self::race_after_religion(g, majors),
                 None => Self::team_lane_beside_the_founder(g, pid),
             }
@@ -602,7 +599,7 @@ impl AdvancedAi {
             // Among four or more an assigned seat with a religion plays it out:
             // see `assigned_crusade_may_end`.
             if !(self.chose_its_lane || for_the_congress || majors == 3)
-                || self.strangers_at_a_bonus(g, pid, majors)
+                || self.crusade_among_strangers(g, pid, majors)
                 || !(normal / 5..=2 * normal / 5).contains(&g.turn)
                 || !Self::religion_is_contested(g, pid)
             {

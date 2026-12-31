@@ -3,10 +3,10 @@
 //! On a live Civilization VI board a seat knows nothing of what the others play
 //! for. One without an assigned victory opens on the race that a single seat
 //! wins most often among strangers ([`AdvancedAi::opening_among_strangers`]),
-//! which above Prince is Religion. Among the Workshop's own rivals that is the
-//! wrong one to take. HolyRoller, who plays for Religion, is in nearly every
-//! deal, and two crusades stand in each other's way: each has to win over the
-//! other's cities as well.
+//! which is Religion, or Culture at Prince with Diplomacy open. Among the
+//! Workshop's own rivals Religion is the wrong one to take. HolyRoller, who plays
+//! for it, is in nearly every deal, and two crusades stand in each other's way:
+//! each has to win over the other's cities as well.
 //!
 //! Whoever deals the table knows its seats, and now says so
 //! ([`AdvancedAi::sit_at`]). Each seat works out the same deal from that list
@@ -102,7 +102,7 @@ impl AdvancedAi {
     /// every seat of the table names the same one on any turn.
     fn best_alone(g: &Game) -> VictoryTarget {
         let majors = g.players.iter().filter(|p| p.is_major()).count();
-        if majors > CRUSADE_MAJORS && Self::on_level_terms(g) {
+        if majors > CRUSADE_MAJORS && Self::on_level_terms(g) && g.victory_conditions.diplomatic {
             VictoryTarget::Culture
         } else {
             VictoryTarget::Religion

@@ -113,7 +113,7 @@ PAGES = {
     "charts/project-chronology": b'id="chronology-data"',
     "charts/general": b'id="gen-record"',
     # The setup steps: its tabs, Windows and Mac, by the row's own name.
-    "battle-civvis-ai-in-civ-6": b'aria-label="Your computer"',
+    "steam-mod-civvis-ai-fix": b'aria-label="Your computer"',
     "download": b"releases/latest/download/",
 }
 
@@ -149,6 +149,7 @@ RETIRED = {"charts/ai-insights"}
 # charts/tournaments. An address is followed move by move
 # (`moves_from`) to wherever a lane has the page.
 FORMER = {
+    "battle-civvis-ai-in-civ-6": "steam-mod-civvis-ai-fix",
     "experiments": "tournaments",
     "auto-tourneys": "tournaments",
     "tournaments": "charts/tournaments",

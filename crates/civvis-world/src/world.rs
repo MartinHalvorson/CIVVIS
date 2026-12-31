@@ -2696,6 +2696,9 @@ pub struct WorldMap {
     /// The tiles to thaw at each climate phase, starting with phase one.
     /// Permanent ice is absent. Shared by planning copies of this map.
     pub polar_thaw: std::sync::Arc<Vec<Vec<Pos>>>,
+    /// The tiles of polar ice with land under them, in order of position. A
+    /// tile is water until its ice has melted, and nobody is told before.
+    pub polar_land: std::sync::Arc<Vec<Pos>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2712,6 +2715,8 @@ struct WorldMapSer {
     /// Older saves have no record of the layers. Keep their ice as drawn.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     polar_thaw: Vec<Vec<Pos>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    polar_land: Vec<Pos>,
 }
 
 fn is_cylinder(topology: &Topology) -> bool {
@@ -2728,6 +2733,7 @@ impl From<WorldMapSer> for WorldMap {
         let mut map = WorldMap::from_parts(tiles, s.topology, globe);
         map.floodplains = std::sync::Arc::new(s.floodplains);
         map.polar_thaw = std::sync::Arc::new(s.polar_thaw);
+        map.polar_land = std::sync::Arc::new(s.polar_land);
         map
     }
 }
@@ -2740,6 +2746,7 @@ impl From<WorldMap> for WorldMapSer {
             topology: m.topology,
             floodplains: std::sync::Arc::unwrap_or_clone(m.floodplains),
             polar_thaw: std::sync::Arc::unwrap_or_clone(m.polar_thaw),
+            polar_land: std::sync::Arc::unwrap_or_clone(m.polar_land),
             tiles: m.tiles.into_values().collect(),
         }
     }
@@ -2901,6 +2908,7 @@ impl WorldMap {
             globe,
             floodplains: std::sync::Arc::default(),
             polar_thaw: std::sync::Arc::default(),
+            polar_land: std::sync::Arc::default(),
         }
     }
 

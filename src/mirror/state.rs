@@ -397,6 +397,11 @@ pub struct StateGovernor {
 pub struct StateMenuItem {
     #[serde(default)]
     pub t: String,
+    /// Stock type replaced by a modded unique unit, building, or district
+    /// (`UnitReplaces` / `BuildingReplaces` / `DistrictReplaces`), when the host
+    /// exported it. Absent on stock items and older exports.
+    #[serde(default)]
+    pub b: Option<String>,
     #[serde(default = "unknown_metric")]
     pub c: f64,
     #[serde(default = "unknown_metric")]
@@ -433,6 +438,9 @@ pub struct StateMenuPlot {
 pub struct StatePurchaseItem {
     #[serde(default)]
     pub t: String,
+    /// Stock type replaced by a modded unique unit or building, when exported.
+    #[serde(default)]
+    pub b: Option<String>,
     #[serde(default)]
     pub g: Option<f64>,
     #[serde(default)]
@@ -2472,6 +2480,11 @@ pub struct StateSnapshot {
     /// older export; a real zero means the seat has no pending era choice.
     #[serde(default)]
     pub dedication_choices: Option<i64>,
+    /// The Commemorations the host actually offers this seat when a dedication
+    /// choice is open (`GetPlayerCommemorateChoices`), as `COMMEMORATION_*`
+    /// type names. `None` when no choice is open or on older exports.
+    #[serde(default)]
+    pub offered_dedications: Option<Vec<String>>,
     /// Our own Historic Moments by type, `{"MOMENT_*": [count, era score]}`
     /// (`CivvisLedger.momentCensus`, 2026-11-13). Until 2026-11-22 it crossed
     /// and was read only by the analysis tools, so on a mirrored board every

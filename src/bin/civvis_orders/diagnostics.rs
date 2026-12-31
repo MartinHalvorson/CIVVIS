@@ -470,7 +470,9 @@ pub(super) fn dump_mirror(options: &Options) {
             let mut promotions = governor
                 .promotions
                 .iter()
-                .filter_map(|promotion| mirror::civ6_governor_promotion(promotion))
+                .filter_map(|promotion| {
+                    mirror::civ6_governor_promotion_for_ruleset(game.base_ruleset, promotion)
+                })
                 .collect::<Vec<_>>();
             promotions.sort_unstable();
             Some(serde_json::json!({

@@ -58,11 +58,20 @@ pub(super) fn offer(
     spares: &[BarterSpare],
     width: i32,
 ) -> Option<Offer> {
+    if state.seat.no_trading_all == Some(true) || state.seat.no_trading_gold == Some(true) {
+        return None;
+    }
     let luxury = |phase| {
+        if state.seat.no_trading_luxuries == Some(true) {
+            return None;
+        }
         sale(state, orders, phase).map(|(first, verb)| (first, verb, LUXURY_BUY_CEILING_MIN))
     };
     luxury(LUXURY_BUY_PHASE + 1)
         .or_else(|| {
+            if state.seat.no_trading_strategics == Some(true) {
+                return None;
+            }
             strategic_sale(state, orders, spares, width)
                 .map(|(first, verb)| (first, verb, STRATEGIC_FLOOR))
         })
