@@ -170,7 +170,7 @@ fn pillage_the_pad(game: &mut Game, city: u32, pillaged: bool) {
 fn a_pillaged_spaceport_stops_the_ship_under_bbg_and_a_repair_starts_it_again() {
     for (base, stopped) in [
         (crate::setup::BaseRuleset::Bbg, 0.0),
-        (crate::setup::BaseRuleset::Civ, 3.0),
+        (crate::setup::BaseRuleset::Civ6, 3.0),
     ] {
         let (mut game, city) = launched();
         game.base_ruleset = base;
