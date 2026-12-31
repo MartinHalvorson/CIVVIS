@@ -372,7 +372,9 @@ impl AdvancedAi {
             &[Diplomacy, Religion, Diplomacy]
         } else if majors <= CRUSADE_MAJORS
             && g.victory_conditions.culture
-            && g.difficulty_spec().order >= majors + 2
+            // TRIAL, not for merging: beside a person among three too.
+            && (g.difficulty_spec().order >= majors + 2
+                || (majors == 3 && !g.human_seats.is_empty()))
         {
             &[Religion]
         } else if majors <= CRUSADE_MAJORS {

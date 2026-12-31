@@ -928,7 +928,6 @@ fn main() {
             "victory": game.victory_type,
             "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
             "pulse": pulse, "samples": samples, "holdouts": faith_trace,
-            "prophets": majors.iter().map(|&pid| json!([game.players[pid].religion.is_some(), game.players[pid].prophet_pending])).collect::<Vec<_>>(),
             "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
                 .filter(|(name, _)| name.starts_with("condemned:"))
                 .map(|(_, n)| *n).sum::<i64>()).collect::<Vec<_>>(),
