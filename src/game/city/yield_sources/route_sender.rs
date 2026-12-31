@@ -213,7 +213,7 @@ impl<'a> RouteSender<'a> {
         } else {
             self.add_international(dest, &mut route);
         }
-        self.add_sankore(dest, domestic, &mut route);
+        self.add_wonders_there(dest, domestic, &mut route);
         if game.government_trade_partner(owner, dest.owner) {
             let government = self.government();
             route.food += government.allied_suzerain_trade_food;
@@ -251,10 +251,13 @@ impl<'a> RouteSender<'a> {
 
     fn adds_everywhere(&self) -> Yields {
         let (game, city) = (self.game, self.city);
+        // The league's University of Sankore pays every route of its owner.
+        let empire = |effect| game.empire_wonder_effect(self.owner, effect);
         let mut adds = Yields {
             food: self.card(RouteCard::Food) + self.government().trade_food,
             production: self.card(RouteCard::Production) + self.government().trade_production,
-            gold: self.card(RouteCard::Gold),
+            gold: self.card(RouteCard::Gold) + empire(crate::name!("empire_route_gold")),
+            science: empire(crate::name!("empire_route_science")),
             faith: self.card(RouteCard::Faith),
             ..Yields::default()
         };
@@ -432,19 +435,28 @@ impl<'a> RouteSender<'a> {
         adds
     }
 
-    fn add_sankore(&self, dest: &City, domestic: bool, route: &mut Yields) {
-        let sankore = crate::name!("university_of_sankore");
-        if !dest.wonder_works(&sankore) {
+    /// What a Wonder of the far city pays whoever sends the route: the University
+    /// of Sankore, and in the league the Colossus.
+    fn add_wonders_there(&self, dest: &City, domestic: bool, route: &mut Yields) {
+        if dest.wonders.is_empty() {
             return;
         }
-        let effects = &self.game.rules.wonders[sankore].effects;
-        let of = |effect| effects.get_name(effect).unwrap_or(0.0);
-        if domestic {
-            route.science += of(crate::name!("domestic_route_city_science"));
-            route.faith += of(crate::name!("domestic_route_city_faith"));
-        } else {
-            route.science += of(crate::name!("incoming_foreign_route_science"));
-            route.gold += of(crate::name!("incoming_foreign_route_gold"));
+        for wonder in [
+            crate::name!("university_of_sankore"),
+            crate::name!("colossus"),
+        ] {
+            if !dest.wonder_works(&wonder) {
+                continue;
+            }
+            let effects = &self.game.rules.wonders[wonder].effects;
+            let of = |effect| effects.get_name(effect).unwrap_or(0.0);
+            if domestic {
+                route.science += of(crate::name!("domestic_route_city_science"));
+                route.faith += of(crate::name!("domestic_route_city_faith"));
+            } else {
+                route.science += of(crate::name!("incoming_foreign_route_science"));
+                route.gold += of(crate::name!("incoming_foreign_route_gold"));
+            }
         }
     }
 }
