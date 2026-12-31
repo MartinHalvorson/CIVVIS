@@ -1200,11 +1200,15 @@ impl AdvancedAi {
         best.map(|(_, _, sea, shelter)| (sea, shelter))
     }
 
-    /// A visible army can take the city before the Settler moves again.
+    /// A visible army can take the city before the civilian moves again.
     /// Prefer a reachable land tile outside the current capture envelope.
-    fn settler_escapes_falling_city(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
+    fn civilian_escapes_falling_city(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let unit = &g.units[&uid];
-        if !self.live_settler_capture_lessons || unit.kind != "settler" || unit.moves_left <= 0.0 {
+        let builder = unit.kind == "builder";
+        if !self.live_settler_capture_lessons
+            || (!builder && unit.kind != "settler")
+            || unit.moves_left <= 0.0
+        {
             return false;
         }
         let current = unit.pos;
@@ -1213,6 +1217,11 @@ impl AdvancedAi {
         };
         let city = &g.cities[&cid];
         if city.owner != pid || city.hp <= 0 || city.hp >= CITY_MAX_HP {
+            return false;
+        }
+        // A Builder normally works from the safety of a city. Leave only
+        // once the walls are down and half the garrison is gone.
+        if builder && (city.wall_hp > 0 || city.hp > CITY_MAX_HP / 2) {
             return false;
         }
         // A damaged wall can still protect the Settler. Require both layers
@@ -1304,10 +1313,14 @@ impl AdvancedAi {
         let hp = city.hp;
         for to in destinations {
             if self.civilian_escape_move(g, pid, uid, to) {
-                think!(self.journal(), Expansion, Decision, "Settler leaves threatened {name}";
+                let civilian = if builder { "Builder" } else { "Settler" };
+                think!(self.journal(), Expansion, Decision, "{civilian} leaves threatened {name}";
                        "the city has {hp} HP, a visible taker adjacent, and up to {pressure:.0} incoming damage. This reachable land escapes the capture envelope"; to);
                 return true;
             }
+        }
+        if builder {
+            return false;
         }
         if let Some((sea, shelter)) = self.settler_coastal_refuge(g, pid, uid, &reach) {
             if self.civilian_escape_move(g, pid, uid, sea) {
@@ -1328,7 +1341,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if self.settler_escapes_falling_city(g, pid, uid) {
+        if self.civilian_escapes_falling_city(g, pid, uid) {
             return Some(true);
         }
         let current = g.units[&uid].pos;
