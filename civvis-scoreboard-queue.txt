@@ -4,7 +4,6 @@
 # covering all 4 columns, 0-star Fair RHAI builds, stale Firaxis cells, and RHAI v5 cheat tiers (aligned with Series 1-4).
 # 2026-12-29 round 3: the 18 games that narrow Deity v Immortal most (greedy on the site's own fit, at most 4 of a kind), random leaders
 # 2026-12-30: 3 games lost to the locked screen (timed out, on no ledger), put back
-culture c6 DIFFICULTY_DEITY rhai-5
 religious c6 DIFFICULTY_IMMORTAL rhai-5
 # 2026-12-29 Elo round 2 (The op's goal: accurate, sensible tables): every strategy once at each level, same builds, random leaders
 domination c6 DIFFICULTY_DEITY rhai-5
