@@ -225,7 +225,7 @@ fn the_view_takes_over_what_the_board_kept_of_the_city() {
 fn takes_all_but_the_routes(game: &Game, view: &Game, home: u32) -> bool {
     let (_board, _view) = (game.query_memo(), view.query_memo());
     let yields = game.city_yields(home);
-    let bridge = OwnCityBridge::open(game, view, 0, false, false, None).unwrap();
+    let bridge = OwnCityBridge::open(game, view, 0, false, true, None).unwrap();
     let mut known = [None];
     let split = view.luxury_split_in_memo(0);
     bridge.take_the_boards_answers(view, &[home], &[yields], &split, None, &mut known);
