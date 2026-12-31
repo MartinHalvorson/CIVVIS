@@ -10,6 +10,10 @@ jobs:
   crash:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        games: ['16 120 945622', '15 120']
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_DEBUG: line-tables-only
@@ -28,4 +32,4 @@ jobs:
             !/docs/gene_screens/
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --features developer-tools --profile ci --bin gene_screen
-      - run: read -r seed games < "$RUNNER_TEMP/lab/find-crash.txt"; python3 "$RUNNER_TEMP/lab/find_crash.py" target/ci/gene_screen "$seed" "$games"
+      - run: python3 "$RUNNER_TEMP/lab/find_crash.py" target/ci/gene_screen ${{ matrix.games }}
