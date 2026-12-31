@@ -476,7 +476,7 @@ class HealthAndRefillGuard(unittest.TestCase):
             self.assertEqual(len(plan_fb["after"]), 1)
             self.assertEqual(plan_fb["source_by_tag"][plan_fb["after"][0]], "ranking")
 
-    def test_repo_menu_unblocks_free_shot_slot_and_covers_top_unarmed_candidates(self):
+    def test_repo_menu_unblocks_free_shot_slot_and_says_which_candidates_it_lacks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             slot_file = root / "slot-free-shot"
@@ -501,7 +501,13 @@ class HealthAndRefillGuard(unittest.TestCase):
             self.assertEqual(len(plan["after"]), screen.MAX_RULES)
             self.assertEqual(plan["open_slots_after"], 0)
             candidates = screen.ranking_candidates(with_=local_force.read_text(encoding="utf-8").strip().split(","))
-            self.assertTrue(all(item["on_menu"] for item in candidates), candidates)
+            # Every published batch ranks the genes afresh, and an entry is written by hand
+            # once the rule's code is read. So a candidate may lack one: the list says so.
+            self.assertTrue(candidates)
+            listed = screen.menu()
+            for item in candidates:
+                self.assertEqual(item["on_menu"], item["tag"] in listed, item)
+                self.assertEqual(item["needs_menu_entry"], item["tag"] not in listed, item)
 
 
 if __name__ == "__main__":
