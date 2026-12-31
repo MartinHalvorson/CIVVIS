@@ -170,10 +170,19 @@ impl AdvancedAi {
             }
         }
         let (mut owed, mut won) = (BTreeMap::new(), BTreeMap::new());
-        for rival in g.players.iter().filter(|rival| {
-            rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
-        }) {
+        let rivals = || {
+            g.players.iter().filter(|rival| {
+                rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
+            })
+        };
+        // EXPERIMENT, `widen_last`: see `x_research.rs`.
+        let widens = self.base.x_level(x_research::X_WIDEN).is_none()
+            || rivals().all(|rival| self.religion_campaign_releases_civ(g, rival.id, faith));
+        for rival in rivals() {
             let released = self.religion_campaign_releases_civ(g, rival.id, faith);
+            if released && !widens {
+                continue;
+            }
             if (released && g.is_at_war(pid, rival.id))
                 || !self.religion_target_war_allowed(g, pid, rival.id, faith)
             {
@@ -199,7 +208,7 @@ impl AdvancedAi {
         CorpsErrands {
             turn: g.turn,
             city_of,
-            spare: supply > SPARE_COVER * asked.max(FEWEST_OWED),
+            spare: widens && supply > SPARE_COVER * asked.max(FEWEST_OWED),
         }
     }
 

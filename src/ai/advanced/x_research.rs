@@ -33,14 +33,23 @@ pub(crate) const X_FACTORS: &[&[&str]] = &[
     // on. It adds no yield, so the review of the deck prices it at nothing: the filmed
     // Religion seats held it on 17 of 49, 24 of 86 and 30 of 76 turns.
     &["orders_hold"],
+    // A spare spreader widens a majority already won only once every rival is won. In Game
+    // 11 of Series 5 30% of the charges went to rivals already led, and the seat ended one
+    // city short of Japan and seven short of India.
+    &["widen_last"],
 ];
-/// The factor that `--turns 259` draws, alone.
+/// The factor that `--turns 259` draws, alone; `--turns 260` draws the next one as well.
 pub(crate) const X_ORDERS: usize = 7;
+pub(crate) const X_WIDEN: usize = 8;
 
 impl AdvancedAi {
     pub fn x_set_key(&mut self, key: u64, turns: u32) {
         self.base.x_key = Some(key);
-        self.base.x_only = (turns == 259).then_some(X_ORDERS);
+        self.base.x_only = match turns {
+            259 => Some((X_ORDERS, X_ORDERS)),
+            260 => Some((X_ORDERS, X_WIDEN)),
+            _ => None,
+        };
         if self.x_set("spies_steal") {
             self.enable_racer_spies_steal_while_they_wait();
         }
@@ -251,7 +260,7 @@ impl BasicAi {
     }
 
     pub(crate) fn x_level(&self, factor: usize) -> Option<&'static str> {
-        if self.x_only.is_some_and(|only| only != factor) {
+        if self.x_only.is_some_and(|(first, last)| !(first..=last).contains(&factor)) {
             return None;
         }
         let mut h = self.x_key? ^ 0x51_7C_C1_B7;
