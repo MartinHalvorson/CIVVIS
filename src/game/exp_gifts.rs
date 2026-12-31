@@ -223,8 +223,13 @@ impl Game {
             .filter(|(cid, _)| self.governor_effect(pid, **cid, "incoming_trade_science") > 0.0)
             .map(|(_, routes)| *routes);
         told.insert("route:to_the_title".to_string(), titled.sum());
+        let park = Some(crate::name!("city_park"));
         for id in self.player_city_ids(pid) {
             let city = &self.cities[&id];
+            let mut plots = city.owned_tiles.iter().filter_map(|pos| self.map.get(*pos));
+            if plots.any(|tile| tile.improvement == park) {
+                *told.entry("parks".to_string()).or_insert(0.0) += 1.0;
+            }
             for (by, paid) in self.city_amenity_sources(city) {
                 *told.entry(format!("by:{by:?}")).or_insert(0.0) += paid;
             }
@@ -466,12 +471,6 @@ impl Game {
                 add("charges", f64::from(unit.charges));
             }
         }
-        let park = Some(crate::name!("city_park"));
-        let parks = (self.player_city_ids(pid).iter())
-            .flat_map(|cid| &self.cities[cid].owned_tiles)
-            .filter(|pos| self.map.tiles[*pos].improvement == park)
-            .count();
-        add("parks", parks as f64);
         let count = |name: &str| player.counters.get(name).copied().unwrap_or(0) as f64;
         add("stations", count("project:terrestrial_laser_station"));
         add("lagrange", count("project:lagrange_laser_station"));
