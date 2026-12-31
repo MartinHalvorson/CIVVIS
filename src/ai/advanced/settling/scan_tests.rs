@@ -464,3 +464,77 @@ fn more_changed_plots_than_fit_discard_the_small_settling_tables() {
     assert!(entry.settleable_base.is_none());
     assert!(entry.river_neighbor_mask.is_none());
 }
+
+/// A Settler with someone beside it: the ground kept from the first search that failed
+/// answers for every site what a search of its own answers.
+#[test]
+fn a_guarded_settler_finds_the_sites_that_a_search_for_each_would() {
+    let mut roll = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = move |below: u64| {
+        roll ^= roll << 13;
+        roll ^= roll >> 7;
+        roll ^= roll << 17;
+        roll % below
+    };
+    let (mut found, mut out_of_reach, mut kept) = (0, 0, 0);
+    for _ in 0..40 {
+        let (mut game, uid) = capital_board(4);
+        for tile in game.map.tiles.values_mut() {
+            match next(10) {
+                _ if tile.pos == START => {}
+                0 | 1 => tile.terrain = crate::name!("mountain"),
+                2 => tile.terrain = crate::name!("coast"),
+                _ => {}
+            }
+        }
+        let land: Vec<Pos> = (game.map.tiles.values())
+            .filter(|tile| tile.terrain == "grassland" && game.wdist(tile.pos, START) > 2)
+            .map(|tile| tile.pos)
+            .collect();
+        // Closed borders, a wall across the continent in places.
+        for owner in [1, 2, 3, 1, 2, 3, 1, 2] {
+            let site = land[next(land.len() as u64) as usize];
+            if game.city_at(site).is_none() {
+                game.place_city(owner, site, None);
+            }
+        }
+        let beside: Vec<Pos> = (game.nbrs(START).into_iter())
+            .filter(|&pos| game.map.tiles[&pos].terrain == "grassland")
+            .collect();
+        for (at, &pos) in beside.iter().enumerate() {
+            if at == 0 || next(2) == 0 {
+                game.spawn_test_unit("warrior", next(3) as usize, pos);
+            }
+        }
+        let mut sites: Vec<(Pos, f64)> =
+            land.iter().map(|&pos| (pos, next(1_000) as f64)).collect();
+        sites.push((START, 0.0));
+        sites.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+
+        let mut ground = None;
+        let mut left = sites.as_slice();
+        loop {
+            let one_by_one = (left.iter())
+                .find(|(pos, _)| *pos == START || game.route_step(uid, *pos, 0).is_some())
+                .copied();
+            assert_eq!(
+                BasicAi::first_reachable_settle_site_known(&game, uid, left, &mut ground),
+                one_by_one
+            );
+            assert_eq!(
+                BasicAi::first_reachable_settle_site(&game, uid, left),
+                one_by_one
+            );
+            let Some(site) = one_by_one else { break };
+            let at = left.iter().position(|row| *row == site).unwrap();
+            (found, out_of_reach) = (found + 1, out_of_reach + at);
+            left = &left[at + 1..];
+        }
+        kept += usize::from(ground.is_some());
+    }
+    assert!(
+        found > 1_000 && out_of_reach > 300,
+        "{found} {out_of_reach}"
+    );
+    assert!(kept > 20, "{kept}");
+}

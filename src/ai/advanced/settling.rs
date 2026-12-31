@@ -1141,6 +1141,9 @@ pub(super) struct SettlerDecisionCache {
     /// Outer `Option` tracks initialization; inner `Option` is `None` when linked
     /// formations or ZOC edge cases fall back to `BasicAi::first_reachable_settle_site`.
     route_reachable: Option<Option<Arc<TileBits>>>,
+    /// For those edge cases, the ground a failed search covered: see
+    /// `BasicAi::first_reachable_settle_site_known`.
+    route_ground: Option<TileBits>,
     /// `settle_sites_scanning_shared` results keyed by `(radius, prefilter_limit)`.
     /// Both `from` and board state are fixed for this Settler decision, and the
     /// scan does not consult `settler_dead_sites` or `settler_threat_deferrals`.
@@ -1333,7 +1336,7 @@ impl SettlerDecisionCache {
                         .is_some_and(|idx| reachable.contains(idx))
             });
         }
-        BasicAi::first_reachable_settle_site(g, uid, candidates)
+        BasicAi::first_reachable_settle_site_known(g, uid, candidates, &mut self.route_ground)
     }
 
     /// Cached equivalent of `AdvancedAi::beside_unresolved_major_border(g, site)`.
