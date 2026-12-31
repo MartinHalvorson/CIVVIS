@@ -942,6 +942,12 @@ impl Game {
         {
             return;
         }
+        // Of what a rival has seen, a board laid from a host's export is told nothing. All
+        // it takes from here is whom the rival has met.
+        let only_meets = self.memory_follows && pid != MIRRORED_SEAT;
+        if only_meets && !self.a_stranger_is_near(pid, pos, radius) {
+            return;
+        }
         let height = self.see_from_level(pos);
         let shared = self.with_tls_height_field(None, |heights| {
             self.rays_from_shared(heights, pos, radius, height, false, false)
@@ -956,6 +962,9 @@ impl Game {
         // below. Recording contacts locally preserves the same mid-turn
         // diplomacy unlocks while an AI turn is being coalesced.
         self.meet_everyone_in(pid, visible, span);
+        if only_meets {
+            return;
+        }
         let mut memory_world = None;
         self.refresh_visibility_snapshot_span(pid, visible, span, &mut memory_world);
     }
