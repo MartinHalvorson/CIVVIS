@@ -116,6 +116,32 @@ class Cut(unittest.TestCase):
         self.assertIsNone(changes[20])
         self.assertEqual(set(changes), set(range(4, 21)))
 
+    def test_a_hold_can_end_before_the_last_seat_sends_its_opening_board(self):
+        # In Series 5 Game 12 the picture came back 0.6 s before the last board.
+        moves = [(105, {"pid": 2, "turn": 1, "text": "Japan"}), (110, {"pid": 4, "turn": 1, "text": "Inca"})]
+        changes = video.camera_changes([(101, 112)], moves)
+        cues = {t: {"orders": changes[t], "notices": None, "mind": {"seat": 2 if t < 109 else 4}} for t in changes}
+        board = {"turn": 1, "rows": list(range(10))}
+        early = dict(video.opening_panels(91, 112.6, board, cues))
+        self.assertEqual(list(early), [91, 101, 105, 110, 112])
+        self.assertTrue(all(panel["rows"] == board["rows"] for panel in early.values()))
+        self.assertIsNone(early[91]["orders"])
+        self.assertEqual(early[101]["orders"], [])
+        self.assertEqual([e["pid"] for e in early[105]["orders"]], [2])
+        self.assertEqual([e["pid"] for e in early[110]["orders"]], [2, 4])
+        self.assertEqual(early[110]["mind"], {"seat": 4})
+        self.assertIsNone(early[112]["orders"])
+
+    def test_the_first_panel_carries_only_the_caption_current_at_the_cut(self):
+        notes = [{"pid": 4, "turn": 1, "text": "Scout moves"}]
+        cues = {7: {"mind": {"seat": 4}}, 8: {"notices": notes}, 11: {"notices": None}, 12: {"mind": {"seat": 5}}}
+        panels = dict(video.opening_panels(9, 12, {"turn": 1}, cues))
+        self.assertEqual(list(panels), [9, 11])
+        self.assertEqual(panels[9]["notices"], notes)
+        self.assertIsNone(panels[11]["notices"])
+        self.assertFalse(list(video.opening_panels(12, 12, {}, cues)))
+        self.assertFalse(list(video.opening_panels(13, 12, {}, cues)))
+
     def test_a_quiet_picture_without_orders_needs_no_caption(self):
         move = {"pid": 1, "turn": 1, "text": "Builder moves 1 tile"}
         self.assertEqual(video.camera_changes([(1, 11)], [(11, move)]), {})
