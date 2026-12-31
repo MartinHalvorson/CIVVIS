@@ -137,10 +137,12 @@ class FairPlay(unittest.TestCase):
                          ["PlayerManager.SetLocalObserverTo", "PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
                           "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship", "player:SetProperty",
                           "unit:SetProperty"])
-        # Save only the rival's plan and the named Merchant's assignment. No bonuses,
-        # resources, visibility or game rules belong in the handoff.
+        # Save only the rival's plan, the last turn all its Spies were its own to order,
+        # and the named Merchant's assignment. No bonuses, resources, visibility or game
+        # rules belong in the handoff.
+        self.assertIn('local SPIES_OURS = "CivvisSoloSpies1";', turns)
         self.assertEqual(re.findall(r"player:SetProperty\(([^)]*)\)", turns),
-                         ['"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
+                         ["SPIES_OURS, turn", '"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
         self.assertEqual(re.findall(r"unit:SetProperty\(([^)]*)\)", turns),
                          ['"CivvisCorporation1", job'])
         self.assertIn('if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end '

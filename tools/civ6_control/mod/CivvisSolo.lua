@@ -95,11 +95,14 @@ X.CivvisSoloSpies = spies;
 local SPIES_OURS = "CivvisSoloSpies1"; -- the last turn with every Spy free
 local function guardSpies(pid, marked)
 	local player, turn = Players[pid], Game.GetCurrentGameTurn();
-	if not player.GetProperty or not player.SetProperty then return; end
 	if not marked then spies[pid] = { on = true }; return; end
 	if spies[pid] == nil then
-		local last = tonumber(player:GetProperty(SPIES_OURS));
-		spies[pid] = not (last and last <= turn and turn - last <= 1) and { on = true };
+		-- Watched unless the save says otherwise, also when it cannot be read.
+		spies[pid] = { on = true };
+		-- A property nobody has set comes back as no value at all: name it first.
+		local last = player:GetProperty(SPIES_OURS);
+		last = tonumber(last);
+		if last and last <= turn and turn - last <= 1 then spies[pid] = false; end
 	end
 	if spies[pid] == false then player:SetProperty(SPIES_OURS, turn); end
 end

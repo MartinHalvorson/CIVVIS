@@ -3,6 +3,10 @@
 -- CivvisSoloMark.lua, CivvisSoloSeat.lua), run together here on a small fake game.
 --
 -- Run: lua5.1 tools/civ6_control/mod/solo_seat_test.lua
+
+-- Civ VI returns no value at all for a property nobody has set, not nil: `tonumber` of
+-- that is an error.
+local function stored(value) if value ~= nil then return value end end
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local function read(path)
 	local f = assert(io.open(path)); local text = f:read("*a"); f:close(); return text
@@ -3336,7 +3340,7 @@ do
 	local function session()
 		local h = game(0, {app=true, age=1, lineup="mixed"})
 		for id, player in pairs(h.shared.Players) do
-			function player:GetProperty(key) return save[id .. "/" .. key] end
+			function player:GetProperty(key) return stored(save[id .. "/" .. key]) end
 			function player:SetProperty(key, value) save[id .. "/" .. key] = value end
 		end
 		fire(h.hooks.loaded)
@@ -4140,7 +4144,7 @@ do
 		g = game(0, person)
 		g.turn = turn
 		for id, player in pairs(g.shared.Players) do
-			function player:GetProperty(key) return properties[id .. "/" .. key] end
+			function player:GetProperty(key) return stored(properties[id .. "/" .. key]) end
 			function player:SetProperty(key, value)
 				assert(g.core, "no game writes on the UI thread")
 				properties[id .. "/" .. key] = value
@@ -5100,7 +5104,7 @@ do
 		g.turn = turn
 		g.allied = activeAlliances or {}
 		for id, player in pairs(g.shared.Players) do
-			function player:GetProperty(key) return save[id .. "/" .. key] end
+			function player:GetProperty(key) return stored(save[id .. "/" .. key]) end
 			function player:SetProperty(key, value)
 				assert(g.core, "no game writes on the UI thread")
 				save[id .. "/" .. key] = value
