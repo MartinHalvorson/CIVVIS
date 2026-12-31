@@ -262,6 +262,32 @@ impl AdvancedAi {
         Some((spy.id, post))
     }
 
+    /// Aksu and Stirling repaired their pads in one turn, but each guard
+    /// took a 50-turn post too far away to defend the restored pad. With
+    /// no adjacent post, leave the Spy free for the next host menu only
+    /// while the one-turn repair is underway or first in an idle city.
+    /// Do not start mission patience for a Spy given no mission.
+    pub(super) fn guard_awaits_pad_repair(&self, g: &Game, spy: u32, cid: u32, pad: Pos) -> bool {
+        let Some(district) = g.map.tiles[&pad].district else {
+            return false;
+        };
+        let offer = Item::District { district, pos: pad };
+        if g.host_production_turns(cid, &offer) != Some(1.0)
+            || g.spy_promotion_effect(&g.spies[&spy], "counterspy_entire_city") > 0.0
+        {
+            return false;
+        }
+        let repair = Item::Repair {
+            repair: crate::name!("district"),
+            pos: pad,
+        };
+        let city = &g.cities[&cid];
+        match city.queue.first() {
+            Some(head) => head == &repair,
+            None => self.pillaged_repair_item(g, city.owner, cid) == Some(repair),
+        }
+    }
+
     /// Whether a city holds a Spaceport of any civilization's kind.
     pub(super) fn holds_a_spaceport(g: &Game, cid: u32) -> bool {
         g.cities.get(&cid).is_some_and(|city| {

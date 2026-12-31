@@ -142,6 +142,120 @@ fn the_guard_travels_and_then_stands_on_the_pad() {
     assert_eq!(mission.target, (9, 8));
 }
 
+/// A home guard and a pillaged launch pad two tiles east of the center.
+fn disrupted(nearby: bool, turns: Option<f64>) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
+    let (mut g, mut ai, plan, cities, spies) = board(&[PAD]);
+    let cid = cities[PAD];
+    let pad = (10, 8);
+    let next = (9, 8);
+    g.map.tiles.get_mut(&next).unwrap().district = None;
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .remove(crate::name!("spaceport"));
+    spaceport(&mut g, cid, pad);
+    g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
+    if nearby {
+        let campus = crate::name!("campus");
+        g.map.tiles.get_mut(&next).unwrap().district = Some(campus);
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(campus, next);
+    }
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    std::sync::Arc::make_mut(&mut g.host_observed).extend([pad, next, (8, 8)]);
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            "district:spaceport".into(),
+            crate::game::HostMenuEntry {
+                cost: Some(900.0),
+                turns,
+            },
+        );
+    g.board_written();
+    ai.enable_pillaged_districts_repair_first();
+    (g, ai, plan, cid, spies[0])
+}
+
+#[test]
+fn the_guard_can_cover_a_pad_under_repair_from_a_legal_neighbor() {
+    for (frozen, blind, blocked, expected) in [
+        (false, false, false, (9, 8)),
+        (true, false, false, (8, 8)),
+        (false, true, false, (8, 8)),
+        (false, false, true, (8, 8)),
+    ] {
+        let (mut g, mut ai, plan, _, spy) = disrupted(true, Some(2.0));
+        ai.rival_rules_frozen = frozen;
+        if blind {
+            std::sync::Arc::make_mut(&mut g.host_observed).clear();
+        }
+        if blocked {
+            g.map.tiles.get_mut(&(9, 8)).unwrap().pillaged = true;
+            g.board_written();
+        }
+        ai.advanced_spies(&mut g, 0, &plan);
+        let post = g.spies[&spy].mission.as_ref().unwrap();
+        assert_eq!(post.kind, "counterspy");
+        assert_eq!(post.target, expected);
+    }
+}
+
+#[test]
+fn the_guard_is_free_to_take_the_reopened_pad_next_turn() {
+    for started in [false, true] {
+        let (mut g, mut ai, plan, city, spy) = disrupted(false, Some(1.0));
+        if started {
+            g.cities.get_mut(&city).unwrap().queue = vec![Item::Repair {
+                repair: crate::name!("district"),
+                pos: (10, 8),
+            }];
+        }
+        ai.advanced_spies(&mut g, 0, &plan);
+        assert!(g.spies[&spy].mission.is_none());
+        assert!(!ai.spy_orders_until.contains_key(&spy));
+        g.turn += 1;
+        g.map.tiles.get_mut(&(10, 8)).unwrap().pillaged = false;
+        g.cities.get_mut(&city).unwrap().queue.clear();
+        g.board_written();
+        ai.advanced_spies(&mut g, 0, &plan);
+        let post = g.spies[&spy].mission.as_ref().unwrap();
+        assert_eq!(post.kind, "counterspy");
+        assert_eq!(post.target, (10, 8));
+    }
+}
+
+#[test]
+fn a_distant_post_stands_without_a_quick_repair_or_with_citywide_guard() {
+    for (turns, occupied, surveillance) in [
+        (None, false, false),
+        (Some(2.0), false, false),
+        (Some(1.0), true, false),
+        (Some(1.0), false, true),
+    ] {
+        let (mut g, mut ai, plan, city, spy) = disrupted(false, turns);
+        if occupied {
+            g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
+                unit: crate::name!("builder"),
+            }];
+        }
+        if surveillance {
+            g.spies
+                .get_mut(&spy)
+                .unwrap()
+                .promotions
+                .insert("surveillance".into());
+        }
+        ai.advanced_spies(&mut g, 0, &plan);
+        assert_eq!(g.spies[&spy].mission.as_ref().unwrap().target, (8, 8));
+    }
+}
+
 #[test]
 fn unguarded_spaceport_trains_one_counterspy_in_safe_non_pad_city() {
     let (mut g, ai, plan, cities, _) = board(&[]);
