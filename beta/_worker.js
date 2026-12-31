@@ -413,9 +413,13 @@ async function deployedFile(env, url, pathname) {
 
 /// Whether the visitor's browser reads brotli. Workers rewrites a request's
 /// own `Accept-Encoding`, so what the browser actually said comes from
-/// `request.cf`.
+/// `request.cf`. A request that said nothing has nothing there, and has
+/// brotli in the header all the same: it was sent the brotli copy, which the
+/// edge unpacked for it and kept so. An engine's difference went to every
+/// browser after it at 2,659 KB for 1,124 (2026-12-31).
 function readsBrotli(request) {
-  return /\bbr\b/.test(request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "");
+  const said = request.cf ? request.cf.clientAcceptEncoding : request.headers.get("Accept-Encoding");
+  return /\bbr\b/.test(said ?? "");
 }
 
 /// The harder-compressed copy of this file, if there is one and the browser

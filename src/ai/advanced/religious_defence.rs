@@ -147,23 +147,25 @@ impl AdvancedAi {
             if Some(religion) == own {
                 continue;
             }
-            let others: Vec<usize> = majors
-                .iter()
-                .copied()
-                .filter(|major| *major != founder && *major != pid)
-                .collect();
-            let dominated = others
-                .iter()
-                // The host's majority covers unseen rival cities; a native
-                // engine board falls back to the same strict-majority count.
-                .filter(|other| g.civ_follows_religion(**other, religion))
-                .count();
+            let (dominated, others) = self
+                .public_conversions_elsewhere(g, pid, founder, religion)
+                .unwrap_or_else(|| {
+                    let dominated = majors
+                        .iter()
+                        .filter(|&&other| {
+                            other != founder
+                                && other != pid
+                                && g.civ_follows_religion(other, religion)
+                        })
+                        .count();
+                    (dominated, majors.len().saturating_sub(2))
+                });
             let our_converted = our_cities
                 .iter()
                 .filter(|city| g.city_religion(&g.cities[city]) == Some(religion))
                 .count();
             let our_progress = (our_converted as f64 / our_cities.len() as f64 / 0.5).min(1.0);
-            let stake = (dominated as f64 + our_progress) / (others.len() as f64 + 1.0);
+            let stake = (dominated as f64 + our_progress) / (others as f64 + 1.0);
             if stake <= 0.0 {
                 continue;
             }
@@ -176,7 +178,7 @@ impl AdvancedAi {
                     religion: religion.to_string(),
                     founder,
                     dominated,
-                    others: others.len(),
+                    others,
                     our_cities: our_cities.len(),
                     our_converted,
                     stake,
@@ -216,20 +218,21 @@ impl AdvancedAi {
         usize::from(Self::religious_veto_spends(stakes))
     }
 
-    /// A non-founder's threat, with the gene: the shipped warning when it
-    /// fires, else the stakes faith when the veto is engaged. Never less
-    /// than the shipped answer.
+    /// In v2 the first local warning may be the very faith the last safe
+    /// Shrine can supply. Defend against the same leader the units target.
+    /// Keep the local warning below the threshold and v1's ordering.
     pub(super) fn religious_veto_threat(
         &self,
         g: &Game,
         pid: usize,
         shipped: Option<String>,
     ) -> Option<String> {
-        if !self.religious_veto_defence_on() || shipped.is_some() {
+        if shipped.is_some() && !self.veto_counterweight_enabled(g) {
             return shipped;
         }
         self.religious_veto_engaged(g, pid)
             .map(|stakes| stakes.religion)
+            .or(shipped)
     }
 
     /// How much a spreader's target list adds for an own city under the

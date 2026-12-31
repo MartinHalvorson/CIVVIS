@@ -128,6 +128,11 @@ impl Game {
                 yields.science +=
                     self.empire_wonder_effect(city.owner, crate::name!("empire_shrine_science"));
             }
+            // The league's Nuclear Program.
+            if *building == crate::name!("research_lab") {
+                yields.science +=
+                    self.tree_effect(city.owner, crate::name!("research_lab_science"));
+            }
             // BBG adds two building yield rows per Harbor tier. The
             // separate two Power per active building stays in power.rs.
             if self.base_ruleset.uses_bbg()

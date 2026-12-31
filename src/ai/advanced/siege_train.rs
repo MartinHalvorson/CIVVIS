@@ -3975,6 +3975,7 @@ impl AdvancedAi {
     /// [`SIEGE_AIR_RELIEVER_RADIUS`] of it is worth more. Pillage and distant
     /// unit strikes wait. `None` with the gene off, with no walled siege, or
     /// with none in this bomber's reach — the ordinary argmax then decides.
+    /// `sorties` are the bomber's, from `air_sorties`.
     ///
     /// `advanced_air_action` took the best-valued sortie in reach and never read
     /// the siege train: a strike on 400 walls read about 74 (plus 45 on the
@@ -3990,9 +3991,7 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
-        uid: u32,
-        legal: &[Action],
-        plan: &StrategicPlan,
+        sorties: &[(f64, Pos, &Action)],
     ) -> Option<Action> {
         if !self.bombers_open_the_siege_walls {
             return None;
@@ -4028,20 +4027,8 @@ impl AdvancedAi {
         let mut wall: Option<(f64, Pos, Action)> = None;
         let mut guard: Option<(f64, Pos, Action)> = None;
         let mut reliever: Option<(f64, Pos, Action)> = None;
-        for action in legal {
-            let (target, value, city_strike) = match action {
-                Action::AirStrike { unit, target } if *unit == uid => (
-                    *target,
-                    self.air_strike_value(g, pid, uid, *target, plan),
-                    true,
-                ),
-                Action::PriorityTarget { unit, target } if *unit == uid => (
-                    *target,
-                    self.priority_target_value(g, pid, uid, *target),
-                    false,
-                ),
-                _ => continue,
-            };
+        for &(value, target, action) in sorties {
+            let city_strike = matches!(action, Action::AirStrike { .. });
             if value <= 0.0 {
                 continue;
             }
@@ -4091,7 +4078,10 @@ impl AdvancedAi {
                 .and_then(|cid| g.cities.get(&cid))
                 .map(|city| city.name.clone())
                 .unwrap_or_default();
-            let kind = g.units[&uid].kind;
+            let kind = match wall_action {
+                Action::AirStrike { unit, .. } => g.units[&unit].kind.as_str(),
+                _ => "aircraft",
+            };
             think!(self.journal(), Military, Detail,
                 "Bombers open the walls of {name}";
                 "the {kind} strikes the besieged city for {wall_value:.0} rather than a pillage \

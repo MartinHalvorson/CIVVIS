@@ -6,11 +6,14 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { make } from "./engine_delta.mjs";
+import * as differences from "./engine_delta.mjs";
+import { STARTS, make, stretches } from "./engine_delta.mjs";
 import * as tool from "./engine_halves.mjs";
 import { Reader, counting, hinted, hints, leb, sections, text } from "../tools/engine_hints.mjs";
 
@@ -107,20 +110,24 @@ assert.deepEqual([[...wanted.calls], of(2, wanted)], [[2, 2, 2, 2, 0, 0, 0, 0], 
   assert.deepEqual([...readB().calls, ...readB().ran], ids.flatMap(() => [0, 0]));
 }
 
-// By which of the limits a stretch is wanted: by any world, and for a button
-// not before the last. A long game says only what it calls all the time, and
-// the same world in two memories which functions go by the memory.
+// By which of the limits a stretch is wanted: by any world, and for a panel not
+// by the first. A long game says only what it calls all the time, the same
+// world in two memories which functions go by the memory, and a press on the
+// clock which it runs more of than the openings.
 {
   const world = (...limits) => ({ again: null, marks: limits.map((ran) => ({ ran: Uint8Array.from(ran) })) });
   const { level, busy, restless } = tool.sorted([
     world([1, 0, 0, 0, 0], [1, 1, 0, 0, 0], [1, 1, 1, 0, 0]), world([0, 0, 1, 0, 0], [0, 0, 1, 0, 0], [0, 0, 1, 0, 0]),
-    { ...world([0, 0, 0, 1, 0], [0, 0, 0, 1, 0], [0, 0, 0, 1, 0]), pressed: true },
+    { ...world([0, 0, 0, 1, 0], [0, 0, 0, 1, 0], [0, 0, 0, 1, 0]), pressed: "panels" },
     { again: null, long: true, marks: [{}, {}, { calls: Uint32Array.of(tool.BUSY - 1, tool.BUSY, 0) }] },
   ], { first: [0, 2, 4, 5], begins: Array(5) });
-  assert.deepEqual([[...level], [...busy], [...restless]], [[0, 1, 0, 2, 3], [0, 1, 0], [0, 0, 0]]);
+  assert.deepEqual([[...level], [...busy], [...restless]], [[0, 1, 0, 1, 3], [0, 1, 0], [0, 0, 0]]);
   const twice = tool.sorted([{ ...world([1, 0, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]), again: 7 }, { ...world([1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]), again: 8 },
     { ...world([1, 0, 1, 0], [1, 0, 1, 1], [1, 0, 1, 1]), again: 7 }], { first: [0, 2, 4], begins: Array(4) });
   assert.deepEqual([...twice.restless], [0, 1], "by the first of the limits, and the same world only");
+  const pressed = tool.sorted([{ ...world([1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 1, 0], [1, 1, 1, 0, 1, 0]), pressed: "clock" },
+    world([1, 1, 0, 0, 0, 0], [1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0])], { first: [0, 2, 4, 6], begins: Array(6) });
+  assert.deepEqual([[...pressed.level], [...pressed.restless]], [[0, 0, 0, 3, 1, 3], [0, 1, 0]]);
 }
 // A short function goes with the first part that calls it, and what that one
 // calls with it. What is called through the table is not seen.
@@ -503,6 +510,56 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.ok(!one.fetched.some(([name]) => name === "engine.wasm"));
 }
 
+// A browser that holds an older engine, whole or in parts, plays on this one's
+// first part made of it, and goes on with all the rest in one.
+const elder = engineWith({ ...FUNCTIONS, unused: [0, Array(40).fill(1)], common: [1, [...FUNCTIONS.common[1].slice(0, -3), 0x01, ...ANSWER]] });
+const back = tool.comesBack(engine, has), [toFirst, toSecond] = back.from(elder, stretches(make(elder, ENGINE)));
+{
+  const apply = (before, sent) => vm.runInNewContext(`${/function applyEngineDelta[^]*?\n}\n/.exec(WORKER)[0]}; applyEngineDelta`)(before, sent);
+  assert.deepEqual(Buffer.from(back.first), Buffer.from(first), "the first part is the one a first visit has");
+  assert.deepEqual(Buffer.from(apply(elder, toFirst)), Buffer.from(first));
+  assert.deepEqual(Buffer.from(apply(Buffer.concat([elder, first]), toSecond)), Buffer.from(back.second));
+  assert.deepEqual(Buffer.from(whole(back.first, back.second)), Buffer.from(ENGINE), "the two are the engine");
+  assert.ok(toFirst.length < first.length && toSecond.length < back.second.length);
+
+  const start = (more = {}) => ({ parts: ["to-first", "to-second"], bytes: [toFirst.length, toSecond.length], turns: [30], held: false,
+    versions: [first, back.second].map(sha256), from: "elder.wasm", ...more });
+  const zip = (bytes) => new Uint8Array(zlib.gzipSync(bytes));
+  const olderEngine = tool.engineOf(elder), elders = tool.halved(olderEngine, new Uint8Array(8), new Uint8Array(olderEngine.begins.length).fill(1)).files;
+  for (const [held, more, pack] of [[{ "elder.wasm": elder }, {}, (one) => one], [{ a: elders[0], b: elders[1] }, { from: ["a", "b"] }, zip]]) {
+    const rest = later(), one = thread({ "to-first": pack(toFirst), "to-second": rest.promise }, held);
+    one.say({ engineFrom: { held: more.from ?? "elder.wasm", delta: "whole.bin" } });
+    one.say({ engineHalves: parts({ start: start(more) }) });
+    assert.deepEqual([await one.answer(), await one.after(29)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    const next = one.after(30);
+    assert.equal(await settled(next), "waiting", "a turn the first part was not made for");
+    rest.done(pack(toSecond));
+    assert.deepEqual([await next, await one.answer(LONG)], [{ k: "C", n: 3 }, { k: "R", n: 4 }]);
+    assert.deepEqual(one.told.filter((told) => told.held), [{ behind: true, attempt: 0, held: true, patched: true }]);
+    assert.deepEqual(one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name), ["to-first", "to-second"]);
+    // A copy of it plays on.
+    const { answer: { module, memory } } = await one.post({ fork: "leave" }), copy = thread({});
+    assert.ok((await copy.post({ fork: "adopt", module, memory })).ok);
+    assert.deepEqual(await copy.answer(LONG), { k: "R", n: 5 });
+  }
+  // The older engine is in the cache no more, or the difference is another's:
+  // the parts a first visit takes. The second is: the whole engine.
+  for (const [sends, held, more] of [[{}, {}, {}], [{ "to-first": 404 }, null, {}], [{ "to-first": toSecond }, null, {}],
+    [{}, null, { versions: ["00", "00"] }]]) {
+    const one = thread({ "to-first": toFirst, "to-second": toSecond, "first.wasm": first, "second.wasm": second, ...sends }, held ?? { "elder.wasm": elder });
+    one.say({ engineHalves: parts({ start: start(more) }) });
+    assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    assert.ok(one.told.some((told) => told.unpatched) && !one.told.some((told) => told.patched));
+    assert.deepEqual(one.told.filter((told) => told.held), [{ behind: true, attempt: 0, held: true }]);
+  }
+  for (const [sent, versions] of [[404, start().versions], [toSecond, [start().versions[0], "00"]]]) {
+    const one = thread({ "to-first": toFirst, "to-second": sent, "engine.wasm": ENGINE }, { "elder.wasm": elder });
+    one.say({ engineHalves: parts({ start: start({ versions }) }) });
+    assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    assert.ok(one.told.some((told) => told.behind && told.whole && told.held));
+  }
+}
+
 // ------------------------------------------------------------------- publishing
 
 {
@@ -528,6 +585,49 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     assert.deepEqual(table.bytes, sent.map((bytes) => bytes.length));
     assert.deepEqual(Buffer.from(whole(...sent)), Buffer.from(ENGINE));
     assert.deepEqual(read("civvis.wasm"), Buffer.from(ENGINE), "the engine itself is as it was");
+    // What the first part has is left for engine_delta.mjs, on a page that
+    // knows what that makes of it.
+    const left = path.join(lane, tool.FOLDER, tool.STRETCHES);
+    assert.ok(!fs.existsSync(left));
+    fs.writeFileSync(path.join(lane, "shim.js"), `${shim}  ${STARTS}\n`);
+    await tool.publish(lane, { worlds: [world, { ...world, seed: 2 }] });
+    assert.deepEqual(Buffer.from(tool.comesBack(engine, new Uint8Array(fs.readFileSync(left))).first), Buffer.from(sent[0]));
+    // That step, against a site that serves the older engine: the lane has the
+    // two differences beside the whole one, and nothing left over.
+    const server = http.createServer((request, response) => {
+      response.writeHead(200, { "Content-Type": request.url === "/civvis.wasm" ? "application/wasm" : "text/html" });
+      response.end(request.url === "/civvis.wasm" ? elder : "<!doctype html>");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const site = new URL(`http://127.0.0.1:${server.address().port}/`), ready = read("shim.js").toString("utf8") + `  ${differences.PLACEHOLDER}\n`;
+      const kept = fs.readFileSync(left);
+      for (const [ceiling, page, starts] of [[Infinity, ready, 1], [Infinity, ready.replace(STARTS, ""), 0], [Infinity, ready, null], [100, ready, 0]]) {
+        if (starts === null) fs.rmSync(left, { force: true }); else fs.writeFileSync(left, kept);
+        fs.writeFileSync(path.join(lane, "shim.js"), page);
+        const said = [];
+        await differences.publish(lane, site, { ceiling, say: (line) => said.push(line) });
+        assert.ok(!fs.existsSync(left), "nothing is left for the site");
+        const shim_ = read("shim.js").toString("utf8"), told = /const ENGINE_STARTS = (.*);/.exec(shim_);
+        const files = fs.existsSync(path.join(lane, differences.FOLDER)) ? fs.readdirSync(path.join(lane, differences.FOLDER)) : [], id = sha256(elder).slice(0, 16);
+        assert.equal(files.filter((name) => /\.(?:first|second)\.bin\.gz$/.test(name)).length, starts ? 2 : 0, said.join("\n"));
+        if (!starts) { assert.ok(!told || told[1] === "null", said.join("\n")); continue; }
+        const table = JSON.parse(told[1]), { parts: names, bytes } = table.from[sha256(elder)];
+        assert.deepEqual([table.turns, table.versions, Object.keys(table.from)], [[tool.LIMITS[0]], [sha256(sent[0]), sha256(tool.comesBack(engine, new Uint8Array(kept)).second)], [sha256(elder)]]);
+        const packed = names.map((address, at) => {
+          const [, name, version] = /^assets\/engine-deltas\/(.*)\?v=([0-9a-f]{16})$/.exec(address), file = fs.readFileSync(path.join(lane, differences.FOLDER, name));
+          assert.deepEqual([name, sha256(file).slice(0, 16)], [`${id}.${["first", "second"][at]}.bin.gz`, version]);
+          return file;
+        });
+        assert.deepEqual(packed.map((file) => zlib.gunzipSync(file).length), bytes);
+        assert.ok(shim_.includes(sha256(elder)) && /ENGINE_DELTAS = \{"/.test(shim_), "beside the whole difference");
+        // A page is given them, and plays.
+        const one = thread({ [names[0].split("?")[0]]: packed[0], [names[1].split("?")[0]]: packed[1] }, { "elder.wasm": elder });
+        one.say({ engineHalves: parts({ start: { parts: names, bytes, turns: table.turns, versions: table.versions, held: false, from: "elder.wasm" } }) });
+        assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+        assert.ok(one.told.some((told_) => told_.patched) && !one.told.some((told_) => told_.unpatched));
+      }
+    } finally { server.close(); }
 
     // Two publishes of the same opening. Worker threads read the bank just as
     // they do on the site. The small engine answers without advancing a turn.

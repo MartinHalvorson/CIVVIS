@@ -67,7 +67,7 @@ class Memory(unittest.TestCase):
         assert(b[word]==42 and a[word]~=42)
         -- A scheduler hears of it first, each time the array has to double.
         local c,told=M.new(),0
-        c.yield=function(large) assert(large==true); told=told+1; assert(c.size==1 or c.size==264) end
+        c.yield=function(large) assert(large=="large"); told=told+1; assert(c.size==1 or c.size==264) end
         assert(M.grow(c,0)==1 and M.grow(c,512)==4294967295 and told==0)
         assert(M.grow(c,263)==1 and told==9 and M.grow(c,1)==264 and told==9)
         """
@@ -108,7 +108,7 @@ class Memory(unittest.TestCase):
             local first=made and 164 or 128
             m.yield=function(big)
                 ticks=ticks+1
-                if big then large=large+1 assert(m.size<=first or m.size<=256) end
+                if big=="large" then large=large+1 assert(m.size<=first or m.size<=256) end
             end
             local told=0
             for _,to in ipairs({120,130,170,200,250,254,270,280,300}) do
@@ -144,21 +144,20 @@ class Memory(unittest.TestCase):
         """ + memory.read_text(encoding="utf-8") + """
             M.step=function() end
             local m=M.new()
-            for _,n in ipairs({4095,8191,8192,8193,12287,12288,12289,20000}) do
+            for _,n in ipairs({4095,8193,32767,32768,32769,40000}) do
                 for _,by in ipairs({{0,60000},{60000,0},{0,3},{3,0},{5,5}}) do
                     for rest=0,3 do
                         local d,s=by[1],by[2]
                         for i=0,100000 do m[i]=(i*2654435761)%4294967296 end
                         local bytes=4*n+rest
                         local want,before=M.read(m,4*s,bytes),M.read(m,4*d+bytes,4)
-                        local steps,most=0,0
-                        M.step=function(seat,words)
-                            assert(seat==m)
-                            steps,most=steps+1,math.max(most,words)
-                        end
+                        local stops=0
+                        m.yield=function(why) assert(why==true) stops=stops+1 end
                         M.copy(m,4*d,4*s,bytes)
-                        assert(steps>=math.floor(n/8192) and steps>0 and most<=4096)
-                        M.step=function() end
+                        m.yield=nil
+                        -- Onto its own later bytes, a slice with a rest goes the slow way.
+                        local slow=rest>0 and d>s and d<s+n
+                        assert(stops==(n>32768 and not slow and 1 or 0))
                         assert(M.read(m,4*d,bytes)==want and M.read(m,4*d+bytes,4)==before)
                         assert(d==0 or m[d-1]==((d-1)*2654435761)%4294967296)
                     end
@@ -181,7 +180,7 @@ class Memory(unittest.TestCase):
         -- Standard Lua cannot return so many values at once.
         assert(M.exact(20000)==nil)
         local ticks,large=0,0
-        local function tick(big) ticks=ticks+1 if big then large=large+1 end end
+        local function tick(big) ticks=ticks+1 if big=="large" then large=large+1 end end
         M.init(131000,"abcdef")
         local plain=M.new(tick)
         assert(plain.room==nil and M.fit(plain,tick)==plain)

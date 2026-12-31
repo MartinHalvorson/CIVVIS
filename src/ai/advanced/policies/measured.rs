@@ -16,7 +16,8 @@
 
 use super::deck::{plan_cards, Deck, Outlook};
 use super::*;
-use crate::ai::{measured_worth, DECK_GROWTH_FOOD_SHARE};
+use crate::ai::{CardPrices, DECK_GROWTH_FOOD_SHARE};
+use std::cell::RefCell;
 
 /// The plan's own yield counts double, and what a treasury holds for less.
 const OWN_YIELD: f64 = 2.0;
@@ -25,6 +26,36 @@ const FAITH: f64 = 0.4;
 /// A point of Influence a turn, in yields. The base review leaves it at nothing, which
 /// would let any yield at all outdo Gunboat Diplomacy.
 const INFLUENCE: f64 = 1.5;
+
+/// What some cards are worth beside the deck held when they were listed. A review lists
+/// some fourteen and compares six, so each is priced when it is first compared.
+#[derive(Default)]
+pub(super) struct Worths {
+    known: RefCell<BTreeMap<Name, f64>>,
+    prices: Option<Box<RefCell<CardPrices>>>,
+}
+
+impl Worths {
+    /// `None` for a card that was not listed.
+    pub(super) fn get(&self, card: Name) -> Option<f64> {
+        if let Some(worth) = self.known.borrow().get(&card) {
+            return Some(*worth);
+        }
+        let worth = self.prices.as_ref()?.borrow_mut().price(card)?;
+        self.known.borrow_mut().insert(card, worth);
+        Some(worth)
+    }
+
+    /// Says what `card` is worth, whatever it would be priced at.
+    pub(super) fn set(&mut self, card: Name, worth: f64) {
+        self.known.get_mut().insert(card, worth);
+    }
+
+    /// Whether no card was listed.
+    pub(super) fn is_empty(&self) -> bool {
+        self.prices.is_none()
+    }
+}
 
 impl AdvancedAi {
     /// Measures the cards that `outearns_the_claim` compares.
@@ -54,7 +85,7 @@ impl AdvancedAi {
         g: &mut Game,
         now: &Outlook,
         cards: &[Name],
-    ) -> BTreeMap<Name, f64> {
+    ) -> Worths {
         let mut worth = self.base.w.clone();
         if self.base.deck_prices_growth {
             worth.pol_growth = worth.pol_food * DECK_GROWTH_FOOD_SHARE;
@@ -74,9 +105,11 @@ impl AdvancedAi {
         }
         // Upkeep counts, or a discount on it would measure as nothing.
         let player_income = self.base.deck_reads_player_income;
-        measured_worth(g, now.pid, &worth, true, player_income, cards)
-            .into_iter()
-            .collect()
+        let prices = CardPrices::of(g, now.pid, worth, true, player_income, cards);
+        Worths {
+            known: RefCell::default(),
+            prices: Some(Box::new(RefCell::new(prices))),
+        }
     }
 
     /// Whether the seated card is worth more than the plan's card that asks for its seat. A
@@ -89,11 +122,9 @@ impl AdvancedAi {
         current: Name,
     ) -> bool {
         let measured = deck.measured_for(current);
-        let Some(worth) = measured.get(&current) else {
-            return false;
-        };
         let legacy_claim = current == "gov_classical_republic" && deck.wants(card);
-        if deck.protected.contains(current.as_str())
+        if measured.is_empty()
+            || deck.protected.contains(current.as_str())
             || (!legacy_claim && !plan_cards(now.objective).contains(&card))
             || card.starts_with("future_")
             || card == "integrated_space_cell"
@@ -105,8 +136,10 @@ impl AdvancedAi {
         {
             return false;
         }
-        let asking = measured.get(&Name::new(card)).copied();
-        *worth > asking.unwrap_or(0.0)
+        let Some(worth) = measured.get(current) else {
+            return false;
+        };
+        worth > measured.get(Name::new(card)).unwrap_or(0.0)
     }
 }
 

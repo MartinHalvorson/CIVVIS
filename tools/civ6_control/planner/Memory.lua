@@ -114,7 +114,7 @@ do
         if size+24>first then first = size+24 end      -- for the seats to come
         if not m.room or m.room>=(size+8)*page then return m end
         -- The new table comes in one go as well (`M.grow`).
-        if tick then tick(true) end
+        if tick then tick("large") end
         local t = M.exact((size+24)*page)
         if not t then return m end
         t.size, t.limit, t.fuel, t.yield = size, m.limit, 1024, tick
@@ -195,7 +195,7 @@ do
             local wide = page
             while wide<=edge do wide = 2*wide end
             m.edge = wide
-            m.yield(true)
+            m.yield("large")
             -- The first few still find a free slot beside the array.
             for i=edge,edge+63 do m[i] = 0 end
         end
@@ -356,59 +356,70 @@ do
         until j>stop
         for i=j,last-1 do m[i]=m[i+k] end
     end
-    -- 1.3 MB take 3 ms on a fast computer, so stop every 16 KB on the way.
-    local function long(m,j,last,k)
-        while last-j>8192 do
-            if words then
-                bulk(m,j,j+4096,k)
+    -- A late board can span several MiB. Check the draw deadline every
+    -- 128 KiB, in memmove order, leaving the usual fuel charge to M.copy.
+    local function blocks(m,j,last,k,back)
+        while true do
+            local n=last-j
+            if n>32768 then n=32768 end
+            if back then
+                for i=last-1,last-n,-1 do m[i]=m[i+k] end
+                last=last-n
             else
-                for i=j,j+4095 do m[i]=m[i+k] end
+                if words and n>=32 then
+                    bulk(m,j,j+n,k)
+                else
+                    for i=j,j+n-1 do m[i]=m[i+k] end
+                end
+                j=j+n
             end
-            j=j+4096
-            M.step(m,4096)
+            if j==last then return end
+            if m.yield then m.yield(true) end
         end
-        if words then return bulk(m,j,last,k) end
-        for i=j,last-1 do m[i]=m[i+k] end
     end
     function M.copy(m,d,s,n)
         local end_d, end_s, limit = d+n, s+n, m.limit
         if end_d>limit or end_s>limit then trap() end
-        local alignment, rest = d%4+s%4, n%4
-        if alignment+rest==0 then
-            -- Read a whole word before storing it, even for overlapping slices.
-            local k = (s-d)/4
-            if d>s and d<end_s then
-                local first, last = d/4, end_d/4-1
-                while last-first>8192 do
-                    for j=last,last-4095,-1 do m[j]=m[j+k] end
-                    last = last-4096
-                    M.step(m,4096)
+        if d%4+s%4==0 then
+            local rest=n%4
+            if rest==0 then
+                -- Read a whole word before storing it, even for overlapping slices.
+                local k = (s-d)/4
+                if n>=128 then
+                    if n<=131072 and words and (d<=s or d>=end_s) then
+                        bulk(m,d/4,end_d/4,k)
+                    else
+                        blocks(m,d/4,end_d/4,k,d>s and d<end_s)
+                    end
+                    if n>=256 then M.step(m,n/4) end
+                elseif d>s and d<end_s then
+                    for j=end_d/4-1,d/4,-1 do m[j]=m[j+k] end
+                else
+                    for j=d/4,end_d/4-1 do m[j]=m[j+k] end
                 end
-                for j=last,first,-1 do m[j]=m[j+k] end
-            elseif n>=128 then
-                long(m,d/4,end_d/4,k)
-            else
-                for j=d/4,end_d/4-1 do m[j]=m[j+k] end
+                return
+            elseif d<=s or d>=end_s then
+                -- A forward move starting on word boundaries has one partial
+                -- word left. Copy its low bytes together, keeping the high bytes.
+                local k = (s-d)/4
+                local last = (end_d-rest)/4
+                if n>131072 then
+                    blocks(m,d/4,last,k,false)
+                else
+                    for j=d/4,last-1 do m[j]=m[j+k] end
+                end
+                local high, u = shift[rest], m[last]
+                m[last] = u-u%high+m[last+k]%high
+                return
             end
-            if n>=256 then M.step(m,math.min(n/4,4096)) end
-        elseif d>s and d<end_s then
+        end
+        if d>s and d<end_s then
             while n>=4 do
                 n=n-4
                 store32(m,d+n,load32(m,s+n))
                 if n%4096<4 then M.step(m,1024) end
             end
             for i=n-1,0,-1 do store8(m,d+i,load8(m,s+i)) end
-        elseif alignment==0 then
-            -- A forward move starting on word boundaries has one partial
-            -- word left. Copy its low bytes together, keeping the high bytes.
-            local k = (s-d)/4
-            local last = (end_d-rest)/4
-            if n>=128 then long(m,d/4,last,k) else
-                for j=d/4,last-1 do m[j]=m[j+k] end
-            end
-            local high, u = shift[rest], m[last]
-            m[last] = u-u%high+m[last+k]%high
-            if n>=256 then M.step(m,math.min((n-rest)/4,4096)) end
         else
             -- Finish each block before yielding, even when a partial
             -- word straddles the checkpoint.

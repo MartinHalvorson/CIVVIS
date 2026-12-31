@@ -31,6 +31,8 @@ import subprocess
 import sys
 import time
 import unicodedata
+import zlib
+from bisect import bisect_left
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -41,6 +43,9 @@ HOME = Path.home() / "civvis-civ6-runs"
 FPS, MBPS = 30, 8
 #: A wait longer than this many seconds is cut down to it.
 KEEP = 4.0
+#: "Please wait" covers the game from 0.2 s after a player's turn ends to 0.1 s after the next one's
+#: begins. What stays of it: up to this long after the end, and from this long before the begin.
+COVER = 0.4, 0.2
 #: Boards closer together than this many seconds are one picture.
 NEAR = 1.5
 #: Longest time to keep after a victory, and the default when the log does not say.
@@ -101,6 +106,64 @@ def lively(moments: list[float], keep: float = KEEP) -> list[tuple[float, float]
     return [(a, b) for a, b in spans if b > a]
 
 
+def handovers(run: Path, until: float) -> list[tuple[float, float]]:
+    """Where "Please wait" can be cut: between the end of one player's turn and the next one's begin."""
+    covers, ended = [], None
+    for e in rows(run / "events.jsonl", "watch_seat_turn", "watch_seat_begin"):
+        at = wall(e)
+        if at >= until:
+            break
+        if e["kind"] == "watch_seat_turn":
+            ended = at
+        elif ended is not None:
+            if at - ended > sum(COVER):
+                covers.append((ended + COVER[0], at - COVER[1]))
+            ended = None
+    return covers
+
+
+def waiting_frames(films, times: list[float]) -> set[float]:
+    """Check the actual source at each disputed time, never the next available picture."""
+    covered = set()
+    for start, end, path in films:
+        here = times[bisect_left(times, start):bisect_left(times, end)]
+        if not here:
+            continue
+        try:
+            raw = subprocess.check_output([str(mixer()), "--waiting", str(path)],
+                                          input=json.dumps([at - start for at in here]).encode(),
+                                          timeout=60 + len(here))
+            found = json.loads(raw)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            say("Keeping unconfirmed handovers", error)
+            continue
+        if isinstance(found, list) and len(found) == len(here) and all(type(v) is bool for v in found):
+            covered.update(at for at, hidden in zip(here, found) if hidden)
+    return covered
+
+
+def quiet_handovers(covers, busy, effects, films):
+    """Keep all orders. A delayed result can be cut only under the game's own waiting screen."""
+    markers = sorted(busy)
+    hits = sorted(set(effects))
+    candidates = {}
+    for left, right in covers:
+        if bisect_left(markers, left) == bisect_left(markers, right):
+            candidates[left, right] = hits[bisect_left(hits, left):bisect_left(hits, right)]
+    # No screen evidence in a recording gap or at an ambiguous overlap.
+    times = {at for group in candidates.values() for at in group
+             if sum(start <= at < end for start, end, _ in films) == 1}
+    hidden = waiting_frames(films, sorted(times))
+    return {gap: group for gap, group in candidates.items() if all(at in hidden for at in group)}
+
+
+def without(spans: list[tuple[float, float]], covers: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The spans less the covers."""
+    for left, right in covers:
+        spans = [part for a, b in spans for part in ((a, min(b, left)), (max(a, right), b)) if part[1] > part[0]]
+    return spans
+
+
 def taken_over(begins: list[tuple[float, int]], first_turn: int) -> float:
     """When a run played a turn its successor plays again: that turn and the rest are the successor's."""
     return min((at for at, turn in begins if turn >= first_turn), default=float("inf"))
@@ -138,17 +201,25 @@ def camera_changes(gaps, actions):
     return changes
 
 
-def brief_holds(gaps, actions):
-    """Keep the full-size film during a short hold. Put affected orders in the news for four seconds."""
+def brief_holds(gaps, actions, camera_log=None):
+    """Show brief interruptions and the last hard-to-read orders in the news for four seconds."""
+    # The large order list ends as soon as the picture returns. Reuse its
+    # actual end times (including merged interruptions) without delaying play.
+    resume, carry = None, {}
+    for at, group in sorted((camera_log or {}).items(), reverse=True):
+        if group is None:
+            resume = at
+        elif group and resume is not None and resume - at < 2:
+            carry[at] = resume
     holds = iter(sorted((a, b) for a, b in gaps if b - a < 5))
     current = next(holds, None)
     recent, changes = [], {}
     for at, event in sorted(actions, key=lambda row: row[0]):
         while current and at >= current[1]:
             current = next(holds, None)
-        if current is None:
-            break
-        if at < current[0]:
+        if at in carry:
+            at = carry[at]
+        elif current is None or at < current[0]:
             continue
         if recent and at > last + 4:
             changes[last + 4] = None
@@ -179,8 +250,9 @@ def camera(runs, films, spans):
                 held.extend((start + a, start + b) for a, b in json.loads(stills))
         gaps.extend(missing)
         frozen.extend(held)
-        changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept))
-        brief.update(brief_holds(missing, kept))
+        log = camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept)
+        changes.update(log)
+        brief.update(brief_holds(missing, kept, log))
     return gaps, frozen, changes, brief
 
 
@@ -353,6 +425,12 @@ class Colours:
         return self.given[player]
 
 
+# The film can be rendered from a small bundle without the game's rule files.
+# test_series_video checks these counts against data/techs.json and data/civics.json.
+GS_TREES = 77, 61
+RHAI_V5 = "7c2356d0-dec0-476d-9e7b-02d697dde6b2"  # AI only, tools/civ6_control/rival_mods.py
+
+
 class Board:
     """The five seats' journals put together, one board at a time."""
 
@@ -380,14 +458,18 @@ class Board:
         self.took: dict[int, int] = {}                          # player -> the turn it last took a city, whose wonders it did not build
         self.at, self.turn, self.width = 0.0, 0, 0
         self.tech_total = self.civic_total = 0
+        self.standard_trees: bool | None = None
 
     def introduce(self, event: dict) -> None:
         """Names are known from the start here; what a player does is shown once a seat has met it."""
-        # The host reveals the end of the tree late. Keep the scale fixed
-        # across the movie without sharing a player's discoveries in advance.
+        # The last era starts hidden and often never opens before the game
+        # ends. Keep the largest observed trees as a fallback for other rules.
         self.tech_total = max(self.tech_total, len(event.get("research_tree") or []))
         self.civic_total = max(self.civic_total, len(event.get("civic_tree") or []))
         if event["kind"] == "seat":
+            standard = (event.get("ruleset") == "RULESET_EXPANSION_2" and event.get("modes") == []
+                        and event.get("rival_mods") in ([], [RHAI_V5]))
+            self.standard_trees = self.standard_trees is not False and standard
             self.who[event["local_player"]] = (event.get("leader") or "", event.get("civ") or "")
         for rival in event.get("rivals") or []:
             self.who.setdefault(rival["player"], (rival.get("leader") or "", rival.get("civ") or ""))
@@ -433,12 +515,15 @@ class Board:
 
     def look(self, seat: int, event: dict) -> None:
         self.turn = max(self.turn, event.get("turn") or 0)
+        previous = self.state.get(seat, {})
+        followed = (event.get("turn") == self.turn and previous.get("cities") is not None
+                    and previous.get("turn") in (self.turn - 1, self.turn))
         self.state[seat] = event
         own = {(c["x"], c["y"]) for c in event.get("cities") or []}
         for at in [at for at, town in self.towns.items() if town["o"] == seat and at not in own]:
             self.lost[at] = self.towns.pop(at)
         for city in event.get("cities") or []:
-            self.town(seat, city)
+            self.town(seat, city, followed=followed)
         for rival in event.get("rivals") or []:
             player = rival["player"]
             if player not in self.table.seats:
@@ -483,7 +568,7 @@ class Board:
                 self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}", a, b)
         self.wars = wars
 
-    def town(self, owner: int, city: dict) -> None:
+    def town(self, owner: int, city: dict, *, followed: bool = False) -> None:
         at = (city["x"], city["y"])
         had = self.towns.get(at) or self.lost.pop(at, None)
         self.towns[at] = {"x": at[0], "y": at[1], "o": owner, "name": city.get("name") or "", "pop": city.get("pop") or 0,
@@ -492,7 +577,11 @@ class Board:
         major = owner < self.table.count
         if had is None:
             if self.turn > 1 and major and not city.get("capital") and (city.get("pop") or 9) <= 2:
-                self.tell("city", f"{self.civ(owner)} founds {city.get('name')}", owner)
+                # Rival lists show only cities in view. Hamamatsu appeared on
+                # turn 123 in Series 5 Game 11 after producing since turn 96.
+                name, civ = city.get("name"), self.civ(owner)
+                founded = followed and city.get("original_owner") == owner
+                self.tell("city", f"{civ} founds {name}" if founded else f"{name} spotted ({civ})", owner)
         elif had["o"] != owner and not had.get("told"):
             name, loser = city.get("name"), self.civ(had["o"])
             if major:
@@ -598,9 +687,11 @@ class Board:
                 for state in self.state.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
                 if owner["player"] not in self.table.seats for u in owner.get("units") or []}
         era = max([state.get("world_era") or 0 for state in self.state.values()] or [0])
+        full = self.standard_trees is True and self.tech_total <= GS_TREES[0] and self.civic_total <= GS_TREES[1]
+        techs, civics = GS_TREES if full else (self.tech_total, self.civic_total)
         return {"turn": self.turn, "max": self.table.turns, "era": f"{ERAS[min(era, len(ERAS) - 1)]} Era", "width": self.width, "plots": plots,
                 "cityTotal": None, "diplomatic": not self.table.no_diplomacy,
-                "techTotal": self.tech_total, "civicTotal": self.civic_total,
+                "techTotal": techs, "civicTotal": civics, "fullTrees": full,
                 "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "over": None,
                 "rows": table, "units": units + list(seen.values()), "cities": [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values()],
                 "colors": {**{p: minor for p in self.minors}, **{r["id"]: r["colors"] for r in table}}}
@@ -620,10 +711,10 @@ def boards(events: list[tuple[float, int, dict]]):
         yield since, batch
 
 
-def read(table: Table, tags: list[str], runs: list[Path]):
+def timeline(table: Table, tags: list[str], runs: list[Path]):
     """The seats' boards in order, and the stretches to show: each run up to the turn its successor plays again."""
     begins = {tag: [(wall(e), e["turn"]) for e in rows(run / "events.jsonl", "watch_seat_begin")] for tag, run in zip(tags, runs)}
-    events, spans = [], []
+    events, spans, pending = [], [], {}
     for i, (tag, run) in enumerate(zip(tags, runs)):
         later = [turn for after in tags[i + 1:] for _, turn in begins[after][:1]]
         until = min((taken_over(begins[tag], turn) for turn in later), default=float("inf"))
@@ -646,16 +737,40 @@ def read(table: Table, tags: list[str], runs: list[Path]):
                     effects.append(at)                              # edit timing only, never part of a board
                 else:
                     events.append((at, seat, e))
+        proposed = handovers(run, min(until, table.won["at"]) if ends_here else until)
+        pending[tag] = proposed, busy, effects
         if effects:
             # If the recording ends mid-turn, keep the last move through
             # its aftermath, stopping where a continuation takes over.
             last = min(until, max(effects) + KEEP / 2)
             if last > max(busy, default=0):
                 busy.append(last)
-            busy.extend(effects)
-        spans += lively(busy)
+        spans += lively(busy + effects)
         events += [(wall(e), -1, e) for e in rows(run / "events.jsonl", "defeat") if wall(e) < until]
-    return sorted(events, key=lambda row: row[0]), spans
+    return sorted(events, key=lambda row: row[0]), spans, pending
+
+
+def trim_handovers(spans, pending, films, changes, brief):
+    """Leave the order list and the four-second notices time to be read before cutting."""
+    # The last two seconds of a hold feed brief_holds. A handover must
+    # not turn an earlier order into another last-second flash.
+    reading = [(at, at + seconds + 1 / FPS) for log, seconds in ((changes, 2), (brief, 4))
+               for at, group in log.items() if group]
+    waiting = {}
+    cuts = []
+    for tag, (proposed, busy, effects) in pending.items():
+        free = [(a, b) for a, b in proposed if not any(t < b and a < end for t, end in reading)]
+        covers = quiet_handovers(free, busy, effects, films.get(tag, []))
+        # The full edit's audit can distinguish verified loading screens from lost action.
+        waiting[tag] = [{"start": a, "end": b, "times": times} for (a, b), times in covers.items() if times]
+        cuts.extend(covers)
+    return without(spans, cuts), waiting
+
+
+def read(table: Table, tags: list[str], runs: list[Path]):
+    """Journal-only inspection. Without a film, keep every handover that has activity."""
+    events, spans, pending = timeline(table, tags, runs)
+    return events, trim_handovers(spans, pending, {}, {}, {})[0]
 
 
 #: The recap comes at these turns. The highlights use the same ones.
@@ -1189,6 +1304,40 @@ class Page:
         self.chrome.close()
 
 
+class Highlights:
+    """Keep board states until the end of the game tells us which clips to draw."""
+
+    def __init__(self):
+        self.shots = []
+
+    def add(self, shot: dict, path: Path) -> None:
+        # Freeze this instant. A later turn can change a town or a player's stats in place.
+        self.shots.append((path, zlib.compress(json.dumps(shot).encode(), 1)))
+
+    def paint(self, play: list[dict]) -> None:
+        wanted = {picture for piece in play for _, picture, *_ in piece["panels"]}
+        page = Page()
+        try:
+            # series_board.html carries the map and its width between calls to draw.
+            # Replay the latest change to each tile, including those in skipped turns.
+            updates, width = {}, 0
+            for path, data in self.shots:
+                if not wanted:
+                    break
+                shot = json.loads(zlib.decompress(data))
+                width = shot.get("width") or width
+                for plot in shot["plots"]:
+                    updates[plot["x"], plot["y"]] = plot
+                if str(path) in wanted:
+                    page.draw({**shot, "plots": list(updates.values()), "width": width}, path)
+                    wanted.remove(str(path))
+                    updates.clear()
+            if wanted:
+                raise ValueError(f"missing highlight panel {min(wanted)}")
+        finally:
+            page.close()
+
+
 def films_of(folder: Path) -> list[tuple[float, float, Path]]:
     """(first frame, last frame, file) of each film that was closed properly, in wall time."""
     found = []
@@ -1501,12 +1650,14 @@ def chaptered(marks: list[tuple[float, str]], first: list[tuple[float, str]]) ->
     return chapters
 
 
-def mix(work: Path, made: list[dict], video: Path, mbps: float, *, one_copy: bool = False) -> dict:
+def mix(work: Path, made: list[dict], video: Path, mbps: float, *, one_copy: bool = False, waiting=None) -> dict:
     """The pieces as one file at `video`."""
     length = sum(piece["to"] - piece["from"] for piece in made)
     partial = work / "video.mp4"
     plan = work / ("plan.json" if mbps == MBPS else "plan-highlights.json")
     spec = {"out": str(partial), "fps": FPS, "mbps": mbps, "pieces": made}
+    if waiting and any(waiting.values()):
+        spec["waiting"] = waiting
     if one_copy:
         if __package__:
             from .series_faststart import finish
@@ -1634,7 +1785,7 @@ def main() -> int:
         raise SystemExit(f"no film of {tags[0]} under {args.films}")
     say(title)
 
-    events, spans = read(table, tags, runs)
+    events, spans, pending = timeline(table, tags, runs)
     for _, _, event in events:
         board.introduce(event)
     game_roster(board, runs[0] / "game-logs")
@@ -1644,6 +1795,7 @@ def main() -> int:
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
 
     gaps, frozen, changes, brief = camera(runs, films, spans)
+    spans, covered_times = trim_handovers(spans, pending, films, changes, brief)
     interruptions = sorted({order["turn"] for group in (changes, brief) for at, log in group.items()
                             if log and at <= spans[-1][1] for order in log})
     if interruptions:
@@ -1688,12 +1840,17 @@ def main() -> int:
     steps, panels, first_at, began = dict(boards(events)), [], {}, time.time()
     hold_turns = {}
     moments = sorted(steps.keys() | changes.keys() | brief.keys() | turns.keys() | rounds)
-    page = Page()
+    selected = Highlights() if args.only == "highlights" else None
+    page = None if selected else Page()
     try:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
             # The current turn can include rows written after this picture.
-            page.draw({**common, "score": args.score, **shot, **reports.get(shot["turn"] - 1, {})}, path)
+            panel = {**common, "score": args.score, **shot, **reports.get(shot["turn"] - 1, {})}
+            if selected:
+                selected.add(panel, path)
+            else:
+                page.draw(panel, path)
             if shot.get("orders") or shot.get("notices"):
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
@@ -1744,7 +1901,8 @@ def main() -> int:
                 "over": f"{board.civ(w['who'])} wins a {w['how']} victory on turn {w['turn']}"})
             recaps.append((float("inf"), {**about, **story.recap(w["turn"], 0, board.news, result=w), "over": True}))
     finally:
-        page.close()
+        if page:
+            page.close()
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
@@ -1769,9 +1927,12 @@ def main() -> int:
     for short, heading, video in jobs:
         shown = highlights(begins, actions, board.news, spans, gaps + frozen) if short else spans
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
+        if selected:
+            selected.paint(play)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)
-        done = mix(work, made, video, 2 * MBPS if short else MBPS, one_copy=args.one_copy)
+        done = mix(work, made, video, 2 * MBPS if short else MBPS, one_copy=args.one_copy,
+                   waiting=None if short or args.minutes else covered_times)
         holds = sorted({t for piece in play for _, picture, *_ in piece["panels"] for t in hold_turns.get(picture, ())})
         notes = describe(heading, args, table, board, chapters, after, holds if short else interruptions, short=short)
         video.with_suffix(".txt").write_text(notes, encoding="utf-8")

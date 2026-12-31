@@ -2063,7 +2063,7 @@ impl Game {
         {
             return None;
         }
-        self.rock_concert_venue_details(pid, Some(unit), unit.pos)
+        self.rock_concert_venue_details(pid, unit, unit.pos)
             .map(|(tourism, _, _)| tourism)
     }
 

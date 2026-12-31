@@ -110,7 +110,7 @@ local function world(set)
 				g.asked[#g.asked + 1] = ask
 				local name = "NR_" .. #g.asked
 				for _ = 1, g.work do g.now = g.now + 0.00005; tick() end
-				if g.grow == seat then tick(true); g.grown = X.CivvisSoloOpen and X.CivvisSoloOpen.seat or "person" end
+				if g.grow == seat then tick("large"); g.grown = X.CivvisSoloOpen and X.CivvisSoloOpen.seat or "person" end
 				if g.fail then error("engine") end
 				ask.done = true
 				return ask.turn .. "\t" .. ask.frame .. "\t1\nresearch\t\t" .. name .. "\t\t\n"

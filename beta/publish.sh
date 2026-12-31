@@ -1251,6 +1251,8 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   }
   rm -f "$out/shim.js.before-deltas"
 fi
+# What engine_halves.mjs leaves for that step, where it was left out or failed.
+rm -f "$out/assets/engine-halves/stretches"
 
 # Strip comments, whitespace and redundant syntax from shim.js, and fully
 # minify worker.js right before cache_bust.py carries worker.js into shim.js
@@ -1527,7 +1529,7 @@ done < <(find "$out" -type f -exec wc -c {} +)
 delta_count=0
 delta_bytes=0
 if [ -d "$out/assets/engine-deltas" ]; then
-  delta_count=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' | wc -l | tr -d ' ')
+  delta_count=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' ! -name '*.*.bin.gz' | wc -l | tr -d ' ')
   delta_bytes=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" { sum += $1 } END { print sum + 0 }')
 fi

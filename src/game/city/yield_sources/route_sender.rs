@@ -214,6 +214,7 @@ impl<'a> RouteSender<'a> {
             self.add_international(dest, &mut route);
         }
         self.add_wonders_there(dest, domestic, &mut route);
+        route.gold += game.city_building_effect(dest, crate::name!("destination_route_gold"));
         if game.government_trade_partner(owner, dest.owner) {
             let government = self.government();
             route.food += government.allied_suzerain_trade_food;
@@ -256,7 +257,10 @@ impl<'a> RouteSender<'a> {
         let mut adds = Yields {
             food: self.card(RouteCard::Food) + self.government().trade_food,
             production: self.card(RouteCard::Production) + self.government().trade_production,
-            gold: self.card(RouteCard::Gold) + empire(crate::name!("empire_route_gold")),
+            gold: self.card(RouteCard::Gold)
+                + empire(crate::name!("empire_route_gold"))
+                // The league's Banks and Stock Exchanges.
+                + game.city_building_effect(city, crate::name!("origin_route_gold")),
             science: empire(crate::name!("empire_route_science")),
             faith: self.card(RouteCard::Faith),
             ..Yields::default()

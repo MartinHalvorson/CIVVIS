@@ -920,3 +920,46 @@ the seat prices all three at nothing. In 4,000 more games two thirds of the seat
 pantheon, the better the ground paid it the likelier. Which one a seat held did not move its wins (χ² 21.6
 on 17). The best-paid of the three read between 0.1 more and 0.8 fewer points than the seat's own choice on
 ground that pays up to 4 Faith, and less where it pays more. The choice stays.
+
+### The numbers of its opening (2026-12-31)
+
+A dated study; do not update it by hand. Until turn 120 the Religion seat fills its queues with
+`production-first` ([its page](PRODUCTION_FIRST.md)), a rule written for a seat that turns to
+Science. It prices Faith at a fifth of a Production, never prices a Holy Site and leans every citizen on
+Production, so its numbers looked wrong for this seat. **None of the other values tried was worth a change.**
+
+4,000 whole games on `deity-no-diplo` at `3117e383da`, our seat dealt Religion, 1,435 won. In each
+game each of 16 numbers kept its value with probability a half and took one of two others in the rest.
+With every number at its own value the program replayed the shipped games exactly. One regression reads
+all of them. The last column joins the win with the chance of winning read from the
+state at turns 80 and 100. To be tried further a value needed more wins and z 2.5 there; that was
+written down before the games.
+
+| Number | Shipped | Tried | Wins, points | z, joined |
+| --- | --- | --- | --- | --- |
+| Faith, in Production † | 0.2 | 0.6 / 1.0 | +0.5 / +1.0 | +0.7 / +0.8 |
+| Science to turn 50 † | 0.3 | 0.1 / 0.8 | -0.9 / +0.4 | -0.4 / +0.2 |
+| Science from turn 50 | 0.6 | 0.2 / 1.2 | -0.1 / +1.3 | -1.4 / +0.3 |
+| Culture to turn 50 | 0.3 | 0.1 † / 0.8 | 0.0 / +0.3 | +0.1 / -0.8 |
+| Culture from turn 50 | 0.6 | 0.2 / 1.2 | -1.3 / -2.0 | -1.0 / -1.5 |
+| Food | 0.5 | 0.2 † / 0.9 | -1.0 / +0.1 | +0.2 / +1.0 |
+| Gold | 0.3 | 0.1 / 0.6 | -3.6 / -3.1 | -1.4 / -1.9 |
+| A trade route | 4 | 2 / 7 | -1.9 / -0.3 | -1.6 / -0.3 |
+| Holy Site priced like the other districts | no | yes | +0.1 | +0.4 |
+| Campus left out | no | yes | +0.7 | +0.3 |
+| Citizens' lean on Production | 0.4 | 0 / 1 | +4.5 / +1.5 | **+1.9** / 0.0 |
+| Citizens' lean on Faith | 0 | 0.4 / 1 | +1.1 / -2.5 | +1.2 / -2.2 |
+| Citizens' lean on Food | 0 | -0.3 / 0.5 | +0.7 / +0.7 | +0.2 / -0.1 |
+| Longest payback a queue takes, turns | 80 | 40 / 160 | -4.0 / -2.2 | **-3.0** / -0.9 |
+| Longest payback a Builder takes, turns | 40 | 20 / 80 | -1.0 / +1.0 | +0.5 / +0.3 |
+| Turn the opening ends | 120 | 50 / 80 | -1.1 / -4.9 | -1.1 / -2.0 |
+
+† Hardly acts. On 48 maps with all else as shipped, the other values of Science to turn 50 and the lower
+one of Culture changed no game to turn 100; those of Faith and the lower one of Food changed three. These rows
+say that the number does not matter to this seat, not that its value is right. Almost nothing the
+rule prices pays Faith.
+
+- **The best of 30 values reads z 1.9**, about what the best of 30 reads by luck. It was not tried further.
+- **Do not shorten the queue's payback.** 40 turns for 80 is the clearest reading of all, and it is worse.
+- **What it could have missed.** One value's wins carry a standard error of about 1.8 points, so a
+  gain under about 4 points may be there and not show.

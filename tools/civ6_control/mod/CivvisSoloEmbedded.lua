@@ -278,11 +278,18 @@ do
 		local wallTarget, lastFrame, scrolling;
 		local nextProbe, longWait;
 		local stride = 32;
-		-- `large`: the engine's memory is about to grow, which can take longer than
+		-- `true`: a large copy checks the clocks between blocks. It still
+		-- costs the same amount of work towards Quick Turns.
+		-- "large": the engine's memory is about to grow, which can take longer than
 		-- a draw. A plan made ahead leaves that for a turn that is not the person's.
-		local function checkpoint(large)
-			if large then
+		local function checkpoint(why)
+			if why == "large" then
 				if foresight and foresight.working == true and not X.CivvisSoloOpen then co.yield(true); end
+				return;
+			elseif why then
+				if clock() >= deadline or (wallDeadline and (seconds() or 0) >= wallDeadline) then
+					co.yield();
+				end
 				return;
 			end
 			budget = budget - 1;

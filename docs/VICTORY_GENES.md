@@ -1522,6 +1522,41 @@ and 0 now, one with King's bonuses on Science 1 and 1, one with Emperor's 15 and
 
 With six players a strong person on Science won 19 of 100 games before and 17 with it.
 
+### What did not convert the last opponent (2026-12-31)
+
+With both rules above a strong person still wins 173 of 300 of these games among three
+and 156 of 450 among four. Mostly everybody else follows our faith by then and the person
+alone holds out for some 60 turns. Tried on `cf8996dfa3`, 400 maps a row, a strong person
+on Culture or Diplomacy among three and four unless the row says otherwise. Games the
+person won; "price" is a thing handed over for free, to see what it would be worth:
+
+| Tried | Before | After |
+|---|---:|---:|
+| Price: 20 free Faith a turn from turn 50 | 202 | 191 |
+| Price: 60 free Faith a turn | 202 | 178 |
+| Price: the person can never found a religion (four players, every plan) | 149 | **72** |
+| Our Culture and Diplomacy seats take the last Prophets and found nothing (same games) | 149 | 140 |
+| Among three our second seat on Culture, not Diplomacy (every plan) | 231 | **255** |
+| Price: the person's soldiers cannot condemn | 202 | **82** |
+| The corps presses the last rival (`last_rival.rs`) one city at a time | 202 | **222** |
+| It always presses | 202 | **227** |
+| It never presses | 202 | 205 |
+| Spreaders keep out of the person's land at war | 202 | 188 |
+| And at peace too, until they can turn the majority in three turns | 202 | 196 |
+
+Bold rows are beyond chance (p = 0.016 or less); of the others only 178 has p < 0.05, and
+it is worth 6 of 100. Turning to the person's cities first moved 196 of 500 to 190.
+
+So neither Faith nor charges are short: about 12 spreaders with 50 charges stand there.
+The person's soldiers condemn 21 of them a game, one or two at a time, three in four
+within three tiles of a city, a quarter to a third in the first three turns of a war. No
+way of walking saved more than one in five. A Prophet cannot be kept from a person who
+races for it: ours were first in 115 of 400 games. What was not tried: soldiers that stand
+on the spreader's tile, and a pact that keeps the person at peace.
+
+Alone against one of our seats a strong person won 374 of 400 duels, and 339 when that
+seat kept to Religion.
+
 ### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
 
 Our space race ends around turn 205 whatever the difficulty. In real six-player
@@ -2067,6 +2102,61 @@ against others that lack it; for the group no gain shows, and no sure loss. The 
 and were left out. Stock rules, smaller tables, other goals, teams and levels above
 Prince were not played and keep what they had. A live league game with ten players on
 level terms plays the rule too, though all of this was measured in simulated ones.
+
+### And sends its Traders to Pingala's city (2026-12-31)
+
+In the league every domestic route that ends in the city Pingala sits in pays 3 Science and
+1 Food more once he has the title for it. The league's best players take that title second
+and point every Trader there. Ours took it last, and 1.8 of a seat's routes ended in any one
+city on turn 80: a city sends one route to each destination and its Trader comes home to it,
+so a city's second Trader finds the hub served.
+
+So a seat on Science takes the title right after Researcher, and from Rocketry on the Space
+Initiative right after that. An idle Trader moves to the city of ours whose best route is
+worth 15% more (`advanced/league_hub.rs`). 3.8 routes then ended in one city on turn 80.
+Each Science or free seat of 1,000 league maps (`gene_screen --table-mix cpl:100`) had the
+rule by a coin of its own and was compared with the others at its table:
+
+| | Without | More with the rule | z |
+|---|---:|---:|---:|
+| Wins of 100 | 15.5 | **+4.7** | 3.2 |
+| Science on turn 80 | 114 | +12 | 8.6 |
+| Science on turn 125 | 497 | +37 | 5.8 |
+| Production on turn 100 | 527 | +27 | 5.4 |
+
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 4.7
+more again (error 2.0, z 2.3), with 33 more Science on turn 125.
+
+A rule for routes to allies, dealt in the same games, won 1.0 (z 0.7) and was left out. The
+rule answers where it was measured: the league's rules, ten players or more, level terms, a
+seat on Science.
+
+### And lays its Industrial Zones and Aqueducts out for each other (2026-12-31)
+
+An Industrial Zone earns 2 points from every Aqueduct and Dam beside it, the Craftsmen
+double them and a coal plant pays them again. The league's best players stand two zones
+between two Aqueducts and show 5 to 7 points a zone; ours earned 2.9 on turn 100.
+
+So a seat on Science has its zones, Aqueducts and Dams ordered on the plots of the city
+where they pay each other most, what could still be built counted
+(`src/game/adjacency/zone_layout.rs`), and a city builds the Aqueduct or the Dam once that
+pays within 30 turns and sooner than anything else
+(`advanced/production_first/zone_layout.rs`). It was dealt in the 1,000 games of the
+section above, by a coin of its own:
+
+| | Without | More with the rule | z |
+|---|---:|---:|---:|
+| Wins of 100 | 16.1 | **+4.0** | 2.7 |
+| Production on turn 100 | 528 | +28 | 5.4 |
+| Production on turn 125 | 774 | +42 | 6.2 |
+| Science on turn 125 | 509 | +18 | 2.7 |
+
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 1.6 more
+(error 1.9, z 0.8), with 52 more Production on turn 125 (z 6.0): above 0, as the mark asked,
+but no proof alone. Over all 1,500 maps it won 3.1 more (error 1.2, z 2.6).
+
+Woods cleared into the last ship in the same games won 0.3 (z 0.2) and were left out. The
+rule answers for the same seats as the one above.
 
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
