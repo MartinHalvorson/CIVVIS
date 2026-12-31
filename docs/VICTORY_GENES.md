@@ -1522,6 +1522,41 @@ and 0 now, one with King's bonuses on Science 1 and 1, one with Emperor's 15 and
 
 With six players a strong person on Science won 19 of 100 games before and 17 with it.
 
+### What did not convert the last opponent (2026-12-31)
+
+With both rules above a strong person still wins about half of these games among three
+and a third among four. Mostly everybody else follows our faith by then and the person
+alone holds out for some 60 turns. Tried on `cf8996dfa3`, 400 maps a row, a strong person
+on Culture or Diplomacy among three and four unless the row says otherwise. Games the
+person won; "price" is a thing handed over for free, to see what it would be worth:
+
+| Tried | Before | After |
+|---|---:|---:|
+| Price: 20 free Faith a turn from turn 50 | 202 | 191 |
+| Price: 60 free Faith a turn | 202 | 178 |
+| Price: the person can never found a religion (four players, every plan) | 149 | **72** |
+| Our Culture and Diplomacy seats take the last Prophets and found nothing (same games) | 149 | 140 |
+| Among three our second seat on Culture, not Diplomacy (every plan) | 231 | **255** |
+| Price: the person's soldiers cannot condemn | 202 | **82** |
+| The corps presses the last rival (`last_rival.rs`) one city at a time | 202 | **222** |
+| It always presses | 202 | **227** |
+| It never presses | 202 | 205 |
+| Spreaders keep out of the person's land at war | 202 | 188 |
+| And at peace too, until they can turn the majority in three turns | 202 | 196 |
+
+Bold rows are beyond chance (p = 0.016 or less); of the others only 178 has p < 0.05, and
+it is worth 6 of 100. Turning to the person's cities first moved 196 of 500 to 190.
+
+So neither Faith nor charges are short: about 12 spreaders with 50 charges stand there.
+The person's soldiers condemn 21 of them a game, one or two at a time, three in four
+within three tiles of a city, a quarter to a third in the first three turns of a war. No
+way of walking saved more than one in five. A Prophet cannot be kept from a person who
+races for it: ours were first in 115 of 400 games. What was not tried: soldiers that stand
+on the spreader's tile, and a pact that keeps the person at peace.
+
+Alone against one of our seats a strong person won 374 of 400 duels, and 339 when that
+seat kept to Religion.
+
 ### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
 
 Our space race ends around turn 205 whatever the difficulty. In real six-player
