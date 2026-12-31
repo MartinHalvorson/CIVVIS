@@ -1991,8 +1991,10 @@ at the same table. `gene_screen --table-mix cpl:100`, goals dealt evenly:
 |---|---:|---:|---:|
 | Without the civic and the Woods | 1,000 | +2.1 | 1.1 |
 | As it ships | 1,000 | **+4.8** | 2.9 |
+| As it ships, new maps | 500 | +2.6 | 1.2 |
+| As it ships, all of them | 1,500 | **+4.1** | 3.1 |
 
-It held the Wonder on turn 80 in 64 games of 100 and on turn 60 in 8, still later than the
+It held the Wonder on turn 80 in 63 games of 100 and on turn 60 in 8, still later than the
 league's best. Its cities stood three steps higher in Amenities on turn 100, with 3% more
 Production and 4% more Science. Where several seats have the rule they race each other for
 it, and that was not played apart. The Oracle (-2.5) and the Great Library (+3.7, z 2.0),
