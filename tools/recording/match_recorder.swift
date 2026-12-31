@@ -65,10 +65,18 @@ func configuration(_ source: CGRect) -> SCStreamConfiguration {
     return c
 }
 
-func liveFrame(_ id: CGWindowID) -> CGRect? {
+func liveWindow(_ id: CGWindowID) -> (frame: CGRect, onScreen: Bool)? {
     guard let all = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]],
-          let b = all.first?[kCGWindowBounds as String] as? NSDictionary else { return nil }
-    return CGRect(dictionaryRepresentation: b as CFDictionary)
+          let item = all.first, let b = item[kCGWindowBounds as String] as? NSDictionary,
+          let frame = CGRect(dictionaryRepresentation: b as CFDictionary) else { return nil }
+    return (frame, item[kCGWindowIsOnscreen as String] as? Bool == true)
+}
+
+// A game on another Space can deliver bursts separated by 800 ms. With a
+// 200 ms poll, waiting 750 ms can miss every pause. Leave quiet menus on the
+// current Space at their usual rate and ask sooner when the window is away.
+func needsWindowSample(idle: TimeInterval, onScreen: Bool) -> Bool {
+    idle >= (onScreen ? 0.75 : 0.25)
 }
 
 final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
@@ -77,7 +85,6 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
     let lock = NSLock()
     var frames = 0, dropped = 0, firstPTS = CMTime.invalid, lastPTS = CMTime.invalid, firstWall = 0.0
     var lastStream = ProcessInfo.processInfo.systemUptime, stills = 0, missed = 0, pending = false, closing = false
-    var quiet: Bool { ProcessInfo.processInfo.systemUptime - lastStream >= 0.75 }
     var ended: ((String) -> Void)?
     init(_ url: URL, _ c: SCStreamConfiguration) throws {
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -113,16 +120,19 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // On another Space a window can keep drawing but send the stream just two frames a minute.
     // Ask for individual frames of that same window until the stream comes back. Never film the desktop.
-    func checkStream(_ filter: SCContentFilter, _ source: @autoclosure () -> CGRect) {
+    func checkStream(_ filter: SCContentFilter, _ source: @autoclosure () -> CGRect, onScreen: Bool) {
+        func quiet() -> Bool {
+            needsWindowSample(idle: ProcessInfo.processInfo.systemUptime - self.lastStream, onScreen: onScreen)
+        }
         lock.lock()
-        guard !closing, !pending, quiet else { lock.unlock(); return }
+        guard !closing, !pending, quiet() else { lock.unlock(); return }
         pending = true
         lock.unlock()
         let c = configuration(source())
         c.capturesAudio = false
         SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: c) { [self] sample, error in
             lock.lock(); defer { pending = false; lock.unlock() }
-            guard !closing, quiet else { return }
+            guard !closing, quiet() else { return }
             guard let sample, sample.isValid, CMSampleBufferGetImageBuffer(sample) != nil else {
                 if missed == 0 { say("window frame unavailable: \(String(describing: error))") }
                 missed += 1
@@ -158,7 +168,7 @@ Task {
     do {
         guard let window = try await gameWindow() else { say("no window for pid \(pid)"); exit(3) }
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        var shown = liveFrame(window.windowID) ?? window.frame
+        var shown = liveWindow(window.windowID)?.frame ?? window.frame
         // A window's own film has its own corner as the origin.
         func source(_ f: CGRect) -> CGRect { picture(CGRect(origin: .zero, size: f.size)) }
         say("content \(filter.contentRect) scale \(filter.pointPixelScale) source \(source(shown))")
@@ -222,8 +232,8 @@ Task {
         // The window moved or was resized: the same film goes on, cut to where its picture is now.
         let size = DispatchSource.makeTimerSource(queue: .global()); size.schedule(deadline: .now() + 0.2, repeating: 0.2)
         size.setEventHandler {
-            guard let now = liveFrame(window.windowID), now.width > 300, now.height > 300 else { return }
-            film.checkStream(filter, source(now))
+            guard let (now, visible) = liveWindow(window.windowID), now.width > 300, now.height > 300 else { return }
+            film.checkStream(filter, source(now), onScreen: visible)
             guard now.size != shown.size else { return }
             shown = now
             say("window now \(now)")
