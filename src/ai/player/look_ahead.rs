@@ -43,6 +43,38 @@ struct Plan {
     ground: Ground,
     /// `minors`: planned before the city-states moved.
     early: bool,
+    /// What the empire is left with, by the plan.
+    left: Left,
+    /// Whether the plan holds a civic for known that the board did not.
+    learned: bool,
+}
+
+/// What a plan leaves an empire with, to compare with the board it was carried out on.
+#[derive(Clone)]
+struct Left {
+    policies: BTreeSet<String>,
+    government: String,
+    research: String,
+    civic: String,
+    queues: BTreeMap<u32, String>,
+    envoys: i64,
+}
+
+impl Left {
+    fn of(game: &Game, pid: usize) -> Self {
+        let me = &game.players[pid];
+        Self {
+            policies: me.policies.iter().map(|one| one.to_string()).collect(),
+            government: format!("{:?}", me.government),
+            research: format!("{:?}", me.research),
+            civic: format!("{:?}", me.civic),
+            queues: (game.cities.values())
+                .filter(|city| city.owner == pid)
+                .map(|city| (city.id, format!("{:?}", city.queue.first())))
+                .collect(),
+            envoys: me.envoys_free as i64,
+        }
+    }
 }
 
 /// What a plan rests on: `adopt` compares it with the board of the turn.
@@ -501,7 +533,10 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     let memory = told("forget").then(|| ai.clone());
     let before = told("adopt").then(|| Box::new(ai.clone()));
     let walked = ai.observed_movement_memory();
-    // A civic finished on the way into the turn opens the policy cards.
+    // A civic finished on the way into the turn opens the policy cards. That a plan deals
+    // some is no change on the board: left in the seat's notes, it closed the window of the
+    // very turn that was to carry the cards out.
+    let window = ai.policy_window.clone();
     ai.policy_window.open(&mut view, pid);
     if let Some(memory) = before.as_ref().filter(|_| view.is_finished()) {
         *ai = (**memory).clone();
@@ -583,6 +618,8 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     let orders = view.log.since(begin).cloned().collect();
     let notes = view.players[pid].counters.clone();
     let posts = ai.snapshot_planned_post_positions(&view);
+    let left = Left::of(&view, pid);
+    let learned = view.players[pid].civics.len() > civics;
     drop(view);
     let mut kept_notes = None;
     if let Some(memory) = memory {
@@ -592,6 +629,7 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     } else {
         game.players[pid].counters.adopt_notes(&notes);
     }
+    ai.policy_window = window;
     ai.look_ahead.plan = Some(Plan {
         turn: turn + 1,
         orders,
@@ -605,6 +643,8 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         notes: kept_notes,
         ground,
         early,
+        left,
+        learned,
     });
 }
 
@@ -822,6 +862,38 @@ pub(super) fn play(
             &mut ai.refused_city_sites,
         );
         ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
+        {
+            let is = Left::of(game, pid);
+            let was = &plan.left;
+            let names: [&'static str; 6] = if plan.learned {
+                ["civic: cards", "civic: government", "civic: research", "civic: civic", "civic: queues", "civic: envoys"]
+            } else {
+                ["plain: cards", "plain: government", "plain: research", "plain: civic", "plain: queues", "plain: envoys"]
+            };
+            count_ground(if plan.learned { "civic: plans" } else { "plain: plans" }, game.turn);
+            for (name, differs) in names.into_iter().zip([
+                is.policies != was.policies,
+                is.government != was.government,
+                is.research != was.research,
+                is.civic != was.civic,
+                is.queues != was.queues,
+                is.envoys != was.envoys,
+            ]) {
+                if differs {
+                    count_ground(name, game.turn);
+                }
+            }
+            if is.policies != was.policies && std::env::var_os("CIVVIS_AHEAD_DECK").is_some() {
+                eprintln!(
+                    "DECK turn {} seat {pid} learned {} plan {:?} is {:?} refused {}",
+                    game.turn,
+                    plan.learned,
+                    was.policies.difference(&is.policies).collect::<Vec<_>>(),
+                    is.policies.difference(&was.policies).collect::<Vec<_>>(),
+                    refused.len() - refused_before,
+                );
+            }
+        }
         ai.production_stands = !told("weigh")
             && refused.len() == refused_before
             && game.player_city_ids(pid) == cities;
