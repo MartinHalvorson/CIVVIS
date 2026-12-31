@@ -217,10 +217,43 @@ impl Game {
         Some(best)
     }
 
+    /// EXPERIMENT: whether the ground of `plot` takes an Aqueduct of the city on `center`, or
+    /// a Dam, as `district_sites` asks it. `plot_fits_placement` never says yes to either.
+    pub(crate) fn exp_takes_a_support(&self, plot: Pos, center: Option<Pos>) -> bool {
+        let Some(tile) = self.map.get(plot) else {
+            return false;
+        };
+        let is =
+            |feature: Option<Name>, names: &[Name]| feature.is_some_and(|it| names.contains(&it));
+        let Some(center) = center else {
+            let plains = [
+                crate::name!("floodplains"),
+                crate::name!("grassland_floodplains"),
+                crate::name!("plains_floodplains"),
+            ];
+            return is(tile.feature, &plains) && self.dam_has_available_river(plot);
+        };
+        let around = self.nbrs(plot);
+        if !around.contains(&center) {
+            return false;
+        }
+        let shared = self.map.direction_to(plot, center);
+        let river = (tile.river_edges.iter().enumerate())
+            .any(|(edge, present)| *present && Some(edge) != shared);
+        river
+            || around.iter().any(|beside| {
+                self.map.get(*beside).is_some_and(|tile| {
+                    tile.terrain == crate::name!("mountain")
+                        || tile.terrain == crate::name!("lake")
+                        || is(tile.feature, &[crate::name!("oasis")])
+                })
+            })
+    }
+
     /// EXPERIMENT: the plots beside `at` where a city of `pid` could still build an Aqueduct,
     /// one a city, or a Dam. An Industrial Zone at `at` would earn 2 points from each.
     pub(crate) fn exp_supports_beside(&self, pid: usize, at: Pos) -> usize {
-        let (aqueduct, dam) = (crate::name!("aqueduct"), crate::name!("dam"));
+        let aqueduct = crate::name!("aqueduct");
         let mut served: Vec<u32> = Vec::new();
         let mut dams = 0;
         for plot in self.nbrs(at) {
@@ -237,20 +270,16 @@ impl Game {
                 let city = &self.cities[cid];
                 theirs(*cid)
                     && !served.contains(cid)
-                    && self.nbrs(plot).contains(&city.pos)
                     && !self.city_has_district_family(city, aqueduct)
                     && self.city_foundation_count(city, Some(aqueduct)) == 0
-                    && self.plot_fits_placement(pid, aqueduct, plot, city.pos)
+                    && self.exp_takes_a_support(plot, Some(city.pos))
             });
             if let Some(cid) = host {
                 served.push(cid);
                 continue;
             }
             let owner = tile.owner_city.and_then(|cid| self.cities.get(&cid));
-            if owner.is_some_and(|city| {
-                city.owner == pid && self.plot_fits_placement(pid, dam, plot, city.pos)
-            }) && self.dam_has_available_river(plot)
-            {
+            if owner.is_some_and(|city| city.owner == pid) && self.exp_takes_a_support(plot, None) {
                 dams += 1;
             }
         }

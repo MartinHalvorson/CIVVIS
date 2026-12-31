@@ -174,6 +174,13 @@ mod tests {
     #[test]
     fn a_zone_goes_where_aqueducts_can_join_it_and_the_aqueduct_follows() {
         let (mut g, one) = city_near_a_mountain(true);
+        let center = g.cities[&one].pos;
+        let offered = g.district_sites(one, crate::name!("aqueduct"));
+        assert!(!offered.is_empty());
+        for plot in g.nbrs(center) {
+            let takes = g.exp_takes_a_support(plot, Some(center));
+            assert_eq!(takes, offered.contains(&plot), "{plot:?}");
+        }
         let zone = crate::name!("industrial_zone");
         let sites = g.district_sites(one, zone);
         let most = (sites.iter())
