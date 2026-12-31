@@ -39,7 +39,11 @@ local function canSettle(player, plot, cities, taken)
     return not feature or feature.Settlement ~= false
 end
 
-local tileYields = {YIELD_FOOD = 1, YIELD_PRODUCTION = 1.2, YIELD_GOLD = 0.4, YIELD_SCIENCE = 1, YIELD_CULTURE = 1}
+-- Keep weighted sums in a fixed order so equal sites reach the plot-index tie break.
+local tileYields = {
+    {"YIELD_FOOD", 1}, {"YIELD_PRODUCTION", 1.2}, {"YIELD_GOLD", 0.4},
+    {"YIELD_SCIENCE", 1}, {"YIELD_CULTURE", 1},
+}
 -- Neighboring sites share much of their land. Within this one search,
 -- only the distance from the proposed city changes. A new search checks
 -- ownership, discovery, yields and the rival's stock of luxuries again.
@@ -51,7 +55,9 @@ local function landValue(player, id, at)
     local value = 0
     if at:IsImpassable() then value = -1
     else
-        for name, weight in pairs(tileYields) do value = value + weight * at:GetYield(GameInfo.Yields[name].Index) end
+        for _, yield in ipairs(tileYields) do
+            value = value + yield[2] * at:GetYield(GameInfo.Yields[yield[1]].Index)
+        end
         value = math.max(0, value - 1)
     end
     local tile = {x = x, y = y, value = value, share = owner == id and 0.3 or 1}
@@ -100,7 +106,10 @@ local function placeWorth(player, plot, cities, seen, any)
     end
     table.sort(tiles)
     for i = #tiles, math.max(1, #tiles - 9), -1 do worth = worth + tiles[i] end
-    for _, gain in pairs(fresh) do worth = worth + gain end
+    -- Resource gains are whole or half points. Add their exact sum once.
+    local bonus = 0
+    for _, gain in pairs(fresh) do bonus = bonus + gain end
+    worth = worth + bonus
     local terrain = GameInfo.Terrains[plot:GetTerrainType()]
     return worth + math.min(2, peaks) + (plot:IsFreshWater() and 8 or plot:IsCoastalLand() and 3 or 0)
         + (terrain and terrain.Hills and 1.5 or 0) - 1.5 * math.max(0, home - 6) - 1.5 * math.max(0, 9 - stranger)

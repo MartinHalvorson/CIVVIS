@@ -28,6 +28,9 @@
 //!      checkpoints (`--trigger general|declaration`), intervenes for one turn
 //!      (`StayAtPeace` vs `Declare(rival)`), and rolls forward `H` turns
 //!      (default 40).
+//!    - `--domain peace-timing` samples active wars with a legal peace partner.
+//!    - With rankers, `--dagger-beta B` uses the scripted expert with probability
+//!      B each turn (default 0). Counterfactuals continue under the expert.
 //! 2. `eval`: loads optional schema-validated `CitySiteRanker` (`--city-ranker`
 //!    / `--ranker`), either production ranker (`--prod-ranker`), and/or
 //!    `WarDecisionRanker` (`--war-ranker`) JSON artifacts and plays exact
@@ -318,18 +321,48 @@ impl WorldConfig {
             || self.peace_ranker.is_some()
     }
 
-    fn attach_rankers_for_seed(&self, seed: u64) -> bool {
+    fn attach_rankers(&self, ai: &mut AdvancedAi) {
+        if let Some(ref r) = self.city_ranker {
+            ai.set_city_site_ranker(Some(Arc::clone(r)));
+        }
+        if let Some(ref r) = self.early_prod_ranker {
+            ai.set_early_prod_ranker(Some(Arc::clone(r)));
+        }
+        if let Some(ref r) = self.mid_late_prod_ranker {
+            ai.set_mid_late_prod_ranker(Some(Arc::clone(r)));
+        }
+        match (&self.war_ranker, &self.peace_ranker) {
+            (Some(w), Some(p)) => {
+                let combined = (**w)
+                    .clone()
+                    .with_peace_timing((**p).clone())
+                    .expect("validated peace_timing");
+                ai.set_war_decision_ranker(Some(Arc::new(combined)));
+            }
+            (Some(w), None) => ai.set_war_decision_ranker(Some(Arc::clone(w))),
+            (None, Some(p)) => {
+                let carrier = WarDecisionRanker::from_peace_timing((**p).clone())
+                    .expect("validated peace_timing");
+                ai.set_war_decision_ranker(Some(Arc::new(carrier)));
+            }
+            (None, None) => {}
+        }
+    }
+
+    // A deterministic draw for each visited turn, independent of worker scheduling
+    // and of the random stream shared by the paired counterfactuals.
+    fn use_rankers_on_turn(&self, seed: u64, turn: u32) -> bool {
         if !self.has_any_ranker() || self.dagger_beta >= 1.0 {
             return false;
         }
         if self.dagger_beta <= 0.0 {
             return true;
         }
-        let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = seed.wrapping_add(u64::from(turn).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^= z >> 31;
-        let u = (z % 10_000) as f64 / 10_000.0;
+        let u = (z >> 11) as f64 / (1_u64 << 53) as f64;
         u >= self.dagger_beta
     }
 }
@@ -789,32 +822,9 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
             ai.enable_live_bridge();
             ai.enable_tournament_ballots();
             target_for(seed, 0, &seat0_targets).give(&mut ai);
-            if cfg.attach_rankers_for_seed(seed) {
-                if let Some(ref r) = cfg.city_ranker {
-                    ai.set_city_site_ranker(Some(Arc::clone(r)));
-                }
-                if let Some(ref r) = cfg.early_prod_ranker {
-                    ai.set_early_prod_ranker(Some(Arc::clone(r)));
-                }
-                if let Some(ref r) = cfg.mid_late_prod_ranker {
-                    ai.set_mid_late_prod_ranker(Some(Arc::clone(r)));
-                }
-                match (&cfg.war_ranker, &cfg.peace_ranker) {
-                    (Some(w), Some(p)) => {
-                        let combined = (**w)
-                            .clone()
-                            .with_peace_timing((**p).clone())
-                            .expect("validated peace_timing");
-                        ai.set_war_decision_ranker(Some(Arc::new(combined)));
-                    }
-                    (Some(w), None) => ai.set_war_decision_ranker(Some(Arc::clone(w))),
-                    (None, Some(p)) => {
-                        let carrier = WarDecisionRanker::from_peace_timing((**p).clone())
-                            .expect("validated peace_timing");
-                        ai.set_war_decision_ranker(Some(Arc::new(carrier)));
-                    }
-                    (None, None) => {}
-                }
+            // Evaluation and fully on-policy collection keep their counters for the whole game.
+            if cfg.dagger_beta == 0.0 {
+                cfg.attach_rankers(&mut ai);
             }
             seats.push(HostTacticsSeat::new(PacedSeat::new(ai, None), None));
         } else {
@@ -925,6 +935,20 @@ fn step_one_turn_for_current(game: &mut Game, seats: &mut [EvalSeat]) {
     seats[pid].take_turn(game, pid);
     if game.winner.is_none() && game.current == pid {
         let _ = game.apply(pid, &Action::EndTurn);
+    }
+}
+
+// Only the trajectory takes a learned step. Remove the temporary rankers
+// before probing the expert or cloning the next counterfactual continuation.
+fn step_collection_turn(game: &mut Game, seats: &mut [EvalSeat], cfg: &WorldConfig, seed: u64) {
+    let learned =
+        game.current == 0 && cfg.dagger_beta > 0.0 && cfg.use_rankers_on_turn(seed, game.turn);
+    if learned {
+        cfg.attach_rankers(&mut seats[0].inner.ai);
+    }
+    step_one_turn_for_current(game, seats);
+    if learned {
+        clear_rollout_rankers(&mut seats[0].inner.ai);
     }
 }
 
@@ -1326,7 +1350,7 @@ fn collect_game_decisions(
                 }
             }
         }
-        step_one_turn_for_current(&mut world, &mut seats);
+        step_collection_turn(&mut world, &mut seats, cfg, seed);
     }
 
     records
@@ -1484,7 +1508,7 @@ fn collect_prod_game_decisions(
                 }
             }
         }
-        step_one_turn_for_current(&mut world, &mut seats);
+        step_collection_turn(&mut world, &mut seats, cfg, seed);
     }
 
     records
@@ -1799,7 +1823,7 @@ fn collect_war_game_decisions(
                 }
             }
         }
-        step_one_turn_for_current(&mut world, &mut seats);
+        step_collection_turn(&mut world, &mut seats, cfg, seed);
     }
 
     records
@@ -2036,7 +2060,7 @@ fn collect_peace_game_decisions(
                 });
             }
         }
-        step_one_turn_for_current(&mut world, &mut seats);
+        step_collection_turn(&mut world, &mut seats, cfg, seed);
     }
 
     records
@@ -2281,13 +2305,21 @@ fn flag_usize_opt(args: &[String], name: &str) -> Result<Option<usize>, String> 
     }
 }
 
-fn flag_f64(args: &[String], name: &str, default: f64) -> Result<f64, String> {
-    match flag_str(args, name) {
-        Some(raw) => raw
-            .parse::<f64>()
-            .map_err(|_| format!("invalid float for {name}: {raw:?}")),
-        None => Ok(default),
+fn collection_beta(args: &[String]) -> Result<f64, String> {
+    let mut positions = args
+        .iter()
+        .enumerate()
+        .filter(|(_, arg)| *arg == "--dagger-beta");
+    let Some((i, _)) = positions.next() else {
+        return Ok(0.0);
+    };
+    if positions.next().is_some() {
+        return Err("supply --dagger-beta only once".into());
     }
+    args.get(i + 1)
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|value| (0.0..=1.0).contains(value))
+        .ok_or_else(|| "--dagger-beta must be finite and in [0.0, 1.0]".to_string())
 }
 
 #[allow(clippy::type_complexity)]
@@ -2382,10 +2414,7 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
     if rollout_repeats == 0 {
         return Err("--rollout-repeats must be >= 1".to_string());
     }
-    let dagger_beta = flag_f64(args, "--dagger-beta", 0.0)?;
-    if !dagger_beta.is_finite() || !(0.0..=1.0).contains(&dagger_beta) {
-        return Err("--dagger-beta must be finite and in [0.0, 1.0]".to_string());
-    }
+    let dagger_beta = collection_beta(args)?;
     let (city_ranker, early_prod_ranker, mid_late_prod_ranker, war_ranker, peace_ranker) =
         load_ranker_flags(args)?;
     let jobs = flag_usize(args, "--jobs", 4)?;
@@ -2409,7 +2438,7 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
 
     let started = Instant::now();
     eprintln!(
-        "decision_corpus collect: domain={} profile={} trigger={} war_pace={} moods={} repeats={} games={} seeds={}..{} horizon={} max_decisions={} candidates={} jobs={}",
+        "decision_corpus collect: domain={} profile={} trigger={} war_pace={} moods={} repeats={} games={} seeds={}..{} horizon={} max_decisions={} candidates={} jobs={} dagger_beta={dagger_beta}",
         domain.name(),
         profile.name(),
         trigger.name(),
@@ -2953,7 +2982,7 @@ fn main() {
         Some("collect") => cmd_collect(&args[1..]),
         Some("eval") => cmd_eval(&args[1..]),
         _ => Err(
-            "usage: decision_corpus <collect|eval> --profile <rhai-5-live|deity-no-diplo-religion|deity-duel-domination|deity-domination-active> [--domain city-site|early-prod-queue|mid-late-prod-queue|war-go-no-go] [--trigger general|declaration] [--rollout-repeats R] ..."
+            "usage: decision_corpus <collect|eval> --profile <rhai-5-live|deity-no-diplo-religion|deity-duel-domination|deity-domination-active> [--domain city-site|early-prod-queue|mid-late-prod-queue|war-go-no-go|peace-timing] [--dagger-beta B] [--trigger general|declaration] [--rollout-repeats R] ..."
                 .to_string(),
         ),
     };
@@ -3126,6 +3155,18 @@ mod tests {
     }
 
     #[test]
+    fn collection_beta_rejects_missing_ambiguous_and_out_of_range_values() {
+        let flag = "--dagger-beta".to_owned();
+        assert_eq!(collection_beta(&[]).unwrap(), 0.0);
+        assert_eq!(collection_beta(&[flag.clone(), "0.5".into()]).unwrap(), 0.5);
+        assert!(collection_beta(std::slice::from_ref(&flag)).is_err());
+        for raw in ["NaN", "inf", "-0.1", "1.1", "--other"] {
+            assert!(collection_beta(&[flag.clone(), raw.into()]).is_err());
+        }
+        assert!(collection_beta(&[flag.clone(), "1".into(), flag, "0".into()]).is_err());
+    }
+
+    #[test]
     fn dual_prod_peace_and_dagger_schedule_work_simultaneously() {
         assert_eq!(
             DecisionDomain::parse("peace-timing").unwrap(),
@@ -3180,14 +3221,24 @@ mod tests {
             dagger_beta: 0.5,
             ..WorldConfig::default()
         };
-        let attached = (95_000_000..95_000_100)
-            .filter(|&s| cfg.attach_rankers_for_seed(s))
-            .count();
+        let schedule = |seed| {
+            (1..=100)
+                .map(|turn| cfg.use_rankers_on_turn(seed, turn))
+                .collect::<Vec<_>>()
+        };
+        let first = schedule(95_000_001);
+        assert_eq!(first, schedule(95_000_001));
+        assert_ne!(first, schedule(95_000_002));
+        let attached = first.iter().filter(|&&draw| draw).count();
         assert!(
-            (35..=65).contains(&attached),
-            "DAgger beta=0.5 should attach on ~50% of trajectories, got {attached}/100"
+            (30..=70).contains(&attached),
+            "{attached}/100 learned turns"
         );
+        cfg.dagger_beta = 1.0;
+        assert!(!(1..=100).any(|turn| cfg.use_rankers_on_turn(95_000_001, turn)));
         cfg.dagger_beta = 0.0;
+        assert!((1..=100).all(|turn| cfg.use_rankers_on_turn(95_000_001, turn)));
+        assert!(!WorldConfig::default().use_rankers_on_turn(95_000_001, 1));
         let (_world, seats) = build_deity_world(DeityProfile::Rhai5Live, 95_000_001, &cfg);
         assert_eq!(seats[0].inner.ai.early_prod_ranker_stats(), (0, 0));
         assert_eq!(seats[0].inner.ai.mid_late_prod_ranker_stats(), (0, 0));

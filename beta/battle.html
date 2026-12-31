@@ -373,15 +373,16 @@
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* Keep the Steam label on two lines, as in the simulator. */
+  /* The Steam link: Steam's button blue, and its label on two lines, as
+     in the simulator. */
   .site-link[href$="/steam-mod-civvis-ai-fix/"] {
     text-transform: none; letter-spacing: normal;
     white-space: pre; text-align: center; line-height: 1.15; padding-block: 3px;
-    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
-    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0); color: #fff;
+    box-shadow: inset 0 0 0 1px #66c0f4, 0 0 6px rgba(71, 191, 255, 0.5);
   }
   .site-link[href$="/steam-mod-civvis-ai-fix/"]:hover,
-  .site-link[href$="/steam-mod-civvis-ai-fix/"]:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }
+  .site-link[href$="/steam-mod-civvis-ai-fix/"]:focus-visible { background: linear-gradient(90deg, #2352d6 35%, #2480de); color: #fff; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -1022,7 +1023,7 @@
          screen is ringed in white: this is the Steam mod page, the
          setup steps (operator, 2026-12-03: "this will be our canonical
          setup instructions"). Its own link keeps the address every page
-         gives it, not `./`, so it wears the same battle red here. Every
+         gives it, not `./`, so it wears the same Steam blue here. Every
          link is lane-relative (this page lives at
          <lane>/steam-mod-civvis-ai-fix/), so the test lane's page opens
          the test lane's other pages and viewer. -->

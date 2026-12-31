@@ -21181,6 +21181,11 @@ end;
 CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	if cfg.Hotseat ~= true or cfg.HotseatTakesAiPeace == false then return false; end
 	if CivvisTrade.seatKind(subject) ~= "ai" then return false; end
+	-- Rome t83 sent ACCEPTED twice, 15ms apart. The packet's closing
+	-- tick can still see the very offer its MAKE_PEACE just answered.
+	local accepted = CivvisTrade.aiPeaceAccepted and CivvisTrade.aiPeaceAccepted[subject];
+	if cfg.HotseatFreeForAll == true and accepted and accepted.player == pid
+			and accepted.turn == turn then return false; end
 	if CivvisTrade.aiPeaceLocked(player, subject, turn) ~= nil then return false; end
 	local tried = CivvisTrade.aiPeaceTried or {};
 	CivvisTrade.aiPeaceTried = tried;
@@ -21442,10 +21447,18 @@ end;
 -- `ours`: a deal of ours was pending beside it. `row`: the `peace_ai_offer`
 -- being written, which also says a copy may fall short of the gifts.
 CivvisTrade.aiPeaceAccept = function(pid, subject, turn, ours, row)
+	-- The send itself can end the war. Identify any enemy field targets
+	-- while the acting player still sees them as hostile.
+	local shots = cfg.HotseatFreeForAll == true and try(function()
+		return CivvisQueue.pendingPeaceShots(pid, subject, turn);
+	end, nil);
 	local sent, why = CivvisTrade.aiAcceptSend(pid, subject, row);
 	if not sent then return false, why; end
 	CivvisTrade.aiPeaceAccepted = CivvisTrade.aiPeaceAccepted or {};
-	CivvisTrade.aiPeaceAccepted[subject] = { turn = turn, ours = ours or nil };
+	CivvisTrade.aiPeaceAccepted[subject] = { player = pid, turn = turn, ours = ours or nil };
+	if shots then
+		for entry, target in pairs(shots) do entry.peaceTarget = target; end
+	end
 	return true;
 end;
 -- The send itself, no session: an AI's pending deal to us, accepted as it
@@ -33721,6 +33734,32 @@ CivvisQueue.mobileStrikeTarget = function(player, pid, x, y, watched)
 	end, nil);
 end;
 
+CivvisQueue.watchesFieldShots = function()
+	return CivvisPace.on and cfg.HotseatFreeForAll == true
+		and cfg.SoloSeat ~= true and type(cfg.HotseatHumanSeats) == "table"
+		and #cfg.HotseatHumanSeats == 0 and CivvisFrames.current < CivvisFrames.replanMax();
+end;
+
+-- Series 5 Game 10, Rome t83. The treaty with Gran Colombia preceded
+-- both Crossbows at (71,19). Keep chains and announced shots intact.
+CivvisQueue.pendingPeaceShots = function(pid, rival, turn)
+	if cfg.CivvisDecides ~= true or cfg.OrderQueue == false or CivvisQueue.turn ~= turn
+			or CivvisFrames.nativeQueue() or not CivvisQueue.watchesFieldShots() then return; end
+	local shots = {};
+	for id, entry in pairs(CivvisQueue.pending) do
+		local row = entry.rows[1];
+		if entry.paced_first and entry.next == 1 and entry.first_order == 1 and #entry.rows == 1
+				and row.verb == "RANGE_ATTACK" and CivvisPace.aimed ~= id then
+			local target = CivvisQueue.mobileStrikeTarget(Players[pid], pid, tonumber(row.x), tonumber(row.y), true);
+			if target and target.owner == rival then
+				target.player, target.turn = pid, turn;
+				shots[entry] = target;
+			end
+		end
+	end
+	return shots;
+end;
+
 -- Send the first n-1 strikes as before. Keep only the final actor as a
 -- reserve for one settled native replan and only if its opening order was
 -- a direct land strike. Russia t46 on T9 issued five at (20,18): four
@@ -33735,9 +33774,7 @@ CivvisQueue.markReserveStrikes = function(player, pid, rows)
 	-- Series 5 Game 10, Rome t77. Both Crossbows are already paced by
 	-- the watch. Keep their actual dispatch order and require another
 	-- board on which the unused shooter can act.
-	local watched = not native and CivvisPace.on and cfg.HotseatFreeForAll == true
-		and cfg.SoloSeat ~= true and type(cfg.HotseatHumanSeats) == "table"
-		and #cfg.HotseatHumanSeats == 0 and CivvisFrames.current < CivvisFrames.replanMax();
+	local watched = not native and CivvisQueue.watchesFieldShots();
 	if not native and not watched then return; end
 	local seen, groups = {}, {};
 	for _, row in ipairs(rows) do
@@ -33772,10 +33809,35 @@ CivvisQueue.markReserveStrikes = function(player, pid, rows)
 	end
 end;
 
+-- A sent acceptance is no proof of peace. It may land during the
+-- previous camera dwell. Never wait for it or undo an announced shot.
+CivvisQueue.releasePeaceShot = function(player, pid, turn, subject, entry, row)
+	local former = entry.peaceTarget;
+	if former.player ~= pid or former.turn ~= turn or not CivvisQueue.watchesFieldShots()
+			or #entry.rows ~= 1 or row.verb ~= "RANGE_ATTACK" or CivvisPace.aimed == subject
+			or tonumber(row.x) ~= former.x or tonumber(row.y) ~= former.y then return false; end
+	if try(function() return player:GetDiplomacy():IsAtWarWith(former.owner); end, nil) ~= false then
+		return false;
+	end
+	entry.peaceTarget = nil;
+	local now = CivvisQueue.mobileStrikeTarget(player, pid, former.x, former.y, true);
+	if now == nil or now.owner ~= nil then return false; end
+	CivvisQueue.count = CivvisQueue.count - 1;
+	CivvisQueue.pending[subject] = nil;
+	CivvisPace.planned = math.max(0, CivvisPace.planned - 1);
+	CivvisFrames.peaceShot = true;
+	emit("peace_strike_released", { turn = turn, frame = CivvisFrames.current,
+		unit = subject, x = former.x, y = former.y, target = former.id, target_owner = former.owner });
+	return true;
+end;
+
 -- Return true while the reserve is kept, or after we retire it for a fresh
 -- plan. Unknown target data or a missing callback after the ordinary grace
 -- falls through to the ordinary native CanStartOperation gate.
 CivvisQueue.holdReserveStrike = function(player, pid, turn, subject, entry, row, grace)
+	if entry.peaceTarget and CivvisQueue.releasePeaceShot(player, pid, turn, subject, entry, row) then
+		return true;
+	end
 	local group = row._civvis_strike_group;
 	if group == nil then return false; end
 	if group.watched then
@@ -38673,6 +38735,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.contact = nil;
 	CivvisFrames.foreseen, CivvisFrames.news = nil, nil;
 	CivvisFrames.titled = nil;
+	CivvisFrames.peaceShot = nil;
 	-- True once the turn declined its next frame: `settleTurn` is called
 	-- again on every later tick of the turn (blockers, end-turn retries),
 	-- and the sweep must not run on each of them.
@@ -39014,6 +39077,7 @@ CivvisFrames.why = function()
 			and current <= CivvisFrames.replanMax() + (CivvisFrames.contact.gift and 1 or 0) then
 		return "contact";
 	end
+	if current < CivvisFrames.replanMax() and CivvisFrames.peaceShot then return "peace"; end
 	return nil;
 end;
 
@@ -39156,7 +39220,8 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 			or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid))
 			or (CivvisFrames.pendingCities and not CivvisFrames.citiesSettled(player, pid, turn))
 			or (CivvisFrames.departures and not CivvisFrames.departuresSettled(player, turn)) then
-		if reason == "revealed" or reason == "air_assault" or reason == "contact" or reason == "title" then
+		if reason == "revealed" or reason == "air_assault" or reason == "contact" or reason == "title"
+				or reason == "peace" then
 			CivvisFrames.heldFrameReason = reason;
 		end
 		return false;
@@ -39182,6 +39247,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	CivvisFrames.news = nil;
 	CivvisFrames.contact = nil;
 	CivvisFrames.titled = nil;
+	CivvisFrames.peaceShot = nil;
 	awaiting.done, awaiting.carriedOut = false, nil;
 	awaiting.polls = 0;
 	awaiting.peekWake = false;

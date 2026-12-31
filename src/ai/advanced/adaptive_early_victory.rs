@@ -52,17 +52,19 @@
 //! itself with five or more. `docs/VICTORY_GENES.md` has what both cost.
 //!
 //! That is a seat without a bonus. One that was given Emperor's or more itself
-//! opens on Science with Diplomacy closed. Of 96 Deity games each, a seat
-//! assigned Science and one assigned Religion won:
+//! opens on Science with Diplomacy closed, among five or more. Of 150 Deity games
+//! each with Emperor's against RHAI, Science and Religion won:
 //!
-//! | The seat's own bonus | RHAI rivals | Firaxis rivals |
+//! | Players | Science | Religion |
 //! |---|---:|---:|
-//! | none | 2 and 2 | 2 and 40 |
-//! | King's | 19 and 17 | |
-//! | Emperor's | 48 and 27 | 90 and 26 |
-//! | Deity's | 90 and 57 | 96 and 66 |
+//! | 4, three sets of maps | 90, 88 and 87 | **125, 118 and 122** |
+//! | 6 | 82 | 88 |
+//! | 8 | **81** | 49 |
+//! | 10 | **77** | 28 |
 //!
-//! With Diplomacy open the four races won 80 to 90 of 96, and nothing changes.
+//! Three rivals are converted before a ship lands and seven are not. With King's,
+//! among six, Religion still won more: 51 to 27, and 139 to 119 against Firaxis's
+//! AI. `docs/VICTORY_GENES.md` has every lobby. With Diplomacy open the four races won 80 to 90 of 96, and nothing changes.
 //!
 //! In a **duel** there is nobody to split with, and Diplomacy opens it. Religion
 //! did until both sides defended against it (`table_guards_its_faith`): from
@@ -382,7 +384,7 @@ impl AdvancedAi {
 
     /// On a live Civilization VI board the other seats are the host's own
     /// players and split nothing with us, so take the race that wins most
-    /// often for one seat: Science where it lands first
+    /// often for one seat: Science where it lands first among five or more
     /// ([`Self::science_lands_first`]) or ten would have to be converted, else
     /// Religion. A seat that can found none takes Science with Diplomacy closed
     /// as well, and what the lobby favours otherwise. So does a seat among five
@@ -395,7 +397,7 @@ impl AdvancedAi {
     ) -> Option<VictoryTarget> {
         use VictoryTarget::{Culture, Religion, Science};
         let rules = &g.victory_conditions;
-        if self.science_lands_first(g, pid, majors) {
+        if majors > CRUSADE_MAJORS && self.science_lands_first(g, pid, majors) {
             return Some(Science);
         }
         // On a large table (8+ majors) with Diplomatic Victory closed, converting

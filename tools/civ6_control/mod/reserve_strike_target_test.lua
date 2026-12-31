@@ -289,6 +289,69 @@ do
         applyOrders(player, PID, 7, rows)
         check(case .. " does not pair the shooters", rows[2]._civvis_strike_group, nil)
     end
+    -- Rome t83. The plan was written at war. The treaty took effect
+    -- after the shots were queued and before either was announced.
+    do
+        local send, diplomacy = CivvisTrade.aiAcceptSend, player.GetDiplomacy
+        local war, sent = true, true
+        local rival = rawget(Players, 63)
+        Players[63] = { IsBarbarian = function() return false end }
+        player.GetDiplomacy = function()
+            return { IsAtWarWith = function(_, owner)
+                if owner == 63 then return war end
+                return owner == 62
+            end }
+        end
+        CivvisTrade.aiAcceptSend = function() return sent end
+        applyOrders(player, PID, 7, pair())
+        CivvisTrade.aiPeaceAccept(PID, 63, 7, false, {})
+        war = false
+        tick(1)
+        check("both stale shots released", queue.pendingCount(), 0)
+        check("neither shooter fires", ops(first) .. ops(second), "")
+        check("no camera orders spent", pace.issued + pace.planned, 0)
+        check("no refusal or combat invented", queue.stats.refused + CivvisFrames.strikes, 0)
+        check("the treaty earns one fresh board", CivvisFrames.why(), "peace")
+        check("the release names the rival", field(lastEvent("peace_strike_released"), "target_owner"), 63)
+        CivvisFrames.reset()
+        check("the next turn owes no replan", CivvisFrames.why(), nil)
+
+        war = true
+        local late = pair()
+        applyOrders(player, PID, 7, {late[1]})
+        CivvisTrade.aiPeaceAccept(PID, 63, 7, false, {})
+        pace.nextAt = clock + 3
+        tick(1)
+        check("no announcement during the previous dwell", pace.aimed, nil)
+        war = false
+        tick(3)
+        check("a peace landing during the dwell still counts", pace.issued, 0)
+        check("the fresh board is due after the dwell", CivvisFrames.why(), "peace")
+
+        for _, case in ipairs({"failed", "at war", "unknown", "another rival", "stack", "fog",
+                "hidden", "replacement", "human", "last board", "tail", "aimed", "foreign"}) do
+            local plan = pair()
+            war, sent = true, case ~= "failed"
+            if case == "stack" then defender[2] = nativeDefender(targetId+1)
+            elseif case == "fog" then visible = false
+            elseif case == "hidden" then detected = false
+            elseif case == "human" then cfg.HotseatHumanSeats = {1}
+            elseif case == "last board" then CivvisFrames.current = CivvisFrames.replanMax()
+            elseif case == "foreign" then districtType, plotOwner = 1, 63 end
+            local single = {plan[1]}
+            if case == "tail" then single[2] = row(first, "SKIP_TURN") end
+            applyOrders(player, PID, 7, single)
+            if case == "aimed" then tick(1) end
+            CivvisTrade.aiPeaceAccept(PID, case == "another rival" and 62 or 63, 7, false, {})
+            war = case == "at war" or case == "another rival"
+            if case == "unknown" then war = nil end
+            if case == "replacement" then defender[1].GetOwner = function() return 62 end end
+            tick(4)
+            check(case .. " leaves the shot to the native gate", ops(first):sub(1, #shot), shot)
+        end
+        CivvisTrade.aiAcceptSend, player.GetDiplomacy = send, diplomacy
+        CivvisTrade.aiPeaceAccepted, Players[63] = nil, rival
+    end
     Map.GetPlot, GameInfo.Districts = oldPlot, oldDistricts
     pace.on, CivvisClock.now = false, oldNow
     pace.reset(-1)

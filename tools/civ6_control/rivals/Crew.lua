@@ -206,14 +206,16 @@ function peril(player, plot, guarded, wary)
     local field, chance, watched = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0, false
     local home = plot:IsCity() and plot:GetOwner() == id
     guarded = guarded or not home and holds(player, plot)
+    -- Sum whole percentage points. In a different hash order 0.01 + 0.01
+    -- + 0.12 can fall just below the Settler's strict 0.14 cutoff.
     for _, foe in pairs(own.last) do
         local far = foe.field == field and Map.GetPlotDistance(x, y, foe.x, foe.y) or 9
         watched = watched or foe.calm and far <= 4
         if far <= 2 and not home and (wary or not foe.calm) then
-            chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5)
+            chance = chance + (far == 2 and (guarded and 1 or 14) or guarded and 12 or 50)
         end
     end
-    return math.min(chance, 0.9), watched
+    return math.min(chance, 90) / 100, watched
 end
 
 -- Where one of our people in danger goes this turn: the safest tile it reaches, of several the one nearest to `goal`. nil: it is

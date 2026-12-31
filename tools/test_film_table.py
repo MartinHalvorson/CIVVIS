@@ -3,7 +3,9 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,6 +31,31 @@ if os.path.exists(here + "/short"):
 open(here + "/filming", "w").close()
 time.sleep(30)
 """
+
+
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("swift"), "requires the macOS recorder SDK")
+class WindowTimingTest(unittest.TestCase):
+    def test_a_window_on_another_space_gets_a_frame_during_short_stalls(self):
+        # Exercise the Swift decision at every phase of the 200 ms timer. Exit
+        # before AppKit starts, so the test never opens or captures a window.
+        program = """
+import Foundation
+for phase in 0..<200 {
+    let ticks = stride(from: phase, to: 820, by: 200).map { Double($0) / 1000 }
+    let first = ticks.first { needsWindowSample(idle: $0, onScreen: false) }
+    precondition(first != nil && first! <= 0.45)
+}
+for visible in [false, true] {
+    precondition(!needsWindowSample(idle: 0.12, onScreen: visible))
+    precondition(needsWindowSample(idle: 0.75, onScreen: visible))
+}
+precondition(!needsWindowSample(idle: 0.74, onScreen: true))
+exit(0)
+"""
+        source = (Path(film_table.__file__).parent / "match_recorder.swift").read_text()
+        result = subprocess.run(["swift", "-swift-version", "5", "-"], input=program + source,
+                                text=True, capture_output=True, timeout=90)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class FilmTableTest(unittest.TestCase):

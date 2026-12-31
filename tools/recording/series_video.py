@@ -8,14 +8,15 @@
 A game that went on from a save has more runs: `TAG-cont1` and so on are found, others are named
 after TAG in the order they were played. `--minutes 5` makes only the first minutes, to look at.
 
-The video holds the game in the upper left, and round it the world map, the latest events, the
-victory race and every player's numbers, as the five CIVVIS seats together know them. Stretches
+It opens with the series record, game settings and lineup. Around the recorded game are the map,
+latest events, victory tracker and standings, as the five CIVVIS seats together know them. Stretches
 in which nothing is played are cut short. The description, with chapters, is saved beside it.
 Nothing is uploaded, and the film stays where it is.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import hashlib
 import json
@@ -24,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -35,12 +37,11 @@ FPS, MBPS = 30, 8
 KEEP = 4.0
 #: Boards closer together than this many seconds are one picture.
 NEAR = 1.5
-#: The most of the setup screens that is shown, and how long the video goes on after a victory when the log does not say.
+#: Longest time to keep after a victory, and the default when the log does not say.
 OPENING, ENDING = 90.0, 14.0
 LEVELS = {"SETTLER": 1, "CHIEFTAIN": 2, "WARLORD": 3, "PRINCE": 4, "KING": 5, "EMPEROR": 6, "IMMORTAL": 7, "DEITY": 8}
 WINS = {"VICTORY_TECHNOLOGY": "Science", "VICTORY_CONQUEST": "Domination", "VICTORY_RELIGIOUS": "Religious",
         "VICTORY_CULTURE": "Culture", "VICTORY_DIPLOMATIC": "Diplomatic", "VICTORY_SCORE": "Score"}
-PLANS = {"holy": "religion", "tourist": "culture", "moonshot": "science", "siege": "domination", "jack": "flexible", "swing": "diplomacy"}
 ERAS = ["Ancient", "Classical", "Medieval", "Renaissance", "Industrial", "Modern", "Atomic", "Information", "Future"]
 LAUNCHES = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
 WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn", "defeat"}
@@ -125,21 +126,46 @@ def camera_changes(gaps, actions):
     return changes
 
 
+def brief_holds(gaps, actions):
+    """Keep the full-size film during a short hold. Put affected orders in the news for four seconds."""
+    holds = iter(sorted((a, b) for a, b in gaps if b - a < 5))
+    current = next(holds, None)
+    recent, changes = [], {}
+    for at, event in sorted(actions, key=lambda row: row[0]):
+        while current and at >= current[1]:
+            current = next(holds, None)
+        if current is None:
+            break
+        if at < current[0]:
+            continue
+        if recent and at > last + 4:
+            changes[last + 4] = None
+            recent = []
+        recent.append({k: event.get(k) for k in ("pid", "turn", "text")})
+        changes[at] = recent[-5:]
+        last = at
+    if recent:
+        changes[last + 4] = None
+    return changes
+
+
 def camera(runs, films, spans):
     """Check actual picture times. A static menu or quiet pause needs no commentary."""
-    gaps, changes = [], {}
+    gaps, changes, brief = [], {}, {}
     for run in runs:
         missing = []
         for start, end, path in films[run.name]:
             until = min(end, spans[-1][1]) - start
-            if until > 5:
+            if until >= 0.75:
                 times = json.loads(subprocess.check_output([mixer(), "--gaps", path, str(until)]))
                 missing.extend((start + a, start + b) for a, b in times)
         if missing:
             gaps.extend(missing)
             actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
-            changes.update(camera_changes(missing, [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]))
-    return gaps, changes
+            kept = [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]
+            changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5], kept))
+            brief.update(brief_holds(missing, kept))
+    return gaps, changes, brief
 
 
 def pieces(spans, films, panels, gaps=()):
@@ -176,6 +202,24 @@ def video_time(made: list[dict], moment: float) -> float:
 
 # ---------------------------------------------------------------- the game's log
 
+def opening_goal(run: Path, seat: int) -> str | None:
+    """The first plan can differ from the handle. CultureShock can start on Science."""
+    folder = run / f"{run.name}-p{seat}"
+    try:
+        with (folder / "decisions.jsonl").open("rb") as log:
+            packet = json.loads(log.readline())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(packet, dict) or packet.get("run") != folder.name:
+        return None
+    decision = packet.get("decision")
+    if not isinstance(decision, dict) or decision.get("turn") != 1:
+        return None
+    report = decision.get("victory_portfolio")
+    goal = report.get("primary") if isinstance(report, dict) else None
+    return next((name for name in WINS.values() if goal == name.lower()), None)
+
+
 class Table:
     """Who played, and how it ended."""
 
@@ -184,18 +228,32 @@ class Table:
         table = json.loads((runs[0] / "table.json").read_text())
         self.seats = [int(seat) for seat in table["civvis_slots"]]
         self.count = int(table["players"])
+        if (len(set(self.seats)) != len(self.seats) or len(self.seats) != len(table["agents"])
+                or any(seat not in range(self.count) for seat in self.seats)):
+            raise ValueError("inconsistent CIVVIS seats in table.json")
+        for key in ("players", "map", "map_size", "speed", "max_turns", "difficulty", "rival_difficulty", "free_for_all"):
+            if key in table and first.get(key) is not None and first[key] != table[key]:
+                raise ValueError(f"summary disagrees with table.json on {key}")
         self.agents = dict(zip(self.seats, table["agents"]))
+        self.opening_goals = {p: opening_goal(runs[0], p) for p in self.seats}
+        self.ffa = table.get("free_for_all", first.get("free_for_all", True))
         self.turns = int(first.get("max_turns") or table["max_turns"])
         self.speed = str(table["speed"]).replace("GAMESPEED_", "").title()
         self.size = str(table["map_size"]).replace("MAPSIZE_", "").title()
         self.map = str(table["map"]).split(".")[0]
         self.levels = [self.level(name) for name in (first["difficulty"], first["rival_difficulty"])]
-        self.no_diplomacy = "VICTORY_DIPLOMATIC" in (first.get("victories_off") or [])
+        self.no_diplomacy = "VICTORY_DIPLOMATIC" in (first.get("victories_off", table.get("victories_off")) or [])
+        self.check_lobby(runs[0] / "hotseat.log")
         self.rival = rival or self.release(first.get("rival_mods_active") or first.get("rival_mods") or [])
         self.revision = str(first.get("revision") or "")
-        day = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cs", self.revision or "HEAD"], capture_output=True, text=True).stdout.strip()
+        # The renderer may be many revisions newer than the game.
+        day = ""
+        if self.revision:
+            day = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cs", self.revision],
+                                 capture_output=True, text=True).stdout.strip()
         self.day = (day or str(first.get("started") or "")[:10]).replace("-", "")
         names = {int(seat): name for seat, name in (table.get("names") or {}).items()}
+        self.handles = {p: names.get(p, self.agents[p].title()).removeprefix("CIVVIS ") for p in self.seats}
         self.players = [f"Lv {self.levels[0][0]} ({self.levels[0][1]}) {names.get(p, 'CIVVIS')} {self.day}" if p in self.seats
                         else f"Lv {self.levels[1][0]} ({self.levels[1][1]}) RHAI {self.rival} Beta" for p in range(self.count)]
         result = last.get("result") or {}
@@ -219,6 +277,20 @@ class Table:
         if major is None:
             raise SystemExit(f"no RHAI among the mods {mods}: name its release with --rival")
         return f"v{major}.{minor or 222}"
+
+    def check_lobby(self, log: Path) -> None:
+        """Check every slot against the last native readback when the run recorded one."""
+        if not log.exists():
+            return
+        readings = re.findall(r"Staging room readback (\[.*\])", log.read_text(errors="replace"))
+        if not readings:
+            return
+        slots = ast.literal_eval(readings[-1])
+        shown = sorted((int(p), role, level) for p, role, level, *_ in slots)
+        expected = [(p, "host" if p in self.seats else "ai", self.levels[int(p not in self.seats)][1].upper())
+                    for p in range(self.count)]
+        if shown != expected:
+            raise ValueError(f"staging room disagrees with the {self.count} planned seats or their difficulties")
 
     def title(self, series: int, game: int) -> str:
         (ours, prince), (theirs, emperor) = self.levels
@@ -268,9 +340,14 @@ class Board:
         self.wars: set[tuple[int, int]] | None = None
         self.gone: set[int] = set()
         self.turn = self.width = 0
+        self.tech_total = self.civic_total = 0
 
     def introduce(self, event: dict) -> None:
         """Names are known from the start here; what a player does is shown once a seat has met it."""
+        # The host reveals the end of the tree late. Keep the scale fixed
+        # across the movie without sharing a player's discoveries in advance.
+        self.tech_total = max(self.tech_total, len(event.get("research_tree") or []))
+        self.civic_total = max(self.civic_total, len(event.get("civic_tree") or []))
         if event["kind"] == "seat":
             self.who[event["local_player"]] = (event.get("leader") or "", event.get("civ") or "")
         for rival in event.get("rivals") or []:
@@ -399,18 +476,35 @@ class Board:
                 if town["o"] < self.table.count:
                     following.setdefault(town["o"], []).append(town["faith"] == self.faith[player])
         homes = {town["seat_of"]: town["o"] for town in self.towns.values() if town["seat_of"] is not None and town["seat_of"] < self.table.count}
-        needed = known.get("science_victory_points_needed") or 0
+        # The World Rankings count covers cities outside every spectator seat's view.
+        # Keep the older board count only for logs without that host reading.
+        conversion = stats.get("religious_conversion")
+        if (isinstance(conversion, list) and len(conversion) == 2
+                and all(isinstance(v, int) for v in conversion) and 0 <= conversion[0] <= conversion[1] and conversion[1]):
+            converted, target = conversion
+        else:
+            converted = sum(sum(cities) * 2 > len(cities) for cities in following.values())
+            target = self.table.count
+        projects = known.get("science_projects")
+
+        def nonnegative(key):
+            value = known.get(key)
+            return value if isinstance(value, (int, float)) and value >= 0 else None
+
         return {"id": player, "name": self.civ(player), "player": self.table.players[player], "colors": self.colours.of(player, *self.who.get(player, ("", ""))),
                 "met": bool(said), "gone": player in self.gone, "war": any(player in pair for pair in self.wars or ()), "won": False,
                 "city": stats.get("city_count"), "pop": stats.get("population"), "wonder": stats.get("wonder_count"),
                 "techs": count("techs"), "civics": count("civics"), "science": known.get("science"), "culture": known.get("culture"),
                 "tour": known.get("tourism_per_turn", known.get("tourism")), "faith": known.get("faith_per_turn"), "gold": known.get("gold_per_turn"),
                 "mil": known.get("military"), "score": known.get("score"),
-                "launches": len(LAUNCHES.intersection(known.get("science_projects") or [])),
-                "flown": min(1, (known.get("science_victory_points") or 0) / needed) if needed else 0,
-                "faiths": known.get("cities_following_religion") if self.faith.get(player) else None,
-                "converted": sum(sum(cities) * 2 > len(cities) for cities in following.values()),
-                "tourists": known.get("foreign_tourists") or 0, "needed": known.get("culture_tourists_required"),
+                "prod": stats.get("production"), "units": stats.get("unit_count"),
+                "launches": len(LAUNCHES.intersection(projects)) if projects is not None else None,
+                "launched": "PROJECT_LAUNCH_EXOPLANET_EXPEDITION" in (projects or []),
+                "distance": nonnegative("science_victory_points"), "goal": nonnegative("science_victory_points_needed"),
+                "speed": nonnegative("science_victory_points_per_turn"), "dvp": nonnegative("dvp"),
+                "faiths": nonnegative("cities_following_religion") if self.faith.get(player) else None,
+                "converted": converted, "religionTarget": target, "cultureTurns": nonnegative("culture_turns_to_victory"),
+                "tourists": nonnegative("foreign_tourists"), "needed": nonnegative("culture_tourists_required"),
                 "capitals": sum(homes.get(p, p) == player for p in range(self.table.count)) if said else None}
 
     def shot(self) -> dict:
@@ -424,8 +518,15 @@ class Board:
                 for state in self.state.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
                 if owner["player"] not in self.table.seats for u in owner.get("units") or []}
         era = max([state.get("world_era") or 0 for state in self.state.values()] or [0])
+        # Never turn a fraction of the map into a world percentage. Until every live
+        # major has a city count the tracker shows raw numbers without percentages.
+        alive = [r["city"] for r in table if not r["gone"]]
+        minor_cities = sum(t["o"] in self.minors for t in self.towns.values())
+        total = sum(alive) + minor_cities if alive and None not in alive else None
         return {"turn": self.turn, "max": self.table.turns, "era": f"{ERAS[min(era, len(ERAS) - 1)]} Era", "width": self.width, "plots": plots,
-                "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "rules": None, "over": None,
+                "cityTotal": total, "diplomatic": not self.table.no_diplomacy,
+                "techTotal": self.tech_total, "civicTotal": self.civic_total,
+                "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "over": None,
                 "rows": table, "units": units + list(seen.values()), "cities": [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values()],
                 "colors": {**{p: minor for p in self.minors}, **{r["id"]: r["colors"] for r in table}}}
 
@@ -485,12 +586,12 @@ def read(table: Table, tags: list[str], runs: list[Path]):
 # ---------------------------------------------------------------- pictures and film
 
 class Page:
-    """series_board.html in a headless Chrome."""
+    """The series panels or full-screen cards in a headless Chrome."""
 
-    def __init__(self):
+    def __init__(self, template="series_board.html"):
         sys.path.insert(0, str(ROOT / "beta"))
         from headless import Chrome
-        self.chrome = Chrome("series-video", "--hide-scrollbars", "--window-size=1920,1080", url=(HERE / "series_board.html").as_uri())
+        self.chrome = Chrome("series-video", "--hide-scrollbars", "--window-size=1920,1080", url=(HERE / template).as_uri())
         self.chrome.dev.call("Emulation.setDeviceMetricsOverride", {"width": 1920, "height": 1080, "deviceScaleFactor": 2, "mobile": False})
         until = time.time() + 30
         while not self.chrome.dev.evaluate("typeof draw === 'function' && document.readyState === 'complete'"):
@@ -517,14 +618,101 @@ def films_of(folder: Path) -> list[tuple[float, float, Path]]:
     return found
 
 
-def setup_screen(run: Path) -> list[tuple[float, float]]:
-    """From the game's settings to its staging room: the harness took a picture of both as it went by."""
-    settings, room = (run / "setup" / name for name in ("host-settings.png", "start-1.png"))
-    if not settings.exists():
-        return []
-    start = settings.stat().st_mtime
-    end = room.stat().st_mtime if room.exists() else 0
-    return [(start, end if 0 < end - start <= OPENING else start + OPENING / 4)]
+# Old and current handles in docs/SERIES.md refer to the same strategies.
+STRATEGIES = {"moonshot": ("MoonshotMaven", "MoonshotFactory"), "jack": ("JackOfAllTrades",),
+              "tourist": ("TouristTrap", "CultureShock"), "siege": ("SiegeTheDay",),
+              "holy": ("HolyRoller", "LeapOfFaith"), "swing": ("SwingVote",)}
+CARD_SECONDS = {"before": 6, "settings": 8, "lineup": 12, "after": 10}
+
+
+def series_history(ledger: str, series: int, game: int, score: tuple[int, int]) -> list | None:
+    """Earlier results in this series, including games played on other machines or without a film."""
+    roles = {name: key for key, handles in STRATEGIES.items() for name in handles}
+    found = {}
+    active = False
+    for line in ledger.splitlines():
+        if line.startswith("#"):
+            active = line.strip() == f"### Series {series}"
+        if not active or not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("| ").split("|")]
+        if not cells[0].isdigit() or int(cells[0]) >= game:
+            continue
+        number = int(cells[0])
+        winner = cells[-1].split(",")[0].split()
+        how = re.search(r", (\w+), turn \d+", cells[-1])
+        if (number in found or not winner or winner[0] not in ("CIVVIS", "RHAI")
+                or not how or how[1] not in WINS.values()):
+            return None
+        role = roles.get(winner[-1]) if winner[0] == "CIVVIS" else None
+        if winner[0] == "CIVVIS" and not role:
+            return None
+        found[number] = (winner[0], role, how[1])
+    if set(found) != set(range(1, game)):
+        return None
+    prior = [found[i] for i in range(1, game)]
+    totals = Counter(side for side, _, _ in prior)
+    if (totals["CIVVIS"], totals["RHAI"]) != tuple(score):
+        raise ValueError(f"Series {series} Game {game} score {score} disagrees with docs/SERIES.md")
+    return prior
+
+
+def record(results: list | None) -> dict | None:
+    if results is None:
+        return None
+    return {"order": [side for side, _, _ in results],
+            "agents": Counter(role for _, role, _ in results if role),
+            **{side: Counter(how for winner, _, how in results if winner == side) for side in ("CIVVIS", "RHAI")}}
+
+
+def card_data(board: Board, series: int, game: int, score: tuple[int, int], prior: list | None, *, preview=False) -> list[dict]:
+    """The lobby can show only six slots on a ten-player board. Use the full draw in seat order."""
+    table = board.table
+    roster = []
+    for seat in range(table.count):
+        name, leader = board.civ(seat), board.leader(seat)
+        if not name or name == "?" or not leader:
+            raise ValueError(f"missing civilization or leader for seat {seat}")
+        ours = seat in table.agents
+        roster.append({"seat": seat, "civ": name, "leader": leader, "side": "CIVVIS" if ours else "RHAI",
+                       "handle": table.handles.get(seat), "colors": board.colours.of(seat, *board.who[seat])})
+    handles = {table.agents[p]: name for p, name in table.handles.items()}
+    agents = {key: handles.get(key, names[0]) for key, names in STRATEGIES.items()
+              if key in handles or any(role == key for _, role, _ in prior or [])}
+    common = dict(series=series, game=game, roster=roster, agents=agents, levels=table.levels, rival=table.rival,
+                  map=f"{table.size} {table.map}", speed=table.speed, turns=table.turns, revision=table.revision,
+                  ffa=table.ffa, diplomatic=not table.no_diplomacy)
+    cards = [dict(common, kind="before", score=score, record=record(prior)),
+             dict(common, kind="settings"), dict(common, kind="lineup")]
+    if table.won and not preview:
+        who, how = table.won["who"], table.won["how"]
+        winner = roster[who]
+        side = winner["side"]
+        result = [side, winner["handle"], winner["civ"], f"{how} victory", f"Turn {table.won['turn']}"]
+        updated = None if prior is None else prior + [(side, table.agents.get(who), how)]
+        after = (score[0] + (side == "CIVVIS"), score[1] + (side == "RHAI"))
+        cards.append(dict(common, kind="after", score=after, record=record(updated),
+                          winner=side, result="   /   ".join(part for part in result if part)))
+    return cards
+
+
+def card_pieces(folder: Path, cards: list[dict]) -> tuple[list, list]:
+    opening, closing = [], []
+    for card in cards:
+        kind = card["kind"]
+        reel = closing if kind == "after" else opening
+        reel.append({"still": str(folder / f"{kind}.jpg"), "from": 0, "to": CARD_SECONDS[kind], "panels": []})
+    return opening, closing
+
+
+def draw_cards(folder: Path, cards: list[dict]) -> tuple[list, list]:
+    page = Page("series_cards.html")
+    try:
+        for card in cards:
+            page.draw(card, folder / f"{card['kind']}.jpg")
+    finally:
+        page.close()
+    return card_pieces(folder, cards)
 
 
 def mixer() -> Path:
@@ -548,7 +736,11 @@ def clock(seconds: float) -> str:
 
 def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[float, str]], after: tuple[int, int], interruptions=()) -> str:
     before = args.score
-    ours = [f"- {table.players[p]}, {PLANS.get(table.agents[p], table.agents[p])} plan  ·  {board.civ(p)}, {board.leader(p)}" for p in table.seats]
+    ours = []
+    for p in table.seats:
+        goal = table.opening_goals[p]
+        plan = f", initially pursuing a {goal} victory" if goal else ""
+        ours.append(f"- {table.players[p]}{plan}  ·  {board.civ(p)}, {board.leader(p)}")
     theirs = [f"- {table.players[p]}  ·  {board.civ(p)}, {board.leader(p)}" for p in range(table.count) if p not in table.seats]
     lines = [title, "", f"Game {args.game} opens with the series at CIVVIS {before[0]} – {before[1]} RHAI.",
              f"{table.count} civilizations, each for itself. The winner earns one point for its mod.", "",
@@ -557,12 +749,14 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              f"Gathering Storm  ·  {table.size} {table.map}  ·  {table.speed} speed  ·  {table.turns} turns",
              "All settings: https://civvis.ai/github/blob/main/docs/SERIES.md", "",
              "CIVVIS plays without bonuses. RHAI plays with the game's bonuses for its level and the mod's own.",
-             "The panels show what the CIVVIS players know between them. No player sees them.", "", "Chapters",
+             "The panels show what the CIVVIS players know between them. No player sees them.",
+             "City shares include the known city-states. Dashes mean a reading is unavailable. "
+             "The science tracker shows light-years and speed per turn after launch.", "", "Chapters",
              *(f"{clock(at)} {name}" for at, name in chapters), "", "CIVVIS  ·  https://civvis.ai", ""]
     if interruptions:
-        lines += ["The camera missed some moves on turns " + ", ".join(map(str, interruptions)) + ". "
-                  "The recorded orders appear beside the last available image during those stretches.", ""]
-    if table.won:
+        lines += ["The camera held a frame during some moves on turns " + ", ".join(map(str, interruptions)) + ". "
+                  "The panels show the recorded orders during these gaps.", ""]
+    if table.won and not getattr(args, "minutes", None):
         w = table.won
         lines += ["Game result (spoiler)", f"{table.players[w['who']]}, playing {board.civ(w['who'])}, won a {w['how']} victory on turn {w['turn']}.",
                   f"Series after game {args.game}  ·  CIVVIS {after[0]} – {after[1]} RHAI", ""]
@@ -602,8 +796,9 @@ def main() -> int:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
 
-    gaps, changes = camera(runs, films, spans)
-    interruptions = sorted({order["turn"] for at, log in changes.items() if log and at <= spans[-1][1] for order in log})
+    gaps, changes, brief = camera(runs, films, spans)
+    interruptions = sorted({order["turn"] for group in (changes, brief) for at, log in group.items()
+                            if log and at <= spans[-1][1] for order in log})
     if interruptions:
         say("Showing orders during intermittent filming on turns", *interruptions)
     work = args.films / tags[0] / "video"
@@ -617,18 +812,17 @@ def main() -> int:
         raise SystemExit(f"this video needs {need / 1e9:.0f} GB free")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    after = args.score
-    if table.won:
-        ours = table.won["who"] in table.seats
-        after = (after[0] + ours, after[1] + (not ours))
-    rules = [f"{table.count} players, each for itself  ·  {table.size} {table.map}", f"{table.speed} speed  ·  {table.turns} turns  ·  Gathering Storm",
-             f"CIVVIS on {table.levels[0][1]}, no bonuses", f"RHAI {table.rival} on {table.levels[1][1]}, with its bonuses",
-             "Diplomatic Victory off" if table.no_diplomacy else "All victories on"]
+    ledger = ROOT / "docs/SERIES.md"
+    prior = series_history(ledger.read_text() if ledger.exists() else "", args.series, args.game, args.score)
+    if prior is None:
+        say("The earlier results are incomplete. Showing the supplied series record without a breakdown.")
+    cards = card_data(board, args.series, args.game, args.score, prior, preview=bool(args.minutes))
+    opening, closing = draw_cards(work, cards)
+    after = cards[-1].get("score", args.score)
     common = {"title": f"Game {args.game}", "series": args.series}
 
-    opening = work / "opening.jpg"
     steps, panels, first_at, began = dict(boards(events)), [], {}, time.time()
-    moments = sorted(steps.keys() | changes.keys())
+    moments = sorted(steps.keys() | changes.keys() | brief.keys())
     page = Page()
     try:
         def put(at: float, shot: dict) -> None:
@@ -636,43 +830,46 @@ def main() -> int:
             page.draw({**common, "score": args.score, **shot}, path)
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
         waiting = set(table.seats)                                   # the first picture has every CIVVIS seat's board
-        orders = None
+        orders = notices = None
         for at in moments:
+            # Even a short preview needs the same first complete board as the film.
+            if at > spans[-1][1] and panels:
+                break
             if at in changes:
                 orders = changes[at]
+            if at in brief:
+                notices = brief[at]
             for seat, event in steps.get(at, []):
                 board.take(seat, event)
                 if event["kind"] == "state":
                     waiting.discard(seat)
             if waiting:
                 continue
-            if at > spans[-1][1]:
-                break
             first_at.setdefault(board.turn, at)
             shot = board.shot()
-            if not panels:                                           # beside the setup screens: the first board, with the rules
-                page.draw({**common, "score": args.score, **shot, "rules": rules}, opening)
-            put(at, {**shot, "orders": orders})
+            put(at, {**shot, "orders": orders, "notices": notices})
             if len(panels) % 100 == 0:
                 say(f"{len(panels)} of about {len(moments)} panels, turn {board.turn}, {(time.time() - began) / len(panels):.2f} s each")
-        if table.won and table.won["at"] < spans[-1][1]:
+        if not panels:
+            raise SystemExit(f"missing opening board for seats {sorted(waiting)}")
+        if closing and table.won and table.won["at"] < spans[-1][1]:
             w, last = table.won, board.shot()
             for row in last["rows"]:
                 row["won"] = row["id"] == w["who"]
-            put(max(w["at"], panels[-1]["wall"]), {**last, "turn": w["turn"], "score": after, "over": f"{board.civ(w['who'])} wins a {w['how']} victory on turn {w['turn']}"})
+            put(max(w["at"], panels[-1]["wall"]), {**last, "turn": w["turn"], "score": after, "victory": w["how"],
+                "over": f"{board.civ(w['who'])} wins a {w['how']} victory on turn {w['turn']}"})
     finally:
         page.close()
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
-    setup = pieces(setup_screen(runs[0]), reels, [{"wall": 0.0, "picture": str(opening)}], gaps)
-    made = setup + pieces(spans, reels, panels, gaps)
+    made = opening + pieces(spans, reels, panels, gaps) + closing
     length = sum(piece["to"] - piece["from"] for piece in made)
     first_at[min(first_at)] = spans[0][0]
     marks = [(video_time(made, at), f"Turn {turn}") for turn, at in sorted(first_at.items()) if turn == 1 or turn % 25 == 0]
     if table.won and not args.minutes:
         marks.append((video_time(made, table.won["at"]), "The finish"))
-    chapters = [(0.0, "Setup")] if setup else []
+    chapters = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
     for at, name in marks:
         if not chapters or at - chapters[-1][0] >= 10:               # YouTube's shortest chapter
             chapters.append((at, name))
