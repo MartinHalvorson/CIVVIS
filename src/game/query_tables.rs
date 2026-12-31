@@ -316,7 +316,7 @@ impl QueryTables {
             unit_territory_access: MOVEMENT,
             lux_alloc: CITY | NEXT_CITY | LIKE_DECK,
             lux_names: CITY | NEXT_CITY | ANY_DECK,
-            housed_works: CITY | NEXT_CITY,
+            housed_works: CITY | NEXT_CITY | LIKE_DECK,
             housed_pieces: CITY | NEXT_CITY,
             suzerain: CITY | MOVEMENT | NEXT_CITY,
             gw_slots: CITY,
