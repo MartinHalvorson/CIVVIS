@@ -1,0 +1,38 @@
+name: exp-view-check
+# TEMPORARY, on this branch only: the change of #13411, its tests and audited games.
+on:
+  push:
+    branches: ['agent/*/claude-late-end/view-work-counts-*']
+    paths: ['.github/lab/view-check.txt']
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.l.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {sparse-checkout: .github/lab}
+      - id: l
+        run: echo "ref=$(head -1 .github/lab/view-check.txt)" >> "$GITHUB_OUTPUT"
+  check:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [tests, audit]
+    env: {CARGO_INCREMENTAL: 0}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.list.outputs.ref }}"}
+      - uses: dtolnay/rust-toolchain@stable
+      - if: matrix.what == 'tests'
+        run: cargo test --lib -- own_city_bridge kept_rates route told_yields
+      - if: matrix.what == 'audit'
+        run: |
+          cargo build --profile ci --bin civvis
+          for s in 101 102 103 104; do (CIVVIS_PUBLIC_RATE_AUDIT=1 ./target/ci/civvis site-bench --seed $s --turns 170 > a$s.txt 2> a$s.err || echo $s >> failed.txt) & done; wait
+          tail -n 3 a*.txt a*.err; test ! -e failed.txt
