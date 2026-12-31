@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "recording"))
 import series_video as video  # noqa: E402
@@ -152,6 +153,38 @@ class Cut(unittest.TestCase):
 
 
 class Names(unittest.TestCase):
+    def test_description_reports_the_first_goal_even_when_the_player_switches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            table(root)
+            folder = root / "game" / "game-p0"
+            folder.mkdir()
+            path = folder / "decisions.jsonl"
+
+            def packet(turn, primary, tag="game-p0"):
+                return json.dumps({"run": tag, "decision": {"turn": turn, "victory_portfolio": {
+                    "assigned_target": "religious", "primary": primary}}}) + "\n"
+
+            def notes():
+                game = video.Table([root / "game"], None)
+                board = video.Board(game)
+                for p, (leader, civ) in enumerate(LEADERS):
+                    board.introduce({"kind": "seat", "local_player": p, "leader": leader, "civ": civ})
+                args = SimpleNamespace(score=(4, 5), game=10)
+                return video.describe(game.title(5, 10), args, game, board, [], args.score)
+
+            path.write_text(packet(1, "science") + packet(100, "culture"))
+            text = notes()
+            self.assertIn("LeapOfFaith 20261230, initially pursuing a Science victory  ·  Zulu", text)
+            self.assertNotIn("Culture victory", text)
+            self.assertEqual(text.count("initially pursuing"), 1)
+            for missing in ("", "{", "null", packet(2, "science"), packet(1, "science", "game-p2"),
+                            packet(1, "other"), packet(1, None)):
+                path.write_text(missing)
+                text = notes()
+                self.assertNotIn("initially pursuing", text)
+                self.assertNotIn("religion plan", text)
+
     def test_lobby_must_confirm_all_seats_and_difficulties_when_recorded(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
