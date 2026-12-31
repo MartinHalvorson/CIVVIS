@@ -23873,15 +23873,6 @@ impl AdvancedAi {
         objective: Pos,
     ) -> f64 {
         let visible = self.battlefront_visibility(g, pid);
-        let friendly: f64 = units
-            .iter()
-            .filter_map(|uid| {
-                let unit = &g.units[uid];
-                (g.rules.units[unit.kind].class == "military").then_some(
-                    crate::game::effective_strength(g.unit_strength(unit, true), unit.hp),
-                )
-            })
-            .sum();
         let hostile: f64 = g
             .units
             .values()
@@ -23934,10 +23925,18 @@ impl AdvancedAi {
                 0.0
             };
         if hostile <= 0.0 {
-            3.0
-        } else {
-            (friendly / hostile).clamp(0.0, 3.0)
+            return 3.0;
         }
+        let friendly: f64 = units
+            .iter()
+            .filter_map(|uid| {
+                let unit = &g.units[uid];
+                (g.rules.units[unit.kind].class == "military").then_some(
+                    crate::game::effective_strength(g.unit_strength(unit, true), unit.hp),
+                )
+            })
+            .sum();
+        (friendly / hostile).clamp(0.0, 3.0)
     }
 
     /// What a fogged enemy city at the objective is worth to
