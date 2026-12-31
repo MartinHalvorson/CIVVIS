@@ -311,8 +311,25 @@ impl Game {
                     })
                     .count();
                 add("pad_woods", woods as f64);
+                let under = (city.owned_tiles.iter())
+                    .filter_map(|pos| self.map.get(*pos))
+                    .filter(|tile| {
+                        let woods = [Some(crate::name!("forest")), Some(crate::name!("jungle"))];
+                        tile.owner_city == Some(id)
+                            && woods.contains(&tile.feature)
+                            && tile.improvement.is_some()
+                    })
+                    .count();
+                add("pad_mills", under as f64);
                 let from = self.routes.iter().filter(|route| route.origin == id);
                 add("pad_routes", from.count() as f64);
+            }
+            if city.buildings.contains(&crate::name!("royal_society")) {
+                add("royal", 1.0);
+            }
+            let fed = player.counters.get(&format!("royal_society_city:{id}"));
+            if fed.is_some_and(|last| *last + 1 >= i64::from(self.turn)) {
+                add("fed", 1.0);
             }
             let kind = match city.queue.first() {
                 None => "idle",

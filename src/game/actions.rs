@@ -1567,6 +1567,15 @@ impl Game {
             _ => return Err("unknown builder operation".into()),
         }
         let payouts_total: f64 = payouts.iter().map(|(_, amount)| *amount).sum();
+        // EXPERIMENT: the Production clearings paid into each space project.
+        if let Some(Item::Project { project }) = self.cities[&cid].queue.first() {
+            let paid = (payouts.iter())
+                .filter(|(kind, _)| kind == "production")
+                .map(|(_, amount)| *amount as i64)
+                .sum::<i64>();
+            let told = format!("exp_chopped_{project}");
+            *self.players[pid].counters.entry(told).or_insert(0) += paid;
+        }
         for (yield_type, amount) in payouts {
             match yield_type.as_str() {
                 "production" => self.cities.get_mut(&cid).unwrap().production += amount,
