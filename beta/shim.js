@@ -1354,7 +1354,7 @@
   // world it opens on is a new one. But it had to wait for the engine to start,
   // make that world and write 3.5 MB of answers, and the page to read them, and
   // so a visit back showed its world later than a first visit did (512 ms
-  // against 360 on a fast computer; on a slow one 1.8 s against 0.9:
+  // against 360 on a fast computer; on a slow one 1.8 s against 1.1:
   // 2026-12-31). So a visit makes the next one's world as well: some time after
   // its own is playing, a second engine on a thread of its own is asked for
   // the opening of a new seed, exactly as this page asked, and the answers are
