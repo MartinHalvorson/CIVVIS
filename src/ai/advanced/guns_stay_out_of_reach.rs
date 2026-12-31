@@ -114,7 +114,8 @@ impl AdvancedAi {
         if guns.is_empty() && others.is_empty() {
             return;
         }
-        let mut field = DangerField::with_reach(g, pid, self.strike_reach);
+        // On the board it acts on, so most of it is known from the battle plan just before.
+        let mut field = self.danger_field(g, pid, self.strike_reach);
         self.mark_unit_lethal_blows(g, &mut field, &others);
         for uid in guns {
             let unit = &g.units[&uid];

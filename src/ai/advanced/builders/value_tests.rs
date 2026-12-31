@@ -366,3 +366,65 @@ fn planning_builder_prices_city_park_amenity_housing_and_adjacent_appeal() {
         "BBG City Park on Culture also prices +2 adjacent Appeal on owned land neighbors: live={live_cul}, frozen={frozen_cul}"
     );
 }
+
+/// Whether a tile holds a job is asked without the city's income where that cannot change the
+/// answer. It is the answer the list of jobs gives, on every tile of a grown empire, and it
+/// keeps for the turn what pricing them in full up to the first one worth doing keeps.
+#[test]
+fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
+    let mut game = Game::new(2, 32, 20, 88_214, 70, 0);
+    let seats = 0..game.players.len();
+    let mut ais: Vec<AdvancedAi> = seats.map(|_| AdvancedAi::new()).collect();
+    for ai in &mut ais {
+        ai.enable_builders_improve_the_worked_for_production();
+    }
+    crate::ai::run_game(&mut game, &mut ais);
+    // With all of its research and nothing built yet, an empire has jobs to give.
+    for pid in 0..2 {
+        game.players[pid].techs = game.rules.techs.keys().copied().collect();
+        for cid in game.player_city_ids(pid) {
+            for pos in game.cities[&cid].owned_tiles.clone() {
+                if (pos.0 + pos.1) % 3 != 0 {
+                    game.map.tiles.get_mut(&pos).unwrap().improvement = None;
+                }
+            }
+        }
+    }
+    let (mut jobs, mut none) = (0, 0);
+    for (pid, ai) in ais.iter().enumerate() {
+        for cid in game.player_city_ids(pid) {
+            for &pos in &game.cities[&cid].owned_tiles {
+                for strategy in [GrandStrategy::Science, GrandStrategy::Expansion] {
+                    let (priced, asked) = (ai.clone(), ai.clone());
+                    let mut city = BuilderCityCtx::new(cid, game.cities[&cid].pop);
+                    let named = priced
+                        .for_each_worthwhile_improvement_with_ctx(
+                            &game,
+                            pid,
+                            pos,
+                            strategy,
+                            false,
+                            &mut BuilderTreeYieldsCache::default(),
+                            Some(&mut city),
+                            false,
+                            |_, _, _, _| ControlFlow::Break(()),
+                        )
+                        .is_break();
+                    let answer = asked.is_worth_a_job(&game, pid, pos, strategy);
+                    assert_eq!(answer, named, "{pos:?}");
+                    assert_eq!(
+                        *asked.builder_worked_frame.borrow(),
+                        *priced.builder_worked_frame.borrow(),
+                        "{pos:?}"
+                    );
+                    let list = ai.clone();
+                    let list = list.worthwhile_improvements(&game, pid, pos, strategy);
+                    assert_eq!(answer, !list.is_empty(), "{pos:?}");
+                    jobs += usize::from(named);
+                    none += usize::from(!named);
+                }
+            }
+        }
+    }
+    assert!(jobs > 5 && none > 5, "{jobs} with a job, {none} without");
+}
