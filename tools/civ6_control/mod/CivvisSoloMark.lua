@@ -1411,6 +1411,20 @@ pcall(function()
 		end
 	end);
 end);
+-- The game core changes its lists of open talks and deals as it works, and a look from
+-- here at that moment stops Civ VI (`HasPendingDeal` while a save was loading, crash of
+-- 2026-12-31T00:16:49). So the checks between the rivals' turns wait until it rests, as
+-- ActionPanel.lua:541 does before it ends a turn. Half a minute at most: a rival Civ VI
+-- plays can wait for good for an answer nobody sees, and only these checks end that.
+-- Gives the time to count, or nil. Only the look after half a minute counts what it waited.
+local worked = 0;
+local function rested(dt)
+	if not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then worked = 0; return dt; end
+	worked = worked + dt;
+	if worked < 30 then return nil; end
+	dt, worked = worked, 0;
+	return dt;
+end
 -- One that never comes up is closed again after `LATE` seconds, for nobody can answer
 -- what they cannot see. The others wait while a leader is on the screen.
 local function unheard(dt)
@@ -1865,6 +1879,8 @@ ContextPtr:SetUpdate(function(dt)
 		since, seat = nil, nil;
 		if home() == nil then return; end
 		pcall(handedBack, dt);
+		dt = rested(dt);
+		if dt == nil then return; end
 		pcall(unheard, dt);
 		pcall(unanswered, dt);
 		if not busy then pcall(unseenOffer, dt); end
