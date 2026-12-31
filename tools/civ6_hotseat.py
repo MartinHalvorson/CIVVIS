@@ -2106,7 +2106,7 @@ def fit_to_picture(frame: tuple, options: Path | None = None) -> tuple:
 
 def park_upper_left(log: Log, get_window=None, get_desktop=None, place=None,
                     settle_s: float = 60.0, poll_s: float = 1.0,
-                    clock=time.monotonic, sleep=time.sleep) -> tuple | None:
+                    clock=time.monotonic, sleep=time.sleep, *, in_play=None) -> tuple | None:
     """Setup is over: the game goes to the operator's saved upper-left frame.
 
     Setup runs on the computed left half at full height: its readers are
@@ -2117,7 +2117,8 @@ def park_upper_left(log: Log, get_window=None, get_desktop=None, place=None,
     firaxis civ window keeps getting repositioned to the full left side of
     the screen. should be only upper left"). The game is still loading here
     and may resize its window when the map opens, so the frame is held for
-    `settle_s`. Without a saved frame for this screen nothing moves. Returns
+    `settle_s` or until a watched turn begins. After that the recorder may
+    move the window. Without a saved frame for this screen nothing moves. Returns
     the frame (`fit_to_picture`), or None.
     """
     get_window = get_window or play.game_window
@@ -2134,6 +2135,8 @@ def park_upper_left(log: Log, get_window=None, get_desktop=None, place=None,
     moves = 0
     while True:
         bounds = get_window()
+        if in_play is not None and in_play():
+            break
         # A point or two of rounding is the window already in place.
         if bounds is not None and max(abs(a - b) for a, b in zip(bounds, frame)) > 4:
             place(frame)
@@ -6625,7 +6628,13 @@ class ScriptedTable(HotseatRun):
         if set_up_game(self.run_dir, args, log):
             if self.nobody_there:
                 # In the background: the brains start while the map loads.
+                def in_play() -> bool:
+                    # The monitor is installed after setup. Its first actual
+                    # turn releases the window to the film's display.
+                    return self.monitor is not None and self.monitor.turn >= 0
+
                 threading.Thread(target=park_upper_left, args=(log,), name="upper-left",
+                                 kwargs={"in_play": in_play} if getattr(args, "watch", None) is not None else {},
                                  daemon=True).start()
             return
         self.ours_to_start = False

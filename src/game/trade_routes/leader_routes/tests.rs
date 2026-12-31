@@ -608,3 +608,47 @@ fn league_persia_scales_gold_for_both_rulers_and_gives_each_a_different_yield() 
         assert_eq!(extra(&g, home, second), pays(0.0, 0.0, 5.0, 0.0, 1.0, 2.0));
     }
 }
+
+#[test]
+fn the_land_of_a_city_is_counted_as_each_route_counts_it() {
+    let (mut g, home, second, abroad) = three_cities("Portugal");
+    let kinds = [
+        (Some("silk"), None),
+        (Some("oil"), Some("feitoria")),
+        (Some("wheat"), Some("camp")),
+        (Some("iron"), Some("pasture")),
+        (None, Some("farm")),
+        (Some("silk"), Some("camp")),
+    ];
+    for cid in [home, second, abroad] {
+        let land = g.cities[&cid].owned_tiles.clone();
+        for (plot, (resource, improvement)) in land.into_iter().zip(kinds.into_iter().cycle()) {
+            let tile = g.map.tiles.get_mut(&plot).unwrap();
+            tile.resource = resource.map(Name::new);
+            tile.improvement = improvement.map(Name::new);
+        }
+    }
+    let mut strategic = Vec::new();
+    for tech in ["bronze_working", "refining", "mining"] {
+        for cid in [home, second, abroad] {
+            let city = &g.cities[&cid];
+            let feitoria = crate::name!("feitoria");
+            let each = [
+                g.route_resources(city, "luxury"),
+                g.route_resources(city, "strategic"),
+                g.camps_and_pastures(city),
+                g.count_tiles_in_reach(city, |tile| tile.improvement == Some(feitoria)),
+            ];
+            assert_eq!(
+                g.land_that_routes_count(city).map(|count| count as f64),
+                each
+            );
+            strategic.push(each[1]);
+        }
+        for pid in 0..2 {
+            g.players[pid].techs.insert(Name::new(tech));
+        }
+    }
+    let home = [strategic[0], strategic[3], strategic[6]];
+    assert!(home[0] < home[1] && home[1] < home[2], "fixture: {home:?}");
+}

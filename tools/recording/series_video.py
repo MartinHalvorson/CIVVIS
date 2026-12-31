@@ -155,22 +155,26 @@ def brief_holds(gaps, actions):
 
 
 def camera(runs, films, spans):
-    """Check actual picture times. A static menu or quiet pause needs no commentary."""
-    gaps, changes, brief = [], {}, {}
+    """Both a missing picture and a frozen camera can hide orders. Only the first changes where we seek."""
+    gaps, frozen, changes, brief = [], [], {}, {}
     for run in runs:
-        missing = []
+        missing, held = [], []
+        actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
+        kept = [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]
         for start, end, path in films[run.name]:
             until = min(end, spans[-1][1]) - start
             if until >= 0.75:
                 times = json.loads(subprocess.check_output([mixer(), "--gaps", path, str(until)]))
                 missing.extend((start + a, start + b) for a, b in times)
-        if missing:
-            gaps.extend(missing)
-            actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
-            kept = [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]
-            changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5], kept))
-            brief.update(brief_holds(missing, kept))
-    return gaps, changes, brief
+            orders = [t - start for t, _ in kept if start <= t < start + until]
+            if orders and until >= 5:
+                stills = subprocess.check_output([mixer(), "--frozen", path, str(until)], input=json.dumps(orders).encode())
+                held.extend((start + a, start + b) for a, b in json.loads(stills))
+        gaps.extend(missing)
+        frozen.extend(held)
+        changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept))
+        brief.update(brief_holds(missing, kept))
+    return gaps, frozen, changes, brief
 
 
 def pieces(spans, films, panels, gaps=()):
@@ -932,20 +936,27 @@ class Story:
         rows = self.turns[turn]
         return sorted(rows, key=lambda p: (rows[p]["gone"], not rows[p]["met"], -(rows[p]["score"] or 0), p))
 
-    def recap(self, turn: int, since: int, news: list[dict], hero: int | None = None) -> dict:
+    def recap(self, turn: int, since: int, news: list[dict], result: dict | None = None) -> dict:
         """The recap card of `turn`: trends so far, the ranking and how it moved, and what happened since the last one."""
         shown = [t for t in sorted(self.turns) if t <= turn]
         at = shown[-1]
         before = max((t for t in shown if t <= since), default=shown[0])
         now, rows, was = self.rank(at), self.turns[at], self.rank(before)
+        hero = result["who"] if result else None
+        events = told(news, since, turn, hero=hero)
+        if result:
+            # The card may trim the list again to fit. Always keep the finish.
+            events.append({"kind": "end", "who": (hero,), "turn": result["turn"],
+                           "text": f"{rows[hero]['name']} wins a {result['how']} victory",
+                           "weight": max((e["weight"] for e in events), default=0) + 1})
         trends = {key: {p: [[t, self.turns[t][p][key]] for t in shown if self.turns[t].get(p, {}).get(key) is not None and not self.turns[t][p]["gone"]]
                         for p in now} for key in ("score", "science", "culture", "mil")}
         return {"kind": "recap", "turn": turn, "since": since, "trends": trends,
                 "ranking": [{"id": p, "name": rows[p]["name"], "side": self.sides[p], "score": rows[p]["score"], "gone": rows[p]["gone"],
                              "met": rows[p]["met"], "colors": rows[p]["colors"], "moved": was.index(p) - now.index(p) if since and before < at else 0} for p in now],
-                "races": self.races(at, final=hero is not None), "events": told(news, since, turn, hero=hero), "count": tally(news, since, turn)}
+                "races": self.races(at, final=result is not None, result=result), "events": events, "count": tally(news, since, turn)}
 
-    def races(self, turn: int, *, final=False) -> list[dict]:
+    def races(self, turn: int, *, final=False, result: dict | None = None) -> list[dict]:
         """Use the same measures and tie breaks as the on-screen victory tracker."""
         def ratio(n, goal):
             return n / goal if n is not None and goal and goal > 0 else None
@@ -993,7 +1004,35 @@ class Story:
             out.append(("DOMINATION", p, f"{rows[p]['capitals']} of {len(self.turns[turn])} capitals"))
         elif (p := best("mil")) is not None:
             out.append(("ARMY", p, f"strength {round(rows[p]['mil']):,}"))
-        return [{"race": race, "name": rows[p]["name"], "side": self.sides[p], "text": text} for race, p, text in out]
+        if result:
+            out = self.with_result(out, turn, result)
+        return [{"race": race, "name": self.turns[turn][p]["name"], "side": self.sides[p], "text": text} for race, p, text in out]
+
+    def with_result(self, races: list[tuple], turn: int, result: dict) -> list[tuple]:
+        """A final rankings export can still be a move behind the victory."""
+        who, how = result["who"], result["how"]
+        lane = "RELIGION" if how == "Religious" else how.upper()
+        r = self.turns[turn][who]
+        # Keep the real winning figures when available. Otherwise show the
+        # separate count, e.g. cities following a faith, without guessing a
+        # conversion count from the win (Series 5 Game 10 still read 8/10).
+        value, goal, count, unit = {
+            "SCIENCE": (r["distance"], r["goal"], r["techs"], "techs"),
+            "CULTURE": (r["tourists"], r["needed"], r["civics"], "civics"),
+            "RELIGION": (r["converted"], r["religionTarget"], r["faiths"], "cities"),
+            "DOMINATION": (r["capitals"], len(self.turns[turn]), r["city"], "cities"),
+        }.get(lane, (None, None, None, ""))
+        index = next((i for i, (kind, _, _) in enumerate(races) if kind == lane), None)
+        if index is not None and races[index][1] == who and goal and goal > 0 and value is not None and value >= goal:
+            return races
+        text = f"{count} {unit}  WON" if count else "WON"
+        if index is None:
+            # Four lines fit. The military comparison gives way to the result.
+            if lane == "DOMINATION" or len(races) >= 4:
+                races = [item for item in races if item[0] != "ARMY"][:3]
+            return [*races, (lane, who, text)]
+        races[index] = (lane, who, text)
+        return races
 
 
 #: How much an event tells about a game: a fall or a launch before a war, and a war before a new city.
@@ -1109,6 +1148,29 @@ def series_history(ledger: str, series: int, game: int, score: tuple[int, int]) 
     if (totals["CIVVIS"], totals["RHAI"]) != tuple(score):
         raise ValueError(f"Series {series} Game {game} score {score} disagrees with docs/SERIES.md")
     return prior
+
+
+def game_roster(board: Board, logs: Path) -> None:
+    """Supply missing identities only. Contact and map visibility still come from the observations."""
+    seats = range(board.table.count)
+    setup, stats = logs / "StartingPlayers.json", logs / "Player_Stats.csv"
+    if not (setup.is_file() and stats.is_file()):
+        return
+    players = json.loads(setup.read_text())
+    if sorted(p for p, _, _ in players) != list(seats):
+        raise ValueError("incomplete or conflicting native starting seats")
+    draw = {p: (leader, civ) for p, leader, civ in players}
+    with stats.open(encoding="utf-8-sig", newline="") as source:
+        rows = csv.reader(source, skipinitialspace=True)
+        next(rows, None)
+        for p in seats:
+            row = next(rows, [])
+            if len(row) < 2 or row[0] != "1" or row[1] != draw[p][1]:
+                raise ValueError(f"native draw disagrees with first-turn statistics for seat {p}")
+            for known, name in zip(board.who.get(p, ()), draw[p]):
+                if known and known != name:
+                    raise ValueError(f"native draw disagrees with the observed player in seat {p}")
+    board.who.update(draw)
 
 
 def record(results: list | None) -> dict | None:
@@ -1385,11 +1447,12 @@ def main() -> int:
     events, spans = read(table, tags, runs)
     for _, _, event in events:
         board.introduce(event)
+    game_roster(board, runs[0] / "game-logs")
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
 
-    gaps, changes, brief = camera(runs, films, spans)
+    gaps, frozen, changes, brief = camera(runs, films, spans)
     interruptions = sorted({order["turn"] for group in (changes, brief) for at, log in group.items()
                             if log and at <= spans[-1][1] for order in log})
     if interruptions:
@@ -1479,7 +1542,7 @@ def main() -> int:
                 row["won"] = row["id"] == w["who"]
             put(max(w["at"], panels[-1]["wall"]), {**last, "turn": w["turn"], "score": after, "victory": w["how"], "mind": mind,
                 "over": f"{board.civ(w['who'])} wins a {w['how']} victory on turn {w['turn']}"})
-            recaps.append((float("inf"), {**about, **story.recap(w["turn"], 0, board.news, w["who"]), "over": True}))
+            recaps.append((float("inf"), {**about, **story.recap(w["turn"], 0, board.news, result=w), "over": True}))
     finally:
         page.close()
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
@@ -1504,7 +1567,7 @@ def main() -> int:
     saved = []
     intro = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
     for short, heading, video in jobs:
-        shown = highlights(begins, actions, board.news, spans, gaps) if short else spans
+        shown = highlights(begins, actions, board.news, spans, gaps + frozen) if short else spans
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)

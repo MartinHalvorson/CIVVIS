@@ -219,7 +219,7 @@ class Numbers(unittest.TestCase):
         # double up has the same high word, but its low word must survive.
         module = bench.Builder()
         root = module.add(ROOT, I64, [I64, F32, F64], operand(F64, 1) + b"\x9a" + answer(F64))
-        words = [0, 1 << 63, 1, float_bits(float("inf"), 64)]
+        words = [0, 1 << 63, 1, float_bits(float("inf"), 64), float_bits(-float("inf"), 64)]
         for n in range(1, 258):
             bits = float_bits(n, 64)
             words.extend((bits - 1, bits, bits + 1, bits | (1 << 63)))
@@ -240,6 +240,33 @@ class Numbers(unittest.TestCase):
                 bits = float_bits(sign * n / 256, 64)
                 words.update((bits - 1, bits, bits + 1))
         asked = [(0, struct.pack("<IIQQ", root + 1, 0, w, 0) + bytes(8)) for w in sorted(words)]
+        bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
+    def test_demote_beside_a_single_and_halfway_to_the_next(self):
+        # At every power of two a double holds: the halves an odd and an even
+        # single lie beside, the doubles next to each, and all with both signs.
+        # The arithmetic for ordinary singles starts and ends inside this range.
+        rng = random.Random(24)
+        module = bench.Builder()
+        root = module.add(ROOT, I64, [I64, F32, F64], operand(F64, 1) + b"\xb6" + answer(F32))
+        words = set()
+        for exponent in range(-152, 130):
+            for m in (0, 1, 2**23 - 1, rng.getrandbits(23), rng.getrandbits(23)):
+                for half in (0, 1):
+                    bits = (exponent + 1023) << 52 | m << 29 | half << 28
+                    words.update((bits - 1, bits, bits + 1, bits + (1 << 27)))
+        words.update({w | 1 << 63 for w in words})
+        asked = [(0, struct.pack("<IIQQ", root + 1, 0, w, 0) + bytes(8)) for w in sorted(words)]
+        bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
+    def test_every_exponent_of_a_single_reads_back(self):
+        module = bench.Builder()
+        root = module.add(ROOT, I64, [I64, F32, F64], operand(F32, 1) + b"\xbb" + answer(F64))
+        words = [sign << 31 | exponent << 23 | m for sign in (0, 1) for exponent in range(256)
+                 for m in (0, 1, 2**22, 2**23 - 1)]
+        asked = [(0, struct.pack("<IIQQ", root + 1, 0, w, 0) + bytes(8)) for w in words]
         bench.compare(bench.finish(module), asked)
 
     @bench.TOOLS

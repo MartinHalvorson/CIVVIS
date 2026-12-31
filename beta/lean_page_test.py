@@ -444,7 +444,7 @@ let DPR = 1.25, CIV6_FLAG_PLATE_REACH = 0.8, sel = null;
 // The page's clock, and how much of it a flag's picture takes to paint.
 let clock = 1000, paintTime = 0;
 const performance = {now: () => clock};
-const canvases = [], painted = [];
+const canvases = [], painted = [], plates = [];
 const context = (label) => ({label, globalAlpha: 1, stamped: [], did: [], transform: null,
   save() { this.did.push("save"); }, restore() { this.did.push("restore"); },
   beginPath() {}, rect(...box) { this.did.push(["rect", ...box]); }, clip() { this.did.push("clip"); },
@@ -461,11 +461,12 @@ const document = {createElement: () => {
   return canvas;
 }};
 // The painters as the page has them: whatever context is current gets the flag, where its transform puts it.
-let drawPlanetUnitFlag = function (unit, x, y, r, outline) {
-  painted.push([cx.label, unit.type, x, y, Math.round(r * 1e4) / 1e4, outline, sel?.id === unit.id,
+let drawPlanetUnitFlag = function (unit, x, y, r, outline, style = civ6UnitFlagStyle(unit), type = unit.type) {
+  painted.push([cx.label, type, x, y, Math.round(r * 1e4) / 1e4, outline, sel?.id === unit.id,
                 cx.transform ? cx.transform.slice() : null]);
+  plates.push(style);
   if (cx !== map) clock += paintTime;
-  return "style of " + unit.type;
+  return style;
 };
 const civ6UnitFlagStyle = (unit) => "style of " + unit.type;
 const pcol = (owner) => "fill " + owner, unitTokenInk = (owner) => "ink " + owner;
@@ -592,6 +593,38 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
         first, second, third, fourth = said["sides"]
         self.assertEqual([first, third], [second, fourth])
         self.assertGreater(first, third)
+
+    def test_the_smallest_flags_share_a_picture(self):
+        said = self.flags(
+            "DPR = 1; const seen = [];"
+            "for (const r of [1, 1.5, 1.7, 3]) {"
+            " const from = painted.length, before = unitFlagSheet.places.size;"
+            " const gave = [warrior, scout, theirs].map(unit => drawPlanetUnitFlag({...unit}, 0, 0, r, 1.2));"
+            " seen.push({r, gave, made: unitFlagSheet.places.size - before, types: painted.slice(from).map(p => p[1]), plates: plates.slice(from)}); }"
+            "console.log(JSON.stringify({seen}));")
+        pictures = {round(at["r"], 2): at for at in said["seen"]}
+        # One a colour, whatever the unit: a warrior's, on its plate for the smallest and on their own for the next.
+        self.assertEqual(pictures[1]["types"], ["warrior", "warrior"])
+        self.assertEqual(pictures[1]["plates"], ["base", "base"])
+        self.assertEqual(pictures[1.5]["types"], ["warrior"] * 3)
+        self.assertEqual(pictures[1.5]["plates"], ["style of warrior", "style of scout", "style of warrior"])
+        # From there on each type has its own.
+        self.assertEqual(pictures[1.7]["types"], ["warrior", "scout", "warrior"])
+        self.assertEqual(pictures[3]["types"], ["warrior", "scout", "warrior"])
+        # The health bar is laid by the plate the unit has, whatever its picture shows.
+        for at in said["seen"]:
+            self.assertEqual(at["gave"], ["style of warrior", "style of scout", "style of warrior"], at["r"])
+
+    def test_a_flag_that_outgrows_the_shared_picture_keeps_it_until_its_own_is_made(self):
+        said = self.flags(
+            "DPR = 1; const unit = {...scout}; drawPlanetUnitFlag(unit, 0, 0, 1.5, 1.2);"
+            "unitFlagMaking.spent = 1e6; unitFlagMaking.asOf = clock;"
+            "drawPlanetUnitFlag(unit, 0, 0, 1.6, 1.2); const waiting = [painted.length, map.stamped.length];"
+            "unitFlagMaking.spent = 0; drawPlanetUnitFlag(unit, 0, 0, 1.6, 1.2);"
+            "console.log(JSON.stringify({waiting, types: painted.map(p => p[1]), where: painted.map(p => p[0])}));")
+        self.assertEqual(said["waiting"], [1, 2])
+        self.assertEqual(said["types"], ["warrior", "scout"])
+        self.assertEqual(said["where"], ["making", "making"])
 
     def test_a_finer_ladder_s_picture_is_never_stamped_larger_than_it_was_made(self):
         said = self.flags(

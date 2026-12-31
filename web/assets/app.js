@@ -6865,18 +6865,21 @@ function updateBuildMarker(st = state) {
   const commit = st?.server_commit, commitTime = st?.server_commit_time, builtAt = st?.server_built_at;
   const wasmBytes = Number(st?.server_wasm_bytes), artifactBytes = st?.server_artifact_bytes, artifactKind = st?.server_artifact_kind;
   const commitDate = typeof commitTime === "string" ? new Date(commitTime) : null;
+  // civvis.ai learns the hour of its build from a file beside the page, which may come
+  // after the first world. The tag stands without it until then, or the tracker and the
+  // minimap, which stand on the tag, would move when it came.
   const buildDate = typeof builtAt === "string" ? new Date(builtAt) : null;
   if (!marker || !commitLink || !details ||
       typeof commit !== "string" || commit === "unknown" ||
       !commitDate || !Number.isFinite(commitDate.getTime()) ||
-      !buildDate || !Number.isFinite(buildDate.getTime())) {
+      (buildDate && !Number.isFinite(buildDate.getTime()))) {
     if (marker && !marker.hidden) { marker.hidden = true; lastBuildMarkerKey = ""; syncBuildMarkerPosition(); }
     return;
   }
   const shortCommit = commit.slice(0, 7), artifactSize = formatBuildSize(artifactBytes);
   const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
-  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old · ` +
-    `Build is ${formatBuildAge(buildDate)} old` +
+  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old` +
+    (buildDate ? ` · Build is ${formatBuildAge(buildDate)} old` : "") +
     (!artifactSize && legacyWasm ? ` · WASM is ${formatBinarySize(wasmBytes)}` : "");
   const renderKey = `${commit}|${commitTime}|${builtAt}|${detailsText}|${artifactSize}|${artifactKind || ""}|${legacyWasm ? wasmBytes : ""}`;
   if (renderKey === lastBuildMarkerKey && !marker.hidden) return;
@@ -6892,7 +6895,7 @@ function updateBuildMarker(st = state) {
     details.append(size);
   }
   const sizeLabel = artifactKind === "download" ? "Download (compressed)" : artifactKind || "Artifact";
-  marker.title = `${commit}\nCommitted ${commitTime}\nBuilt ${builtAt}` +
+  marker.title = `${commit}\nCommitted ${commitTime}` + (buildDate ? `\nBuilt ${builtAt}` : "") +
     (artifactSize ? `\n${sizeLabel} ${Math.round(artifactBytes).toLocaleString()} bytes`
       : legacyWasm ? `\nWASM ${wasmBytes.toLocaleString()} bytes` : "");
   marker.hidden = false;
@@ -8367,6 +8370,9 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
 const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+// The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
+// turn drawn in between would keep it out of sight for as long as that takes.
+let stageHeld = false;
 let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
@@ -8397,6 +8403,7 @@ function completeTurn() {
   if (panelsOwed) { completeTurn(); return; }
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
+  if (stageHeld) return;
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
@@ -18260,10 +18267,13 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
     },
     center(tileKey) {
       const cell = PLANET?.cells.get(tileKey);
+      return this.standing(cell, cell && cell.frameStamp !== stamp && projectCenter ? TMAP.get(tileKey) : null);
+    },
+    // The same for a caller that holds the cell and its tile (`planetUnitGrounds`).
+    standing(cell, tile) {
       if (!cell) return undefined;
       if (cell.frameStamp === stamp) return cell.frameEntry ?? undefined;
-      const tile = projectCenter ? TMAP.get(tileKey) : null;
-      if (!tile) return undefined;
+      if (!projectCenter || !tile) return undefined;
       const center = this.centerOf(cell);
       if (!center) return undefined;
       const entry = cell.centerEntry || (cell.centerEntry = {cell, tile:null, center:null, inradius:undefined, _stamp:0, _calc:null});
@@ -18274,6 +18284,21 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
       return entry;
     },
   };
+}
+
+// The cell and the tile under each unit of a list, in the list's order. A turn's
+// units stand still under its pictures while the globe turns, and each was looked
+// up in two maps, by a string made for it, in every one of them.
+let planetUnitGroundsOf = {units: null, planet: null, tiles: null, cells: [], stands: []};
+function planetUnitGrounds(units) {
+  const held = planetUnitGroundsOf;
+  if (held.units === units && held.planet === PLANET && held.tiles === indexedTiles) return held;
+  const cells = new Array(units.length), stands = new Array(units.length);
+  for (let i = 0; i < units.length; i++) {
+    const tileKey = key(units[i].pos);
+    cells[i] = PLANET?.cells.get(tileKey); stands[i] = TMAP.get(tileKey);
+  }
+  return planetUnitGroundsOf = {units, planet: PLANET, tiles: indexedTiles, cells, stands};
 }
 
 // ------------------------------------------------------------- the sky beyond
@@ -24666,13 +24691,13 @@ function retirePlanetEffects(now) {
   if (anim.strike && now - anim.strike.t0 >= 220) anim.strike = null;
 }
 // The globe and its unfolded net share the flag, glyph and selection ink.
-function drawPlanetUnitFlag(unit, x, y, r, outline) {
-  const style = civ6UnitFlagStyle(unit);
+// `style` and `type` are the unit's own but on a flag too small to show them (`UNIT_FLAG_SPECK`).
+function drawPlanetUnitFlag(unit, x, y, r, outline, style = civ6UnitFlagStyle(unit), type = unit.type) {
   const tokenInk = unitTokenInk(unit.owner);
   drawStrategicUnitCounter(x, y, r, style, pcol(unit.owner),
                            sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
   const seat = strategicUnitGlyphSeat(x, y, r, style);
-  drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+  drawUnitPictogram(type, seat.x, seat.y, seat.size, tokenInk);
   return style;
 }
 function drawPlanetCityStamp() { return false; }
@@ -24981,14 +25006,15 @@ function drawPlanetMap() {
   const showEffects = planetEffectsShown();
   const planetUnitStacks = strategicUnitStackSlots(visibleUnits, showEffects ? now : null);
   const unitPad = Math.max(120, radius * (PLANET?.reach || .05) * 2.5);
-  for (const unit of visibleUnits) {
-    const tileKey = key(unit.pos);
-    const hit = cellByKey.center ? cellByKey.center(tileKey) : cellByKey.get(tileKey);
+  const grounds = cellByKey.standing ? planetUnitGrounds(visibleUnits) : null;
+  for (let i = 0; i < visibleUnits.length; i++) {
+    const unit = visibleUnits[i];
+    const hit = grounds ? cellByKey.standing(grounds.cells[i], grounds.stands[i]) : cellByKey.get(key(unit.pos));
     if (!hit || hit.center.z < (onSheet ?? .025)) continue;
     const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
     const wx = walking?.x ?? hit.center.x, wy = walking?.y ?? hit.center.y;
     if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;
-    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(tileKey);
+    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(key(unit.pos));
     if (!cell) continue;
     const outline = sel?.id === unit.id ? 2.3 : 1.2;
     const inradius = planetCellInradius(cell);
@@ -25005,7 +25031,7 @@ function drawPlanetMap() {
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
-    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
+    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(key(unit.pos))) : null;
     // What the page's canvas holds lies over all the overlay draws, so a unit on
     // a wonder, a name or a plate that may be there is painted there after it,
     // with all of its stack; so is a stack whose health bars carry figures.
@@ -38523,6 +38549,17 @@ function settlerAsleepWithNoCity() {
   return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
 }
 function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
+// The corner's height, once its words may have changed. Reading it lays the page
+// out, and the corner is painted four times for one press of Next turn. Where the
+// panels are watched (`cornersWatched`, by a ResizeObserver) a height that changed
+// is published before the next paint anyway, so it is read here only while none is
+// published: a panel shown again at the size it had gives the watcher nothing to say.
+let cornersWatched = false;
+function publishActionHeight(panel) {
+  const area = document.getElementById("maparea");
+  if (cornersWatched && area && parseFloat(area.style.getPropertyValue("--solo-action-height")) > 0) return;
+  publishSoloHeight(panel, "--solo-action-height");
+}
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38565,7 +38602,7 @@ function paintActionCorner() {
     : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
   panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
-  publishSoloHeight(panel, "--solo-action-height");
+  publishActionHeight(panel);
 }
 function advanceTurn(force = false) {
   if (!state || SPEC || turnAdvancePending) return;
@@ -39400,6 +39437,7 @@ syncAutoplayLabel();
     const element = document.getElementById(id);
     if (element) corner.observe(element);
   }
+  cornersWatched = !!corner;
 }
 document.getElementById("tradebtn").onclick = () => openTrade();
 // The setup/Civilization VI controller lives in app_setup.js. It remains a

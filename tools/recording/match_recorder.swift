@@ -79,10 +79,60 @@ func needsWindowSample(idle: TimeInterval, onScreen: Bool) -> Bool {
     idle >= (onScreen ? 0.75 : 0.25)
 }
 
+// A window moved between displays can send thousands of fresh timestamps for
+// the same picture. Check a small grid of luma samples on the actual film.
+// A quiet menu is normal. Only the table knows whether orders were issued.
+struct PictureWatch {
+    private var anchor = [UInt8]()
+    private var sampled = -Double.infinity, reported = -Double.infinity
+    private var changed: TimeInterval?
+
+    mutating func see(_ image: CVPixelBuffer, at now: TimeInterval) {
+        guard now - sampled >= 0.3 else { return }
+        sampled = now
+        guard CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else {
+            changed = nil
+            return
+        }
+        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+        guard let plane = CVPixelBufferGetBaseAddressOfPlane(image, 0) else { changed = nil; return }
+        let width = CVPixelBufferGetWidthOfPlane(image, 0), height = CVPixelBufferGetHeightOfPlane(image, 0)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(image, 0)
+        var picture = [UInt8]()
+        picture.reserveCapacity(96 * 54)
+        var differences = 0
+        for y in 0..<54 {
+            let row = plane.advanced(by: ((2 * y + 1) * height / 108) * stride).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<96 {
+                let value = row[(2 * x + 1) * width / 192]
+                if !anchor.isEmpty, abs(Int(value) - Int(anchor[picture.count])) >= 8 { differences += 1 }
+                picture.append(value)
+            }
+        }
+        // Compare to the last different picture so gradual changes count.
+        if changed == nil || differences >= 8 {
+            anchor = picture
+            changed = now
+            if reported.isFinite {
+                say("picture moving")
+                reported = -Double.infinity
+            }
+        }
+    }
+
+    mutating func still(at now: TimeInterval) -> TimeInterval? {
+        guard let changed, now - changed >= 6, now - reported >= 2 else { return nil }
+        reported = now
+        return changed
+    }
+}
+
 final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
     let writer: AVAssetWriter, input: AVAssetWriterInput
     let voice: AVAssetWriterInput?
     let lock = NSLock()
+    var picture = PictureWatch()
     var frames = 0, dropped = 0, firstPTS = CMTime.invalid, lastPTS = CMTime.invalid, firstWall = 0.0
     var lastStream = ProcessInfo.processInfo.systemUptime, stills = 0, missed = 0, pending = false, closing = false
     var ended: ((String) -> Void)?
@@ -125,6 +175,8 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
             needsWindowSample(idle: ProcessInfo.processInfo.systemUptime - self.lastStream, onScreen: onScreen)
         }
         lock.lock()
+        let now = Date().timeIntervalSince1970
+        if !closing, let since = picture.still(at: now) { say("picture still \(since) \(now)") }
         guard !closing, !pending, quiet() else { lock.unlock(); return }
         pending = true
         lock.unlock()
@@ -154,6 +206,7 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
         if lastPTS.isValid, t <= lastPTS { return }
         if input.isReadyForMoreMediaData, input.append(b) {
             frames += 1; lastPTS = t
+            if let image = CMSampleBufferGetImageBuffer(b) { picture.see(image, at: Date().timeIntervalSince1970) }
             if still { stills += 1 } else { lastStream = ProcessInfo.processInfo.systemUptime }
         } else { dropped += 1 }
         if writer.status == .failed { ended?("writer-failed: \(String(describing: writer.error))") }
