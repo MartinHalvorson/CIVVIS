@@ -590,15 +590,20 @@ impl AdvancedAi {
         {
             return false;
         }
-        let large_nobarb = self.large_no_barbarians_planning_game(g);
-        let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
-        let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
         let living_majors = g.players.iter().filter(|p| p.alive && p.is_major()).count();
         if living_majors < 3 {
             return false;
         }
-        let my_power = g.military_power(pid);
         let progress = self.rival_culture_progress(g, rival);
+        // Every reason below asks for this much. The road to its cities, which most
+        // of them ask about too, is a search of the whole continent.
+        if progress < super::culture_strategy::CULTURE_THREAT_PRESSURE {
+            return false;
+        }
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
+        let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
+        let my_power = g.military_power(pid);
         let foreign = g.foreign_tourists(rival);
         if self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && progress <= self.rival_culture_progress(g, pid)

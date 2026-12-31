@@ -188,6 +188,13 @@ impl AdvancedAi {
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
             return acted;
         }
+        self.spreader_errand(g, pid, uid, offensive)
+    }
+
+    /// [`Self::advanced_missionary_step`] for a unit that has just asked, on
+    /// this very board, whether it flees, spreads at the gate or goes home:
+    /// every one of those would say no again.
+    fn spreader_errand(&self, g: &mut Game, pid: usize, uid: u32, offensive: bool) -> bool {
         if offensive {
             if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
                 return acted;
@@ -703,8 +710,10 @@ impl AdvancedAi {
             return acted;
         }
 
+        // Nothing has been written since the first four checks above: every
+        // step that writes to the board returned.
         if g.rules.units[unit.kind].religious_spread > 0.0 && unit.charges > 0 {
-            return self.advanced_missionary_step(g, pid, uid, offensive);
+            return self.spreader_errand(g, pid, uid, offensive);
         }
 
         // `guru-walks-to-the-wounded`: a Guru cannot start a fight, so it goes

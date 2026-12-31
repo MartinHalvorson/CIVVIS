@@ -42,8 +42,12 @@
 //!   Liverpool bought one for 240 Gold on turn 91 of a Deity game when an
 //!   Archer with a shot of 25 cost 120 and two land units were three tiles away.
 //!
-//! It does not touch the grand strategy, the production queues or the army's
-//! orders. Settlers already built go to other sites or wait.
+//! - **At the declaration**, a stronger, unseen rival is no reason to
+//!   leave an unwalled city for a rally point one tile away. The garrison
+//!   already covers that ground. A fight, rescue or real march takes priority.
+//!
+//! The grand strategy and production queues stay in place. Settlers already
+//! built go to other sites or wait.
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -172,6 +176,63 @@ impl AdvancedAi {
             .filter(|(other, _)| self.fresh_war_holds_against(g, pid, **other))
             .max_by_key(|(other, onset)| (**onset, std::cmp::Reverse(**other)))
             .map(|(other, onset)| (*other, *onset))
+    }
+
+    /// A blind rally one tile away can strip ten strength from the city.
+    /// In Series 5 Game 10 Rome answered a declaration at 108 power against
+    /// 376. The Warrior walked from Ravenna to the force's rally tile with
+    /// no enemy in view. Its banner fell from 24 to 14 before the first
+    /// attack. The Warrior walked back wounded on the next turn.
+    ///
+    /// A strike, a rescue, a reinforcement or a known objective has already
+    /// had its turn. Hold the melee garrison for this opening only.
+    pub(super) fn fresh_war_keeps_the_post(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        group: &ForceGroup,
+    ) -> bool {
+        if !self.fresh_war_holds_the_home
+            || !self.fresh_war_held_ground.is_empty()
+            || group.domain != ForceDomain::Land
+            || group.posture != ForcePosture::Advance
+            || group.focus_target.is_some()
+            || group.objective != group.anchor
+        {
+            return false;
+        }
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        let Some(city) = g.city_at(unit.pos).and_then(|cid| g.cities.get(&cid)) else {
+            return false;
+        };
+        let spec = &g.rules.units[unit.kind];
+        if city.owner != pid
+            || city.wall_hp > 0
+            || unit.owner != pid
+            || unit.linked_to.is_some()
+            || spec.class != "military"
+            || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            || !spec.is_melee_capable()
+            || spec.has_ranged_attack()
+            || g.wdist(unit.pos, group.objective) != 1
+        {
+            return false;
+        }
+        let Some((other, onset)) = self.fresh_war_window(g, pid) else {
+            return false;
+        };
+        if onset != g.turn || g.military_power(other) <= g.military_power(pid) {
+            return false;
+        }
+        think!(self.journal(), Military, Decision,
+            "The {} stays in {}", unit.kind, city.name;
+            "fresh-war-holds-the-home: {} declared this turn. Its army is stronger and out of sight. \
+             Keep the city defended instead of rallying next to it", g.players[other].civ;
+            city.pos);
+        true
     }
 
     /// Whether a Settler keeps off `pos`: ground near the declarer's

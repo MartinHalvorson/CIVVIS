@@ -430,54 +430,6 @@ impl BasicAi {
         }
     }
 
-    /// Whether there is still water this empire has not seen — the sea's
-    /// "somewhere left to go", read by the production arm and by the
-    /// explorer roster alike.
-    ///
-    /// ★★★★★ ON THE LIVE SEAT THIS WAS FALSE FOR THE WHOLE GAME, EVERY GAME.
-    /// The original test — a water tile outside `explored` — describes a
-    /// native board, where the whole map exists and `explored` is the part
-    /// of it the seat has looked at. The Civilization VI mirror has no such
-    /// tile: it writes only revealed plots, `explored` IS the revealed set,
-    /// and everything else is `unknown` terrain, which is not water. So the
-    /// naval recon arm was dead on the seat it was built for — 25 live runs
-    /// on 2026-08-18, zero sea-scout reservations, zero hulls in a 169-turn
-    /// game with Cartography — while its tests, all on native boards, stayed
-    /// green. Unseen water on a mirror is the fog at the edge of charted
-    /// water: an `unknown` tile the mirror's frontier growth has marked
-    /// `assumed_navigable`. Native boards never set that flag, so their
-    /// answer is exactly the old one. See `mirror::grow_frontier`.
-    pub(crate) fn unseen_water_remains(g: &Game, pid: usize) -> bool {
-        let explored = &g.players[pid].explored;
-        with_waterway_rules(&g.rules, |info| {
-            let tiles = g.map.tiles.values().as_slice();
-            for tile in tiles {
-                let tf = info.terrain_flag(tile.terrain);
-                if tile.assumed_navigable && (tf & WATERWAY_FLAG_UNKNOWN) != 0 {
-                    return true;
-                }
-                if (tf & WATERWAY_FLAG_WATER) == 0 {
-                    continue;
-                }
-                let passable = if (tf & WATERWAY_FLAG_UNKNOWN) != 0 {
-                    tile.assumed_traversable
-                } else {
-                    (tf & WATERWAY_FLAG_PASSABLE) != 0
-                };
-                if !passable {
-                    continue;
-                }
-                if tile.feature.is_some_and(|f| info.is_impassable_feature(f)) {
-                    continue;
-                }
-                if !explored.contains(&tile.pos) {
-                    return true;
-                }
-            }
-            false
-        })
-    }
-
     /// Whether this civilization's naval units can cross Ocean tiles. This
     /// mirrors the sea portion of `Game::traversal_class`: a Galley penned
     /// behind deep water before Cartography has not found an open route.
@@ -1422,6 +1374,8 @@ impl WaterwayCharts {
         Some(id)
     }
 }
+
+mod unseen_water;
 
 #[cfg(test)]
 mod tests;

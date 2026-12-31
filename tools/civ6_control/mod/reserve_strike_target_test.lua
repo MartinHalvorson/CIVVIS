@@ -136,6 +136,166 @@ check("the two-strike packet still fires both", ops(actors[1]) .. "," .. ops(res
     "UNITOPERATION_RANGE_ATTACK,UNITOPERATION_MOVE_TO")
 check("a two-strike packet queues no reserve", queue.pendingCount(), 0)
 
+-- Series 5 Game 10, Rome t77. The camera sent two Crossbows after one
+-- Catapult. Its death was reported two seconds after the second refusal.
+do
+    local pace, oldNow = CivvisPace, CivvisClock.now
+    local first, second = actors[1], actors[2]
+    local clock
+    CivvisClock.now = function() return clock end
+    local oldPlot, oldDistricts = Map.GetPlot, rawget(GameInfo, "Districts")
+    local plotOwner
+    Map.GetPlot = function(x, y)
+        if x ~= targetX or y ~= targetY then return oldPlot(x, y) end
+        return { GetDistrictType = function() return districtType end, GetOwner = function() return plotOwner end }
+    end
+    GameInfo.Districts = {
+        {DistrictType = "DISTRICT_BATH", HitPoints = 0},
+        {DistrictType = "DISTRICT_ENCAMPMENT", HitPoints = 100},
+    }
+    local function pair()
+        local plan = scenario()
+        clock, LOG, plotOwner = 100, {}, nil
+        pace.on = true
+        pace.reset(-1)
+        cfg.Hotseat = true
+        rawset(cfg, "HotseatFreeForAll", true)
+        rawset(cfg, "HotseatHumanSeats", {})
+        host.units[second].kind = "UNIT_ARCHER"
+        plan[2].verb = "RANGE_ATTACK"
+        return {plan[1], plan[2]}
+    end
+    local function tick(n)
+        for _ = 1, n or 1 do
+            queue.drain(player, PID, 7)
+            clock = clock + 5
+            pace.spare()
+        end
+    end
+    local function launch(reverse)
+        applyOrders(player, PID, 7, pair())
+        if reverse then queue.order = {second, first} end
+        tick(2)
+    end
+    local function receipt(id, killed, owner)
+        CivvisFrames.finishStrikeCombat(PID, id, 7, targetX, targetY,
+            {type = "unit", player = owner or 63, id = targetId}, killed)
+    end
+    local shot = "UNITOPERATION_RANGE_ATTACK"
+    for _, reverse in ipairs({false, true}) do
+        local lead, other = reverse and second or first, reverse and first or second
+        launch(reverse)
+        check("the first dispatched shooter fires", ops(lead), shot)
+        defender = {}
+        tick(2)
+        check("an empty tile alone cannot settle the first shot", ops(other), "")
+        check("the camera has not announced a redundant shot", pace.aimed, nil)
+        receipt(lead, true)
+        tick(2)
+        check("confirmed kill saves the other shooter", ops(other), "")
+        check("no refusal or dangling order", queue.stats.refused + queue.pendingCount(), 0)
+        check("release names the actual queued shooter", field(lastEvent("strike_reserve_released"), "unit"), other)
+        check("watch announces just the lead", pace.issued, 1)
+        check("watch plans just the lead", pace.planned, 1)
+        check("the usual strike replan remains open", CivvisFrames.why(), "strike")
+    end
+    launch()
+    receipt(first, false)
+    tick(2)
+    check("a surviving defender takes the second shot", ops(second), shot)
+
+    for _, case in ipairs({"missing", "anonymous", "other owner", "survived", "fog", "still present"}) do
+        launch()
+        if case ~= "still present" then defender = {} end
+        if case == "fog" then visible = false end
+        if case == "anonymous" then
+            CivvisFrames.finishAnonymousCombat(PID, 7)
+        elseif case ~= "missing" then
+            receipt(first, case ~= "survived", case == "other owner" and 62 or 63)
+        end
+        tick(6)
+        check(case .. " preserves the native operation gate", ops(second), shot)
+        check(case .. " cannot report a release", lastEvent("strike_reserve_released"), nil)
+    end
+    launch()
+    defender, visible = {}, false
+    receipt(first, true)
+    tick()
+    check("uncertain data lets the camera announce the shot", pace.aimed, second)
+    visible = true
+    tick()
+    check("do not withdraw an announced shot on a later read", ops(second), shot)
+    launch()
+    queue.ticks = (tonumber(cfg.OrderQueueMaxTicks) or 240) - 1
+    tick(2)
+    check("waiting cannot take the final dispatch tick", ops(second), shot)
+    local oldDescribe, oldType = CivvisLedger.describe, rawget(_G, "CombatVisType")
+    CombatVisType = {ATTACKER = 1, DEFENDER = 2}
+    local function nativeReceipt()
+        local vis = {{playerID = PID, componentID = first}, {playerID = 63, componentID = targetId}}
+        CivvisLedger.describe = function(id)
+            if id == vis[1] then return {type = "unit", player = PID, id = first} end
+            if #defender == 0 then return {gone = true} end
+            return {type = "unit", player = 63, id = targetId, x = targetX, y = targetY, hp = 5}
+        end
+        CivvisLedger.onCombatVisBegin(vis)
+        defender = {}
+        CivvisLedger.onCombatVisEnd(vis)
+    end
+    for _, case in ipairs({"home Bath", "Galley"}) do
+        rows = pair()
+        if case == "home Bath" then
+            districtType, plotOwner = 1, PID
+        else
+            GameInfo.Units.UNIT_GALLEY = {UnitType = "UNIT_GALLEY", Domain = "DOMAIN_SEA", Combat = 30}
+            defender[1].GetUnitType = function() return "UNIT_GALLEY" end
+        end
+        applyOrders(player, PID, 7, rows)
+        queue.pending[second].wait = 30
+        tick(2)
+        tick(2)
+        check(case .. " gets its own combat grace", ops(second), "")
+        nativeReceipt()
+        tick(2)
+        check(case .. " uses the named combat end", field(lastEvent("strike_reserve_released"), "unit"), second)
+    end
+    local request = UnitManager.RequestOperation
+    UnitManager.RequestOperation = function(unit, hash, params)
+        request(unit, hash, params)
+        if unit:GetID() == first and hash == shot then nativeReceipt() end
+    end
+    launch()
+    tick(2)
+    check("synchronous kill also frees the other shooter", ops(second), "")
+    check("the synchronous receipt emptied the queue", queue.pendingCount(), 0)
+    UnitManager.RequestOperation = request
+    CombatVisType, CivvisLedger.describe = oldType, oldDescribe
+    rows = pair()
+    host.refuse[first] = {[shot] = true}
+    applyOrders(player, PID, 7, rows)
+    tick(4)
+    check("a refused lead causes no wait", ops(second), shot)
+    for _, case in ipairs({"human", "ordinary", "last board", "tail", "mixed", "stack", "foreign", "defended", "unwatched"}) do
+        rows = pair()
+        if case == "human" then cfg.HotseatHumanSeats = {1}
+        elseif case == "ordinary" then cfg.HotseatFreeForAll = false
+        elseif case == "last board" then CivvisFrames.current = CivvisFrames.replanMax()
+        elseif case == "tail" then rows[3] = row(second, "SKIP_TURN")
+        elseif case == "mixed" then rows[1].verb = "ATTACK"
+        elseif case == "stack" then defender[2] = nativeDefender(targetId+1)
+        elseif case == "foreign" then districtType, plotOwner = 1, 63
+        elseif case == "defended" then districtType, plotOwner = 2, PID
+        else pace.on = false end
+        applyOrders(player, PID, 7, rows)
+        check(case .. " does not pair the shooters", rows[2]._civvis_strike_group, nil)
+    end
+    Map.GetPlot, GameInfo.Districts = oldPlot, oldDistricts
+    pace.on, CivvisClock.now = false, oldNow
+    pace.reset(-1)
+    rawset(cfg, "HotseatFreeForAll", nil)
+    rawset(cfg, "HotseatHumanSeats", nil)
+end
+
 -- The Workshop borrows the Hot Seat dispatcher. In Single Player the
 -- current app and the built-in worker both see the settled board again.
 rawset(cfg, "SoloSeat", true)

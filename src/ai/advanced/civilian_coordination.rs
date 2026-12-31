@@ -67,8 +67,7 @@ impl AdvancedAi {
                 .into_iter()
                 .map(|id| g.cities[&id].pos)
                 .min_by_key(|pos| (g.wdist(current, *pos), *pos));
-            let danger =
-                danger.get_or_insert_with(|| battle_planner::DangerField::with_reach(g, pid, true));
+            let danger = danger.get_or_insert_with(|| self.danger_field(g, pid, true));
             let mut candidates = Vec::new();
             for guard in g.unit_ids_at(current).iter().copied() {
                 let soldier = &g.units[&guard];
@@ -208,7 +207,7 @@ impl AdvancedAi {
                     guard.owner == pid
                         && guard.pos == pos
                         && guard.hp >= STACKED_GUARD_MIN_HP
-                        && battle_planner::strike_danger(g, pid, pos, guard.id) + 5.0
+                        && self.danger_field(g, pid, true).danger(pos, guard.id) + 5.0
                             < f64::from(guard.hp)
                 })
         })
