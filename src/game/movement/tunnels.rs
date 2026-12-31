@@ -53,7 +53,14 @@ struct Exits {
     shape: (crate::world::Topology, i32),
     rules: u64,
     from: BTreeMap<usize, Vec<usize>>,
+    room: usize,
 }
+
+// Bound both the number of lists (including empty lists) and their combined
+// length. Many small mountain ranges can have more doors than one long range
+// and still need less space for their exits.
+const KEPT_DOORS: usize = 128;
+const KEPT_DESTINATIONS: usize = 4096;
 
 thread_local! {
     static KEPT: std::cell::RefCell<Vec<KeptTunnels>> =
@@ -299,8 +306,7 @@ impl Game {
         // Bound the space even if every door leads to every other one.
         use crate::world::Topology;
         let map = &self.map;
-        if tunnels.beside.len() > 64
-            || !matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
+        if !matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
             || map.sphere().is_some()
         {
             return self.ways_from(tunnels, from);
@@ -322,16 +328,21 @@ impl Game {
                     shape,
                     rules,
                     from: BTreeMap::new(),
+                    room: KEPT_DESTINATIONS,
                 })
             });
             if exits.shape != shape || exits.rules != rules {
                 return self.ways_from(tunnels, from);
             }
-            exits
-                .from
-                .entry(from)
-                .or_insert_with(|| self.ways_from(tunnels, from))
-                .clone()
+            if let Some(ways) = exits.from.get(&from) {
+                return ways.clone();
+            }
+            let ways = self.ways_from(tunnels, from);
+            if exits.from.len() < KEPT_DOORS && ways.len() <= exits.room {
+                exits.room -= ways.len();
+                exits.from.insert(from, ways.clone());
+            }
+            ways
         })
     }
 

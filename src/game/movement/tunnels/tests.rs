@@ -279,6 +279,38 @@ fn searches_share_exits_but_a_new_shore_has_its_own() {
 }
 
 #[test]
+fn separate_ranges_share_room_and_still_give_all_exits_when_full() {
+    let mut g = walled(&[]);
+    for (pos, tile) in &mut g.map.tiles {
+        let wall = matches!(pos.1, 2 | 6 | 10);
+        tile.terrain = Name::new(if wall { "mountain" } else { "plains" });
+        tile.improvement = wall.then_some(crate::name!("mountain_tunnel"));
+    }
+    let unit = g.spawn_unit("warrior", 0, (3, 3));
+    let tunnels = g.tunnels().unwrap();
+    assert!(tunnels.beside.len() > 64);
+    let mut total = 0;
+    for &index in tunnels.beside.keys() {
+        let from = index as usize;
+        let expected = g.ways_from(&tunnels, from);
+        total += expected.len();
+        for _ in 0..2 {
+            assert_eq!(g.ways_through(&tunnels, &g.units[&unit], from), expected);
+        }
+    }
+    assert!(total > KEPT_DESTINATIONS);
+    KEPT.with_borrow(|boards| {
+        let exits = boards[0].exits.as_ref().unwrap();
+        assert!(!exits.from.is_empty() && exits.from.len() <= KEPT_DOORS);
+        assert!(exits.from.len() < tunnels.beside.len());
+        assert_eq!(
+            exits.room + exits.from.values().map(Vec::len).sum::<usize>(),
+            KEPT_DESTINATIONS
+        );
+    });
+}
+
+#[test]
 fn all_the_entrances_of_a_range_give_the_same_order_without_repeats() {
     let mut g = walled(&[NORTH, (4, 4), SOUTH, (9, 5)]);
     let here = beside(&g, NORTH, 3);
