@@ -1785,12 +1785,10 @@ impl Game {
             .values()
             .filter(|owned| owned.owner == pid && city.is_none_or(|named| named == owned.id))
         {
-            for position in &owned.owned_tiles {
-                let working_silo = self.map.tiles.get(position).is_some_and(|tile| {
-                    tile.improvement.as_deref() == Some("missile_silo") && !tile.pillaged
-                });
+            let silos = owned.owned_tiles.iter();
+            for position in silos.filter(|position| self.has_a_working_silo(**position)) {
                 let distance = self.wdist(*position, target);
-                if working_silo && distance > too_near && distance <= device_range {
+                if distance > too_near && distance <= device_range {
                     platforms.push(WmdPlatform {
                         kind: crate::name!("missile_silo"),
                         from: *position,
@@ -1823,11 +1821,39 @@ impl Game {
         platforms
     }
 
-    /// Whether anything this civilization holds can deliver a device there.
-    pub fn wmd_can_reach(&self, pid: usize, target: Pos, thermonuclear: bool) -> bool {
-        !self
-            .wmd_platforms(pid, None, target, thermonuclear)
-            .is_empty()
+    pub(in crate::game) fn has_a_working_silo(&self, position: Pos) -> bool {
+        let silo = Some(crate::name!("missile_silo"));
+        let tile = self.map.tiles.get(&position);
+        tile.is_some_and(|tile| tile.improvement == silo && !tile.pillaged)
+    }
+
+    /// Every place this civilization can launch a device from this turn, and how far it goes
+    /// from there: the working silos, then the carriers.
+    pub(crate) fn wmd_launchers(&self, pid: usize, thermonuclear: bool) -> Vec<(Pos, i32)> {
+        let range = self.wmd_spec(thermonuclear).icbm_strike_range;
+        let own = self.cities.values().filter(|city| city.owner == pid);
+        let tiles = own.flat_map(|city| city.owned_tiles.iter().copied());
+        let silos = tiles.filter(|position| self.has_a_working_silo(*position));
+        let carriers = self.wmd_carriers(pid, thermonuclear).into_iter();
+        silos
+            .map(|position| (position, range))
+            .chain(carriers.map(|(_, from, reach)| (from, reach)))
+            .collect()
+    }
+
+    /// Whether a device from one of [`Self::wmd_launchers`] gets to `target`.
+    pub(crate) fn wmd_can_reach(
+        &self,
+        launchers: &[(Pos, i32)],
+        target: Pos,
+        thermonuclear: bool,
+    ) -> bool {
+        // Nothing launches from inside its own blast.
+        let too_near = self.wmd_spec(thermonuclear).blast_radius;
+        launchers.iter().any(|&(from, reach)| {
+            let distance = self.wdist(from, target);
+            distance > too_near && distance <= reach
+        })
     }
 
     /// Whom a device of `pid`'s going off on `blast` would hit that `pid` is at peace with:

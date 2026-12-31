@@ -42,9 +42,14 @@ use crate::game::adjacency::PlanAssumption;
 use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::rules::Yields;
+use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::world::DistrictFoundation;
 use crate::Pos;
+
+/// What a District would clear off a tile: its improvement, its feature, and whether the
+/// improvement is pillaged.
+pub(super) type Improved = (Option<Name>, Option<Name>, bool);
 use std::collections::BTreeMap;
 
 /// A purchased site must carry at least this much raw adjacency — Gold buys
@@ -186,11 +191,20 @@ impl AdvancedAi {
                         && (tile.improvement.is_some() || tile.resource.is_some())
                     {
                         self.bulldoze_snapshot
-                            .insert(*pos, (tile.improvement, tile.feature, tile.pillaged));
+                            .push((*pos, (tile.improvement, tile.feature, tile.pillaged)));
                     }
                 }
             }
         }
+        self.bulldoze_snapshot
+            .sort_unstable_by_key_shared(|(pos, _)| *pos);
+    }
+
+    /// What [`Self::snapshot_bulldoze_sites`] saw on the tile.
+    fn bulldoze_site(&self, pos: Pos) -> Option<Improved> {
+        let sites = &self.bulldoze_snapshot;
+        let at = sites.binary_search_by_key(&pos, |(site, _)| *site).ok()?;
+        Some(sites[at].1)
     }
 
     /// `districts-price-the-improvement`, the catch-all: just before the
@@ -216,7 +230,7 @@ impl AdvancedAi {
             let Some(Item::District { district, pos }) = city.queue.first().cloned() else {
                 continue;
             };
-            let Some(&(improvement, feature, pillaged)) = self.bulldoze_snapshot.get(&pos) else {
+            let Some((improvement, feature, pillaged)) = self.bulldoze_site(pos) else {
                 continue;
             };
             if city.production >= 1.0 {
@@ -251,7 +265,7 @@ impl AdvancedAi {
                 .into_iter()
                 .filter(|site| {
                     *site != pos
-                        && !self.bulldoze_snapshot.contains_key(site)
+                        && self.bulldoze_site(*site).is_none()
                         && !self.site_bulldozes_a_tile(g, *site)
                 })
                 .map(|site| {
