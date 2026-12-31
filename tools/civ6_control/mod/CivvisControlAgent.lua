@@ -39652,6 +39652,31 @@ CivvisTitles.settle = function(player, pid, turn, now, apply)
 end;
 
 local function applyOrders(player, pid, turn, rows)
+	-- Congress can ask for production after the table has moved on. In
+	-- Series 5 Game 12 t151 the fresh answers also requested a change of
+	-- governor, Cumae's existing build and a ranged attack. Filter them
+	-- before the camera, path cancellation or any host operation. Keep
+	-- the ballot directives and verdicts, and check each empty queue now.
+	if cfg.Hotseat == true and cfg.HotseatFreeForAll == true and CivvisQueue.congressHandoffTurn == turn then
+		local kept, filled, held = {}, {}, {};
+		for _, row in ipairs(rows) do
+			local kind = tostring(row.kind or "");
+			local keep = kind == "combat_policy" or CivvisVerify.isVerdict(kind);
+			if kind == "produce" then
+				local id = tonumber(row.subject);
+				local city = id and not filled[id] and liveCity(player, id);
+				if city and try(function() return city:GetBuildQueue():GetCurrentProductionTypeHash(); end) == 0 then
+					keep, filled[id] = true, true;
+				end
+			end
+			if keep then kept[#kept + 1] = row;
+			else held[kind] = (held[kind] or 0) + 1; end
+		end
+		if #kept < #rows then
+			emit("congress_orders_held", { turn = turn, frame = awaiting.frame or 0, count = #rows - #kept, by = held });
+		end
+		rows = kept;
+	end
 	-- A regular poll can deliver the current plan without a peek. Date
 	-- the batch before any command so the verifier can use host moves
 	-- that precede a subsequent attack. A stale batch has its own source.

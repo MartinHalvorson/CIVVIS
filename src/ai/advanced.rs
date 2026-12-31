@@ -22594,7 +22594,13 @@ impl AdvancedAi {
                                 )
                             },
                         );
-                    if unit != "scout" && power + 5.0 < best_role_power {
+                    if unit != "scout"
+                        && power + 5.0 < best_role_power
+                        && !(under_fire
+                            && partition_land_roles
+                            && !spec.siege
+                            && self.sole_native_defender_due(g, pid, cid, item))
+                    {
                         return -2_000.0;
                     }
                     let combat_power = if partition_land_roles && spec.siege && !missing_siege {

@@ -459,6 +459,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
                 crate::obs::with_whole_map_as_text(held_marks, places, sight_from_tiles, || {
                     session.state()
                 });
+            session.add_unit_paths(target, &mut o);
             if query_value(target, "planet") == Some("1") {
                 if let Some(geometry) = crate::obs::planet_geometry(&session.game) {
                     o["map"]["planet"] = geometry;

@@ -242,3 +242,132 @@ fn a_revealed_branch_needs_one_missing_parent_and_both_permission_and_progress()
         );
     }
 }
+
+fn stopped_flight() -> (Game, AdvancedAi, StrategicPlan) {
+    let cells = crate::name!("advanced_power_cells");
+    let sea = crate::name!("seasteads");
+    let stealth = crate::name!("stealth_technology");
+    let (mut g, mut ai, plan) = last_branch(&[cells, sea]);
+    ai.enable_beeline_orders_by_value();
+    let player = &mut g.players[0];
+    player.techs.insert(crate::name!("advanced_ai"));
+    player.techs.remove(&sea);
+    player.techs.remove(&stealth);
+    player.research = Some(stealth.to_string());
+    player.research_progress = 245.0;
+    player
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    let observed = Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(0)
+        .or_default();
+    observed.science_victory_points = Some(2.0);
+    observed.science_victory_points_per_turn = Some(0.0);
+    observed.science_victory_points_needed = Some(25.0);
+    let delta = 231.0 - AdvancedAi::seat_science_per_turn(&g, 0);
+    Arc::make_mut(&mut g.observed_yield_adjustments)
+        .entry(0)
+        .or_default()
+        .science += delta;
+    let quotes = Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap();
+    for (tech, progress) in [(sea, 0.0), (stealth, 245.0)] {
+        quotes.insert(
+            tech,
+            HostResearchQuote {
+                cost: Some(1262.0),
+                progress: Some(progress),
+            },
+        );
+    }
+    Arc::make_mut(&mut g.host_research_eligibility)
+        .get_mut(&0)
+        .unwrap()
+        .extend([(stealth, true), (sea, true)]);
+    (g, ai, plan)
+}
+
+#[test]
+fn a_stopped_flight_takes_the_same_required_step_as_an_idle_slot() {
+    let (mut g, ai, plan) = stopped_flight();
+    let mut idle = g.clone();
+    idle.players[0].research = None;
+    idle.players[0].research_progress = 0.0;
+    ai.advanced_research(&mut idle, 0, &plan);
+    let chosen = idle.players[0].research.as_deref().unwrap();
+    assert!(matches!(chosen, "seasteads" | "advanced_power_cells"));
+    assert_eq!(
+        ai.revealed_launch_research_switch(&g, 0),
+        Some(("offworld_mission", Name::new(chosen)))
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some(chosen));
+    assert_eq!(
+        g.host_research_quotes[&0][&crate::name!("stealth_technology")].progress,
+        Some(245.0)
+    );
+    assert_eq!(ai.revealed_launch_research_switch(&g, 0), None);
+}
+
+#[test]
+fn require_a_stall_confirmed_choices_and_time_left_on_the_detour() {
+    let sea = crate::name!("seasteads");
+    for case in 0..11 {
+        let (mut g, mut ai, plan) = stopped_flight();
+        let stats = Arc::make_mut(&mut g.observed_public_empire_stats)
+            .get_mut(&0)
+            .unwrap();
+        match case {
+            0 => stats.science_victory_points_per_turn = Some(1.0),
+            1 => stats.science_victory_points_per_turn = None,
+            2 => stats.science_victory_points = Some(0.0),
+            3 => stats.science_victory_points_needed = Some(2.0),
+            4 => {
+                g.players[0].science_projects.remove("exoplanet_expedition");
+            }
+            5 | 6 => {
+                let tech = if case == 5 {
+                    sea
+                } else {
+                    crate::name!("future_tech")
+                };
+                Arc::make_mut(&mut g.host_research_eligibility)
+                    .get_mut(&0)
+                    .unwrap()
+                    .insert(tech, case == 6);
+            }
+            7 => {
+                Arc::make_mut(&mut g.host_research_quotes)
+                    .get_mut(&0)
+                    .unwrap()
+                    .remove(&sea);
+            }
+            8 => {
+                Arc::make_mut(&mut g.host_revealed_research).remove(&sea);
+            }
+            9 => {
+                g.players[0].research_progress = 1100.0;
+                Arc::make_mut(&mut g.host_research_quotes)
+                    .get_mut(&0)
+                    .unwrap()
+                    .get_mut(&crate::name!("stealth_technology"))
+                    .unwrap()
+                    .progress = Some(1100.0);
+            }
+            10 => ai.disable_revealed_launch_tech_takes_the_slot(),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            ai.revealed_launch_research_switch(&g, 0),
+            None,
+            "case {case}"
+        );
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(
+            g.players[0].research.as_deref(),
+            Some("stealth_technology"),
+            "case {case}"
+        );
+    }
+}

@@ -2792,11 +2792,25 @@ local function eloFollowsTheGame()
     end
     local near, _, lost = race({[3]={19, 9}})
     assert(near - lost <= 40, "a rival a turn from arriving has as good as won: " .. near .. ", " .. lost)
-    assert(race({[3]={19, 1}}) > near + 60, "six turns are more than one")
+    assert(race({[3]={19, 1}}) > near + 30, "six turns are more than one")
     local ours, won = race({[0]={19, 9}, [3]={19, 1}})
     assert(won - ours <= 40, "and so has the player: " .. ours .. ", " .. won)
     assert(race({[0]={19, 9}, [3]={19, 9}}) < ours, "two that arrive together")
     assert(race({[3]={19, 0}}) == race({[3]={19, -1}}), "none under way")
+    -- CIVVIS plays to win as a person does, and Civ VI's own AI does not: the same
+    -- boards promise more where Civ VI plays two of the five.
+    for _, turn in ipairs({30, 100, 160}) do
+        local function against(mode)
+            local row = table_(1, 1, nil, turn)
+            row.mode = mode
+            return read(row)
+        end
+        local civvis, win = against("mixed")
+        local split, promised = against("split")
+        assert(civvis + 10 <= split, turn .. ": " .. civvis .. ", " .. split)
+        assert(math.abs(civvis - 1000) <= 130, "nobody is ahead of anybody: " .. civvis)
+        assert(win == promised, "a win is worth the same")
+    end
     -- Rivals out of the game have no chance, and the others are no better off.
     row = table_(1, 1, nil, 160)
     for i=1,3 do

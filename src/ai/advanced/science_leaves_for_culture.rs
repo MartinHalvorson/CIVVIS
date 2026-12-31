@@ -1,47 +1,28 @@
-//! A seat assigned Science that trails in the race plays Culture instead
-//! (2026-12-25). MoonshotMaxxer is the strategy this is for.
+//! A seat assigned Science that trails in a duel plays another victory instead
+//! (2026-12-25). With three players or more it stays on Science.
+//! MoonshotFactory and RunUpTheScore are the strategies this is for.
 //!
-//! On level terms a Culture victory lands about 20 turns before a Science one
-//! (around turn 156 against turn 175 Online), so a Science seat that is not
-//! even ahead in science has no race to win. From [`FROM_PERCENT`] to
-//! [`UNTIL_PERCENT`] of the clock, turns 75 to 125, it leaves on the first turn
-//! a rival it has met makes as much science a turn. One that keeps its lead plays
-//! Science to the end. The technologies in `leads_outright` do not count here: a
-//! native seat's view holds none of a rival's. Counting the number the game shows
-//! for each met rival sent 95% of the seats to Culture instead of 79% and won 58
-//! of 343 against 41 of 346, within chance (z +1.9).
+//! It leaves for the victory a stalled conquest takes there
+//! ([`AdvancedAi::stalled_duel_lane`]):
 //!
-//! Leaving at turn 75 whatever the standing won more still, and would have made
-//! the strategy another Culture one. Waiting for turn 100 gained nothing.
-//! `docs/VICTORY_GENES.md`, section 12, has the tables.
+//! - **Diplomacy**, where that decides a duel, from [`FROM_PERCENT`] to
+//!   [`UNTIL_PERCENT`] of the clock, turns 75 to 125, on the first turn the rival
+//!   makes as much science a turn (67 of 139 won against 37 of 137 that stayed).
+//!   The technologies in `leads_outright` do not count here: a native seat's view
+//!   holds none of a rival's.
+//! - **Culture** with Religion closed, whatever the standing (2026-12-26), at every
+//!   difficulty: on the same maps that won 175 of 300 duels at Prince against 106 for
+//!   a seat that stayed while it led, and 81 of 200 at Emperor against 54.
 //!
-//! In a duel it leaves for the victory a stalled conquest takes there
-//! ([`AdvancedAi::stalled_duel_lane`]). On the same reading for Diplomacy, where
-//! that decides a duel (67 of 139 won against 37 of 137 that stayed). For Culture
-//! with Religion closed, **whatever the standing** (2026-12-26), at every
-//! difficulty: on the same maps that won 175 of 300 duels at Prince against 106 for
-//! a seat that stayed while it led, and 81 of 200 at Emperor against 54. With only
-//! Diplomacy closed it stays.
+//! With only Diplomacy closed it stays.
 //!
-//! Larger tables only at Prince and below: above it Science holds its own there.
-//! With three civilizations it won 85 of 335 against 43 of 368 that stayed. In
-//! teams and on a live board nothing changes.
-//!
-//! **With every victory open and three to six players it stays** (2026-12-31).
-//! From 2026-12-27 it left for Diplomacy there. Since then tables vote against
-//! whoever is about to win the World Congress (#13038), and of 640 six-player games
-//! 58 ended by Diplomacy where 361 of 640 had. On the same maps, both at every
-//! table, RunUpTheScore won 36 of 100 six-player games staying and 10 leaving (640).
-//! It and MoonshotMaxxer together won 21 to 29 more of 100 with three, four and five
-//! players (400 maps each).
-//!
-//! **With six civilizations and Diplomacy closed it stays** (2026-12-27). A Rock
-//! Band's concert pays less since #11413, and Culture decides fewer games: on the
-//! same 300 maps a seat that stayed won 56 and one that left for Culture 46.
-//!
-//! **Among ten or more it stays too** (2026-12-30,
-//! [`AdvancedAi::the_space_race_decides`]). Nearly nine in ten left there, and few
-//! of those won.
+//! **With three players or more it stays** (2026-12-31). On level terms it used to
+//! leave for Culture, and from 2026-12-27 for Diplomacy with every victory open and
+//! three to six players. Both had won more when they were measured. Then tables began
+//! to vote against whoever is about to win the World Congress (#13038), and Culture
+//! came to decide few games. On the same maps, both ways at every table, staying won
+//! 20 to 37 more of 100 in every lobby played. `docs/VICTORY_GENES.md`, section 12,
+//! has the tables.
 
 use super::*;
 
@@ -60,18 +41,7 @@ impl AdvancedAi {
         {
             return;
         }
-        let lane = match Self::rivals_without_teams(g, pid) {
-            Some(1) => self.stalled_duel_lane(g, pid),
-            // Where a stalled conquest goes to Diplomacy, this seat stays.
-            Some(2..) if self.a_race_given_up_goes_to_diplomacy(g, pid) => None,
-            Some(5) if !g.victory_conditions.diplomatic => None,
-            _ if Self::the_space_race_decides(g, pid) => None,
-            Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
-                Some(VictoryTarget::Culture)
-            }
-            _ => None,
-        };
-        let Some(lane) = lane else {
+        let Some(lane) = self.stalled_duel_lane(g, pid) else {
             return;
         };
         let clock = g.game_speed.turn_limit();
@@ -80,9 +50,7 @@ impl AdvancedAi {
         }
         let standing = Self::science_standing(g, pid);
         // Culture wins a duel without Religion before a lead in science does.
-        let duel_for_culture =
-            lane == VictoryTarget::Culture && Self::rivals_without_teams(g, pid) == Some(1);
-        if standing.leads_outright() && !duel_for_culture {
+        if standing.leads_outright() && lane != VictoryTarget::Culture {
             return;
         }
         think!(self.journal(), Strategy, Strategy,

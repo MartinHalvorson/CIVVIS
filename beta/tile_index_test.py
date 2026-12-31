@@ -81,19 +81,23 @@ function ask(method,path) { request=path; return Promise.resolve({}); }
 """ + ahead + """
 const answer={seed:1,turn:1,frame_sequence:0,ai_reasoning:{cursor:4},spectate:true,pace:0};
 assert.equal(queryValue(paintedQuery(),"sight"),null);
-readAhead(answer,"4",false);
+readAhead(answer,"4",false,"1");
 assert.equal(queryValue(request,"sight"),null);
 frame(1,{tiles:[tile(0)]});
 const query=paintedQuery();
 assert.equal(queryValue(query,"sight"),"tiles");
 assert.ok(takeAhead(query));
-readAhead(answer,"4",true);
+readAhead(answer,"4",true,"1");
 assert.equal(queryValue(request,"sight"),"tiles");
 assert.ok(takeAhead(query));
-readAhead(answer,"4",true);
+readAhead(answer,"4",true,"1");
 assert.equal(takeAhead(query.replace("&sight=tiles","")),null);
 assert.equal(report.aheadHits,2);
 assert.equal(report.aheadMisses,1);
+readAhead(answer,"4",true,"1");
+assert.equal(queryValue(request, "paths"), "1");
+UNIT_FUTURE_TURNS=3;
+assert.equal(takeAhead(paintedQuery()), null, "the requested future changed");
 """)
 
     def test_patch_relative_to_a_received_but_unpainted_turn(self):

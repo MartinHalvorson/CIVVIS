@@ -15,6 +15,7 @@ The reading is `fit.py`'s and so are the functions. What differs is what is know
   is read from the empire they built: which level builds one like it. CIVVIS stands in
   for every person who plays to win, read the same way: it wins far more often than an
   AI with the same board, by the `person` term and, in a crowd, by `crowd` for each.
+  Every rival CIVVIS plays has that term too: the forecast adds it, the fit has none.
 * Whoever wins has played at least as well as the strongest player they beat, however
   small their empire was: a win is worth no less than that one's rating.
 * No clock says when a player wins, so the tourists it still needs, its points in the

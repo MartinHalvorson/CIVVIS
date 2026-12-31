@@ -77,6 +77,10 @@
   // plays as on the first of those, the one that makes the second, and the one
   // that brings all the rest (beta/engine_delta.mjs, over the `null`).
   const ENGINE_STARTS = null;
+  // And for one whose engine is some days old, by the first sixteen digits of
+  // its version: the difference to the first part alone, its version and its
+  // size. The other parts it takes as a first visit does.
+  const ENGINE_FIRSTS = null;
   const partsNamed = (table) => [table.first, table.second, table.third, table.fourth, table.fifth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
     const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
@@ -92,22 +96,38 @@
   const ENGINE_IN_PARTS = Boolean(ENGINE_CUT && ENGINE_HELD.parts && ENGINE_HELD.whole !== WASM_URL &&
     [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ...partsNamed(ENGINE_HELD.parts)].join());
   const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_IN_PARTS;
+  // The version of an engine of this site's by its address, or "" if it or one
+  // of the files it is `held` in is none.
+  const engineVersion = (whole, held) => {
+    try {
+      const urls = [whole, ...[held].flat()].map((url) => new URL(url));
+      if (urls.some((url) => url.origin !== window.location.origin) || !urls[0].pathname.endsWith("/civvis.wasm")) return "";
+      return urls[0].searchParams.get("v") || "";
+    } catch (_) {
+      return "";
+    }
+  };
   const ENGINE_FROM = (() => {
     if (!ENGINE_DELTAS || ENGINE_KEPT) return null;
     const made = (whole, held) => {
-      try {
-        const urls = [whole, ...[held].flat()].map((url) => new URL(url));
-        if (urls.some((url) => url.origin !== window.location.origin) || !urls[0].pathname.endsWith("/civvis.wasm")) return null;
-        const version = urls[0].searchParams.get("v") || "";
-        return Object.hasOwn(ENGINE_DELTAS, version) ? { held, delta: new URL(ENGINE_DELTAS[version], here).href } : null;
-      } catch (_) {
-        return null;
-      }
+      const version = engineVersion(whole, held);
+      return Object.hasOwn(ENGINE_DELTAS, version) ? { held, delta: new URL(ENGINE_DELTAS[version], here).href } : null;
     };
     const { whole, parts } = ENGINE_HELD;
     return made(whole, whole) || (parts && made(parts.whole, partsNamed(parts)));
   })();
   const ENGINE_START = (() => {
+    if (!ENGINE_FROM && !ENGINE_KEPT && ENGINE_FIRSTS && ENGINE_CUT) {
+      const { whole, parts } = ENGINE_HELD;
+      for (const [engine, held] of [[whole, whole], parts ? [parts.whole, partsNamed(parts)] : []]) {
+        const older = engineVersion(engine, held).slice(0, 16);
+        if (!older || !Object.hasOwn(ENGINE_FIRSTS.from, older)) continue;
+        const [version, size] = ENGINE_FIRSTS.from[older];
+        return { parts: [new URL(`assets/engine-deltas/${older}.first.bin.gz?v=${version}`, here).href, ...ENGINE_CUT.slice(1)],
+          bytes: [size, ...ENGINE_HALVES.bytes.slice(1)], turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut,
+          versions: [ENGINE_FIRSTS.version], held: false, from: held };
+      }
+    }
     if (!ENGINE_FROM || !ENGINE_STARTS) return null;
     const { turns, cut, versions, from } = ENGINE_STARTS;
     const held = Object.keys(from).find((version) => new URL(ENGINE_DELTAS[version], here).href === ENGINE_FROM.delta);
@@ -138,7 +158,7 @@
   function applyPublishedViewDefaults(storage) {
     for (const [key, value] of [
       ["civvis-world-spin-2", "1"],
-      ["civvis-unit-tail-turns", "2"],
+      ["civvis-unit-tail-turns", "1"],
     ]) {
       if (storage.getItem(key) === null) storage.setItem(key, value);
     }
@@ -1090,7 +1110,7 @@
   // Called with the state the page is about to be handed, and the thought its
   // request for that state named: none (`null`) from a page whose reasoning
   // panel is folded, which will not name one next time either.
-  function readAhead(answer, askedThink, tileSight) {
+  function readAhead(answer, askedThink, tileSight, paths = null) {
     if (!answer || typeof answer !== "object") return;
     const cursor = answer.ai_reasoning ? answer.ai_reasoning.cursor : null;
     // Whether the page took in the reasoning it was handed last time. A page
@@ -1111,8 +1131,9 @@
     const think = askedThink === null ? null : keepsUp ? String(cursor) : askedThink;
     const sight = tileSight ? "&sight=tiles" : "";
     const id = typeof nextId === "number" ? nextId : 0;
-    const reading = { have, think, tileSight, id,
-      answer: ask("GET", `/state?have=${have}${think === null ? "" : `&think=${think}`}${sight}`, "") };
+    const preview = paths === null ? "" : `&paths=${paths}`;
+    const reading = { have, think, tileSight, paths, id,
+      answer: ask("GET", `/state?have=${have}${think === null ? "" : `&think=${think}`}${sight}${preview}`, "") };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
     reading.answer.catch(() => {});
@@ -1130,6 +1151,7 @@
     // The first prediction follows an ordinary opening read. Its explicit
     // sight lists work for any reader. A compact answer needs an opt-in.
     if (ahead.have === have && ahead.think === queryValue(target, "think") &&
+        ahead.paths === queryValue(target, "paths") &&
         (!ahead.tileSight || queryValue(target, "sight") === "tiles")) {
       const reading = ahead;
       ahead = null;
@@ -1426,6 +1448,7 @@
     if (!baked || method !== "GET") return null;
     const url = new URL(target, "https://engine.invalid");
     const query = url.searchParams;
+    query.delete("paths"); // A baked opening has no engine to play ahead yet.
     let name = null;
     if (url.pathname === "/rules" && !url.search) name = "rules";
     else if (url.pathname === "/state" &&
@@ -1449,7 +1472,7 @@
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
     const {read, view} = baked;
-    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target, body) : null;
+    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target.replace(/&paths=\d+/, ""), body) : null;
     const ready = check ? check.then(() => null, () => null) : engineCame;
     return Promise.race([read, ready]).then((opening) => {
       if (!opening) return check || ask(method, target, body);
@@ -2265,7 +2288,7 @@
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
     const pausedKey = wantsNextTurn && paused
-      ? `${queryValue(target, "have") || ""}|${queryValue(target, "think") || ""}|${queryValue(target, "sight") || ""}|${queryValue(target, "planet") || ""}`
+      ? `${queryValue(target, "have") || ""}|${queryValue(target, "think") || ""}|${queryValue(target, "sight") || ""}|${queryValue(target, "planet") || ""}|${queryValue(target, "paths") || ""}`
       : null;
     const reusedPaused = pausedKey !== null && pausedAnswer !== null && pausedAnswer.key === pausedKey;
     let answer = reusedPaused
@@ -2283,7 +2306,7 @@
     if (worldRead && !sought && (wantsNextTurn || /[?&]painted=/.test(target))) {
       // The opening read names a thought whatever the page shows (its baked
       // answer is found by it), so it does not say that one is read.
-      readAhead(answer, wantsNextTurn ? queryValue(target, "think") : null, queryValue(target, "sight") === "tiles");
+      readAhead(answer, wantsNextTurn ? queryValue(target, "think") : null, queryValue(target, "sight") === "tiles", queryValue(target, "paths"));
     }
     // Playing on sets the engine's pause from its own request, so this clock
     // has to be told, or the resumed world is priced and held as a paused one.
@@ -2717,7 +2740,11 @@
   // reports itself as 2G/3G, as the site's other pages fetch it ahead
   // (beta/cache_bust.py, `ENGINE_PREFETCH`). Until it has arrived a visit
   // patches the engine again, from files it already has.
+  //
+  // One that had only the first part of an older engine lacks no more than that
+  // part, and has it fetched.
   function keepWholeEngine() {
+    const part = ENGINE_START && ENGINE_START.versions.length === 1 ? ENGINE_CUT[0] : null;
     const line = navigator.connection;
     if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
     const fetchAhead = () => {
@@ -2725,8 +2752,9 @@
       hint.rel = "prefetch";
       hint.as = "fetch";
       hint.crossOrigin = "anonymous";
-      hint.href = WASM_URL;
+      hint.href = part || WASM_URL;
       hint.onload = () => {
+        if (part) return partsHeld();
         engineHeld();
         // The code this visit compiled goes with it (`worker.js`, "compiled code").
         if (worker) worker.postMessage({ engineHeld: WASM_URL });
@@ -2735,6 +2763,11 @@
     };
     if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
     else setTimeout(fetchAhead, 1500);
+  }
+  // Or it is there in its parts.
+  function partsHeld() {
+    const [first, second, third, fourth, fifth] = ENGINE_CUT;
+    try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth, fifth })); } catch (_) {}
   }
   function engineLoading(loading) {
     if (loading.codeKept) { report.codeKept = true; return; }
@@ -2771,9 +2804,7 @@
       else if (loading.patched) {
         report.patched = true;
         keepWholeEngine();
-      }
-      const [first, second, third, fourth, fifth] = ENGINE_PARTS.parts;
-      if (!loading.whole && !loading.patched) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth, fifth })); } catch (_) {}
+      } else partsHeld();
     }
     engineSay();
   }

@@ -42,6 +42,97 @@ fn defence_holds_under_fire_is_opt_in() {
     opt_in_off_in_both_controllers("defence-holds-under-fire", |ai| ai.defence_holds_under_fire);
 }
 
+/// The host can finish a damaged city's paid soldier before a stronger one.
+/// Compare the score itself so the test goes through the same obsolescence
+/// check that preempted Curitiba's Mechanized Infantry.
+#[test]
+fn only_a_replacement_in_time_can_outclass_todays_defender() {
+    use crate::game::HostMenuEntry;
+
+    let (mut g, cid) = board();
+    let soldier = Item::Unit {
+        unit: crate::name!("swordsman"),
+    };
+    let replacement = Item::Unit {
+        unit: crate::name!("courser"),
+    };
+    g.players[0].civ = "America".into();
+    g.players[0].techs.insert(crate::name!("iron_working"));
+    g.players[0].techs.insert(crate::name!("castles"));
+    for resource in ["iron", "horses"] {
+        g.players[0]
+            .strategic_resources
+            .insert(Name::new(resource), 60.0);
+    }
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.hp = 178;
+    city.queue = vec![soldier.clone()];
+    city.production = 40.0;
+    let quote = |g: &mut Game, item: &Item, turns: Option<f64>| {
+        let mut menu = (*g.host_buildable).clone();
+        menu.entry(cid).or_default().insert(
+            Game::production_block_key(item),
+            HostMenuEntry {
+                cost: Some(60.0),
+                turns,
+            },
+        );
+        g.replace_host_menus(menu, Default::default(), Default::default());
+    };
+    quote(&mut g, &soldier, Some(1.0));
+    quote(&mut g, &replacement, Some(3.0));
+    assert!(g.can_produce(0, cid, &replacement));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_defence_holds_under_fire();
+    let value = |ai: &AdvancedAi, g: &Game| {
+        ai.production_value(g, 0, cid, &soldier, &plan, &ai.counts(g, 0))
+    };
+    let mut off = ai.clone();
+    off.disable_defence_holds_under_fire();
+    assert_eq!(value(&off, &g), -2_000.0);
+    assert!(value(&ai, &g) > -1_000.0);
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(value(&frozen, &g), -2_000.0);
+    // A wall or ranged defender available this turn gives the governor a
+    // real choice even if the stronger melee replacement is slower.
+    for option in [walls(), archer()] {
+        let mut next = g.clone();
+        next.players[0].techs.insert(crate::name!("masonry"));
+        next.players[0].techs.insert(crate::name!("archery"));
+        quote(&mut next, &option, Some(1.0));
+        assert!(next.can_produce(0, cid, &option), "{option:?}");
+        assert_eq!(value(&ai, &next), -2_000.0, "{option:?}");
+        quote(&mut next, &option, Some(2.0));
+        assert!(value(&ai, &next) > -1_000.0, "{option:?}");
+    }
+    for case in [
+        "unpaid", "safe", "new", "slow", "same", "unknown", "invalid",
+    ] {
+        let mut next = g.clone();
+        match case {
+            "unpaid" => next.cities.get_mut(&cid).unwrap().production = 0.0,
+            "safe" => next.cities.get_mut(&cid).unwrap().hp = CITY_MAX_HP,
+            "new" => next.cities.get_mut(&cid).unwrap().queue.clear(),
+            "slow" => quote(&mut next, &soldier, Some(2.0)),
+            "same" => quote(&mut next, &replacement, Some(1.0)),
+            "unknown" => quote(&mut next, &replacement, None),
+            "invalid" => quote(&mut next, &replacement, Some(f64::INFINITY)),
+            _ => unreachable!(),
+        }
+        assert_eq!(value(&ai, &next), -2_000.0, "{case}");
+    }
+}
+
 /// An enemy soldier beside a city at war holds its walls against an
 /// Amphitheater, not against an archer; at peace, with no soldier near, or
 /// with the gene off, nothing holds.

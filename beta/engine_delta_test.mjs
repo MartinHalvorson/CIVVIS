@@ -3,11 +3,11 @@
 // Two halves. The format: for files that differ in each of the ways two
 // builds of the engine do, the difference turns the old into the new in the
 // lane's own `worker.js` (`applyEngineDelta`, the code a browser runs) and
-// the new back into the old (`invert`, which is how the next build learns
-// the old engines). And publishing: against a site served from a folder
-// here, a lane is given the differences from the engines of both lanes,
-// then becomes a lane of that site itself, and the build after it finds the
-// engines of the builds before from nothing but what the site serves.
+// the new back into the old (`invert`, which is how the next build learned
+// the old engines until 2026-12-31). And publishing: against a site served
+// from a folder here, a lane is given the differences from the engines of
+// both lanes, then becomes a lane of that site itself, and the build after it
+// finds the engines of the builds before from nothing but what the site serves.
 
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -216,44 +216,54 @@ try {
   const second = await publish(fourth, site, roomy);
   assert.deepEqual(checkLane(fourth, [e1, e2, e3]).sort(), [v(e1), v(e2), v(e3)].sort());
   assert.deepEqual(second.history, { "": [v(e1)], "test/": [v(e3), v(e2)] });
-  assert.ok(brotliSent > 0, "no difference was read as the site sends it to what reads brotli");
-  // Read from the gzip file alone, as a site with no brotli copies has it.
-  {
-    const copies = path.join(siteRoot, "test", FOLDER);
-    const aside = fs.readdirSync(copies).filter((name) => name.endsWith(".bin.br"));
-    for (const name of aside) fs.renameSync(path.join(copies, name), path.join(copies, `${name}.aside`));
-    assert.deepEqual((await publish(laneOf("fourth-gzip", e4), site, roomy)).history, second.history);
-    for (const name of aside) fs.renameSync(path.join(copies, `${name}.aside`), path.join(copies, name));
+  // The older engines lie beside the differences, each as it is, and the site
+  // sends nothing else to have them.
+  assert.equal(brotliSent, 0);
+  for (const old of [e1, e2, e3]) {
+    const { file, v: version } = second.engines[v(old)], packed = fs.readFileSync(path.join(fourth, FOLDER, file));
+    assert.deepEqual([file, version], [`${v(old).slice(0, 16)}.engine.gz`, sha(packed).slice(0, 16)]);
+    assert.ok(same(zlib.gunzipSync(packed), old));
   }
-  // And from a site published while a difference still had its gaps within.
-  {
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fourth, FOLDER, "index.json"), "utf8")).engines, second.engines);
+  // From a site published before that, which had the gaps of each difference in
+  // a file of their own, or, before 2026-12-24, within it. A difference is read
+  // from its brotli copy, or from the gzip file of a site that has none.
+  for (const [gaps, copies] of [["apart", true], ["apart", false], ["within", false]]) {
     const folder = path.join(siteRoot, "test", FOLDER);
     const kept = fs.mkdtempSync(path.join(scratch, "kept-"));
     fs.cpSync(folder, kept, { recursive: true });
-    const index = JSON.parse(fs.readFileSync(path.join(folder, "index.json"), "utf8"));
-    for (const [from, entry] of Object.entries(index.deltas)) {
-      const whole = zlib.gzipSync(make([e1, e2].find((bytes) => v(bytes) === from), e3), { level: 9 });
-      for (const kind of ["bin.br", "gaps.gz"]) fs.rmSync(path.join(folder, `${from.slice(0, 16)}.${kind}`), { force: true });
-      fs.writeFileSync(path.join(folder, entry.file), whole);
-      index.deltas[from] = { file: entry.file, v: sha(whole).slice(0, 16), bytes: whole.length };
+    const { engines: _, ...index } = JSON.parse(fs.readFileSync(path.join(folder, "index.json"), "utf8"));
+    fs.rmSync(folder, { recursive: true });
+    fs.mkdirSync(folder);
+    const written = (name, bytes) => {
+      const packed = zlib.gzipSync(bytes, { level: 9 });
+      fs.writeFileSync(path.join(folder, name), packed);
+      return { file: name, v: sha(packed).slice(0, 16) };
+    };
+    for (const from of Object.keys(index.deltas)) {
+      const id = from.slice(0, 16), whole = make([e1, e2].find((bytes) => v(bytes) === from), e3), two = split(whole);
+      index.deltas[from] = gaps === "within" ? written(`${id}.bin.gz`, whole)
+        : { ...written(`${id}.bin.gz`, two.forward), gaps: written(`${id}.gaps.gz`, two.gaps) };
+      if (copies) fs.writeFileSync(path.join(folder, `${id}.bin.br`), zlib.brotliCompressSync(two.forward));
     }
     fs.writeFileSync(path.join(folder, "index.json"), JSON.stringify(index));
-    assert.deepEqual((await publish(laneOf("fourth-within", e4), site, roomy)).history, second.history);
+    const sent = brotliSent, before = await publish(laneOf(`fourth-${gaps}-${copies}`, e4), site, roomy);
+    assert.deepEqual([before.history, before.engines], [second.history, second.engines]);
+    assert.equal(brotliSent > sent, copies);
     fs.rmSync(folder, { recursive: true });
     fs.cpSync(kept, folder, { recursive: true });
   }
   // One that cannot be read back is said, as a warning on the run.
   {
-    const spoilt = path.join(siteRoot, "test", FOLDER, `${v(e2).slice(0, 16)}.bin`);
-    const [zipped, plain] = [".gz", ".br"].map((kind) => fs.existsSync(spoilt + kind) ? fs.readFileSync(spoilt + kind) : null);
-    if (plain) fs.rmSync(`${spoilt}.br`);
-    fs.writeFileSync(`${spoilt}.gz`, "not a difference");
-    const said = [];
-    const without = await publish(laneOf("fourth-spoilt", e4), site, { ...roomy, say: (line) => said.push(line) });
-    assert.deepEqual(without.history, { "": [v(e1)], "test/": [v(e3)] });
-    assert.equal(said.filter((line) => line.startsWith("::warning ") && line.includes(v(e2).slice(0, 16))).length, 1, said.join("\n"));
-    fs.writeFileSync(`${spoilt}.gz`, zipped);
-    if (plain) fs.writeFileSync(`${spoilt}.br`, plain);
+    const spoilt = path.join(siteRoot, "test", FOLDER, `${v(e2).slice(0, 16)}.engine.gz`), whole = fs.readFileSync(spoilt);
+    for (const wrong of ["no engine", zlib.gzipSync(e1)]) {
+      fs.writeFileSync(spoilt, wrong);
+      const said = [];
+      const without = await publish(laneOf("fourth-spoilt", e4), site, { ...roomy, say: (line) => said.push(line) });
+      assert.deepEqual(without.history, { "": [v(e1)], "test/": [v(e3)] });
+      assert.equal(said.filter((line) => line.startsWith("::warning ") && line.includes(v(e2).slice(0, 16))).length, 1, said.join("\n"));
+    }
+    fs.writeFileSync(spoilt, whole);
   }
 
   // Promoted: the same build is the front page's too. Its own engine is
@@ -276,20 +286,35 @@ try {
   const kept = await publish(fifth, site, { ...roomy, keep: 2 });
   assert.deepEqual(kept.history, { "": [v(e4), v(e1)], "test/": [v(e4), v(e3)] });
   assert.deepEqual(checkLane(fifth, [e1, e3, e4]).sort(), [v(e1), v(e3), v(e4)].sort());
-  // And only so many bytes: the newest are the ones that fit.
+  assert.deepEqual(Object.keys(kept.engines).sort(), [v(e1), v(e3), v(e4)].sort());
+  // And only so many bytes of differences: the newest are the ones that fit.
+  // The engines without one are part of the past all the same: a later build
+  // may have the difference to its first part from them.
   const tight = laneOf("fifth-tight", e5);
-  const one = ["bin", "gaps"].reduce((sum, kind) => sum + fs.statSync(path.join(fifth, FOLDER, `${v(e4).slice(0, 16)}.${kind}.gz`)).size, 0);
-  const fitted = await publish(tight, site, { ...roomy, budget: one + 10 });
-  assert.deepEqual(checkLane(tight, [e4]), [v(e4)]);
-  assert.deepEqual(fitted.history, { "": [v(e4)], "test/": [v(e4)] });
-
-  // A difference too large to be worth a file is not one, and an engine
-  // without one is no longer part of the past the next build is told.
-  const far = laneOf("fifth-far", e5);
   const near = fs.statSync(path.join(fifth, FOLDER, `${v(e4).slice(0, 16)}.bin.gz`)).size;
+  const fitted = await publish(tight, site, { ...roomy, budget: near + 10 });
+  assert.deepEqual(checkLane(tight, [e4]), [v(e4)]);
+  assert.deepEqual(fitted.history, { "": [v(e4), v(e1)], "test/": [v(e4), v(e3), v(e2)] });
+  assert.deepEqual(Object.keys(fitted.engines).sort(), [v(e1), v(e2), v(e3), v(e4)].sort());
+
+  // A difference too large to be worth a file is not one.
+  const far = laneOf("fifth-far", e5);
   const worth = await publish(far, site, { ceiling: near });
   assert.deepEqual(checkLane(far, [e4]), [v(e4)]);
-  assert.deepEqual(worth.history, { "": [v(e4)], "test/": [v(e4)] });
+  assert.deepEqual([worth.history, worth.engines], [fitted.history, fitted.engines]);
+
+  // Left to itself, three days of the front page's engines are asked for, and
+  // the last few of the test lane's.
+  {
+    const indexes = ["", "test"].map((at) => path.join(siteRoot, at, FOLDER, "index.json")), were = indexes.map((file) => fs.readFileSync(file, "utf8"));
+    const gone = (letter) => Array.from({ length: 20 }, (_, at) => sha(Buffer.from(letter + at)));
+    const history = { "": [v(e4), ...gone("a")], "test/": [v(e4), ...gone("b")] }, said = [];
+    indexes.forEach((file, at) => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(were[at]), history })));
+    await publish(laneOf("fifth-long", e5), site, { ...roomy, say: (line) => said.push(line) });
+    const missed = said.filter((line) => line.includes("could not be had")).map((line) => line.trim().slice(0, 16));
+    assert.deepEqual(missed.sort(), [...gone("a").slice(0, 11), ...gone("b").slice(0, 3)].map((version) => version.slice(0, 16)).sort());
+    indexes.forEach((file, at) => fs.writeFileSync(file, were[at]));
+  }
 
   // Left to itself, the rule keeps one that is at most half of the engine
   // packed the same way, however far past a twelfth of it, and no more.
