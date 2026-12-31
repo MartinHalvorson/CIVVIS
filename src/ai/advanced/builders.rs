@@ -730,7 +730,8 @@ impl AdvancedAi {
         );
     }
 
-    /// Whether [`Self::worthwhile_improvements`] names any.
+    /// Whether [`Self::worthwhile_improvements`] names any. It stops at the first: what a
+    /// job after that would ask is not asked, as some of it is kept for the turn from then on.
     fn is_worth_a_job(&self, g: &Game, pid: usize, pos: Pos, strategy: GrandStrategy) -> bool {
         let mut tree_cache = BuilderTreeYieldsCache::default();
         let tile = &g.map.tiles[&pos];
@@ -739,9 +740,7 @@ impl AdvancedAi {
             .and_then(|cid| g.cities.get(&cid))
             .filter(|c| c.owner == pid)
             .map(|c| BuilderCityCtx::new(c.id, c.pop));
-        // Every job is looked at: some of what they ask is kept for the turn from then on.
-        let mut named = false;
-        let _ = self.for_each_worthwhile_improvement_with_ctx(
+        self.for_each_worthwhile_improvement_with_ctx(
             g,
             pid,
             pos,
@@ -750,12 +749,9 @@ impl AdvancedAi {
             &mut tree_cache,
             local_city_ctx.as_mut(),
             true,
-            |_, _, _, _| {
-                named = true;
-                ControlFlow::Continue(())
-            },
-        );
-        named
+            |_, _, _, _| ControlFlow::Break(()),
+        )
+        .is_break()
     }
 
     #[allow(clippy::too_many_arguments)]

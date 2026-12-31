@@ -368,7 +368,8 @@ fn planning_builder_prices_city_park_amenity_housing_and_adjacent_appeal() {
 }
 
 /// Whether a tile holds a job is asked without the city's income where that cannot change the
-/// answer. It is the answer the whole list of jobs gives, on every tile of a grown empire.
+/// answer. It is the answer the list of jobs gives, on every tile of a grown empire, and it
+/// keeps for the turn what pricing them in full up to the first one worth doing keeps.
 #[test]
 fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
     let mut game = Game::new(2, 32, 20, 88_214, 70, 0);
@@ -394,20 +395,31 @@ fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
         for cid in game.player_city_ids(pid) {
             for &pos in &game.cities[&cid].owned_tiles {
                 for strategy in [GrandStrategy::Science, GrandStrategy::Expansion] {
-                    // What either keeps for the turn is the same too.
-                    let (listed, asked) = (ai.clone(), ai.clone());
-                    let list = listed.worthwhile_improvements(&game, pid, pos, strategy);
-                    let named = !list.is_empty();
-                    assert_eq!(
-                        asked.is_worth_a_job(&game, pid, pos, strategy),
-                        named,
-                        "{pos:?}"
-                    );
+                    let (priced, asked) = (ai.clone(), ai.clone());
+                    let mut city = BuilderCityCtx::new(cid, game.cities[&cid].pop);
+                    let named = priced
+                        .for_each_worthwhile_improvement_with_ctx(
+                            &game,
+                            pid,
+                            pos,
+                            strategy,
+                            false,
+                            &mut BuilderTreeYieldsCache::default(),
+                            Some(&mut city),
+                            false,
+                            |_, _, _, _| ControlFlow::Break(()),
+                        )
+                        .is_break();
+                    let answer = asked.is_worth_a_job(&game, pid, pos, strategy);
+                    assert_eq!(answer, named, "{pos:?}");
                     assert_eq!(
                         *asked.builder_worked_frame.borrow(),
-                        *listed.builder_worked_frame.borrow(),
+                        *priced.builder_worked_frame.borrow(),
                         "{pos:?}"
                     );
+                    let list = ai.clone();
+                    let list = list.worthwhile_improvements(&game, pid, pos, strategy);
+                    assert_eq!(answer, !list.is_empty(), "{pos:?}");
                     jobs += usize::from(named);
                     none += usize::from(!named);
                 }
