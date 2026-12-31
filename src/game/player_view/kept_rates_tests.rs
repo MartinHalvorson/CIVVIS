@@ -455,6 +455,9 @@ fn a_city_keeps_its_rates_until_its_land_pays_something_else() {
     stays(&g, "a storm");
     g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("snow");
     stays(&g, "far off");
+    let tile = g.map.tiles.get_mut(&far).unwrap();
+    (tile.terrain, tile.submerged) = (crate::name!("coast"), true);
+    stays(&g, "drowned far off");
     send(&mut g, home, away);
     let (_, mut routed) = told(&g, 0);
     let grown = g.cities.get_mut(&away).unwrap();
@@ -493,14 +496,14 @@ fn kept_rates_follow_every_change_of_the_ground() {
     let sites: Vec<Pos> = (1..=5).flat_map(|ring| g.wring(center, ring)).collect();
     let mut rng = crate::rng::Rng::new(20_261_231);
     let (mut changed, mut before) = (0, (0.0, 0.0));
-    for _ in 0..400 {
+    for _ in 0..800 {
         let at = sites[rng.below(sites.len())];
         if g.city_at(at).is_some() {
             continue;
         }
         let pick =
             |rng: &mut crate::rng::Rng, names: &[&str]| Name::new(names[rng.below(names.len())]);
-        match rng.below(9) {
+        match rng.below(10) {
             0 => {
                 let kind = pick(
                     &mut rng,
@@ -527,6 +530,12 @@ fn kept_rates_follow_every_change_of_the_ground() {
             4 => g.map.tiles.get_mut(&at).unwrap().pillaged ^= true,
             5 => g.map.tiles.get_mut(&at).unwrap().disaster_science += 1,
             6 => g.map.tiles.get_mut(&at).unwrap().build_road(1),
+            8 if rng.below(6) == 0 => {
+                let tile = g.map.tiles.get_mut(&at).unwrap();
+                tile.terrain = crate::name!("coast");
+                (tile.submerged, tile.hills, tile.pillaged) = (true, false, false);
+                (tile.feature, tile.resource, tile.improvement) = (None, None, None);
+            }
             7 => {
                 // The one sister gives the other a plot and gets another for it.
                 let given = |g: &Game, city: u32| {
@@ -548,7 +557,7 @@ fn kept_rates_follow_every_change_of_the_ground() {
                 let owner = g.map.tiles[&at].owner_city;
                 let campus = crate::name!("campus");
                 if let Some(owner) =
-                    owner.filter(|owner| !g.cities[owner].districts.contains_key(&campus))
+                    owner.filter(|owner| !g.cities[owner].districts.contains_key(campus))
                 {
                     g.map.tiles.get_mut(&at).unwrap().district = Some(campus);
                     g.cities

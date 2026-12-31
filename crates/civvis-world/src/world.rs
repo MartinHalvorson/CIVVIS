@@ -3747,8 +3747,12 @@ impl WorldMap {
         if !self.tiles.contains_key(&a) || !self.tiles.contains_key(&b) {
             return false;
         }
-        self.tiles.get_mut(&a).unwrap().river_edges[there] = present;
-        self.tiles.get_mut(&b).unwrap().river_edges[back] = present;
+        for (at, edge) in [(a, there), (b, back)] {
+            // Who opens a tile for writing tells all that keep something about it.
+            if self.tiles[&at].river_edges[edge] != present {
+                self.tiles.get_mut(&at).unwrap().river_edges[edge] = present;
+            }
+        }
         true
     }
 
@@ -3779,8 +3783,11 @@ impl WorldMap {
         if present && !Self::is_cliff_shore(a_tile, b_tile) {
             return false;
         }
-        self.tiles.get_mut(&a).unwrap().cliff_edges[there] = present;
-        self.tiles.get_mut(&b).unwrap().cliff_edges[back] = present;
+        for (at, edge) in [(a, there), (b, back)] {
+            if self.tiles[&at].cliff_edges[edge] != present {
+                self.tiles.get_mut(&at).unwrap().cliff_edges[edge] = present;
+            }
+        }
         true
     }
 

@@ -1642,8 +1642,7 @@ impl Game {
                     .unwrap_or(false)
             });
             let is_national_park = tile.improvement == Some(national_park);
-            let global_impact = tile.submerged
-                || tile.improvement == Some(feitoria)
+            let global_impact = tile.improvement == Some(feitoria)
                 || (is_national_park && owner_city_obj.is_none())
                 || (monopolies_mode && non_bonus_resource);
             if global_impact {
@@ -1741,6 +1740,13 @@ impl Game {
                     }
                 }
             }
+            // The sea takes all that stood on a tile: a park, a district or a wonder that paid
+            // its empire's other cities, a resource that an empire had from it by treaty.
+            if tile.submerged {
+                for epoch in &mut cache.owner_tile_epoch {
+                    *epoch = epoch.wrapping_add(1);
+                }
+            }
             // A city is paid for its own land, and by what stands or grows beside it.
             let beside = self.map.neighbor_indices(index);
             let beside = beside.as_slice().iter();
@@ -1754,6 +1760,10 @@ impl Game {
                 *ep = ep.wrapping_add(1);
                 if let Some(owner) = self.cities.owner_of(cid) {
                     bump_owner(owner, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
+                    if tile.submerged {
+                        let shared = &mut cache.owner_shared_tile_epoch;
+                        bump_owner(owner, &mut touched_shared_mask, shared);
+                    }
                 }
             }
         }
