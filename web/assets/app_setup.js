@@ -2198,9 +2198,12 @@ const VICTORY_ESTIMATE_HOLD_TURNS = 3;
 //
 // index.html holds the exhibition's stage unseen (`exhibition-boot`, PR
 // #6139) so that its first world does not arrive as a jump. `render` marks
-// the first world with `seat-known` before it draws it; the stage is shown two
-// frames later, once the standings, the tracker and the map area have taken
-// the sizes that world gives them (the map area's own refit waits a frame).
+// the first world with `seat-known` before it draws it; the stage is shown in
+// the frame after, once the standings, the tracker and the map area have taken
+// the sizes that world gives them. The next turn waits for that (`stageHeld`,
+// `specFrame`): until 2026-12-31 the stage took two frames, the turn was drawn
+// in them, and a slow computer kept its first world unseen for a quarter of a
+// second (docs/VIEWER_SMOOTHNESS.md).
 // A page whose world never comes shows its stage anyway after
 // `STAGE_REVEAL_FALLBACK_MS`, so nothing in it (an error, a notice) is
 // kept out of sight.
@@ -2209,12 +2212,14 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
   const page = document.documentElement;
   if (page.classList.contains("exhibition-boot") && !page.classList.contains("stage-settled")) {
     let watching = null, fallback = 0;
+    stageHeld = true;
     const settle = () => {
+      stageHeld = false;
       page.classList.add("stage-settled");
       watching?.disconnect();
       clearTimeout(fallback);
     };
-    const settleSoon = () => requestAnimationFrame(() => requestAnimationFrame(settle));
+    const settleSoon = () => requestAnimationFrame(settle);
     fallback = setTimeout(settle, STAGE_REVEAL_FALLBACK_MS);
     if (page.classList.contains("seat-known")) settleSoon();
     else if (typeof MutationObserver === "function") {
