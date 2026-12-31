@@ -120,17 +120,57 @@ const overlaps = (a, b, gap = 0) => a[0] < b[0] + b[2] + gap && b[0] < a[0] + a[
 
 // Use this frame's capital, then its first known city. A border can appear before either.
 // Keep a stable home through changes of score and population. Never follow a wandering unit.
-function civLabels(s, at, g) {
-  const {width, height} = g.canvas, pins = [], labels = [];
+function civSites(s) {
+  const sites = [];
   for (const row of s.rows) {
-    if (row.gone || !row.met || !row.name || row.name === '?') continue;
-    const towns = s.cities.filter(c => c.o === row.id && !c.minor);
+    if (row.gone || !row.name || row.name === '?') continue;
+    const towns = row.met ? s.cities.filter(c => c.o === row.id && !c.minor) : [];
     let home = towns.find(c => c.cap) || towns[0];
-    if (!home) {
+    if (!home && row.met) {
       for (const p of plots.values()) {
         if (p.o === row.id && !s.cities.some(c => c.x === p.x && c.y === p.y)) { home = p; break; }
       }
     }
+    sites.push({row, home});
+  }
+  return sites;
+}
+
+// The standings can name a participant long before the first visible border.
+// Give those names their own space so a viewer can account for the whole field.
+const keyTitle = 'Not yet located', keyFont = '700 29px "Avenir Next",Arial';
+function mapKey(sites, g) {
+  const names = sites.filter(s => !s.home).map(s => s.row).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  g.font = keyFont;
+  const start = Math.ceil(g.measureText(keyTitle).width) + 74, items = [];
+  let x = start, y = 29;
+  for (const row of names) {
+    const w = Math.ceil(g.measureText(row.name).width);
+    if (x + w > g.canvas.width - 18) { x = start; y += 42; }
+    items.push({row, x, y});
+    x += w + 64;
+  }
+  return {items, height: items.length ? y + 27 : 0};
+}
+
+function drawKey(g, key) {
+  if (!key.height) return;
+  const top = g.canvas.height - key.height;
+  g.fillStyle = '#132034'; g.fillRect(0, top, g.canvas.width, key.height);
+  g.fillStyle = '#30435d'; g.fillRect(0, top, g.canvas.width, 2);
+  g.font = keyFont; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillStyle = '#b8ccdf'; g.fillText(keyTitle, 18, top + 29);
+  for (const {row, x, y} of key.items) {
+    g.beginPath(); g.arc(x - 21, top + y - 1, 10, 0, 7);
+    g.fillStyle = row.colors[0]; g.fill();
+    g.lineWidth = 2; g.strokeStyle = '#95a5b9'; g.stroke();
+    g.fillStyle = '#f0f5fb'; g.fillText(row.name, x, top + y);
+  }
+}
+
+function civLabels(sites, at, g, height) {
+  const {width} = g.canvas, pins = [], labels = [];
+  for (const {row, home} of sites) {
     if (!home) continue;
     const [x, y] = at(home.x, home.y);
     pins.push({row, x, y, w: Math.ceil(g.measureText(row.name).width) + 26});
@@ -190,15 +230,16 @@ function drawCivs(g, labels) {
 function drawMap(s) {
   const cv = $('map'), g = cv.getContext('2d');
   g.fillStyle = '#0a1220'; g.fillRect(0, 0, cv.width, cv.height);
-  if (!plots.size) return;
+  const sites = civSites(s), key = mapKey(sites, g), height = cv.height - key.height;
+  if (!plots.size) return drawKey(g, key);
   // Fit what is known, cutting the round world at its widest unknown gap, and never closer than 30 columns.
   const cols = new Set(); let y0 = 1e9, y1 = -1;
   for (const p of plots.values()) { cols.add(p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
   let x0 = 0, n = W, run = 0, gap = 0;
   for (let i = 0; i < 2 * W; i++) if (cols.has(i % W)) run = 0; else if (++run > gap && run <= W) { gap = run; x0 = (i + 1) % W; n = W - gap; }
   const wide = Math.max(n + 3, 30), tall = Math.max(y1 - y0 + 4, 18);
-  const R = Math.min(cv.width / ((wide + .5) * Math.sqrt(3)), cv.height / ((tall + .35) * 1.5)), dx = R * Math.sqrt(3), dy = R * 1.5, cx = x0 + n / 2, cy = (y0 + y1) / 2;
-  const at = (x, y) => { const d = ((x - cx) % W + W + W / 2) % W - W / 2; return [cv.width / 2 + (d + .5 + (y & 1 ? .5 : 0)) * dx - dx / 4, cv.height / 2 - (y - cy) * dy]; };
+  const R = Math.min(cv.width / ((wide + .5) * Math.sqrt(3)), height / ((tall + .35) * 1.5)), dx = R * Math.sqrt(3), dy = R * 1.5, cx = x0 + n / 2, cy = (y0 + y1) / 2;
+  const at = (x, y) => { const d = ((x - cx) % W + W + W / 2) % W - W / 2; return [cv.width / 2 + (d + .5 + (y & 1 ? .5 : 0)) * dx - dx / 4, height / 2 - (y - cy) * dy]; };
   const hex = (X, Y, r) => { g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); g[i ? 'lineTo' : 'moveTo'](X + r * Math.cos(a), Y + r * Math.sin(a)); } g.closePath(); };
   for (const p of plots.values()) {
     const [X, Y] = at(p.x, p.y), k = s.colors[p.o];
@@ -225,7 +266,7 @@ function drawMap(s) {
   }
   const font = '700 31px "Avenir Next",Arial';
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const labels = civLabels(s, at, g), put = labels.flatMap(l => [l.box, [l.x - 10, l.y - 10, 20, 20]]);
+  const labels = civLabels(sites, at, g, height), put = labels.flatMap(l => [l.box, [l.x - 10, l.y - 10, 20, 20]]);
   const F = 20, r = Math.max(5, R * .62);
   for (const c of s.cities) {
     const [X, Y] = at(c.x, c.y), k = s.colors[c.o] || ['#ddd', '#222'];
@@ -238,13 +279,14 @@ function drawMap(s) {
     if (!c.name || ((c.minor || !c.cap) && R < 13) || labels.some(l => l.row.id === c.o && l.row.name === c.name)) continue;
     const [X, Y] = at(c.x, c.y), w = g.measureText(c.name).width + 12, h = F + 4, gap = Math.max(16, r + 6);
     const b = [Y + gap, Y - gap - h].map(t => [X - w / 2, t, w, h]).find(box =>
-      box[0] > 0 && box[0] + w < cv.width && box[1] > 0 && box[1] + h < cv.height && !put.some(q => overlaps(box, q, 5)));
+      box[0] > 0 && box[0] + w < cv.width && box[1] > 0 && box[1] + h < height && !put.some(q => overlaps(box, q, 5)));
     if (!b) continue;
     put.push(b); g.fillStyle = 'rgba(4,8,16,.86)'; g.beginPath(); g.roundRect(...b, 4); g.fill();
     g.fillStyle = '#eef3f8'; g.fillText(c.name, X, b[1] + b[3] / 2 + 1);
   }
   g.font = font;
   drawCivs(g, labels);
+  drawKey(g, key);
 }
 
 const num = v => v == null ? '–' : Math.abs(v) >= 9999.5 ? (v / 1000).toFixed(1) + 'k' : String(Math.round(v));
