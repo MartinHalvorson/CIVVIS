@@ -415,7 +415,7 @@ fn in_the_league_the_coin_plays_it_for_the_districts() {
     options.barbarians = false;
     options.base_ruleset = crate::setup::BaseRuleset::CplPractice;
     let mut game = Game::new_with(options);
-    for (_, tile) in game.map.tiles.iter_mut() {
+    for tile in game.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         (tile.hills, tile.feature, tile.resource) = (false, None, None);
     }
