@@ -3,7 +3,7 @@
 // macOS slows or stops drawing a window that nobody can see, and a film of it gets a few pictures a
 // second. On a screen of its own the window stays in sight, whatever the person at the Mac does.
 //
-// The screen is WIDTH x HEIGHT points at two pixels a point, to the right of the main one. The first
+// The screen is WIDTH x HEIGHT points at two pixels a point, below and to the right of the main one. The first
 // line printed is its id and frame as JSON. The game stays where the person has it for as long as it
 // can be seen. After the line "follow" on standard input, when half of the largest window of PROCESS
 // has been covered for three seconds, or the window is on a desktop nobody looks at, it moves to this
@@ -140,17 +140,15 @@ int main(int argc, const char **argv) { @autoreleasepool {
     settings.modes = @[[[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:width height:height refreshRate:60]];
     if (![display applySettings:settings]) fail(@"macOS did not take the screen's size");
     CGDirectDisplayID made = display.displayID;
-    // The first time, put it beside the main screen with the tops level. macOS remembers where a person moved it.
+    // Only its corner touches the main screen's lower right corner. Beside it, a pointer moved off the edge would be lost on it.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         CGRect main = CGDisplayBounds(CGMainDisplayID());
         if (CGMainDisplayID() == made) fail(@"the new screen became the main one");
         CGDisplayConfigRef change;
-        if (CGDisplayMirrorsDisplay(made) != kCGNullDirectDisplay || CGRectIntersectsRect(main, CGDisplayBounds(made))) {
-            CGBeginDisplayConfiguration(&change);
-            CGConfigureDisplayMirrorOfDisplay(change, made, kCGNullDirectDisplay);
-            CGConfigureDisplayOrigin(change, made, (int32_t)CGRectGetMaxX(main), 0);
-            CGCompleteDisplayConfiguration(change, kCGConfigureForSession);
-        }
+        CGBeginDisplayConfiguration(&change);
+        CGConfigureDisplayMirrorOfDisplay(change, made, kCGNullDirectDisplay);
+        CGConfigureDisplayOrigin(change, made, (int32_t)CGRectGetMaxX(main), (int32_t)CGRectGetMaxY(main));
+        CGCompleteDisplayConfiguration(change, kCGConfigureForSession);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             CGRect at = CGDisplayBounds(made);
             printf("{\"display\": %u, \"frame\": [%.0f, %.0f, %.0f, %.0f], \"pixels\": [%zu, %zu]}\n", made, at.origin.x, at.origin.y, at.size.width, at.size.height,
