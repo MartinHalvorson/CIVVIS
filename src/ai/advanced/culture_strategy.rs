@@ -677,8 +677,83 @@ impl AdvancedAi {
             || atomic_censorship
         {
             cards.push("music_censorship");
+        } else if g.world_era >= 4
+            && g.players[pid].civics.contains(&crate::name!("space_race"))
+            && threats
+                .iter()
+                .any(|&rival| self.tourists_closing_on_us(g, pid, rival))
+        {
+            // The surge is only a warning. Keep active city-state bonuses
+            // ahead of this precaution, especially the Culture growing our bar.
+            let mut keep = Vec::new();
+            if g.players
+                .iter()
+                .any(|p| p.alive && p.is_city_state() && g.suzerain_of(p.id) == Some(pid))
+            {
+                for card in ["collective_activism", "international_space_agency"] {
+                    if g.has_policy(pid, card) {
+                        keep.push(card);
+                    } else if g.policy_available(pid, Name::new(card)) {
+                        // A change of government can reseat the deck. Wait
+                        // for the ordinary plan to claim the yields first.
+                        return cards;
+                    }
+                }
+            }
+            // A wildcard might already be needed by another policy.
+            if g.gov_slots(pid).diplomatic > keep.len() as i64
+                && Self::censorship_keeps_city_yields(g, pid)
+            {
+                cards.extend(keep);
+                cards.push("music_censorship");
+            }
         }
         cards
+    }
+
+    /// Music Censorship costs one Amenity in each city of at least ten.
+    /// Compare the two happiness bands even if the card is already in.
+    fn censorship_keeps_city_yields(g: &Game, pid: usize) -> bool {
+        let _memo = g.query_memo();
+        let active = g.has_policy(pid, "music_censorship");
+        g.player_city_ids(pid).into_iter().all(|cid| {
+            let city = &g.cities[&cid];
+            if city.pop < 10 {
+                return true;
+            }
+            let free = g.city_amenity_surplus(city) + i64::from(active);
+            let yields = |n| g.rules.parameters.happiness_at(n).yields;
+            yields(free - 1) >= yields(free)
+        })
+    }
+
+    /// A negative ETA can persist while a rival goes from below half to
+    /// three fifths of the visitors needed. Protect the player setting
+    /// that target when the absolute gap is closing too. This is only a
+    /// reason to slot Music Censorship. Leave the war and trade clocks alone.
+    fn tourists_closing_on_us(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        use super::denial_nearest_finish::CULTURE_CURVE_MIN_SPAN;
+        let Some(target) = g.observed_culture_target(rival) else {
+            return false;
+        };
+        let Some(curve) = self.culture_curves.get(&rival) else {
+            return false;
+        };
+        let (Some(&(start, earlier, bar)), Some(&(end, visitors, current))) =
+            (curve.first(), curve.last())
+        else {
+            return false;
+        };
+        end == g.turn
+            && end.saturating_sub(start) >= g.standard_duration(CULTURE_CURVE_MIN_SPAN).max(2)
+            && current == target - 1
+            && current == g.domestic_tourists(pid)
+            && current >= bar
+            && earlier >= CULTURE_THREAT_MIN_TOURISTS
+            && 100 * earlier < i64::from(CULTURE_THREAT_PRESSURE) * (bar + 1)
+            && 100 * visitors >= i64::from(CULTURE_ATOMIC_CENSORSHIP_PRESSURE) * target
+            && current - visitors < bar - earlier
+            && self.engine_culture_clock(g, rival) == Some(None)
     }
 
     /// The observed simulator intentionally omits foreign civic names. A
