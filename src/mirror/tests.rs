@@ -10369,8 +10369,9 @@ fn an_enemy_city_under_fog_stays_on_the_board() {
     );
 }
 
-/// The rebuilt board keeps what each seat explored, and what our own seat remembers of
-/// cities. What a rival would remember is worked out for nobody: only seat 0 plans here.
+/// The rebuilt board keeps what our own seat explored and what it remembers of cities. What
+/// a rival would have seen or remember is worked out for nobody: only seat 0 plans here, and
+/// the host never says what the others have explored. Whom they have met stays.
 #[test]
 fn only_the_seat_that_plans_remembers_cities_on_a_rebuilt_board() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -10403,7 +10404,8 @@ fn only_the_seat_that_plans_remembers_cities_on_a_rebuilt_board() {
     let theirs = game.cities.values().find(|city| city.owner == 1).unwrap();
     assert!(game.players[0].remembered_cities.contains_key(&theirs.id));
     assert!(game.players[1].remembered_cities.is_empty());
-    assert!(game.players[1].explored.contains(&theirs.pos));
+    assert!(game.players[0].explored.contains(&theirs.pos));
+    assert!(game.players[1].explored.is_empty());
     assert!(game.players[1].met.contains(&0) && game.players[0].met.contains(&1));
 }
 
