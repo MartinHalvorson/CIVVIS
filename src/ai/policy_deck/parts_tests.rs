@@ -271,7 +271,7 @@ fn a_card_that_pays_amenities_scores_as_a_whole_sweep_in_every_mood() {
         .map(|card| (0, game.rules.policies[card].slot.clone(), *card))
         .collect();
     let (mut left_alone, mut read_again) = (0, 0);
-    for people in (1..=25).step_by(3) {
+    for people in 1..=25 {
         for (index, cid) in cities.iter().enumerate() {
             game.cities.get_mut(cid).unwrap().pop = people + index as i32;
         }
