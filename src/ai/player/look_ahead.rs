@@ -16,6 +16,8 @@ pub struct LookAhead {
     pub looks: usize,
     /// Whether this seat's later looks open as the switch says (`again`).
     pub chosen: bool,
+    /// `light`: the look about to come leaves the units where they are.
+    pub light: bool,
     plan: Option<Plan>,
     /// `what`: what a first look at the opened board would build.
     expected: Option<BTreeMap<u32, String>>,
@@ -775,6 +777,9 @@ pub(super) fn play(
         };
         count_ground(if on { "a later look" } else { "no look" }, game.turn);
         if on {
+            // `light`: such a look settles what the empire has to decide and leaves the
+            // units where the plan put them.
+            ai.look_ahead.light = told("light") && stop().is_some_and(|end| game.turn >= end);
             record_replan(game, pid);
             return 1;
         }

@@ -1513,6 +1513,9 @@ impl AdvancedAi {
     }
 
     fn move_the_units(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if std::mem::take(&mut self.look_ahead.light) {
+            return;
+        }
         if self.victory_planning {
             self.advanced_command_actions(g, pid, plan);
         }
