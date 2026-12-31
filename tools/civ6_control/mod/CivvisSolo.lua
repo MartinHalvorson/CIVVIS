@@ -428,6 +428,13 @@ GameEvents.CivvisSoloCheckMark.Add(function(pid, order)
 	end
 end);
 
+-- Asked behind a seat's orders: the game comes to it once it has done them all
+-- (`allDone`, CivvisSoloSeat.lua).
+GameEvents.CivvisSoloDone.Add(function(pid, order)
+	local open = X.CivvisSoloOpen;
+	if type(open) == "table" and order and open.seat == pid and open.turn == order.Turn then open.done = order.Id; end
+end);
+
 -- What a seat's units need before its turn can end.
 local function settle(open)
 	for _, unit in Players[open.seat]:GetUnits():Members() do

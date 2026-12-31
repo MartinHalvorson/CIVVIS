@@ -45,6 +45,7 @@ local function game(refuse, set, X0)
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
+	hooks.CivvisSoloDone = {}
 	hooks.move, hooks.attack, hooks.done = {}, {}, {}
 	hooks.moved, hooks.playback = {}, {}
 	hooks.coreEnd, hooks.coreDeactivated = {}, {}
@@ -321,6 +322,7 @@ local function game(refuse, set, X0)
 		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
+			CivvisSoloDone = event(hooks.CivvisSoloDone),
 			CivvisSoloHeard = event(hooks.CivvisSoloHeard), CivvisSoloSettle = event(hooks.CivvisSoloSettle),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },

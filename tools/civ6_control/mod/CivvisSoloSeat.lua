@@ -595,7 +595,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				local late = CivvisFrames and CivvisFrames.GROUND_LOOKS_TO;
 				if late and idle[operation] and Game.GetCurrentGameTurn() >= late then return; end
 				if next(left) ~= nil then pcall(function() left[unit:GetID()] = nil; end); end
+				CivvisSolo.askedAt = CivvisSolo.beats;
 				return shipped.RequestOperation(unit, operation, ...);
+			end,
+			RequestCommand = function(...)
+				CivvisSolo.askedAt = CivvisSolo.beats;
+				return shipped.RequestCommand(...);
 			end,
 		}, { __index = shipped });
 		-- Whether this unit's old walk needs no cancel now (`cancelQueuedPaths`). One that
@@ -1116,6 +1121,54 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return false;
 		end
 	end
+	-- ★ WHAT CIV VI HAS DONE IS READ AS SOON AS IT SHOWS.
+	--
+	-- A unit's plot changes here when the game plays back its events, and none of 307 ends
+	-- of a playback came inside a fight that the person was watching (turns 145 to 149,
+	-- 2026-12-31). The next fifth peek came 0.04 to 0.1 s later: 1.6 to 2.5 s a round.
+	--
+	-- `allDone`: some walks never happen, as the one of a unit whose neighbour did not make
+	-- room, and held their rival for 1.4 to 2 s. An idle core says nothing: of 83 units
+	-- short of their plot at such a moment 67 still moved, for the game carries out one
+	-- request a draw. So one more request goes out behind the others and does nothing.
+	-- Once it has come up, and for ten peeks nothing moved, all is done. Without an answer
+	-- the queue's own limits stand.
+	do
+		local shown, fighting, stirred, asked, count, round = false, false, 0, nil, 0, nil;
+		local events = CivvisSolo.shipped.Events;
+		local function hear(name, f)
+			pcall(function() events[name].Add(function() if CivvisSolo.played then f(); end end); end);
+		end
+		local function stir() stirred = CivvisSolo.beats; end
+		hear("UnitMoved", stir);
+		hear("CombatVisBegin", function() fighting = true; stir(); end);
+		hear("CombatVisEnd", function() fighting = false; stir(); end);
+		hear("GameCoreEventPlaybackComplete", function() shown = true; stir(); end);
+		-- True once for each time. Every peek of this seat's turn asks.
+		function CivvisSolo.playedBack()
+			local was, open = shown, ExposedMembers.CivvisSoloOpen;
+			shown = false;
+			-- A fight whose end never came is not this turn's.
+			if round ~= open.turn then round, fighting, asked = open.turn, false, nil; end
+			return was;
+		end
+		function CivvisSolo.allDone()
+			local now, last = CivvisSolo.beats, math.max(CivvisQueue.orderBeat or 0, CivvisSolo.askedAt or 0);
+			local open = ExposedMembers.CivvisSoloOpen;
+			if fighting or now - last < 10 or now - stirred < 5
+					or UI.IsGameCoreBusy() or UI.IsProcessingMessages() then return false; end
+			if asked == nil or asked.beat <= last then
+				count = count + 1;
+				asked = { beat = now, id = count };
+				UI.RequestPlayerOperation(CivvisSolo.seat, PlayerOperations.EXECUTE_SCRIPT,
+					{ OnStart = "CivvisSoloDone", Turn = open.turn, Id = count });
+				return false;
+			end
+			if open.done ~= asked.id then return false; end
+			asked.back = asked.back or now;
+			return now - asked.back >= 10 and now - stirred >= 10;
+		end
+	end
 -- END only for the built-in engine
 	-- The turn's beginning and end, as this seat sees them.
 	CivvisSolo.begin, CivvisSolo.done = {}, {};
@@ -1172,7 +1225,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisSolo.answer();
 		if CivvisFrames == nil then return; end
 		CivvisSolo.beats = CivvisSolo.beats + 1;
-		if CivvisSolo.beats % 5 ~= 0 and not CivvisQueue.carriedOut() then return; end
+		local shown = CivvisSolo.playedBack ~= nil and CivvisSolo.playedBack();
+		CivvisSolo.between = nil;
+		if CivvisSolo.beats % 5 ~= 0 and not CivvisQueue.carriedOut() then
+			if not (shown and CivvisQueue.awaitsGame()) then return; end
+			CivvisSolo.between = true;
+		end
 		local fights = ExposedMembers.CivvisSoloFights;
 		if type(fights) == "table" then
 			ExposedMembers.CivvisSoloFights = nil;

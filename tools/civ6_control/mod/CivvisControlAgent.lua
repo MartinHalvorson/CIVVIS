@@ -33920,7 +33920,7 @@ CivvisQueue.holdReserveStrike = function(player, pid, turn, subject, entry, row,
 		-- actions. Count only ticks with the other shot in flight.
 		if not group.killed then
 			if not CivvisFrames.hasStrikeGroup(group) then return false; end
-			entry.shot_wait = (entry.shot_wait or 0) + 1;
+			entry.shot_wait = (entry.shot_wait or 0) + CivvisQueue.tickStep();
 			local cap = tonumber(cfg.OrderQueueMaxTicks) or 240;
 			if entry.shot_wait < grace and CivvisQueue.ticks < cap - 1 then return true; end
 			row._civvis_strike_group = nil;
@@ -34678,7 +34678,7 @@ CivvisQueue.settleReciprocal = function(pid, turn, grace)
 	if q.reciprocal == nil then return; end
 	for i = #q.reciprocal, 1, -1 do
 		local ticket = q.reciprocal[i];
-		ticket.wait = ticket.wait + 1;
+		ticket.wait = ticket.wait + CivvisQueue.tickStep();
 		local landed = true;
 		for _, side in ipairs(ticket) do
 			local unit = liveUnit(pid, side.id);
@@ -34969,14 +34969,19 @@ CivvisQueue.drain = function(player, pid, turn)
 	local bounded_operations = cfg.Hotseat == true or cfg.CivvisDecides == true;
 	q.settleReciprocal(pid, turn, grace);
 	local ran = 0;
+	local step = q.tickStep();
+	-- True once Civ VI has done and shown all that was asked: a unit still short of its
+	-- plot then stays there (`CivvisSolo.allDone`).
+	local still = cfg.SoloEmbedded == true and CivvisSolo.allDone ~= nil and CivvisSolo.allDone();
 	for _, subject in ipairs(q.order) do
 		local entry = q.pending[subject];
-		if entry ~= nil and entry.reciprocal == nil then
+		-- An order that went out since the last counted tick may not have been taken up yet.
+		if entry ~= nil and entry.reciprocal == nil and (step > 0 or entry.wait > 0 or entry.expect ~= nil) then
 			local unit = liveUnit(pid, subject);
 			if unit == nil then
 				CivvisQueue.refuseRest(subject, entry, "unit_gone:" .. tostring(subject));
 			else
-				entry.wait = entry.wait + 1;
+				entry.wait = entry.wait + step;
 				local ux = tonumber(try(function() return unit:GetX(); end, -1)) or -1;
 				local uy = tonumber(try(function() return unit:GetY(); end, -1)) or -1;
 				local moves = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
@@ -35280,7 +35285,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				end
 				-- See `walkStalled`: a walk that stepped and then stood still.
 				local stalled = not spent and entry.wait < grace
-					and CivvisQueue.walkStalled(entry, ux, uy);
+					and (CivvisQueue.walkStalled(entry, ux, uy) or (still and entry.expect ~= nil and not arrived));
 				local stuck_operation = active_operation and entry.expect ~= nil
 					and not arrived and (entry.wait >= grace or cannot_land or stalled);
 				local ready = (entry.ready or arrived or spent or moved_from_origin
@@ -35312,17 +35317,17 @@ CivvisQueue.drain = function(player, pid, turn)
 				if entry.solo_due ~= nil and not arrived and not spent and not moved_from_origin then
 					-- A completion event can lead the plot read. Probe again only
 					-- at the deadline, even if the event arrives in the meantime.
-					ready = (entry.wait >= entry.solo_due or entry.wait >= grace)
+					ready = (entry.wait >= entry.solo_due or entry.wait >= grace or still)
 						and (not active_operation or stuck_operation);
-				elseif ready and not unpathed and entry.wait < grace
+				elseif ready and not unpathed and entry.wait < grace and not still
 						and CivvisQueue.waitsToLand(entry, unit, subject, turn, arrived, spent, ux, uy) then
 					ready = false;
 				end
 				if ready and #entry.rows > 0 then
 					local target = CivvisQueue.warPending(player, pid, entry.rows[entry.next], turn);
 					if target ~= nil then
-						entry.war_wait = (entry.war_wait or 0) + 1;
-						if entry.war_wait == 1 then
+						entry.war_wait = (entry.war_wait or 0) + step;
+						if entry.war_wait == 1 and step > 0 then
 							emit("queue_war_wait", { turn = turn, unit = subject, target = target,
 								verb = tostring(entry.rows[entry.next].verb or "") });
 						end
@@ -35404,8 +35409,8 @@ CivvisQueue.drain = function(player, pid, turn)
 					local ahead = CivvisQueue.moveDepartureState(pid, entry.departure_wait);
 					if ahead ~= "clear" then
 						if ahead == "leaving" or ahead == "unreadable" then
-							entry.departure_ticks = (entry.departure_ticks or 0) + 1;
-							if ahead == "leaving" and entry.departure_ticks == 1 then
+							entry.departure_ticks = (entry.departure_ticks or 0) + step;
+							if ahead == "leaving" and entry.departure_ticks == 1 and step > 0 then
 								entry.departure_clock = CivvisClock.now();
 							end
 						end
@@ -35425,7 +35430,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								entry.departure_grace = true;
 							end
 						end
-						if ahead == "stuck" or expired or limit then
+						if ahead == "stuck" or expired or limit or (still and ahead == "leaving") then
 							emit("queue_move_departure_abandoned", {
 								turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 								counted = entry.departure_ticks or 0, ahead = ahead,
@@ -35462,7 +35467,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- MOVE_TO -> FORTIFY handoff one additional drain pass; strikes
 				-- and useful actions retain their existing latency.
 				if ready and (entry.settle_passes or 0) > 0 then
-					entry.settle_passes = entry.settle_passes - 1;
+					entry.settle_passes = entry.settle_passes - step;
 					ready = false;
 				end
 				-- See `CivvisBoard.moveNoop`: a leg the host accepted, whose unit
@@ -39004,9 +39009,9 @@ CivvisFrames.strikesSettled = function(turn)
 		if shot.turn == turn then pending = pending + 1; end
 	end
 	if pending == 0 then CivvisFrames.strikeWait = 0; return true; end
-	CivvisFrames.strikeWait = (CivvisFrames.strikeWait or 0) + 1;
+	CivvisFrames.strikeWait = (CivvisFrames.strikeWait or 0) + CivvisQueue.tickStep();
 	local waited = CivvisFrames.strikeWait;
-	if waited == 1 then
+	if waited == 1 and CivvisQueue.tickStep() > 0 then
 		emit("strike_frame_wait", { turn = turn, frame = CivvisFrames.current, pending = pending });
 	end
 	-- A missing callback or accepted no-op costs a bounded wait, never turn
@@ -41196,7 +41201,7 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- draining. Hold the turn for them, bounded — see `CivvisQueue`.
 		if CivvisQueue.pendingCount() > 0 then
 			-- `--watch`: a tick its pace held is not a stalled tick.
-			if not (CivvisPace ~= nil and CivvisPace.spare()) then CivvisQueue.ticks = CivvisQueue.ticks + 1; end
+			if not (CivvisPace ~= nil and CivvisPace.spare()) then CivvisQueue.ticks = CivvisQueue.ticks + CivvisQueue.tickStep(); end
 			if CivvisQueue.ticks > (tonumber(cfg.OrderQueueMaxTicks) or 240) then
 				CivvisQueue.giveUp(turn);
 				return true;
@@ -44922,6 +44927,13 @@ CivvisQueue.carriedOut = function()
 	end
 	awaiting.carriedOut = true;
 	return true;
+end;
+-- A tick between the counted ones, on the peek after Civ VI has shown what it did
+-- (`CivvisSolo.playedBack`). Whatever waits for a plot to change goes on at once, and no
+-- limit counted in ticks runs out any sooner. Only while an answer's orders are out.
+CivvisQueue.tickStep = function() return CivvisSolo ~= nil and CivvisSolo.between == true and 0 or 1; end;
+CivvisQueue.awaitsGame = function()
+	return awaiting.done == true and (CivvisQueue.pendingCount() > 0 or not CivvisFrames.settled);
 end;
 CivvisQueue.ordersLanded = function()
 	if cfg.Play == false or not cfg.CivvisDecides or awaiting.done
