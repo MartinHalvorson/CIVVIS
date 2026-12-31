@@ -201,17 +201,35 @@ fn emergency_allowance_applies_only_in_target_territory_and_expires() {
         religion: None,
         turns_held: 0,
     });
+    // Whoever is not in it has one allowance on all ground, and searches need not ask by tile.
+    let theirs = game.spawn_test_unit("knight", 1, (5, 9));
+    let one_on_all_ground = |game: &Game, uid: u32| {
+        let unit = &game.units[&uid];
+        let one = game.flood_allowance_and_reach(unit).1;
+        let ordinary = game.flood_ordinary_allowance_for(unit, 4.0, false);
+        assert_eq!(ordinary, one.then_some(4.0));
+        one
+    };
     check_allowances(&game, uid, &[outside, inside]);
+    check_allowances(&game, theirs, &[outside, inside]);
+    assert!(!one_on_all_ground(&game, uid) && one_on_all_ground(&game, theirs));
+    assert_eq!(
+        game.unit_max_moves_at(theirs, inside),
+        game.unit_max_moves_at(theirs, outside)
+    );
     let ordinary = game.unit_max_moves_at(uid, outside);
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary + 1.0);
     // `EmergencyBuffs` has no Movement row for a City-State Emergency.
     game.active_emergencies[0].kind = "city_state".into();
     check_allowances(&game, uid, &[outside, inside]);
+    assert!(one_on_all_ground(&game, uid));
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);
     game.active_emergencies[0].kind = "military".into();
+    assert!(!one_on_all_ground(&game, uid));
     game.turn += 1;
     check_allowances(&game, uid, &[inside, outside]);
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);
+    assert!(one_on_all_ground(&game, uid));
 }
 
 #[test]

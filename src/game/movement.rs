@@ -2454,15 +2454,7 @@ impl Game {
         } else {
             AllowanceTerrain::Ordinary
         };
-        let emergency = !self.active_emergencies.is_empty() && {
-            let territory_owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
-            self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn
-                    && emergency.arms_its_members()
-                    && emergency.members.contains(&u.owner)
-                    && territory_owner == Some(emergency.target)
-            })
-        };
+        let emergency = self.hurried_by_an_emergency_on(u.owner, tile);
         let favored = self
             .favored_ground(u, tables)
             .map_or(0, |ground| self.favored_points(ground, u.owner, tile));
@@ -2471,6 +2463,28 @@ impl Game {
             emergency,
             favored,
         }
+    }
+
+    /// The Emergencies that give `owner`'s units Movement on their target's ground.
+    fn emergencies_that_hurry(&self, owner: usize) -> impl Iterator<Item = &Emergency> {
+        let turn = self.turn;
+        self.active_emergencies.iter().filter(move |emergency| {
+            emergency.ends > turn
+                && emergency.arms_its_members()
+                && emergency.members.contains(&owner)
+        })
+    }
+
+    /// Whether what `owner`'s units may move can hang on whose ground they stand on.
+    fn hurried_by_an_emergency(&self, owner: usize) -> bool {
+        self.emergencies_that_hurry(owner).next().is_some()
+    }
+
+    fn hurried_by_an_emergency_on(&self, owner: usize, tile: &Tile) -> bool {
+        self.emergencies_that_hurry(owner).any(|emergency| {
+            let of_the_ground = tile.owner_city.and_then(|city| self.cities.owner_of(city));
+            of_the_ground == Some(emergency.target)
+        })
     }
 
     fn unit_allowance(&self, u: &Unit, conditions: AllowanceConditions) -> f64 {
@@ -2651,7 +2665,7 @@ impl Game {
     ) -> Option<f64> {
         if unit.linked_to.is_some()
             || !self.host_unit_facts.is_empty()
-            || !self.active_emergencies.is_empty()
+            || self.hurried_by_an_emergency(unit.owner)
             || start_embarked
         {
             return None;
@@ -2689,11 +2703,12 @@ impl Game {
         let tables = movement_tables(&self.rules);
         let names = movement_names();
         let is_chariot = unit.kind == names.war_cart || unit.kind == names.maryannu_chariot_archer;
-        let has_emergencies = !self.active_emergencies.is_empty();
+        // An Emergency of others changes nothing for this unit, whatever ground it asks about.
+        let hurried = self.hurried_by_an_emergency(unit.owner);
         let ground = self.favored_ground(unit, tables);
         let mut allowances = [[[None; 3]; 3]; 2];
         let one_on_all_ground =
-            matches!(cap, MovesCap::Own) && !is_chariot && !has_emergencies && ground.is_none();
+            matches!(cap, MovesCap::Own) && !is_chariot && !hurried && ground.is_none();
         let allowance = move |at: StepPosition<'_>| {
             if !matches!(cap, MovesCap::Own) {
                 return self.capped_moves_at(uid, &cap, at.tile.pos);
@@ -2705,18 +2720,7 @@ impl Game {
             } else {
                 AllowanceTerrain::Ordinary
             };
-            let emergency = has_emergencies && {
-                let territory_owner = at
-                    .tile
-                    .owner_city
-                    .and_then(|city| self.cities.owner_of(city));
-                self.active_emergencies.iter().any(|emergency| {
-                    emergency.ends > self.turn
-                        && emergency.arms_its_members()
-                        && emergency.members.contains(&unit.owner)
-                        && territory_owner == Some(emergency.target)
-                })
-            };
+            let emergency = hurried && self.hurried_by_an_emergency_on(unit.owner, at.tile);
             let favored =
                 ground.map_or(0, |ground| self.favored_points(ground, unit.owner, at.tile));
             let conditions = AllowanceConditions {
