@@ -10400,7 +10400,7 @@ mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
 mod unit_owner;
-pub(super) use battle_planner::strike_reach_of as movement_strike_reach;
+pub(super) use battle_planner::{kept_strike_reach, strike_reach_of as movement_strike_reach};
 
 /// Close as a body, and screen the shooters: two opt-in genes in the deployed
 /// mover's tile score; see `advanced/close_as_a_body.rs`.

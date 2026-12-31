@@ -1660,41 +1660,63 @@ impl AdvancedAi {
     /// that can take the city (a major or a city-state at war with us) within
     /// `radius`.
     fn capturer_within(&self, g: &Game, pid: usize, at: Pos, radius: i32) -> bool {
+        self.nearest_capturer(g, pid, at, radius).is_some()
+    }
+
+    /// How far off the nearest of those stands, one tile at the least. Each is
+    /// asked about once, and only while it is nearer than the last one found.
+    fn nearest_capturer(&self, g: &Game, pid: usize, at: Pos, radius: i32) -> Option<i32> {
         let coastal = city_is_coastal(g, at);
-        g.wdisk(at, radius).into_iter().any(|tile| {
-            g.unit_ids_at(tile).iter().any(|id| {
-                g.units.get(id).is_some_and(|enemy| {
-                    let spec = &g.rules.units[enemy.kind];
-                    let player = &g.players[enemy.owner];
-                    if enemy.owner == pid
-                        || enemy.hp <= 0
-                        || spec.class != "military"
-                        || spec.domain.as_deref() == Some("air")
-                        || player.is_barbarian
-                        || player.is_free_city
-                        || !g.is_at_war(pid, enemy.owner)
-                        || !self.battlefront_unit_visible(g, pid, *id)
-                    {
-                        return false;
-                    }
-                    if spec.domain.as_deref() != Some("sea") {
-                        return true;
-                    }
-                    if !coastal {
-                        return false;
-                    }
-                    let naval_melee_threat = spec.is_melee_capable()
-                        && (g.wdist(tile, at) <= 1
-                            || g.threat_reach_arc(*id).iter().any(|p| {
-                                g.wdist(*p, at) == 1
-                                    && g.map.get(*p).is_some_and(|t| g.rules.is_water(t))
-                            }));
-                    let naval_bombard_threat =
-                        spec.has_ranged_attack() && g.attack_reach(*id).binary_search(&at).is_ok();
-                    naval_melee_threat || naval_bombard_threat
-                })
-            })
-        })
+        let mut nearest = None;
+        for tile in g.wdisk(at, radius) {
+            let ids = g.unit_ids_at(tile);
+            if ids.is_empty() {
+                continue;
+            }
+            let away = g.wdist(tile, at).max(1);
+            if nearest.is_none_or(|found| away < found)
+                && (ids.iter()).any(|id| self.may_capture(g, pid, at, coastal, *id))
+            {
+                nearest = Some(away);
+            }
+        }
+        nearest
+    }
+
+    /// Whether unit `id` is one of [`Self::capturer_within`]'s, wherever it stands.
+    fn may_capture(&self, g: &Game, pid: usize, at: Pos, coastal: bool, id: u32) -> bool {
+        let Some(enemy) = g.units.get(&id) else {
+            return false;
+        };
+        let spec = &g.rules.units[enemy.kind];
+        let player = &g.players[enemy.owner];
+        if enemy.owner == pid
+            || enemy.hp <= 0
+            || spec.class != "military"
+            || spec.domain.as_deref() == Some("air")
+            || player.is_barbarian
+            || player.is_free_city
+            || !g.is_at_war(pid, enemy.owner)
+            || !self.battlefront_unit_visible(g, pid, id)
+        {
+            return false;
+        }
+        if spec.domain.as_deref() != Some("sea") {
+            return true;
+        }
+        if !coastal {
+            return false;
+        }
+        let naval_melee_threat = spec.is_melee_capable()
+            && (g.wdist(enemy.pos, at) <= 1
+                || g.threat_reach_arc(id).iter().any(|p| {
+                    g.wdist(*p, at) == 1 && g.map.get(*p).is_some_and(|t| g.rules.is_water(t))
+                }));
+        naval_melee_threat
+            || (spec.has_ranged_attack()
+                && crate::ai::BasicAi::kept_attack_reach(g, id)
+                    .binary_search(&at)
+                    .is_ok())
     }
 
     /// Version two's held cities: a capturer within [`CENTRE_THREAT_REACH`],
@@ -1718,16 +1740,12 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|cid| {
                 let at = g.cities[&cid].pos;
-                let near = self.capturer_within(g, pid, at, CENTRE_THREAT_REACH);
-                if !near
-                    && !(board_rows.contains(&cid)
-                        && self.capturer_within(g, pid, at, HOLD_ENEMY_RADIUS))
-                {
-                    return None;
-                }
-                let nearest = (1..=HOLD_ENEMY_RADIUS)
-                    .find(|radius| self.capturer_within(g, pid, at, *radius))
-                    .unwrap_or(HOLD_ENEMY_RADIUS + 1);
+                let radius = if board_rows.contains(&cid) {
+                    HOLD_ENEMY_RADIUS
+                } else {
+                    CENTRE_THREAT_REACH
+                };
+                let nearest = self.nearest_capturer(g, pid, at, radius)?;
                 Some((nearest, cid, at))
             })
             .collect();
