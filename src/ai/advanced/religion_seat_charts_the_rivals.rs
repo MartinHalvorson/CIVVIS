@@ -731,7 +731,9 @@ impl AdvancedAi {
         });
         // EXPERIMENT, arm 256: half of the units that search look for the unseen one.
         let index = crate::ai::unit_turn::scouting_index(g, pid, uid);
-        let gap = ((unlocated || unmet) && (near.is_empty() || index % 2 == 0))
+        let next = (!near.is_empty()).then(|| near[index % near.len()]);
+        let far = self.x_far_search(g, uid, next);
+        let gap = ((unlocated || unmet) && (near.is_empty() || index % 2 == 0 || far))
             .then(|| {
                 self.x_gap_goal(g, pid, uid, false, |p| {
                     open(p) && g.route_step(uid, p, self.charting_stop_range(g, uid, p)).is_some()
