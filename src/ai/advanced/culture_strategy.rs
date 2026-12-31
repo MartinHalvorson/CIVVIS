@@ -919,10 +919,12 @@ impl AdvancedAi {
         }
         let offers = g.route_offers_from(origin);
         let solvent = || {
-            offers.iter().filter_map(|&(dest, yields)| {
-                (yields.gold >= shortfall && g.can_establish_trade_route(pid, origin, dest))
-                    .then(|| &g.cities[&dest])
-            })
+            offers
+                .iter()
+                .filter(|&&(dest, yields)| {
+                    yields.gold >= shortfall && g.can_establish_trade_route(pid, origin, dest)
+                })
+                .map(|&(dest, _)| &g.cities[&dest])
         };
         if !solvent().any(|city| self.runaway_culture_trade_threat(g, pid, city.owner)) {
             return None;
