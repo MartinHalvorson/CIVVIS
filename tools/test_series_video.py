@@ -657,7 +657,7 @@ class MapLabels(unittest.TestCase):
 const assert = require('node:assert/strict');
 const g = {canvas: {width: 1280, height: 732}, measureText: text => ({width: text.length * 17})};
 const civ = (id, name) => ({id, name, met: true, gone: false});
-const labels = (rows, cities) => civLabels({rows, cities}, (x, y) => [x, y], g);
+const labels = (rows, cities) => civLabels(civSites({rows, cities}), (x, y) => [x, y], g, g.canvas.height);
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
 
@@ -771,6 +771,43 @@ plots.set('40,100', {o: 0, x: 40, y: 100});
 assert.deepEqual(sites([capital]), [['Germany', 260, 320], ['Zulu', 40, 100]]);
 a.gone = true; b.met = false;
 assert.deepEqual(sites([town, capital]), []);
+""")
+
+    def test_unlocated_names_move_from_the_map_key_to_a_real_pin(self):
+        self.check_map("""
+const japan = civ(5, 'Japan'), brazil = {...civ(2, 'Brazil'), met: false}, peru = civ(8, 'Inca');
+const rows = [japan, brazil, peru, {...civ(1, 'Zulu'), gone: true}, civ(6, '?')];
+const cities = [{x: 340, y: 200, o: peru.id, cap: true}];
+const key = () => mapKey(civSites({rows, cities}), g);
+const names = () => key().items.map(i => i.row.name);
+assert.deepEqual(names(), ['Brazil', 'Japan']);
+assert.deepEqual(labels(rows, cities).map(l => l.row.name), ['Inca']);
+const early = key();
+rows.reverse();
+assert.deepEqual(key(), early);
+plots.set('77,135', {x: 77, y: 135, o: japan.id});
+assert.deepEqual(names(), ['Brazil']);
+assert.deepEqual(labels(rows, cities).map(l => l.row.name).sort(), ['Inca', 'Japan']);
+brazil.gone = true;
+assert.equal(key().height, 0);
+assert.deepEqual(names(), []);
+""")
+
+    def test_the_map_key_keeps_long_names_clear_of_pins_and_captions(self):
+        self.check_map("""
+const rows = ['Gran Colombia', 'Ottoman Empire', 'Netherlands', 'Macedonia',
+              'Phoenicia', 'Kongo', 'Scythia', 'Byzantium', 'Mongolia', 'China A'].map((name, id) => civ(id, name));
+const cities = [{x: 1110, y: 540, o: 9}];
+const sites = civSites({rows, cities}), key = mapKey(sites, g);
+assert.equal(key.items.length, rows.length - 1);
+assert(key.items.at(-1).y > key.items[0].y);
+for (const {row, x, y} of key.items) {
+  assert(x >= 0 && x + g.measureText(row.name).width < g.canvas.width);
+  assert(y > 0 && y < key.height);
+}
+const h = g.canvas.height - key.height;
+const [pin] = civLabels(sites, (x, y) => [x, y], g, h);
+assert(pin.box[1] + pin.box[3] < h);
 """)
 
     def test_labels_fit_the_edges_and_stay_put_as_ranks_change(self):
