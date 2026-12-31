@@ -449,10 +449,8 @@ impl Game {
                 }
             };
             let beside = neighbors.as_slice();
-            let exits = match tunnels {
-                None => Vec::new(),
-                Some(tunnels) => self.ways_through(tunnels, unit, at),
-            };
+            let exits = tunnels.map(|tunnels| self.ways_through(tunnels, unit, at));
+            let exits = exits.as_deref().unwrap_or_default();
             let mut known_prices = prices_from[at];
             for way in 0..beside.len() + exits.len() {
                 let through = way >= beside.len();
