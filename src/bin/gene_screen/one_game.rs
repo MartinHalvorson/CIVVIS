@@ -181,14 +181,17 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
             "exp_points_gold",
             "exp_sites",
         ];
-        // From seed 1,033,000,000 on points a seat counts and is not paid.
+        // From seed 1,033,000,000 on points a seat counts and is not paid, and Science
+        // counted for more in the payback list, sooner.
         let counted = [
             "exp_count_campus",
             "exp_count_campus_more",
             "exp_count_gold",
+            "exp_learn_mid",
+            "exp_learn_early",
         ];
         let (rules, dealt) = if table.seed >= 1_033_000_000 {
-            (&counted[..], 3)
+            (&counted[..], 5)
         } else if table.seed >= 1_032_000_000 {
             (&points[..], 4)
         } else if table.seed >= 1_029_001_000 {

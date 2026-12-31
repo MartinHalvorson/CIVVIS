@@ -179,12 +179,29 @@ impl AdvancedAi {
     /// it named at turn 75.
     fn production_first_learning(&self, g: &Game, pid: usize) -> Option<f64> {
         match self.production_first_elapsed(g)? {
-            gone if gone < EARLY_SHARE => Some(EARLY_LEARNING),
-            gone if gone < self.production_first_share(g, pid) => Some(returns::LEARNING),
+            gone if gone < EARLY_SHARE => Some(if self.learns_sooner(g, pid, "exp_learn_early") {
+                returns::LEARNING
+            } else {
+                EARLY_LEARNING
+            }),
+            gone if gone < self.production_first_share(g, pid) => {
+                Some(if self.learns_sooner(g, pid, "exp_learn_mid") {
+                    LATE_LEARNING
+                } else {
+                    returns::LEARNING
+                })
+            }
             _ => (self.victory_target == Some(VictoryTarget::Science)
                 || self.industry_outlives_the_opening(g, pid))
             .then_some(LATE_LEARNING),
         }
+    }
+
+    /// EXPERIMENT: a Science seat at a league table of ten, where the race ends near turn
+    /// 150, counts Science and Culture a step sooner: at 1.2 from turn 50 and not 120
+    /// (`exp_learn_mid`), and at 0.6 before turn 50 (`exp_learn_early`).
+    fn learns_sooner(&self, g: &Game, pid: usize, coin: &str) -> bool {
+        g.players[pid].counters.contains_key(coin) && self.plays_the_league_space_race(g, pid)
     }
 
     /// Lean every city's citizens on Production while the opening lasts, and

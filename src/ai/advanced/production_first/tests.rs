@@ -195,6 +195,44 @@ fn learning_counts_for_more_as_the_game_goes_on() {
     assert_eq!(at(&plain, 200), None);
 }
 
+/// EXPERIMENT: with its coin a league Science seat counts learning a step sooner, and no
+/// other seat does.
+#[test]
+fn a_league_science_seat_counts_learning_sooner_by_its_coins() {
+    use crate::setup::BaseRuleset;
+    let read = |ruleset: BaseRuleset, target: VictoryTarget, coins: &[&str]| {
+        let mut options = crate::game::GameOptions::new(10, 76, 48, 713_020, 250, 0);
+        options.barbarians = false;
+        options.base_ruleset = ruleset;
+        let mut g = Game::new_with(options);
+        for coin in coins {
+            (g.players[0].counters).insert(coin.to_string(), 1);
+        }
+        let mut ai = armed();
+        ai.retarget(target);
+        [30, 80, 130].map(|turn| {
+            g.turn = turn;
+            ai.production_first_learning(&g, 0)
+        })
+    };
+    let (league, science) = (BaseRuleset::Bbg, VictoryTarget::Science);
+    let (low, mid, high) = (
+        Some(EARLY_LEARNING),
+        Some(returns::LEARNING),
+        Some(LATE_LEARNING),
+    );
+    let both = ["exp_learn_early", "exp_learn_mid"];
+    assert_eq!(read(league, science, &[]), [low, mid, high]);
+    assert_eq!(read(league, science, &both[..1]), [mid, mid, high]);
+    assert_eq!(read(league, science, &both[1..]), [low, high, high]);
+    assert_eq!(read(league, science, &both), [mid, high, high]);
+    assert_eq!(read(BaseRuleset::Civ6, science, &both), [low, mid, high]);
+    assert_eq!(
+        read(league, VictoryTarget::Culture, &both),
+        [low, mid, None]
+    );
+}
+
 /// A Library pays back sooner the more learning counts, and a Workshop's
 /// return does not move.
 #[test]

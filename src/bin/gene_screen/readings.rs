@@ -452,6 +452,8 @@ impl<'a> Readings<'a> {
             "exp_count_campus",
             "exp_count_campus_more",
             "exp_count_gold",
+            "exp_learn_mid",
+            "exp_learn_early",
             "exp_medina",
             "exp_liang",
             "exp_liang_first",
