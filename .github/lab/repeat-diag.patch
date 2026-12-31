@@ -41,7 +41,7 @@ index 387b7937db..7c6bf56b25 100644
              key,
              envelopes: std::sync::Arc::clone(&envelopes),
 diff --git a/src/game.rs b/src/game.rs
-index 771ebf7c75..97c1a2d2f9 100644
+index 771ebf7c75..3b2714fd0c 100644
 --- a/src/game.rs
 +++ b/src/game.rs
 @@ -2,6 +2,7 @@
@@ -52,6 +52,87 @@ index 771ebf7c75..97c1a2d2f9 100644
  mod duel_deals;
  #[cfg(test)]
  mod favor_migration_tests;
+@@ -3237,10 +3238,21 @@ pub(crate) struct KeptDerivations {
+     pub(crate) luxury_names: BTreeMap<usize, Arc<BTreeSet<Name>>>,
+     /// By city: yields of active built districts (`district_yields`).
+     pub(crate) district_yields: BTreeMap<u32, Vec<(Name, Pos, Yields)>>,
++    /// Diagnosis: what threw the answers of a city away.
++    pub(crate) why: BTreeMap<u32, String>,
+ }
+ 
+ impl KeptDerivations {
+     pub(crate) fn clear(&mut self) {
++        let held: Vec<u32> = self
++            .housing
++            .keys()
++            .chain(self.district_yields.keys())
++            .copied()
++            .collect();
++        for cid in held {
++            self.why.insert(cid, diag::cause());
++        }
+         self.yields.clear();
+         self.plans.clear();
+         self.luxuries.clear();
+@@ -3252,6 +3264,9 @@ impl KeptDerivations {
+ 
+     /// Drop what is kept about one city. Its empire's luxury split stands.
+     pub(crate) fn forget_city(&mut self, cid: u32) {
++        if self.housing.contains_key(&cid) || self.district_yields.contains_key(&cid) {
++            self.why.insert(cid, format!("forget/{}", diag::cause()));
++        }
+         self.yields.remove(&cid);
+         self.plans.remove(&cid);
+         self.housing.remove(&cid);
+@@ -3287,6 +3302,7 @@ impl QueryCache {
+     /// predates a new Quarry answered two turns later (seed 96500006, Fjords).
+     pub(in crate::game) fn kept_answer_for_epoch(&self, epoch: u64) {
+         if self.rival_yields_epoch.get() != epoch {
++            let _why = diag::because("view-ground");
+             self.rival_yields.borrow_mut().clear();
+             self.own_yields.borrow_mut().clear();
+             self.rival_yields_epoch.set(epoch);
+@@ -3308,6 +3324,11 @@ impl QueryCache {
+     }
+ 
+     fn drop_kept_yields(&self, reach: ActionReach) {
++        let _why = diag::because(match reach {
++            ActionReach::OwnCities => "own",
++            ActionReach::Board => "board",
++            _ => "less",
++        });
+         if !self.keeps_rival_yields.get() || reach == ActionReach::UnitOnly {
+             return;
+         }
+@@ -3373,6 +3394,16 @@ impl QueryCache {
+             self.rival_yields_epoch.set(map_epoch);
+         }
+         let mut rival = self.rival_yields.borrow_mut();
++        let begun: Vec<u32> = rival
++            .housing
++            .keys()
++            .chain(rival.district_yields.keys())
++            .copied()
++            .filter(|cid| cities.owner_of(*cid) == Some(next))
++            .collect();
++        for cid in begun {
++            rival.why.insert(cid, "turn-begins".to_string());
++        }
+         rival
+             .yields
+             .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+diff --git a/src/game/actions/reach.rs b/src/game/actions/reach.rs
+index 07cd5035a9..369d1cd599 100644
+--- a/src/game/actions/reach.rs
++++ b/src/game/actions/reach.rs
+@@ -135,6 +135,7 @@ impl Game {
+         let moved = self.on_the_better_plot(pid, action);
+         let action = moved.as_ref().unwrap_or(action);
+         let watch = self.watch(pid, action);
++        diag::acts(action);
+         let abroad = self.felt_abroad(pid);
+         let steps = matches!(watch, Watch::Step { .. });
+         self.query_memo.action_begins(watch.meanwhile());
 diff --git a/src/game/amenities.rs b/src/game/amenities.rs
 index c743036797..eefe4aa2db 100644
 --- a/src/game/amenities.rs
@@ -64,8 +145,36 @@ index c743036797..eefe4aa2db 100644
          let cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
              cids.iter().map(|cid| &self.cities[cid]).collect()
          });
+diff --git a/src/game/city.rs b/src/game/city.rs
+index 52f6befb24..e583a14a21 100644
+--- a/src/game/city.rs
++++ b/src/game/city.rs
+@@ -3867,6 +3867,7 @@ impl Game {
+     /// Something about the board was written without an action and without
+     /// touching a tile. Drops what [`Game::keep_rival_yields`] holds.
+     pub fn board_written(&mut self) {
++        let _why = diag::because("board-written");
+         self.query_memo.rival_yields.borrow_mut().clear();
+         self.query_memo.own_yields.borrow_mut().clear();
+     }
+@@ -3990,6 +3991,7 @@ impl Game {
+         }
+         let epoch = self.map.tiles.epoch();
+         if memo.rival_yields_epoch.get() != epoch {
++            let _why = diag::because("ground");
+             memo.rival_yields.borrow_mut().clear();
+             memo.own_yields.borrow_mut().clear();
+             memo.rival_yields_epoch.set(epoch);
+@@ -4001,6 +4003,7 @@ impl Game {
+             // back rather than trusted to be reported.
+             let stamp = self.own_settings_stamp(self.current);
+             if memo.own_yields_stamp.get() != stamp {
++                let _why = diag::because("settings");
+                 memo.own_yields.borrow_mut().clear();
+                 memo.own_yields_stamp.set(stamp);
+             }
 diff --git a/src/game/city/citizens.rs b/src/game/city/citizens.rs
-index 938cd72c01..4f15512ad8 100644
+index 938cd72c01..8976305f20 100644
 --- a/src/game/city/citizens.rs
 +++ b/src/game/city/citizens.rs
 @@ -508,11 +508,24 @@ impl Game {
@@ -93,12 +202,27 @@ index 938cd72c01..4f15512ad8 100644
      ) -> (CitizenStrategy, f64, f64) {
          let city = &self.cities[&cid];
          let player = &self.players[city.owner];
+@@ -579,9 +592,12 @@ impl Game {
+                                                     != 0
+                                             }
+                                         });
+-                                    self.district_yields_for_city_site(
++                                    let clock = crate::game::diag::start();
++                                    let made = self.district_yields_for_city_site(
+                                         city, dname, idx, nan_madol, map_tiles,
+-                                    )
++                                    );
++                                    self.diag_district(city, dpos, &made, &clock);
++                                    made
+                                 };
+                                 if memo_hit.is_none() {
+                                     self.memo.district_yields.keep((dname, dpos), val);
 diff --git a/src/game/diag.rs b/src/game/diag.rs
 new file mode 100644
-index 0000000000..4b98005cef
+index 0000000000..c91c9be443
 --- /dev/null
 +++ b/src/game/diag.rs
-@@ -0,0 +1,379 @@
+@@ -0,0 +1,428 @@
 +//! TEMPORARY, never merged: how often late turns work the same answer out again.
 +use super::*;
 +use std::cell::{Cell, RefCell};
@@ -117,6 +241,36 @@ index 0000000000..4b98005cef
 +    static HELD: RefCell<Held> = RefCell::new(Held::new());
 +    static KNOWN: RefCell<Known> = RefCell::new(Known::new());
 +    static SIGHT: RefCell<BTreeMap<usize, (u64, Arc<TileBits>)>> = const { RefCell::new(BTreeMap::new()) };
++}
++
++thread_local! {
++    static ACTS: RefCell<String> = const { RefCell::new(String::new()) };
++    static CAUSE: Cell<&'static str> = const { Cell::new("other") };
++}
++
++/// The action under way, or the last one.
++pub(crate) fn acts(action: &Action) {
++    let began = Instant::now();
++    let name = format!("{action:?}");
++    let name = name.split([' ', '{', '(']).next().unwrap_or_default().to_string();
++    ACTS.with(|acts| *acts.borrow_mut() = name);
++    done(began);
++}
++
++pub(crate) fn cause() -> String {
++    ACTS.with(|acts| format!("{}/{}", CAUSE.with(Cell::get), acts.borrow()))
++}
++
++pub(crate) struct Because(&'static str);
++
++pub(crate) fn because(cause: &'static str) -> Because {
++    Because(CAUSE.with(|held| held.replace(cause)))
++}
++
++impl Drop for Because {
++    fn drop(&mut self) {
++        CAUSE.with(|held| held.set(self.0));
++    }
 +}
 +
 +/// A stretch of work, without what the counting itself takes.
@@ -284,24 +438,45 @@ index 0000000000..4b98005cef
 +    }
 +
 +    /// Why no kept answer was asked: whose city it is, and what shut the store.
-+    fn diag_store(&self, owner: usize) -> String {
++    fn diag_store(&self, owner: usize, cid: u32) -> String {
 +        let memo = &self.query_memo;
-+        format!(
-+            "{} {} acting{} own{} epoch{}",
-+            if owner == self.current {
-+                "own"
-+            } else {
-+                "rival"
-+            },
-+            if memo.keeps_rival_yields.get() {
-+                "keeps"
-+            } else {
-+                "shut"
-+            },
-+            u32::from(memo.acting.get() != 0),
-+            u32::from(memo.keeps_own_yields.get()),
-+            u32::from(memo.rival_yields_epoch.get() == self.map.tiles.epoch()),
-+        )
++        let own = owner == self.current;
++        let store = if own { &memo.own_yields } else { &memo.rival_yields };
++        let why = store.borrow().why.get(&cid).cloned();
++        let why = why.unwrap_or_else(|| "never".to_string());
++        let state = if memo.acting.get() != 0 {
++            "acting"
++        } else if !memo.keeps_rival_yields.get() {
++            "shut"
++        } else if own && !memo.keeps_own_yields.get() {
++            "shut-own"
++        } else {
++            "open"
++        };
++        let tracing = if memo.policy_reads_on.get() { "-traced" } else { "" };
++        format!("{} {state}{tracing} {why}", if own { "own" } else { "rival" })
++    }
++
++    pub(in crate::game) fn diag_district(&self, city: &City, at: Pos, made: &Yields, clock: &Clock) {
++        let (spent, began) = (clock.spent(), Instant::now());
++        let mut around = 0u64;
++        for near in self.map.neighbors(at) {
++            let tile = self.map.get(near).map_or(0, |tile| tile.paying_key());
++            around = (around.rotate_left(5) ^ tile).wrapping_mul(0x517c_c1b7_2722_0a95);
++        }
++        let parts = vec![
++            self.map.tiles.epoch(),
++            self.diag_city(city),
++            self.diag_land(city) ^ around.rotate_left(9),
++            self.diag_player(city.owner),
++            self.diag_told(city),
++            self.diag_wonders(city.owner),
++        ];
++        let who = json(&(city.id, at)) >> 12;
++        let answer = hash(format!("{made:?}").as_bytes());
++        let store = self.diag_store(city.owner, city.id);
++        note("district", self.turn, who, answer, parts, spent, &store, Location::caller());
++        done(began);
 +    }
 +
 +    pub(in crate::game) fn diag_housing(
@@ -323,9 +498,7 @@ index 0000000000..4b98005cef
 +        ];
 +        let answer = hash(format!("{sources:?}").as_bytes());
 +        let extra = format!(
-+            "stored{} {}",
-+            u32::from(stored),
-+            self.diag_store(city.owner)
++            "{} {}", self.diag_store(city.owner, city.id), if stored { "stored" } else { "tried" }
 +        );
 +        note(
 +            "housing",
@@ -374,7 +547,7 @@ index 0000000000..4b98005cef
 +            answer,
 +            parts,
 +            spent,
-+            &self.diag_store(city.owner),
++            &self.diag_store(city.owner, cid),
 +            at,
 +        );
 +        done(began);
@@ -415,7 +588,7 @@ index 0000000000..4b98005cef
 +            answer,
 +            parts,
 +            spent,
-+            &self.diag_store(pid),
++            "-",
 +            at,
 +        );
 +        done(began);
@@ -437,7 +610,7 @@ index 0000000000..4b98005cef
 +            1,
 +            parts,
 +            spent,
-+            &self.diag_store(pid),
++            "-",
 +            at,
 +        );
 +        done(began);
@@ -500,6 +673,18 @@ index cc192fbfd4..3948f63dc2 100644
          if is_stored_city {
              self.memo.housing.keep(city.id, sources);
              self.keep_housing_sources(city, sources);
+diff --git a/src/game/player_view/decision_view.rs b/src/game/player_view/decision_view.rs
+index ca7cdbe2aa..596a5f0daa 100644
+--- a/src/game/player_view/decision_view.rs
++++ b/src/game/player_view/decision_view.rs
+@@ -447,6 +447,7 @@ impl Game {
+         let answer = read();
+         let kept = std::mem::take(&mut *memo.own_yields.borrow_mut());
+         let kept_stamp = memo.own_yields_stamp.get();
++        let _why = diag::because("view-made");
+         memo.rival_yields.borrow_mut().clear();
+         memo.keeps_rival_yields.set(false);
+         memo.keeps_own_yields.set(false);
 diff --git a/src/game/visibility.rs b/src/game/visibility.rs
 index 80381ec693..ea12522d67 100644
 --- a/src/game/visibility.rs
