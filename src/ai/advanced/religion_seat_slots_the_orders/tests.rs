@@ -479,14 +479,14 @@ fn the_yield_review_puts_the_card_down_unless_it_is_told_to_keep_it() {
 
 #[test]
 fn the_card_takes_the_economic_seat_of_a_wanted_card_but_not_simultaneums() {
-    let (mut on, mut ai, _) = large_board(3, "scripture", false);
+    let (mut on, ai, _) = large_board(3, "scripture", false);
     ai.strategic_policies(&mut on, 0, GrandStrategy::Religion);
     assert!(has(&on, "religious_orders"), "{:?}", on.players[0].policies);
     assert!(!has(&on, "scripture"));
     ai.strategic_policies(&mut on, 0, GrandStrategy::Religion);
     assert!(has(&on, "religious_orders"), "it stays on a second review");
 
-    let (mut g, mut ai, _) = large_board(3, "simultaneum", false);
+    let (mut g, ai, _) = large_board(3, "simultaneum", false);
     ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
     assert!(has(&g, "simultaneum"), "{:?}", g.players[0].policies);
     assert!(!has(&g, "religious_orders"));
