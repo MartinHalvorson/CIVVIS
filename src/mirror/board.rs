@@ -1003,7 +1003,7 @@ pub(super) fn apply_territory(
             let previous = tile.owner_city;
             let mut assign_to = |owner| {
                 if previous != owner {
-                    assign.push((pos, previous, owner));
+                    assign.push((pos, owner));
                 }
             };
             let improvement_owner = plot.io.and_then(|owner| seat_of.get(&owner)).copied();
@@ -1232,13 +1232,14 @@ pub(super) fn apply_territory(
     game.sealed_border_owners = sealed_by;
     game.observed_foreign_spaceport_parents = Arc::new(observed_spaceport_parents);
     game.players[0].improved_abroad = improved_abroad;
-    for (pos, previous, owner) in assign {
-        if let Some(old) = previous.and_then(|cid| game.cities.get_mut(&cid)) {
+    for (pos, owner) in assign {
+        // The old owner is still on this tile. Read it on the same visit
+        // that writes the new owner instead of copying it into the queue.
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        if let Some(old) = tile.owner_city.and_then(|cid| game.cities.get_mut(&cid)) {
             old.owned_tiles.retain(|held| *held != pos);
         }
-        if let Some(tile) = game.map.tiles.get_mut(&pos) {
-            tile.owner_city = owner;
-        }
+        tile.owner_city = owner;
         if let Some(new) = owner.and_then(|cid| game.cities.get_mut(&cid)) {
             if !new.owned_tiles.contains(&pos) {
                 new.owned_tiles.push(pos);
