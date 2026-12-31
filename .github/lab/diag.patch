@@ -1,5 +1,44 @@
+diff --git a/crates/civvis-world/src/world.rs b/crates/civvis-world/src/world.rs
+index f42e2ceed1..ac26b23027 100644
+--- a/crates/civvis-world/src/world.rs
++++ b/crates/civvis-world/src/world.rs
+@@ -1668,6 +1668,18 @@ impl IndexedTileEdits<'_> {
+     }
+ }
+ 
++thread_local! {
++    static WRITTEN_BY: std::cell::RefCell<std::collections::HashMap<u64, &'static std::panic::Location<'static>>> = std::cell::RefCell::default();
++}
++
++/// The line that opened a tile for writing.
++pub fn written_by(state: u64) -> String {
++    WRITTEN_BY.with_borrow(|by| {
++        by.get(&state)
++            .map_or_else(|| "?".into(), |at| format!("{}:{}", at.file(), at.line()))
++    })
++}
++
+ impl TileGrid {
+     pub fn new(width: i32, height: i32) -> TileGrid {
+         let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
+@@ -1814,8 +1826,15 @@ impl TileGrid {
+     }
+ 
+     #[inline]
++    #[track_caller]
+     pub fn get_mut(&mut self, pos: &Pos) -> Option<&mut Tile> {
+         self.note_write(Some(*pos));
++        WRITTEN_BY.with_borrow_mut(|by| {
++            if by.len() >= 20_000 {
++                by.clear();
++            }
++            by.insert(self.state_id, std::panic::Location::caller());
++        });
+         let index = self.index_of(*pos)?;
+         let data = std::sync::Arc::make_mut(&mut self.tiles);
+         let chunk = index >> 6;
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 94193e48f4..e885243dc0 100644
+index 94193e48f4..98594072e5 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
 @@ -686,6 +686,23 @@ fn public_rate_audit_enabled() -> bool {
@@ -89,7 +128,7 @@ index 94193e48f4..e885243dc0 100644
 +                return;
 +            }
 +            let mut said = BTreeMap::<String, u32>::new();
-+            for &(_, _, pos) in written {
++            for &(_, state, pos) in written {
 +                let Some(index) = pos.and_then(|pos| grid.index_of(pos)) else {
 +                    kept.whole += 1;
 +                    continue;
@@ -97,7 +136,7 @@ index 94193e48f4..e885243dc0 100644
 +                let (now, mut was) = (tiles[index], kept.tiles[index]);
 +                kept.tiles[index] = now;
 +                if now.same_contents(&was) {
-+                    *said.entry("nothing".into()).or_default() += 1;
++                    *said.entry(format!("nothing {}", crate::world::written_by(state))).or_default() += 1;
 +                    continue;
 +                }
 +                (was.road, was.pillaged_road) = (now.road, now.pillaged_road);
@@ -108,7 +147,7 @@ index 94193e48f4..e885243dc0 100644
 +                let mut what = Vec::new();
 +                macro_rules! field { ($($f:ident),+) => { $(if now.$f != was.$f { what.push(stringify!($f)); })+ } }
 +                field!(terrain, feature, resource, improvement, pillaged, district, wonder, wonder_foundation, owner_city, drought, flooded, second_growth, fallout_until, storm, disaster_food, disaster_production);
-+                *said.entry(what.join(",")).or_default() += 1;
++                *said.entry(if what.is_empty() { format!("other {}", crate::world::written_by(state)) } else { what.join(",") }).or_default() += 1;
 +                for city in self.cities.values() {
 +                    if now.owner_city == Some(city.id) || self.wdist(now.pos, city.pos) <= 5 {
 +                        *kept.content.entry(city.id).or_default() += 1;
@@ -175,10 +214,38 @@ index 94193e48f4..e885243dc0 100644
                      }
                  }
                  if has_directives {
-@@ -2462,6 +2593,34 @@ impl Game {
+@@ -2462,6 +2593,62 @@ impl Game {
                      }
                  }
                  let csig = ch.finish();
++                parts.push(("faith", {
++                    let mut q = StampMix::new(1);
++                    q.bytes(format!("{:?}", self.city_religion(c)).as_bytes());
++                    if need_follower_counts || reads_every_faith {
++                        q.bytes(format!("{:?}", c.pressure).as_bytes());
++                    }
++                    q.finish()
++                }));
++                parts.push((
++                    "loyalty",
++                    Self::loyalty_yield_mult(c.loyalty).to_bits()
++                        ^ u64::from(c.loyalty >= 100.0 - f64::EPSILON),
++                ));
++                parts.push(("keepsakes", c.keepsakes.stamp()));
++                parts.push(("reactor", u64::from(c.reactor_age)));
++                parts.push((
++                    "settler-food",
++                    if matches!(c.queue.first(), Some(Item::Unit { unit }) if *unit == settler_name)
++                    {
++                        c.food.to_bits()
++                    } else {
++                        0
++                    },
++                ));
++                parts.push((
++                    "garrison",
++                    u64::from(need_garrison && self.garrison_formation(c).is_some()),
++                ));
 +                parts.push(("queue", {
 +                    let mut q = StampMix::new(1);
 +                    q.bytes(format!("{:?}", c.queue.first()).as_bytes());
@@ -210,7 +277,7 @@ index 94193e48f4..e885243dc0 100644
                  out_city_sigs.push((cid, csig));
                  full_fold.u64(csig);
              }
-@@ -2526,6 +2685,24 @@ impl Game {
+@@ -2526,6 +2713,24 @@ impl Game {
          }
          h.u64(ctx.suzerained_stamp[other].finish());
          h.u64(player_stamp);
@@ -235,7 +302,7 @@ index 94193e48f4..e885243dc0 100644
          let mut shared_h = h;
          shared_h.u64(shared_cities_stamp);
          // A deal reaches a city only by the Luxuries it is dealt, and those are compared
-@@ -2945,6 +3122,65 @@ impl Game {
+@@ -2945,6 +3150,65 @@ impl Game {
                  (cid, csig, lux, y)
              })
              .collect();
