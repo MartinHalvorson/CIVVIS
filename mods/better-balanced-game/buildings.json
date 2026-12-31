@@ -222,7 +222,8 @@
     "effects": {
       "farm_production": 1,
       "fresh_water_improved_food": 1,
-      "fresh_water_tile_food": null
+      "fresh_water_tile_food": null,
+      "requires_river_city": null
     },
     "housing": 0
   },
@@ -373,6 +374,7 @@
     "effects": {
       "cereal_resource_food": null,
       "farm_production": 1,
+      "requires_river_city": null,
       "terrace_farm_production": 1
     }
   },

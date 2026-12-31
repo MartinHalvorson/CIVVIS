@@ -24,8 +24,9 @@ class LeagueBuildings(unittest.TestCase):
     def test_the_overlay_carries_the_league_effects(self):
         buildings, districts = premier("buildings"), premier("districts")
         self.assertEqual(buildings["water_mill"]["effects"], {
-            "farm_production": 1, "requires_river_city": 1, "terrace_farm_production": 1,
+            "farm_production": 1, "terrace_farm_production": 1,
         })
+        self.assertNotIn("requires_river_city", buildings["palgum"]["effects"])
         self.assertEqual(buildings["bank"]["effects"],
                          {"destination_route_gold": 1, "origin_route_gold": 2})
         self.assertEqual(buildings["stock_exchange"]["effects"]["origin_route_gold"], 4)
@@ -61,6 +62,12 @@ class LeagueBuildings(unittest.TestCase):
             return structures.apply(rows, *(ours.file(it) for it in ("buildings", "districts", "techs", "tree_effects")))
 
         self.assertIn(("WATER_MILL", "BBG_WATERMILL_PRODUCTION_FARM"), run())
+        for mill in ("BUILDING_WATER_MILL", "BUILDING_PALGUM"):
+            row = rows["Buildings"][mill,]
+            row["RequiresAdjacentRiver"] = "1"
+            with self.assertRaisesRegex(ValueError, mill):
+                run()
+            row["RequiresAdjacentRiver"] = "0"
         amount = rows["ModifierArguments"]["BBG_BANK_TRADEROUTE_FROM_DOMESTIC", "Amount"]
         amount["Value"] = "3"
         with self.assertRaisesRegex(ValueError, "BBG_BANK_TRADEROUTE_FROM_DOMESTIC on BANK"):
