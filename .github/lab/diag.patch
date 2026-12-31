@@ -1,207 +1,1395 @@
-diff --git a/src/game.rs b/src/game.rs
-index 6f383eefe3..487fec77dc 100644
---- a/src/game.rs
-+++ b/src/game.rs
-@@ -4201,6 +4201,11 @@ impl Players {
-         self.3.push(fresh_players_stamp());
-     }
- 
-+    #[track_caller]
-+    fn told_who(&self, before: u64) {
-+        log_writer(0, self.2, before);
-+    }
+diff --git a/src/game/player_view.rs b/src/game/player_view.rs
+index 50fe4fe97e..210ef1302c 100644
+--- a/src/game/player_view.rs
++++ b/src/game/player_view.rs
+@@ -53,8 +53,6 @@ struct ViewNames {
+     amani: Name,
+     reyna: Name,
+     settler: Name,
+-    feitoria: Name,
+-    national_park: Name,
+     foreign_city_loyalty: Name,
+     barracks: Name,
+     stable: Name,
+@@ -73,8 +71,6 @@ impl ViewNames {
+             amani: crate::name!("amani"),
+             reyna: crate::name!("reyna"),
+             settler: crate::name!("settler"),
+-            feitoria: crate::name!("feitoria"),
+-            national_park: crate::name!("national_park"),
+             foreign_city_loyalty: crate::name!("foreign_city_loyalty"),
+             barracks: crate::name!("barracks"),
+             stable: crate::name!("stable"),
+@@ -456,6 +452,26 @@ type StrategicIncomeMap = Arc<BTreeMap<usize, BTreeMap<Name, f64>>>;
+ pub(in crate::game) struct PublicCityRatesCache {
+     initialized: bool,
+     rules_ptr: usize,
++    /// Which look at the world this is on a player's view, and nothing on the board. The
++    /// counters of two views may agree though the views do not.
++    look: u64,
++    land: CityLand,
++    entries: Vec<Option<PublicCityRatesEntry>>,
++    view_tiles: Vec<Option<CachedViewTiles>>,
++    view_loyalty: Vec<Option<CachedObservedLoyalty>>,
++    /// By player: what the others' cities make on its view.
++    view_modeled: Vec<Option<RivalsOnAView>>,
++    view_rivals: Vec<Vec<Option<CachedRedactedRival>>>,
++    own_redacted_player: Vec<Option<CachedOwnRedactedAside>>,
++    rival_public_stats: Vec<Option<CachedRivalPublicStats>>,
++    zero_strategic_income: Vec<Option<(usize, StrategicIncomeMap)>>,
++    strategic_income: Vec<Option<CachedStrategicIncome>>,
++}
 +
-     /// Move both counters: every write route but [`Self::sight_mut`].
-     #[inline]
-     fn mark_written(&mut self) {
-@@ -4214,8 +4219,11 @@ impl Players {
-         self.0.get(index).map(|(seat, _)| &**seat)
-     }
++/// What the land pays, by whom it pays. Every number here only grows, so that what was
++/// kept under an older one is never taken for new.
++#[derive(Default)]
++struct CityLand {
+     last_write_chain: u64,
+     global_tile_epoch: u64,
+     owner_tile_epoch: Vec<u64>,
+@@ -465,22 +481,11 @@ pub(in crate::game) struct PublicCityRatesCache {
+     /// belonged to. Empty until a tile is written: many boards are asked only once.
+     paid_tiles: Vec<(u64, Option<u32>)>,
+     max_fallout_until: u32,
+-    entries: Vec<Option<PublicCityRatesEntry>>,
+-    view_tiles: Vec<Option<CachedViewTiles>>,
+-    view_loyalty: Vec<Option<CachedObservedLoyalty>>,
+-    view_modeled: Vec<Option<CachedViewModeled>>,
+-    view_rivals: Vec<Vec<Option<CachedRedactedRival>>>,
+-    own_redacted_player: Vec<Option<CachedOwnRedactedAside>>,
+-    rival_public_stats: Vec<Option<CachedRivalPublicStats>>,
+-    zero_strategic_income: Vec<Option<(usize, StrategicIncomeMap)>>,
+-    strategic_income: Vec<Option<CachedStrategicIncome>>,
+ }
  
-+    #[track_caller]
-     pub fn get_mut(&mut self, index: usize) -> Option<&mut Player> {
-+        let before = self.2;
-         self.mark_written();
-+        self.told_who(before);
-         let next = self.2;
-         if let Some(full) = self.3.get_mut(index) {
-             *full = fresh_players_stamp();
-@@ -4266,8 +4274,11 @@ impl Players {
-         self.0.iter().map(|(seat, _)| &**seat)
-     }
+-impl PublicCityRatesCache {
++impl CityLand {
+     /// Forgets what every city makes.
+     fn start_over(&mut self, tiles: &crate::world::TileGrid) {
+-        self.entries.clear();
+-        self.city_tile_epoch.clear();
+         self.global_tile_epoch = self.global_tile_epoch.wrapping_add(1);
+         self.last_write_chain = tiles.write_chain();
+         let fallout = tiles.values().map(|tile| tile.fallout_until);
+@@ -579,35 +584,21 @@ struct CachedObservedLoyalty {
+ /// had just lost its last one.
+ type PerCityYieldRecord = (u32, u64, Option<i64>, crate::rules::Yields);
  
-+    #[track_caller]
-     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Player> {
-+        let before = self.2;
-         self.mark_written();
-+        self.told_who(before);
-         let next = self.2;
-         for full in &mut self.3 {
-             *full = fresh_players_stamp();
-@@ -4367,10 +4378,51 @@ impl std::ops::Index<usize> for Players {
+-struct CachedViewRivalModeled {
+-    rules_ptr: usize,
+-    stamp: u64,
+-    rate: (f64, f64),
+-    city_rates: Vec<(f64, f64)>,
+-    kept_yields: Vec<(u32, crate::rules::Yields)>,
+-    kept_plans: Vec<(u32, CitizenPlan)>,
+-    kept_lux: Option<BTreeMap<u32, i64>>,
+-    has_kept: bool,
+-}
+-
++/// What the other civilizations' cities make on one player's view, as the board keeps it of
++/// them all. The view is made anew for every look; most of it is as it was.
+ #[derive(Default)]
+-struct CachedViewModeled {
++struct RivalsOnAView {
+     rules_ptr: usize,
+-    last_view_tiles_chain: u64,
+-    rivals: Vec<Option<CachedViewRivalModeled>>,
++    land: CityLand,
++    entries: Vec<Option<PublicCityRatesEntry>>,
++    plans: BTreeMap<u32, KeptRivalPlan>,
+ }
+ 
+-/// Bitflags summarizing yield-relevant fields that existed on a tile *before*
+-/// a view-tile update so removals/overwrites invalidate the same owners as adds.
+-const VIEW_DELTA_OLD_NON_BONUS: u8 = 1;
+-const VIEW_DELTA_OLD_ANY_RESOURCE: u8 = 2;
+-
+-struct ViewTilesDelta {
+-    prev_chain: u64,
+-    /// `(pos, old_owner_city, old_flags)` for every tile that pays something else now
+-    /// (`Tile::paying_key`).
+-    entries: Vec<(Pos, Option<u32>, u8)>,
+-    force_global_reset: bool,
++/// The jobs of a city's citizens, and what its yields were kept under: the stamp of its
++/// empire, its own, and how many Luxuries it was dealt.
++struct KeptRivalPlan {
++    under: (u64, u64, Option<i64>),
++    plan: CitizenPlan,
+ }
+ 
+ struct RedactedViewTilesResult {
+@@ -616,7 +607,6 @@ struct RedactedViewTilesResult {
+     foreign_defending_districts: Vec<(u32, Name, Pos)>,
+     unseen_major_borders: Vec<Pos>,
+     closed_borders: Vec<Pos>,
+-    view_tiles_delta: Option<ViewTilesDelta>,
+     max_fallout_until: u32,
+ }
+ 
+@@ -658,16 +648,6 @@ struct PublicCityRatesEntry {
+     amenities: Option<CachedAmenitySnapshot>,
+ }
+ 
+-#[derive(Default)]
+-struct ViewRivalStampCtx {
+-    default_ai_handicap_hash: std::cell::Cell<Option<u64>>,
+-    suzerain_of_minor: Vec<Option<usize>>,
+-    at_war_stamp: Vec<StampMix>,
+-    deals_stamp: Vec<StampMix>,
+-    routes_stamp: Vec<StampMix>,
+-    routed_with_pid: Vec<bool>,
+-}
+-
+ #[derive(Default)]
+ struct ViewRatesContext {
+     global_stamp: u64,
+@@ -694,8 +674,7 @@ fn public_rate_audit_enabled() -> bool {
+         _ => {
+             #[cold]
+             fn init() -> bool {
+-                let on = std::env::var_os("CIVVIS_PUBLIC_RATE_AUDIT")
+-                    .is_some_and(|v| !v.is_empty() && v != "0");
++                let on = true;
+                 STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                 on
+             }
+@@ -771,7 +750,6 @@ struct FrontierScratch {
+ thread_local! {
+     static FRONTIER_SCRATCH: RefCell<FrontierScratch> = RefCell::new(FrontierScratch::default());
+     static VIEW_RATES_CTX: RefCell<ViewRatesContext> = RefCell::new(ViewRatesContext::default());
+-    static VIEW_RIVAL_STAMP_CTX: RefCell<ViewRivalStampCtx> = RefCell::new(ViewRivalStampCtx::default());
+ }
+ 
+ /// The thread's one `ViewRatesContext`, filled for a board and given back when
+@@ -802,81 +780,6 @@ impl Drop for LentRates {
      }
  }
  
-+thread_local! {
-+    static WRITERS: std::cell::RefCell<std::collections::HashMap<(u8, u64), (u64, &'static std::panic::Location<'static>)>> =
-+        std::cell::RefCell::default();
-+    pub(crate) static CITIES_TURN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-+}
-+
-+#[track_caller]
-+fn log_writer(kind: u8, now: u64, before: u64) {
-+    let at = std::panic::Location::caller();
-+    WRITERS.with_borrow_mut(|all| {
-+        if all.len() > 400_000 {
-+            all.clear();
-+        }
-+        all.insert((kind, now), (before, at));
-+    });
-+}
-+
-+/// The lines that wrote between `was` and `now`.
-+pub(crate) fn writers_between(kind: u8, was: u64, now: u64) -> String {
-+    let mut lines = std::collections::BTreeSet::new();
-+    let mut at = now;
-+    WRITERS.with_borrow(|all| {
-+        for _ in 0..3_000 {
-+            if at == was {
-+                break;
-+            }
-+            let Some(&(before, line)) = all.get(&(kind, at)) else {
-+                lines.insert("?".to_string());
-+                break;
-+            };
-+            let file = line.file().rsplit('/').next().unwrap_or("");
-+            lines.insert(format!("{file}:{}", line.line()));
-+            at = before;
-+        }
-+    });
-+    lines.into_iter().collect::<Vec<_>>().join(",")
-+}
-+
- impl std::ops::IndexMut<usize> for Players {
-     #[inline]
-+    #[track_caller]
-     fn index_mut(&mut self, index: usize) -> &mut Player {
-+        let before = self.2;
-         self.mark_written();
-+        self.told_who(before);
-         let next = self.2;
-         self.3[index] = fresh_players_stamp();
-         let (seat, epoch) = &mut self.0[index];
-@@ -6573,8 +6625,10 @@ mod city_roster {
-             self.vision.borrow().is_some()
-         }
- 
--        #[inline]
-+        #[track_caller]
-         pub fn get_mut(&mut self, id: &u32) -> Option<&mut City> {
-+            let before = self.generation;
-+            super::log_writer(1, before.wrapping_add(1), before);
-             if let Some((prev_cid, prev_owner)) = self.last_mut_city.take() {
-                 if self.map.get(&prev_cid).map(|c| c.owner) != Some(prev_owner) {
-                     self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
-diff --git a/src/game/amenities.rs b/src/game/amenities.rs
-index c743036797..39ceaa41e6 100644
---- a/src/game/amenities.rs
-+++ b/src/game/amenities.rs
-@@ -911,6 +911,7 @@ impl Game {
-         // The split is the empire's: every city of `pid` asks for the same one.
-         let split = self.kept_luxury_split(pid).unwrap_or_else(|| {
-             let split = self.luxury_amenity_allocations_uncached(pid);
-+            self.note_split(pid, &split);
-             self.keep_luxury_split(pid, &split);
-             split
-         });
-@@ -919,6 +920,70 @@ impl Game {
-         amenities
-     }
- 
-+    fn note_split(&self, pid: usize, split: &BTreeMap<u32, i64>) {
-+        type Known = ([u64; 8], BTreeMap<u32, i64>);
-+        thread_local! {
-+            static LAST: std::cell::RefCell<BTreeMap<usize, Vec<Known>>> =
-+                const { std::cell::RefCell::new(BTreeMap::new()) };
-+        }
-+        if self.turn < 110 {
-+            return;
-+        }
-+        let now = [
-+            self.map.tiles.write_chain(),
-+            self.cities.generation(),
-+            self.cities.owner_generation(pid),
-+            self.players.epoch_beyond_sight(),
-+            self.players.seat_epoch(pid).unwrap_or(0),
-+            self.units.sight_epoch(),
-+            self.units.owner_sight_epoch(pid),
-+            self.active_trade_deals.len() as u64,
-+        ];
-+        LAST.with_borrow_mut(|all| {
-+            let known = all.entry(pid).or_default();
-+            let parts = |was: &[u64; 8]| -> usize {
-+                was.iter().zip(&now).filter(|(was, now)| was != now).count()
-+            };
-+            let best = known.iter().rev().min_by_key(|(was, _)| parts(was));
-+            if let Some((was, kept)) = best {
-+                let names = [
-+                    "tiles", "cities", "mycities", "players", "me", "units", "myunits", "deals",
-+                ];
-+                let moved: Vec<&str> = (0..8)
-+                    .filter(|&i| was[i] != now[i])
-+                    .map(|i| names[i])
-+                    .collect();
-+                let last = known.last().is_some_and(|(_, last)| last == split);
-+                if pid == self.current && self.players[pid].is_major() && kept == split {
-+                    eprintln!(
-+                        "WHO [turn{} tiles{} deals{}] players<{}> cities<{}>",
-+                        u8::from(crate::game::CITIES_TURN.get()),
-+                        u8::from(was[0] != now[0]),
-+                        u8::from(was[7] != now[7]),
-+                        crate::game::writers_between(0, was[3], now[3]),
-+                        crate::game::writers_between(1, was[1], now[1])
-+                    );
+-impl ViewRivalStampCtx {
+-    fn populate(&mut self, view: &Game, met_minors: &[usize]) -> u64 {
+-        let n = view.players.len();
+-        self.default_ai_handicap_hash.set(None);
+-        self.suzerain_of_minor.clear();
+-        self.suzerain_of_minor.resize(n, None);
+-        let mut suz_h = StampMix::new(0x7673_757a_3031);
+-        suz_h.usize(met_minors.len());
+-        for &minor in met_minors {
+-            let suz = view.suzerain_of(minor);
+-            if minor < n {
+-                self.suzerain_of_minor[minor] = suz;
+-            }
+-            suz_h.usize(minor);
+-            suz_h.u64(suz.map_or(u64::MAX, |s| s as u64));
+-        }
+-        let view_suzerains_stamp = suz_h.finish();
+-
+-        self.at_war_stamp.clear();
+-        self.at_war_stamp.resize(n, StampMix::new(0x7677_6172_3031));
+-        for &(a, b) in &view.at_war {
+-            if a < n {
+-                self.at_war_stamp[a].usize(a);
+-                self.at_war_stamp[a].usize(b);
+-            }
+-            if b < n && b != a {
+-                self.at_war_stamp[b].usize(a);
+-                self.at_war_stamp[b].usize(b);
+-            }
+-        }
+-        self.deals_stamp.clear();
+-        self.deals_stamp.resize(n, StampMix::new(0x7664_6561_3031));
+-        for deal in &view.active_trade_deals {
+-            if deal.ends > view.turn {
+-                let hash_deal = |slot: &mut StampMix| {
+-                    slot.u64(u64::from(deal.id));
+-                    slot.usize(deal.from);
+-                    slot.usize(deal.to);
+-                    for (res, &amt) in &deal.offer.resources {
+-                        slot.bytes(res.as_bytes());
+-                        slot.u64(amt as i64 as u64);
+-                    }
+-                    for (res, &amt) in &deal.request.resources {
+-                        slot.bytes(res.as_bytes());
+-                        slot.u64(amt as i64 as u64);
+-                    }
+-                };
+-                if deal.from < n {
+-                    hash_deal(&mut self.deals_stamp[deal.from]);
+-                }
+-                if deal.to < n && deal.to != deal.from {
+-                    hash_deal(&mut self.deals_stamp[deal.to]);
+-                }
+-            }
+-        }
+-        self.routes_stamp.clear();
+-        self.routes_stamp.resize(n, StampMix::new(0x7672_7465_3031));
+-        self.routed_with_pid.clear();
+-        self.routed_with_pid.resize(n, false);
+-        for r in &view.routes {
+-            if let Some(dest_owner) = view.cities.owner_of(r.dest) {
+-                if dest_owner < n {
+-                    let slot = &mut self.routes_stamp[dest_owner];
+-                    slot.u64(u64::from(r.origin));
+-                    slot.u64(u64::from(r.dest));
+-                    slot.usize(r.owner);
+-                    slot.u64(u64::from(r.ends));
+-                    self.routed_with_pid[dest_owner] = true;
+-                }
+-            }
+-        }
+-        view_suzerains_stamp
+-    }
+-}
+-
+ impl ViewRatesContext {
+     #[inline(never)]
+     fn populate(&mut self, game: &Game, global_stamp: u64) {
+@@ -1131,15 +1034,23 @@ impl ViewRatesContext {
+                     orig_slot.u64(dest_h);
+                     orig_slot.u64(loc_stamp);
+                 }
+-                {
+-                    let dest_slot = self
+-                        .city_routes_stamp
+-                        .entry(r.dest)
+-                        .or_insert_with(|| StampMix::new(0x6372_7431));
+-                    dest_slot.u64(base_h);
+-                    dest_slot.u64(shared_h);
+-                }
+-                for p in [t0, t1, t2].into_iter().flatten() {
++                // All that reaches the city it ends in (`Game::city_routes`).
++                let mut arrival_h = StampMix::new(0x6172_7269_7665);
++                arrival_h.usize(r.owner);
++                arrival_h.u64(shared_h);
++                if let Some(host) = dest_owner.filter(|&host| host < n) {
++                    arrival_h.u64(game.emergency_route_production(r.owner, host).to_bits());
 +                }
-+                eprintln!(
-+                    "LUX [own{} minor{} moved {} same{} last{}]",
-+                    u8::from(pid == self.current),
-+                    u8::from(!self.players[pid].is_major()),
-+                    if moved.is_empty() {
-+                        "nothing".to_string()
-+                    } else {
-+                        moved.join("+")
-+                    },
-+                    u8::from(kept == split),
-+                    u8::from(last)
-+                );
-+            }
-+            if known.len() >= 12 {
-+                known.remove(0);
-+            }
-+            known.push((now, split.clone()));
-+        });
++                let arrival_h = arrival_h.finish();
++                self.city_routes_stamp
++                    .entry(r.dest)
++                    .or_insert_with(|| StampMix::new(0x6372_7431))
++                    .u64(arrival_h);
++                if let Some(host) = t2.filter(|&host| host < n) {
++                    self.routes_stamp[host].u64(u64::from(r.dest));
++                    self.routes_stamp[host].u64(arrival_h);
++                }
++                for p in [t0, t1].into_iter().flatten() {
+                     if p >= n {
+                         continue;
+                     }
+@@ -1581,16 +1492,8 @@ impl Game {
+     /// Returns whether any fallout tile or nuclear strike can expire on `self.turn`.
+     fn sync_public_city_rates_tiles(&self) -> bool {
+         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
+-        let tiles = &self.map.tiles;
+-        let n_players = self.players.len();
+         let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
+         let cache = &mut *cache_guard;
+-        if cache.owner_tile_epoch.len() < n_players {
+-            cache.owner_tile_epoch.resize(n_players, 0);
+-        }
+-        if cache.owner_shared_tile_epoch.len() < n_players {
+-            cache.owner_shared_tile_epoch.resize(n_players, 0);
+-        }
+         if !cache.initialized || cache.rules_ptr != rules_ptr {
+             cache.view_tiles.clear();
+             cache.view_loyalty.clear();
+@@ -1598,34 +1501,56 @@ impl Game {
+             cache.rival_public_stats.clear();
+             cache.zero_strategic_income.clear();
+             cache.strategic_income.clear();
++            cache.entries.clear();
+             cache.rules_ptr = rules_ptr;
+             cache.initialized = true;
+-            cache.paid_tiles.clear();
+-            cache.start_over(tiles);
+-        } else if cache.last_write_chain != tiles.write_chain() {
+-            match tiles.single_writes_since_chain(cache.last_write_chain) {
+-                Some(written) if cache.paid_tiles.len() == tiles.len() => {
+-                    self.bring_cities_up_to_date(cache, written);
+-                }
+-                _ => {
+-                    cache.start_over(tiles);
+-                    cache.paid_tiles.clear();
+-                    let paid = tiles.values().map(|it| (it.paying_key(), it.owner_city));
+-                    cache.paid_tiles.extend(paid);
+-                }
++            cache.land.paid_tiles.clear();
++            cache.land.start_over(&self.map.tiles);
++        }
++        self.bring_land_up_to_date(&mut cache.land);
++        cache.land.max_fallout_until >= self.turn || !self.chronicle.nuclear_strikes.is_empty()
 +    }
 +
-     /// How many of its empire's luxuries each city of `pid` is given.
-     pub(in crate::game) fn luxury_amenity_allocations_uncached(
-         &self,
-diff --git a/src/game/turn.rs b/src/game/turn.rs
-index 7e750eb694..06df96df9e 100644
---- a/src/game/turn.rs
-+++ b/src/game/turn.rs
-@@ -362,6 +362,7 @@ impl Game {
-         } else {
-             Vec::new()
++    /// Follows in `land` what the tiles have come to pay since it was last asked for.
++    fn bring_land_up_to_date(&self, land: &mut CityLand) {
++        let tiles = &self.map.tiles;
++        let players = self.players.len();
++        for epochs in [
++            &mut land.owner_tile_epoch,
++            &mut land.owner_shared_tile_epoch,
++        ] {
++            if epochs.len() < players {
++                epochs.resize(players, 0);
++            }
++        }
++        if land.last_write_chain == tiles.write_chain() {
++            return;
++        }
++        if land.paid_tiles.len() != tiles.len() {
++            land.start_over(tiles);
++            let paid = tiles.values().map(|it| (it.paying_key(), it.owner_city));
++            land.paid_tiles.clear();
++            land.paid_tiles.extend(paid);
++            return;
++        }
++        match tiles.single_writes_since_chain(land.last_write_chain) {
++            Some(written) => {
++                let written = written.iter();
++                let written = written.filter_map(|&(_, _, at)| tiles.index_of(at?));
++                self.bring_cities_up_to_date(land, written);
++            }
++            // The log does not reach back that far: every tile is looked at.
++            None => {
++                eprintln!("WHOLE");
++                self.bring_cities_up_to_date(land, 0..tiles.len())
+             }
+         }
+-        cache.max_fallout_until >= self.turn || !self.chronicle.nuclear_strikes.is_empty()
+     }
+ 
+     /// Marks each city and each empire that a tile of `written` reaches, if what the tile
+     /// pays is no longer what it was. Many tiles are only opened for writing.
+-    fn bring_cities_up_to_date(
+-        &self,
+-        cache: &mut PublicCityRatesCache,
+-        written: crate::world::WriteLogSlice<'_>,
+-    ) {
+-        cache.last_write_chain = self.map.tiles.write_chain();
++    fn bring_cities_up_to_date(&self, land: &mut CityLand, written: impl Iterator<Item = usize>) {
++        land.last_write_chain = self.map.tiles.write_chain();
+         let tf_table = TerrainFlagsTable::get(&self.rules);
+         let feitoria = crate::name!("feitoria");
+         let national_park = crate::name!("national_park");
+@@ -1633,14 +1558,14 @@ impl Game {
+         let monopolies_mode = self.game_mode("monopolies");
+         let tiles = self.map.tiles.values().as_slice();
+         let mut all_forgotten = false;
+-        for index in (written.iter()).filter_map(|&(_, _, at)| self.map.tiles.index_of(at?)) {
++        for index in written {
+             let tile = &tiles[index];
+             let now = (tile.paying_key(), tile.owner_city);
+-            let (key, held_by) = std::mem::replace(&mut cache.paid_tiles[index], now);
++            let (key, held_by) = std::mem::replace(&mut land.paid_tiles[index], now);
+             if all_forgotten || (key == now.0 && !self.tells_a_rink(tile)) {
+                 continue;
+             }
+-            cache.max_fallout_until = cache.max_fallout_until.max(tile.fallout_until);
++            land.max_fallout_until = land.max_fallout_until.max(tile.fallout_until);
+             let owner_city_obj = tile.owner_city.and_then(|cid| self.cities.get(&cid));
+             let owner_is_minor = owner_city_obj.is_some_and(|c| self.players[c.owner].is_minor);
+             let non_bonus_resource = tile.resource.is_some_and(|r| {
+@@ -1655,7 +1580,7 @@ impl Game {
+                 || (is_national_park && owner_city_obj.is_none())
+                 || (monopolies_mode && non_bonus_resource);
+             if global_impact {
+-                cache.start_over(&self.map.tiles);
++                land.start_over(&self.map.tiles);
+                 all_forgotten = true;
+                 continue;
+             }
+@@ -1705,29 +1630,29 @@ impl Game {
+                 };
+             if let Some(city) = owner_city_obj {
+                 let owner = city.owner;
+-                bump_owner(owner, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
++                bump_owner(owner, &mut touched_owner_mask, &mut land.owner_tile_epoch);
+                 if is_shared_district || is_power_tile || is_national_park || tile.wonder.is_some()
+                 {
+                     bump_owner(
+                         owner,
+                         &mut touched_shared_mask,
+-                        &mut cache.owner_shared_tile_epoch,
++                        &mut land.owner_shared_tile_epoch,
+                     );
+                 }
+                 if non_bonus_resource {
+                     bump_deal_partners_local(
+                         owner,
+                         &mut touched_owner_mask,
+-                        &mut cache.owner_tile_epoch,
++                        &mut land.owner_tile_epoch,
+                     );
+                 }
+                 if owner_is_minor && tile.resource.is_some() {
+                     if let Some(suz) = self.suzerain_of(owner) {
+-                        bump_owner(suz, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
++                        bump_owner(suz, &mut touched_owner_mask, &mut land.owner_tile_epoch);
+                         bump_deal_partners_local(
+                             suz,
+                             &mut touched_owner_mask,
+-                            &mut cache.owner_tile_epoch,
++                            &mut land.owner_tile_epoch,
+                         );
+                     }
+                     for p in self.players.iter() {
+@@ -1739,11 +1664,11 @@ impl Game {
+                                 .amani_city_state_for_effect(p.id, "luxury_resources")
+                                 .is_some_and(|(_, m)| m == owner)
+                         {
+-                            bump_owner(p.id, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
++                            bump_owner(p.id, &mut touched_owner_mask, &mut land.owner_tile_epoch);
+                             bump_deal_partners_local(
+                                 p.id,
+                                 &mut touched_owner_mask,
+-                                &mut cache.owner_tile_epoch,
++                                &mut land.owner_tile_epoch,
+                             );
+                         }
+                     }
+@@ -1752,7 +1677,7 @@ impl Game {
+             // The sea takes all that stood on a tile: a park, a district or a wonder that paid
+             // its empire's other cities, a resource that an empire had from it by treaty.
+             if tile.submerged {
+-                for epoch in &mut cache.owner_tile_epoch {
++                for epoch in &mut land.owner_tile_epoch {
+                     *epoch = epoch.wrapping_add(1);
+                 }
+             }
+@@ -1765,12 +1690,12 @@ impl Game {
+                 if !reached.push_new(cid) {
+                     continue;
+                 }
+-                let ep = cache.city_tile_epoch.entry(cid).or_insert(0);
++                let ep = land.city_tile_epoch.entry(cid).or_insert(0);
+                 *ep = ep.wrapping_add(1);
+                 if let Some(owner) = self.cities.owner_of(cid) {
+-                    bump_owner(owner, &mut touched_owner_mask, &mut cache.owner_tile_epoch);
++                    bump_owner(owner, &mut touched_owner_mask, &mut land.owner_tile_epoch);
+                     if tile.submerged {
+-                        let shared = &mut cache.owner_shared_tile_epoch;
++                        let shared = &mut land.owner_shared_tile_epoch;
+                         bump_owner(owner, &mut touched_shared_mask, shared);
+                     }
+                 }
+@@ -2250,7 +2175,7 @@ impl Game {
+                 ch.usize(c.owned_tiles.len());
+                 ch.bool(c.encampment_pillaged);
+                 ch.bool(c.center_pillaged);
+-                ch.u64(cache.city_tile_epoch.get(&cid).copied().unwrap_or(0));
++                ch.u64(cache.land.city_tile_epoch.get(&cid).copied().unwrap_or(0));
+ 
+                 ch.usize(c.buildings.len());
+                 for &b in &c.buildings {
+@@ -2270,6 +2195,10 @@ impl Game {
+                         ch.pos(dpos);
+                     }
+                 }
++                for fort in &c.defending_districts {
++                    ch.pos(fort.pos);
++                    ch.bool(fort.pillaged);
++                }
+                 ch.usize(c.wonders.len());
+                 for (&w, &wpos) in &c.wonders {
+                     ch.u64(u64::from(w.id()));
+@@ -2515,7 +2444,8 @@ impl Game {
+         ctx: &ViewRatesContext,
+         out_city_sigs: &mut Vec<(u32, u64)>,
+     ) -> (OwnerRatesStamp, bool, bool) {
+-        let player_fast_key = self.public_city_rates_player_fast_key(other);
++        let look = self.query_memo.public_city_rates.borrow().look;
++        let player_fast_key = self.public_city_rates_player_fast_key(other) ^ look;
+         let need_follower_counts = ctx.need_follower_counts(self, other);
+         let owner_city_gen = self.cities.owner_generation(other);
+         let (prev, global_tile_epoch, owner_shared_tile_epoch, owner_tile_epoch) = {
+@@ -2526,13 +2456,14 @@ impl Game {
+                     .get(other)
+                     .and_then(Option::as_ref)
+                     .map(|e| e.stamps),
+-                cache.global_tile_epoch,
++                cache.land.global_tile_epoch,
+                 cache
++                    .land
+                     .owner_shared_tile_epoch
+                     .get(other)
+                     .copied()
+                     .unwrap_or(0),
+-                cache.owner_tile_epoch.get(other).copied().unwrap_or(0),
++                (cache.land.owner_tile_epoch.get(other).copied()).unwrap_or(0),
+             )
          };
-+        crate::game::CITIES_TURN.set(true);
-         let mut carried = if city_count >= 2 {
-             let mut m = CARRIED_ANSWERS.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-             m.forget();
-@@ -413,6 +414,7 @@ impl Game {
-         } else {
-             heap_upkeeps.iter().copied().sum::<f64>()
+         let player_unchanged = prev.is_some_and(|p| p.player_fast_key == player_fast_key);
+@@ -2548,6 +2479,7 @@ impl Game {
+             self.public_city_rates_player_stamp(other)
          };
-+        crate::game::CITIES_TURN.set(false);
-         if let Some(mut m) = carried {
-             m.forget();
-             CARRIED_ANSWERS.with(|cell| {
+         let mut cgk = StampMix::new(0x6367_6b31);
++        cgk.u64(look);
+         cgk.u64(owner_city_gen);
+         cgk.bool(need_follower_counts);
+         cgk.bool(need_garrison);
+@@ -2854,6 +2786,23 @@ impl Game {
+         let mut city_sigs: Vec<(u32, u64)> = Vec::new();
+         let (stamps, full_hit, shared_hit) =
+             self.resolve_owner_rates_stamp(other, ctx, &mut city_sigs);
++        if self.turn >= 110 {
++            let cache = self.query_memo.public_city_rates.borrow();
++            let had = cache.entries.get(other).and_then(Option::as_ref);
++            let same = had.map_or(0, |had| {
++                (had.per_city.iter().zip(&city_sigs))
++                    .filter(|(had, now)| had.1 == now.1)
++                    .count()
++            });
++            eprintln!(
++                "RATE look{} had{} full{} shared{} cities {same}/{}",
++                u8::from(cache.look != 0),
++                u8::from(had.is_some()),
++                u8::from(full_hit),
++                u8::from(shared_hit),
++                city_sigs.len()
++            );
++        }
+         if full_hit {
+             let cached = {
+                 let cache = self.query_memo.public_city_rates.borrow();
+@@ -3196,7 +3145,9 @@ impl Game {
+             };
+             h.u64(u64::from(proj_id));
+         }
+-        let global_tile_epoch = self.query_memo.public_city_rates.borrow().global_tile_epoch;
++        let rates = self.query_memo.public_city_rates.borrow();
++        let global_tile_epoch = rates.land.global_tile_epoch;
++        drop(rates);
+         h.u64(global_tile_epoch);
+         let shared_stamp = h.finish();
+ 
+@@ -3290,7 +3241,7 @@ impl Game {
+                 }
+             }
+             ch.usize(city.owned_tiles.len());
+-            ch.u64(cache.city_tile_epoch.get(&cid).copied().unwrap_or(0));
++            ch.u64(cache.land.city_tile_epoch.get(&cid).copied().unwrap_or(0));
+             out_city_sigs.push((cid, ch.finish()));
+         }
+         shared_stamp
+@@ -3537,7 +3488,6 @@ impl Game {
+                             foreign_defending_districts: cached.foreign_defending_districts.clone(),
+                             unseen_major_borders: cached.unseen_major_borders.clone(),
+                             closed_borders: cached.closed_borders.clone(),
+-                            view_tiles_delta: None,
+                             max_fallout_until: cached.max_fallout_until,
+                         })
+                     } else if base_matches {
+@@ -3601,7 +3551,7 @@ impl Game {
+         }
+ 
+         let FreshRedactedViewTiles {
+-            mut res,
++            res,
+             unseen_border_cids,
+             unseen_border_tiles,
+             redacted,
+@@ -3628,45 +3578,6 @@ impl Game {
+             if cache.view_tiles.len() <= pid {
+                 cache.view_tiles.resize_with(pid + 1, || None);
+             }
+-            // Diff against the previous cached view tiles (when compatible) so
+-            // `sync_view_modeled_tiles` keeps unchanged own/rival modeled entries
+-            // across fresh tile rebuilds (e.g. newly remembered cities or techs).
+-            if let Some(prev_cached) = cache.view_tiles[pid].as_ref() {
+-                if prev_cached.rules_ptr == rules_ptr
+-                    && prev_cached.view_tiles.len() == view.map.tiles.len()
+-                {
+-                    let tf_table = TerrainFlagsTable::get(&self.rules);
+-                    let old_slice = prev_cached.view_tiles.values().as_slice();
+-                    let new_slice = view.map.tiles.values().as_slice();
+-                    let prev_chain = prev_cached.view_tiles.write_chain();
+-                    let has_routes = !view.routes.is_empty();
+-                    let mut entries = Vec::new();
+-                    let mut force_global = false;
+-                    let mut too_many = false;
+-                    for (old_t, new_t) in old_slice.iter().zip(new_slice.iter()) {
+-                        if old_t.same_contents(new_t) || old_t.paying_key() == new_t.paying_key() {
+-                            continue;
+-                        }
+-                        if entries.len() >= 512 {
+-                            too_many = true;
+-                            break;
+-                        }
+-                        if Self::tile_change_is_view_global(old_t, new_t, tf_table, has_routes) {
+-                            force_global = true;
+-                            break;
+-                        }
+-                        let old_flags = Self::tile_old_delta_flags(old_t, tf_table);
+-                        entries.push((new_t.pos, old_t.owner_city, old_flags));
+-                    }
+-                    if !too_many {
+-                        res.view_tiles_delta = Some(ViewTilesDelta {
+-                            prev_chain,
+-                            entries,
+-                            force_global_reset: force_global,
+-                        });
+-                    }
+-                }
+-            }
+             cache.view_tiles[pid] = Some(CachedViewTiles {
+                 rules_ptr,
+                 src_write_chain,
+@@ -3700,51 +3611,6 @@ impl Game {
+         res
+     }
+ 
+-    #[inline]
+-    fn tile_old_delta_flags(tile: &Tile, tf_table: &TerrainFlagsTable) -> u8 {
+-        let mut flags = 0u8;
+-        if let Some(r) = tile.resource {
+-            flags |= VIEW_DELTA_OLD_ANY_RESOURCE;
+-            if tf_table
+-                .resource_non_bonus
+-                .get(r.id() as usize)
+-                .copied()
+-                .unwrap_or(false)
+-            {
+-                flags |= VIEW_DELTA_OLD_NON_BONUS;
+-            }
+-        }
+-        flags
+-    }
+-
+-    #[inline]
+-    fn tile_change_is_view_global(
+-        old_t: &Tile,
+-        new_t: &Tile,
+-        tf_table: &TerrainFlagsTable,
+-        has_routes: bool,
+-    ) -> bool {
+-        let feitoria = crate::name!("feitoria");
+-        if old_t.submerged != new_t.submerged
+-            || (old_t.improvement == Some(feitoria)) != (new_t.improvement == Some(feitoria))
+-        {
+-            return true;
+-        }
+-        if has_routes && old_t.feature != new_t.feature {
+-            let old_imp = old_t.feature.is_some_and(|f| {
+-                tf_table
+-                    .impassable_feature
+-                    .get(f.id() as usize)
+-                    .copied()
+-                    .unwrap_or(false)
+-            });
+-            if old_imp {
+-                return true;
+-            }
+-        }
+-        false
+-    }
+-
+     #[inline(never)]
+     #[allow(clippy::too_many_arguments)]
+     fn try_delta_patch_view_tiles(
+@@ -3780,10 +3646,6 @@ impl Game {
+         let spaceport = view_names.spaceport;
+         let encampment = view_names.encampment;
+         let tf_table = TerrainFlagsTable::get(&self.rules);
+-        let prev_view_chain = cached.view_tiles.write_chain();
+-        let has_routes = !view.routes.is_empty();
+-        let mut delta_entries: Vec<(Pos, Option<u32>, u8)> = Vec::new();
+-        let mut delta_force_global = false;
+         let mut pending_border_cids: Vec<(u32, Option<usize>)> = Vec::new();
+         let mut pending_border_tiles: Vec<(usize, Pos, Option<usize>)> = Vec::new();
+         let mut pending_major_borders: Vec<(usize, Pos, bool)> = Vec::new();
+@@ -4017,7 +3879,8 @@ impl Game {
+                     if want_closed_border != had_closed {
+                         pending_closed_borders.push((idx, pos, want_closed_border));
+                     }
+-                    let same = new_tile.same_contents(prev);
++                    // A Stadium that pays the Rinks beside it changes nothing on its tile.
++                    let same = new_tile.same_contents(prev) && !self.tells_a_rink(&new_tile);
+                     let another_city =
+                         city_changed(prev.owner_city) || city_changed(new_tile.owner_city);
+                     if same && !another_city {
+@@ -4071,15 +3934,6 @@ impl Game {
+                     if patches.len() >= 256 || cached.view_tiles.index_of(pos) != Some(idx) {
+                         return false;
+                     }
+-                    if !delta_force_global
+-                        && Self::tile_change_is_view_global(prev, &new_tile, tf_table, has_routes)
+-                    {
+-                        delta_force_global = true;
+-                    }
+-                    if prev.paying_key() != new_tile.paying_key() {
+-                        let old_flags = Self::tile_old_delta_flags(prev, tf_table);
+-                        delta_entries.push((pos, prev.owner_city, old_flags));
+-                    }
+                     let flipped_from_unknown = prev_unknown && !now_unknown;
+                     let mut pflags = 0u8;
+                     if flipped_from_unknown {
+@@ -4317,11 +4171,6 @@ impl Game {
+             foreign_defending_districts: cached.foreign_defending_districts.clone(),
+             unseen_major_borders: cached.unseen_major_borders.clone(),
+             closed_borders: cached.closed_borders.clone(),
+-            view_tiles_delta: Some(ViewTilesDelta {
+-                prev_chain: prev_view_chain,
+-                entries: delta_entries,
+-                force_global_reset: delta_force_global,
+-            }),
+             max_fallout_until: cached.max_fallout_until,
+         })
+     }
+@@ -4503,7 +4352,6 @@ impl Game {
+                 foreign_defending_districts,
+                 unseen_major_borders,
+                 closed_borders,
+-                view_tiles_delta: None,
+                 max_fallout_until,
+             },
+             unseen_border_cids,
+@@ -4518,318 +4366,6 @@ impl Game {
+         }
+     }
+ 
+-    fn sync_view_modeled_tiles(
+-        &self,
+-        view: &Game,
+-        pid: usize,
+-        rules_ptr: usize,
+-        need_route_walk: bool,
+-        view_tiles_delta: Option<&ViewTilesDelta>,
+-    ) {
+-        let cur_chain = view.map.tiles.write_chain();
+-        let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
+-        let cache = &mut *cache_guard;
+-        if cache.view_modeled.len() <= pid {
+-            cache.view_modeled.resize_with(pid + 1, || None);
+-        }
+-        let slot = cache.view_modeled[pid].get_or_insert_with(CachedViewModeled::default);
+-        let reset_all = |slot: &mut CachedViewModeled, cur_chain: u64| {
+-            slot.rivals.clear();
+-            slot.last_view_tiles_chain = cur_chain;
+-        };
+-        if slot.rules_ptr != rules_ptr {
+-            slot.rules_ptr = rules_ptr;
+-            return reset_all(slot, cur_chain);
+-        }
+-        if slot.last_view_tiles_chain == cur_chain {
+-            return;
+-        }
+-        let single_writes_opt: Option<&[(u64, u64, Option<Pos>)]>;
+-        let delta_entries_opt: Option<&[(Pos, Option<u32>, u8)]>;
+-        if let Some(delta) = view_tiles_delta.filter(|d| d.prev_chain == slot.last_view_tiles_chain)
+-        {
+-            if delta.force_global_reset {
+-                return reset_all(slot, cur_chain);
+-            }
+-            delta_entries_opt = Some(delta.entries.as_slice());
+-            single_writes_opt = None;
+-        } else if let Some(w) = view
+-            .map
+-            .tiles
+-            .single_writes_since_chain(slot.last_view_tiles_chain)
+-            .filter(|w| w.iter().all(|&(_, _, p)| p.is_some()))
+-        {
+-            delta_entries_opt = None;
+-            single_writes_opt = Some(w);
+-        } else {
+-            return reset_all(slot, cur_chain);
+-        }
+-        slot.last_view_tiles_chain = cur_chain;
+-        let tf_table = TerrainFlagsTable::get(&view.rules);
+-        let view_names = ViewNames::get();
+-        let feitoria = view_names.feitoria;
+-        let national_park = view_names.national_park;
+-        let monopolies_mode = !view.game_modes.is_empty() && view.game_mode("monopolies");
+-        let mut any_rival = slot.rivals.iter().any(Option::is_some);
+-        let written_len = delta_entries_opt
+-            .map(<[(Pos, Option<u32>, u8)]>::len)
+-            .unwrap_or_else(|| single_writes_opt.map_or(0, <[(u64, u64, Option<Pos>)]>::len));
+-        for wi in 0..written_len {
+-            let (pos, old_owner_city, old_flags) = if let Some(s) = delta_entries_opt {
+-                s[wi]
+-            } else {
+-                (single_writes_opt.unwrap()[wi].2.unwrap(), None, 0u8)
+-            };
+-            let Some(tile) = view.map.get(pos) else {
+-                return reset_all(slot, cur_chain);
+-            };
+-            let owner_city_obj = tile.owner_city.and_then(|cid| view.cities.get(&cid));
+-            let old_owner_city_obj = old_owner_city
+-                .filter(|&ocid| Some(ocid) != tile.owner_city)
+-                .and_then(|cid| view.cities.get(&cid));
+-            let minor_owner =
+-                owner_city_obj.and_then(|c| view.players[c.owner].is_minor.then_some(c.owner));
+-            let old_minor_owner =
+-                old_owner_city_obj.and_then(|c| view.players[c.owner].is_minor.then_some(c.owner));
+-            let non_bonus_resource = tile.resource.is_some_and(|r| {
+-                tf_table
+-                    .resource_non_bonus
+-                    .get(r.id() as usize)
+-                    .copied()
+-                    .unwrap_or(false)
+-            });
+-            let any_non_bonus = non_bonus_resource || (old_flags & VIEW_DELTA_OLD_NON_BONUS) != 0;
+-            let any_resource =
+-                tile.resource.is_some() || (old_flags & VIEW_DELTA_OLD_ANY_RESOURCE) != 0;
+-            let is_national_park = tile.improvement == Some(national_park);
+-            // Distant impassable terrain/features only have non-local impact via
+-            // the way a new route would take, asked for only when `need_route_walk`
+-            // is true.
+-            let global_impact = tile.submerged
+-                || tile.improvement == Some(feitoria)
+-                || (is_national_park && owner_city_obj.is_none())
+-                || (monopolies_mode && any_non_bonus)
+-                || (need_route_walk
+-                    && (tile.feature.is_some_and(|f| {
+-                        tf_table
+-                            .impassable_feature
+-                            .get(f.id() as usize)
+-                            .copied()
+-                            .unwrap_or(false)
+-                    }) || (tf_table
+-                        .terrain_flags
+-                        .get(tile.terrain.id() as usize)
+-                        .copied()
+-                        .unwrap_or(0)
+-                        & VIEW_T_PASSABLE)
+-                        == 0));
+-            if global_impact {
+-                return reset_all(slot, cur_chain);
+-            }
+-            let minor_suz = minor_owner.and_then(|m| view.suzerain_of(m));
+-            let old_minor_suz = old_minor_owner.and_then(|m| view.suzerain_of(m));
+-            if any_rival {
+-                for city in [owner_city_obj, old_owner_city_obj].into_iter().flatten() {
+-                    if city.owner != pid {
+-                        if let Some(entry) = slot.rivals.get_mut(city.owner) {
+-                            *entry = None;
+-                        }
+-                    }
+-                }
+-                if any_resource {
+-                    for suz in [minor_suz, old_minor_suz].into_iter().flatten() {
+-                        if suz != pid {
+-                            if let Some(entry) = slot.rivals.get_mut(suz) {
+-                                *entry = None;
+-                            }
+-                        }
+-                    }
+-                }
+-                if any_non_bonus && !view.active_trade_deals.is_empty() {
+-                    for deal in &view.active_trade_deals {
+-                        if deal.ends > view.turn {
+-                            let counterparty = if deal.from == pid { deal.to } else { deal.from };
+-                            if let Some(entry) = slot.rivals.get_mut(counterparty) {
+-                                *entry = None;
+-                            }
+-                        }
+-                    }
+-                }
+-                // What stands or grows beside a rival's land pays it too.
+-                let beside = view.map.tiles.index_of(pos);
+-                let beside = beside.map(|index| view.map.neighbor_indices(index));
+-                for &at in beside.iter().flat_map(|beside| beside.as_slice()) {
+-                    let city = view.map.tiles.values().as_slice()[at as usize].owner_city;
+-                    let owner = city.and_then(|city| view.cities.owner_of(city));
+-                    if let Some(entry) = owner.and_then(|owner| slot.rivals.get_mut(owner)) {
+-                        *entry = None;
+-                    }
+-                }
+-                any_rival = slot.rivals.iter().any(Option::is_some);
+-            }
+-            if !any_rival {
+-                break;
+-            }
+-        }
+-    }
+-
+-    fn hash_view_public_city(view: &Game, h: &mut StampMix, c: &City, need_follower_counts: bool) {
+-        h.u64(u64::from(c.id));
+-        h.usize(c.owner);
+-        h.pos(c.pos);
+-        h.u64(c.pop as i64 as u64);
+-        h.bool(c.is_capital);
+-        h.u64(c.palace_key());
+-        h.usize(c.original_owner);
+-        h.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
+-        h.bool(c.encampment_pillaged);
+-        h.bool(c.center_pillaged);
+-        h.usize(c.districts.len());
+-        for &(d, ref positions) in &c.districts.0 {
+-            for &dpos in positions {
+-                h.u64(u64::from(d.id()));
+-                h.pos(dpos);
+-            }
+-        }
+-        h.usize(c.defending_districts.len());
+-        for d in &c.defending_districts {
+-            h.u64(u64::from(d.kind.id()));
+-            h.pos(d.pos);
+-            h.bool(d.pillaged);
+-        }
+-        if need_follower_counts {
+-            h.u64(c.atheist_pressure.to_bits());
+-            h.usize(c.pressure.len());
+-            for (rel, amt) in &c.pressure {
+-                h.bytes(rel.as_bytes());
+-                h.u64(amt.to_bits());
+-            }
+-        } else if let Some(rel) = view.city_religion(c) {
+-            h.bytes(rel.as_bytes());
+-        } else {
+-            h.u64(0);
+-        }
+-        // As in `public_city_rates_cities_stamp`.
+-        if view.gains_every_follower_belief(c.owner) {
+-            for religion in view.religions_followed_in(c) {
+-                h.bytes(religion.as_bytes());
+-            }
+-        }
+-    }
+-
+-    #[allow(clippy::too_many_arguments)]
+-    fn view_rival_modeled_stamp(
+-        view: &Game,
+-        pid: usize,
+-        other: usize,
+-        global_stamp: u64,
+-        view_suzerains_stamp: u64,
+-        own_rates_stamp: Option<u64>,
+-        rctx: &ViewRivalStampCtx,
+-        need_follower_counts: bool,
+-    ) -> u64 {
+-        let mut h = StampMix::new(global_stamp);
+-        h.usize(other);
+-        h.u64(view_suzerains_stamp);
+-        let handicap_hash = if !view.seat_cheat_levels.is_empty() {
+-            Self::hash_yields(view.handicap_yield_pct(other))
+-        } else if !view.takes_handicap(other) || view.is_human_seat(other) {
+-            0u64
+-        } else {
+-            match rctx.default_ai_handicap_hash.get() {
+-                Some(cached) => cached,
+-                None => {
+-                    let computed = Self::hash_yields(view.handicap_yield_pct(other));
+-                    rctx.default_ai_handicap_hash.set(Some(computed));
+-                    computed
+-                }
+-            }
+-        };
+-        h.u64(handicap_hash);
+-        let p = &view.players[other];
+-        h.bytes(p.civ.as_bytes());
+-        h.bool(p.alive);
+-        h.bool(p.is_minor);
+-        h.bool(p.is_barbarian);
+-        h.bool(p.is_free_city);
+-        h.u64(p.team.map_or(u64::MAX, |t| t as u64));
+-        if let Some(gov) = p.government.as_deref() {
+-            h.bytes(gov.as_bytes());
+-        } else {
+-            h.u64(0);
+-        }
+-        h.bytes(p.age.as_bytes());
+-        if let Some(pan) = p.pantheon.as_deref() {
+-            h.bytes(pan.as_bytes());
+-        } else {
+-            h.u64(0);
+-        }
+-        if let Some(rel) = p.religion.as_deref() {
+-            h.bytes(rel.as_bytes());
+-        } else {
+-            h.u64(0);
+-        }
+-        h.usize(p.religion_beliefs.len());
+-        for &b in &p.religion_beliefs {
+-            h.u64(u64::from(b.id()));
+-        }
+-        // What borrowed beliefs pay follows the majority of the day.
+-        h.usize(p.borrowed_beliefs.len());
+-        if !p.borrowed_beliefs.is_empty() {
+-            for &b in &p.borrowed_beliefs {
+-                h.u64(u64::from(b.id()));
+-            }
+-            let faith = view.majority_religion_of(other).unwrap_or_default();
+-            h.bytes(faith.as_bytes());
+-        }
+-        h.usize(p.envoys.len());
+-        for &(m, cnt) in &p.envoys {
+-            h.usize(m);
+-            h.u64(cnt as u64);
+-        }
+-        let mut allied_or_routed_with_pid = rctx.routed_with_pid[other];
+-        if let Some(al) = p.alliances.get(&pid) {
+-            let active = al.ends > view.turn;
+-            h.bytes(al.kind.as_bytes());
+-            h.u64(al.level as i64 as u64);
+-            h.bool(active);
+-            if active {
+-                allied_or_routed_with_pid = true;
+-            }
+-        } else {
+-            h.u64(0);
+-        }
+-        let suzerain = if p.is_city_state() {
+-            rctx.suzerain_of_minor[other]
+-        } else {
+-            None
+-        };
+-        h.u64(suzerain.map_or(u64::MAX, |s| s as u64));
+-        h.u64(rctx.at_war_stamp[other].finish());
+-        if let Some(s) = suzerain {
+-            h.u64(rctx.at_war_stamp[s].finish());
+-            view.hash_a_suzerains_sight(&mut h, s);
+-        }
+-        h.u64(rctx.deals_stamp[other].finish());
+-        h.u64(rctx.routes_stamp[other].finish());
+-        if allied_or_routed_with_pid {
+-            h.u64(own_rates_stamp.unwrap_or(u64::MAX));
+-            if own_rates_stamp.is_none() {
+-                h.u64(view.players.seat_epoch(pid).unwrap_or(u64::MAX));
+-                h.u64(view.cities.generation());
+-            }
+-        }
+-        view.cities.with_ids_for_owner(other, |cids| {
+-            h.usize(cids.len());
+-            for &cid in cids {
+-                let c = &view.cities[&cid];
+-                Self::hash_view_public_city(view, &mut h, c, need_follower_counts);
+-                h.bool(view.garrison_formation(c).is_some());
+-            }
+-        });
+-        h.finish()
+-    }
+-
+     #[inline(never)]
+     #[allow(clippy::too_many_arguments)]
+     fn compute_or_reuse_view_modeled(
+@@ -4843,13 +4379,10 @@ impl Game {
+         any_hidden_unit_on_own_tile: bool,
+         met_others: &[usize],
+         has_view_city: &[bool],
+-        met_minors: &[usize],
+         carry_yields: bool,
+-        rates_ctx: Option<&ViewRatesContext>,
+-        own_resolved_stamps: Option<OwnerRatesStamp>,
+-        view_tiles_delta: Option<&ViewTilesDelta>,
++        keeps_rates: bool,
+     ) -> ViewModeledSweep {
+-        let Some(ctx) = rates_ctx else {
++        if !keeps_rates {
+             let _memo = view.query_memo();
+             let own: Vec<(u32, crate::rules::Yields)> = own_cities
+                 .iter()
+@@ -4868,19 +4401,12 @@ impl Game {
+                 })
+                 .collect();
+             return (own, others);
+-        };
++        }
+ 
+-        let rules_ptr = Arc::as_ptr(&self.rules) as usize;
+         let need_route_walk = !view.routes.is_empty() && {
+             let tp = view.trading_post_route_ctx(pid);
+             tp.free_own_posts || tp.has_foreign_posts
+         };
+-        self.sync_view_modeled_tiles(view, pid, rules_ptr, need_route_walk, view_tiles_delta);
+-
+-        let mut rctx = VIEW_RIVAL_STAMP_CTX.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+-        let view_suzerains_stamp = rctx.populate(view, met_minors);
+-
+-        // 1. Own modeled yields on `view`
+         let mut known: Vec<Option<crate::rules::Yields>> = vec![None; own_cities.len()];
+         let modeled_own: Vec<(u32, crate::rules::Yields)> = {
+             let _memo = view.query_memo();
+@@ -4908,182 +4434,97 @@ impl Game {
+         };
+         self.audit_own_yields(view, pid, &modeled_own, carry_yields);
+ 
+-        // 2. Rival modeled yields on `view`
+-        let own_player_stamp = own_resolved_stamps.map(|s| s.player_stamp);
+-        let mut modeled_others: Vec<(usize, (f64, f64))> = Vec::with_capacity(met_others.len());
+-        let mut missed_rivals: Vec<(usize, usize, u64)> = Vec::new();
+-        for &other in met_others {
+-            if !has_view_city[other] {
+-                let rate = if view.founder_belief_has_science_or_culture(other) {
++        let modeled_others =
++            self.model_rivals_on(view, pid, met_others, has_view_city, carry_yields);
++        (modeled_own, modeled_others)
++    }
++
++    /// The Science and Culture of each of `rivals` by what `view`, which is `pid`'s, shows of
++    /// its cities. What they made on the view before this one is used again, city by city,
++    /// wherever nothing that they are paid for has changed: the way the board keeps the rates
++    /// of them all (`Game::public_science_and_culture_cached`).
++    #[inline(never)]
++    fn model_rivals_on(
++        &self,
++        view: &Game,
++        pid: usize,
++        rivals: &[usize],
++        has_view_city: &[bool],
++        carry_yields: bool,
++    ) -> Vec<(usize, (f64, f64))> {
++        let rules_ptr = Arc::as_ptr(&self.rules) as usize;
++        let kept = {
++            let mut cache = self.query_memo.public_city_rates.borrow_mut();
++            if cache.view_modeled.len() <= pid {
++                cache.view_modeled.resize_with(pid + 1, || None);
++            }
++            cache.view_modeled[pid].take()
++        };
++        let mut kept = (kept.filter(|kept| kept.rules_ptr == rules_ptr)).unwrap_or_default();
++        kept.rules_ptr = rules_ptr;
++
++        let _memo = view.query_memo();
++        view.bring_land_up_to_date(&mut kept.land);
++        let on_view = &view.query_memo.public_city_rates;
++        *on_view.borrow_mut() = PublicCityRatesCache {
++            initialized: true,
++            rules_ptr: Arc::as_ptr(&view.rules) as usize,
++            look: view.players.epoch(),
++            land: kept.land,
++            entries: kept.entries,
++            ..PublicCityRatesCache::default()
++        };
++        let rates = LentRates::of(view);
++        let modeled: Vec<(usize, (f64, f64))> = (rivals.iter())
++            .map(|&other| {
++                let rate = if has_view_city[other] {
++                    view.public_science_and_culture_cached(other, &rates)
++                } else if view.founder_belief_has_science_or_culture(other) {
+                     let extras = view.founder_belief_yields(other);
+                     view.with_empire_percent(other, extras.science, extras.culture)
+                 } else {
+                     (0.0, 0.0)
+                 };
+-                modeled_others.push((other, rate));
+-                continue;
+-            }
+-            let r_stamp = Self::view_rival_modeled_stamp(
+-                view,
+-                pid,
+-                other,
+-                ctx.global_stamp,
+-                view_suzerains_stamp,
+-                own_player_stamp,
+-                &rctx,
+-                ctx.need_follower_counts(view, other),
+-            );
+-            let r_hit = {
+-                let cache = self.query_memo.public_city_rates.borrow();
+-                cache
+-                    .view_modeled
+-                    .get(pid)
+-                    .and_then(Option::as_ref)
+-                    .and_then(|vm| vm.rivals.get(other))
+-                    .and_then(Option::as_ref)
+-                    .filter(|e| {
+-                        e.rules_ptr == rules_ptr
+-                            && e.stamp == r_stamp
+-                            && (!carry_yields || e.has_kept)
+-                    })
+-                    .map(|e| {
+-                        // Rivals in `view` have empty `policies`/`attached_modifiers`,
+-                        // so `player_income_yields` can only be non-zero for
+-                        // Science/Culture when `other` has a founder belief paying
+-                        // Science or Culture, or is Kupe with no city in sight.
+-                        let rate = if view.founder_belief_has_science_or_culture(other) {
+-                            let extras = view.founder_belief_yields(other);
+-                            let voyage = view.kupes_voyage_yield(other);
+-                            let mut science = extras.science + voyage;
+-                            let mut culture = extras.culture + voyage;
+-                            for &(s, c) in &e.city_rates {
+-                                science += s;
+-                                culture += c;
+-                            }
+-                            view.with_empire_percent(other, science, culture)
+-                        } else {
+-                            e.rate
+-                        };
+-                        if carry_yields {
+-                            view.query_memo
+-                                .kept_answer_for_epoch(view.map.tiles.epoch());
+-                            let mut rv = view.query_memo.rival_yields.borrow_mut();
+-                            for &(cid, y) in &e.kept_yields {
+-                                rv.yields.insert(cid, y);
+-                            }
+-                            for (cid, p) in &e.kept_plans {
+-                                rv.plans.insert(*cid, p.clone());
+-                            }
+-                            if let Some(lux) = e.kept_lux.as_ref() {
+-                                rv.luxuries.insert(other, lux.clone());
+-                            }
+-                        }
+-                        rate
+-                    })
+-            };
+-            if let Some(rate) = r_hit {
+-                if public_rate_audit_enabled() {
+-                    let mut check = view.clone();
+-                    if carry_yields {
+-                        check.keep_rival_yields(true);
+-                    }
+-                    let fresh = check.public_science_and_culture(other);
+-                    assert_eq!(
+-                        (rate.0.to_bits(), rate.1.to_bits()),
+-                        (fresh.0.to_bits(), fresh.1.to_bits()),
+-                        "CIVVIS_PUBLIC_RATE_AUDIT view modeled_other mismatch on turn {} seat {} rival {}: cached={:?} fresh={:?}",
+-                        self.turn,
+-                        pid,
+-                        other,
+-                        rate,
+-                        fresh
+-                    );
++                (other, rate)
++            })
++            .collect();
++        drop(rates);
++        let PublicCityRatesCache { land, entries, .. } = on_view.take();
++        (kept.land, kept.entries) = (land, entries);
++        if carry_yields {
++            let shown = rivals.iter().filter(|&&other| has_view_city[other]);
++            for &other in shown {
++                if let Some(Some(entry)) = kept.entries.get(other) {
++                    view.keep_a_rivals_cities(other, entry, &mut kept.plans);
+                 }
+-                modeled_others.push((other, rate));
+-            } else {
+-                let out_idx = modeled_others.len();
+-                modeled_others.push((other, (0.0, 0.0)));
+-                missed_rivals.push((out_idx, other, r_stamp));
+             }
+         }
++        self.query_memo.public_city_rates.borrow_mut().view_modeled[pid] = Some(kept);
++        modeled
++    }
+ 
+-        let mut rivals_to_store: Vec<(usize, CachedViewRivalModeled)> = Vec::new();
+-        if !missed_rivals.is_empty() {
+-            let _memo = view.query_memo();
+-            for (out_idx, other, r_stamp) in missed_rivals {
+-                let (rate, city_rates) = if view.founder_belief_has_science_or_culture(other) {
+-                    let extras = view.founder_belief_yields(other);
+-                    let (mut science, mut culture) = (extras.science, extras.culture);
+-                    let mut city_rates: Vec<(f64, f64)> = Vec::new();
+-                    for cid in view.player_city_ids(other) {
+-                        let yields = view.city_yields(cid);
+-                        city_rates.push((yields.science, yields.culture));
+-                        science += yields.science;
+-                        culture += yields.culture;
+-                    }
+-                    let rate = view.with_empire_percent(other, science, culture);
+-                    (rate, city_rates)
+-                } else {
+-                    (view.public_science_and_culture(other), Vec::new())
+-                };
+-                modeled_others[out_idx].1 = rate;
+-                let (kept_yields, kept_plans, kept_lux, has_kept) = if carry_yields {
+-                    let rv = view.query_memo.rival_yields.borrow();
+-                    let mut ky = Vec::new();
+-                    let mut kp = Vec::new();
+-                    view.cities.with_ids_for_owner(other, |cids| {
+-                        for &cid in cids {
+-                            if let Some(&y) = rv.yields.get(&cid) {
+-                                ky.push((cid, y));
+-                            }
+-                            if let Some(p) = rv.plans.get(&cid) {
+-                                kp.push((cid, p.clone()));
+-                            }
+-                        }
+-                    });
+-                    let kl = rv.luxuries.get(&other).cloned();
+-                    (ky, kp, kl, true)
+-                } else {
+-                    (Vec::new(), Vec::new(), None, false)
+-                };
+-                rivals_to_store.push((
+-                    other,
+-                    CachedViewRivalModeled {
+-                        rules_ptr,
+-                        stamp: r_stamp,
+-                        rate,
+-                        city_rates,
+-                        kept_yields,
+-                        kept_plans,
+-                        kept_lux,
+-                        has_kept,
+-                    },
+-                ));
++    /// Leaves with this view what was kept of `rival`'s cities, for the questions to come,
++    /// and with `plans` the jobs that had to be worked out anew.
++    fn keep_a_rivals_cities(
++        &self,
++        rival: usize,
++        entry: &PublicCityRatesEntry,
++        plans: &mut BTreeMap<u32, KeptRivalPlan>,
++    ) {
++        (self.query_memo).kept_answer_for_epoch(self.map.tiles.epoch());
++        let mut held = self.query_memo.rival_yields.borrow_mut();
++        for &(cid, signature, dealt, yields) in &entry.per_city {
++            held.yields.insert(cid, yields);
++            let under = (entry.stamps.shared_empire_stamp, signature, dealt);
++            if let Some(plan) = held.plans.get(&cid).cloned() {
++                plans.insert(cid, KeptRivalPlan { under, plan });
++            } else if let Some(kept) = plans.get(&cid).filter(|kept| kept.under == under) {
++                held.plans.insert(cid, kept.plan.clone());
+             }
+         }
+-
+-        VIEW_RIVAL_STAMP_CTX.with(|cell| {
+-            *cell.borrow_mut() = rctx;
+-        });
+-
+-        if !rivals_to_store.is_empty() {
+-            let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
+-            let cache = &mut *cache_guard;
+-            if cache.view_modeled.len() <= pid {
+-                cache.view_modeled.resize_with(pid + 1, || None);
+-            }
+-            let vm = cache.view_modeled[pid].get_or_insert_with(CachedViewModeled::default);
+-            vm.rules_ptr = rules_ptr;
+-            vm.last_view_tiles_chain = view.map.tiles.write_chain();
+-            for (other, entry) in rivals_to_store {
+-                if vm.rivals.len() <= other {
+-                    vm.rivals.resize_with(other + 1, || None);
+-                }
+-                vm.rivals[other] = Some(entry);
+-            }
++        if let Some((_, split)) = &entry.amenities {
++            held.luxuries.insert(rival, split.clone());
+         }
+-
+-        (modeled_own, modeled_others)
+     }
+ 
+     /// Domain-specific exploration priors, derived only from known terrain.
+diff --git a/src/game/player_view/decision_view.rs b/src/game/player_view/decision_view.rs
+index ca7cdbe2aa..be7767063d 100644
+--- a/src/game/player_view/decision_view.rs
++++ b/src/game/player_view/decision_view.rs
+@@ -53,7 +53,6 @@ struct OwnCities {
+     /// What working the yields out left behind, for the view to take over.
+     kept: Option<(KeptDerivations, u64)>,
+     luxuries: Option<BTreeMap<u32, i64>>,
+-    stamps: Option<OwnerRatesStamp>,
+ }
+ 
+ /// What a player's strategic income depends on.
+@@ -222,11 +221,8 @@ impl Game {
+             hidden_unit_at_home,
+             &rated,
+             &has_view_city,
+-            &met_minors,
+             carry_yields,
+-            rates.as_deref(),
+-            own.stamps,
+-            tiles.view_tiles_delta.as_ref(),
++            rates.is_some(),
+         );
+         let readings: Vec<(f64, f64)> = (rated.iter())
+             .map(|&other| match rates.as_deref() {
+@@ -425,7 +421,6 @@ impl Game {
+             loyalty,
+             kept,
+             luxuries,
+-            stamps,
+         }
+     }
+ 
