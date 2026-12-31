@@ -485,7 +485,12 @@ function showOrders(s) {
 }
 
 // Whose turn is on camera, what it plays for and why. The reasons are its own log's.
-const GOALS = {Science: '#69c8ff', Culture: '#d59bff', Religion: '#f3f0d8', Conquest: '#ff8880', Diplomacy: '#80eabe', Score: '#ffe07a'};
+const GOALS = {Science: '#69c8ff', Culture: '#d59bff', Religion: '#f3f0d8', Domination: '#ff8880', Diplomacy: '#80eabe', Score: '#ffe07a'};
+function planLabel(m) {
+  if (!m.goal) return '';
+  const before = m.previousGoal ? `${esc(m.previousGoal)} →` : 'PLAYS FOR';
+  return `<em>${before}<i>${esc(m.goal)}</i></em>`;
+}
 function mind(s) {
   const m = s.mind, box = $('mind');
   if (!m) { box.innerHTML = '<div class="l"><span>The first turn is about to start</span></div>'; return; }
@@ -497,7 +502,7 @@ function mind(s) {
   }
   const r = s.rows.find(row => row.id === m.seat);
   box.style.setProperty('--tone', GOALS[m.goal] || '');
-  box.innerHTML = `<div class="l"><div>${r ? chip(r) : ''}<span>${esc(m.handle)}</span></div>` + (m.goal ? `<em>PLAYS FOR<i>${esc(m.goal)}</i></em>` : '') + '</div>' +
+  box.innerHTML = `<div class="l"><div>${r ? chip(r) : ''}<span>${esc(m.handle)}</span></div>${planLabel(m)}</div>` +
     m.lines.map(([label, text]) => `<p><i>${esc(label)}</i><span>${esc(text)}</span></p>`).join('');
   for (const line of box.querySelectorAll('p span')) fit(line, 15.5, 13);
 }
