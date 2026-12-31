@@ -484,17 +484,23 @@
         const hasBonusRows = board.rows.some((r) => r.cheat > 0 && columns.some((key) => rated(r, key)));
         cheatHint.hidden = !state.fair || state.cheat || !hasBonusRows;
         if (!cheatHint.hidden) {
+          const bonusAgents = state.play === "self"
+            && board.rows.some((r) => r.kind === "agent" && r.cheat > 0 && columns.some((key) => rated(r, key)));
           const bonusMods = state.play === "firaxis"
             ? board.rows.filter((r) => r.kind === "mod" && r.cheat > 0 && columns.some((key) => rated(r, key)))
             : [];
           const hasRhai = bonusMods.some((r) => /rhai/i.test(r.player || r.name || ""));
           showCheatBtn.title = state.play === "self"
-            ? "Include King\u2013Deity Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
+            ? bonusAgents
+              ? "Include King\u2013Deity CIVVIS strategies and Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
+              : "Include King\u2013Deity Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
             : hasRhai
               ? "Include King\u2013Deity Firaxis AI and bonus-adding AI mods like RomanHoliday\u2019s AI Rework (RHAI) alongside no-cheat CIVVIS rows in the table"
               : "Include King\u2013Deity Firaxis AI and bonus-adding AI mods alongside no-cheat CIVVIS rows in the table";
           showCheatBtn.textContent = state.play === "self"
-            ? "Compare with King–Deity Firaxis stand-ins (★+) →"
+            ? bonusAgents
+              ? "Compare with King–Deity CIVVIS & Firaxis stand-ins (★+) →"
+              : "Compare with King–Deity Firaxis stand-ins (★+) →"
             : hasRhai
               ? "Compare with King–Deity Firaxis AI & RHAI (★+) →"
               : bonusMods.length
