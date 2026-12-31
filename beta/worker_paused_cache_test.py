@@ -77,6 +77,25 @@ console.log(JSON.stringify({{ encoderNews, decoderNews, dataViewNews, r1, r2, r3
         self.assertEqual(out["mBytes"], 131072)
         self.assertEqual(out["p"], "boom")
 
+    def test_a_crash_without_a_message_says_where_the_engine_stopped(self):
+        """tools/engine_checks.mjs: an index past the end of a list says only `unreachable`."""
+        worker_src = read("worker.js")
+        start = worker_src.index("function stoppedAt(")
+        frames = [f"    at wasm://wasm/040af8da:wasm-function[{which}]:0x{which:x}" for which in range(15626, 15633)]
+        stacks = {
+            "chrome": "\n".join(["RuntimeError: unreachable", *frames, "    at request (worker.js:680:26)"]),
+            "safari": "<?>.wasm-function[7]@[wasm code]\nrequest@worker.js:680:26",
+            "refused": "Error: the engine has stopped\n    at request (worker.js:658:22)",
+            "none": None,
+        }
+        out = node(worker_src[start:worker_src.index("\n}\n", start) + 3]
+                   + f"const stacks = {json.dumps(stacks)};\n"
+                   "console.log(JSON.stringify(Object.fromEntries(Object.entries(stacks).map(([k, stack]) => [k, stoppedAt({ stack })]))));")
+        self.assertEqual(out["chrome"], " at " + ", ".join(f"wasm-function[{which}]:0x{which:x}" for which in range(15626, 15631)))
+        self.assertEqual(out["safari"], " at wasm-function[7]")
+        self.assertEqual((out["refused"], out["none"]), ("", ""))
+        self.assertIn("error: panic ? `${panic} (${reported})` : reported + stoppedAt(error),", worker_src)
+
     def test_shim_reuses_coders_and_caches_unchanged_paused_polls(self):
         src = read("shim.js")
         self.assertIn("const UTF8_ENCODER = new TextEncoder();", src)
