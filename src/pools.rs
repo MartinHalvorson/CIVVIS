@@ -12,8 +12,10 @@
 //! Here a block of up to [`LARGEST`] bytes is one pop from the list for its
 //! size and freeing it is one push. Lists are fed from slabs taken from the
 //! allocator underneath; a pooled block is never handed back to it, only
-//! reused, for its own size or cut up for a smaller one. Anything larger, or
-//! aligned past [`STEP`], goes to the allocator underneath as before.
+//! reused, for its own size or cut up for a smaller one. A block of up to
+//! [`LARGEST_SHELVED`] bytes comes from the allocator underneath, but once
+//! freed it waits on a shelf for the next one of about its size. Anything
+//! larger, or aligned past [`STEP`], goes to the allocator underneath as before.
 //!
 //! One thread only. The browser build has one, and that is the only place
 //! this is the global allocator (`lib.rs`); the type is not `Sync` anywhere
@@ -40,10 +42,28 @@ const POOLS: usize = LARGEST / STEP;
 /// slab in hand cannot fit the block.
 const SLAB: usize = if IN_LUA { 64 * 1024 } else { 256 * 1024 };
 
+/// The largest block that waits on a shelf. The engine wipes and fills tables of
+/// a few thousand bytes all through a turn, and what was left of `dlmalloc` was
+/// still 1% of a late turn (a profile of 2026-12-31). None in the mod, where a
+/// block that waits costs four times its size.
+const LARGEST_SHELVED: usize = if IN_LUA { LARGEST } else { 64 * 1024 };
+/// Four sizes for every doubling from [`LARGEST`]: a block is at most a quarter
+/// larger than what was asked for.
+const SHELVES: usize = 4 * (LARGEST_SHELVED / LARGEST).ilog2() as usize;
+/// The alignment of every block on a shelf: what `dlmalloc` gives without extra work.
+const SHELF_ALIGN: usize = 8;
+/// What may wait on all shelves together. More goes back to the allocator
+/// underneath, which can join it to its neighbours.
+const SHELF_ROOM: usize = 4 * 1024 * 1024;
+
 struct Lists {
     /// The first free block of each size; a free block's first word is the
     /// next one.
     free: [*mut u8; POOLS],
+    /// The same for the blocks on each shelf.
+    shelved: [*mut u8; SHELVES],
+    /// The bytes of all blocks on the shelves.
+    waiting: usize,
     /// The part of the newest slab nothing has been cut from yet.
     next: *mut u8,
     left: usize,
@@ -66,6 +86,8 @@ impl<A: GlobalAlloc> Pooled<A> {
         Pooled {
             lists: UnsafeCell::new(Lists {
                 free: [ptr::null_mut(); POOLS],
+                shelved: [ptr::null_mut(); SHELVES],
+                waiting: 0,
                 next: ptr::null_mut(),
                 left: 0,
             }),
@@ -78,6 +100,66 @@ impl<A: GlobalAlloc> Pooled<A> {
     fn pool(layout: Layout) -> Option<usize> {
         (layout.size() <= LARGEST && layout.align() <= STEP)
             .then(|| (layout.size().max(1) - 1) / STEP)
+    }
+
+    /// Which shelf serves this layout, which no pool does, if one does.
+    #[inline]
+    fn shelf(layout: Layout) -> Option<usize> {
+        let size = layout.size();
+        let fits = size > LARGEST && size <= LARGEST_SHELVED && layout.align() <= SHELF_ALIGN;
+        fits.then(|| {
+            let doubling = (size - 1).ilog2();
+            let quarter = ((size - 1) >> (doubling - 2)) & 3;
+            4 * (doubling - LARGEST.ilog2()) as usize + quarter
+        })
+    }
+
+    /// What every block of this shelf was asked for with.
+    #[inline]
+    fn on_shelf(shelf: usize) -> Layout {
+        let size = (5 + shelf % 4) << (LARGEST.ilog2() as usize - 2 + shelf / 4);
+        // SAFETY: a power of two, and far from overflowing.
+        unsafe { Layout::from_size_align_unchecked(size, SHELF_ALIGN) }
+    }
+
+    /// A block that waits on this shelf, or null.
+    #[inline]
+    unsafe fn off_shelf(&self, shelf: usize) -> *mut u8 {
+        let lists = &mut *self.lists.get();
+        let block = lists.shelved[shelf];
+        if !block.is_null() {
+            lists.shelved[shelf] = block.cast::<*mut u8>().read();
+            lists.waiting -= Self::on_shelf(shelf).size();
+        }
+        block
+    }
+
+    /// A block no pool serves.
+    #[inline(never)]
+    unsafe fn alloc_large(&self, layout: Layout) -> *mut u8 {
+        let Some(shelf) = Self::shelf(layout) else {
+            return self.under.alloc(layout);
+        };
+        let block = self.off_shelf(shelf);
+        if block.is_null() {
+            return self.under.alloc(Self::on_shelf(shelf));
+        }
+        block
+    }
+
+    #[inline(never)]
+    unsafe fn dealloc_large(&self, block: *mut u8, layout: Layout) {
+        let Some(shelf) = Self::shelf(layout) else {
+            return self.under.dealloc(block, layout);
+        };
+        let lists = &mut *self.lists.get();
+        let kept = Self::on_shelf(shelf);
+        if lists.waiting + kept.size() > SHELF_ROOM {
+            return self.under.dealloc(block, kept);
+        }
+        block.cast::<*mut u8>().write(lists.shelved[shelf]);
+        lists.shelved[shelf] = block;
+        lists.waiting += kept.size();
     }
 
     /// A new block of `size` bytes, a multiple of [`STEP`]. It is cut from the
@@ -119,13 +201,14 @@ impl<A: GlobalAlloc> Pooled<A> {
 // SAFETY: a pooled block is at least the size asked for, aligned to `STEP`
 // (slabs are, and every block is cut at a multiple of it), and on no list
 // while it is out. `dealloc` and `realloc` are told the layout the block was
-// made with, which names the list it belongs to. Everything else is passed
-// to `under` unchanged.
+// made with, which names the list it belongs to. A block for a shelf is asked
+// of `under`, and given back to it, with that shelf's one layout, which is at
+// least the size asked for. Everything else is passed to `under` unchanged.
 unsafe impl<A: GlobalAlloc> GlobalAlloc for Pooled<A> {
     #[inline]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let Some(pool) = Self::pool(layout) else {
-            return self.under.alloc(layout);
+            return self.alloc_large(layout);
         };
         let lists = &mut *self.lists.get();
         let block = lists.free[pool];
@@ -139,7 +222,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Pooled<A> {
     #[inline]
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         let Some(pool) = Self::pool(layout) else {
-            return self.under.dealloc(block, layout);
+            return self.dealloc_large(block, layout);
         };
         let lists = &mut *self.lists.get();
         block.cast::<*mut u8>().write(lists.free[pool]);
@@ -147,10 +230,19 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Pooled<A> {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        if Self::pool(layout).is_none() {
-            return self.under.alloc_zeroed(layout);
-        }
-        let block = self.alloc(layout);
+        let block = if Self::pool(layout).is_some() {
+            self.alloc(layout)
+        } else {
+            // Memory `under` has never given out is zero already, and it knows.
+            let Some(shelf) = Self::shelf(layout) else {
+                return self.under.alloc_zeroed(layout);
+            };
+            let block = self.off_shelf(shelf);
+            if block.is_null() {
+                return self.under.alloc_zeroed(Self::on_shelf(shelf));
+            }
+            block
+        };
         if !block.is_null() {
             // A block off a list holds whatever its last owner left.
             ptr::write_bytes(block, 0, layout.size());
@@ -160,20 +252,26 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Pooled<A> {
 
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         let wanted = Layout::from_size_align_unchecked(new_size, layout.align());
-        match (Self::pool(layout), Self::pool(wanted)) {
-            // Large stays large: the allocator underneath may grow it in place.
-            (None, None) => self.under.realloc(block, layout, new_size),
+        let stays = match (Self::pool(layout), Self::pool(wanted)) {
             // The block already is the size its new length rounds up to.
-            (Some(old), Some(new)) if old == new => block,
-            _ => {
-                let moved = self.alloc(wanted);
-                if !moved.is_null() {
-                    ptr::copy_nonoverlapping(block, moved, layout.size().min(new_size));
-                    self.dealloc(block, layout);
-                }
-                moved
-            }
+            (Some(old), Some(new)) => old == new,
+            (None, None) => match (Self::shelf(layout), Self::shelf(wanted)) {
+                (Some(old), Some(new)) => old == new,
+                // Large stays large: the allocator underneath may grow it in place.
+                (None, None) => return self.under.realloc(block, layout, new_size),
+                _ => false,
+            },
+            _ => false,
+        };
+        if stays {
+            return block;
         }
+        let moved = self.alloc(wanted);
+        if !moved.is_null() {
+            ptr::copy_nonoverlapping(block, moved, layout.size().min(new_size));
+            self.dealloc(block, layout);
+        }
+        moved
     }
 }
 
@@ -222,7 +320,9 @@ mod tests {
     #[test]
     fn blocks_out_at_once_never_share_a_byte() {
         let pools = Pooled::new(System);
-        let sizes = [1, 7, 16, 17, 100, 640, 2047, 2048, 2049, 5000];
+        let sizes = [
+            1, 7, 16, 17, 100, 640, 2047, 2048, 2049, 5000, 65_536, 65_537,
+        ];
         unsafe {
             let mut out: Vec<(*mut u8, usize, u8)> = Vec::new();
             // Enough of them to run through several slabs.
@@ -321,7 +421,7 @@ mod tests {
     fn a_zeroed_block_is_zero_whatever_was_there() {
         let pools = Pooled::new(System);
         unsafe {
-            for size in [24, 2048, 4096] {
+            for size in [24, 2048, 4096, 70_000] {
                 let block = pools.alloc(layout(size));
                 fill(block, size, 0xAB);
                 pools.dealloc(block, layout(size));
@@ -346,7 +446,9 @@ mod tests {
             let mut at = same;
             let mut size = 48;
             fill(at, size, 9);
-            for next in [49, 600, 2048, 2049, 70_000, 3000, 2048, 500, 16, 1] {
+            for next in [
+                49, 600, 2048, 2049, 2560, 5000, 70_000, 90_000, 3000, 2048, 500, 16, 1,
+            ] {
                 let moved = pools.realloc(at, layout(size), next);
                 assert!(!moved.is_null());
                 assert!(holds(moved, size.min(next), 9), "{size} to {next}");
@@ -376,6 +478,65 @@ mod tests {
             assert_eq!(grown as usize % 64, 0);
             assert!(holds(grown, 64, 3));
             pools.dealloc(grown, Layout::from_size_align(128, 64).unwrap());
+        }
+    }
+
+    #[test]
+    fn a_shelf_holds_what_is_a_quarter_larger_at_most() {
+        let shelf = |size| Pooled::<System>::shelf(layout(size));
+        let room = |shelf| Pooled::<System>::on_shelf(shelf).size();
+        assert_eq!((shelf(LARGEST), shelf(LARGEST_SHELVED + 1)), (None, None));
+        assert_eq!(shelf(LARGEST + 1), Some(0));
+        assert_eq!(shelf(LARGEST_SHELVED), Some(SHELVES - 1));
+        assert_eq!(room(SHELVES - 1), LARGEST_SHELVED);
+        for size in LARGEST + 1..=LARGEST_SHELVED {
+            let at = shelf(size).unwrap();
+            assert!(room(at) >= size && room(at) * 4 <= size * 5, "{size}");
+            assert!(at == 0 || room(at - 1) < size, "{size}");
+        }
+        // Wider than a shelf is aligned: not for a shelf.
+        let wide = Layout::from_size_align(4096, 16).unwrap();
+        assert_eq!(Pooled::<System>::shelf(wide), None);
+    }
+
+    #[test]
+    fn a_large_block_waits_for_the_next_one_of_its_size_while_there_is_room() {
+        let pools = Pooled::new(Counted::default());
+        let asked = || pools.under.0.get();
+        let waiting = || unsafe { (*pools.lists.get()).waiting };
+        unsafe {
+            let first = pools.alloc(layout(5000));
+            assert_eq!((asked(), waiting()), (1, 0));
+            pools.dealloc(first, layout(5000));
+            assert_eq!(waiting(), 5120);
+            // 4,097 to 5,120 bytes are one size here, and the next one is another.
+            let next = pools.alloc(layout(5121));
+            assert_ne!(next, first);
+            assert_eq!(pools.alloc(layout(4097)), first);
+            assert_eq!((asked(), waiting()), (2, 0));
+            pools.dealloc(first, layout(4097));
+            pools.dealloc(next, layout(5121));
+
+            // Only so much waits; the rest is given back, and all of it is asked for again.
+            let many = 2 * SHELF_ROOM / LARGEST_SHELVED;
+            let round = || {
+                let out: Vec<_> = (0..many)
+                    .map(|_| pools.alloc(layout(LARGEST_SHELVED)))
+                    .collect();
+                for (at, &block) in out.iter().enumerate() {
+                    fill(block, LARGEST_SHELVED, at as u8);
+                }
+                for (at, &block) in out.iter().enumerate() {
+                    assert!(holds(block, LARGEST_SHELVED, at as u8));
+                    pools.dealloc(block, layout(LARGEST_SHELVED));
+                }
+            };
+            round();
+            assert_eq!(asked(), 2 + many);
+            assert!(waiting() <= SHELF_ROOM && waiting() + LARGEST_SHELVED > SHELF_ROOM);
+            let kept = (waiting() - 5120 - 6144) / LARGEST_SHELVED;
+            round();
+            assert_eq!(asked(), 2 + many + (many - kept));
         }
     }
 }
