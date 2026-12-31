@@ -63,15 +63,16 @@
   const ENGINE_SEEN_KEY = "civvis-engine-seen";
   const ENGINE_DELTAS = null;
   // And the engine in parts, for a browser that holds none: a world plays from
-  // the moment the first is in, little more than half of the download
+  // the moment the first is in, little more than two fifths of the download
   // (`worker.js`, "an engine in parts"; beta/engine_halves.mjs makes them and
   // writes their addresses, their sizes and how far each goes over the
   // `null`). A browser that has them all has the engine they are parts of,
-  // noted beside the other key as `{whole, first, second, third}`: the
-  // engine's address and the parts'. A build from before 2026-12-31 had two.
+  // noted beside the other key as `{whole, first, second, third, fourth}`: the
+  // engine's address and the parts'. A build from before 2026-12-31 had two,
+  // and one of that morning three.
   const ENGINE_PARTS_KEY = "civvis-engine-parts";
   const ENGINE_HALVES = null;
-  const partsNamed = (table) => [table.first, table.second, table.third].filter((url) => url !== undefined);
+  const partsNamed = (table) => [table.first, table.second, table.third, table.fourth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
     const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
     let parts = null;
@@ -1352,7 +1353,7 @@
   // before it is first asked for anything. The first part is made for the
   // bank's worlds (beta/engine_halves.mjs), so only a visit that opens on one
   // of them starts on it: most others would stop for the rest within a few
-  // turns, and the parts together are 9% more than the engine. Nor does
+  // turns, and the parts together are 14% more than the engine. Nor does
   // Moneyball, which plays its columns' futures on copies of the engine before
   // it shows its first figure, and a copy takes all of it.
   const ENGINE_PARTS = (() => {
@@ -2750,8 +2751,8 @@
     if (loading.held) {
       // `whole`: a part was not to be had, and the engine came whole.
       if (loading.whole) engineHeld();
-      const [first, second, third] = ENGINE_PARTS.parts;
-      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third })); } catch (_) {}
+      const [first, second, third, fourth] = ENGINE_PARTS.parts;
+      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth })); } catch (_) {}
     }
     engineSay();
   }

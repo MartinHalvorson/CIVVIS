@@ -568,12 +568,12 @@ class LaneTests(unittest.TestCase):
         photo = version("assets/b.webp", "photo")
         files["home/index.html"] = f'<img src="{photo}">'
         parts = {}
-        for part in ("first", "second", "third"):
-            data = "\0asm" + part
+        for part in verify.ENGINE_PARTS:
+            data = ("\0asm" if part == "first" else "CVD1") + part
             name = f"assets/engine-halves/{hashlib.sha256(data.encode()).hexdigest()[:16]}.wasm"
             files[name] = data
             parts[part] = version(name, data)
-        parts["bytes"] = [9, 10, 9]
+        parts["bytes"] = [9, 10, 9, 10]
         shim = files["shim.js"] = f"const ENGINE_HALVES = {json.dumps(parts)};"
         lane = self.lane(page=f'"{version("assets/a.webp", "atlas")}"', shim=shim, pages=["home"], files=files)
         self.assertEqual(cache_bust.prefetch_engine(lane.folder, "a" * 64), 1)
@@ -630,9 +630,10 @@ class LaneTests(unittest.TestCase):
                          ("the lane carries baked openings its shim does not name",))
 
     def test_an_engine_in_parts_is_the_files_the_shim_names(self):
-        parts = {name: b"\0asm\1\0\0\0" + name.encode() for name in verify.ENGINE_PARTS}
-        table = {name: "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(module).hexdigest())
-                 for name, module in parts.items()}
+        module = b"\0asm\1\0\0\0"
+        parts = {name: (module if name == "first" else b"CVD1") + name.encode() for name in verify.ENGINE_PARTS}
+        table = {name: "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(part).hexdigest())
+                 for name, part in parts.items()}
 
         def lane(shim_table, *names):
             made = self.lane(shim=f"const ENGINE_HALVES = {json.dumps(shim_table)};")
@@ -642,14 +643,25 @@ class LaneTests(unittest.TestCase):
                 file.write_bytes(parts[name])
             return made
 
-        three = {**table, "bytes": [len(module) for module in parts.values()]}
-        verify.check_engine_halves(lane(three, *parts))
-        self.assertEqual(self.refused(verify.check_engine_halves, lane(three, "first", "second")),
+        def sized(*names):
+            return {**{name: table[name] for name in names}, "bytes": [len(parts[name]) for name in names]}
+
+        verify.check_engine_halves(lane(sized(*parts), *parts))
+        self.assertEqual(self.refused(verify.check_engine_halves, lane(sized(*parts), "first", "second", "fourth")),
                          ("the engine's third part is not where the shim says",))
-        # A lane of an older revision has two.
-        del table["third"]
-        whole = {**table, "bytes": three["bytes"][:2]}
+        # A lane of an older revision has three or two, and each is a module;
+        # one of this has the later ones as differences.
+        self.assertEqual(self.refused(verify.check_engine_halves, lane(sized("first", "second"), "first", "second")),
+                         ("the engine's second part is not the file its address names",))
+        for name in parts:
+            parts[name] = module + name.encode()
+            table[name] = "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(parts[name]).hexdigest())
+        self.assertEqual(self.refused(verify.check_engine_halves, lane(sized(*parts), *parts)),
+                         ("the engine's second part is not the file its address names",))
+        verify.check_engine_halves(lane(sized("first", "second", "third"), "first", "second", "third"))
+        whole = sized("first", "second")
         verify.check_engine_halves(lane(whole, "first", "second"))
+        table = {name: table[name] for name in ("first", "second")}
         # The step failed, or the shim is from before it.
         verify.check_engine_halves(lane(None))
         verify.check_engine_halves(self.lane(shim="const ENGINE_DELTAS = null;"))

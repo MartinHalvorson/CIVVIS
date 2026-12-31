@@ -69,7 +69,7 @@ export const PLACEHOLDER = "const ENGINE_DELTAS = null;";
 
 // ------------------------------------------------------------------- bytes
 
-class Bytes {
+export class Bytes {
   constructor(room) { this.bytes = new Uint8Array(Math.max(16, room)); this.length = 0; }
   push(value) {
     if (this.length === this.bytes.length) {
@@ -299,7 +299,8 @@ export function make(old, neu) {
   return written(neu.length, old.length, steps, [ctrl, runs, data, extra, gaps].map((part) => part.done()));
 }
 
-function written(newSize, oldSize, steps, streams) {
+/// The file of a difference, from its steps and the five streams they read.
+export function written(newSize, oldSize, steps, streams) {
   const out = new Bytes(64 + streams.reduce((sum, stream) => sum + stream.length, 0));
   for (const letter of MAGIC) out.push(letter.charCodeAt(0));
   for (const number of [newSize, oldSize, steps, ...streams.map((stream) => stream.length)]) out.varint(number);
