@@ -483,15 +483,26 @@ impl AdvancedAi {
         let Some(origin) = g.units.get(&uid).map(|unit| unit.pos) else {
             return Vec::new();
         };
+        // Whether it is war is one bit to read, and on a globe a distance is a search. Most
+        // units are of players at peace, and with no war there is nothing to look for.
+        let barbarians = g.barb_pid.filter(|barb| *barb < 64);
+        let barbarians = barbarians.map_or(0, |barb| 1u64 << barb);
+        let rivals = g.war_mask_cached(pid).map(|wars| wars & !barbarians);
+        if rivals == Some(0) {
+            return Vec::new();
+        }
+        let at_war = |owner: usize| match rivals {
+            Some(rivals) => (rivals >> owner) & 1 != 0,
+            None => Some(owner) != g.barb_pid && g.is_at_war(pid, owner),
+        };
         let mut soldiers: Vec<&crate::game::Unit> = g
             .units
             .values()
             .filter(|soldier| {
                 soldier.owner != pid
-                    && Some(soldier.owner) != g.barb_pid
+                    && at_war(soldier.owner)
                     && soldier.hp > 0
                     && g.wdist(origin, soldier.pos) <= CONDEMNER_RADIUS
-                    && g.is_at_war(pid, soldier.owner)
                     && self.battlefront_unit_visible(g, pid, soldier.id)
             })
             .filter(|soldier| {
