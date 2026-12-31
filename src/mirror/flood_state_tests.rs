@@ -144,7 +144,7 @@ fn plot_climate_records_only_changes_including_when_a_flag_disappears() {
                 tile.second_growth = flags & 16 != 0;
                 plot.flooded = flooded;
                 plot.submerged = submerged;
-                let mut expected = tile.clone();
+                let mut expected = *tile;
                 if let Some(value) = flooded {
                     expected.flooded = value;
                 }
