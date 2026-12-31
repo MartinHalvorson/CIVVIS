@@ -120,12 +120,32 @@ may need several clicks for one order.
 
 ### Choose a victory
 
-The extra review runs every five turns from turn 40, and every turn
+The extra review runs every five turns from turn 25, and every turn
 near an imminent win or the turn limit. It leaves a counterattack
 against a particular rival alone. It uses the acting player's view.
 The postgame field records are for analysis only.
 
-* **Invest early.** Until turn 85, a peaceful player with enough
+* **Check for a first religion.** From turn 25 through 40, a peaceful
+  player can consider a Prophet before researching Astrology. Require
+  an open founding race with no religion founded, three cities, two
+  contacts and Production at least equal to the turn number. A known
+  rival must have at least as many technologies and earn over 15% more
+  Science. Check that the leader can earn a Prophet. Look for a Holy
+  Site worth at least three Faith on a visible, unworked city tile
+  without an improvement or resource. If Faith income is below half
+  the Science rate, require four Faith at one site and at least three
+  in another city.
+* **Get the first site built.** After confirmation, take Astrology at
+  the next open research slot. Through turn 55, look for a healthy city
+  with a free queue and a legal placement. Prefer the site that yields
+  the most Faith before turn 60 after paying construction time. Stop
+  once the first Holy Site is under construction. Leave military and
+  urgent victory responses in place.
+* **Reconsider an unbuilt Holy Site.** From turn 55, if that opening
+  still has no religion, no pending Prophet and no Prophet points per
+  turn, check whether Culture has become competitive. Otherwise return
+  to Science if enabled. Confirm a switch five turns later.
+* **Compare investments.** From turn 40 through 85, a peaceful player with enough
   Production and at least three contacts can leave Science before
   tourists or converts accumulate. Look for a rival who is at least
   level on technologies and earns over 15% more Science. Strong Faith
@@ -134,11 +154,11 @@ The postgame field records are for analysis only.
   least five opponents, a productive empire can spot an opportunity
   from turn 50 and commit from turn 55. Allow time for early Campuses
   to affect the standings. Through turn 65, look for at most one cultural
-  rivals and a faster researcher. Count a cultural rival when its
+  rival and a faster researcher. Count a cultural rival when its
   Culture matches or exceeds its Science and is at least half the
   turn number. At turns 70 to 85, require two faster researchers
-  instead. In both cases our Culture must reach 80% of both our
-  Science and the highest reported Culture, and our domestic
+  instead. In both cases the player's Culture must reach 80% of both
+  its Science and the highest reported Culture, and its domestic
   tourists must reach 80% of the largest rival domestic pool at
   both reviews. A jump in the public visitor target can cancel a
   pending switch even when the strongest rival is still unseen.
