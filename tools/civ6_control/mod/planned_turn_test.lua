@@ -211,6 +211,8 @@ end
 CivvisTiles.reading = nil
 
 -- Nothing the export asks for a second time is on its way.
+CivvisSolo = CivvisSolo or {}
+assert(loadstring(part("lettingGo")))()
 check("all settled", CivvisTiles.settledOrders(), true)
 CivvisCitizenGrowth.managed["3:1"] = "growing"
 check("a focus that stands", CivvisTiles.settledOrders(), true)

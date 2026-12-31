@@ -660,7 +660,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- `settled` is what each seat holds: the version of every foggy plot it has sent. A
 		-- new ground counts its versions from the start again.
 		local settled = {};
-		function CivvisSolo.sharedGround(width, height, pid)
+		-- For one sweep of the map by `pid`, or nil: `sent(key, x, y)`, whether this seat
+		-- holds a plot in the fog as it is, and `note(key, lay, plot)` for one it read and
+		-- sends. A `full` sweep sends everything. `field` and `flag` spell out what was read.
+		function CivvisSolo.sharedGround(width, height, pid, full, field, flag)
 			if CivvisControlConfig.SharedGround == false or type(ExposedMembers) ~= "table" then return nil; end
 			local ok, round = pcall(function() return CivvisSolo.shipped.Game.GetCurrentGameTurn(); end);
 			if not ok or type(round) ~= "number" then return nil; end
@@ -674,24 +677,34 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			local own = settled[pid];
 			if own == nil or own.ground ~= ground then own = { ground = ground }; settled[pid] = own; end
 			local seen, sight = pcall(function() return PlayersVisibility[pid]; end);
-			-- Whether a row's foggy plots are still in the fog. A failed read says no.
-			return ground, own, function(x, y) return seen and sight:IsVisible(x, y) == false; end;
-		end
-		-- What everybody reads alike on a plot, in sight or not, added to `lay`. A
-		-- district's damage and its parent are each seat's own last sighting. Returns the
-		-- version this seat holds if it will not have to read the plot again.
-		function CivvisSolo.noteGround(ground, key, lay, plot, pid, field, flag)
-			if plot.improvement ~= -1 or plot.district ~= -1 or plot.wonder ~= -1
-				or plot.route ~= -1 or plot.routePillaged or plot.park then
-				lay = lay .. field[plot.improvement] .. field[plot.route] .. field[plot.district] .. field[plot.wonder]
-					.. ":" .. (flag[plot.complete] or "?") .. (plot.routePillaged and "1" or "0")
-					.. (plot.park and "1" or "0") .. (plot.improvement ~= -1 and plot.pillaged and "1" or "0");
+			local ver, stamp, sig = ground.ver, ground.stamp, ground.sig;
+			-- A failed read says no.
+			local function foggy(x, y) return seen and sight:IsVisible(x, y) == false; end
+			local function sent(key, x, y)
+				local held = own[key];
+				if not held then return false; end
+				if not full and held == ver[key] and stamp[key] == round then
+					local asked, hidden = pcall(foggy, x, y);
+					if asked and hidden then return true; end
+				end
+				own[key] = nil;
+				return false;
 			end
-			if ground.sig[key] ~= lay then
-				ground.sig[key], ground.ver[key] = lay, (ground.ver[key] or 0) + 1;
+			-- What everybody reads alike on a plot, in sight or not, added to `lay`. A
+			-- district's damage and its parent are each seat's own last sighting. The seat
+			-- holds the version it read unless it has to read the plot again next time.
+			local function note(key, lay, plot)
+				if plot.improvement ~= -1 or plot.district ~= -1 or plot.wonder ~= -1
+					or plot.route ~= -1 or plot.routePillaged or plot.park then
+					lay = lay .. field[plot.improvement] .. field[plot.route] .. field[plot.district] .. field[plot.wonder]
+						.. ":" .. (flag[plot.complete] or "?") .. (plot.routePillaged and "1" or "0")
+						.. (plot.park and "1" or "0") .. (plot.improvement ~= -1 and plot.pillaged and "1" or "0");
+				end
+				if sig[key] ~= lay then sig[key], ver[key] = lay, (ver[key] or 0) + 1; end
+				stamp[key] = round;
+				own[key] = not plot.visible and plot.owner ~= pid and not plot.fallout and ver[key] or nil;
 			end
-			ground.stamp[key] = ground.round;
-			return not plot.visible and plot.owner ~= pid and not plot.fallout and ground.ver[key] or nil;
+			return sent, note;
 		end
 		if type(ExposedMembers) == "table" then ExposedMembers.CivvisSoloGround = nil; end
 	end
@@ -863,7 +876,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return at;
 		end
 		-- From this turn on a later look has to be worth its time: a board to read and a plan
-		-- to wait for, in nine turns of ten that were planned ahead.
+		-- to wait for. In a real game with nine rivals (2026-12-30) nine late turns of ten had
+		-- one, for a tenth of the orders. Simulated on 720 maps, seats that looked again only
+		-- where no technology, civic or build was under way won 0.7 +/- 1.4 points more often
+		-- and scored 0.1 +/- 0.7% more than with the looks they had before. Turns and not eras:
+		-- a unit walks as far in one at every speed.
 		local function patient(turn) return turn >= (CivvisFrames.GROUND_LOOKS_TO or math.huge); end
 		-- What was new when the turn opened and cannot do without another look then. A
 		-- Governor title: unspent, it ends the turn by the switch (CivvisSoloMark.lua,
@@ -974,6 +991,13 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			CivvisTiles.reading, CivvisSolo.looking = outer, nil;
 			if not ok then CivvisK.noteError(why, "look ahead"); end
 			return ok and coroutine.status(read.thread) == "suspended";
+		end
+		-- A city's food focus on its way back (`CivvisTiles.settledOrders`).
+		function CivvisSolo.lettingGo()
+			for _, phase in pairs(CivvisCitizenGrowth.managed) do
+				if phase == "releasing" or phase == "recovering" then return true; end
+			end
+			return false;
 		end
 		-- Called by the scheduler: true for more to come, "done" when the board is with
 		-- the engine, false when there is none this turn.

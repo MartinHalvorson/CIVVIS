@@ -16749,9 +16749,6 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- so Lua can keep those keys in the array part of the table.
 	if not known[pid] then known[pid] = {}; end
 	known = known[pid];
-	-- `settled`: the version of each foggy plot this seat has sent (`CivvisSolo.sharedGround`).
-	local ground, settled, foggy;
-	if cfg.SoloEmbedded == true and CivvisSolo.sharedGround then ground, settled, foggy = CivvisSolo.sharedGround(width, height, pid); end
 	-- Share one key across the sparse fallout and district tables. Use
 	-- the actual row width and reserve a full map for each observer.
 	local seatStart = pid * width * height;
@@ -16781,6 +16778,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	local shared, batchScalars, batchSurface = {}, true, true;
 	-- Nil means the host did not report the flag. Keep a confirmed false.
 	local flag = { [true] = "1", [false] = "0" };
+	-- `sent(key, x, y)`: whether this seat has sent a foggy plot as it is. `note`: what it
+	-- sends now. Both only for the built-in engine (`CivvisSolo.sharedGround`).
+	local sent, note;
+	if cfg.SoloEmbedded == true and CivvisSolo.sharedGround then sent, note = CivvisSolo.sharedGround(width, height, pid, full, field, flag); end
 	local falloutManager = try(function() return Game.GetFalloutManager(); end, nil);
 	-- Most late scans send too few changes to fill even one chunk.
 	-- Check between rows, outside the protected host calls. A frozen
@@ -16800,18 +16801,11 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 			-- Unexplored ground stays a hole in this seat's mirror. Check
 			-- before fetching the plot, especially on early full-map sweeps.
 			local key = y * width + x;
-			local same = false;
-			if ground and not full and settled[key] and settled[key] == ground.ver[key]
-					and ground.stamp[key] == ground.round then
-				local asked, hidden = pcall(foggy, x, y);
-				same = asked and hidden;
-			end
-			if same then
+			if sent and sent(key, x, y) then
 				visited = visited + .125;
 			elseif plotRevealed(pid, x, y) then
 				visited = visited + 1;
 				local seatKey = seatStart + key;
-				if ground then settled[key] = nil; end
 				local read, plot = pcall(getPlot, x, y);
 				if not read then
 					if CivvisK then CivvisK.noteError(plot, "try"); end
@@ -16890,9 +16884,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						.. (flag[shared.lake] or "?") .. (flag[shared.flooded] or "?")
 						.. (flag[shared.submerged] or "?");
 					mark = lay .. (shared.visible and "1" or "0");
-					if ground and observed and batchSurface then
-						settled[key] = CivvisSolo.noteGround(ground, key, lay, shared, pid, field, flag);
-					end
+					if note and observed and batchSurface then note(key, lay, shared); end
 					-- Most plots carry none of the following. Leave the entire
 					-- suffix off only when all of its fields have their defaults.
 					if shared.improvement ~= -1 or shared.district ~= -1 or shared.city ~= nil
@@ -38810,16 +38802,11 @@ end;
 -- seat revealed since the last board went out (sent as a `tiles` delta in the
 -- same breath, so the frame's re-plan has them), and how many units could
 -- still act on them. Pure bookkeeping when frames are off.
--- From this turn on new ground alone opens no look in the built-in engine. In
--- 800 simulated tables of six where every other seat played so, those seats
--- scored 1.6 +/- 1.0% more and won 0.8 +/- 1.2 points more often. In recorded
--- games such looks were two of three later ones by then, each with a board to
--- read and a plan to wait for. Turns and not eras: a unit walks as far in one
--- at every speed.
+-- From this turn on neither new ground nor something new of our own opens a look in
+-- the built-in engine (`patient`, CivvisSoloSeat.lua).
 CivvisFrames.GROUND_LOOKS_TO = 75;
 -- `asking`: no frame is due yet. Without one, a late turn needs no sweep: the
--- next turn's opening board reports the same plots. Nor does something new of our
--- own open one there; it has its orders a turn later (`waits`, CivvisSoloSeat.lua).
+-- next turn's opening board reports the same plots.
 CivvisFrames.observe = function(player, pid, turn, asking)
 	if CivvisFrames.replanMax() <= 0 then return true; end
 	-- A tribal village can hand a rival a Governor Title after its last look. Unspent, it
@@ -38832,11 +38819,8 @@ CivvisFrames.observe = function(player, pid, turn, asking)
 	-- opening board. On re-entry consume its count exactly once,
 	-- including zero, before deciding whether to ask for more orders.
 	if cfg.SoloEmbedded == true then
-		-- Most plots of a delta were known: they came into sight or left it as
-		-- a unit went by. Those alone opened over a third of the later looks
-		-- from turn 40 on, and in the simulator, where this AI is tuned, they
-		-- open none (`execute_past_refusals`). New ground does, and so does
-		-- something of our own that this turn's last board did not have.
+		-- Ground that was known opens no look: a unit went by. New ground does, and
+		-- so does something of our own that this turn's last board did not have.
 		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
 		if late and asking and CivvisFrames.delta == nil and not CivvisTiles.reading and not CivvisFrames.why() then
 			CivvisFrames.revealed, CivvisFrames.movers = 0, 0;
@@ -40448,11 +40432,7 @@ end
 -- asked for, a city's food focus let go. The export asks again there, which a board
 -- read ahead of the turn must not (planned_turn_test.lua).
 function CivvisTiles.settledOrders()
-	if pendingReligionChoice ~= nil then return false; end
-	for _, phase in pairs(CivvisCitizenGrowth.managed) do
-		if phase == "releasing" or phase == "recovering" then return false; end
-	end
-	return true;
+	return pendingReligionChoice == nil and not CivvisSolo.lettingGo();
 end
 
 local function beginTurn(player, pid, turn)
