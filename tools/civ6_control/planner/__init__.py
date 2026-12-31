@@ -236,7 +236,9 @@ def _shorten(code: str) -> str:
     # Positive zero and small integers have a zero low word. Lua's zero
     # is true, so it too wins the lookup. All other bit patterns go through
     # the ordinary decoder, including negative zero and subnormals.
-    code = _DOUBLE.sub(r"(\1==0 and hL[\3] or \g<0>)", code)
+    # Match the exact keys in Numbers.lua. A missing high word must
+    # miss the table and reach the decoder's bounds check.
+    code = _DOUBLE.sub(r"(\1==0 and hL[(\3 or -1)/8192] or \g<0>)", code)
     code = _EITHER_ZERO.sub(r"(\2==0 and \1 or \1==0 and \2 or N.bor(\1,\2))", code)
     # Split once for both counting and writing. The capturing group returns
     # the names, helper calls and powers in the odd slots.
