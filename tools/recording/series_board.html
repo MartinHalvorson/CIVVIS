@@ -58,6 +58,13 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
 #last h3,#orders h3{font-size:17px;letter-spacing:3px}
 #last h2{font:600 38px/1.15 Palatino,serif;margin:20px 0 14px}
 #last p{font-size:22px;line-height:1.5;color:#c4d4e4}
+#orderMap{position:absolute;left:0;top:360px;width:640px;height:360px;background:#0c1727;border-top:3px solid #ffd577}
+#orderMap h3{margin:0 18px;line-height:45px;font-size:17px;letter-spacing:1px}
+#orderMap h3 span{color:#fff;letter-spacing:0;font-size:20px}
+#orderMap canvas{width:640px;height:232px;display:block;background:#122037}
+#places{display:flex;justify-content:center;gap:42px;line-height:46px;font-size:21px;color:#75faff}
+#places b{color:#ffe077}
+#orderMap p{font-size:17px;text-align:center;color:#c4d4e4}
 #orders{position:absolute;left:654px;top:0;width:612px;height:720px;padding-top:16px}
 #orders h3{margin:0 0 16px 16px}
 #orders article{padding:8px 16px;border-top:1px solid #26364a;height:109px;background:#0b1322}
@@ -71,6 +78,12 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
     <h3>LAST AVAILABLE FRAME</h3>
     <h2>Camera interruption</h2>
     <p>The game continued while the camera missed some moves. The map still updates. The log lists orders as issued, including any the game refused.</p>
+  </div>
+  <div id="orderMap" hidden>
+    <h3 class="l">LAST FRAME ABOVE · CAMERA HOLD <span id="actor"></span></h3>
+    <canvas id="local" width="1280" height="464"></canvas>
+    <div id="places"></div>
+    <p>The game can refuse an order or take a different route.</p>
   </div>
   <div id="orders"><h3 class="l">RECORDED ORDERS <span>Newest first</span></h3><div id="moves"></div></div>
 </div>
@@ -322,9 +335,80 @@ const COLS = [['CITY', 'city', '#fff'], ['POP', 'pop', '#a9f08f'], ['PROD', 'pro
   ['TOUR', 'tour', '#dcaaff'], ['FAITH', 'faith', '#fff'], ['GOLD', 'gold', '#ffe07a'], ['UNITS', 'units', '#bcd7e6'], ['MIL', 'mil', '#ff9a8f'], ['WNDR', 'wonder', '#fff'], ['SCORE', 'score', '#ffe9a6']];
 const ink = ([a, b]) => light(a) > .6 ? '#0b111b' : Math.abs(light(b) - light(a)) > .3 ? b : '#fff';
 
+// Keep a requested tile and its origin in view, including moves across the map seam.
+function orderView(e, width, height) {
+  const valid = p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isSafeInteger(n) && n >= 0) && p[0] < W;
+  if (!valid(e?.from) || !valid(e.to)) return null;
+  const [x, y] = e.from;
+  const offset = (a, b) => {
+    const delta = a - x + ((b & 1) - (y & 1)) / 2;
+    return [Math.sqrt(3) * (delta - W * Math.round(delta / W)), 1.5 * (y - b)];
+  };
+  const [dx, dy] = offset(...e.to);
+  // The target ring still needs room at the edge when the hexes get small.
+  const radius = Math.min(66, (width - 40) / (Math.abs(dx) + 4), (height - 40) / (Math.abs(dy) + 3));
+  function at(a, b) {
+    const [u, v] = offset(a, b);
+    return [width / 2 + radius * (u - dx / 2), height / 2 + radius * (v - dy / 2)];
+  }
+  return {at, radius, start: at(x, y), end: at(...e.to), moves: Boolean(dx || dy)};
+}
+
+function drawOrder(s, e) {
+  const cv = $('local'), {width, height} = cv;
+  const view = orderView(e, width, height);
+  if (!view || !plots.size) return false;
+  const {at, radius, start, end, moves} = view, g = cv.getContext('2d');
+  const actor = s.rows.find(r => r.met && r.id === e.pid);
+  $('actor').textContent = (actor?.name || 'Player ' + e.pid) + ' · Turn ' + e.turn;
+  $('places').innerHTML = (moves ? '● From ' + e.from.join(', ') : '') +
+    '<b>◎ ' + (moves ? 'Requested ' : 'Order at ') + e.to.join(', ') + '</b>';
+  g.clearRect(0, 0, width, height);
+  // Use the same revealed terrain as the world map. Leave unexplored areas dark.
+  g.save();
+  for (const p of plots.values()) {
+    const [x, y] = at(p.x, p.y);
+    if (x < -radius || x > width + radius || y < -radius || y > height + radius) continue;
+    g.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.PI / 6 * (2 * i - 1);
+      g.lineTo(x + radius * Math.cos(angle), y + radius * Math.sin(angle));
+    }
+    g.closePath();
+    g.fillStyle = ground(p); g.fill();
+    g.strokeStyle = '#0a162a80'; g.lineWidth = 2; g.stroke();
+    if (p.o >= 0 && s.colors[p.o]) {
+      g.fillStyle = s.colors[p.o][0]; g.globalAlpha = .25; g.fill(); g.globalAlpha = 1;
+    }
+  }
+  g.fillStyle = '#05122640'; g.fillRect(0, 0, width, height);
+  const gold = '#ffe077', dark = '#071322';
+  const size = Math.max(12, .32 * radius);
+  function mark(point, r, color) {
+    g.beginPath(); g.arc(...point, r, 0, 2 * Math.PI);
+    g.fillStyle = color; g.fill();
+  }
+  if (moves) {
+    // Connect endpoints only. There is no evidence here that the order succeeded.
+    const dx = end[0] - start[0], dy = end[1] - start[1];
+    g.save(); g.translate(...start); g.rotate(Math.atan2(dy, dx));
+    const tip = Math.hypot(dx, dy) - size - 7;
+    g.beginPath(); g.moveTo(0, -5); g.lineTo(tip - size, -5); g.lineTo(tip - size, -size * .75);
+    g.lineTo(tip, 0); g.lineTo(tip - size, size * .75); g.lineTo(tip - size, 5); g.lineTo(0, 5); g.closePath();
+    g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = dark; g.stroke();
+    g.fillStyle = '#fff'; g.fill(); g.restore();
+    mark(start, size, dark); mark(start, size * .7, '#75faff');
+  }
+  mark(end, size * 1.25, dark); mark(end, size, gold); mark(end, size * .59, dark); mark(end, size * .26, gold);
+  g.restore();
+  return true;
+}
+
 function showOrders(s) {
   $('camera').hidden = !s.orders;
   if (!s.orders) return;
+  $('last').hidden = drawOrder(s, s.orders.at(-1));
+  $('orderMap').hidden = !$('last').hidden;
   const tile = p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isInteger(n) && n >= 0) ? p.join(', ') : '';
   $('moves').innerHTML = s.orders.slice().reverse().map(e => {
     const r = s.rows.find(row => row.id === e.pid && row.met);
@@ -382,9 +466,9 @@ function drawTurn(s) {
 }
 
 function draw(s) {
-  showOrders(s);
   for (const p of s.plots) plots.set(p.x + ',' + p.y, p);
   W = s.width || W;
+  showOrders(s);
   drawTurn(s);
   const w = $('war'); w.className = s.over ? 'won' : s.wars.length ? '' : 'calm';
   w.innerHTML = s.over ? esc(s.over) : s.wars.length ? '<b>AT WAR</b>' + s.wars.map(([a, b]) => `<span>${esc(a)} × ${esc(b)}</span>`).join('') : '<b>NO WARS</b>';
