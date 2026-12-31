@@ -1,38 +1,211 @@
+diff --git a/src/game/pathfinding.rs b/src/game/pathfinding.rs
+index fca55a6fe5..390c4764b6 100644
+--- a/src/game/pathfinding.rs
++++ b/src/game/pathfinding.rs
+@@ -1301,6 +1301,86 @@ impl Game {
+                 .all(|&next| told(next as usize))
+             && trips_from(start_index).into_iter().all(told);
+         let want_caller_bits = range == 0 && reachable_component.is_some();
++        if self.turn >= 110 {
++            let nbrs = self.map.neighbor_indices(start_index);
++            let shut = nbrs
++                .as_slice()
++                .iter()
++                .filter(|&&next| !told(next as usize))
++                .count();
++            let class = neg_key.class;
++            let (same_class, holds) = UNREACHABLE_COMPONENT_CACHE.with_borrow(|cache| {
++                let of_it = || {
++                    cache
++                        .iter()
++                        .filter(|e| e.key.owner == neg_key.owner && e.key.class == class)
++                };
++                (
++                    of_it().count(),
++                    of_it()
++                        .map(|e| {
++                            let k = &e.key;
++                            let bad_borders = e
++                                .border_blockers
++                                .iter()
++                                .filter(|&&(idx, expected)| {
++                                    self.map.tiles.values().as_slice()[idx as usize].owner_city
++                                        != expected
++                                })
++                                .count();
++                            format!(
++                                "[{}{}{}{}{}{}{} b{bad_borders}/{}]",
++                                if e.bits.contains(start_index) {
++                                    "in"
++                                } else {
++                                    "out"
++                                },
++                                if k.rules_ptr == neg_key.rules_ptr {
++                                    ""
++                                } else {
++                                    "-rules"
++                                },
++                                if k.slot_ptr == neg_key.slot_ptr {
++                                    ""
++                                } else {
++                                    "-slot"
++                                },
++                                if k.city_slots_ptr == neg_key.city_slots_ptr {
++                                    ""
++                                } else {
++                                    "-cityslots"
++                                },
++                                if k.zones_ptr == neg_key.zones_ptr {
++                                    ""
++                                } else {
++                                    "-zones"
++                                },
++                                if k.cities_loc_stamp == neg_key.cities_loc_stamp {
++                                    ""
++                                } else {
++                                    "-loc"
++                                },
++                                if k.access_key == neg_key.access_key {
++                                    ""
++                                } else {
++                                    "-access"
++                                },
++                                e.border_blockers.len()
++                            )
++                        })
++                        .collect::<Vec<_>>(),
++                )
++            });
++            eprintln!(
++                "NONE t{} u{uid} keep{} off{} openstart{} shut{shut} size{} kept{same_class} {}",
++                self.turn,
++                u8::from(can_cache_component),
++                u8::from(roads.first_step_off_ground),
++                u8::from(ground.open(self, start_index)),
++                roads.tiles().count(),
++                holds.join("")
++            );
++        }
+         if !can_cache_component && !want_caller_bits {
+             return;
+         }
 diff --git a/src/game/pathfinding/roads.rs b/src/game/pathfinding/roads.rs
-index acd2eca4a2..8c675c5fce 100644
+index acd2eca4a2..e1562b7df3 100644
 --- a/src/game/pathfinding/roads.rs
 +++ b/src/game/pathfinding/roads.rs
-@@ -26,6 +26,15 @@ const PER_TILE_WITH_MODERN_ROADS: u32 = 6;
+@@ -26,6 +26,77 @@ const PER_TILE_WITH_MODERN_ROADS: u32 = 6;
  /// The least Movement any unit has on any ground, and the least a step off the roads costs.
  const ONE_MOVE: u32 = 4;
  
-+/// The first planner functions above this one.
-+fn asked_by() -> String {
-+    let trace = std::backtrace::Backtrace::force_capture().to_string();
-+    let ai = trace.lines().filter(|line| line.contains("civvis::ai"));
-+    let names = ai.map(|line| line.rsplit("::").take(2).collect::<Vec<_>>());
-+    let names = names.map(|parts| parts.into_iter().rev().collect::<Vec<_>>().join("::"));
-+    names.take(4).collect::<Vec<_>>().join("<").replace(' ', "")
++/// What one search read, and what it found.
++#[derive(Clone)]
++struct Kept {
++    unit: u32,
++    turn: u32,
++    payer: movement::StepPayer,
++    least: u32,
++    whole: (u32, Option<(bool, u32)>, bool),
++    per_tile: u32,
++    tunnels: bool,
++    cliffs: bool,
++    rules: u64,
++    cities: usize,
++    zones: usize,
++    class_open: usize,
++    first: (u32, u32),
++    grounds: Vec<(u32, u64, u64)>,
++    looked: u32,
++    road: Option<Vec<Pos>>,
++}
++
++impl Kept {
++    fn differs(&self, o: &Kept) -> String {
++        let mut out = Vec::new();
++        let mut say = |name: &'static str, same: bool| {
++            if !same {
++                out.push(name);
++            }
++        };
++        say("payer", self.payer == o.payer);
++        say("left", self.least == o.least);
++        say("whole", self.whole == o.whole);
++        say("pt", self.per_tile == o.per_tile);
++        say("tunnel", !self.tunnels && !o.tunnels);
++        say("cliffs", self.cliffs == o.cliffs);
++        say("rules", self.rules == o.rules);
++        say("one", self.whole.2);
++        say("first", self.first == o.first);
++        let stamps = |k: &Kept| k.grounds.iter().map(|g| (g.0, g.1)).collect::<Vec<_>>();
++        let opens = |k: &Kept| k.grounds.iter().map(|g| (g.0, g.2)).collect::<Vec<_>>();
++        say("ground", stamps(self) == stamps(o));
++        say("zero", self.grounds.iter().all(|g| g.1 != 0));
++        say("open", opens(self) == opens(o));
++        if out.is_empty() {
++            // Not needed for the same road: would a cheaper key say so too?
++            if self.cities != o.cities {
++                out.push("(cities)");
++            }
++            if self.zones != o.zones {
++                out.push("(zones)");
++            }
++            if self.class_open != o.class_open {
++                out.push("(masks)");
++            }
++            if self.unit != o.unit {
++                out.push("(unit)");
++            }
++            if self.turn != o.turn {
++                out.push("(turn)");
++            }
++            return format!("ALL{}", out.join(""));
++        }
++        out.join("+")
++    }
++}
++
++type AskedFor = (usize, crate::name::Name, usize, Pos, i32);
++thread_local! {
++    static KEPT: RefCell<std::collections::HashMap<AskedFor, Vec<Kept>>> = RefCell::default();
 +}
 +
  /// No tile comes before the first.
  const NONE: u32 = u32::MAX;
  
-@@ -406,11 +415,13 @@ impl Game {
+@@ -406,11 +477,16 @@ impl Game {
          roads.queue.held = (kind, kind);
          roads.queue.wait(kind, least, start as u32);
          let mut end = None;
 +        let mut looked = 0u32;
++        let mut first = (0u32, 0u32);
++        let mut chunks = std::collections::BTreeSet::new();
          while let Some((kind, spent, at)) = roads.queue.next() {
              let at = at as usize;
              if reached[at].spent != spent {
                  continue;
              }
 +            looked += 1;
++            chunks.insert(at >> 6);
              let from = &tiles[at];
              if kind as u32 + least == spent {
                  end = Some(at);
-@@ -561,7 +572,29 @@ impl Game {
+@@ -457,6 +533,7 @@ impl Game {
+                 } else {
+                     beside[way] as usize
+                 };
++                chunks.insert(index >> 6);
+                 let known_price = known_prices % PRICES;
+                 known_prices /= PRICES;
+                 let there = &reached[index];
+@@ -539,6 +616,8 @@ impl Game {
+                     let steps = self.can_enter_neighbor(uid, from.pos, tile.pos);
+                     let ground = ground_open(index);
+                     roads.first_step_off_ground |= steps && !ground;
++                    first.0 |= u32::from(steps) << way;
++                    first.1 |= u32::from(ground) << way;
+                     steps
+                 } else {
+                     through
+@@ -561,7 +640,85 @@ impl Game {
              }
          }
          roads.prices.push(prices);
@@ -43,20 +216,76 @@ index acd2eca4a2..8c675c5fce 100644
 +            let (steps, spent) = end.map_or((0, 0), |at| {
 +                (roads.reached[at].steps, roads.reached[at].spent - least)
 +            });
++            let open = |chunk: usize| {
++                let from = chunk << 6;
++                (from..(from + 64).min(tiles.len())).fold(0u64, |bits, index| {
++                    bits | u64::from(ground_open(index)) << (index & 63)
++                })
++            };
++            let stamps = self.map.tiles.stamps();
++            let grounds = chunks
++                .iter()
++                .map(|&c| (c as u32, stamps[c], open(c)))
++                .collect();
++            let kept = Kept {
++                unit: uid,
++                turn: self.turn as u32,
++                payer: self.step_payer(unit),
++                least,
++                whole: (here_whole, other_sample, one_on_all_ground),
++                per_tile,
++                tunnels: tunnels.is_some(),
++                cliffs: self.climbs_cliffs(unit),
++                rules: self.rules.id(),
++                cities: Arc::as_ptr(self.city_by_pos.slots()) as usize,
++                zones: zones.as_ptr() as usize,
++                class_open: blocked_bits.map_or(0, |bits| bits.as_ptr() as usize),
++                first,
++                grounds,
++                looked,
++                road: road.clone(),
++            };
++            let key = (unit.owner, unit.kind, start, to, range);
++            let said = KEPT.with_borrow_mut(|all| {
++                let list = all.entry(key).or_default();
++                let mut said = "NEW".to_owned();
++                for (back, old) in list.iter().rev().enumerate() {
++                    let how = kept.differs(old);
++                    let all_same = how.starts_with("ALL");
++                    if back == 0 || all_same {
++                        let same = old.road == kept.road && old.looked == kept.looked;
++                        said = format!(
++                            "{how} back{back} age{} {}",
++                            kept.turn - old.turn,
++                            if same {
++                                "same"
++                            } else if old.road == kept.road {
++                                "road"
++                            } else {
++                                "OTHER"
++                            }
++                        );
++                    }
++                    if all_same {
++                        break;
++                    }
++                }
++                if !said.starts_with("ALL") {
++                    list.push(kept.clone());
++                    if list.len() > 6 {
++                        list.remove(0);
++                    }
++                }
++                said
++            });
 +            eprintln!(
-+                "ROAD t{} p{} u{} {} far{far} r{range} looked{looked} {} s{steps} q{spent} to{},{} from{},{} w{} pt{per_tile} tun{} by{}",
++                "ROAD t{} p{} u{} {} far{far} r{range} looked{looked} {} s{steps} q{spent} chunks{} KEPT {said}",
 +                self.turn,
 +                unit.owner,
 +                uid,
 +                unit.kind,
 +                if road.is_some() { "found" } else { "none" },
-+                to.0,
-+                to.1,
-+                here.pos.0,
-+                here.pos.1,
-+                u8::from(tables.is_water(here)),
-+                u8::from(tunnels.is_some()),
-+                asked_by(),
++                chunks.len(),
 +            );
 +        }
 +        road
