@@ -50,6 +50,25 @@ fn at_the_north_hole(kind: &str) -> (Game, u32, Pos, Pos) {
 }
 
 #[test]
+fn every_point_on_a_road_keeps_its_bound_via_the_mountains() {
+    let g = walled(&[NORTH, SOUTH]);
+    let tunnels = g.tunnels().unwrap();
+    let tiles = g.map.tiles.len();
+    for range in [0, 1, 4, 255, i32::MAX] {
+        let off_board = tunnels.fewest_steps_to(None, range);
+        for to in 0..tiles {
+            assert_eq!(off_board(to), 1);
+            let bound = tunnels.fewest_steps_to(Some(to), range);
+            for from in 0..tiles {
+                let before = i32::from(tunnels.to_door[from]);
+                let after = i32::from(tunnels.to_door[to]) - range;
+                assert_eq!(bound(from), before + 1 + after.max(0));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_trip_is_one_step_to_the_other_side_of_the_range() {
     let (mut g, horse, here, there) = at_the_north_hole("horseman");
     assert_eq!(g.units[&horse].moves_left, 4.0);
@@ -244,6 +263,101 @@ fn ships_and_embarked_units_do_not_go_through() {
     tile.terrain = crate::name!("plains");
     assert!(g.can_move(horse, there));
     assert!(!g.can_move(galley, there));
+}
+
+#[test]
+fn searches_share_exits_but_a_new_shore_has_its_own() {
+    let (mut g, horse, here, there) = at_the_north_hole("horseman");
+    let ship = g.spawn_unit("galley", 0, here);
+    let from = g.map.tiles.index_of(here).unwrap();
+    let to = g.map.tiles.index_of(there).unwrap();
+    let check = |g: &Game, dry| {
+        let tunnels = g.tunnels().unwrap();
+        let expected = g.ways_from(&tunnels, from);
+        assert_eq!(expected.contains(&to), dry);
+        let ask = |unit| g.ways_through(&tunnels, &g.units[&unit], from);
+        let kept = || {
+            EXITS.with_borrow(|last| {
+                let exits = last.as_ref().filter(|e| e.grid.matches(&g.map.tiles))?;
+                exits.from.get(&from).cloned()
+            })
+        };
+        assert!(ask(ship).is_empty());
+        assert!(kept().is_none());
+        assert_eq!(ask(horse), expected);
+        let first = kept().unwrap();
+        assert_eq!(&*first, expected.as_slice());
+        let road = g.tunnel_exits(&tunnels, &g.units[&horse], from).unwrap();
+        assert!(Rc::ptr_eq(&first, &road));
+        let _search = g.movement_query_memo();
+        assert_eq!(ask(horse), expected);
+        assert!(ask(ship).is_empty());
+    };
+    check(&g, true);
+    let dry = g.clone();
+    g.map.tiles.get_mut(&there).unwrap().terrain = crate::name!("coast");
+    check(&g, false);
+    // A search on a second board may have brought its tunnels to the front.
+    let wet = g.tunnels().unwrap();
+    dry.tunnels().unwrap();
+    assert!(!g.ways_through(&wet, &g.units[&horse], from).contains(&to));
+    g.map.tiles.get_mut(&there).unwrap().terrain = crate::name!("plains");
+    check(&g, true);
+}
+
+#[test]
+fn separate_ranges_share_room_and_still_give_all_exits_when_full() {
+    let mut g = walled(&[]);
+    for (pos, tile) in &mut g.map.tiles {
+        let wall = matches!(pos.1, 2 | 6 | 10);
+        tile.terrain = Name::new(if wall { "mountain" } else { "plains" });
+        tile.improvement = wall.then_some(crate::name!("mountain_tunnel"));
+    }
+    let unit = g.spawn_unit("warrior", 0, (3, 3));
+    let tunnels = g.tunnels().unwrap();
+    assert!(tunnels.beside.len() > 64);
+    let mut total = 0;
+    for &index in tunnels.beside.keys() {
+        let from = index as usize;
+        let expected = g.ways_from(&tunnels, from);
+        total += expected.len();
+        for _ in 0..2 {
+            assert_eq!(g.ways_through(&tunnels, &g.units[&unit], from), expected);
+        }
+    }
+    assert!(total > KEPT_DESTINATIONS);
+    EXITS.with_borrow(|last| {
+        let exits = last.as_ref().unwrap();
+        assert!(!exits.from.is_empty() && exits.from.len() <= KEPT_DOORS);
+        assert!(exits.from.len() < tunnels.beside.len());
+        assert_eq!(
+            exits.room + exits.from.values().map(|ways| ways.len()).sum::<usize>(),
+            KEPT_DESTINATIONS
+        );
+    });
+}
+
+#[test]
+fn all_the_entrances_of_a_range_give_the_same_order_without_repeats() {
+    let mut g = walled(&[NORTH, (4, 4), SOUTH, (9, 5)]);
+    let here = beside(&g, NORTH, 3);
+    let unit = g.spawn_unit("warrior", 0, here);
+    let tunnels = g.tunnels().unwrap();
+    let _query = g.query_memo();
+    assert!(tunnels.beside.values().any(|holes| holes.len() > 1));
+    for &index in tunnels.beside.keys() {
+        let from = index as usize;
+        let tiles = g.map.tiles.values().as_slice();
+        let expected: Vec<_> = tunnels
+            .beside
+            .keys()
+            .map(|&i| i as usize)
+            .filter(|&i| g.wdist(tiles[i].pos, tiles[from].pos) > 1)
+            .collect();
+        for _ in 0..2 {
+            assert_eq!(g.ways_through(&tunnels, &g.units[&unit], from), expected);
+        }
+    }
 }
 
 /// Where a unit may stop, and every tile it can be on with what is left there.
