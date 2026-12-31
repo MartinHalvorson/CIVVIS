@@ -1514,6 +1514,9 @@ impl AdvancedAi {
 
     fn move_the_units(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if std::mem::take(&mut self.look_ahead.light) {
+            if self.look_ahead.dispose {
+                self.resolve_city_dispositions(g, pid, plan.strategy);
+            }
             return;
         }
         if self.victory_planning {

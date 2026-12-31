@@ -18,6 +18,8 @@ pub struct LookAhead {
     pub chosen: bool,
     /// `light`: the look about to come leaves the units where they are.
     pub light: bool,
+    pub restore: bool,
+    pub dispose: bool,
     plan: Option<Plan>,
     /// `what`: what a first look at the opened board would build.
     expected: Option<BTreeMap<u32, String>>,
@@ -779,7 +781,14 @@ pub(super) fn play(
         if on {
             // `light`: such a look settles what the empire has to decide and leaves the
             // units where the plan put them.
-            ai.look_ahead.light = told("light") && stop().is_some_and(|end| game.turn >= end);
+            // `civiconly`: only where nothing but a civic or a technology is to be chosen.
+            // `restore`: what the units were about is remembered as it was before that look.
+            // `dispose`: a city just taken is still kept, razed or given back.
+            ai.look_ahead.light = told("light")
+                && stop().is_some_and(|end| game.turn >= end)
+                && (!told("civiconly") || left == Some("open: research, civic"));
+            ai.look_ahead.restore = ai.look_ahead.light && told("restore");
+            ai.look_ahead.dispose = told("dispose");
             record_replan(game, pid);
             return 1;
         }

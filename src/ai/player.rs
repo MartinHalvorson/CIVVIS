@@ -306,6 +306,11 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // its own guess for every hidden node. See
         // `game/hidden_future_tree.rs`.
         view.plan_on_the_shown_research_tree(pid, &mut ai.research_belief);
+        let as_it_was = std::mem::take(&mut ai.look_ahead.restore).then(|| {
+            let mut kept = Box::new(ai.clone());
+            kept.look_ahead.light = false;
+            kept
+        });
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
         let movement_memory = ai.observed_movement_memory();
         let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
@@ -315,6 +320,8 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // first, as it was until 2026-12-22, that plan was dropped unread
         // every time, and dropped plans were 4% of all planning time.
         if frame < REPLAN_FRAMES && finishing.fires_on(game) {
+            // A volley changes the board: the look after it is a whole one.
+            ai.look_ahead.light = false;
             ai.view_yields.count(&view);
             let notes = view.players[pid].counters.clone();
             drop(view);
@@ -354,6 +361,9 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.view_yields.count(&view);
         let view_log = std::mem::take(&mut view.log);
         drop(view);
+        if let Some(kept) = as_it_was {
+            *ai = *kept;
+        }
 
         // The seat's notes (the raids, campaigns and commitments it opened)
         // were written on the view, which is dropped at the end of the frame.
