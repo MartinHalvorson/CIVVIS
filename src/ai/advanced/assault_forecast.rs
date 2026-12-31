@@ -837,7 +837,7 @@ impl<'a> CorpsPoseCache<'a> {
             cities.push(CitySpec {
                 tile,
                 strength: (g.city_strength(*id) + wound) as f32,
-                wall_max: g.city_max_wall_hp(city) as i32,
+                wall_max: g.city_max_wall_hp(city),
                 strike: if city.wall_hp > 0 {
                     g.city_ranged_strength(*id) as f32
                 } else {
@@ -846,7 +846,7 @@ impl<'a> CorpsPoseCache<'a> {
                 zoc: true,
             });
             city_ids.push(*id);
-            city_state.push((city.hp as i32, city.wall_hp as i32, side));
+            city_state.push((city.hp, city.wall_hp, side));
         }
         let city = city_ids.iter().position(|id| *id == cid)?;
 
@@ -1018,8 +1018,8 @@ impl<'a> CorpsPoseCache<'a> {
             UnitTemplate {
                 kind: u.kind,
                 pos: u.pos,
-                hp: u.hp as i32,
-                entry_hp: u.hp.clamp(1, 100) as i32,
+                hp: u.hp,
+                entry_hp: u.hp.clamp(1, 100),
                 max_mp,
                 max_moves_mp: max_moves_mp.max(1.0),
                 value: spec.cost as f32,
@@ -1511,7 +1511,7 @@ fn pose_layout(
         let max_attacks = g.battle_max_attacks(*uid).clamp(1, 5) as u8;
         units.push(Unit {
             tile: entry_tile[i],
-            hp: if here { u.hp as i32 } else { 0 },
+            hp: if here { u.hp } else { 0 },
             mp: max_mp,
             max_mp,
             value: spec.cost as f32,
@@ -1534,7 +1534,7 @@ fn pose_layout(
             adjacent_shot: g.adjacent_unit_shot_bonus(u) as f32,
             acted: if here { u.acted } else { true },
         });
-        entry_hp.push(u.hp.clamp(1, 100) as i32);
+        entry_hp.push(u.hp.clamp(1, 100));
     }
 
     // Ground: neighbours, rivers, footing; a neutral soldier or city is a
@@ -1612,7 +1612,7 @@ fn pose_layout(
         cities.push(CitySpec {
             tile,
             strength: (g.city_strength(*id) + wound) as f32,
-            wall_max: g.city_max_wall_hp(city) as i32,
+            wall_max: g.city_max_wall_hp(city),
             strike: if city.wall_hp > 0 {
                 g.city_ranged_strength(*id) as f32
             } else {
@@ -1621,7 +1621,7 @@ fn pose_layout(
             zoc: true,
         });
         city_ids.push(*id);
-        city_state.push((city.hp as i32, city.wall_hp as i32, side));
+        city_state.push((city.hp, city.wall_hp, side));
     }
     let city = city_ids.iter().position(|id| *id == cid)?;
 
@@ -1844,7 +1844,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
             adjacent_shot: board.adjacent_unit_shot_bonus(u) as f32,
             acted: true,
         });
-        layout.posed.entry_hp.push(u.hp.clamp(1, 100) as i32);
+        layout.posed.entry_hp.push(u.hp.clamp(1, 100));
     }
 
     if layout.classes.len() > old_classes_len {
