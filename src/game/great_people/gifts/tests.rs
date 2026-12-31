@@ -490,10 +490,8 @@ fn paxton_adds_an_amenity_to_the_zoo_and_the_stadium() {
     let has = [city, near].map(|id| game.city_local_amenities(&game.cities[&id]));
     assert_eq!([has[0] - had[0], has[1] - had[1]], [2, 2]);
     // What a new city would be paid reads the same slots.
-    let at = game.cities[&near].pos;
-    let slots = game.regional_slots(0);
     assert_eq!(
-        game.regional_amenity_at(at, &slots),
+        game.regional_amenity_for_a_city_at(0, game.cities[&near].pos),
         game.regional_building_effects_uncached(&game.cities[&near])
             .1
     );

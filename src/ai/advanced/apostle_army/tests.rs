@@ -578,6 +578,30 @@ fn a_soldier_at_peace_is_no_threat() {
     assert_eq!(ai.religious_unit_evades_raiders(&mut g, 0, apostle), None);
 }
 
+/// Only soldiers of a player at war count, whoever else stands as near.
+#[test]
+fn soldiers_are_looked_for_among_players_at_war() {
+    let (mut g, _, _, _) = field();
+    let apostle = spawn(&mut g, "apostle", 0, (20, 8), 100, 3);
+    let near = g.spawn_unit("warrior", 1, (21, 8));
+    g.spawn_unit("missionary", 1, (20, 9));
+    if let Some(barbarians) = g.barb_pid {
+        g.spawn_unit("warrior", barbarians, (19, 8));
+    }
+    let ai = home_alive();
+    let found = |g: &Game| -> Vec<Vec<Pos>> {
+        let near = ai.condemners_of(g, 0, apostle, false).into_iter();
+        near.map(|threat| threat.capture_tiles).collect()
+    };
+    assert!(found(&g).is_empty());
+    g.at_war.insert((0, 1));
+    let reach = soldier_reach(&g, near);
+    assert_eq!(found(&g), [reach.clone()]);
+    // With the answer about wars kept for a while, and without.
+    let _memo = g.query_memo();
+    assert_eq!(found(&g), [reach]);
+}
+
 #[test]
 fn the_march_never_enters_a_soldiers_reach() {
     let (mut g, _, _, abroad) = field();

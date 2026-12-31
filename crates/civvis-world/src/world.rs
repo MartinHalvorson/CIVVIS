@@ -1449,6 +1449,9 @@ mod write_chain {
 pub struct TileGrid {
     width: i32,
     height: i32,
+    /// The offset rectangle the slots cover. A nonpositive dimension
+    /// gives an empty grid, while the original dimensions still compare.
+    bounds: (u32, u32),
     /// Bumped by every route that can write to a tile. Anything that caches a
     /// conclusion drawn from the map — what a unit can see, say — records the
     /// epoch it was drawn under and recomputes when the map has moved on.
@@ -1696,6 +1699,7 @@ impl TileGrid {
         let mut grid = TileGrid {
             width,
             height,
+            bounds: (width.max(0) as u32, height.max(0) as u32),
             epoch: 0,
             tiles: std::sync::Arc::new(TileData::default()),
             slot: std::sync::Arc::new(Vec::new()),
@@ -1746,7 +1750,7 @@ impl TileGrid {
     fn rebuild(&mut self, tiles: Vec<Tile>) {
         debug_assert!(tiles.windows(2).all(|pair| pair[0].pos < pair[1].pos));
         self.note_write(None);
-        let cells = (self.width.max(0) as usize) * (self.height.max(0) as usize);
+        let cells = self.bounds.0 as usize * self.bounds.1 as usize;
         let mut slot = vec![EMPTY_SLOT; cells];
         for (index, tile) in tiles.iter().enumerate() {
             if let Some(cell) = self.cell(tile.pos) {
@@ -1777,11 +1781,7 @@ impl TileGrid {
 
     #[inline]
     fn cell(&self, pos: Pos) -> Option<usize> {
-        let (col, row) = hex::axial_to_offset(pos.0, pos.1);
-        if col < 0 || col >= self.width || row < 0 || row >= self.height {
-            return None;
-        }
-        Some((row * self.width + col) as usize)
+        hex::offset_index(pos, self.bounds.0, self.bounds.1)
     }
 
     /// Where a position sits in the tile vector. Callers that keep their own

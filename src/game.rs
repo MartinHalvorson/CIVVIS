@@ -538,6 +538,7 @@ mod air_bases;
 mod air_combat;
 mod airborne;
 use actions::Currency;
+pub(crate) use actions::{Buyer, Shop};
 /// The percentages that speed what a city builds. See `game/build_speed.rs`.
 mod build_speed;
 use build_speed::OrderKind;
@@ -2954,6 +2955,8 @@ pub struct QueryCache {
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
+    /// Which of its regional buildings reach each city of a player.
+    regional_reaches: amenities::KeptRegionalReaches,
     /// The cities each city's Trade Routes reach (`Game::trade_route_reaches`).
     trade_reaches: std::cell::RefCell<trade_routes::TradeReaches>,
     /// The attack-envelope key's fold over the units (every unit but one
@@ -3415,6 +3418,7 @@ impl Clone for QueryCache {
             ),
             adj_yield_neighbors: std::cell::RefCell::new(self.adj_yield_neighbors.borrow().clone()),
             minor_suzerain_fold: std::cell::Cell::new(self.minor_suzerain_fold.get()),
+            regional_reaches: std::cell::RefCell::new(self.regional_reaches.borrow().clone()),
             ..QueryCache::default()
         }
     }
@@ -5843,6 +5847,7 @@ impl From<BTreeMap<u32, Unit>> for Units {
 mod city_roster {
     use super::faith_tally::FaithTally;
     use super::{vision_key, Arc, City, IdMap, Pos, VisionKey};
+    use crate::rules::wonder_bit;
 
     /// Every city fact the visibility derivation reads, folded once per
     /// roster state instead of once per sight ask.
@@ -6145,12 +6150,13 @@ mod city_roster {
         /// City identity, owner and location for fog memory and AI reach.
         /// Lives with the roster so even a whole-roster swap is safe.
         locations: std::cell::Cell<Option<u64>>,
-        /// Bitmask of owners holding at least one built wonder (`pid < 63` in
-        /// bit `pid`; any `pid >= 63` sets bit `63`). Invalidated alongside
-        /// every mutable roster access so wonderless seats skip all-city scans.
-        wonder_owners: std::cell::Cell<Option<u64>>,
+        /// By owner: the Wonders in the player's cities, a [`wonder_bit`] for
+        /// each. Emptied alongside every mutable roster access, and counted
+        /// again for the next question, so a seat without the Wonder in
+        /// question skips all-city scans.
+        wonders_held: std::cell::RefCell<Vec<u32>>,
         /// Where the working Temple of Artemis stands: read by every city
-        /// with a Camp, a Pasture or a Plantation. Set with `wonder_owners`.
+        /// with a Camp, a Pasture or a Plantation. Set with `wonders_held`.
         temple_of_artemis: std::cell::Cell<Option<crate::Pos>>,
         /// Bitmask of owners currently holding at least one city (`pid < 63` in
         /// bit `pid`; any `pid >= 63` sets bit `63`). Cleared on every mutable
@@ -6190,7 +6196,7 @@ mod city_roster {
         fn invalidate_non_vision(&mut self) {
             *self.memory.get_mut() = None;
             *self.locations.get_mut() = None;
-            *self.wonder_owners.get_mut() = None;
+            self.wonders_held.get_mut().clear();
             *self.city_owners.get_mut() = None;
             *self.ids_by_owner.get_mut() = None;
             *self.palace_by_owner.get_mut() = None;
@@ -6354,39 +6360,52 @@ mod city_roster {
         }
 
         /// Whether `pid` currently owns any city with at least one completed
-        /// world wonder. Cached in a single `u64` mask on the roster.
+        /// world wonder.
         #[inline]
         pub(crate) fn player_has_any_wonder(&self, pid: usize) -> bool {
-            let mask = match self.wonder_owners.get() {
-                Some(mask) => mask,
-                None => {
-                    let mut mask = 0u64;
-                    let artemis = crate::name!("temple_artemis");
-                    let mut temple = None;
-                    for city in self.map.values() {
-                        if !city.wonders.is_empty() {
-                            if city.wonder_works(&artemis) {
-                                temple = city.wonders.get(&artemis).copied();
-                            }
-                            let bit = if city.owner < 63 { city.owner } else { 63 };
-                            mask |= 1u64 << bit;
-                        }
-                    }
-                    self.temple_of_artemis.set(temple);
-                    self.wonder_owners.set(Some(mask));
-                    mask
+            self.wonders_held_by(pid) != 0
+        }
+
+        /// The completed Wonders in `pid`'s cities, those in ruins too: a
+        /// [`wonder_bit`] for each.
+        #[inline]
+        pub(crate) fn wonders_held_by(&self, pid: usize) -> u32 {
+            if self.wonders_held.borrow().is_empty() {
+                self.count_the_wonders();
+            }
+            self.wonders_held.borrow().get(pid).copied().unwrap_or(0)
+        }
+
+        #[inline(never)]
+        fn count_the_wonders(&self) {
+            let mut held = self.wonders_held.borrow_mut();
+            // Never empty again, also without a Wonder in the world.
+            held.resize(1, 0);
+            let artemis = crate::name!("temple_artemis");
+            let mut temple = None;
+            for city in self.map.values() {
+                if city.wonders.is_empty() {
+                    continue;
                 }
-            };
-            let bit = if pid < 63 { pid } else { 63 };
-            (mask & (1u64 << bit)) != 0
+                if city.wonder_works(&artemis) {
+                    temple = city.wonders.get(&artemis).copied();
+                }
+                if held.len() <= city.owner {
+                    held.resize(city.owner + 1, 0);
+                }
+                for &wonder in city.wonders.keys() {
+                    held[city.owner] |= wonder_bit(wonder);
+                }
+            }
+            self.temple_of_artemis.set(temple);
         }
 
         /// Where the Temple of Artemis stands, if it is built and not in
         /// ruins. Whose it is does not matter to those that ask.
         #[inline]
         pub(crate) fn temple_of_artemis(&self) -> Option<crate::Pos> {
-            if self.wonder_owners.get().is_none() {
-                self.player_has_any_wonder(0);
+            if self.wonders_held.borrow().is_empty() {
+                self.count_the_wonders();
             }
             self.temple_of_artemis.get()
         }
@@ -6629,7 +6648,7 @@ mod city_roster {
                 vision_dirty_len,
                 memory: std::cell::Cell::new(self.memory.get()),
                 locations: std::cell::Cell::new(self.locations.get()),
-                wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
+                wonders_held: self.wonders_held.clone(),
                 temple_of_artemis: std::cell::Cell::new(self.temple_of_artemis.get()),
                 city_owners: std::cell::Cell::new(self.city_owners.get()),
                 ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
@@ -6673,7 +6692,7 @@ mod city_roster {
                 vision_dirty_len: 0,
                 memory: std::cell::Cell::new(None),
                 locations: std::cell::Cell::new(None),
-                wonder_owners: std::cell::Cell::new(None),
+                wonders_held: Default::default(),
                 temple_of_artemis: std::cell::Cell::new(None),
                 city_owners: std::cell::Cell::new(None),
                 ids_by_owner: std::cell::RefCell::new(None),
@@ -15260,14 +15279,17 @@ impl Game {
 
     #[inline]
     fn empire_wonder_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
-        if !self.cities.player_has_any_wonder(pid) {
+        let held = self.cities.wonders_held_by(pid);
+        if held == 0 {
             return 0.0;
         }
-        // No wonder in the ruleset grants anything towards this, so no
-        // arrangement of built wonders can either — and the alternative is
-        // walking every city in the world to reach that same zero.
+        // The rules know which Wonders grant anything towards this, and few
+        // empires hold one of them. The alternative is walking every city in
+        // the world to reach that same zero.
         // A key the index holds comes back interned, for the scalar path.
-        let Some((&effect_name, _)) = self.rules.effect_index.wonders.get_key_value(effect) else {
+        let Some((&effect_name, _)) = (self.rules.effect_index.wonders.get_key_value(effect))
+            .filter(|(_, grant_it)| held & **grant_it != 0)
+        else {
             return 0.0;
         };
         // The memo is deliberately guard-scoped. `QueryMemo` borrows the

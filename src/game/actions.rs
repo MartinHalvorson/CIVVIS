@@ -33,7 +33,7 @@ mod reach;
 /// What a city sells its owner, and at what price. See `game/actions/shop.rs`.
 mod shop;
 pub(in crate::game) use shop::Currency;
-use shop::{Buyer, Shop};
+pub(crate) use shop::{Buyer, Shop};
 
 /// What a Coastal Raid meets on the tile it goes for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
