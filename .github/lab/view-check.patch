@@ -1,0 +1,19 @@
+diff --git a/src/game/told_yields.rs b/src/game/told_yields.rs
+index 3fd15e35ed..22aba47cac 100644
+--- a/src/game/told_yields.rs
++++ b/src/game/told_yields.rs
+@@ -138,7 +138,14 @@ impl Game {
+ 
+     /// What `seat` makes beyond its cities and its own income
+     /// ([`Game::player_yield_extras`]), as the host told it. `None` where it told nothing.
++    #[track_caller]
+     pub fn yield_correction(&self, seat: usize) -> Option<Yields> {
++        if !self.players[seat].is_major() && self.observed_yield_adjustments.contains_key(&seat) {
++            use std::io::Write;
++            let at = std::panic::Location::caller();
++            let mut log = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/minor-asks.txt").unwrap();
++            writeln!(log, "{}:{}", at.file(), at.line()).unwrap();
++        }
+         if let Some(rival) = self.observed_rival_yields.get(&seat) {
+             let work_out = || rival.told.beyond(&self.modeled_yields(seat));
+             return Some(*rival.correction.get_or_init(work_out));

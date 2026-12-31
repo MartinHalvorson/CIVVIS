@@ -23,16 +23,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [tests, audit]
+        what: [site, shapes]
     env: {CARGO_INCREMENTAL: 0}
     steps:
       - uses: actions/checkout@v4
+        with: {sparse-checkout: .github/lab}
+      - run: cp .github/lab/view-check.patch "$RUNNER_TEMP/p.patch"
+      - uses: actions/checkout@v4
         with: {ref: "${{ needs.list.outputs.ref }}"}
       - uses: dtolnay/rust-toolchain@stable
-      - if: matrix.what == 'tests'
-        run: cargo test --lib -- own_city_bridge kept_rates route told_yields
-      - if: matrix.what == 'audit'
+      - run: git apply "$RUNNER_TEMP/p.patch" && cargo build --profile ci --bin civvis && touch /tmp/minor-asks.txt
+      - if: matrix.what == 'site'
         run: |
-          cargo build --profile ci --bin civvis
-          for s in 101 102 103 104; do (CIVVIS_PUBLIC_RATE_AUDIT=1 ./target/ci/civvis site-bench --seed $s --turns 170 > a$s.txt 2> a$s.err || echo $s >> failed.txt) & done; wait
-          tail -n 3 a*.txt a*.err; test ! -e failed.txt
+          for s in 101 102 103 104 105 106 107 108; do echo $s; done | xargs -P 4 -I{} sh -c 'CIVVIS_PUBLIC_RATE_AUDIT=1 ./target/ci/civvis site-bench --seed {} --turns 170 > a{}.txt 2> a{}.err || echo {} >> failed.txt'
+          tail -qn 2 a*.err; test ! -e failed.txt
+      - if: matrix.what == 'shapes'
+        run: python3 tools/self_checks.py --shapes 60 --league 15 --jobs 4 --only PUBLIC_RATE
+      - if: always()
+        run: |
+          echo "ASKS OF CITY-STATES"
+          sort /tmp/minor-asks.txt | uniq -c | sort -rn | head -20; echo "END OF ASKS"
