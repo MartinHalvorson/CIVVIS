@@ -13368,8 +13368,13 @@ joins. No Spy can be sent to a Free City (`f7abac`), and none of the 30,173 plac
 Spies stood in 200 logged games is one.
 
 🟡 Among several ranged units the game's computer picks by a judgement of its own;
-here the one with the most Combat Strength, then Ranged or Bombard. 🟡 The scandal and
-the Dam are from the library alone.
+here the one with the most Combat Strength, then Ranged or Bombard. 🟡 What the scandal
+and the Dam do is from the library alone.
+
+**A scandal needs somebody else's Envoys (2026-12-31).** In a Rise and Fall game on Windows,
+turns 366 to 421, rivals ordered 21 scandals. Civ VI refused all 11 at a city-state where the
+Spy's own civilization alone had Envoys and took all 10 where another had some. CIVVIS offered
+it at every city-state, so two Spies of one rival waited in Samarkand for 24 turns.
 
 ## Spies leave a city that changes hands (2026-12-27)
 
