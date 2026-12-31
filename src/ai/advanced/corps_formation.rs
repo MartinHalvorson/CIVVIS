@@ -212,16 +212,20 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// Every two of `units` that are of one kind, in order. No others ever join.
-    fn pairs_of_a_kind(g: &Game, units: &[u32]) -> Vec<(u32, u32)> {
-        let kinds: Vec<Name> = units.iter().map(|uid| g.units[uid].kind).collect();
-        let mut pairs = Vec::new();
-        for (index, (&unit, kind)) in units.iter().zip(&kinds).enumerate() {
-            let later = units[index + 1..].iter().zip(&kinds[index + 1..]);
-            let alike = later.filter(|(_, other)| *other == kind);
-            pairs.extend(alike.map(|(&with, _)| (unit, with)));
-        }
-        pairs
+    fn kinds_of(g: &Game, units: &[u32]) -> Vec<Name> {
+        units.iter().map(|uid| g.units[uid].kind).collect()
+    }
+
+    /// The units after the one at `index` that are of its kind. No others ever join it.
+    fn alike_after<'a>(
+        index: usize,
+        units: &'a [u32],
+        kinds: &'a [Name],
+    ) -> impl Iterator<Item = u32> + 'a {
+        let later = units[index + 1..].iter().zip(&kinds[index + 1..]);
+        later
+            .filter(move |(_, kind)| **kind == kinds[index])
+            .map(|(&uid, _)| uid)
     }
 
     pub(super) fn planning_combine_formations(&self, g: &mut Game, pid: usize, native_rules: bool) {
@@ -244,28 +248,31 @@ impl AdvancedAi {
 
         let focus = self.planning_formation_focus(g, pid);
         let mut pairs = Vec::new();
-        for (unit, with) in Self::pairs_of_a_kind(g, &military) {
-            if self.combination_refused(unit, with) {
-                continue;
+        let kinds = Self::kinds_of(g, &military);
+        for (index, &unit) in military.iter().enumerate() {
+            for with in Self::alike_after(index, &military, &kinds) {
+                if self.combination_refused(unit, with) {
+                    continue;
+                }
+                let Some(tier) = g.can_combine_units(pid, unit, with) else {
+                    continue;
+                };
+                let a = &g.units[&unit];
+                let b = &g.units[&with];
+                let relief = Self::planning_pair_relieves_strategic_upkeep(g, pid, a.kind);
+                let wounded_salvage = a.hp.min(b.hp) <= 60 && a.hp.max(b.hp) >= 75;
+                let score = i64::from(tier == 2) * 100
+                    + i64::from(relief) * 120
+                    + i64::from(wounded_salvage) * 40
+                    + a.xp.max(b.xp)
+                    + a.hp.max(b.hp) as i64 / 10;
+                pairs.push((
+                    std::cmp::Reverse(score),
+                    relief,
+                    unit.min(with),
+                    unit.max(with),
+                ));
             }
-            let Some(tier) = g.can_combine_units(pid, unit, with) else {
-                continue;
-            };
-            let a = &g.units[&unit];
-            let b = &g.units[&with];
-            let relief = Self::planning_pair_relieves_strategic_upkeep(g, pid, a.kind);
-            let wounded_salvage = a.hp.min(b.hp) <= 60 && a.hp.max(b.hp) >= 75;
-            let score = i64::from(tier == 2) * 100
-                + i64::from(relief) * 120
-                + i64::from(wounded_salvage) * 40
-                + a.xp.max(b.xp)
-                + a.hp.max(b.hp) as i64 / 10;
-            pairs.push((
-                std::cmp::Reverse(score),
-                relief,
-                unit.min(with),
-                unit.max(with),
-            ));
         }
         pairs.sort_unstable();
 
@@ -309,24 +316,28 @@ impl AdvancedAi {
             })
             .collect();
         let mut nearby = Vec::new();
-        for (first, second) in Self::pairs_of_a_kind(g, &remaining) {
-            let Some(tier) = self.planning_pair_could_combine(g, pid, first, second) else {
-                continue;
-            };
-            let dist = g.wdist(g.units[&first].pos, g.units[&second].pos);
-            if !(2..=3).contains(&dist) {
-                continue;
+        let kinds = Self::kinds_of(g, &remaining);
+        for (index, &first) in remaining.iter().enumerate() {
+            for second in Self::alike_after(index, &remaining, &kinds) {
+                let Some(tier) = self.planning_pair_could_combine(g, pid, first, second) else {
+                    continue;
+                };
+                let dist = g.wdist(g.units[&first].pos, g.units[&second].pos);
+                if !(2..=3).contains(&dist) {
+                    continue;
+                }
+                let kind = g.units[&first].kind;
+                let relief = Self::planning_pair_relieves_strategic_upkeep(g, pid, kind);
+                let score = i64::from(tier == 2) * 100 + i64::from(relief) * 120
+                    - i64::from(dist) * 25
+                    + g.units[&first].xp.max(g.units[&second].xp);
+                nearby.push((
+                    std::cmp::Reverse(score),
+                    relief,
+                    first.min(second),
+                    first.max(second),
+                ));
             }
-            let kind = g.units[&first].kind;
-            let relief = Self::planning_pair_relieves_strategic_upkeep(g, pid, kind);
-            let score = i64::from(tier == 2) * 100 + i64::from(relief) * 120 - i64::from(dist) * 25
-                + g.units[&first].xp.max(g.units[&second].xp);
-            nearby.push((
-                std::cmp::Reverse(score),
-                relief,
-                first.min(second),
-                first.max(second),
-            ));
         }
         if nearby.is_empty() {
             return;
