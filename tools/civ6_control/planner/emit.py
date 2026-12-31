@@ -82,6 +82,17 @@ def reached(blocks: list[Block]) -> list[Block]:
     return [c for b in blocks if b in seen for c in own.get(b) or [b]]
 
 
+def charge(b: Block) -> str:
+    """Every eighth round of a loop tells the turn controller, for all eight.
+
+    This is M.step written out: late in a game a turn comes here millions of
+    times, and the call cost more than the work. The counter holds what is
+    left of the budget while it is not counting.
+    """
+    work = 8 * max(8, min(512, b.count))
+    return f"n=n-1 if n==0 then n=m.fuel-{work} if n>0 then m.fuel=n else M.tick(m) end n=8 end\n"
+
+
 def diamonds(blocks: list[Block]) -> list[Block]:
     """Emit a local if/else when both arms continue in the same place.
 
@@ -302,8 +313,7 @@ class Flow:
             raise TooDeep
         text = ""
         if b in self.loops:
-            # Every eighth round tells the turn controller, for all eight.
-            text = f"n=n-1 if n<0 then n=7 M.step(m,{8 * max(8, min(512, b.count))}) end\n"
+            text = charge(b)
         if b.lines:
             text += "\n".join(b.lines) + "\n"
         if b.switch:
@@ -434,8 +444,7 @@ class Output:
     def body(self, b: Block) -> str:
         text = ""
         if b.loop:
-            # Every eighth round tells the turn controller, for all eight.
-            text = f"n=n-1 if n<0 then n=7 M.step(m,{8 * max(8, min(512, b.count))}) end\n"
+            text = charge(b)
         if b.lines:
             text += "\n".join(b.lines) + "\n"
         if b.switch:
@@ -477,7 +486,7 @@ class Output:
         if len(code) > 120_000:
             # A round may leave its chunk and come back with a fresh counter.
             chunk_locals = f"local {','.join(temps)}\n" if temps else ""
-            chunk_locals += "local n=0\n" if loops else ""
+            chunk_locals += "local n=1\n" if loops else ""
             where = {n: i + 1 for i, n in enumerate(self.given + names)}
             head += "local r={" + ",".join(self.given) + "}\n"
             head += "".join(f"r[{where[n]}]=0\n" for n in self.zeros)
@@ -507,9 +516,9 @@ class Output:
             head += "local " + ",".join(rest) + "\n"
         jumps = parts or re.search(r"\bp[<>=]", code)
         if loops and jumps:
-            head += "local n,p=7,0\n"
+            head += "local n,p=8,0\n"
         elif loops:
-            head += "local n=7\n"
+            head += "local n=8\n"
         elif jumps:
             head += "local p=0\n"
         if parts:

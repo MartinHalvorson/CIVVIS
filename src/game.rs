@@ -15,7 +15,7 @@ pub use native_settlement_loyalty::NativeSettlementPressure;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use crate::idmap::IdMap;
 use crate::leader_roster;
@@ -1488,6 +1488,15 @@ pub const BLOW_HIGH_SHARE: f64 = BLOW_HIGH / BLOW_MEAN;
 const BLOW_STEP: f64 = 10.0;
 /// More than any blow can take.
 const PAST_ANY_HEALTH: f64 = 100.0;
+/// Steps of a blow's scale kept either way: some 102 points of strength.
+const BLOW_STEPS_KEPT: i32 = 1024;
+/// `e` to the power of each such step, a 256th. A turn at war asks half a
+/// million times, and in the Steam mod working one out costs six times this.
+static BLOW_SCALES: LazyLock<Vec<f64>> = LazyLock::new(|| {
+    (-BLOW_STEPS_KEPT..=BLOW_STEPS_KEPT)
+        .map(|steps| crate::math::exp(f64::from(steps) / 256.0))
+        .collect()
+});
 
 /// How much harder than an even blow one lands at these strengths: `e` to the
 /// power of 0.04 for each point between them, reckoned in 256ths and cut to one
@@ -1503,7 +1512,12 @@ pub fn blow_scale(att: f64, def: f64) -> f64 {
     }
     // What a sum of strengths loses to binary fractions is far below a 256th.
     let apart = ((att - def) * 256.0 + 1e-6).floor();
-    crate::math::exp((apart * BLOW_STEP / 256.0).floor() / 256.0)
+    let steps = (apart * BLOW_STEP / 256.0).floor();
+    if steps.abs() <= f64::from(BLOW_STEPS_KEPT) {
+        BLOW_SCALES[(steps as i32 + BLOW_STEPS_KEPT) as usize]
+    } else {
+        crate::math::exp(steps / 256.0)
+    }
 }
 
 /// The mean blow, before any rounding or clamp.
