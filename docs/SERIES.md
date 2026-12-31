@@ -281,6 +281,12 @@ after voting had finished.
 Neither handover gave a player an extra move. The video shows the orders
 during gaps in the recording between turns 102 and 124.
 
+Brazil won Game 11 by Culture on turn 135, putting RHAI ahead 6–5.
+The game ran without a reload. The camera froze on Ottawa from turns
+2 to 15 and missed some orders on turns 54 and 76. During those gaps,
+the video uses the order log to show what players tried to do. Civ VI
+can decline an order.
+
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
@@ -293,6 +299,7 @@ during gaps in the recording between turns 102 and 124.
 | 8 | `d91735927` | 1303034113 | 0 QIN_ALT **Moonshot** · 1 AMBIORIX · 2 GILGAMESH **Holy** · 3 CHANDRAGUPTA · 4 TAMAR · 5 ELEANOR_ENGLAND · 6 SALADIN **Jack** · 7 HARALD_ALT **Tourist** · 8 JAYAVARMAN **Siege** · 9 HOJO | RHAI v5.227, Georgia, Culture, turn 157 |
 | 9 | `867af36cc2` | -1809643903 | 0 ELEANOR_FRANCE **Moonshot** · 1 AMBIORIX **Tourist** · 2 JADWIGA · 3 SIMON_BOLIVAR **Holy** · 4 HAMMURABI · 5 MONTEZUMA · 6 T_ROOSEVELT · 7 MANSA_MUSA **Jack** · 8 KRISTINA · 9 PACHACUTI **Siege** | CIVVIS JackOfAllTrades, Science, turn 141 (vs RHAI v5.227) |
 | 10 | `3e7965f191` | -1946765951 | 0 KUBLAI_KHAN_MONGOLIA **Siege** · 1 PACHACUTI · 2 CHANDRAGUPTA **Jack** · 3 SALADIN · 4 SHAKA **Holy** · 5 SIMON_BOLIVAR · 6 TRAJAN **Moonshot** · 7 HARALD_ALT · 8 GILGAMESH · 9 LADY_TRIEU **Tourist** | CIVVIS LeapOfFaith, Religious, turn 151 (vs RHAI v5.227) |
+| 11 | `ce18221321` | -649836415 | 0 TOMYRIS **Jack** · 1 JADWIGA · 2 PEDRO · 3 LAURIER **Holy** · 4 T_ROOSEVELT_ROUGHRIDER · 5 HOJO · 6 ELEANOR_FRANCE **Moonshot** · 7 GANDHI · 8 NADER_SHAH **Tourist** · 9 JAYAVARMAN **Siege** | RHAI v5.227, Brazil, Culture, turn 135 |
 
 ### Series 6
 
