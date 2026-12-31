@@ -20,11 +20,12 @@
 //! does, and for Science where Diplomacy is closed. A table of free seats splits the
 //! races as before.
 //!
-//! **Beside a person at a table of five or more** the seats of ours play for Science
-//! too where Diplomacy and Religion are closed (2026-12-30). All on Culture they
-//! finished after a person who went to space, and nobody was in that race with them.
-//! With four players Culture comes first, and a person on Science won more games that
-//! way. With Religion open our Religion seat decides such a game.
+//! **Beside a person at a table of six** the seats of ours play for Science too where
+//! Diplomacy and Religion are closed (2026-12-30). All on Culture they finished after
+//! a person who went to space, and nobody was in that race with them. Among four and
+//! five a person on Science won no more than its share, and more against this. Among
+//! seven it changed too little to tell; from eight on `big_table_opening.rs` decides.
+//! With Religion open our Religion seat decides such a game.
 //!
 //! **In a person's chair** a free seat plays for Diplomacy. The others there are
 //! computers with the level's bonuses, and the split dealt it a race by the number
@@ -47,6 +48,10 @@ pub enum SeatPlan {
     Unknown,
 }
 
+/// The table at which our seats race a person to space, without a Congress or
+/// Religion: the one a first visit to the site opens on.
+const PERSON_RACED_TO_SPACE: usize = 6;
+
 impl AdvancedAi {
     /// Whether another seat is known to play for `lane`.
     fn is_played_for(&self, pid: usize, lane: VictoryTarget) -> bool {
@@ -68,9 +73,9 @@ impl AdvancedAi {
             return (rules.science
                 && !g.is_human_seat(pid)
                 && (self.leaves_the_culture_race(pid)
-                    || majors > CRUSADE_MAJORS
+                    || majors == PERSON_RACED_TO_SPACE
                         && !rules.religious
-                        && self.a_person_plays_unannounced(g))
+                        && self.only_a_person_is_a_stranger(g))
                 && Self::split_opening(g, pid, majors) == Some(Culture))
             .then_some(Science);
         }
@@ -112,10 +117,15 @@ impl AdvancedAi {
             })
     }
 
-    /// Whether this is a game with a person in it, where nobody said who sits where.
-    /// All the others are free seats of ours.
-    fn a_person_plays_unannounced(&self, g: &Game) -> bool {
-        self.plays_planning_rules() && self.line_up.is_empty() && !g.human_seats.is_empty()
+    /// Whether a person is at the table and nobody whose victory is known. The site
+    /// announces nobody in such a game; the test tools say who the free seats are.
+    fn only_a_person_is_a_stranger(&self, g: &Game) -> bool {
+        self.plays_planning_rules()
+            && !g.human_seats.is_empty()
+            && !self
+                .line_up
+                .iter()
+                .any(|plan| matches!(plan, SeatPlan::PlaysFor(_)))
     }
 
     /// Whether a named player is at the table. It fights whoever leads the Culture

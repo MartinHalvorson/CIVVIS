@@ -182,22 +182,32 @@ impl Ai for Listener {
 
 #[test]
 fn beside_a_person_the_seats_play_for_science_without_a_congress() {
-    let beside = |victories: &str, majors: usize, pid: usize| {
+    let closed = "science,culture,domination,score";
+    // The site announces nobody in a person's game; the test tools announce the free
+    // seats and leave the person out.
+    let race = |victories: &str, majors: usize, pid: usize, told: Option<&str>| {
         let mut g = lobby(majors, "prince", victories);
         g.human_seats = [0].into();
-        // A game with a person in it announces nobody.
         let mut ai = AdvancedAi::new();
         ai.enable_adaptive_early_victory();
+        if let Some(first) = told {
+            let mut line = vec!["jack"; majors];
+            line[0] = "person";
+            line[1] = first;
+            let rows: Vec<_> = line.into_iter().map(find).collect();
+            ai.read_the_line_up(&line_up(&rows));
+        }
         ai.choose_early_victory(&g, pid);
-        let split = AdvancedAi::split_opening(&g, pid, majors);
-        (ai.victory_target(), split)
+        (
+            ai.victory_target(),
+            AdvancedAi::split_opening(&g, pid, majors),
+        )
     };
-    let closed = "science,culture,domination,score";
-    for majors in [5, 6] {
-        for pid in 1..majors {
-            let (race, split) = beside(closed, majors, pid);
-            assert_eq!(split, Some(Culture), "{majors} players, seat {pid}");
-            assert_eq!(race, Some(VictoryTarget::Science), "seat {pid}");
+    for told in [None, Some("jack")] {
+        for pid in 1..6 {
+            let (six, split) = race(closed, 6, pid, told);
+            assert_eq!(split, Some(Culture), "seat {pid}");
+            assert_eq!(six, Some(VictoryTarget::Science), "{told:?}, seat {pid}");
             // With one of the two open, or without a space race, as before.
             for open in [
                 EVERY,
@@ -205,15 +215,16 @@ fn beside_a_person_the_seats_play_for_science_without_a_congress() {
                 "science,culture,diplomatic,domination,score",
                 "culture,domination,score",
             ] {
-                let (race, split) = beside(open, majors, pid);
-                assert_eq!(race, split, "{open}, {majors} players, seat {pid}");
+                let (race, split) = race(open, 6, pid, told);
+                assert_eq!(race, split, "{told:?}, {open}, seat {pid}");
             }
         }
-    }
-    // With four players Culture comes first.
-    for pid in 1..4 {
-        let (race, split) = beside(closed, 4, pid);
-        assert_eq!(race, split, "four players, seat {pid}");
-        assert_eq!(race, Some(Culture), "four players, seat {pid}");
+        // And at the sizes next to it.
+        for majors in [4, 5, 7] {
+            for pid in 1..majors {
+                let (race, split) = race(closed, majors, pid, told);
+                assert_eq!(race, split, "{told:?}, {majors} players, seat {pid}");
+            }
+        }
     }
 }
