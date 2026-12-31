@@ -1239,18 +1239,18 @@ def check_engine_deltas(lane: Lane) -> None:
 
 
 def check_engine_starts(lane: Lane, deltas: dict, folder: pathlib.Path) -> set[str]:
-    """The names of the differences to the engine's first part, and from there
-    to all of it, for a browser that holds an older engine: each is the file its
-    address names, for an engine there is a whole difference from, and the first
+    """The names of the differences to the engine's first part, to another that
+    is cut, and from there to all of it, for a browser that holds an older
+    engine: each is the file its address names, for an engine there is a whole difference from, and the first
     part is the one the lane has. A lane whose shim knows of none has none."""
     if "ENGINE_STARTS" not in lane.shim:
         return set()
     starts = lane.shim_table("ENGINE_STARTS", "the published shim does not state its engine's starts once") or {}
     named = set()
     for held, start in starts.get("from", {}).items():
-        if not len(start["parts"]) == len(start["bytes"]) == 2:
-            raise Refused(f"the start from {held[:16]} is not in two parts")
-        for part, address, size in zip(("first", "second"), start["parts"], start["bytes"]):
+        if not len(start["parts"]) == len(start["bytes"]) == len(starts["turns"]) + 1 == len(starts["versions"]):
+            raise Refused(f"the start from {held[:16]} is not in as many parts as it has turns to go on them")
+        for part, address, size in zip(ENGINE_PARTS, start["parts"], start["bytes"]):
             name = f"{held[:16]}.{part}.bin.gz"
             found = re.fullmatch(rf"assets/engine-deltas/{re.escape(name)}\?v=([0-9a-f]{{16}})", address)
             file = folder / name
@@ -1263,13 +1263,13 @@ def check_engine_starts(lane: Lane, deltas: dict, folder: pathlib.Path) -> set[s
             named.add(name)
     if starts:
         halves = lane.shim_table("ENGINE_HALVES", "a start on an engine's first part, and no parts") or {}
-        if not str(halves.get("first")).endswith(f"?v={starts['versions'][0]}") or len(starts["versions"]) != 2:
+        if not str(halves.get("first")).endswith(f"?v={starts['versions'][0]}"):
             raise Refused("the engine's starts are not of the first part the shim names")
     return named
 
 
 #: What the shim calls the parts, in the order they are fetched.
-ENGINE_PARTS = ("first", "second", "third", "fourth")
+ENGINE_PARTS = ("first", "second", "third", "fourth", "fifth")
 
 
 def check_engine_halves(lane: Lane) -> None:
@@ -1277,8 +1277,8 @@ def check_engine_halves(lane: Lane) -> None:
     at them the files they name, the first a module and each of the others the
     difference that makes one. A lane published without them (the step failed)
     has the slot still `null`, and no files. A lane from before 2026-12-31 has
-    two, and one of that day's morning three, and theirs are all modules. That
-    they are the engine, and answer as it does, is proved where they are made."""
+    two, and one of that day's morning three, and theirs are all modules; one of
+    that noon has four. That they are the engine, and answer as it does, is proved where they are made."""
     if "ENGINE_HALVES" not in lane.shim:
         return
     parts = lane.shim_table("ENGINE_HALVES", "the published shim does not state its engine's parts once") or {}

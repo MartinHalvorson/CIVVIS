@@ -67,17 +67,17 @@
   // (`worker.js`, "an engine in parts"; beta/engine_halves.mjs makes them and
   // writes their addresses, their sizes and how far each goes over the
   // `null`). A browser that has them all has the engine they are parts of,
-  // noted beside the other key as `{whole, first, second, third, fourth}`: the
-  // engine's address and the parts'. A build from before 2026-12-31 had two,
-  // and one of that morning three.
+  // noted beside the other key as `{whole, first, second, third, fourth, fifth}`:
+  // the engine's address and the parts'. A build from before 2026-12-31 had
+  // two, and those of that day three and four.
   const ENGINE_PARTS_KEY = "civvis-engine-parts";
   const ENGINE_HALVES = null;
   // For a browser that holds an older engine, by that one's version: the
   // difference that makes this build's first part of it, on which the world
-  // plays as on the first of those, and the one that brings all the rest
-  // (beta/engine_delta.mjs, over the `null`).
+  // plays as on the first of those, the one that makes the second, and the one
+  // that brings all the rest (beta/engine_delta.mjs, over the `null`).
   const ENGINE_STARTS = null;
-  const partsNamed = (table) => [table.first, table.second, table.third, table.fourth].filter((url) => url !== undefined);
+  const partsNamed = (table) => [table.first, table.second, table.third, table.fourth, table.fifth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
     const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
     let parts = null;
@@ -109,10 +109,10 @@
   })();
   const ENGINE_START = (() => {
     if (!ENGINE_FROM || !ENGINE_STARTS) return null;
-    const { turns, versions, from } = ENGINE_STARTS;
+    const { turns, cut, versions, from } = ENGINE_STARTS;
     const held = Object.keys(from).find((version) => new URL(ENGINE_DELTAS[version], here).href === ENGINE_FROM.delta);
     return held ? { parts: from[held].parts.map((part) => new URL(part, here).href), bytes: from[held].bytes,
-      turns, versions, held: false, from: ENGINE_FROM.held } : null;
+      turns, cut, versions, held: false, from: ENGINE_FROM.held } : null;
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -1375,7 +1375,7 @@
   const ENGINE_PARTS = (() => {
     if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
     if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
-    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, held: ENGINE_IN_PARTS,
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, held: ENGINE_IN_PARTS,
       ...(ENGINE_START && { start: ENGINE_START }) };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
@@ -2772,8 +2772,8 @@
         report.patched = true;
         keepWholeEngine();
       }
-      const [first, second, third, fourth] = ENGINE_PARTS.parts;
-      if (!loading.whole && !loading.patched) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth })); } catch (_) {}
+      const [first, second, third, fourth, fifth] = ENGINE_PARTS.parts;
+      if (!loading.whole && !loading.patched) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth, fifth })); } catch (_) {}
     }
     engineSay();
   }
