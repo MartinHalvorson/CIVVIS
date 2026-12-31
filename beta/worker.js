@@ -269,7 +269,9 @@ function laidOut(pieces) {
 // A browser that holds an older engine (`from`) takes the first part as the
 // difference from that one, less than half of it, the next that is cut, and
 // then all the rest in one (`start`; beta/engine_delta.mjs makes them). It runs
-// none before it is the part it should be (`versions`).
+// none before it is the part it should be (`versions`). One that holds an engine
+// of some days ago has the difference to the first part alone, and the others
+// as a first visit has them: `versions` says how many are made of the old one.
 let halves = null;
 const SOON = 300;
 // While parts are still to come: `asked`, every request so far; `rest`, the
@@ -282,12 +284,18 @@ let behind = null;
 
 async function inHalves(wasmUrl, { parts: [first, ...later], bytes, turns, cut = 1, held, from, versions }) {
   const began = performance.now(), in_ = [];
+  let older = from;
   const [one, old] = await Promise.all([arrived(first, from ? null : {}, { of: bytes[0] }, true), from && engineHeld(from)]);
   const took = performance.now() - began;
   const laid = async (sent) => {
-    const part = partOf(in_, from ? await unzipped(sent) : sent);
-    if (from && await versionOf(part) !== versions[in_.length - 1]) throw new Error("the patched engine is not this build's");
+    const part = partOf(in_, older ? await unzipped(sent) : sent);
+    if (older && await versionOf(part) !== versions[in_.length - 1]) throw new Error("the patched engine is not this build's");
     in_.push(part);
+    // The others are the differences from this build's own parts.
+    if (older && in_.length > versions.length) {
+      in_.shift();
+      older = null;
+    }
     return part;
   };
   if (from) {
