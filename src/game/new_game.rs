@@ -80,6 +80,7 @@ impl Game {
         self.remembered_under = Default::default();
         self.visibility_batch = Default::default();
         self.spy_menus = Default::default();
+        self.route_menu = None;
         self.log = Default::default();
     }
 
@@ -425,6 +426,7 @@ impl GameOptions {
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,
+            route_menu: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             memory_follows: false,
