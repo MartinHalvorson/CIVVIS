@@ -60,7 +60,7 @@ def count(out):
     out.mkdir(parents=True, exist_ok=True)
     root = next(p for p in (Path("src/bin/civvis_orders/main.rs"), Path("src/bin/civvis_orders.rs")) if p.exists())
     root.write_bytes(root.read_bytes() + ep.HOOK.encode())
-    boot = {"RUSTC_BOOTSTRAP": ",".join(["___", *ep.crates(Path("."))])}
+    boot = {"RUSTC_BOOTSTRAP": ",".join(["___", emb.BINARY, *ep.crates(Path("."))])}
     wasm = compile("target-count", ep.COUNTING, env=boot, stack=16 << 20)
     def play(events):
         file = out / (events.stem + ".requests")
