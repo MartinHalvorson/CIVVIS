@@ -1,63 +1,42 @@
-diff --git a/src/game/visibility.rs b/src/game/visibility.rs
-index e80ae74334..d199bc3b27 100644
---- a/src/game/visibility.rs
-+++ b/src/game/visibility.rs
-@@ -4413,6 +4413,36 @@ impl Game {
-                         && visible.is_subset_of_span(&seat.turn_visible_bits.bits, span.0, span.1)
-                 }
-         });
-+        let why = self.remembered_under.get(pid).map_or(1u32, |under| {
-+            let mut why = 0u32;
-+            let mut mark = |bit: u32, on: bool| {
-+                if on {
-+                    why |= 1 << bit;
+diff --git a/src/game/city/citizens.rs b/src/game/city/citizens.rs
+index 84350357c7..ae887cebba 100644
+--- a/src/game/city/citizens.rs
++++ b/src/game/city/citizens.rs
+@@ -1611,6 +1611,37 @@ impl Game {
+                 .flatten()
+                 .filter(|held| !held.is_empty());
+             let has_locks = tile_locks.is_some() || slot_locks.is_some();
++            if self.turn >= 110 {
++                use std::hash::{Hash, Hasher};
++                let mut ranks = std::collections::hash_map::DefaultHasher::new();
++                let mut whole = std::collections::hash_map::DefaultHasher::new();
++                workers.hash(&mut ranks);
++                for job in cands.iter() {
++                    job.value.to_bits().hash(&mut ranks);
++                    job.fallback_tier.hash(&mut ranks);
++                    match job.slot {
++                        CitizenSlot::Tile(pos) => pos.hash(&mut ranks),
++                        CitizenSlot::Specialist(name, index) => (name.id(), index).hash(&mut ranks),
++                    }
++                    let y = job.yields;
++                    for part in [y.food, y.production, y.gold, y.science, y.culture, y.faith] {
++                        part.to_bits().hash(&mut whole);
++                    }
++                    job.flags.hash(&mut whole);
 +                }
-+            };
-+            mark(0, (under.turn_vis_flags & TV_VALID) == 0);
-+            mark(1, (under.turn_vis_flags & TV_HAS_AIR_PATROL) != 0);
-+            mark(2, under.turn_vis_turn != self.turn);
-+            mark(3, under.turn_vis_unit_epoch != unit_epoch);
-+            mark(4, under.turn_vis_seat_epoch != seat_epoch);
-+            mark(5, under.turn_vis_map_len != map_len);
-+            mark(
-+                6,
-+                (under.turn_vis_flags & TV_STEALTH) != 0
-+                    && under.turn_vis_extra_stamp != extra_stamp_of(self),
-+            );
-+            mark(7, (under.turn_vis_flags & TV_STEALTH) != 0);
-+            why
-+        });
-+        let patrols = (self.units.values())
-+            .filter(|unit| unit.owner != pid && unit.air_patrol_pos.is_some())
-+            .count();
-+        eprintln!(
-+            "TVIS t{} p{pid} why={why} skip={} units={} patrols={patrols}",
-+            self.turn,
-+            can_skip as u8,
-+            self.units.len()
-+        );
-         if can_skip && !audit {
-             return;
-         }
-@@ -4472,6 +4502,7 @@ impl Game {
-                     pos_in_diff(rpos)
-                 });
-             if ghost_reentered {
-+                eprintln!("TVGHOST t{}", self.turn);
-                 return None;
-             }
-             let tile_count = tiles.len();
-@@ -4712,6 +4743,13 @@ impl Game {
-             | if has_air_patrol { TV_HAS_AIR_PATROL } else { 0 };
-         let stamp =
-             audited_stamp.unwrap_or((unit_epoch, seat_epoch, extra_stamp, map_len, flags, false));
-+        eprintln!(
-+            "TVFULL t{} retain={} changed={} vis={}",
-+            self.turn,
-+            needs_retain as u8,
-+            changed.len(),
-+            needs_visible_update as u8
-+        );
-         if !needs_retain && changed.is_empty() && !needs_visible_update {
-             in_sight.clear();
-             IN_SIGHT_SCRATCH.with(|cell| {
++                (food_target.to_bits(), farm_food.to_bits(), materialize_plan).hash(&mut whole);
++                precomputed_food.map(|(a, b)| (a.to_bits(), b.to_bits())).hash(&mut whole);
++                (center.food.to_bits(), city.pop).hash(&mut whole);
++                eprintln!(
++                    "PLAN t{} c{cid} n={} w={workers} l={} r={:x} a={:x} p={}",
++                    self.turn,
++                    cands.len(),
++                    has_locks as u8,
++                    ranks.finish(),
++                    whole.finish(),
++                    self.current
++                );
++            }
+             let mut placed = 0;
+             let mut cands_sorted = false;
+             let mut selected_mask: Option<u64> = None;
