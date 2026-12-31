@@ -6872,6 +6872,13 @@ function planetSoftGl() {
     for (let level = 0; level < 3; level++) room.make(face.inks, level, Uint32Array, (width >> level) * (height >> level));
     return face;
   };
+  // For an 8-bit channel times alpha, round the product divided by 255 by
+  // adding 128, adding the high byte of that sum, then taking the high byte.
+  // Even 255 * 255 + 128 + 254 fits in 16 bits, so red cannot carry into blue.
+  function premultiplied(c, a) {
+    const rb = Math.imul(c & 0xff00ff, a) + 0x800080, g = Math.imul(c >>> 8 & 255, a) + 128;
+    return (a << 24 | (rb + (rb >>> 8 & 0xff00ff)) >>> 8 & 0xff00ff | g + (g >>> 8) & 0xff00) >>> 0;
+  }
   // A canvas's pixels, their colour multiplied by how opaque they are.
   const put = (to, x, y, width, height, canvas) => {
     const from = new Uint32Array(canvas.getContext("2d").getImageData(skip.x, skip.y, width, height).data.buffer), [ink] = to.inks;
@@ -6879,8 +6886,7 @@ function planetSoftGl() {
       let into = (y + row) * to.width + x;
       for (const end = at + width; at < end; at++, into++) {
         const c = from[at], a = c >>> 24;
-        ink[into] = a === 255 ? c : !a ? 0
-          : (a << 24 | Math.round((c >>> 16 & 255) * a / 255) << 16 | Math.round((c >>> 8 & 255) * a / 255) << 8 | Math.round((c & 255) * a / 255)) >>> 0;
+        ink[into] = a === 255 ? c : !a ? 0 : premultiplied(c, a);
       }
     }
     // And the same at half and at a quarter of the size, for the globe's edge.
