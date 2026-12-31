@@ -5065,6 +5065,57 @@ came no sooner here, where that process is quick. Also the rule that keeps the s
 written without its `*`: 614 elements are styled again when it is let go and not 946, 15 ms at a
 seventh of the speed, and the world came no sooner for it.
 
+## An opening fitted its text five times (2026-12-31)
+
+The text fitter went over all its text twice before there was a world, once with it, and twice
+more in the half second after. Two of the five were owed.
+
+- **Before the page's scripts were all there.** The rule that leaves out the text of shut
+  sections stands in `app_setup.js`, and the fitter ran at the end of `app.js`: it had 472
+  elements styled and 186 laid out inside sections nobody had opened, and then ran again.
+  It waits for that rule now (`responsiveTypeReady`).
+- **For a width it had just been fitted at.** The watcher of the standings' width tells of
+  it first when the table is new, after the fit, and all 128 texts were fitted again. A fit
+  from nothing notes the width it is for (`standingsWidthFitted`).
+- **For one pixel of height.** A panel that is as wide as it was, and taller or shorter, has
+  its boxes gone over, which is cheap where nothing moved, and only the text whose room is
+  another now is measured (`recheckResponsiveType`). A new width still means all of it.
+
+One size was wrong before this and hidden by the extra fits. A column of names has the size its
+longest needs. On Three Fronts three of four empires leave the standings with the second turn,
+and "Rome" went on at 11 px where it has room for 13, until something else had the table fitted
+again. A column that has another number of cells is measured again.
+
+The page thread's own processor time, not the clock's, at an M5 Pro's full speed; game 7, lean,
+warm visits by turns:
+
+| | until the first world, before | after | less in | until turn 8, before | after | less in |
+|---|---:|---:|---:|---:|---:|---:|
+| front page, 1366x768 | 168.7 ms | 163.9 ms | 14 of 14 | 307.4 ms | 295.9 ms | 13 of 14 |
+| front page, a phone's size | 196.7 ms | 185.0 ms | 12 of 12 | 334.4 ms | 327.2 ms | 12 of 12 |
+| Three Fronts, 1366x768 | 188.3 ms | 178.7 ms | 11 of 12 | 340.0 ms | 329.7 ms | 10 of 12 |
+
+By the clock, with the page thread held back and the machine busy with other work, single visits
+differ by 100 ms and more. At a quarter of the speed the world was in sight 54 ms sooner in the
+middle of 24 pairs (16 of them sooner) and turn 8 came 47 ms sooner (19 of 24). At a seventh one run
+of 14 pairs said 20 ms sooner and 37 later, a second of 16 said 40 and 59 sooner; of the 30 pairs
+19 had the world sooner and 20 had turn 8 sooner.
+
+Every size was checked against a fit from nothing: at six moments of an opening and after the
+window was made shorter, taller, narrower and wider, on five sizes of window and on Three Fronts,
+9,629 texts and none at another size. The same check finds 26 where a new width is passed over on
+purpose.
+
+Looked at and left:
+
+- **The 65 ms style pass when `app.js` starts** is not there. A trace that names the script
+  behind each pass has the browser work out the lines of a megabyte of script, once, inside the
+  first pass it names. Half the stylesheet taken out changed nothing; without the names it is gone.
+- **The fonts a Mac searches for the page's symbols.** In a fresh process a warm opening makes
+  69 searches, 155 ms at a seventh of the speed. A list that names the fonts makes none and has
+  110 ms less layout, but the world came no sooner in six pairs, and 21 to 26 of the site's 126
+  symbols change their shape or width. Windows has had its own font named since 2026-12-24.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the

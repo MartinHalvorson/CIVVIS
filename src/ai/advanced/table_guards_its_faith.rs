@@ -31,9 +31,9 @@
 //! near. On level terms that costs more than it saves and nothing changes.
 //!
 //! Where the other seats leave Religion to one of theirs beside a person
-//! (`one_faith_at_the_table`), five or more still leave that seat's crusade
-//! alone and answer the person's faith, at once and at any size: with fewer
-//! founders about, theirs spreads faster.
+//! (`one_faith_at_the_table`), they leave that seat's crusade alone and answer
+//! the person's faith, at once and at any size: with fewer founders about,
+//! theirs spreads faster. Up to four players they fought both until 2026-12-31.
 //!
 //! A chair of the simulator that stands for Firaxis's AI or RHAI never does
 //! this ([`AdvancedAi::set_rival_guards_no_faith`]): the real ones do not. It
@@ -50,7 +50,8 @@
 use super::*;
 
 /// The most civilizations, ourselves included, at which a seat answers every
-/// founder even beside a person whose table leaves Religion to one of its own.
+/// founder but its own table's ([`AdvancedAi::is_our_tables_faith`]) even beside a
+/// person whose table leaves Religion to one of its own.
 const SMALL_TABLE: usize = 4;
 
 impl AdvancedAi {

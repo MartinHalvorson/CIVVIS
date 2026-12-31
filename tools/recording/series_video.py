@@ -1173,6 +1173,53 @@ def game_roster(board: Board, logs: Path) -> None:
     board.who.update(draw)
 
 
+def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[int, int]]]:
+    """Production and land plus naval units, for the finished film's standings only.
+
+    Player_Stats names a civilization, not a seat. Never attribute a row to one
+    of two identical civilizations. A later save replaces the earlier attempt
+    from the turn it begins, even when its statistics are incomplete.
+    """
+    if not board.table.won:
+        return {}
+    seats = {civ: p for p, (_, civ) in board.who.items() if civ and 0 <= p < board.table.count}
+    if len(seats) != board.table.count:
+        return {}
+    reports: dict[int, dict[int, tuple[int, int]]] = {}
+    for i, run in enumerate(runs):
+        start = 1
+        if i:
+            begin = next(rows(run / "events.jsonl", "watch_seat_begin"), None)
+            if not begin or not isinstance(begin.get("turn"), int):
+                return {}
+            start = begin["turn"]
+            reports = {t: values for t, values in reports.items() if t < start}
+        stats = run / "game-logs" / "Player_Stats.csv"
+        if not stats.is_file():
+            continue
+        seen = set()
+        with stats.open(encoding="utf-8-sig", errors="replace", newline="") as source:
+            records = csv.DictReader(source, skipinitialspace=True)
+            for row in records:
+                seat = seats.get(row.get("Player"))
+                if seat is None:
+                    continue
+                try:
+                    turn = int(row["Game Turn"])
+                    if turn < start:
+                        continue
+                    if (turn, seat) in seen:
+                        reports.get(turn, {}).pop(seat, None)
+                        continue
+                    seen.add((turn, seat))
+                    prod, land, sea = (int(row[k]) for k in ("Production", "Land Units", "Naval Units"))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if min(prod, land, sea) >= 0:
+                    reports.setdefault(turn, {})[seat] = (prod, land + sea)
+    return reports
+
+
 def record(results: list | None) -> dict | None:
     if results is None:
         return None
@@ -1380,7 +1427,9 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              "All settings: https://civvis.ai/github/blob/main/docs/SERIES.md", "",
              "CIVVIS plays without bonuses. RHAI plays with the game's bonuses for its level and the mod's own.",
              *(["This is the short version. The full game is a separate video."] if short else []),
-             "The panels show what the CIVVIS players know between them. No player sees them.",
+             "The map combines what the CIVVIS players could see. No player sees these video panels.",
+             "Starred columns use the previous turn’s production and land plus naval unit counts (L+S) from the game log. "
+             "The editor adds them after play ends.",
              "Under the map are the goal, plan and reasons that the CIVVIS player on camera wrote down while it played.",
              "Every 25 turns a card shows the trends, the ranking and what has happened since the last one.",
              "City shares include the known city-states. Dashes mean a reading is unavailable. "
@@ -1448,6 +1497,7 @@ def main() -> int:
     for _, _, event in events:
         board.introduce(event)
     game_roster(board, runs[0] / "game-logs")
+    reports = field_reports(board, runs)
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
@@ -1499,7 +1549,8 @@ def main() -> int:
     try:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
-            page.draw({**common, "score": args.score, **shot}, path)
+            # The current turn can include rows written after this picture.
+            page.draw({**common, "score": args.score, **shot, "field": reports.get(shot["turn"] - 1)}, path)
             if shot.get("orders") or shot.get("notices"):
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})

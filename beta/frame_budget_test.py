@@ -1937,7 +1937,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const responsiveTextRange = { selectNodeContents(){}, getBoundingClientRect: () => ({width: 30}) };\n"
             "const responsiveTypeFits = new WeakMap(), responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
             "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
-            "let responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
+            "const responsiveTypeColumnCells = new Map(); let responsiveTypeReady = true, responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
             "const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000, RESPONSIVE_TYPE_SETTLE_MS = 4000;\n"
             "const setTimeout = () => 1, clearTimeout = () => {}, settleResponsiveType = () => {};\n"
             "const parent = { clientWidth: 100, clientHeight: 20 };\n"
