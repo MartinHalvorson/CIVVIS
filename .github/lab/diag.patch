@@ -1,92 +1,85 @@
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 41f0bbc041..26ec8f9c04 100644
+index 41f0bbc041..3345b468c9 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -686,6 +686,10 @@ struct ViewRatesContext {
+@@ -1552,6 +1552,33 @@ impl Game {
+     }
  
- #[inline]
- fn public_rate_audit_enabled() -> bool {
-+    if true {
-+        return true;
+     #[inline]
++    /// (city, its record holds, the empire's holds, the Luxuries it had, its yields)
++    #[allow(clippy::type_complexity)]
++    pub(super) fn diag_records(
++        &self,
++        pid: usize,
++    ) -> Vec<(u32, bool, bool, Option<i64>, crate::rules::Yields)> {
++        if !self.can_use_public_city_rates_cache() {
++            return Vec::new();
++        }
++        let _memo = self.query_memo();
++        let rates = LentRates::of(self);
++        let mut sigs = Vec::new();
++        let (_, full, shared) = self.resolve_owner_rates_stamp(pid, &rates, &mut sigs);
++        let cache = self.query_memo.public_city_rates.borrow();
++        let Some(Some(entry)) = cache.entries.get(pid) else {
++            return Vec::new();
++        };
++        entry
++            .per_city
++            .iter()
++            .map(|&(cid, sig, had, yields)| {
++                let holds = full || sigs.iter().any(|&(id, now)| (id, now) == (cid, sig));
++                (cid, holds, full || shared, had, yields)
++            })
++            .collect()
 +    }
 +
-     use std::sync::atomic::{AtomicU8, Ordering};
-     static STATE: AtomicU8 = AtomicU8::new(0);
-     match STATE.load(Ordering::Relaxed) {
-@@ -3595,6 +3599,9 @@ impl Game {
-             }
-         }
- 
-+        if visible_bits.is_some() && self.turn >= 110 {
-+            eprintln!("BRIDGE [zz fresh map]");
-+        }
-         let FreshRedactedViewTiles {
-             mut res,
-             unseen_border_cids,
-@@ -4887,6 +4894,11 @@ impl Game {
-                 need_route_walk,
-                 self_lux_for_bridge,
-             );
-+            if bridge.is_none() && self.turn >= 110 {
-+                for _ in own_cities {
-+                    eprintln!("BRIDGE [shut]");
-+                }
-+            }
-             if let Some(bridge) = bridge.filter(|_| !own_cities.is_empty()) {
-                 bridge.take_the_boards_answers(
-                     view,
-diff --git a/src/game/player_view/own_city_bridge.rs b/src/game/player_view/own_city_bridge.rs
-index 34511165e2..b9cc20a6b8 100644
---- a/src/game/player_view/own_city_bridge.rs
-+++ b/src/game/player_view/own_city_bridge.rs
-@@ -114,7 +114,11 @@ impl<'a> OwnCityBridge<'a> {
-     ) {
-         let share = |split: &BTreeMap<u32, i64>, cid| split.get(&cid).copied().unwrap_or(0);
-         for ((&cid, &yields), known) in cities.iter().zip(observed).zip(known) {
-+            let late = self.board.turn >= 110;
-             if known.is_some() || share(&self.luxuries, cid) != share(view_luxuries, cid) {
-+                if late {
-+                    eprintln!("BRIDGE [luxuries]");
-+                }
-                 continue;
-             }
-             let routes_pay_the_same = self.routes_pay_the_same(view, cid);
-@@ -123,13 +127,37 @@ impl<'a> OwnCityBridge<'a> {
-             } else {
-                 let before = self.board.memo.before_routes.get(&cid);
-                 match before.filter(|before| self.places_the_same(view, cid, *before)) {
--                    None => continue,
-+                    None => {
-+                        if late {
-+                            eprintln!(
-+                                "BRIDGE [{}]",
-+                                match (before, self.board.kept_derivations_for(self.pid)) {
-+                                    (Some(_), _) => "fed by routes",
-+                                    (None, None) => "not known, board keeps nothing",
-+                                    (None, Some(kept)) => {
-+                                        if kept.borrow().yields.contains_key(&cid) {
-+                                            "not known, yields kept"
-+                                        } else {
-+                                            "not known, no yields kept"
-+                                        }
-+                                    }
-+                                }
-+                            );
-+                        }
-+                        continue;
-+                    }
-                     before => before,
-                 }
-             };
-             if !self.land_pays_the_same(view, cid) {
-+                if late {
-+                    eprintln!("BRIDGE [land, routes same {}]", routes_pay_the_same);
-+                }
-                 continue;
-             }
+     fn can_use_public_city_rates_cache(&self) -> bool {
+         !self.is_arena()
+             && !self.query_memo.policy_reads_on.get()
+diff --git a/src/game/turn.rs b/src/game/turn.rs
+index 7e750eb694..389d5c8e9b 100644
+--- a/src/game/turn.rs
++++ b/src/game/turn.rs
+@@ -369,9 +369,42 @@ impl Game {
+         } else {
+             None
+         };
++        let late = self.turn >= 110 && self.players[pid].is_major();
++        let records = if late {
++            self.diag_records(pid)
++        } else {
++            Vec::new()
++        };
++        let mut broken = false;
+         for (slot, cid) in turn_city_ids.iter().copied().enumerate() {
++            let dealt = late.then(|| {
++                let _memo = self.query_memo();
++                let split = self.luxury_amenity_allocations_uncached(pid);
++                split.get(&cid).copied().unwrap_or(0)
++            });
++            let was_broken = broken;
++            let pop = self.cities[&cid].pop;
+             let (ys, city_upkeep, upkeep_updates) =
+                 self.process_city_carrying(pid, cid, carried.as_mut());
++            broken |= carried.as_ref().is_some_and(|saved| !saved.good);
 +            if late {
-+                eprintln!("BRIDGE [taken, routes same {}]", routes_pay_the_same);
++                let record = records.iter().find(|record| record.0 == cid);
++                let said = record.map_or("none".to_string(), |&(_, sig, shared, had, yields)| {
++                    format!(
++                        "sig{} shared{} dealt{} same{}",
++                        u8::from(sig),
++                        u8::from(shared),
++                        u8::from(had == dealt),
++                        u8::from(yields == ys)
++                    )
++                });
++                eprintln!(
++                    "TURN [{said} unbroken{} breaks{} grows{}]",
++                    u8::from(!was_broken),
++                    u8::from(broken && !was_broken),
++                    u8::from(self.cities.get(&cid).is_some_and(|city| city.pop != pop))
++                );
 +            }
-             if let Some(before) = before_routes {
-                 view.memo.before_routes.keep(cid, before);
-             } else {
+             // Beside the income and not off it: the rate a player is shown stays whole.
+             self.players[pid].gold -= self.gold_kept_from_its_owner(cid, ys.gold);
+             totals.science += ys.science;
