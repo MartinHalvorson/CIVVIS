@@ -185,7 +185,16 @@ int main(int argc, const char **argv) { @autoreleasepool {
     signal(SIGINT, SIG_IGN); signal(SIGTERM, SIG_IGN); signal(SIGPIPE, SIG_DFL);
     for (NSNumber *sig in @[@(SIGINT), @(SIGTERM)]) {
         dispatch_source_t end = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, sig.intValue, 0, dispatch_get_main_queue());
-        dispatch_source_set_event_handler(end, ^{ exit(0); });
+        dispatch_source_set_event_handler(end, ^{
+            // If filming goes on without this display, restore only a window
+            // this helper moved and that is still on its own display.
+            CGRect at = CGRectZero;
+            if (moved && home.size.width && find(process, &at) != NONE &&
+                CGRectContainsPoint(CGDisplayBounds(made), CGPointMake(CGRectGetMidX(at), CGRectGetMidY(at)))) {
+                move(home);
+            }
+            exit(0);
+        });
         dispatch_resume(end);
         CFBridgingRetain(end);
     }
