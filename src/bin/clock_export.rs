@@ -795,7 +795,7 @@ fn main() {
                 // TRIAL, not for merging: Faith from nowhere for every computer seat with a religion.
                 for &pid in majors.iter().filter(|_| game.turn >= 50) {
                     if !game.human_seats.contains(&pid) && game.players[pid].religion.is_some() {
-                        game.players[pid].faith += 20.0;
+                        game.players[pid].faith += 60.0;
                     }
                 }
                 if let Some(entry) = holdouts(&game, &majors) {
