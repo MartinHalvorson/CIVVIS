@@ -262,16 +262,21 @@ function tracker(s) {
       return a.r.id - b.r.id;
     });
     const empty = kind === 'Religious' ? 'No religion reported yet' : 'Awaiting the first rankings';
-    // The result sometimes arrives before the last numbers. Only keep the
-    // figures next to a win when that reading also shows a completed race.
+    // If the result precedes the last ranking, keep the separate count
+    // (e.g. cities) and omit just the unfinished fraction.
     const badge = '<strong>WON</strong>';
     const complete = entries[0]?.won && entries[0].reached;
+    function finishing(r) {
+      const [n, unit] = kind === 'Religious' ? [r.faiths, 'cities'] : kind === 'Domination' ? [r.city, 'cities']
+        : kind === 'Science' ? [r.techs, 'techs'] : kind === 'Culture' ? [r.civics, 'civics'] : [];
+      return (n > 0 ? '<small>' + num(n) + ' ' + unit + '</small>' : '') + badge;
+    }
     return '<div class="c" style="--tone:' + tone + '"><div class="t l">' + title + (complete ? badge : '') + '<span>' + hint + '</span></div>' +
       (entries.length ? '' : '<p>' + empty + '</p>') +
       entries.slice(0, 3).map(({r, won, text, bars}) => {
         const resultOnly = won && !complete;
         return '<div class="r" style="--k:' + r.colors[0] + '">' + (won ? '<em class="winner">' : '<em>') + esc(r.name) + '</em>' +
-          (resultOnly ? badge : text) + '<div class="meters">' + (resultOnly ? meter(1) : bars) + '</div></div>';
+          (resultOnly ? finishing(r) : text) + '<div class="meters">' + (resultOnly ? meter(1) : bars) + '</div></div>';
       }).join('') + '</div>';
   }
 

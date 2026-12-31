@@ -89,7 +89,22 @@ def source_id() -> str:
 # Test driver only. Read framed bytes so embedded tabs, line endings and empty
 # answers cannot be normalized by a shell or a text-mode pipe. The same Lua
 # image is shared between seats but each match gets fresh mutable state.
+#
+# Civ VI cannot draw while the planner works, unless the planner calls `tick`.
+# Count the instructions from one call to the next, which are the same on every
+# machine. The first look of a game reads the rules and takes up to 0.8 million,
+# later ones up to 0.4. A search that forgot to give way took 1.7 to 19.6 million
+# (#13325), all answers were right, and only the picture stood still.
 DRIVER = worker.LUA_IO + r"""
+local LONGEST = 1.5
+local since = 0
+local function rest(tag)
+    if since > LONGEST*100 then
+        error(("%s: %.1f million Lua instructions without a break, at most %.1f. The picture stands still "
+            .."meanwhile. Have the longest loop call M.step."):format(tag,since/100,LONGEST),0)
+    end
+    since = 0
+end
 function include(name) dofile(name..".lua") end
 local function elapsed(start)
     if measure then io.write(math.floor((os.clock()-start)*1000000+0.5),"\n") end
@@ -97,7 +112,9 @@ end
 local start = os.clock()
 include("CivvisPlanner")
 elapsed(start)
-local AI
+local AI, looking
+local function tick() rest(looking) end
+if measure then tick = nil else debug.sethook(function() since = since+1 end,"",10000) end
 while true do
     local head = io.read("*l")
     if not head then break end
@@ -110,9 +127,11 @@ while true do
     else
         local request = readBytes(tonumber(n))
         local expected = readBytes(tonumber(k))
+        looking, since = tag, 0
         start = os.clock()
-        local answer = AI:decide(request)
+        local answer = AI:decide(request,tick)
         elapsed(start)
+        if tick then tick() end
         if answer ~= expected then
             local i=1
             while answer:byte(i) == expected:byte(i) do i=i+1 end

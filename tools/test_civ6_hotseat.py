@@ -934,7 +934,7 @@ class ParkUpperLeftTest(unittest.TestCase):
     def draws(self, width: int, height: int) -> None:
         self.options.write_text(f"[Video]\nRenderWidth {width}\n\nRenderHeight {height}\n")
 
-    def park(self, windows, frame=SAVED, settle_s=3.0):
+    def park(self, windows, frame=SAVED, settle_s=3.0, **options):
         placed, lines, now = [], [], [0.0]
         seen = iter(windows)
 
@@ -946,9 +946,9 @@ class ParkUpperLeftTest(unittest.TestCase):
                 patch.object(hotseat.env, "app_options_path", lambda: self.options), \
                 patch.object(hotseat.play, "GAME_CONFIGURED", False):
             got = hotseat.park_upper_left(
-                lines.append, get_window=lambda: next(seen, windows[-1]),
+                lines.append, get_window=lambda: next(seen, None),
                 get_desktop=lambda: (1728, 1117), place=placed.append, settle_s=settle_s,
-                poll_s=1.0, clock=lambda: now[0], sleep=sleep)
+                poll_s=1.0, clock=lambda: now[0], sleep=sleep, **options)
             configured = hotseat.play.GAME_CONFIGURED
         return got, placed, lines, configured
 
@@ -962,6 +962,31 @@ class ParkUpperLeftTest(unittest.TestCase):
     def test_a_resize_while_the_map_loads_is_put_back(self) -> None:
         _, placed, _, _ = self.park([(0, 33, 864, 1084), self.SAVED, (0, 0, 1728, 1117), self.SAVED])
         self.assertEqual(placed, [self.SAVED, self.SAVED])
+
+    def test_recording_display_keeps_the_window_once_play_begins(self) -> None:
+        # Series 5 Game 11 started before the minute of setup corrections
+        # expired. The recorder moved the window away eight times.
+        away = (1728, 1159, 1920, 1108)
+        for watch, expected in [(0.5, [self.SAVED]), (None, [self.SAVED, self.SAVED])]:
+            table = hotseat.ScriptedTable.__new__(hotseat.ScriptedTable)
+            table.args = argparse.Namespace(watch=watch)
+            table.nobody_there, table.run_dir, table.log, table.monitor = True, self.options.parent, Mock(), None
+            with patch.object(hotseat, "clear_crash_alert"), patch.object(hotseat, "set_up_game", return_value=True), \
+                    patch.object(hotseat.threading, "Thread") as thread:
+                table.set_up_table()
+            options = thread.call_args.kwargs.get("kwargs", {})
+
+            def windows():
+                yield (0, 33, 864, 1084)
+                table.monitor = argparse.Namespace(turn=-1)
+                yield self.SAVED
+                table.monitor.turn = 1
+                yield away
+                yield self.SAVED
+
+            # Report the first turn during a window lookup.
+            _, placed, _, _ = self.park(windows(), **options)
+            self.assertEqual(placed, expected)
 
     def test_the_window_is_no_taller_than_the_picture(self) -> None:
         self.draws(3456, 1944)

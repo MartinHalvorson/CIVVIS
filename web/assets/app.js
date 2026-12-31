@@ -6865,18 +6865,21 @@ function updateBuildMarker(st = state) {
   const commit = st?.server_commit, commitTime = st?.server_commit_time, builtAt = st?.server_built_at;
   const wasmBytes = Number(st?.server_wasm_bytes), artifactBytes = st?.server_artifact_bytes, artifactKind = st?.server_artifact_kind;
   const commitDate = typeof commitTime === "string" ? new Date(commitTime) : null;
+  // civvis.ai learns the hour of its build from a file beside the page, which may come
+  // after the first world. The tag stands without it until then, or the tracker and the
+  // minimap, which stand on the tag, would move when it came.
   const buildDate = typeof builtAt === "string" ? new Date(builtAt) : null;
   if (!marker || !commitLink || !details ||
       typeof commit !== "string" || commit === "unknown" ||
       !commitDate || !Number.isFinite(commitDate.getTime()) ||
-      !buildDate || !Number.isFinite(buildDate.getTime())) {
+      (buildDate && !Number.isFinite(buildDate.getTime()))) {
     if (marker && !marker.hidden) { marker.hidden = true; lastBuildMarkerKey = ""; syncBuildMarkerPosition(); }
     return;
   }
   const shortCommit = commit.slice(0, 7), artifactSize = formatBuildSize(artifactBytes);
   const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
-  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old · ` +
-    `Build is ${formatBuildAge(buildDate)} old` +
+  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old` +
+    (buildDate ? ` · Build is ${formatBuildAge(buildDate)} old` : "") +
     (!artifactSize && legacyWasm ? ` · WASM is ${formatBinarySize(wasmBytes)}` : "");
   const renderKey = `${commit}|${commitTime}|${builtAt}|${detailsText}|${artifactSize}|${artifactKind || ""}|${legacyWasm ? wasmBytes : ""}`;
   if (renderKey === lastBuildMarkerKey && !marker.hidden) return;
@@ -6892,7 +6895,7 @@ function updateBuildMarker(st = state) {
     details.append(size);
   }
   const sizeLabel = artifactKind === "download" ? "Download (compressed)" : artifactKind || "Artifact";
-  marker.title = `${commit}\nCommitted ${commitTime}\nBuilt ${builtAt}` +
+  marker.title = `${commit}\nCommitted ${commitTime}` + (buildDate ? `\nBuilt ${builtAt}` : "") +
     (artifactSize ? `\n${sizeLabel} ${Math.round(artifactBytes).toLocaleString()} bytes`
       : legacyWasm ? `\nWASM ${wasmBytes.toLocaleString()} bytes` : "");
   marker.hidden = false;
@@ -8367,6 +8370,9 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
 const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+// The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
+// turn drawn in between would keep it out of sight for as long as that takes.
+let stageHeld = false;
 let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
@@ -8397,6 +8403,7 @@ function completeTurn() {
   if (panelsOwed) { completeTurn(); return; }
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
+  if (stageHeld) return;
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
@@ -38542,6 +38549,17 @@ function settlerAsleepWithNoCity() {
   return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
 }
 function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
+// The corner's height, once its words may have changed. Reading it lays the page
+// out, and the corner is painted four times for one press of Next turn. Where the
+// panels are watched (`cornersWatched`, by a ResizeObserver) a height that changed
+// is published before the next paint anyway, so it is read here only while none is
+// published: a panel shown again at the size it had gives the watcher nothing to say.
+let cornersWatched = false;
+function publishActionHeight(panel) {
+  const area = document.getElementById("maparea");
+  if (cornersWatched && area && parseFloat(area.style.getPropertyValue("--solo-action-height")) > 0) return;
+  publishSoloHeight(panel, "--solo-action-height");
+}
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38584,7 +38602,7 @@ function paintActionCorner() {
     : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
   panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
-  publishSoloHeight(panel, "--solo-action-height");
+  publishActionHeight(panel);
 }
 function advanceTurn(force = false) {
   if (!state || SPEC || turnAdvancePending) return;
@@ -39419,6 +39437,7 @@ syncAutoplayLabel();
     const element = document.getElementById(id);
     if (element) corner.observe(element);
   }
+  cornersWatched = !!corner;
 }
 document.getElementById("tradebtn").onclick = () => openTrade();
 // The setup/Civilization VI controller lives in app_setup.js. It remains a

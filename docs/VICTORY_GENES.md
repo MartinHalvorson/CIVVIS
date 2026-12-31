@@ -2745,7 +2745,7 @@ Two rules now, in `diplomat-budgets-the-congress` and in the veto of
   vote and half its Favor at most. A losing bid is refunded in full. It does this
   before it stops a rival that is behind.
 - **Among three or more civilizations a seat votes against a leader about to win
-  only when that leader runs away**: it has more bonuses than we have, or 4% more
+  only when that leader runs away** (widened on 2026-12-31, next section): it has more bonuses than we have, or 4% more
   technologies and civics than anybody else. Then it spends all the Favor that takes.
   Since #10459 every seat stopped every such leader with six votes, which stopped
   the table's own Diplomacy seat as often as the strong player.
@@ -2775,6 +2775,47 @@ maps: every seat refusing it every pact from turn 1 (44 and 43 of 81 games), eve
 seat at war with it from turn 60 or from turn 100 (38 and 40 against 39 of 75), and
 the others voting as one bloc on every resolution (62 and 63 of 113). It wins
 another way instead.
+
+### And a table stops any leader that is none of its own (2026-12-31)
+
+With the Culture race held back, the World Congress decided 665 of 950 mixed games, and
+SwingVote won more of its seats than anybody. An ordinary leader was let through. Now a seat
+votes against it as well when it is no fellow free seat: a named player, or the person in a
+game that announces nobody (`answers_an_ordinary_leader`, the test of the Culture war). Free
+seats still let each other finish. Duels, teams and seats that play as live ones are as before.
+
+Games won at Prince with every victory open, the same maps, not used before:
+
+| Mixed tables | Players | Maps | SwingVote before | now | Standard player before | now | Turns longer |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Continents | 4 | 300 | 83 | **71** | 60 | **60** | 12.0 |
+| Continents | 6 | 200 | 43 | **22** | 53 | **61** | 9.5 |
+| Continents | 8 | 100 | 53 | **33** | 32 | **32** | 13.5 |
+| Pangaea | 4 | 150 | 34 | **22** | 32 | **37** | 8.9 |
+| Small Continents | 6 | 100 | 22 | **16** | 32 | **38** | 10.5 |
+| Continents, Standard speed | 4 | 100 | 29 | **23** | 28 | **33** | 30.1 |
+| Together | | 950 | 264 | **187** | 237 | **261** | 12.9 |
+
+| A person's chair | Players | Maps | Person wins before | now |
+|---|---:|---:|---:|---:|
+| Even, on Diplomacy | 4 | 200 | 27 | **6** |
+| Even, on Diplomacy, Religion closed | 4 | 100 | 33 | **9** |
+| Even, on Diplomacy | 6 | 100 | 3 | **0** |
+| Even, free | 4 | 150 | 16 | **6** |
+| Strong, on Diplomacy, Science or Culture | 4 | 300 | 165 | **174** |
+
+A first round on 1,750 other maps said the same: SwingVote 250 to 180 of 800 games, a person on
+Diplomacy 22 to 6 of 300. Among three players it does less: SwingVote 99 to 85 of 320, and the
+standard player 77 to 73.
+
+**What it costs is length.** The Congress now decides 335 of those 950 games. The others go on
+for some 15 turns and mostly end in space. Both rounds missed their mark for it: 10 turns where
+8 were allowed, then 30 at Standard speed where 14 were (10% of the game, 6 to 8% at Online).
+No game of either round reached the turn limit. The operator asked for the second round and left
+the decision to its result.
+
+The strong person's nine extra wins are the stand-in's: in all nine our own Diplomacy seat won at
+a Congress before, and the player in the person's chair now votes against it, as a person may.
 
 ### So a duel opens on Diplomacy (2026-12-24)
 
