@@ -258,10 +258,13 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Pooled<A> {
             // The block already is the size its new length rounds up to.
             (Some(old), Some(new)) => old == new,
             (None, None) => match (Self::shelf(layout), Self::shelf(wanted)) {
-                (Some(old), Some(new)) => old == new,
+                (Some(old), Some(new)) if old == new => true,
                 // Large stays large: the allocator underneath may grow it in place.
-                (None, None) => return self.under.realloc(block, layout, new_size),
-                _ => false,
+                (old, new) => {
+                    let layout = old.map_or(layout, Self::on_shelf);
+                    let size = new.map_or(new_size, |new| Self::on_shelf(new).size());
+                    return self.under.realloc(block, layout, size);
+                }
             },
             _ => false,
         };
