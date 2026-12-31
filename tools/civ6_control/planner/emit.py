@@ -519,16 +519,18 @@ class Output:
             code = DIRECT_RETURN.sub(r"return \1", code)
             if "s0" not in code:
                 names.remove("s0")
+        used = Counter(REGISTER.findall(code))
         if len(self.given) + len(names) > 150:
             # The registers used most stay registers.
-            used = Counter(REGISTER.findall(code))
             keep = set(self.given) | set(sorted(names, key=lambda n: -used[n])[:max(0, 140 - len(self.given))])
             where = {n: i + 1 for i, n in enumerate(n for n in names if n not in keep)}
             head += "local r={}\n" + "".join(f"r[{where[n]}]=0\n" for n in self.zeros if n in where)
             code = frame(code, where)
             names = [n for n in names if n in keep]
         zero = [n for n in self.zeros if n in names]
-        rest = [n for n in names if n not in zero] + temps
+        # Lua 5.1 looks up locals from last to first as it parses each use.
+        # Put frequent names last, leaving arguments and initializers alone.
+        rest = sorted((n for n in names if n not in zero), key=used.__getitem__) + temps
         if zero:
             head += f"local {','.join(zero)}=" + ",".join("0" for _ in zero) + "\n"
         if rest:
