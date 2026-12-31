@@ -1458,7 +1458,7 @@ def draw_cards(folder: Path, cards: list[dict]) -> tuple[list, list]:
     return card_pieces(folder, cards)
 
 
-def draw_recaps(folder: Path, recaps: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
+def draw_recaps(folder: Path, recaps: list[tuple[float, dict]], reports: dict[int, dict] | None = None) -> list[tuple[float, dict]]:
     """Each recap card as a piece, with the moment it goes before."""
     if not recaps:
         return []
@@ -1468,7 +1468,8 @@ def draw_recaps(folder: Path, recaps: list[tuple[float, dict]]) -> list[tuple[fl
             # A victory on a recap turn needs both pictures, at different times.
             prefix = "recap-final" if card.get("over") else "recap"
             picture = folder / f"{prefix}-{card['turn']}.jpg"
-            page.draw(card, picture)
+            total = (reports or {}).get(card["turn"] - 1, {}).get("cityTotal")
+            page.draw({**card, "cityTotal": total}, picture)
             out.append((at, {"still": str(picture), "from": 0, "to": CARD_SECONDS["recap"], "panels": []}))
     finally:
         page.close()
@@ -1726,7 +1727,7 @@ def main() -> int:
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
-    recaps = draw_recaps(work, recaps)
+    recaps = draw_recaps(work, recaps, reports)
     whole = [card for at, card in recaps if at == float("inf")]           # how the game went, before the closing record
     recaps = [(at, card) for at, card in recaps if at != float("inf")]
     first_at[min(first_at)] = spans[0][0]
