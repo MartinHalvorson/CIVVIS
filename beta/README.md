@@ -504,11 +504,12 @@ to 2s before the sim starts"):
   is fetched once the page is idle, at the browser's lowest priority, so the
   visit after finds it in the cache with its compiled code; until it has,
   a visit patches again from files it already has. The publisher learns the
-  older engines from the site alone: beside each difference lie the bytes of
-  the old engine it does not use (`<engine>.gaps.gz`, which no browser asks
-  for), so the live engine and the two give the old engine back, and each
-  build takes its differences from the last eight engines of each lane,
-  within 8 MB. An engine that cannot be read back is out of that past for
+  older engines from the site alone: they lie beside the differences
+  (`<engine>.engine.gz`, 6 MB, which no browser asks for), the last twelve of
+  the front page, three days, and the last four of the test lane. A build has
+  the whole differences from the newest of them, within 8 MB. An engine's file
+  is the same in every build, so it is uploaded once. One that cannot be read
+  back is out of that past for
   good, so it is a warning on the run. `engine_delta_test.py` holds the format
   and the carrying from build to build; `engine_download_test.py` the
   browser's half; `verify.py` that the table, the files and the index agree.
@@ -525,6 +526,11 @@ to 2s before the sim starts"):
   the old engine is gone from the cache or a difference is not there, the
   visit goes on as a first one. The whole engine is fetched afterwards, as
   above. A page that opens on no baked world takes the whole difference.
+- **So does a visit back after days.** An engine too old for a whole
+  difference has the one to the first part alone (`ENGINE_FIRSTS`; 0.9 to
+  1.1 MB, where the first part is 1.7), and the visit goes on with the parts
+  below. It then lacks nothing of those but the first, which is fetched once
+  the page is idle in place of the whole engine.
 - **A first visit plays on the first of the engine's five parts.** Its world
   was drawn in a second or two and then stood still until all of the engine
   was in, and of its code a world's first ten turns run little more than a

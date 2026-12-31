@@ -670,6 +670,63 @@ class LaneTests(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertEqual(self.refused(verify.check_engine_deltas, lane(wrong, names, deltas)), (said,))
 
+    def test_a_difference_to_the_first_part_alone_is_the_file_the_shim_names(self):
+        held, first, sent = "5e" * 8, "ab" * 32, b"CVD1 first"
+        packed = gzip.compress(sent, mtime=0)
+        version = hashlib.sha256(packed).hexdigest()[:16]
+        firsts = {"version": first, "from": {held: [version, len(sent)]}}
+        whole = {held * 4: f"assets/engine-deltas/{held}.bin.gz?v={version}"}
+
+        def lane(told, files=(f"{held}.first",), deltas=None, engine=b"engine"):
+            made = self.lane(files={"civvis.wasm": "engine"}, shim="const ENGINE_DELTAS = %s; const ENGINE_FIRSTS = %s; const ENGINE_HALVES = %s;" % (
+                json.dumps(deltas or {}), json.dumps(told), json.dumps({"first": f"a.wasm?v={first}"})))
+            folder = made.folder / "assets" / "engine-deltas"
+            folder.mkdir(parents=True)
+            for name in files:
+                (folder / f"{name}.bin.gz").write_bytes(packed)
+            index = {"engine": hashlib.sha256(engine).hexdigest(), "deltas": deltas or {}}
+            (folder / "index.json").write_text(json.dumps(index), encoding="utf-8")
+            return made
+
+        verify.check_engine_deltas(lane(firsts))
+        verify.check_engine_deltas(lane(None, files=()))
+        missing = f"the first part's difference from {held} is not where the shim says"
+        for wrong, more, said in (
+                (firsts, {"files": ()}, missing),
+                (firsts, {"files": (held, f"{held}.first"), "deltas": whole}, missing),
+                ({**firsts, "from": {held + "/..": [version, len(sent)]}}, {}, f"the first part's difference from {held}/.. is not where the shim says"),
+                (None, {}, "the lane carries engine differences its shim does not name"),
+                (firsts, {"engine": b"another"}, "the engine differences' index is not this lane's"),
+                ({**firsts, "from": {held: ["0" * 16, len(sent)]}}, {}, f"the first part's difference from {held} is not the file its address names"),
+                ({**firsts, "from": {held: [version, 1]}}, {}, f"the first part's difference from {held} is not the file its address names"),
+                ({**firsts, "version": "ee" * 32}, {}, "the differences to the first part alone are not to the one the shim names")):
+            with self.subTest(said=said, more=more):
+                self.assertEqual(self.refused(verify.check_engine_deltas, lane(wrong, **more)), (said,))
+
+    def test_an_older_engine_a_lane_carries_is_the_one_it_is_named_for(self):
+        old = b"an engine of before"
+        held, packed = hashlib.sha256(old).hexdigest(), gzip.compress(old, mtime=0)
+        told = {"file": f"{held[:16]}.engine.gz", "v": hashlib.sha256(packed).hexdigest()[:16]}
+        other = gzip.compress(b"another", mtime=0)
+
+        def folder(engines, file=packed):
+            at = self.lane(shim="const ENGINE_DELTAS = null;").folder
+            if file is not None:
+                (at / f"{held[:16]}.engine.gz").write_bytes(file)
+            (at / "index.json").write_text(json.dumps({"engines": engines}), encoding="utf-8")
+            return at
+
+        verify.check_past_engines(folder({held: told}))
+        verify.check_past_engines(folder({}, file=None))
+        for engines, file, said in (
+                ({held: told}, None, f"the older engine {held[:16]} is not where the index says"),
+                ({held: {**told, "file": "x.engine.gz"}}, packed, f"the older engine {held[:16]} is not where the index says"),
+                ({held: told}, other, f"the older engine {held[:16]} is another"),
+                ({held: {**told, "v": hashlib.sha256(other).hexdigest()[:16]}}, other, f"the older engine {held[:16]} is another"),
+                ({}, packed, "the lane carries older engines its index does not name")):
+            with self.subTest(said=said):
+                self.assertEqual(self.refused(verify.check_past_engines, folder(engines, file)), (said,))
+
     def test_an_engine_in_parts_is_the_files_the_shim_names(self):
         module = b"\0asm\1\0\0\0"
         parts = {name: (module if name == "first" else b"CVD1") + name.encode() for name in verify.ENGINE_PARTS}

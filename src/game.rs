@@ -15121,78 +15121,95 @@ impl Game {
     /// works out a fighter's bonuses and writes the preview's lines, and for an
     /// embarked unit it stops early only when it has lines to write.
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
+        let attacking = self.strength_attacking(u);
+        if defending {
+            self.strength_defending(u, attacking)
+        } else {
+            attacking
+        }
+    }
+
+    /// [`Self::unit_strength`] of an attacker and of a defender.
+    pub(crate) fn unit_strengths(&self, u: &Unit) -> (f64, f64) {
+        let attacking = self.strength_attacking(u);
+        (attacking, self.strength_defending(u, attacking))
+    }
+
+    fn strength_attacking(&self, u: &Unit) -> f64 {
         let tables = embarkation::embark_unit_tables(&self.rules);
         let mut s = self.unit_unembarked_strength_with_tables(u, tables);
         if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
             s += self.embarked_strength_of(u.owner) - self.rules.units[u.kind].strength.max(1.0);
         }
-        if defending {
-            struct DefendStrengthNames {
-                forest: Name,
-                jungle: Name,
-                marsh: Name,
+        s
+    }
+
+    /// The Combat Strength `u` defends with, when it attacks with `s`.
+    fn strength_defending(&self, u: &Unit, mut s: f64) -> f64 {
+        struct DefendStrengthNames {
+            forest: Name,
+            jungle: Name,
+            marsh: Name,
+        }
+        static DEFEND_NAMES: std::sync::OnceLock<DefendStrengthNames> = std::sync::OnceLock::new();
+        let dnames = DEFEND_NAMES.get_or_init(|| DefendStrengthNames {
+            forest: crate::name!("forest"),
+            jungle: crate::name!("jungle"),
+            marsh: crate::name!("marsh"),
+        });
+        let power = UnitPowerTable::get(&self.rules);
+        // `unit_unembarked_strength` is the attack-side value.
+        s -= self.government_attack_strength(u);
+        // BBG 7.5.1 dlc_vikings.sql puts ATTACKING_REQUIREMENT_SET
+        // on SPEAR_OF_FIONN_ADJUST_COMBAT_STRENGTH.
+        if self.base_ruleset.uses_bbg() {
+            s -= self.fionn_strength(u);
+        }
+        s += self.belief_defense_strength(u);
+        s += self.dzong_defense(u);
+        s += self.gdr_armor_bonus(u);
+        s += self.ground_strength(u, u.pos);
+        // Montezuma's is for attacks.
+        s -= self.tlatoani_strength(u);
+        s += self.rules.parameters.fortification(u.fortify_turns);
+        if !u.promotions.is_empty() && !power.defend_promo_slot.is_empty() {
+            let mut sums = [0.0; 4];
+            for &p in &u.promotions {
+                let slot = power
+                    .defend_promo_slot
+                    .get(p.id() as usize)
+                    .copied()
+                    .unwrap_or(u8::MAX);
+                if slot != u8::MAX {
+                    let row = power.defend_promo_rows[slot as usize];
+                    sums[0] += row[0];
+                    sums[1] += row[1];
+                    sums[2] += row[2];
+                    sums[3] += row[3];
+                }
             }
-            static DEFEND_NAMES: std::sync::OnceLock<DefendStrengthNames> =
-                std::sync::OnceLock::new();
-            let dnames = DEFEND_NAMES.get_or_init(|| DefendStrengthNames {
-                forest: crate::name!("forest"),
-                jungle: crate::name!("jungle"),
-                marsh: crate::name!("marsh"),
-            });
-            let power = UnitPowerTable::get(&self.rules);
-            // `unit_unembarked_strength` is the attack-side value.
-            s -= self.government_attack_strength(u);
-            // BBG 7.5.1 dlc_vikings.sql puts ATTACKING_REQUIREMENT_SET
-            // on SPEAR_OF_FIONN_ADJUST_COMBAT_STRENGTH.
-            if self.base_ruleset.uses_bbg() {
-                s -= self.fionn_strength(u);
-            }
-            s += self.belief_defense_strength(u);
-            s += self.dzong_defense(u);
-            s += self.gdr_armor_bonus(u);
-            s += self.ground_strength(u, u.pos);
-            // Montezuma's is for attacks.
-            s -= self.tlatoani_strength(u);
-            s += self.rules.parameters.fortification(u.fortify_turns);
-            if !u.promotions.is_empty() && !power.defend_promo_slot.is_empty() {
-                let mut sums = [0.0; 4];
-                for &p in &u.promotions {
-                    let slot = power
-                        .defend_promo_slot
-                        .get(p.id() as usize)
-                        .copied()
-                        .unwrap_or(u8::MAX);
-                    if slot != u8::MAX {
-                        let row = power.defend_promo_rows[slot as usize];
-                        sums[0] += row[0];
-                        sums[1] += row[1];
-                        sums[2] += row[2];
-                        sums[3] += row[3];
+            s += sums[0];
+            if sums[1] != 0.0 || sums[2] != 0.0 {
+                if let Some(idx) = self.map.tiles.index_of(u.pos) {
+                    let tile = &self.map.tiles.values().as_slice()[idx];
+                    if sums[1] != 0.0
+                        && (self.city_by_pos.get_index(idx).is_some()
+                            || self.gives_garrison_cover(tile))
+                    {
+                        s += sums[1];
+                    }
+                    if sums[2] != 0.0
+                        && (tile.hills
+                            || tile.feature.is_some_and(|f| {
+                                f == dnames.forest || f == dnames.jungle || f == dnames.marsh
+                            }))
+                    {
+                        s += sums[2];
                     }
                 }
-                s += sums[0];
-                if sums[1] != 0.0 || sums[2] != 0.0 {
-                    if let Some(idx) = self.map.tiles.index_of(u.pos) {
-                        let tile = &self.map.tiles.values().as_slice()[idx];
-                        if sums[1] != 0.0
-                            && (self.city_by_pos.get_index(idx).is_some()
-                                || self.gives_garrison_cover(tile))
-                        {
-                            s += sums[1];
-                        }
-                        if sums[2] != 0.0
-                            && (tile.hills
-                                || tile.feature.is_some_and(|f| {
-                                    f == dnames.forest || f == dnames.jungle || f == dnames.marsh
-                                }))
-                        {
-                            s += sums[2];
-                        }
-                    }
-                }
-                if sums[3] != 0.0 && u.linked_to.is_some() {
-                    s += sums[3];
-                }
+            }
+            if sums[3] != 0.0 && u.linked_to.is_some() {
+                s += sums[3];
             }
         }
         s

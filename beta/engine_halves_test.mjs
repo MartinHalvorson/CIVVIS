@@ -608,6 +608,30 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
     assert.ok((await copy.post({ fork: "adopt", module, memory })).ok);
     assert.deepEqual(await copy.answer(LONG), { k: "R", n: 5 });
   }
+  // The difference to the first part alone, and from there the parts a first
+  // visit takes, each the difference from those before it and not from the older
+  // engine: as they come it plays on, and has all that the engine has.
+  const names = ["second.wasm", "third.wasm", "fourth.wasm"], sizes = four.files.slice(1).map((sent) => sent.length);
+  const alone = (more = {}) => start({ parts: ["to-first", ...names], bytes: [toFirst.length, ...sizes], turns: [10, 30, 50], versions: [sha256(back.parts[0])], ...more });
+  const ordinary = Object.fromEntries(names.map((name, at) => [name, four.files[at + 1]]));
+  for (const [held, more, pack] of [[{ "elder.wasm": elder }, {}, (one) => one], [{ a: elders[0], b: elders[1] }, { from: ["a", "b"] }, zip]]) {
+    const rest = later(), one = thread({ ...ordinary, "to-first": pack(toFirst), "second.wasm": rest.promise }, held);
+    one.say({ engineHalves: parts({ start: alone(more) }) });
+    assert.deepEqual([await one.answer(), await one.after(9)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    const next = one.after(10);
+    assert.equal(await settled(next), "waiting", "a turn the first part was not made for");
+    rest.done(four.files[1]);
+    assert.deepEqual([await next, await one.answer(LONG)], [{ k: "C", n: 3 }, { k: "R", n: 4 }]);
+    assert.deepEqual(one.told.filter((told) => told.held || told.unpatched), [{ behind: true, attempt: 0, held: true, patched: true }]);
+    assert.deepEqual(one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name), ["to-first", ...names]);
+  }
+  // It is not the first part, or the older engine is gone: a first visit's own.
+  for (const [held, more] of [[{}, {}], [{ "elder.wasm": elder }, { versions: ["00"] }]]) {
+    const one = thread({ ...ordinary, "to-first": toFirst, "first.wasm": first }, held);
+    one.say({ engineHalves: { ...parts({ start: alone(more) }), parts: ["first.wasm", ...names], bytes: [first.length, ...sizes], turns: [10, 30, 50], cut: 2 } });
+    assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    assert.ok(one.told.some((told) => told.unpatched) && !one.told.some((told) => told.patched));
+  }
   // The older engine is in the cache no more, or the difference is another's:
   // the parts a first visit takes. A later one is: the whole engine.
   for (const [sends, held, more] of [[{}, {}, {}], [{ "to-first": 404 }, null, {}], [{ "to-first": toSecond }, null, {}],
@@ -696,6 +720,26 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
         assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
         assert.ok(one.told.some((told_) => told_.patched) && !one.told.some((told_) => told_.unpatched));
       }
+      // With no room for the whole difference it has the one to the first part
+      // alone, on a page that knows of such, and is kept for the next build.
+      for (const [page, has_] of [[`${ready}  ${differences.FIRSTS}\n`, true], [ready, false]]) {
+        fs.writeFileSync(left, kept);
+        fs.writeFileSync(path.join(lane, "shim.js"), page);
+        const made = await differences.publish(lane, site, { ceiling: Infinity, budget: 0 }), id = sha256(elder).slice(0, 16);
+        const files = fs.readdirSync(path.join(lane, differences.FOLDER)).filter((name) => !name.endsWith(".br")).sort();
+        assert.deepEqual(files, [`${id}.engine.gz`, ...has_ ? [`${id}.first.bin.gz`] : [], "index.json"]);
+        assert.deepEqual([made.deltas, made.starts, made.history[""]], [{}, {}, [sha256(elder)]]);
+        const told = /const ENGINE_FIRSTS = (.*);/.exec(read("shim.js").toString("utf8"));
+        assert.ok(!read("shim.js").includes("ENGINE_STARTS = {"));
+        if (!has_) { assert.equal(told, null); continue; }
+        const packed = fs.readFileSync(path.join(lane, differences.FOLDER, `${id}.first.bin.gz`)), sent = zlib.gunzipSync(packed);
+        assert.deepEqual(JSON.parse(told[1]), { version: sha256(starts_.parts[0]), from: { [id]: [sha256(packed).slice(0, 16), sent.length] } });
+      }
+      // One no smaller than the first part itself is not worth a file.
+      fs.writeFileSync(left, kept);
+      fs.writeFileSync(path.join(lane, "shim.js"), `${ready}  ${differences.FIRSTS}\n`);
+      assert.deepEqual((await differences.publish(lane, site, { ceiling: 100, budget: 0 })).firsts, {});
+      assert.ok(read("shim.js").includes("const ENGINE_FIRSTS = null;"));
     } finally { server.close(); }
 
     // Two publishes of the same opening. Worker threads read the bank just as

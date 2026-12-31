@@ -2955,6 +2955,10 @@ pub struct BasicAi {
     /// delegated fallback Wonder selection skips off-lane Wonders and lets
     /// developed Holy Site cities fall through to `holy_site_prayers`.
     pub(crate) filter_religion_fallback_wonders: bool,
+    /// The policy review keeps Religious Orders seated. Lent by the Advanced
+    /// seat for its delegated call; off by default. See
+    /// `AdvancedAi::religion_seat_keeps_the_orders`.
+    pub(crate) keeps_religious_orders: bool,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -4362,6 +4366,7 @@ impl BasicAi {
             dig_museums_wanted: 0,
             goal_project: None,
             filter_religion_fallback_wonders: false,
+            keeps_religious_orders: false,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,

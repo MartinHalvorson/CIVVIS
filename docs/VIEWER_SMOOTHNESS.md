@@ -5938,6 +5938,41 @@ When the world plays, and turn 30, by a real page over one line that everything 
   press counted by the first ten turns only, another civilization's eyes stopped one world of eight at turn 8, so
   what a press runs by turn 30 is in both (5 KB).
 
+### A visit back after days (2026-12-31)
+
+The front page has a new engine every six hours and carried differences from two or three: with its gaps, by which
+the next build wrote the old engine back out, one from the front page before was 3.7 MB of the 8 there are. So a
+visitor who came back after more than half a day waited as long as a stranger.
+
+- The difference from an older engine to the first part grows slowly with its age. The first part is 1,723 KB in
+  brotli; from the engines of that day's main branch it was
+
+  | the engine held is from | to the first part | all of this engine |
+  |---|---:|---:|
+  | 17 hours before | 890 KB | 2,553 KB |
+  | 24 hours | 901 KB | 2,591 KB |
+  | 48 hours | 1,046 KB | 3,049 KB |
+  | 72 hours | 1,095 KB | 3,265 KB |
+
+  So an engine past the budget now has the difference to the first part alone, and the visit goes on with the second
+  to the fifth part as a first visit does. That is one file in place of four, and as soon under way.
+- The older engines lie in the lane themselves in place of the gaps, twelve of the front page's and four of the test
+  lane's. They are 6 MB each and no page asks for them. A file that is the same as before is not uploaded again, and
+  the gaps were new with every build.
+- When the world plays, by a real page over one line that everything shares, the older engine in its cache and nothing
+  else of the page (two visits each, three on the last line):
+
+  | line, processor | engine held | before | now |
+  |---|---|---|---|
+  | 5 Mbit/s | 48 hours old | 5.3 s | 3.8 s |
+  | 10 Mbit/s | 72 hours old | 2.8 s | 2.2 s |
+  | 5 Mbit/s, 1/7 | 48 hours old | 5.2 s | 3.8 s |
+  | 100 Mbit/s | 48 hours old | 0.70 s | 0.64 s |
+  | 100 Mbit/s, 1/7 | 48 hours old | 2.0 s | 2.0 s |
+
+- Afterwards the browser has every part but the first, so that one is fetched for the next visit, 1.7 MB, where after
+  a whole difference it is the whole engine, 4.6 MB.
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second

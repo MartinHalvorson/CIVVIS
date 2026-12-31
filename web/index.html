@@ -4242,14 +4242,46 @@
     flex: 0 1 auto; width: auto; min-width: 0; min-height: 24px; height: 24px; margin: 0;
     padding-block: 0; font-size: var(--type-small); font-weight: 800;
   }
+  .unit-paths { container-type: inline-size; gap: 4px; }
+  .unit-paths label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .unit-paths label > span { border-bottom: 2px solid var(--gold); }
+  .unit-paths label:last-child > span { border-bottom-style: dashed; }
+  .unit-paths select {
+    width: auto; height: 24px; margin: 0; padding: 0 3px;
+    font: inherit; font-weight: 800;
+  }
+  @container (max-width: 270px) {
+    .unit-paths .long-label { display: none; }
+    .unit-paths label { gap: 3px; font-size: 11px; }
+    .unit-paths select { padding-inline: 1px; }
+  }
+  @container (max-width: 195px) {
+    .unit-paths label { position: relative; }
+    .unit-paths select { appearance: none; width: 53px; padding: 0 10px 0 3px; }
+    .unit-paths label::after {
+      content: ""; position: absolute; right: 4px; pointer-events: none;
+      border: 3px solid transparent; border-bottom: 0; border-top: 4px solid currentColor;
+    }
+  }
   /* Back on the left, on to the right, the nearest in the middle, and each as
      wide as its words ask on the narrowest deck. */
-  .seek-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 4px; margin-top: 6px; }
+  #specbar { container-type: inline-size; }
+  .seek-row { display: grid; grid-template-columns: 1.3fr 1fr 1.4fr 1.4fr 1fr 1.3fr; gap: 4px; margin-top: 6px; }
   .seek-row[hidden] { display: none !important; }
   .seek-row button {
     min-width: 0; min-height: 30px; margin: 0; padding: 0; color: #c7ccca;
     font-size: var(--type-secondary); font-weight: 800; font-variant-numeric: tabular-nums;
     letter-spacing: -.01em; white-space: nowrap;
+  }
+  .seek-row button[aria-keyshortcuts] {
+    display: flex; justify-content: center; align-items: center; gap: 3px; line-height: 1;
+  }
+  .seek-row kbd { margin: 0; padding: 0; min-width: 16px; height: 15px; border-radius: 4px; font-size: 12px; }
+  @container (max-width: 239px) {
+    .seek-row { grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 3px; }
+    .seek-row button { font-size: var(--type-small); }
+    .seek-row button[aria-keyshortcuts] { flex-direction: column; gap: 0; }
+    .seek-row kbd { order: 1; height: 12px; border: 0; background: none; box-shadow: none; color: inherit; }
   }
   .seek-row button:disabled { opacity: .4; }
   .seek-row button.going { color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435); border-color: #d8b763; }
@@ -8727,7 +8759,7 @@ CIVVIS AI fix</a>
           } catch (e) {}
         </script>
         <!-- Under New game and Pause (operator 2026-12-30): how fast the
-             simulation may play, then the buttons that take it back and on
+             simulation may play, unit paths, then the buttons to go back and on
              (`TURN_SEEK`, app_setup.js). -->
         <label class="pace-row" title="The fastest the simulation may play. None is as fast as this computer can; every other choice is a cap, in turns a second down to one and in seconds a turn below it"><span>Speed Ceiling:</span>
           <select id="specspeed" aria-label="Speed ceiling">
@@ -8741,11 +8773,35 @@ CIVVIS AI fix</a>
             <option value="10000">10 s/turn</option>
           </select>
         </label>
+        <div class="pace-row unit-paths" role="group" aria-label="Unit movement in turns">
+          <label title="Solid lines show where each unit moved over the last turns">
+            <span><span class="long-label">Unit </span>Tail</span>
+            <select id="unittail" aria-label="Unit tail turns">
+              <option value="0">Off</option>
+              <option value="1" selected>1 turn</option>
+              <option value="2">2 turns</option>
+              <option value="3">3 turns</option>
+              <option value="4">4 turns</option>
+              <option value="5">5 turns</option>
+            </select>
+          </label>
+          <label title="Dashed lines show where each unit is expected to move. Watch as a civilization to see only its plans.">
+            <span>Future<span class="long-label"> Path</span></span>
+            <select id="unitfuture" aria-label="Future path turns">
+              <option value="0">Off</option>
+              <option value="1" selected>1 turn</option>
+              <option value="2">2 turns</option>
+              <option value="3">3 turns</option>
+              <option value="4">4 turns</option>
+              <option value="5">5 turns</option>
+            </select>
+          </label>
+        </div>
         <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
           <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
           <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
-          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn (←)">−1</button>
-          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn (→)">+1</button>
+          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn. Hold ← to keep going."><kbd aria-hidden="true">←</kbd>−1</button>
+          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn. Hold → to keep going.">+1<kbd aria-hidden="true">→</kbd></button>
           <button type="button" data-seek="10" title="Play 10 turns">+10</button>
           <button type="button" data-seek-era="1" title="Play on to the start of the next era">+era</button>
         </div>
@@ -9331,17 +9387,6 @@ CIVVIS AI fix</a>
               <option value="spectator">Spectator - Full Map Visibility</option>
             </select>
           </div>
-          <div class="speed-row"><span>Unit Tail (Turns)</span>
-            <select id="unittail" aria-label="Unit tail turns"
-                    title="How many turns each unit’s walked tile route stays traced on the map — 0 draws no tail">
-              <option value="0">0 (no tail)</option>
-              <option value="1" selected>1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-            </select>
-          </div>
           <div class="speed-row"><span>Between-game countdown</span>
             <select id="between-game-countdown"
                     title="How long to show a completed game before the next one begins"
@@ -9605,7 +9650,7 @@ CIVVIS AI fix</a>
         <span><kbd>.</kbd>Next unit</span><span><kbd>,</kbd>Previous unit</span>
         <span><kbd>]</kbd>Next city</span><span><kbd>[</kbd>Previous city</span>
         <span><kbd>\</kbd>Capital</span>
-        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn</span></span>
+        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn (hold to repeat)</span></span>
         <span><kbd>T</kbd>Tech tree</span><span><kbd>C</kbd>Civics tree</span>
         <span><kbd>L</kbd>Religion</span><span><kbd>O</kbd>Great People</span>
         <span><kbd>D</kbd>Quick Deals</span><span><kbd>F7</kbd>Government</span>
