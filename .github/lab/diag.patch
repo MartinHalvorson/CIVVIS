@@ -1,141 +1,69 @@
---- a/src/game/city/pantheon_ground.rs
-+++ b/src/game/city/pantheon_ground.rs
-@@ -28,7 +28,7 @@
- /// `REQUIREMENT_PLOT_IS_APPEAL_BETWEEN`, `MinimumAppeal`.
- const CHARMING: i32 = 2;
- 
--#[derive(Clone, Copy, Default, PartialEq)]
-+#[derive(Clone, Copy, Default, PartialEq, Debug)]
- pub(super) struct PantheonGround {
-     staple_resource_food: f64,
-     wetland_production: f64,
---- a/src/game/city/tile_yields.rs
-+++ b/src/game/city/tile_yields.rs
-@@ -8,7 +8,7 @@
- use super::*;
- 
- /// What a building adds to the tiles of its city.
--#[derive(Clone, Copy, Default)]
-+#[derive(Clone, Copy, Default, Debug)]
- pub(super) struct BuildingTileYields {
-     cereal_resource_food: f64,
-     fresh_water_tile_food: f64,
-@@ -86,7 +86,7 @@
- }
- 
- /// What a Wonder adds to the tiles of the city it stands in.
--#[derive(Clone, Copy, Default)]
-+#[derive(Clone, Copy, Default, Debug)]
- pub(super) struct WonderTileYields {
-     floodplain: Yields,
-     coast: Yields,
-@@ -158,7 +158,7 @@
- /// improvements are the same modifier (`EFFECT_ADJUST_PLOT_YIELD` on the city's plots), so they
- /// are paid only while a citizen works the plot. CIVVIS once added them to the city per improved
- /// plot in the territory, worked or not.
--#[derive(Clone, Copy, Default)]
-+#[derive(Clone, Copy, Default, Debug)]
- pub(super) struct PantheonTileYields {
-     reeds_production: f64,
-     volcanic_geothermal_faith: f64,
-@@ -267,7 +267,7 @@
- }
- 
- /// What the Governors established in a city add to its tiles.
--#[derive(Clone)]
-+#[derive(Clone, Debug)]
- struct GovernorTileYields {
-     /// Magnus's, in Rise and Fall, for every strategic resource there is to see.
-     strategic_resource_production: f64,
-@@ -1086,15 +1086,21 @@
-         if tile.owner_city != Some(city.id) {
-             return self.modeled_tile_yields_uncached(tile);
+--- a/src/ai/advanced/policies/legacy_seat.rs
++++ b/src/ai/advanced/policies/legacy_seat.rs
+@@ -58,6 +58,22 @@
+                 *worth = f64::INFINITY;
+             }
          }
--        let bonuses = bonuses.get_or_insert_with(|| self.city_tile_bonuses(city, cs_mask));
--        self.tile_yields_with(
-+        let bonuses = bonuses.get_or_insert_with(|| {
-+            let bonuses = self.city_tile_bonuses(city, cs_mask);
-+            diag_eval(self, city, &bonuses);
-+            bonuses
++        LG.with_borrow_mut(|(measured, read)| {
++            let cheap: usize = measured.iter().filter(|(card, _)| read.contains(card)).count();
++            eprintln!("LGREAD {} {cheap}", measured.len());
++            read.clear();
++            *measured = beside.iter().map(|(card, worth)| (*card, *worth)).collect();
 +        });
-+        let made = self.tile_yields_with(
-             tables,
-             city.owner,
-             pos,
-             tile_index,
-             &without_pillaged_improvement(tile),
-             Some((city, bonuses)),
--        )
++        let held = &g.players[now.pid].policies;
++        eprintln!(
++            "LG turn {} cards {} infinite {} seated {} seated_infinite {} held {}",
++            g.turn,
++            beside.len(),
++            beside.values().filter(|worth| worth.is_infinite()).count(),
++            beside.keys().filter(|card| held.contains(card)).count(),
++            beside.iter().filter(|(card, worth)| held.contains(card) && worth.is_infinite()).count(),
++            held.contains(&legacy),
 +        );
-+        diag_tile(self.turn >= 110, city.id, pos, made);
-+        made
+         deck.beside_the_legacy = beside;
      }
  
-     /// [`Game::modeled_tile_yields`] of `tile`, for a caller that asks once.
-@@ -1122,6 +1128,66 @@
-     } else {
-         std::borrow::Cow::Borrowed(tile)
+@@ -185,6 +201,10 @@
+     pub(super) fn legacy_takes_the_seat(deck: &Deck, current: &str) -> Option<bool> {
+         let worth = deck.beside_the_legacy.get(&Name::new(LEGACY))?;
+         let seated = Name::new(current);
++        LG.with_borrow_mut(|(_, read)| {
++            read.insert(Name::new(LEGACY));
++            read.insert(seated);
++        });
+         Some(
+             !deck.is_spoken_for(current)
+                 && !deck.answers_an_emergency(current)
+@@ -204,8 +224,12 @@
      }
-+}
-+
-+#[derive(Default)]
-+struct Diag {
-+    last: std::collections::HashMap<u32, (u64, (usize, usize, u64), String, (u32, usize, usize))>,
-+    tiles: std::collections::HashMap<(u32, Pos), Yields>,
-+    flags: u8,
-+    seen: u64,
-+    counts: std::collections::BTreeMap<(bool, u8, u8), u64>,
-+}
-+thread_local! { static DIAG: std::cell::RefCell<Diag> = Default::default(); }
-+
-+fn diag_eval(g: &Game, city: &City, b: &CityTileBonuses) {
-+    let player = &g.players[city.owner];
-+    let map = g.map.tiles.state_id();
-+    let seat = (player.techs.len(), player.civics.len(), g.own_settings_stamp(city.owner));
-+    let text = format!(
-+        "{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{:?}",
-+        b.pantheon, b.auckland_production, b.governor, b.buildings, b.wonders, b.empire_marsh,
-+        b.empire_lake, b.empire_woods_rainforest_faith, b.mother_russia, b.last_best_west,
-+        b.great_mountains, b.leader_land
-+    );
-+    let world = (g.world_era as u32, g.active_congress_effects.len(), city.pop as usize);
-+    DIAG.with_borrow_mut(|d| {
-+        let mut flags = 0u8;
-+        if let Some(last) = d.last.get(&city.id) {
-+            if last.0 == map {
-+                flags |= 1;
-+            } else if let Some(written) = g.map.tiles.single_writes_since_state(last.0) {
-+                let far = written.iter().all(|&(_, _, at)| {
-+                    at.is_some_and(|at| g.wdist(at, city.pos) > 5)
-+                });
-+                flags |= if far { 2 } else { 4 };
-+            }
-+            flags |= u8::from(last.1 == seat) << 3;
-+            flags |= u8::from(last.2 == text) << 4;
-+            flags |= u8::from((last.3 .0, last.3 .1) == (world.0, world.1)) << 5;
-+            flags |= u8::from(last.3 .2 == world.2) << 6;
-+        } else {
-+            flags = 128;
-+        }
-+        d.last.insert(city.id, (map, seat, text, world));
-+        d.flags = flags;
-+        *d.counts.entry((g.turn >= 110, flags, 9)).or_default() += 1;
-+    });
-+}
-+
-+fn diag_tile(late: bool, city: u32, pos: Pos, made: Yields) {
-+    DIAG.with_borrow_mut(|d| {
-+        let same = match d.tiles.insert((city, pos), made) {
-+            None => 2,
-+            Some(last) => u8::from(last == made),
-+        };
-+        let flags = d.flags;
-+        *d.counts.entry((late, flags, same)).or_default() += 1;
-+        d.seen += 1;
-+        if d.seen % 250_000 == 0 {
-+            eprintln!("TY {} {:?}", d.seen, d.counts);
-+        }
-+    });
  }
  
- #[cfg(test)]
++type LgRead = (Vec<(Name, f64)>, std::collections::BTreeSet<Name>);
++thread_local! { pub(super) static LG: std::cell::RefCell<LgRead> = Default::default(); }
++
+ impl Deck {
+     fn worth_beside_the_legacy(&self, card: &Name) -> f64 {
++        LG.with_borrow_mut(|(_, read)| read.insert(*card));
+         self.beside_the_legacy.get(card).copied().unwrap_or(0.0)
+     }
+ 
+@@ -213,6 +237,7 @@
+     /// it was made, else the league's.
+     pub(super) fn measured_for(&self, current: Name) -> &BTreeMap<Name, f64> {
+         if current == LEGACY && !self.beside_the_legacy.is_empty() {
++            LG.with_borrow_mut(|(_, read)| read.insert(current));
+             &self.beside_the_legacy
+         } else {
+             &self.measured
+--- a/src/ai/advanced/policies/measured.rs
++++ b/src/ai/advanced/policies/measured.rs
+@@ -106,6 +106,9 @@
+             return false;
+         }
+         let asking = measured.get(&Name::new(card)).copied();
++        if current == "gov_classical_republic" {
++            super::legacy_seat::LG.with_borrow_mut(|(_, read)| read.insert(Name::new(card)));
++        }
+         *worth > asking.unwrap_or(0.0)
+     }
+ }
