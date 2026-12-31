@@ -72,6 +72,11 @@
   // and one of that morning three.
   const ENGINE_PARTS_KEY = "civvis-engine-parts";
   const ENGINE_HALVES = null;
+  // For a browser that holds an older engine, by that one's version: the
+  // difference that makes this build's first part of it, on which the world
+  // plays as on the first of those, and the one that brings all the rest
+  // (beta/engine_delta.mjs, over the `null`).
+  const ENGINE_STARTS = null;
   const partsNamed = (table) => [table.first, table.second, table.third, table.fourth].filter((url) => url !== undefined);
   const ENGINE_HELD = (() => {
     const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
@@ -101,6 +106,13 @@
     };
     const { whole, parts } = ENGINE_HELD;
     return made(whole, whole) || (parts && made(parts.whole, partsNamed(parts)));
+  })();
+  const ENGINE_START = (() => {
+    if (!ENGINE_FROM || !ENGINE_STARTS) return null;
+    const { turns, versions, from } = ENGINE_STARTS;
+    const held = Object.keys(from).find((version) => new URL(ENGINE_DELTAS[version], here).href === ENGINE_FROM.delta);
+    return held ? { parts: from[held].parts.map((part) => new URL(part, here).href), bytes: from[held].bytes,
+      turns, versions, held: false, from: ENGINE_FROM.held } : null;
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -1359,7 +1371,8 @@
   const ENGINE_PARTS = (() => {
     if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
     if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
-    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, held: ENGINE_IN_PARTS };
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, turns: ENGINE_HALVES.turns, held: ENGINE_IN_PARTS,
+      ...(ENGINE_START && { start: ENGINE_START }) };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   // One file of the bank: gzip the page decodes itself, so it reads the same
@@ -2750,9 +2763,14 @@
     }
     if (loading.held) {
       // `whole`: a part was not to be had, and the engine came whole.
+      // `patched`: they were made of an older engine, and lie nowhere.
       if (loading.whole) engineHeld();
+      else if (loading.patched) {
+        report.patched = true;
+        keepWholeEngine();
+      }
       const [first, second, third, fourth] = ENGINE_PARTS.parts;
-      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth })); } catch (_) {}
+      if (!loading.whole && !loading.patched) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second, third, fourth })); } catch (_) {}
     }
     engineSay();
   }
