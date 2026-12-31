@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from .emit import Output
+from .literals import local_numbers
 from .lower import I32, LIMIT, closing, lower, real
 from .templates import share_bodies, share_jumps
 from .wasm import Module
@@ -373,6 +374,7 @@ def _compact(code: str) -> str:
     if "429496729" in code or "214748364" in code or "9007199254740992" in code:
         code = _LIMIT.sub(lambda m: m[1] + _LIMITS[m[2]], code)
     code = _ARITHMETIC.sub(_ungroup_term, code)
+    code = local_numbers(code)
     # These delimiters already separate tokens. Keep whitespace between names
     # and numerals (e.g. 0 then) and the final newline of each fragment so
     # that search_helpers can still recognize standalone native bindings.
