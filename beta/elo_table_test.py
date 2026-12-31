@@ -1380,6 +1380,12 @@ class Drawn(unittest.TestCase):
             self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
             "Compare with King–Deity Firaxis stand-ins (★+) →")
         self.assertIn("Firaxis stand-ins", self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').title"))
+        self.scored("bonuses", 1280, "home")
+        self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+        self.assertEqual(
+            self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
+            "Compare with King–Deity CIVVIS & Firaxis stand-ins (★+) →")
+        self.assertIn("King–Deity CIVVIS strategies", self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').title"))
         self.assertEqual(self.dev.console, [])
 
 
