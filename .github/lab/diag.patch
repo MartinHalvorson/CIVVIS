@@ -1,70 +1,73 @@
-diff --git a/src/game/turn.rs b/src/game/turn.rs
-index 7e750eb694..0c135b61ee 100644
---- a/src/game/turn.rs
-+++ b/src/game/turn.rs
-@@ -760,6 +760,15 @@ impl Game {
-             self.begin_wonder(cid, wonder, pos);
-         }
-         if let Some(memo) = carried.as_deref_mut() {
-+            if self.turn >= 110 && self.players[pid].is_major() {
+diff --git a/src/game/amenities.rs b/src/game/amenities.rs
+index c743036797..f1455d0915 100644
+--- a/src/game/amenities.rs
++++ b/src/game/amenities.rs
+@@ -911,6 +911,7 @@ impl Game {
+         // The split is the empire's: every city of `pid` asks for the same one.
+         let split = self.kept_luxury_split(pid).unwrap_or_else(|| {
+             let split = self.luxury_amenity_allocations_uncached(pid);
++            self.note_split(pid, &split);
+             self.keep_luxury_split(pid, &split);
+             split
+         });
+@@ -919,6 +920,60 @@ impl Game {
+         amenities
+     }
+ 
++    fn note_split(&self, pid: usize, split: &BTreeMap<u32, i64>) {
++        type Known = ([u64; 8], BTreeMap<u32, i64>);
++        thread_local! {
++            static LAST: std::cell::RefCell<BTreeMap<usize, Vec<Known>>> =
++                const { std::cell::RefCell::new(BTreeMap::new()) };
++        }
++        if self.turn < 110 {
++            return;
++        }
++        let now = [
++            self.map.tiles.write_chain(),
++            self.cities.generation(),
++            self.cities.owner_generation(pid),
++            self.players.epoch_beyond_sight(),
++            self.players.seat_epoch(pid).unwrap_or(0),
++            self.units.sight_epoch(),
++            self.units.owner_sight_epoch(pid),
++            self.active_trade_deals.len() as u64,
++        ];
++        LAST.with_borrow_mut(|all| {
++            let known = all.entry(pid).or_default();
++            let parts = |was: &[u64; 8]| -> usize {
++                was.iter().zip(&now).filter(|(was, now)| was != now).count()
++            };
++            let best = known.iter().rev().min_by_key(|(was, _)| parts(was));
++            if let Some((was, kept)) = best {
++                let names = [
++                    "tiles", "cities", "mycities", "players", "me", "units", "myunits", "deals",
++                ];
++                let moved: Vec<&str> = (0..8)
++                    .filter(|&i| was[i] != now[i])
++                    .map(|i| names[i])
++                    .collect();
++                let last = known.last().is_some_and(|(_, last)| last == split);
 +                eprintln!(
-+                    "BEFORE [good{} gen{} tiles{} players{}]",
-+                    u8::from(memo.good),
-+                    u8::from(self.cities.generation() != pre_cities_gen),
-+                    u8::from(self.map.tiles.write_chain() != pre_wc),
-+                    u8::from(self.players.epoch_beyond_sight() != pre_players_epoch)
++                    "LUX [own{} minor{} moved {} same{} last{}]",
++                    u8::from(pid == self.current),
++                    u8::from(!self.players[pid].is_major()),
++                    if moved.is_empty() {
++                        "nothing".to_string()
++                    } else {
++                        moved.join("+")
++                    },
++                    u8::from(kept == split),
++                    u8::from(last)
 +                );
 +            }
-             if memo.good
-                 && (self.cities.generation() != pre_cities_gen
-                     || self.map.tiles.write_chain() != pre_wc
-@@ -841,6 +850,7 @@ impl Game {
-         let players_epoch_mid = self.players.epoch_beyond_sight();
-         let units_epoch_mid = self.units.sight_epoch();
-         let mut mutated_yield_inputs = false;
-+        let mut grew_borders = false;
-         self.give_up_a_lost_wonder(cid);
-         self.stop_work_on_pillaged_ground(cid);
-         let (repair_project, paid_before, production_multiplier, queue_non_empty) = {
-@@ -949,6 +959,15 @@ impl Game {
-         // The build comes first and the growth after it (`33445c` in the library). A
-         // placed Settler has already taken its citizen: the smaller city works for its
-         // Food, even when it grows straight back.
-+        let done = finished.as_ref().map_or("nothing", |item| match item {
-+            Item::Unit { .. } | Item::Formation { .. } => "unit",
-+            Item::Building { .. } => "building",
-+            Item::District { .. } => "district",
-+            Item::Wonder { .. } => "wonder",
-+            Item::Project { .. } => "project",
-+            Item::Repair { .. } => "repair",
-+            _ => "other",
++            if known.len() >= 12 {
++                known.remove(0);
++            }
++            known.push((now, split.clone()));
 +        });
-         let surplus = if self.cities[&cid].pop < pop {
-             self.city_turn_yields(pid, cid).1
-         } else {
-@@ -984,6 +1003,7 @@ impl Game {
-             city.border_culture += ys.culture * border_mult;
-             if city.border_culture >= need_b {
-                 city.border_culture -= need_b;
-+                grew_borders = true;
-                 if self.expand_borders(cid) {
-                     self.cities.get_mut(&cid).unwrap().border_tiles_grown += 1;
-                 }
-@@ -991,6 +1011,17 @@ impl Game {
-             }
-         }
-         if let Some(memo) = carried {
-+            if self.turn >= 110 && self.players[pid].is_major() {
-+                eprintln!(
-+                    "AFTER [done {done} borders{} pop{} tiles{} len{} players{} units{}]",
-+                    u8::from(grew_borders),
-+                    u8::from(self.cities[&cid].pop != pop),
-+                    u8::from(self.map.tiles.write_chain() != wc_mid),
-+                    u8::from(self.cities.len() != cities_len_mid),
-+                    u8::from(self.players.epoch_beyond_sight() != players_epoch_mid),
-+                    u8::from(self.units.sight_epoch() != units_epoch_mid)
-+                );
-+            }
-             if memo.good
-                 && (mutated_yield_inputs
-                     || self.cities[&cid].pop != pop
++    }
++
+     /// How many of its empire's luxuries each city of `pid` is given.
+     pub(in crate::game) fn luxury_amenity_allocations_uncached(
+         &self,
