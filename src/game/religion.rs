@@ -1362,6 +1362,10 @@ impl Game {
                 );
             pressure *= 1.0 + more / 100.0;
         }
+        // EXPERIMENT, arm 257: see `x_merge.rs`.
+        if self.max_turns == 257 && self.x_gift(unit.owner, 11) {
+            pressure *= 1.5;
+        }
         let eviction: f64 = match unit.kind.as_str() {
             "apostle" => 0.25,
             "missionary" => 0.10,

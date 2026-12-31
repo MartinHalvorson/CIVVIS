@@ -8,6 +8,9 @@
 //! - 254: from turn 90 a founder of ours knows where every city of every major stands.
 //! - 255: a founder's corps keeps three times the charges for known cities before it searches
 //!   (`ai/advanced/religion_seat_charts_the_rivals.rs`).
+//! - 257: from turn 70 each founder of ours drew each of five gifts or not: every city known,
+//!   religious units two tiles faster, healed every turn, Faith +30%, spreads half as strong
+//!   again. No other factor is drawn.
 //!
 //! The one who loses its cities keeps its capital. A seat that founded a religion takes no
 //! part. "Ours" are the seats without the rivals' bonuses (`handicap_exempt`).
@@ -16,7 +19,7 @@ use super::*;
 
 impl Game {
     pub(super) fn x_merge(&mut self) {
-        if self.turn == 60 {
+        if self.turn == 60 && self.max_turns != 257 {
             let ours: Vec<usize> = self.handicap_exempt.iter().copied().collect();
             for pid in ours {
                 if self.x_draws_every_eureka(pid) {
@@ -25,7 +28,11 @@ impl Game {
             }
         }
         if self.max_turns == 254 && self.turn >= 90 {
-            self.x_founders_know_the_map();
+            self.x_founders_know_the_map(|_, _| true);
+        }
+        if self.max_turns == 257 && self.turn >= 70 {
+            self.x_founders_know_the_map(|game, pid| game.x_gift(pid, 7));
+            self.x_founders_gifts();
         }
         let pairs = match (self.max_turns, self.turn) {
             (251, 60) => 1,
@@ -73,20 +80,64 @@ impl Game {
         }
     }
 
-    /// The first level of factor 6 in `ai/advanced/x_research.rs`, worked out from the seed.
-    fn x_draws_every_eureka(&self, pid: usize) -> bool {
+    /// The level of factor `factor` that `pid` drew, of `levels` and the rule of the day.
+    fn x_draw(&self, pid: usize, factor: usize, levels: u64) -> u64 {
         let key = self
             .seed
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
             .wrapping_add((pid as u64).wrapping_mul(0xD1B5_4A32_D192_ED03));
         let mut h = key ^ 0x51_7C_C1_B7;
-        for byte in "fac6".bytes() {
+        for byte in format!("fac{factor}").bytes() {
             h = (h ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3);
         }
         h ^= h >> 31;
         h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
         h ^= h >> 29;
-        ((h >> 16) & 0xFFFF_FFFF) % 4 == 1
+        ((h >> 16) & 0xFFFF_FFFF) % (levels + 1)
+    }
+
+    /// The first level of factor 6 in `ai/advanced/x_research.rs`, worked out from the seed.
+    fn x_draws_every_eureka(&self, pid: usize) -> bool {
+        self.x_draw(pid, 6, 3) == 1
+    }
+
+    /// Arm 257: whether this founder of ours has gift `factor` (7 to 11).
+    pub(super) fn x_gift(&self, pid: usize, factor: usize) -> bool {
+        self.max_turns == 257
+            && self.turn >= 70
+            && self.handicap_exempt.contains(&pid)
+            && self.players[pid].religion.is_some()
+            && self.x_draw(pid, factor, 1) == 1
+    }
+
+    /// Two more tiles a turn for a religious unit whose founder has that gift.
+    pub(super) fn x_faster(&self, unit: &Unit) -> f64 {
+        let quick = self.max_turns == 257
+            && self.rules.units[unit.kind].class == "religious"
+            && self.x_gift(unit.owner, 8);
+        if quick {
+            2.0
+        } else {
+            0.0
+        }
+    }
+
+    fn x_founders_gifts(&mut self) {
+        for pid in 0..self.players.len() {
+            if self.x_gift(pid, 9) {
+                for uid in self.player_unit_ids(pid) {
+                    if self.rules.units[self.units[&uid].kind].class == "religious" {
+                        self.units.get_mut(&uid).unwrap().hp = 100;
+                    }
+                }
+            }
+            if self.x_gift(pid, 10) {
+                let cities = self.player_city_ids(pid);
+                let made: f64 = cities.iter().map(|&cid| self.city_yields(cid).faith).sum();
+                let faith = made + self.player_yield_extras(pid).faith;
+                self.players[pid].faith += 0.3 * faith;
+            }
+        }
     }
 
     fn x_every_eureka(&mut self, pid: usize) {
@@ -108,12 +159,13 @@ impl Game {
     }
 
     /// A gift: the cities of every living major are on the map of each founder of ours.
-    fn x_founders_know_the_map(&mut self) {
+    fn x_founders_know_the_map(&mut self, given: impl Fn(&Self, usize) -> bool) {
         let founders: Vec<usize> = self
             .handicap_exempt
             .iter()
             .copied()
             .filter(|&pid| self.players[pid].alive && self.players[pid].religion.is_some())
+            .filter(|&pid| given(self, pid))
             .collect();
         for pid in founders {
             let rivals: Vec<usize> = (0..self.players.len())

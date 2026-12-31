@@ -368,7 +368,9 @@ impl<'a> Table<'a> {
             give_genes(tags, &mut ai);
         }
         plan.give(&mut ai);
-        ai.x_set_key(auto_arm_key(self.seed, index));
+        if self.profile.turns != 257 {
+            ai.x_set_key(auto_arm_key(self.seed, index));
+        }
         if let Some(&permille) = AUTO_ARMS_OFF.get() {
             ai.set_auto_arms_off(auto_arm_key(self.seed, index), permille);
         }

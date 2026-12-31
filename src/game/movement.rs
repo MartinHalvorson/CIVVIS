@@ -2345,7 +2345,7 @@ impl Game {
             tables,
             start_tile,
             origin_idx,
-        )
+        ) + self.x_faster(u)
     }
 
     #[inline]
