@@ -8394,12 +8394,24 @@ pub struct WmdPlatform {
 }
 
 /// Bounded ring of recent unit movement trails (`O(1)` front eviction on
-/// `pop_front` instead of shifting the full `TRAILS_KEPT` buffer on every step).
+/// `pop_front` instead of shifting the full [`Self::KEPT`] buffer on every step).
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct UnitMoveTrails(std::collections::VecDeque<UnitMoveTrail>);
 
 impl UnitMoveTrails {
+    /// A client draws the last few turns of this list; the whole walking
+    /// history of a long game is not worth carrying in every frame.
+    pub(crate) const KEPT: usize = 512;
+
+    /// Let go of the oldest past [`Self::KEPT`].
+    #[inline]
+    pub(crate) fn trim(&mut self) {
+        while self.len() > Self::KEPT {
+            self.pop_front();
+        }
+    }
+
     #[inline]
     pub fn push(&mut self, trail: UnitMoveTrail) {
         self.0.push_back(trail);
