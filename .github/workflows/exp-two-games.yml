@@ -35,7 +35,7 @@ jobs:
         run: |
           read -r name base changes <<< "$LINE"
           echo "name=$name" >> "$GITHUB_OUTPUT"; echo "base=$base" >> "$GITHUB_OUTPUT"; echo "changes=$changes" >> "$GITHUB_OUTPUT"
-          cp lab/.github/lab/two-games.sh "$RUNNER_TEMP/two-games.sh"; rm -rf lab
+          cp -r lab/.github/lab "$RUNNER_TEMP/lab"; rm -rf lab
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.l.outputs.base }}
@@ -51,9 +51,9 @@ jobs:
           CHANGES: ${{ steps.l.outputs.changes }}
         run: |
           git config user.name lab; git config user.email lab@example.invalid
-          for change in $CHANGES; do git fetch -q origin "$change"; git merge -q --no-edit "$change"; done
+          for change in $CHANGES; do case "$change" in *.patch) git apply "$RUNNER_TEMP/lab/$change";; *) git fetch -q origin "$change"; git merge -q --no-edit "$change";; esac; done
           cargo build --features developer-tools --profile ci --bin gene_screen
-          mkdir -p ../out && bash "$RUNNER_TEMP/two-games.sh" "$PWD/target/ci/gene_screen" "$PWD/../out"
+          mkdir -p ../out && bash "$RUNNER_TEMP/lab/two-games.sh" "$PWD/target/ci/gene_screen" "$PWD/../out"
           (cd ../out && find . -type f | sort | xargs sha256sum) ; mv ../out out
       - uses: actions/upload-artifact@v4
         with: {name: "two-${{ steps.l.outputs.name }}", path: out, retention-days: 3}
