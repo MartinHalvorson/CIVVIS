@@ -1350,6 +1350,7 @@ struct PoseLayout {
 
 /// Lay the siege of `cid` out: `members` and `hostiles` (read off this
 /// board), then `extras`, held out of every run but their own.
+#[cfg(test)]
 fn pose(
     g: &Game,
     pid: usize,
@@ -2976,7 +2977,7 @@ fn forecast_of(
     let seed = seed_for(city.pos, g.turn);
     let play = |reads: Reads<'_>| play_out_inner(posed, None, seed, ROLLOUTS, &[], reads);
     let (base, short_of) = match asked {
-        Asked::All => (play(Reads::Everything), true),
+        Asked::All => (play_out(posed, None, seed, ROLLOUTS, &[]), true),
         Asked::Captures => (play(Reads::Captures(&captures(HORIZON, 0))), false),
         Asked::Siege => {
             let counts = !stood_down && can_be_hopeless(city, &Tally::default().forecast(posed));
@@ -3157,12 +3158,10 @@ impl AdvancedAi {
         cid: u32,
         force: &[u32],
     ) -> Option<AssaultForecast> {
-        let asked = if self.journal().wants(crate::reasoning::Level::Decision) {
-            Asked::All
-        } else {
-            Asked::Siege
-        };
-        self.read(g, pid, cid, force, &[], asked, false)
+        if self.journal().wants(crate::reasoning::Level::Decision) {
+            return self.assault_forecast(g, pid, cid, force);
+        }
+        self.read(g, pid, cid, force, &[], Asked::Siege, false)
     }
 
     /// [`Self::assault_forecast`] for the captures alone: without the limiting
