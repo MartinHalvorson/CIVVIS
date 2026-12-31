@@ -3327,6 +3327,46 @@ class CoverTest(unittest.TestCase):
                 self.assertIn(want, printed.call_args.args[0])
 
 
+class SeriesGameTest(unittest.TestCase):
+    """`--series N --game M`: which series game this is, for Civ VI's top bar
+    (`install.series_title`)."""
+
+    PERSON_SAVE_NAMES = ResumeRestoresTheGameTest.PERSON_SAVE_NAMES
+    setUp = ResumeRestoresTheGameTest.setUp
+    a_run = ResumeRestoresTheGameTest.a_run
+    resumed = ResumeRestoresTheGameTest.resumed
+
+    def config(self, args: argparse.Namespace) -> dict:
+        return hotseat.hotseat_config(args, self.root, self.root / "orders.sqlite")
+
+    def test_the_numbers_reach_the_install(self) -> None:
+        table = ("--players", "6", "--civvis-seats", "3")
+        numbered = self.config(self.resumed(*table, "--series", "6", "--game", "2"))
+        self.assertEqual(install.series_title(numbered), "S6 G2")
+        plain = self.config(self.resumed(*table))
+        self.assertNotIn("HotseatSeriesGame", plain)
+        self.assertIsNone(install.series_title(plain))
+
+    def test_a_resumed_game_keeps_its_numbers(self) -> None:
+        self.a_run(dict(LIVE_6P, HotseatSeriesGame=[6, 2]), 1000)
+        fake_save(self.saves / "auto" / "AutoSave_0016.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=2000)
+        self.assertEqual(install.series_title(self.config(self.resumed("--resume"))), "S6 G2")
+        # As tools/ops/series5.sh resumes a dropped game: the same numbers, said again.
+        again = self.resumed("--series", "6", "--game", "2", "--resume")
+        self.assertEqual(install.series_title(self.config(again)), "S6 G2")
+        self.assertEqual({key: hotseat.table_settings(again, {})[key] for key in ("series", "game")},
+                         {"series": 6, "game": 2}, "and the next resume reads them from table.json")
+
+    def test_one_number_without_the_other_is_refused(self) -> None:
+        for flags in (("--series", "6"), ("--game", "2"), ("--series", "6", "--game", "0")):
+            with self.subTest(flags), contextlib.redirect_stderr(io.StringIO()) as said, \
+                    contextlib.redirect_stdout(said), patch.object(hotseat, "run") as run, \
+                    patch.object(hotseat, "read_current", return_value=None):
+                self.assertNotEqual(hotseat.main(["--players", "6", "--civvis-seats", "3", *flags]), 0)
+                run.assert_not_called()
+                self.assertIn("--series and --game", said.getvalue())
+
+
 class WatchTest(unittest.TestCase):
     """`--watch [SECONDS]`: every CIVVIS seat's turn played one action at a
     time, the camera on each, every action named (CivvisWatch.lua, `CivvisPace`

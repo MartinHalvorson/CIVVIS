@@ -4887,11 +4887,11 @@ fn sync_mirrored_unit_name(rules: &crate::rules::Rules, u: &StateUnit) -> Option
     }
     if u.combat > 0.0 || u.ranged > 0.0 {
         if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-            if let Some(rep) = stand_ins::of_class(rules, class, u.combat, u.ranged) {
+            if let Some(rep) = stand_ins::of_class(rules, class, u.combat, u.ranged, u.range) {
                 return Some(rep.to_string());
             }
         }
-        if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged) {
+        if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged, u.range) {
             return Some(rep.to_string());
         }
     }
@@ -4927,7 +4927,7 @@ fn resolve_mirrored_unit_name(
         }
     }
     if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-        let rep = stand_ins::of_class(rules, class, u.combat, u.ranged)
+        let rep = stand_ins::of_class(rules, class, u.combat, u.ranged, u.range)
             .or_else(|| class_representative(class, rules));
         if let Some(rep) = rep {
             let label = class
@@ -4941,7 +4941,7 @@ fn resolve_mirrored_unit_name(
             return Some(rep.to_string());
         }
     }
-    if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged) {
+    if let Some(rep) = stand_ins::by_strength(rules, u.combat, u.ranged, u.range) {
         dropped.push(format!(
             "{}@{},{}:approximated_as_{rep}_by_strength",
             u.kind, u.x, u.y

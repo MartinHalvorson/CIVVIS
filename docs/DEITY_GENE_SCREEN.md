@@ -97,7 +97,9 @@ same 300 maps (seeds 991200000 and 991300000):
 | `9934b38185` and `471d337f38`, `main` of 12-30 23:45 UTC and 12-31 01:22 | 58 and 60 | lost 76, gained 16 (z -6.3) |
 | that `main`, chairs that guard no faith (#13233) | **106** | gained 70, lost 24 (z 4.7) |
 
-106 and 120 are level (z -1.5). Do not compare a Religion seat's wins against Firaxis
+106 and 120 are level (z -1.5). Before that day a chair already did all this to a founder
+with more bonuses than its own, the RHAI ones too, so an older Religion number for a seat
+with a bonus is far too low: 27 of 96 then, 88 of 150 now, with Emperor's against RHAI. Do not compare a Religion seat's wins against Firaxis
 chairs from in between with any others. Since #13233 no chair that stands for a
 player of the game does this (`AdvancedAi::set_rival_guards_no_faith`). Any other rule
 meant for our own seats still reaches the Firaxis chairs, which play the current
@@ -872,4 +874,6 @@ lost 13, and was not merged.
 
 **Which victory the seat plays for matters far more than any of these.** On
 `deity-no-diplo` the seat without a bonus won 40 of 96 games on Religion and 2 on
-Science. With Emperor's bonuses it is the other way round, 26 and 90 (#12811).
+Science. With Emperor's bonuses it read the other way round, 26 and 90 (#12811), but
+only because the simulated rivals went to war with a founder that had more bonuses than
+they did. Without that the two are level, 149 and 144 of 150.

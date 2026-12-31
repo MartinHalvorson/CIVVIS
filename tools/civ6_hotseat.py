@@ -813,6 +813,9 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         "HotseatPlayers": args.players,
         "HotseatSaveEvery": args.save_every,
         "HotseatSaveName": args.tag,
+        # `--series N --game M`: which game this is, in Civ VI's top bar
+        # (`install.series_title`).
+        **({"HotseatSeriesGame": [args.series, args.game]} if getattr(args, "series", None) else {}),
         # The cover over every turn that is not the person's
         # (CivvisHotseatCover.lua), and their hand-over pressed for them
         # (CivvisControlAutoClose.lua, `CivvisHotseatScreen.autoStart`).
@@ -2712,7 +2715,7 @@ SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "rival_difficul
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
-           "no_cover_queue", "play_flags", "person_board")
+           "no_cover_queue", "play_flags", "person_board", "series", "game")
 #: How far back a `--resume` looks for the run that made a save.
 RUNS_LOOKED_AT = 60
 #: A save is read this far for the names its seats carry (they stand in the
@@ -2782,6 +2785,7 @@ def settings_from_config(config: dict) -> dict:
         "victory": config.get("VictoryLane"),
         "max_turns": config.get("MaxTurns"),
         "save_every": config.get("HotseatSaveEvery"),
+        **dict(zip(("series", "game"), config.get("HotseatSeriesGame") or ())),
         "no_cover": not config.get("HotseatCover"),
         "keep_handover": not config.get("HotseatAutoStart"),
         "cover_sound": config.get("HotseatCoverSound"),
@@ -6190,6 +6194,10 @@ def refuse_options_without_their_partner(args: argparse.Namespace) -> None:
             or args.stand_in_deal_activate) and not args.auto_human:
         raise Refused("--stand-in-deal, --stand-in-deal-answer, --stand-in-deal-activate and "
                       "--stand-in-deal-hold are for test tables: they go with --auto-human")
+    if (args.series is None) != (args.game is None):
+        raise Refused("--series and --game go together: Series 6 Game 2 is --series 6 --game 2")
+    if args.series is not None and min(args.series, args.game) < 1:
+        raise Refused("--series and --game count from 1")
     try:
         stand_in_deals(args.stand_in_deal.split())
     except ValueError as error:
@@ -6760,6 +6768,7 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     args.no_watch_round = config.get("HotseatWatchRound") is False
     args.watch_all_panels = args.watch is not None and config.get("HotseatWatchOneWindow") is not True
     args.person_board = config.get("HotseatPersonBoard") is True
+    args.series, args.game = config.get("HotseatSeriesGame") or (None, None)
 
 
 def run(args: argparse.Namespace) -> int:

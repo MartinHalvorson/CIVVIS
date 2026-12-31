@@ -3614,9 +3614,9 @@ const assert = require("node:assert/strict");
 const flight = {projects:4, project_target:4, distance:0, distance_target:30, speed:1};
 const row = changes => victoryTrackerStats("science", {...flight, ...changes}).replace(/<[^>]+>/g, "");
 assert.equal(row({projects:3}), "3/4");
-assert.equal(row({}), "0/30ly 1LYpT");
-assert.equal(row({distance:18, speed:3.5}), "18/30ly 3.5LYpT");
-assert.equal(row({speed:0}), "0/30ly 0LYpT");
+assert.equal(row({}), "1LYpT 0/30ly");
+assert.equal(row({distance:18, speed:3.5}), "3.5LYpT 18/30ly");
+assert.equal(row({speed:0}), "0LYpT 0/30ly");
 assert.match(victoryDescription("science", {...flight, speed:3.5}), /3\.5 light-years per turn/);
 for (const speed of [undefined, null, NaN, Infinity, -1])
   assert.equal(row({speed}), "0/30ly");

@@ -250,13 +250,44 @@ fn vision_input_stamp_memo_rekeys_spies_and_bypasses_host_observations() {
     assert_eq!(
         *game.vision_frames.input_stamps.borrow(),
         before_host,
-        "a populated host observation must take the uncached signature path"
+        "the board signature must stay independent of the host's plots"
     );
     let host_frame = game.player_vision_frame(0);
     assert!(game.sees(&host_frame, host_only));
     let mut heights = game.height_field();
     let uncached = game.player_vision(&mut heights, 0);
     assert!(host_frame.as_ref() == &uncached);
+
+    // First read after a spy changes, with the host still showing a plot.
+    // The saved part of the signature must be the board alone.
+    game.spies.clear();
+    let changed = game.vision_input_stamp(0);
+    assert_ne!(changed, host_stamp);
+    assert_eq!(
+        game.vision_frames.input_stamps.borrow().as_ref().unwrap().1[0],
+        Some(first_stamp)
+    );
+    assert_eq!(game.vision_input_stamp(0), changed);
+
+    // The host can replace a plot without touching a single board epoch.
+    let other = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&p| p != host_only && !game.sees(&first_frame, p))
+        .unwrap();
+    let plots = Arc::make_mut(&mut game.host_observed);
+    assert!(plots.remove(&host_only));
+    plots.insert(other);
+    assert_ne!(game.vision_input_stamp(0), changed);
+    let next = game.player_vision_frame(0);
+    assert!(game.sees(&next, other));
+    assert!(!game.sees(&next, host_only));
+    assert!(!game.sees(&game.player_vision_frame(1), other));
+    Arc::make_mut(&mut game.host_observed).clear();
+    assert_eq!(game.vision_input_stamp(0), first_stamp);
+    assert!(game.player_vision_frame(0).as_ref() == first_frame.as_ref());
 }
 
 /// The unit half of the sight signature is cached behind the roster's

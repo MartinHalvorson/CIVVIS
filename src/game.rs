@@ -2086,9 +2086,9 @@ struct VisionInputMemoKey {
     arena_no_fog: bool,
 }
 
-/// Per-pid final visibility-input signatures, beside the conservative inputs
-/// that produced them. The final signature is what validates a `VisionFrame`;
-/// this cache only avoids rebuilding it on an unchanged world.
+/// Each seat's sight sources on the board, beside the conservative inputs
+/// that produced their signature. For the mirrored seat the host's plots
+/// join that signature on every read before validating a `VisionFrame`.
 type InputStampCache = std::cell::RefCell<Option<(VisionInputMemoKey, Vec<Option<u64>>)>>;
 
 /// Runtime-only per-seat visibility frames.  A cloned game inherits its
@@ -15769,13 +15769,9 @@ impl Game {
         //
         // Seat 0 only, because that is the one seat a mirrored game reconstructs
         // and the only one the set is ever populated for. An ordinary CIVVIS game
-        // leaves it empty, so this loop does not run.
+        // leaves it empty.
         if pid == MIRRORED_SEAT && !self.host_observed.is_empty() {
-            for pos in self.host_observed.iter() {
-                if let Some(index) = self.map.tiles.index_of(*pos) {
-                    visible.insert(index);
-                }
-            }
+            self.add_host_sight(&mut visible);
         }
         visible
     }

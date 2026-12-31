@@ -9852,6 +9852,20 @@ fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
     assert_eq!(vampire.as_deref(), Some("warrior"));
     let (shooter, ..) = seen(r#""type":"UNIT_NOT_A_REAL_UNIT","combat":15,"ranged":38"#);
     assert_eq!(shooter.as_deref(), Some("crossbowman"));
+    // A shooter who reaches one tile stands here as one who does. Anansi as a Field
+    // Cannon was aimed from two tiles away, and Civ VI refused each of his shots.
+    for (kind, class, combat, ranged, range, stand_in) in [
+        ("HERO_ANANSI", "_RANGED", 18, 30, 1, "saka_horse_archer"),
+        ("HERO_ANANSI", "_RANGED", 28, 40, 1, "crouching_tiger"),
+        ("HERO_ANANSI", "_RANGED", 48, 60, 1, "crouching_tiger"),
+        ("HERO_MULAN", "_RANGED", 48, 60, 2, "field_cannon"),
+        ("NOT_A_REAL_UNIT", "_OWN", 15, 38, 1, "crouching_tiger"),
+    ] {
+        let (short, ..) = seen(&format!(
+            r#""type":"UNIT_{kind}","class":"PROMOTION_CLASS{class}","combat":{combat},"ranged":{ranged},"range":{range}"#
+        ));
+        assert_eq!(short.as_deref(), Some(stand_in), "{kind} {ranged}/{range}");
+    }
     // A class the rules know says more than a number, and the number says which of
     // that class: a Hero fights with the strength of the era.
     for (kind, class, combat, ranged, stand_in) in [
