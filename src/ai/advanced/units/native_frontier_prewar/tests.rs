@@ -12,7 +12,9 @@ fn board() -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
 
 fn setup(seats: usize) -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
     let mut g = Game::new_full(seats, 40, 24, 61_079, 250, 0, false);
-    g.units.clear();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
@@ -250,6 +252,136 @@ fn a_safe_center_or_a_capital_with_its_own_threat_gets_no_dispatch() {
             }
             "frontier damaged" => {
                 g.cities.get_mut(&city).unwrap().hp = CITY_MAX_HP - 1;
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            ai.native_frontier_prewar_route(&g, 0, &[]).is_none(),
+            "{reason}"
+        );
+    }
+}
+
+#[test]
+fn a_mixed_column_after_the_opening_reaches_the_units_pass_in_a_large_game() {
+    let (mut g, mut ai, _, city, defender, party) = setup(6);
+    g.turn = 67;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    Arc::make_mut(&mut g.observed_city_strength).insert(city, 20.0);
+    g.remove_unit(party[2]);
+    g.spawn_test_unit("archer", 1, OUTSIDERS[2]);
+    let (_, uid, path) = ai.native_frontier_prewar_route(&g, 0, &[]).unwrap();
+    assert_eq!(uid, defender);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    ai.advanced_units(&mut g, 0, &plan);
+    assert_eq!(g.units[&uid].pos, *path.last().unwrap());
+    assert!(!g.is_at_war(0, 1));
+}
+
+fn denounced_coast() -> (Game, AdvancedAi, u32, u32, u32) {
+    let (mut g, ai, _, city, spare, party) = setup(6);
+    g.turn = 66;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "DENOUNCED".into());
+    for uid in party.into_iter().chain([spare]) {
+        g.remove_unit(uid);
+    }
+    for tile in [OUTSIDERS[0], OUTSIDERS[1]] {
+        g.map.tiles.get_mut(&tile).unwrap().terrain = crate::name!("coast");
+    }
+    Arc::make_mut(&mut g.observed_city_strength).insert(city, 30.0);
+    let ship = g.spawn_test_unit("galley", 1, OUTSIDERS[0]);
+    let archer = g.spawn_test_unit("archer", 0, STAGING);
+    (g, ai, city, archer, ship)
+}
+
+#[test]
+fn only_a_free_local_shooter_answers_a_ship_with_a_path_to_the_unwalled_city() {
+    let (mut g, ai, city, archer, _) = denounced_coast();
+    assert!(ai
+        .native_frontier_prewar_route(&g, 0, &[(archer, 2.0, 1)])
+        .is_none());
+    assert_eq!(
+        ai.stage_native_frontier_prewar(&mut g, 0, &[]),
+        Some(archer)
+    );
+    assert!(g.wdist(g.units[&archer].pos, FRONTIER) < g.wdist(STAGING, FRONTIER));
+    assert!(!g.is_at_war(0, 1));
+    assert_eq!(g.cities[&city].owner, 0);
+}
+
+#[test]
+fn a_passing_ship_cannot_empty_a_post_or_summon_the_reserves() {
+    let (board, base, city, archer, ship) = denounced_coast();
+    for reason in [
+        "fog",
+        "no channel",
+        "unfriendly",
+        "weak",
+        "ranged ship",
+        "local garrison",
+        "another city",
+        "adjacent post",
+        "friendship",
+        "melee reserve",
+        "far away",
+        "frozen",
+    ] {
+        let mut ai = base.clone();
+        let mut g = board.clone();
+        match reason {
+            "fog" => {
+                Arc::make_mut(&mut g.host_observed).remove(&OUTSIDERS[0]);
+            }
+            "no channel" => {
+                g.map.tiles.get_mut(&OUTSIDERS[1]).unwrap().terrain = crate::name!("grassland");
+            }
+            "unfriendly" => {
+                g.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "UNFRIENDLY".into());
+            }
+            "weak" => {
+                Arc::make_mut(&mut g.observed_city_strength).insert(city, 60.0);
+            }
+            "ranged ship" => {
+                g.remove_unit(ship);
+                g.spawn_test_unit("quadrireme", 1, OUTSIDERS[0]);
+            }
+            "local garrison" => {
+                g.spawn_test_unit("warrior", 0, FRONTIER);
+            }
+            "another city" => {
+                g.place_city(0, STAGING, None);
+            }
+            "adjacent post" => {
+                g.place_city(0, (11, 8), None);
+            }
+            "friendship" => {
+                g.players[0].friends_until.insert(1, g.turn + 5);
+            }
+            "melee reserve" => {
+                g.remove_unit(archer);
+                g.spawn_test_unit("warrior", 0, STAGING);
+            }
+            "far away" => {
+                g.remove_unit(archer);
+                g.spawn_test_unit("archer", 0, (9, 10));
+            }
+            "frozen" => {
+                ai.set_rival_rules_frozen();
             }
             _ => unreachable!(),
         }
