@@ -118,7 +118,7 @@ pub(super) fn play_game_with_target(
 /// fourth racer plays without a rule; from seed 1,014,000,000 on the route hub alone, and
 /// from seed 1,015,000,000 on the zones and Aqueducts laid out for each other alone. From
 /// seed 1,017,000,000 on it deals the Republic's card alone, and from seed 1,018,000,000 on
-/// that and the zones.
+/// that and the zones. From seed 1,019,000,000 on every rule goes to half the seats.
 fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) {
     if !table.profile.cpl {
         return;
@@ -136,6 +136,26 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
     let mut rng = Rng::new(table.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x3C6E_F372_FE94_F82B);
     for last in (1..racers.len()).rev() {
         racers.swap(last, rng.below(last + 1));
+    }
+    // Rules that no seat can take from another: each Science or free seat has each of them
+    // by a coin of its own. From seed 1,020,000,000 on without the Republic's card.
+    if table.seed >= 1_019_000_000 {
+        let rules = [
+            "exp_hub",
+            "exp_last_chops",
+            "exp_allied",
+            "exp_setups",
+            "exp_republic",
+        ];
+        let dealt = if table.seed >= 1_020_000_000 { 4 } else { 5 };
+        for pid in racers {
+            for rule in &rules[..dealt] {
+                if rng.below(2) == 0 {
+                    world.players[pid].counters.insert(rule.to_string(), 1);
+                }
+            }
+        }
+        return;
     }
     let mut rules = vec!["exp_hub", "exp_last_chops", "exp_allied"];
     if table.seed >= 1_018_000_000 {
